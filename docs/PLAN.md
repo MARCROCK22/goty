@@ -134,7 +134,7 @@ much goty adds to `go build`/`go test`.
 5. [x] **`if` as an expression** (PR #13): moving code out to temporaries while
    respecting order and short-circuit; type-checking with a cache.
 6. [x] **`?` with context** (PR #15), with the action "convert to `?`".
-7. [ ] **`enum` + `match`** (issue #8), with the action "add the missing cases".
+7. [x] **`enum` + `match`** (PR #17), with the action "add the missing cases".
 8. [ ] **Lambdas** (issue #9).
 9. [ ] **`goty export`** (issue #10).
 
@@ -277,5 +277,20 @@ see the `.goty` files.
   standard library, more than 2,200 error checks, and running its tests with goty
   (`TestConvertStd`). It is not offered when the function would do something else,
   such as with a call that assigns to a field or to a variable that a closure has.
+- 2026-12-18: milestone 7, `enum` and `match`. They are part of the type checker,
+  not only of the translation: it knows the variants, infers the type of
+  `Option.None` from its place and checks that a match has them all. A file that
+  uses an enum of another one has no syntax of its own that says so
+  (`Level.Warn` is Go too), so goty remembers, with the kind of each file, the
+  names that it declares and uses, and type-checks those that may use an enum.
+- 2026-12-18: a method of an enum with data is a function with the body, which the
+  methods of its variants call: in Go, an interface cannot have methods of its own.
+  In the translation for gopls, the interface gets each method from another one
+  next to the function, so that definitions, references and new names of a method
+  are in their place.
+- 2026-12-18: two things of the plan are another way. The variants are not types
+  (`Shape.Circle` in a type switch): there, the name is the one in Go,
+  `ShapeCircle`. And `match` can need parentheses in the header of a statement,
+  where `match(x) {` is Go already.
 - Pending for the next milestones: the `x.go`/`x.goty` conflict in `goty fmt`
   changes with `goty export`.
