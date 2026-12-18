@@ -28,6 +28,10 @@ jobs:
       - name: go test -count=1 ./...
         env:
           GOTY_REQUIRE_GOPLS: "1"
+          # The default is a path with a short name (RUNNER~1), which gopls
+          # does not take for a folder.
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: go test -count=1 ./...
 
   vscode:
@@ -53,4 +57,6 @@ jobs:
       - name: Test in VS Code, with vscode-go and Delve
         env:
           GOTY_VSCODE_GO: "1"
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: npm test

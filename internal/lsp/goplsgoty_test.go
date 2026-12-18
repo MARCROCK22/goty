@@ -536,38 +536,43 @@ func One(ok bool) C.int {
 }
 
 // TestGoplsNoModule checks what an editor gets for a program outside any
-// module, while somebody writes it.
+// module, while somebody writes it, with the line ends of each system.
 func TestGoplsNoModule(t *testing.T) {
-	s, served := startGotySession(t, map[string]string{
-		"main.goty": `package main
+	for name, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+		t.Run(name, func(t *testing.T) {
+			lines := func(s string) string { return strings.ReplaceAll(s, "\n", eol) }
+			s, served := startGotySession(t, map[string]string{
+				"main.goty": lines(`package main
 
 import ("fmt")
 
 func main() {
 	value := if false { 1 } else { 2 }
 	fmt.Println(value)
-`,
-	})
-	s.open("main.goty")
-	s.wait("main.goty", "main.goty:8:: expected ';', found 'EOF'")
-	if items := s.complete("main.goty", "fmt.Print|ln"); !slices.Contains(items, "Printf") {
-		t.Errorf("completion of fmt.Print: %q", items)
+`),
+			})
+			s.open("main.goty")
+			s.wait("main.goty", "main.goty:8:: expected ';', found 'EOF'")
+			if items := s.complete("main.goty", "fmt.Print|ln"); !slices.Contains(items, "Printf") {
+				t.Errorf("completion of fmt.Print: %q", items)
+			}
+			s.edit("main.goty", "fmt.Println(value)", lines("fmt.Println(value)\n\tstrings.\n}"))
+			if items := s.complete("main.goty", "strings.|"); !slices.Contains(items, "ToUpper") {
+				t.Errorf("completion of a package that is not imported: %q", items)
+			}
+			s.edit("main.goty", "strings.", "os.Exit(value)")
+			s.wait("main.goty", "main.goty:8:os: undefined: os")
+			s.waitHover("main.goty", "val|ue := if", "var value int")
+			fix := s.actions("main.goty", "|package main", "|package main")["Organize Imports"]
+			if fix == nil {
+				t.Fatal("no Organize Imports")
+			}
+			s.apply(fix)
+			s.wait("main.goty")
+			if got := s.places("textDocument/definition", s.params("main.goty", "Exit(val|ue)")); !slices.Equal(got, []string{"main.goty:9:value"}) {
+				t.Errorf("definition: %q\n%s", got, s.texts["main.goty"])
+			}
+			s.stop(served)
+		})
 	}
-	s.edit("main.goty", "fmt.Println(value)\n", "fmt.Println(value)\n\tstrings.\n}\n")
-	if items := s.complete("main.goty", "strings.|"); !slices.Contains(items, "ToUpper") {
-		t.Errorf("completion of a package that is not imported: %q", items)
-	}
-	s.edit("main.goty", "strings.\n", "os.Exit(value)\n")
-	s.wait("main.goty", "main.goty:8:os: undefined: os")
-	s.waitHover("main.goty", "val|ue := if", "var value int")
-	fix := s.actions("main.goty", "|package main", "|package main")["Organize Imports"]
-	if fix == nil {
-		t.Fatal("no Organize Imports")
-	}
-	s.apply(fix)
-	s.wait("main.goty")
-	if got := s.places("textDocument/definition", s.params("main.goty", "Exit(val|ue)")); !slices.Equal(got, []string{"main.goty:9:value"}) {
-		t.Errorf("definition: %q\n%s", got, s.texts["main.goty"])
-	}
-	s.stop(served)
 }

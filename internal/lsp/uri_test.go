@@ -13,7 +13,7 @@ func TestURIRoundTrip(t *testing.T) {
 		if !strings.HasPrefix(uri, "file:///") {
 			t.Errorf("uriFromPath(%q) = %q", path, uri)
 		}
-		if got := pathFromURI(uri); got != path {
+		if got := pathFromURI(uri); got != filepath.FromSlash(path) {
 			t.Errorf("pathFromURI(uriFromPath(%q) = %q) = %q", path, uri, got)
 		}
 	}

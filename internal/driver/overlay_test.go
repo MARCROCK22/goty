@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"goty/internal/testutil"
 	"goty/internal/transpile"
 )
 
@@ -186,7 +187,7 @@ func TestPrepareOverlayErrors(t *testing.T) {
 			name:    "missing file argument",
 			files:   map[string]string{"x.txt": ""},
 			cmdline: []string{"run", "nope.goty"},
-			wantErr: "stat nope.goty: no such file or directory",
+			wantErr: "nope.goty: " + testutil.NotExist(),
 		},
 		{
 			name:    "directory as file argument",

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"go/token"
 	"math/rand/v2"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,7 +67,7 @@ func (mt *mapTest) result(method string, exact bool, result any) (any, error) {
 	if !ok {
 		mt.t.Fatalf("cannot decode %s", data)
 	}
-	q := &pending{method: method, tr: mt.tr, exact: exact, all: map[string]*translation{"/w/x.go": mt.tr}}
+	q := &pending{method: method, tr: mt.tr, exact: exact, all: map[string]*translation{filepath.FromSlash("/w/x.go"): mt.tr}}
 	v, err = q.mapResult(v, utf16Enc)
 	return normalize(v), err
 }
@@ -313,7 +314,7 @@ func FuzzMapResult(f *testing.F) {
 		if !ok {
 			return
 		}
-		q := &pending{method: methods[int(method)%len(methods)], tr: mt.tr, all: map[string]*translation{"/w/x.go": mt.tr}, positions: make([]position, 1)}
+		q := &pending{method: methods[int(method)%len(methods)], tr: mt.tr, all: map[string]*translation{filepath.FromSlash("/w/x.go"): mt.tr}, positions: make([]position, 1)}
 		result, err := q.mapResult(result, utf16Enc)
 		if _, jsonErr := json.Marshal(result); err == nil && jsonErr != nil {
 			t.Error(jsonErr)

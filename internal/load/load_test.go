@@ -96,7 +96,7 @@ func (tr *tree) load(patterns []string, tests bool, names ...string) *Packages {
 func (tr *tree) errors(ps *Packages, name string) []string {
 	var list []string
 	for _, e := range ps.Check(ps.Find(tr.path(name))).Errors {
-		list = append(list, strings.ReplaceAll(fmt.Sprintf("%s: %s", e.Pos, e.Msg), tr.dir+string(filepath.Separator), ""))
+		list = append(list, filepath.ToSlash(strings.ReplaceAll(fmt.Sprintf("%s: %s", e.Pos, e.Msg), tr.dir+string(filepath.Separator), "")))
 	}
 	return list
 }
