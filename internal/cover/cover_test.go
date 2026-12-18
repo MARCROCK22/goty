@@ -235,8 +235,8 @@ func B(a []int) (s int) {
 	compareDirs(t, gotyDir, goDir, strings.NewReplacer(
 		goDir, gotyDir,
 		"//line "+goFile, "//line "+gotyFile,
-		"//line rel/", "//line "+tmp+"/rel/",
-		"/*line x.go", "/*line "+tmp+"/x.go",
+		"//line rel/y.go", "//line "+filepath.Join(tmp, "rel", "y.go"),
+		"/*line x.go", "/*line "+filepath.Join(tmp, "x.go"),
 	).Replace)
 }
 
@@ -256,7 +256,7 @@ func TestMainErrors(t *testing.T) {
 		{"granularity", "set", CoverPkgConfig{PkgPath: "p", PkgName: "p"}, nil, "requires perblock/perfunc"},
 		{"no files", "set", cfg, func(args []string) []string { return args[:len(args)-1] }, "only instruments the files of a package"},
 		{"more files than outputs", "set", cfg, func(args []string) []string { return append(args, file) }, "number of output files (1)"},
-		{"missing file", "set", cfg, func(args []string) []string { args[len(args)-1] += "x"; return args }, "no such file"},
+		{"missing file", "set", cfg, func(args []string) []string { args[len(args)-1] += "x"; return args }, testutil.NotExist()},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := setup(t, t.TempDir(), tt.mode, tt.cfg, []string{file})

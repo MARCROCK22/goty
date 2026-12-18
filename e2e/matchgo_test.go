@@ -17,7 +17,7 @@ import (
 //
 // A command is the arguments of go or goty, or a program that starts with
 // "./"; KEY=VALUE arguments before it go to its environment, and $WORK is the
-// module's directory. Commands that start with "! " must fail. clean, if not
+// module's directory and $EXE the extension of programs. Commands that start with "! " must fail. clean, if not
 // nil, changes every output before they are compared; names ending in .goty
 // are already changed then.
 func compareWithGo(t *testing.T, module map[string]string, clean func(string) string, commands []string, outputs ...string) {
@@ -39,16 +39,17 @@ func compareWithGo(t *testing.T, module map[string]string, clean func(string) st
 			}
 			return s
 		}
+		expand := strings.NewReplacer("$WORK", work, "$EXE", exe).Replace
 		for _, command := range commands {
 			command, fails := strings.CutPrefix(command, "! ")
 			args := strings.Fields(command)
 			env := baseEnv()
 			for strings.Contains(args[0], "=") {
-				env = append(env, strings.ReplaceAll(args[0], "$WORK", work))
+				env = append(env, expand(args[0]))
 				args = args[1:]
 			}
 			for i, arg := range args {
-				args[i] = strings.ReplaceAll(rename(arg), "$WORK", work)
+				args[i] = expand(rename(arg))
 			}
 			name := tool
 			if strings.HasPrefix(args[0], "./") {

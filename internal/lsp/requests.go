@@ -130,6 +130,24 @@ func (p *proxy) mapResponse(m message, body []byte) []byte {
 	return encode(response, body)
 }
 
+// markCanceled returns body, a response of gopls, with the error code that says
+// that the editor canceled the request, if it did: gopls does not always give
+// it, and VS Code shows the user any other error.
+func markCanceled(m message, body []byte) []byte {
+	if !bytes.Contains(m.Error, []byte("context canceled")) {
+		return body
+	}
+	var e struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(m.Error, &e) != nil || e.Code != 0 || !strings.HasSuffix(e.Message, "context canceled") {
+		return body
+	}
+	const requestCancelled = -32800
+	return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": requestCancelled, "message": e.Message}}, body)
+}
+
 // mapResult returns the result of a request with the editor's positions, or an
 // error instead.
 func (q *pending) mapResult(result any, enc encoding) (any, error) {

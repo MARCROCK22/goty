@@ -263,6 +263,12 @@ see the `.goty` files.
   it adds about 450 ms, most of it to type-check its package again with the ones
   before it in a chain of 50: if that becomes a problem, the packages that go has
   already compiled could come from its export data.
+- 2026-12-18: Windows. With VS Code on Windows, goty-lsp gave almost nothing in
+  `.goty` files: VS Code writes `file:///c%3A/…` and gopls answers
+  `file:///C:/…`, so goty-lsp did not recognize the names of its virtual files in
+  the answers. Nothing had run there before, and the cross-compiled `go vet` does
+  not see that. CI now runs the tests and the extension, in a real VS Code, on
+  Windows too.
 - 2026-12-18: `?`. A file with a `?` always needs types, against what the plan
   said: the translation of `x := g(f()?)` has to know how many results `f` has,
   and that of `return` the zero value of a type that may be declared in another

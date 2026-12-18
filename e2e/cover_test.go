@@ -183,9 +183,9 @@ func TestCoverageMatchesGo(t *testing.T) {
 	})
 	t.Run("program", func(t *testing.T) {
 		compareWithGo(t, coverModule, cleanCover, []string{
-			"build -cover -coverpkg=./... -o ./app .",
-			"GOCOVERDIR=$WORK/cov ./app",
-			"GOCOVERDIR=$WORK/cov ./app x",
+			"build -cover -coverpkg=./... -o ./app$EXE .",
+			"GOCOVERDIR=$WORK/cov ./app$EXE",
+			"GOCOVERDIR=$WORK/cov ./app$EXE x",
 			"GOCOVERDIR=$WORK/cov run -cover . x",
 			"tool covdata percent -i=cov",
 			"tool covdata textfmt -i=cov -o=app.out",
@@ -196,6 +196,9 @@ func TestCoverageMatchesGo(t *testing.T) {
 		env, err := exec.LookPath("env")
 		if err != nil {
 			t.Skip(err)
+		}
+		if strings.Contains(env, " ") {
+			t.Skipf("%s has a space in its name", env)
 		}
 		compareWithGo(t, coverModule, cleanCover, []string{
 			"test -toolexec=" + env + " -coverprofile=c.out ./lib",

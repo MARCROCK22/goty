@@ -59,14 +59,16 @@ absolute, relative to the directory of the `.goty` file, which is how go
 resolves them in a `.go` file.
 
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
-code moves, so that positions stay right. When a translation depends on the types
-of the package (as in `x := if ...`, whose variable needs a type, and with any
-`?`, which returns zero values), goty type-checks the package with a fork of
+code moves, so that positions stay right. When a translation depends on the
+types of the package (as in `x := if ...`, whose variable needs a type, and with
+any `?`, which returns zero values), goty type-checks the package with a fork of
 `go/types`, for which go compiles what the package imports, and keeps the
 translation in its cache until something in the package or its imports changes.
 Other files are translated on their own. The cache, which also remembers which
-files have no goty syntax so as not to parse them again, is in `goty/translations` inside the user's cache directory
-(`~/.cache/goty/translations` on Linux); you can delete it at any time.
+files have no goty syntax so as not to parse them again, is in
+`goty/translations` inside the user's cache directory
+(`~/.cache/goty/translations` on Linux, `%LocalAppData%\goty\translations` on
+Windows); you can delete it at any time.
 
 Errors in goty's syntax and type errors come out among those of go, in its format
 and order, and only if the package is part of what go builds: the overlay has a
@@ -227,6 +229,10 @@ cores; somewhat more the first time, while the cache of the suites fills up).
 `FuzzApply`, `FuzzTranslate`, `FuzzParseMessage`, `FuzzMapResult`, `FuzzDiff`)
 run for 5 minutes each in CI; locally,
 `go test -run '^$' -fuzz NAME PACKAGE`.
+
+CI runs `go test ./...` and the tests of the extension on Linux and on Windows,
+and the rest on Linux. On Windows, the temporary directory must not have a short
+name (`RUNNER~1`) in its path, because gopls does not work in such a folder.
 
 `e2e` and `conformance` do not use your go cache but one of their own, in
 `goty-tests/` inside the user's cache directory (`~/.cache/goty-tests` on

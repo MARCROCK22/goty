@@ -159,8 +159,9 @@ func addAction(body []byte, action any) []byte {
 	var m struct {
 		ID     json.RawMessage   `json:"id"`
 		Result []json.RawMessage `json:"result"`
+		Error  json.RawMessage   `json:"error"`
 	}
-	if json.Unmarshal(body, &m) != nil {
+	if json.Unmarshal(body, &m) != nil || m.Error != nil {
 		return body
 	}
 	raw, err := json.Marshal(action)

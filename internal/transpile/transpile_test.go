@@ -217,9 +217,9 @@ func validPos(digits string) bool {
 }
 
 func TestAbsLineDirectives(t *testing.T) {
-	dir := filepath.Join(string(filepath.Separator)+"src", "pkg")
+	dir := testutil.AbsPath("/src/pkg")
 	abs := func(name string) string { return filepath.Join(dir, name) }
-	absName := filepath.Join(string(filepath.Separator)+"elsewhere", "x.y")
+	absName := testutil.AbsPath("/elsewhere/x.y")
 	tests := []struct {
 		name string
 		src  string
@@ -319,7 +319,7 @@ func TestTranslateBuildMap(t *testing.T) {
 		if back, exact := r.Map.ToSrc(2); back != 0 || exact {
 			t.Errorf("bom %q: ToSrc(inside header) = %d, %v; want 0, false", bomPrefix, back, exact)
 		}
-		nameOut := bytes.Index(r.Go, []byte("/proj/parser.y")) + 3
+		nameOut := bytes.Index(r.Go, []byte(filepath.Join(filepath.Dir(name), "parser.y"))) + 3
 		if back, exact := r.Map.ToSrc(nameOut); back != strings.Index(src, "parser.y") || exact {
 			t.Errorf("bom %q: ToSrc(inside rewritten name) = %d, %v", bomPrefix, back, exact)
 		}

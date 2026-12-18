@@ -7,4 +7,4 @@ go 1.21
 -- a.go --
 package   m
 -- match/stdout --
-gofmt -l -w a\.go$
+gofmt(\.exe)? -l -w a\.go$

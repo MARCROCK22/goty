@@ -1,0 +1,2 @@
+# The tests compare files byte by byte, on Windows too.
+* -text

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"goty/internal/syntax/scanner"
+	"goty/internal/testutil"
 	"goty/internal/transpile"
 )
 
@@ -61,12 +62,12 @@ func f(x int, c bool) (int, int) {
 	}
 	for name, src := range inputs {
 		t.Run(name, func(t *testing.T) {
-			const path = "/src/p.goty"
+			path := testutil.AbsPath("/src/p.goty")
 			res, _, err := translate(path, []byte(src), transpile.Build)
 			if err != nil {
 				t.Fatal(err)
 			}
-			srcTokens, outTokens := scan(path, []byte(src)), scan("/tmp/p.go", res.Go)
+			srcTokens, outTokens := scan(path, []byte(src)), scan(testutil.AbsPath("/tmp/p.go"), res.Go)
 			total, wrong := 0, 0
 			canBreak := true
 			for _, tok := range outTokens {
