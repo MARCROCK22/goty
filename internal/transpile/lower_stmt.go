@@ -127,6 +127,11 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	case *ast.DeferStmt:
 		list = append(list, s.Call)
 	case *ast.ExprStmt:
+		if x, ok := ast.Unparen(s.X).(*ast.TryExpr); ok && l.hoists[x] { // in the header of a statement
+			l.tryStmt(x)
+			l.gen("; ", s.End())
+			return nil
+		}
 		list = append(list, s.X)
 	case *ast.GoStmt:
 		list = append(list, s.Call)

@@ -21,7 +21,7 @@ import (
 
 // sampleConverted are the packages that TestConvertStd converts if
 // GOTY_CONFORMANCE is not full.
-var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "encoding/xml", "os/exec"}
+var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "encoding/xml", "os/exec", "os/user"}
 
 // TestConvertStd converts to "?" every error check that it can in packages of
 // the standard library, with the edits of the code action, and runs their own

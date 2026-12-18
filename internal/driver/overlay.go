@@ -26,9 +26,10 @@ import (
 
 // overlay is a translated set of .goty files ready to hand to the go command.
 type overlay struct {
-	path  string // the overlay JSON file, for -overlay
-	dir   string // temporary directory holding path and the translated files
-	files []translated
+	path    string   // the overlay JSON file, for -overlay
+	dir     string   // temporary directory holding path and the translated files
+	modules []string // the directories of the main modules
+	files   []translated
 
 	// errors holds the messages of the errors in stubs, by their number: see
 	// transpile.Source.Stub.
@@ -45,6 +46,10 @@ type translated struct {
 	result *transpile.Result        // nil if the file does not have its translation yet
 	broken bool                     // result is not the translation, but something for go to find the errors, or that it will not compile
 	path   string                   // the file with the translation
+
+	// added is how many bytes the one in path has that result does not, all in
+	// the package clause: see writeForVet.
+	added int
 }
 
 // unparsed returns the source without its tree, for what only needs the text.
@@ -279,7 +284,7 @@ func (set *sources) write(workDir string, translate func(*translated) error) (*o
 	if err != nil {
 		return nil, err
 	}
-	ov := &overlay{dir: tmp, path: filepath.Join(tmp, overlayName)}
+	ov := &overlay{dir: tmp, path: filepath.Join(tmp, overlayName), modules: set.modules}
 	fail := func(err error) (*overlay, error) {
 		ov.remove()
 		return nil, err

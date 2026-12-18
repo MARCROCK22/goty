@@ -280,8 +280,16 @@ func (l *lowerer) resultTypes() []types.Type {
 // that of the results of a function.
 func (l *lowerer) tryType(e *ast.TryExpr) code {
 	results, ok := l.tryResults(e)
-	if t := l.types.Info.TypeOf(e.X); !ok && t != nil { // see notTry
-		results = []types.Type{t}
+	if !ok { // see notTry
+		switch t := l.types.Info.TypeOf(e.X).(type) {
+		case nil:
+		case *types.Tuple:
+			for v := range t.Variables() {
+				results = append(results, v.Type())
+			}
+		default:
+			results = append(results, types.Default(t))
+		}
 	}
 	var list []string
 	for _, t := range results {

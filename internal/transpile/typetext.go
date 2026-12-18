@@ -78,7 +78,7 @@ func (n *typeNamer) visit(t types.Type) {
 	switch t := t.(type) {
 	case *types.Basic:
 		switch t.Kind() {
-		case types.Invalid:
+		case types.Invalid, types.UntypedNil:
 			n.problem = invalidType
 			return
 		case types.UnsafePointer:

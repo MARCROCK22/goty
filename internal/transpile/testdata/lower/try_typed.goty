@@ -135,3 +135,24 @@ var literal = func() error {
 	run()?
 	return nil
 }
+
+// Calls alone in the header of a statement.
+func headers(a any, ok bool) error {
+	if run()?; ok {
+		num("a")?
+	} else if num("b")? "b"; !ok {
+		run()?
+	}
+	if (two()?); num("c")? > 1 {
+		run()?
+	}
+	for run()?; ok; {
+	}
+	for num("d")?; num("e")? > 1; run()? {
+	}
+	switch two()?; ok {
+	}
+	switch run()?; a.(type) {
+	}
+	return nil
+}

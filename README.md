@@ -84,7 +84,9 @@ that editors send work this way too. A `.goty` file from the overlay is
 translated under the name of its backing file, as go compiles a `.go` file from
 an overlay: errors name that file, its relative `//line` directives are resolved
 against its directory, and `go vet`, which reads the files of cgo packages again
-from disk, finds it (`e2e/testdata/overlay_goty_cgo_vet.txtar`).
+from disk, finds it (`e2e/testdata/overlay_goty_cgo_vet.txtar`). For
+files with goty's syntax, `go vet` reads the translation instead
+(`e2e/testdata/vet_cgo_syntax.txtar`).
 
 ### Coverage
 

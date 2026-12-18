@@ -440,3 +440,74 @@ var literal = func() error {
 	}
 	return nil
 }
+
+// Calls alone in the header of a statement.
+func headers(a any, ok bool) error {
+	if err := run(); err != nil {
+		return err
+	}
+	if ok {
+		if _, err := num("a"); err != nil {
+			return err
+		}
+	} else {
+		if _, err := num("b"); err != nil {
+			return fmt.Errorf("b: %w", err)
+		}
+		if !ok {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+	}
+	{
+		if _, _, err := two(); err != nil {
+			return err
+		}
+		tmp1, err := num("c")
+		if err != nil {
+			return err
+		}
+		if tmp1 > 1 {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+	}
+	if err := run(); err != nil {
+		return err
+	}
+	for ok {
+	}
+	tmp2 := true
+	if _, err := num("d"); err != nil {
+		return err
+	}
+	for {
+		if tmp2 {
+			tmp2 = false
+		} else {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+		tmp3, err := num("e")
+		if err != nil {
+			return err
+		}
+		if !(tmp3 > 1) {
+			break
+		}
+	}
+	if _, _, err := two(); err != nil {
+		return err
+	}
+	switch ok {
+	}
+	if err := run(); err != nil {
+		return err
+	}
+	switch a.(type) {
+	}
+	return nil
+}
