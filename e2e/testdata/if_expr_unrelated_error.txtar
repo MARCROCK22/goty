@@ -1,0 +1,20 @@
+# A package with errors does not matter to a command about others.
+goty run ./good
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- good/main.goty --
+package main
+
+func main() { println(if len("a") == 1 { "good" } else { "bad" }) }
+-- syntax/syntax.goty --
+package syntax
+
+var x = if true { 1 }
+-- types/types.goty --
+package types
+
+var x = if true { 1 } else { "a" }
+-- want/stderr --
+good

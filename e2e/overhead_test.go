@@ -14,8 +14,9 @@ import (
 
 // TestOverhead measures what goty adds to go build and go test. It runs the
 // same commands with go on a module, with goty on the same module, and with
-// goty on a copy of the module where every file is a .goty file, taking turns,
-// and prints the median times. It runs only with GOTY_OVERHEAD=1;
+// goty on a copy of the module where every file is a .goty file, and on another
+// where the translation of each one depends on types too, taking turns, and
+// prints the median times. It runs only with GOTY_OVERHEAD=1;
 // GOTY_OVERHEAD_N sets the number of rounds.
 func TestOverhead(t *testing.T) {
 	if os.Getenv("GOTY_OVERHEAD") != "1" {
@@ -28,15 +29,17 @@ func TestOverhead(t *testing.T) {
 	const packages, filesPerPackage = 50, 10
 	runs := []struct {
 		name, tool, ext string
+		typed           bool
 		dir             string
 	}{
 		{name: "go, .go", tool: "go", ext: ".go"},
 		{name: "goty, .go", tool: gotyBin, ext: ".go"},
 		{name: "goty, .goty", tool: gotyBin, ext: ".goty"},
+		{name: "goty, .goty with types", tool: gotyBin, ext: ".goty", typed: true},
 	}
 	for i := range runs {
 		runs[i].dir = t.TempDir()
-		writeOverheadModule(t, runs[i].dir, runs[i].ext, packages, filesPerPackage)
+		writeOverheadModule(t, runs[i].dir, runs[i].ext, runs[i].typed, packages, filesPerPackage)
 	}
 
 	ops := []struct {
@@ -107,8 +110,9 @@ func TestOverhead(t *testing.T) {
 }
 
 // writeOverheadModule writes a module of packages that import the one before,
-// with a test each, and a program that imports the last.
-func writeOverheadModule(t *testing.T, dir, ext string, packages, files int) {
+// with a test each, and a program that imports the last. If typed, each file has
+// an if expression whose translation depends on types.
+func writeOverheadModule(t *testing.T, dir, ext string, typed bool, packages, files int) {
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.22\n")
 	writeFile(t, filepath.Join(dir, "main"+ext), fmt.Sprintf("package main\n\nimport \"example.com/m/p%d\"\n\nfunc main() { println(p%d.F0(1)) }\n", packages-1, packages-1))
 	for p := range packages {
@@ -125,7 +129,11 @@ func writeOverheadModule(t *testing.T, dir, ext string, packages, files int) {
 				fmt.Fprintf(&b, "func F%d(n int) int { return n }\n", f)
 			}
 			for i := range 50 {
-				fmt.Fprintf(&b, "\n// G%d_%d adds up to n.\nfunc G%d_%d(n int) (sum int) {\n\tfor i := 0; i < n; i++ {\n\t\tif i%%2 == 0 {\n\t\t\tsum += i\n\t\t}\n\t}\n\treturn sum\n}\n", f, i, f, i)
+				body := "sum += i"
+				if typed && i == 0 {
+					body = "n := if i > 5 { n } else { 5 }\n\t\t\tsum += i + n - n"
+				}
+				fmt.Fprintf(&b, "\n// G%d_%d adds up to n.\nfunc G%d_%d(n int) (sum int) {\n\tfor i := 0; i < n; i++ {\n\t\tif i%%2 == 0 {\n\t\t\t%s\n\t\t}\n\t}\n\treturn sum\n}\n", f, i, f, i, body)
 			}
 			writeFile(t, filepath.Join(pkgDir, fmt.Sprintf("f%d%s", f, ext)), b.String())
 		}

@@ -68,6 +68,8 @@ type parser struct {
 	inRhs   bool // if set, the parser is parsing a rhs expression
 
 	imports []*ast.ImportSpec // list of imports
+	goty    bool              // goty: the source uses goty's syntax
+	newLine bool              // goty: the token before is the semicolon of a line break
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -238,6 +240,7 @@ func (p *parser) next() {
 	p.leadComment = nil
 	p.lineComment = nil
 	prev := p.pos
+	p.newLine = p.tok == token.SEMICOLON && p.lit == "\n" // goty:
 	p.next0()
 
 	if p.tok == token.COMMENT {
@@ -1494,6 +1497,11 @@ func (p *parser) parseOperand() ast.Expr {
 
 	case token.FUNC:
 		return p.parseFuncTypeOrLit()
+
+	case token.IF: // goty:
+		if p.startsIfExpr() {
+			return p.parseIfExpr()
+		}
 	}
 
 	if typ := p.tryIdentOrType(); typ != nil { // do not consume trailing type parameters
@@ -2921,6 +2929,7 @@ func (p *parser) parseFile() *ast.File {
 		Imports:   p.imports,
 		Comments:  p.comments,
 		GoVersion: p.goVersion,
+		Goty:      p.goty, // goty:
 	}
 	var declErr func(token.Pos, string)
 	if p.mode&DeclarationErrors != 0 {

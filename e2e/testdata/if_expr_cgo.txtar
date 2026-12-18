@@ -1,0 +1,25 @@
+# If expressions work with cgo.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+/*
+static int add(int a, int b) { return a + b; }
+typedef struct { int x; } point;
+*/
+import "C"
+
+import "fmt"
+
+func main() {
+	n := if C.add(1, 1) == 2 { C.add(2, 3) } else { C.int(0) }
+	p := if n > 0 { C.point{x: n} } else { C.point{} }
+	fmt.Println(n, int(p.x), if n == 5 { "five" } else { "other" })
+}
+-- want/stdout --
+5 5 five

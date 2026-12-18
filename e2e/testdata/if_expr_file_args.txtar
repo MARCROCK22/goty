@@ -1,0 +1,21 @@
+# Files named on the command line are their package.
+goty run main.goty size.go arg
+-- main.goty --
+package main
+
+import "os"
+
+func main() {
+	n := if len(os.Args) > 1 { size } else { 0 }
+	println(n, os.Args[1])
+}
+-- size.go --
+package main
+
+const size uint8 = 7
+-- broken.goty --
+package main
+
+var x = if {
+-- want/stderr --
+7 arg

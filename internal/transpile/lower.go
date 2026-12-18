@@ -1,0 +1,559 @@
+package transpile
+
+import (
+	"errors"
+	"fmt"
+	"go/token"
+	"runtime/debug"
+	"slices"
+	"strconv"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/types"
+)
+
+// Lowering: from goty's own syntax to Go.
+//
+// Go has no expression for most of what goty adds, so a statement that uses it
+// becomes several. The value of an if expression, for example, goes into a
+// variable first:
+//
+//	f(a(), if c { x } else { y })
+//
+//	tmp1 := a(); var tmp2 int; if c { tmp2 = x } else { tmp2 = y }; f(tmp1, tmp2)
+//
+// What comes out must do the same things in the same order. Go fixes the order
+// of calls, receive operations and the operands of && and ||, and goty that of
+// its own expressions with them: from left to right. So the calls before an
+// expression that moves out of its statement move too, and what depends on a
+// condition moves into an if statement with it. Reading a variable has no
+// place in that order, as in Go.
+//
+// The rest of the source is copied as it is, with its comments and lines, and
+// what is added goes on the line of what it is for. No line of the source gets
+// lost for a debugger, and gofmt lays the result out when somebody wants to
+// read it.
+
+// errNeedTypes is the error of a translation that depends on the types of the
+// package.
+var errNeedTypes = errors.New("the translation needs types")
+
+// errTypes is the error of a translation that needs the type of an expression
+// that has none, as the type checker has reported.
+var errTypes = errors.New("the package has type errors")
+
+// lowerError is a problem in the code that only the translation finds.
+type lowerError struct {
+	pos token.Pos
+	msg string
+}
+
+func (e *lowerError) Error() string { return e.msg }
+
+// A lowerer translates a file.
+type lowerer struct {
+	*Source
+	mode  Mode
+	types *Types // nil if not known
+
+	out *code // where the statements go
+
+	// changes holds the nodes that have syntax of goty inside. The rest is
+	// copied.
+	changes map[ast.Node]bool
+	// inTypes holds the expressions of goty in types, where Go wants constants,
+	// so there is an error in the file. They are in the order of the source.
+	inTypes []*ast.IfExpr
+	// hoists holds, among them, the expressions and statements that have an
+	// expression that moves to a statement of its own, before the one where it
+	// is; but not those that only have it in the body of a function literal,
+	// or in the body of a statement.
+	hoists map[ast.Node]bool
+
+	names    map[string]bool             // the names in the file
+	declared map[string]bool             // those that the file declares, anywhere
+	temps    int                         // the number of names made in the declaration
+	known    map[*ast.IfExpr]code        // types written in the source
+	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
+	starts   map[*ast.LabeledStmt]string // the names for those labels
+	imports  []addedImport
+	aliases  []string // declarations to add at the end of the file
+
+	fn       *function // around the code; nil outside functions
+	closures bool      // there is no statement around the code
+	label    code      // the label to write before the next for, switch or select
+
+	problems []*lowerError // in an Editor translation, which goes on after them
+}
+
+// A function is what the code in the body of a function needs to know of it.
+type function struct {
+	results int  // how many
+	hasGoto bool // has goto statements
+}
+
+// lower returns the pieces of the translation.
+//
+// An Editor translation takes files with errors, so that the editor helps while
+// somebody writes them: what is wrong is translated in some way that keeps the
+// rest in its place. problems has what would be wrong in a Build translation and
+// neither the parser nor the type checker report.
+func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError, err error) {
+	l := &lowerer{
+		Source:   f,
+		mode:     mode,
+		types:    t,
+		changes:  make(map[ast.Node]bool),
+		hoists:   make(map[ast.Node]bool),
+		names:    make(map[string]bool),
+		declared: make(map[string]bool),
+		known:    make(map[*ast.IfExpr]code),
+		gotos:    make(map[*ast.BranchStmt]string),
+		starts:   make(map[*ast.LabeledStmt]string),
+	}
+	defer func() {
+		e := recover()
+		if e == nil {
+			return
+		}
+		var le *lowerError
+		switch known, _ := e.(error); {
+		case known == errNeedTypes, known == errTypes, errors.As(known, &le):
+			pieces, err = nil, known
+		case mode == Editor:
+			pieces, err = nil, fmt.Errorf("internal error: %v\n%s", e, debug.Stack())
+		default:
+			panic(e)
+		}
+	}()
+
+	l.inspect()
+	if l.inTypes != nil {
+		l.fail(l.inTypes[0])
+	}
+	l.out = new(code)
+	pos := l.File.Pos(f.skipFor(mode))
+	nameEnd := f.AST.Name.End()
+	l.copy(pos, nameEnd)
+	imports := len(*l.out) // where to add them
+	pos = nameEnd
+	for _, d := range f.AST.Decls {
+		if l.changes[d] {
+			l.copy(pos, d.Pos())
+			l.decl(d)
+			pos = d.End()
+		}
+	}
+	end := l.File.Pos(l.File.Size())
+	l.copy(pos, end)
+
+	pieces = *l.out
+	if l.imports != nil {
+		var c code
+		for _, imp := range l.imports {
+			c = append(c, gen("; import "+imp.name+" "+strconv.Quote(imp.path), l.offset(nameEnd))...)
+		}
+		pieces = append(pieces[:imports:imports], append(c, pieces[imports:]...)...)
+	}
+	for _, a := range l.aliases {
+		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
+	}
+	return pieces, l.problems, nil
+}
+
+// Writing code.
+
+func (l *lowerer) offset(pos token.Pos) int { return l.File.Offset(pos) }
+
+// source returns the code from from to to as it is in the source.
+func (l *lowerer) source(from, to token.Pos) code {
+	if from >= to || !from.IsValid() {
+		return nil
+	}
+	var c code
+	all := l.inTypes
+	for i, e := range all { // in an Editor translation
+		if from <= e.Pos() && e.End() <= to {
+			c = append(c, l.source(from, e.Pos())...)
+			l.inTypes = slices.Concat(all[:i], all[i+1:])
+			c = append(c, l.closure(e)...)
+			l.inTypes = all
+			from = e.End()
+		}
+	}
+	if from >= to {
+		return c
+	}
+	return append(c, piece{kind: copied, start: l.offset(from), end: l.offset(to)})
+}
+
+// add writes code.
+func (l *lowerer) add(c code) { *l.out = append(*l.out, c...) }
+
+// markAt writes a Mark for pos.
+func (l *lowerer) markAt(pos token.Pos) { l.add(mark(l.offset(pos))) }
+
+// copy writes the code from from to to as it is in the source.
+func (l *lowerer) copy(from, to token.Pos) { l.add(l.source(from, to)) }
+
+// gen writes text that belongs at pos.
+func (l *lowerer) gen(text string, pos token.Pos) { l.add(gen(text, l.offset(pos))) }
+
+// capture returns what write writes.
+func (l *lowerer) capture(write func()) code {
+	saved := l.out
+	defer func() { l.out = saved }()
+	l.out = new(code)
+	write()
+	return *l.out
+}
+
+// newName returns a name for a variable the translation adds to a function, one
+// that the file does not use.
+func (l *lowerer) newName() string {
+	for {
+		l.temps++
+		if name := l.prefix() + strconv.Itoa(l.temps); !l.names[name] {
+			return name
+		}
+	}
+}
+
+// prefix returns the prefix of the names the translation adds.
+func (l *lowerer) prefix() string {
+	if l.mode == Editor {
+		return EditorPrefix
+	}
+	return "tmp"
+}
+
+// unusedName returns a name that begins with prefix and nothing in the file
+// has.
+func (l *lowerer) unusedName(prefix string) string {
+	for i := 1; ; i++ {
+		if name := prefix + strconv.Itoa(i); !l.names[name] {
+			l.names[name] = true
+			return name
+		}
+	}
+}
+
+// ref returns the code for name, which holds the value of e.
+func (l *lowerer) ref(name string, e ast.Expr) code {
+	return code{{kind: generated, start: l.offset(e.Pos()), end: l.offset(e.End()), text: name}}
+}
+
+// define writes a statement that stores the value of e, whose code is c, in a
+// new variable, and returns the code for the variable.
+func (l *lowerer) define(e ast.Expr, c code) code {
+	name := l.newName()
+	l.gen(name+" := ", e.Pos())
+	l.add(c)
+	l.gen("; ", e.End())
+	return l.ref(name, e)
+}
+
+// Looking for the syntax to translate.
+
+// inspect fills in the maps of the lowerer.
+func (l *lowerer) inspect() {
+	var stack []ast.Node
+	type jumps struct{ gotos, others map[string]bool } // the labels used in a function
+	var funcs []*jumps
+	var labels []func() // to call at the end
+	ast.Inspect(l.AST, func(n ast.Node) bool {
+		if n == nil {
+			switch stack[len(stack)-1].(type) {
+			case *ast.FuncDecl, *ast.FuncLit:
+				funcs = funcs[:len(funcs)-1]
+			}
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		declare := func(names ...*ast.Ident) {
+			for _, id := range names {
+				if id != nil {
+					l.declared[id.Name] = true
+				}
+			}
+		}
+		declareExprs := func(tok token.Token, list ...ast.Expr) {
+			for _, e := range list {
+				if id, ok := e.(*ast.Ident); ok && tok == token.DEFINE {
+					declare(id)
+				}
+			}
+		}
+		switch n := n.(type) {
+		case *ast.Ident:
+			l.names[n.Name] = true
+		case *ast.ImportSpec:
+			declare(n.Name)
+		case *ast.ValueSpec:
+			declare(n.Names...)
+		case *ast.TypeSpec:
+			declare(n.Name)
+		case *ast.Field:
+			declare(n.Names...)
+		case *ast.AssignStmt:
+			declareExprs(n.Tok, n.Lhs...)
+		case *ast.RangeStmt:
+			declareExprs(n.Tok, n.Key, n.Value)
+		case *ast.FuncDecl:
+			if n.Recv == nil {
+				declare(n.Name)
+			}
+			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
+		case *ast.FuncLit:
+			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
+		case *ast.BranchStmt:
+			if n.Label != nil && n.Tok == token.GOTO {
+				funcs[len(funcs)-1].gotos[n.Label.Name] = true
+			} else if n.Label != nil {
+				funcs[len(funcs)-1].others[n.Label.Name] = true
+			}
+		case *ast.LabeledStmt:
+			// A label stays at the loop it is for. If there are also goto
+			// statements to it, they need one before what moves out of the
+			// loop statement.
+			fn, body := funcs[len(funcs)-1], innermostBody(stack)
+			labels = append(labels, func() {
+				name := n.Label.Name
+				if l.hoists[n.Stmt] && fn.gotos[name] && fn.others[name] {
+					l.starts[n] = l.unusedName(name)
+					l.renameGotos(body, name, l.starts[n])
+				}
+			})
+		case *ast.IfExpr:
+			l.mark(stack)
+		}
+		return true
+	})
+	for _, f := range labels {
+		f()
+	}
+}
+
+// innermostBody returns the body of the innermost function in stack.
+func innermostBody(stack []ast.Node) *ast.BlockStmt {
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch n := stack[i].(type) {
+		case *ast.FuncDecl:
+			return n.Body
+		case *ast.FuncLit:
+			return n.Body
+		}
+	}
+	return nil
+}
+
+// renameGotos makes the goto statements to a label in the body of a function go
+// to another.
+func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
+	var stack []ast.Node
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case nil:
+			stack = stack[:len(stack)-1]
+			return true
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			if n.Tok == token.GOTO && n.Label.Name == label {
+				l.gotos[n] = name
+				l.changes[n] = true
+				for _, m := range stack {
+					l.changes[m] = true
+				}
+			}
+		}
+		stack = append(stack, n)
+		return true
+	})
+}
+
+// mark records the nodes around the last one of stack, an expression that
+// becomes statements: see changes and hoists.
+func (l *lowerer) mark(stack []ast.Node) {
+	for _, n := range stack {
+		l.changes[n] = true
+	}
+	if l.mode != reference {
+		l.hoists[stack[len(stack)-1]] = true
+	}
+	clause := false
+	inType := func() {
+		if e := stack[len(stack)-1].(*ast.IfExpr); len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos() {
+			l.inTypes = append(l.inTypes, e)
+		}
+	}
+	for i := len(stack) - 2; i >= 0; i-- {
+		child := stack[i+1]
+		switch n := stack[i].(type) {
+		case *ast.FuncLit:
+			return
+		case *ast.ArrayType, *ast.Field, *ast.TypeSpec:
+			inType()
+		case *ast.CompositeLit:
+			if child == n.Type {
+				inType()
+			}
+		case *ast.TypeAssertExpr:
+			if child == n.Type {
+				inType()
+			}
+		case *ast.ValueSpec:
+			if child == n.Type {
+				inType()
+			}
+		case *ast.BlockStmt:
+			if !clause { // otherwise, the one of a switch or select statement
+				return
+			}
+		case *ast.CaseClause:
+			if _, ok := child.(ast.Stmt); ok {
+				return
+			}
+			clause = true
+		case *ast.CommClause:
+			if child != n.Comm {
+				return
+			}
+			clause = true
+		case *ast.LabeledStmt:
+			return
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			if l.mode != reference {
+				l.hoists[n] = true
+			}
+			return
+		}
+		if l.mode != reference {
+			l.hoists[stack[i]] = true
+		}
+	}
+}
+
+// typeOf returns the type of an expression, as code to declare a variable with
+// it at the place of the expression.
+func (l *lowerer) typeOf(e ast.Expr) code {
+	if e, ok := ast.Unparen(e).(*ast.IfExpr); ok {
+		if c, ok := l.known[e]; ok {
+			return c.repeat()
+		}
+	}
+	info := l.needTypes()
+	t := info.TypeOf(e)
+	if t == nil {
+		t = info.TypeOf(ast.Unparen(e))
+	}
+	text := ""
+	if t != nil && t != types.Typ[types.UntypedNil] {
+		var err *lowerError
+		if text, err = l.typeText(types.Default(t), e.Pos()); err != nil {
+			if l.mode != Editor {
+				panic(err)
+			}
+			l.problems = append(l.problems, err)
+		}
+	}
+	if text == "" {
+		if l.mode != Editor {
+			panic(errTypes)
+		}
+		text = "any"
+	}
+	return gen(text, l.offset(e.Pos()))
+}
+
+// needTypes returns what the type checker knows of the package. If it has not
+// run, the translation stops there.
+func (l *lowerer) needTypes() *types.Info {
+	if l.types == nil {
+		panic(errNeedTypes)
+	}
+	return l.types.Info
+}
+
+// fail stops the translation because of e, something that is not valid for a
+// reason that the parser or the type checker reports. An Editor translation goes
+// on.
+func (l *lowerer) fail(e ast.Node) {
+	l.needTypes()
+	if l.mode != Editor {
+		panic(errTypes)
+	}
+}
+
+// Declarations.
+
+func (l *lowerer) decl(d ast.Decl) {
+	l.temps = 0
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		if d.Body == nil {
+			l.copy(d.Pos(), d.End())
+			return
+		}
+		l.copy(d.Pos(), d.Body.Pos())
+		l.body(d.Type, d.Body)
+	case *ast.GenDecl:
+		if d.Tok != token.VAR {
+			l.fail(d) // what has to be a constant is not
+		}
+		if d.Tok == token.TYPE {
+			l.copy(d.Pos(), d.End())
+			return
+		}
+		l.closures = true
+		pos := d.Pos()
+		for _, s := range d.Specs {
+			s := s.(*ast.ValueSpec)
+			l.knowTypes(s)
+			c := l.operands(pos, s.End(), s.Values)
+			l.add(c)
+			pos = s.End()
+		}
+		l.copy(pos, d.End())
+		l.closures = false
+	default:
+		panic(fmt.Sprintf("transpile: unexpected %T", d))
+	}
+}
+
+// knowTypes records the type that s, the declaration of variables, gives to
+// its values.
+func (l *lowerer) knowTypes(s *ast.ValueSpec) {
+	if s.Type == nil || len(s.Names) != len(s.Values) {
+		return
+	}
+	for _, v := range s.Values {
+		if e, ok := ast.Unparen(v).(*ast.IfExpr); ok {
+			l.known[e] = l.source(s.Type.Pos(), s.Type.End())
+		}
+	}
+}
+
+// body writes the body of a function of type typ.
+func (l *lowerer) body(typ *ast.FuncType, body *ast.BlockStmt) {
+	savedFn, savedClosures, savedLabel := l.fn, l.closures, l.label
+	defer func() { l.fn, l.closures, l.label = savedFn, savedClosures, savedLabel }()
+	l.fn, l.closures, l.label = new(function), false, nil
+
+	if typ.Results != nil {
+		l.fn.results = typ.Results.NumFields()
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			if n.Tok == token.GOTO {
+				l.fn.hasGoto = true
+			}
+		}
+		return !l.fn.hasGoto
+	})
+	l.block(body)
+}

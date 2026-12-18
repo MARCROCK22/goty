@@ -9,14 +9,14 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/scanner"
 	"go/token"
 	"goty/internal/cover/coverage"
 	"goty/internal/cover/coverage/encodemeta"
 	"goty/internal/cover/coverage/slicewriter"
 	"goty/internal/cover/edit"
+	"goty/internal/syntax/ast" // goty: instead of go/ast, like the other two
+	"goty/internal/syntax/parser"
+	"goty/internal/syntax/scanner"
 	"io"
 	"os"
 	"path/filepath"
@@ -299,8 +299,8 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		if elseOffset < 0 {
 			panic("lost else")
 		}
-		f.edit.Insert(elseOffset+4, "{")
-		f.edit.Insert(f.offset(n.Else.End()), "}")
+		f.insert(elseOffset+4, "{")
+		f.insert(f.offset(n.Else.End()), "}")
 
 		// We just created a block, now walk it.
 		// Adjust the position of the new block to start after
@@ -412,6 +412,23 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		flit := true
 		f.postFunc(n, fname, flit, n.Body)
 		return nil
+
+	// goty: each branch of an if expression is a block, as if it were a
+	// statement.
+	case *ast.IfExpr:
+		if f.fn.counterVar == "" {
+			p := f.fset.Position(n.Pos())
+			fname := fmt.Sprintf("if.L%d.C%d", p.Line, p.Column)
+			f.preFunc(n, fname)
+			if f.pkg.config.Granularity != "perfunc" {
+				ast.Walk(f, n)
+			}
+			flit := true
+			f.postFunc(n, fname, flit, nil)
+			return nil
+		}
+	case *ast.Branch:
+		f.addCounters(n.Lbrace, n.Lbrace+1, n.Rbrace+1, []ast.Stmt{&ast.ExprStmt{X: n.X}}, true)
 	}
 	return f
 }
@@ -507,12 +524,41 @@ func (f *File) postFunc(fn ast.Node, funcname string, flit bool, body *ast.Block
 	// appear before any counter updates, so use a hack to ensure that this edit
 	// applies before the edit corresponding to the prolog counter update.
 
+	if body == nil {
+		// goty: the function is an if expression.
+		f.insert(f.offset(fn.Pos()), regHook+" ; ")
+		f.fn.counterVar = ""
+		return
+	}
+
 	boff := f.offset(body.Pos())
 	ipos := f.fset.File(body.Pos()).Pos(boff)
 	ip := f.offset(ipos)
-	f.edit.Replace(ip, ip+1, string(f.content[ipos-1])+regHook+" ; ")
+	for _, i := range f.insertions(ip + 1) { // goty: there can be a translation
+		f.edit.Replace(i-1, i, string(f.content[ipos-1])+regHook+" ; ")
+	}
 
 	f.fn.counterVar = ""
+}
+
+// insertions returns where to write in the output what goes before an offset
+// of the source.
+//
+// goty: in cmd/cover, that is the offset.
+func (f *File) insertions(off int) []int {
+	if f.src.Translation != nil {
+		return f.src.Translation.Insertions(off)
+	}
+	return []int{off}
+}
+
+// insert writes text before the code at an offset of the source.
+//
+// goty: cmd/cover calls f.edit.Insert.
+func (f *File) insert(off int, text string) {
+	for _, i := range f.insertions(off) {
+		f.edit.Insert(i, text)
+	}
 }
 
 // annotate instruments the source files of a package.
@@ -543,6 +589,14 @@ func (p *Package) annotate(names []string, outputfiles []string, source func(str
 func (p *Package) annotateFile(src *Source, fd io.Writer) error {
 	fset := token.NewFileSet()
 	name, content := src.Name, src.Content
+	output := content // goty: what to instrument
+	if t := src.Translation; t != nil {
+		output = t.Content
+		if t.Broken {
+			fmt.Fprintf(fd, "//line %s:1:1\n%s", src.LineName, output)
+			return nil
+		}
+	}
 	parsedFile, err := parser.ParseFile(fset, name, content, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return fmt.Errorf("%s: %s", name, err)
@@ -553,7 +607,7 @@ func (p *Package) annotateFile(src *Source, fd io.Writer) error {
 		name:    name,
 		src:     src,
 		content: content,
-		edit:    edit.NewBuffer(content),
+		edit:    edit.NewBuffer(output),
 		astFile: parsedFile,
 		mdb:     p.mdb,
 		pkg:     p,
@@ -568,12 +622,12 @@ func (p *Package) annotateFile(src *Source, fd io.Writer) error {
 		// sync/atomic package itself, in which case we can refer to
 		// functions directly without an import prefix. See also #57445.
 		if p.config.PkgPath != "sync/atomic" {
-			file.edit.Insert(file.offset(file.astFile.Name.End()),
+			file.insert(file.offset(file.astFile.Name.End()),
 				fmt.Sprintf("; import %s %q", atomicPackageName, atomicPackagePath))
 		}
 	}
 	if p.config.PkgName == "main" {
-		file.edit.Insert(file.offset(file.astFile.Name.End()),
+		file.insert(file.offset(file.astFile.Name.End()),
 			"; import _ \"runtime/coverage\"")
 	}
 
@@ -615,10 +669,8 @@ func (f *File) newCounter(start, end token.Pos, numStmt int) string {
 		panic("internal error: counter var unset")
 	}
 	stmt := f.pkg.counterStmt(f, fmt.Sprintf("%s[%d]", f.fn.counterVar, slot))
-	// Physical positions, ignoring //line directives.
-	// goty: in the .goty file, if the file is a translation.
-	stpos := f.sourcePosition(start)
-	enpos := f.sourcePosition(end)
+	stpos := f.position(start)
+	enpos := f.position(end)
 	stpos, enpos = f.pkg.dedup(stpos, enpos)
 	unit := coverage.CoverableUnit{
 		StLine:  uint32(stpos.Line),
@@ -648,7 +700,7 @@ func (f *File) addCounters(pos, insertPos, blockEnd token.Pos, list []ast.Stmt, 
 	// or we will add a counter to an empty statement list after, say, a return statement.
 	if len(list) == 0 {
 		r := f.codeRanges(insertPos, blockEnd)[0]
-		f.edit.Insert(f.offset(r.pos), f.newCounter(r.pos, r.end, 0)+";")
+		f.insert(f.offset(r.pos), f.newCounter(r.pos, r.end, 0)+";")
 		return
 	}
 	// Make a copy of the list, as we may mutate it and should leave the
@@ -706,7 +758,7 @@ func (f *File) addCounters(pos, insertPos, blockEnd token.Pos, list []ast.Stmt, 
 				if i == 0 {
 					insertOffset = f.offset(insertPos)
 				}
-				f.edit.Insert(insertOffset, f.newCounter(r.pos, r.end, r.numStmt)+";")
+				f.insert(insertOffset, f.newCounter(r.pos, r.end, r.numStmt)+";")
 			}
 		}
 		list = list[last:]
@@ -767,6 +819,16 @@ func (f *File) statementBoundary(s ast.Stmt) token.Pos {
 	case *ast.LabeledStmt:
 		return f.statementBoundary(s.Stmt)
 	case *ast.RangeStmt:
+		// goty: cmd/cover does not look here.
+		if f.astFile.Goty {
+			for _, e := range []ast.Expr{s.Key, s.Value} {
+				if e != nil {
+					if found, pos := hasFuncLiteral(e); found {
+						return pos
+					}
+				}
+			}
+		}
 		found, pos := hasFuncLiteral(s.X)
 		if found {
 			return pos
@@ -788,6 +850,11 @@ func (f *File) statementBoundary(s ast.Stmt) token.Pos {
 		found, pos := hasFuncLiteral(s.Init)
 		if found {
 			return pos
+		}
+		if f.astFile.Goty { // goty: cmd/cover does not look here
+			if found, pos := hasFuncLiteral(s.Assign); found {
+				return pos
+			}
 		}
 		return s.Body.Lbrace
 	}
@@ -863,6 +930,11 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 	case *ast.FuncLit:
 		*f = funcLitFinder(n.Body.Lbrace)
 		return nil // Prune search.
+	case *ast.Branch:
+		// goty: the block of a branch of an if expression is like the body of a
+		// function literal.
+		*f = funcLitFinder(n.Lbrace)
+		return nil
 	}
 	return f
 }
@@ -879,18 +951,6 @@ func (f *File) position(pos token.Pos) token.Position {
 // offset translates a token position into a 0-indexed byte offset.
 func (f *File) offset(pos token.Pos) int {
 	return f.position(pos).Offset
-}
-
-// sourcePosition returns the position that coverage data gives for pos.
-//
-// goty: that is the position in the .goty file, if f is the translation of
-// one; cmd/cover uses position.
-func (f *File) sourcePosition(pos token.Pos) token.Position {
-	p := f.position(pos)
-	if f.src.Position != nil {
-		p.Line, p.Column = f.src.Position(p.Offset)
-	}
-	return p
 }
 
 // It is possible for positions to repeat when there is a line

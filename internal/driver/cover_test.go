@@ -29,8 +29,8 @@ func TestRunToolBadArguments(t *testing.T) {
 }
 
 // TestCoverSources checks what the toolexec mode reads back from the files
-// that coverWith writes: the translation without its //line directive, and the
-// positions of its offsets in the .goty file.
+// that coverWith writes: the source, and the translation without its //line
+// directive.
 func TestCoverSources(t *testing.T) {
 	goty := filepath.Join(t.TempDir(), "a.goty")
 	virtual := goName(goty)
@@ -49,7 +49,7 @@ func TestCoverSources(t *testing.T) {
 		goty:   goty,
 		source: goty,
 		text:   []byte(src),
-		result: &transpile.Result{Go: out, Map: m},
+		result: &transpile.Result{Go: out, Map: m, Marks: []transpile.Mark{{Src: x, Out: bytes.Index(out, []byte("y // why"))}}},
 		path:   filepath.Join(dir, "0_a.go"),
 	}}}
 	overlayData, err := json.Marshal(overlayJSON{Replace: map[string]string{
@@ -90,29 +90,30 @@ func TestCoverSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "package a\n\nfunc f() {\n\tx\n\ty // why\n}\n"; string(s.Content) != want {
-		t.Errorf("content:\n%s\nwant:\n%s", s.Content, want)
+	if want := "package a\n\nfunc f() {\n\tx\n\ty // why\n}\n"; string(s.Translation.Content) != want {
+		t.Errorf("translation:\n%s\nwant:\n%s", s.Translation.Content, want)
+	}
+	if string(s.Content) != src || s.Translation.Broken {
+		t.Errorf("content:\n%s\nbroken: %v", s.Content, s.Translation.Broken)
 	}
 	if s.Name != goty || s.LineName != goty {
 		t.Errorf("names %s and %s, want %s", s.Name, s.LineName, goty)
 	}
 	for _, tt := range []struct {
-		at           string
-		line, column int
+		at   string // in the source
+		want string // what follows in the translation
 	}{
-		{"package", 1, 1},
-		{"func", 3, 1},
-		{"{", 3, 10},
-		{"x", 4, 2},
-		{"y", 4, 2}, // generated: where what it replaces starts
-		{"// why", 4, 5},
-		{"}", 5, 1},
+		{"\n\tx?", "\n\tx\n"}, // after "{"
+		{"// why", "// why"},
+		{"}", "}"},
+		{"x?", "y // why"}, // a mark
 	} {
-		if line, column := s.Position(strings.Index(string(s.Content), tt.at)); line != tt.line || column != tt.column {
-			t.Errorf("position of %q: %d:%d, want %d:%d", tt.at, line, column, tt.line, tt.column)
+		var got []string
+		for _, off := range s.Translation.Insertions(strings.Index(src, tt.at)) {
+			got = append(got, string(s.Translation.Content[off:]))
 		}
-	}
-	if line, column := s.Position(len(s.Content)); line != 6 || column != 1 {
-		t.Errorf("position of the end: %d:%d, want 6:1", line, column)
+		if len(got) != 1 || !strings.HasPrefix(got[0], tt.want) {
+			t.Errorf("what goes before %q goes before %q", tt.at, got)
+		}
 	}
 }

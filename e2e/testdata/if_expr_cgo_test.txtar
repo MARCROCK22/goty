@@ -1,0 +1,67 @@
+# The tests of a package with C code.
+requires cgo
+goty test ./point
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- point/point.h --
+typedef struct { int x, y; } point;
+struct pair { point a; unsigned char b; };
+enum color { RED, GREEN = 5 };
+static point make_point(int x, int y) { point p = {x, y}; return p; }
+-- point/point.goty --
+package point
+
+/*
+#include <stdlib.h>
+#include "point.h"
+*/
+import "C"
+import "unsafe"
+
+type Point = C.point
+
+func Make(x, y int, swap bool) *Point {
+	p := if swap { C.make_point(C.int(y), C.int(x)) } else { C.make_point(C.int(x), C.int(y)) }
+	return &p
+}
+
+func X(p *Point) int { return int(p.x) }
+
+func Color(green bool) uint32 {
+	return if green { C.GREEN } else { C.RED }
+}
+
+func String(s string, ok bool) string {
+	c := if ok { C.CString(s) } else { nil }
+	if c == nil {
+		return "nil"
+	}
+	defer C.free(unsafe.Pointer(c))
+	return C.GoString(c)
+}
+
+func pair() (C.struct_pair, error) { return C.struct_pair{b: 'c'}, nil }
+-- point/other.goty --
+package point
+
+func b(ok bool) byte {
+	p, _ := pair()
+	q := if ok { p.b } else { 0 }
+	a := if ok { p.a } else { p.a }
+	return byte(q) + byte(a.x)
+}
+-- point/point_test.goty --
+package point
+
+import "testing"
+
+func Test(t *testing.T) {
+	p := if testing.Short() { nil } else { Make(1, 2, true) }
+	if X(p) != 2 {
+		t.Error(X(p))
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m/point\t

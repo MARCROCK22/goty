@@ -180,7 +180,7 @@ func runScenario(t *testing.T, sc *scenario) {
 	for _, req := range sc.requires {
 		switch req {
 		case "cgo":
-			if !cgoWorks() {
+			if !testutil.CgoWorks() {
 				t.Skip("cgo is not available")
 			}
 		default:
@@ -281,14 +281,14 @@ func runScenario(t *testing.T, sc *scenario) {
 }
 
 // baseEnv is the environment for goty: the test's own environment with the
-// settings that could change go's behaviour pinned down and the private build
-// cache.
+// settings that could change go's behaviour pinned down and private caches.
 func baseEnv() []string {
 	return append(os.Environ(),
 		"GOFLAGS=",
 		"GOTOOLCHAIN=local",
 		"GOWORK=",
 		"GOCACHE="+gocache,
+		"XDG_CACHE_HOME="+gocache, // for goty's own cache
 	)
 }
 
@@ -312,19 +312,6 @@ func normalize(s, work string) string {
 		s = strings.ReplaceAll(s, real, "$WORK")
 	}
 	return strings.ReplaceAll(s, work, "$WORK")
-}
-
-func cgoWorks() bool {
-	out, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
-	if err != nil {
-		return false
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) != 2 || fields[0] != "1" {
-		return false
-	}
-	_, err = exec.LookPath(fields[1])
-	return err == nil
 }
 
 // TestBuildThenRunBinary checks that a binary built by goty runs and that its

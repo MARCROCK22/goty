@@ -1,0 +1,44 @@
+# The errors in a package whose translation depends on types are those of the
+# source, where it has them.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+import "os"
+
+type T struct{}
+
+func f(ok bool) int {
+	a := if ok { 1 } else { "one" }
+	b := if ok { 1 } else { undefined }
+	var c string = if ok { "c" } else { T{} }
+	d := if 1 { b } else { b }
+	return if ok { a } else { nil }
+}
+
+func main() { println(f(true)) }
+-- other.go --
+package main
+
+var unused int = "other"
+-- good/good.goty --
+package good
+
+func Abs(n int) int { return if n < 0 { -n } else { n } }
+-- match/stdout --
+-- want/stderr --
+# example.com/m
+./main.goty:3:8: "os" imported and not used
+./main.goty:8:7: the branches of the if expression have different types: untyped int and untyped string
+./main.goty:9:26: undefined: undefined
+./main.goty:10:6: declared and not used: c
+./main.goty:10:38: cannot use T{} (value of struct type T) as string value in variable declaration
+./main.goty:11:2: declared and not used: d
+./main.goty:11:10: non-boolean condition in if expression
+./main.goty:12:28: cannot use nil as int value in return statement
+./other.go:3:18: cannot use "other" (untyped string constant) as int value in variable declaration

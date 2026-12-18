@@ -1,0 +1,25 @@
+# goty's errors have the names that the types of C have there, as go's.
+requires cgo
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.goty --
+package bad
+
+// static int one(void) { return 1; }
+import "C"
+
+func f(ok bool) {
+	n := if ok { C.one() } else { 2 }
+	var i int = n
+	m := if ok { i } else { C.one() }
+	println(m)
+}
+-- want/stdout --
+-- want/stderr --
+# example.com/m
+./bad.goty:8:14: cannot use n (variable of int32 type C.int) as int value in variable declaration
+./bad.goty:9:7: the branches of the if expression have different types: int and C.int

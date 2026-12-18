@@ -1,0 +1,34 @@
+# With coverage, go reports goty's errors where they are. The rest of the
+# package is instrumented.
+goty test -cover .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+func Pick(ok bool) int {
+	n := if ok { 1 } else { undefined }
+	return n
+}
+-- other.goty --
+package lib
+
+func Other(ok bool) string {
+	s := if ok { "a" } else { "b" }
+	return s
+}
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestPick(t *testing.T) { Pick(true); Other(false) }
+-- want/stdout --
+FAIL	example.com/m [build failed]
+FAIL
+-- want/stderr --
+# example.com/m [example.com/m.test]
+./lib.goty:4:26: undefined: undefined

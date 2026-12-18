@@ -47,7 +47,7 @@ func TestOverlayFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			f := newOverlayFilter(&out, dir)
+			f := newOverlayFilter(&out, &overlay{dir: dir}, false)
 			for _, w := range tt.writes {
 				n, err := f.Write([]byte(w))
 				if err != nil || n != len(w) {
@@ -69,7 +69,7 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
 func TestOverlayFilterReportsWriteErrors(t *testing.T) {
-	f := newOverlayFilter(failingWriter{}, "/tmp/goty-overlay-1")
+	f := newOverlayFilter(failingWriter{}, &overlay{dir: "/tmp/goty-overlay-1"}, false)
 	if _, err := f.Write([]byte("line\n")); err == nil {
 		t.Fatal("Write: got nil error, want the underlying error")
 	}

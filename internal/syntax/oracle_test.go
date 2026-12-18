@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"goty/internal/syntax/ast"
 	"goty/internal/syntax/format"
 	"goty/internal/syntax/parser"
 	"goty/internal/testutil"
@@ -97,21 +98,36 @@ func forEachFile(t *testing.T, files []string, check func(path string, src []byt
 
 // TestParserMatchesGoParser checks that, on Go code, goty's parser builds the
 // same syntax tree and reports the same errors as go/parser. Every .go file
-// in GOROOT is tried, including files that are meant not to compile.
+// in GOROOT is tried, including files that are meant not to compile; those
+// that goty's parser takes for goty (an error of Go can be goty's syntax) must
+// not be Go.
 func TestParserMatchesGoParser(t *testing.T) {
 	files := goFiles(t)
 	forEachFile(t, files, func(path string, src []byte) error {
-		want, wantErr := stdparser.ParseFile(token.NewFileSet(), path, src, stdparser.ParseComments|stdparser.AllErrors)
-		got, gotErr := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments|parser.AllErrors)
-		if g, w := errString(gotErr), errString(wantErr); g != w {
-			return fmt.Errorf("errors differ:\ngoty: %s\ngo:   %s", g, w)
-		}
-		if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
-			return fmt.Errorf("syntax trees differ at File%w", err)
-		}
-		return nil
+		_, err := compareParsers(path, src)
+		return err
 	})
 	t.Logf("compared %d files", len(files))
+}
+
+// compareParsers parses src with both parsers and compares what they give. It
+// reports whether src uses goty's syntax, and then there is nothing to compare.
+func compareParsers(path string, src []byte) (isGoty bool, err error) {
+	want, wantErr := stdparser.ParseFile(token.NewFileSet(), path, src, stdparser.ParseComments|stdparser.AllErrors)
+	got, gotErr := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments|parser.AllErrors)
+	if got.Goty {
+		if wantErr == nil {
+			return true, fmt.Errorf("goty's parser found goty syntax in valid Go: %v", gotErr)
+		}
+		return true, nil
+	}
+	if g, w := errString(gotErr), errString(wantErr); g != w {
+		return false, fmt.Errorf("errors differ:\ngoty: %s\ngo:   %s", g, w)
+	}
+	if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
+		return false, fmt.Errorf("syntax trees differ at File%w", err)
+	}
+	return false, nil
 }
 
 // TestFormatMatchesGofmt checks that goty's format.Source formats Go code
@@ -120,6 +136,9 @@ func TestParserMatchesGoParser(t *testing.T) {
 func TestFormatMatchesGofmt(t *testing.T) {
 	files := goFiles(t)
 	forEachFile(t, files, func(path string, src []byte) error {
+		if isGoty, _ := compareParsers(path, src); isGoty {
+			return nil
+		}
 		want, wantErr := stdformat.Source(src)
 		got, gotErr := format.Source(src)
 		if g, w := errString(gotErr), errString(wantErr); g != w {
@@ -142,7 +161,8 @@ func errString(err error) string {
 
 // equalTrees compares two syntax trees built by different packages with the
 // same shape (goty's fork of go/ast and go/ast itself): types must have the
-// same names and fields, and every value must be equal. A pair of pointers is
+// same names and fields, except for File.Goty, which go/ast does not have, and
+// every value must be equal. A pair of pointers is
 // compared once: the resolver's objects and scopes point back into the tree.
 func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 	if a.Kind() != b.Kind() {
@@ -174,10 +194,14 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		if an, bn := typeName(a.Type()), typeName(b.Type()); an != bn {
 			return fmt.Errorf(": type %s, want %s", an, bn)
 		}
-		if a.NumField() != b.NumField() {
-			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), a.NumField(), b.NumField())
+		fields := a.NumField()
+		if typeName(a.Type()) == "File" {
+			fields-- // Goty, the last one
 		}
-		for i := range a.NumField() {
+		if fields != b.NumField() {
+			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())
+		}
+		for i := range fields {
 			if err := equalTrees(a.Field(i), b.Field(i), seen); err != nil {
 				return fmt.Errorf(".%s%w", a.Type().Field(i).Name, err)
 			}
@@ -240,8 +264,9 @@ func typeName(t reflect.Type) string {
 }
 
 // FuzzParserMatchesGoParser compares goty's parser and format.Source with
-// go/parser and go/format on arbitrary input. The seeds are small programs;
-// the fuzzer mutates them into broken and unusual code.
+// go/parser and go/format on arbitrary input. With goty's own syntax there is
+// nothing to compare with: see checkFormat. The seeds are small programs; the
+// fuzzer mutates them into broken and unusual code.
 func FuzzParserMatchesGoParser(f *testing.F) {
 	for _, seed := range []string{
 		"package p\n",
@@ -252,17 +277,28 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nvar _ = func() int { if a := 1; a > 0 { return a } else { return -a } }()\n",
 		"package p\n\n//line foo.go:10\nvar x = []int{1, 2, 3}[1:2:3]\n",
 		"package p\n\nfunc f() { for i := range 10 { switch { case i > 1: goto L }; L: } }\n",
+		"package p\n\nfunc f() int { return if a := 1; a > 0 { a } else { -a } }\n",
+		"package p\n\nvar x = if c { // no\n\t1 } else if d { T{2}.f } else {\n\n\t(if e { 3 } else { 4 }) /* yes */ }\n",
+		"package p\n\nfunc f() { if (if c { a } else { b }) == 1 { g(1, if c { func() { h() } } else { nil }, 2) } }\n",
 	} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
-		want, wantErr := stdparser.ParseFile(token.NewFileSet(), "fuzz.go", src, stdparser.ParseComments|stdparser.AllErrors)
-		got, gotErr := parser.ParseFile(token.NewFileSet(), "fuzz.go", src, parser.ParseComments|parser.AllErrors)
-		if g, w := errString(gotErr), errString(wantErr); g != w {
-			t.Fatalf("parse errors differ:\ngoty: %s\ngo:   %s", g, w)
+		isGoty, err := compareParsers("fuzz.go", src)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
-			t.Fatalf("syntax trees differ at File%v", err)
+		if isGoty {
+			if err := checkFormat(src); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		for _, before := range []string{"package p;", "package p; func _() {"} {
+			// format.Source takes declarations and statements too.
+			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", parser.AllErrors); f.Goty {
+				return
+			}
 		}
 		wantFmt, wantFmtErr := stdformat.Source(src)
 		gotFmt, gotFmtErr := format.Source(src)
@@ -273,4 +309,86 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 			t.Fatalf("formatted output differs:\ngoty: %q\ngo:   %q", gotFmt, wantFmt)
 		}
 	})
+}
+
+// checkFormat checks that format.Source, for a file with goty's syntax and
+// without errors, returns the same program, which it does not change again.
+func checkFormat(src []byte) error {
+	parse := func(src []byte) (string, error) {
+		f, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
+		if err != nil {
+			return "", err
+		}
+		return outline(f), nil
+	}
+	want, err := parse(src)
+	if err != nil {
+		return nil
+	}
+	formatted, err := format.Source(src)
+	if err != nil {
+		return fmt.Errorf("format: %v", err)
+	}
+	got, err := parse(formatted)
+	if err != nil {
+		return fmt.Errorf("the formatted source does not parse: %v\n%s", err, formatted)
+	}
+	if got != want {
+		return fmt.Errorf("the formatted source is another program:\n%s", formatted)
+	}
+	again, err := format.Source(formatted)
+	if err != nil {
+		return fmt.Errorf("format again: %v", err)
+	}
+	if !bytes.Equal(again, formatted) {
+		return fmt.Errorf("formatted twice, the source changes:\n%s\n%s", formatted, again)
+	}
+	return nil
+}
+
+// outline describes a syntax tree without positions nor what the formatter
+// changes: it drops parentheses and empty statements, and sorts imports.
+func outline(f *ast.File) string {
+	var b strings.Builder
+	var ends []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		text, end := "", "end\n"
+		defer func() {
+			if n != nil && end != "none" {
+				ends = append(ends, end)
+			}
+		}()
+		switch n := n.(type) {
+		case nil:
+			b.WriteString(ends[len(ends)-1])
+			ends = ends[:len(ends)-1]
+			return true
+		case *ast.ParenExpr, *ast.EmptyStmt:
+			end = ""
+			return true
+		case *ast.GenDecl:
+			if n.Tok == token.IMPORT {
+				end = "none" // Inspect does not go on
+				return false
+			}
+			text = n.Tok.String()
+		case *ast.Ident:
+			text = n.Name
+		case *ast.BasicLit:
+			text = n.Kind.String()
+		case *ast.BinaryExpr:
+			text = n.Op.String()
+		case *ast.UnaryExpr:
+			text = n.Op.String()
+		case *ast.AssignStmt:
+			text = n.Tok.String()
+		case *ast.IncDecStmt:
+			text = n.Tok.String()
+		case *ast.BranchStmt:
+			text = n.Tok.String()
+		}
+		fmt.Fprintf(&b, "%T %s\n", n, text)
+		return true
+	})
+	return b.String()
 }

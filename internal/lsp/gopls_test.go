@@ -46,6 +46,8 @@ type lspClient struct {
 	calls  map[string]chan message
 	notes  chan message
 	errs   []string // the server's error logs
+
+	tokenTypes []string // the server's, for semantic tokens
 }
 
 func newLSPClient(t *testing.T, r io.Reader, w io.Writer) *lspClient {
@@ -103,6 +105,16 @@ func (c *lspClient) notify(method string, params any) {
 // error response.
 func (c *lspClient) call(method string, params any) json.RawMessage {
 	c.t.Helper()
+	m := c.request(method, params)
+	if len(m.Error) > 0 || len(m.Result) == 0 {
+		c.t.Fatalf("%s: error %s", method, m.Error)
+	}
+	return m.Result
+}
+
+// request sends a request and returns the response.
+func (c *lspClient) request(method string, params any) message {
+	c.t.Helper()
 	c.mu.Lock()
 	c.nextID++
 	id := c.nextID
@@ -114,14 +126,11 @@ func (c *lspClient) call(method string, params any) json.RawMessage {
 	}
 	select {
 	case m := <-ch:
-		if len(m.Error) > 0 || len(m.Result) == 0 {
-			c.t.Fatalf("%s: error %s", method, m.Error)
-		}
-		return m.Result
+		return m
 	case <-time.After(60 * time.Second):
 		c.t.Fatalf("%s: no answer", method)
 	}
-	return nil
+	return message{}
 }
 
 type publishedDiagnostics struct {
@@ -177,7 +186,7 @@ func startGotyLSP(t *testing.T, gopls string, dirs ...string) (*lspClient, <-cha
 	t.Cleanup(cancel)
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(ctx, inR, outW, Options{Gopls: gopls, Stderr: newTestWriter(t)})
+		served <- Serve(ctx, inR, outW, Options{Gopls: gopls, Stderr: newTestWriter(t), Trace: traceFile()})
 		outW.Close()
 	}()
 	c := newLSPClient(t, outR, inW)
@@ -193,7 +202,16 @@ func (c *lspClient) initialize(dirs ...string) {
 	for _, dir := range dirs {
 		folders = append(folders, map[string]any{"uri": uriFromPath(dir), "name": filepath.Base(dir)})
 	}
-	c.call("initialize", map[string]any{
+	var res struct {
+		Capabilities struct {
+			SemanticTokensProvider struct {
+				Legend struct {
+					TokenTypes []string `json:"tokenTypes"`
+				} `json:"legend"`
+			} `json:"semanticTokensProvider"`
+		} `json:"capabilities"`
+	}
+	json.Unmarshal(c.call("initialize", map[string]any{
 		"processId":        nil,
 		"rootUri":          uriFromPath(dirs[0]),
 		"workspaceFolders": folders,
@@ -205,9 +223,21 @@ func (c *lspClient) initialize(dirs ...string) {
 			"textDocument": map[string]any{
 				"hover":              map[string]any{"contentFormat": []string{"markdown"}},
 				"publishDiagnostics": map[string]any{"versionSupport": true},
+				"codeAction": map[string]any{
+					"dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
+				},
+				"documentSymbol": map[string]any{"hierarchicalDocumentSymbolSupport": true},
+				"semanticTokens": map[string]any{
+					"requests":       map[string]any{"range": true, "full": true},
+					"tokenTypes":     []string{"namespace", "type", "parameter", "variable", "function", "keyword", "string", "number", "operator", "comment"},
+					"tokenModifiers": []string{"definition"},
+					"formats":        []string{"relative"},
+				},
 			},
 		},
-	})
+		"initializationOptions": map[string]any{"semanticTokens": true},
+	}), &res)
+	c.tokenTypes = res.Capabilities.SemanticTokensProvider.Legend.TokenTypes
 	c.notify("initialized", map[string]any{})
 }
 
@@ -427,4 +457,14 @@ func (w *testWriter) Write(b []byte) (int, error) {
 		w.t.Logf("gopls: %s", strings.TrimRight(string(b), "\n"))
 	}
 	return len(b), nil
+}
+
+// traceFile returns the file that GOTY_TRACE names, for the messages that pass
+// through goty-lsp in a test; nil without it.
+func traceFile() io.Writer {
+	if path := os.Getenv("GOTY_TRACE"); path != "" {
+		f, _ := os.Create(path)
+		return f
+	}
+	return nil
 }

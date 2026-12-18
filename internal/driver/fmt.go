@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"strings"
 
 	"goty/internal/gofmt"
-	"goty/internal/transpile"
 )
 
 const (
@@ -213,7 +211,9 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 	if len(set.paths) == 0 && !f.extended {
 		return nil, false, false, nil
 	}
-	ov, err := set.write(workDir, untranslated)
+	// go only lists the packages, and goty fmt must not depend on the rest of
+	// each file being right.
+	ov, err := set.write(workDir, func(*translated) error { return nil })
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -293,14 +293,6 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 		}
 	}
 	return files, failed, true, nil
-}
-
-// untranslated stands for the translation of a .goty file when go only lists
-// packages: what go reads then, the package clause and the imports, is Go, and
-// goty fmt must not depend on the rest of the file being right.
-func untranslated(name string, src []byte, _ transpile.Mode) (*transpile.Result, error) {
-	src = bytes.TrimPrefix(src, []byte("\uFEFF")) // go accepts it only at the start
-	return &transpile.Result{Go: append([]byte(transpile.LineDirective(name)), src...)}, nil
 }
 
 // shortPath returns path relative to dir if that is shorter, as the go

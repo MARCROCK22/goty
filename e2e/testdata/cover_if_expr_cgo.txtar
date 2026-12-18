@@ -1,0 +1,29 @@
+# Coverage of if expressions with C code.
+requires cgo
+goty test -coverpkg=./... ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+// static int add(int a, int b) { return a + b; }
+import "C"
+
+func Add(a, b int) int {
+	n := if a > 0 { C.add(C.int(a), C.int(b)) } else { 0 }
+	return int(n)
+}
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Error("wrong")
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 75\.0% of statements in \./\.\.\.$

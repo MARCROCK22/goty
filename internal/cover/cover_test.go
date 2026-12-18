@@ -210,11 +210,16 @@ func B(a []int) (s int) {
 			return nil, fmt.Errorf("unexpected file %s", name)
 		}
 		return &Source{
-			Name: goFile, LineName: gotyFile, Content: translation.Go[header:],
-			Position: func(off int) (int, int) {
-				off, _ = translation.Map.ToSrc(off + header)
-				before := src[:off]
-				return bytes.Count(before, []byte("\n")) + 1, off - (bytes.LastIndexByte(before, '\n') + 1) + 1
+			Name: goFile, LineName: gotyFile, Content: src,
+			Translation: &Translation{
+				Content: translation.Go[header:],
+				Insertions: func(off int) []int {
+					list := translation.Insertions(off)
+					for i := range list {
+						list[i] -= header
+					}
+					return list
+				},
 			},
 		}, nil
 	}

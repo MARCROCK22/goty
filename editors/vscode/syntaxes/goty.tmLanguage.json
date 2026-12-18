@@ -1,5 +1,5 @@
 {
-	"$comment": "goty is Go for now: the new syntax adds its own rules with each feature.",
+	"$comment": "Go's rules are right for if expressions. Syntax with new words gets its own rules here.",
 	"name": "Goty",
 	"scopeName": "source.goty",
 	"patterns": [

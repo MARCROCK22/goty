@@ -30,10 +30,6 @@ func applyTextEdits(t *testing.T, text string, edits []textEdit, enc encoding) s
 	return string(got)
 }
 
-func before(a, b position) bool {
-	return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character
-}
-
 func TestLineEdits(t *testing.T) {
 	edit := func(l1, c1, l2, c2 int, text string) textEdit {
 		return textEdit{textRange{position{l1, c1}, position{l2, c2}}, text}

@@ -24,16 +24,9 @@ func readGOFLAGS() []string {
 
 // goEnvFile returns the value of name in go's configuration file, or "".
 func goEnvFile(name string) string {
-	path := os.Getenv("GOENV")
-	if path == "off" {
-		return ""
-	}
+	path := goEnvPath()
 	if path == "" {
-		dir, err := os.UserConfigDir()
-		if err != nil {
-			return ""
-		}
-		path = filepath.Join(dir, "go", "env")
+		return ""
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,6 +39,23 @@ func goEnvFile(name string) string {
 		}
 	}
 	return value
+}
+
+// goEnvPath returns the path of go's configuration file, or "" if there is
+// none.
+func goEnvPath() string {
+	path := os.Getenv("GOENV")
+	if path == "off" {
+		return ""
+	}
+	if path == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(dir, "go", "env")
+	}
+	return path
 }
 
 // goflagsValue returns the value of the last flag called name that has one,

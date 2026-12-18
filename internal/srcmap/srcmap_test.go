@@ -3,6 +3,7 @@ package srcmap
 import (
 	"bytes"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -203,4 +204,132 @@ func FuzzApply(f *testing.F) {
 		}
 		checkMap(t, src, out, m)
 	})
+}
+
+// TestBuilder tests a translation that moves text, drops some and copies some
+// twice:
+//
+//	x = f(if c { a } else { b })
+//	var t int; if c { t = a } else { t = b }; x = f(t)
+func TestBuilder(t *testing.T) {
+	src := "x = f(if c { a } else { b })"
+	b := NewBuilder([]byte(src))
+	b.Generate("var t int; ", 6, 6)
+	b.Copy(6, 13)
+	b.Generate("t = ", 6, 6)
+	b.Copy(13, 24)
+	b.Generate("t = ", 6, 6)
+	b.Copy(24, 27)
+	b.Generate("; ", 27, 27)
+	b.Copy(0, 6)
+	b.Generate("t", 6, 27)
+	b.Copy(27, 28)
+	b.Generate("; _ = ", 0, 0)
+	b.CopyAgain(0, 1)
+	out, m := b.Result()
+	want := "var t int; if c { t = a } else { t = b }; x = f(t); _ = x"
+	if string(out) != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+	for _, test := range []struct {
+		src, out int
+		exact    bool
+	}{
+		{0, 42, true},  // x: not the second one
+		{1, 43, true},  // after it
+		{4, 46, true},  // f
+		{6, 11, true},  // if
+		{9, 14, true},  // c
+		{13, 22, true}, // a
+		{14, 23, true}, // after a
+		{24, 37, true}, // b
+		{27, 49, true}, // )
+		{28, 50, true}, // the end
+	} {
+		out, exact := m.ToOut(test.src)
+		if out != test.out || exact != test.exact {
+			t.Errorf("ToOut(%d) = %d, %v; want %d, %v", test.src, out, exact, test.out, test.exact)
+		}
+		if src, exact := m.ToSrc(out); src != test.src || !exact {
+			t.Errorf("ToSrc(%d) = %d, %v; want %d, true", out, src, exact, test.src)
+		}
+	}
+	for _, test := range []struct {
+		out, src int
+		exact    bool
+	}{
+		{0, 6, false},  // var
+		{19, 6, false}, // the first t = ...
+		{48, 6, true},  // after f(, where the if was
+		{len(want) - 1, 0, true},
+		{len(want), 1, true},
+	} {
+		if src, exact := m.ToSrc(test.out); src != test.src || exact != test.exact {
+			t.Errorf("ToSrc(%d) = %d, %v; want %d, %v", test.out, src, exact, test.src, test.exact)
+		}
+	}
+
+	// Text that is not in the translation.
+	b = NewBuilder([]byte("0123456789"))
+	b.Copy(4, 5)
+	b.Generate("t", 2, 8)
+	b.Copy(9, 10)
+	_, m = b.Result()
+	for src, out := range []int{0, 0, 1, 1, 0, 1, 1, 1, 2, 2, 3} {
+		if got, _ := m.ToOut(src); got != out {
+			t.Errorf("ToOut(%d) = %d, want %d", src, got, out)
+		}
+	}
+}
+
+// TestRanges tests the ranges of the translation of TestBuilder.
+func TestRanges(t *testing.T) {
+	src := "x = f(if c { a } else { b })"
+	b := NewBuilder([]byte(src))
+	b.Generate("var t int; ", 6, 6)
+	b.Copy(6, 13)
+	b.Generate("t = ", 6, 6)
+	b.Copy(13, 24)
+	b.Generate("t = ", 6, 6)
+	b.Copy(24, 27)
+	b.Generate("; ", 27, 27)
+	b.Copy(0, 6)
+	b.Generate("t", 6, 27)
+	b.Copy(27, 28)
+	out, m := b.Result()
+	const whole = "var t int; if c { t = a } else { t = b }; x = f(t)"
+	if string(out) != whole {
+		t.Fatalf("out = %q", out)
+	}
+	for _, test := range []struct {
+		out, src string
+		exact    bool
+	}{
+		{"if c", "if c", true},
+		{"a } else {", "a } else {", true},
+		{"x = f", "x = f", true},
+		{"f(t)", "f(if c { a } else { b })", true},
+		{"(t", "(if c { a } else { b }", false},
+		{"t)", "if c { a } else { b })", false},
+	} {
+		i, j := strings.Index(whole, test.out), strings.Index(src, test.src)
+		a, b, exact := m.SrcRange(i, i+len(test.out))
+		if a != j || b != j+len(test.src) || exact != test.exact {
+			t.Errorf("SrcRange of %q = %q, %v; want %q, %v", test.out, src[a:b], exact, test.src, test.exact)
+		}
+		if !test.exact {
+			continue
+		}
+		if a, b, exact := m.OutRange(j, j+len(test.src)); a != i || b != i+len(test.out) || !exact {
+			t.Errorf("OutRange of %q = %q, %v; want %q", test.src, whole[a:b], exact, test.out)
+		}
+	}
+	for text, want := range map[string]bool{"var": true, "if c": false, " c": true, "t = a": false, "x = f": false, "= f": true, "t)": false, ")": false} {
+		if got := m.Inside(strings.Index(whole, text)); got != want {
+			t.Errorf("Inside before %q = %v, want %v", text, got, want)
+		}
+	}
+	if !m.Inside(len(whole)) {
+		t.Error("the end is not inside")
+	}
 }

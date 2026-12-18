@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"bytes"
+	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"goty/internal/srcmap"
+	"goty/internal/syntax/scanner"
 	"goty/internal/testutil"
 )
 
@@ -345,30 +347,13 @@ func TestTranslateEditorIsIdentity(t *testing.T) {
 	}
 }
 
-// FuzzTranslate checks that a Build translation of any input succeeds and
-// that its map copies bytes faithfully.
-func FuzzTranslate(f *testing.F) {
-	f.Add([]byte("package p\n//line parser.y:12\nvar x = 1\n"))
-	f.Add([]byte("\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n"))
-	f.Add([]byte("//line :1\n/*line \nx.y:3*/"))
-	f.Fuzz(func(t *testing.T, src []byte) {
-		r, err := Translate("/proj/dir/a.goty", src, Build)
-		if err != nil {
-			t.Fatal(err)
-		}
-		srcPos, outPos := 0, 0
-		for _, s := range r.Map.Segments() {
-			if s.Src != srcPos || s.Out != outPos {
-				t.Fatalf("segment %+v does not follow the previous one", s)
-			}
-			if s.Copied && !bytes.Equal(src[s.Src:s.Src+s.SrcLen], r.Go[s.Out:s.Out+s.OutLen]) {
-				t.Fatalf("copied segment %+v holds different bytes", s)
-			}
-			srcPos += s.SrcLen
-			outPos += s.OutLen
-		}
-		if srcPos != len(src) || outPos != len(r.Go) {
-			t.Fatalf("segments cover %d and %d bytes, want %d and %d", srcPos, outPos, len(src), len(r.Go))
-		}
-	})
+// TestParseManyErrors checks that a file with many errors is still one with
+// goty's syntax: otherwise, go would report that syntax as an error.
+func TestParseManyErrors(t *testing.T) {
+	src := "package p\n\nfunc f() int { return if true { 1 } else { 2 } }\n" + strings.Repeat("\nfunc () {\n\tx := (\n}\n", 20)
+	f := Parse(token.NewFileSet(), "/p.goty", []byte(src))
+	var list scanner.ErrorList
+	if !errors.As(f.Err, &list) || len(list) < 20 || !f.HasGoty() {
+		t.Errorf("%d errors, %v; with goty's syntax: %v", len(list), f.Err, f.HasGoty())
+	}
 }

@@ -1,0 +1,32 @@
+# When cgo fails, go says what cgo found, at its place in the source.
+requires cgo
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- c/c.goty --
+package c
+
+/*
+static int add(int a, int b) { return a + b; }
+*/
+import "C"
+
+func F(ok bool) int {
+	n := if ok { C.add(1, 2) } else { C.nope(3) }
+	return int(n)
+}
+-- main.goty --
+package main
+
+import "example.com/m/c"
+
+func main() {
+	n := if c.F(true) > 0 { c.F(false) } else { 0 }
+	println(n)
+}
+-- want/stderr --
+# example.com/m/c
+c/c.goty:9:36: could not determine what C.nope refers to

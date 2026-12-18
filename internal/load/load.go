@@ -1,0 +1,693 @@
+// Package load type-checks the packages that have .goty files whose translation
+// depends on types.
+//
+// The go command says which files make up each package and its dependencies. The
+// packages of the main modules are checked from source, because some of them
+// may not compile yet: they can have .goty files that are not translated. For
+// the rest, the go command has or makes export data, as for a build.
+package load
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/token"
+	"go/version"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/importer"
+	"goty/internal/syntax/parser"
+	"goty/internal/syntax/scanner"
+	"goty/internal/syntax/types"
+	"goty/internal/transpile"
+)
+
+// A Config says how to load packages.
+type Config struct {
+	Go      string    // the go command
+	Dir     string    // the directory to run it in
+	Env     []string  // its environment
+	Flags   []string  // build flags for it
+	Overlay string    // the file for -overlay, where it finds the .go names of .goty files
+	Stderr  io.Writer // gets what the go command says it downloads
+	Fset    *token.FileSet
+
+	// IsGoty reports whether path, the name of a .go file, stands for a .goty
+	// file. Source returns it, or nil if it is not there anymore.
+	IsGoty func(path string) bool
+	Source func(path string) *transpile.Source
+	// ReadFile returns the contents of another file.
+	ReadFile func(path string) ([]byte, error)
+}
+
+// Packages are packages and their dependencies.
+type Packages struct {
+	cfg      Config
+	patterns []string
+	byID     map[string]*Package
+	list     []*Package        // in the order of go list: dependencies first
+	exports  map[string]string // import path -> file with export data
+	sizes    types.Sizes
+
+	mu       sync.Mutex // guards the rest
+	imported map[string]*types.Package
+	parsed   map[string]*parsedFile // the .go files, by path
+}
+
+// A parsedFile is a .go file.
+type parsedFile struct {
+	ast *ast.File
+	err error
+}
+
+// A Package is a package, or a variant of one for a test.
+type Package struct {
+	ID      string // such as "p", "p [p.test]" or "p_test [p.test]"
+	Dir     string
+	GoFiles []string // absolute paths; .goty files with their .go name
+
+	standard  bool
+	fixed     bool // its files never change: it is in the module cache or the standard library
+	main      bool // in a main module
+	source    bool // checked from source
+	usesCgo   bool
+	cgoTypes  string // the file with the declarations that cgo writes; "" if there is none yet, or cgo fails
+	goVersion string
+	imports   []string // IDs
+	importMap map[string]string
+
+	full, light *check
+}
+
+// A check is the result of type-checking a package.
+type check struct {
+	once sync.Once
+	info Info
+}
+
+// Info is what the type checker finds in a package.
+type Info struct {
+	transpile.Types
+	Errors []Error // sorted by position
+
+	// TypeErrors has those of the type checker as it reports them.
+	TypeErrors []types.Error
+}
+
+// An Error is an error in the source.
+type Error struct {
+	Pos token.Position
+	Msg string
+}
+
+// listed is a package in the output of go list.
+type listed struct {
+	ImportPath string
+	Dir        string
+	Standard   bool
+	Export     string
+	Module     *struct {
+		Version   string
+		Main      bool
+		Replace   *struct{}
+		Dir       string
+		GoVersion string
+	}
+	GoFiles   []string
+	CgoFiles  []string
+	Imports   []string
+	ImportMap map[string]string
+
+	CompiledGoFiles []string
+}
+
+// List returns the packages that patterns name, in the syntax of the go
+// command, with their dependencies. tests adds the variants for tests.
+func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
+	args := []string{"-deps", "-json=ImportPath,Dir,Standard,Module,GoFiles,CgoFiles,Imports,ImportMap"}
+	if tests {
+		args = append(args, "-test")
+	}
+	list, err := cfg.goList(args, cfg.Overlay, patterns)
+	if err != nil {
+		return nil, err
+	}
+	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile)}
+	var mainDirs []string
+	for _, l := range list {
+		if l.Module != nil && l.Module.Main {
+			mainDirs = append(mainDirs, l.Module.Dir)
+		}
+	}
+	inMain := func(dir string) bool {
+		return slices.ContainsFunc(mainDirs, func(root string) bool { return within(root, dir) })
+	}
+	for _, l := range list {
+		p := &Package{ID: l.ImportPath, Dir: l.Dir, standard: l.Standard, imports: l.Imports, importMap: l.ImportMap, usesCgo: len(l.CgoFiles) > 0, full: new(check), light: new(check)}
+		if m := l.Module; m != nil {
+			p.goVersion = m.GoVersion
+			p.main = m.Main
+			p.fixed = !m.Main && m.Version != "" && m.Replace == nil && !inMain(l.Dir)
+		} else {
+			p.main = !l.Standard // files named on the command line
+			p.fixed = l.Standard
+		}
+		p.source = p.main
+		for _, f := range append(l.GoFiles, l.CgoFiles...) {
+			if !filepath.IsAbs(f) {
+				f = filepath.Join(l.Dir, f)
+			}
+			p.GoFiles = append(p.GoFiles, f)
+			p.source = p.source || cfg.IsGoty(f)
+		}
+		slices.Sort(p.GoFiles)
+		if p.usesCgo && p.source {
+			p.imports = append(p.imports, "runtime/cgo", "syscall") // in what cgo writes
+		}
+		for _, id := range p.imports {
+			// What depends on a package checked from source has to be too.
+			if dep := ps.byID[id]; dep != nil && dep.source {
+				p.source = true
+			}
+		}
+		ps.byID[p.ID] = p
+		ps.list = append(ps.list, p)
+	}
+	arch := ""
+	for _, kv := range cfg.Env {
+		if v, ok := strings.CutPrefix(kv, "GOARCH="); ok {
+			arch = v
+		}
+	}
+	if ps.sizes = types.SizesFor("gc", cmp.Or(arch, runtime.GOARCH)); ps.sizes == nil {
+		ps.sizes = types.SizesFor("gc", runtime.GOARCH)
+	}
+	return ps, nil
+}
+
+// goList runs go list.
+func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]listed, error) {
+	args = append([]string{"list", "-e"}, args...)
+	args = append(args, cfg.Flags...)
+	if overlay != "" {
+		args = append(args, "-overlay="+overlay)
+	}
+	args = append(append(args, "--"), patterns...)
+	cmd := exec.Command(cfg.Go, args...)
+	cmd.Dir = cfg.Dir
+	cmd.Env = cfg.Env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if cfg.Stderr != nil {
+		cmd.Stderr = io.MultiWriter(&stderr, &downloads{w: cfg.Stderr})
+	}
+	if err := cmd.Run(); err != nil {
+		if msg := bytes.TrimSpace(stderr.Bytes()); len(msg) > 0 {
+			return nil, errors.New(string(msg))
+		}
+		return nil, fmt.Errorf("go list: %w", err)
+	}
+	var list []listed
+	for dec := json.NewDecoder(&stdout); ; {
+		var l listed
+		if err := dec.Decode(&l); err == io.EOF {
+			return list, nil
+		} else if err != nil {
+			return nil, fmt.Errorf("go list: %w", err)
+		}
+		list = append(list, l)
+	}
+}
+
+// downloads passes on the lines about downloads in what the go command prints.
+type downloads struct {
+	w       io.Writer
+	pending []byte
+}
+
+func (d *downloads) Write(p []byte) (int, error) {
+	d.pending = append(d.pending, p...)
+	for {
+		i := bytes.IndexByte(d.pending, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if line := d.pending[:i+1]; bytes.HasPrefix(line, []byte("go: downloading ")) {
+			d.w.Write(line)
+		}
+		d.pending = d.pending[i+1:]
+	}
+}
+
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// Find returns the package that the .go file path is in: the one for a build
+// if it is in several, or nil.
+func (ps *Packages) Find(path string) *Package {
+	var found *Package
+	for _, p := range ps.list {
+		if slices.Contains(p.GoFiles, path) && (found == nil || len(p.ID) < len(found.ID)) {
+			found = p
+		}
+	}
+	return found
+}
+
+// Load makes the go command find what it takes to check targets: the export
+// data of the packages that they and their dependencies import, and what cgo
+// says of those that use it.
+func (ps *Packages) Load(targets []*Package) error {
+	sources := ps.sources(targets)
+	if err := ps.runCgo(sources); err != nil {
+		return err
+	}
+	var paths []string
+	for _, p := range sources {
+		for _, id := range p.imports {
+			if dep := ps.byID[id]; dep != nil && !dep.source && id != "unsafe" && ps.exports[id] == "" {
+				paths = append(paths, id)
+			}
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	slices.Sort(paths)
+	list, err := ps.cfg.goList([]string{"-export", "-json=ImportPath,Export"}, ps.cfg.Overlay, slices.Compact(paths))
+	if err != nil {
+		return err
+	}
+	if ps.exports == nil {
+		ps.exports = make(map[string]string)
+	}
+	for _, l := range list {
+		ps.exports[l.ImportPath] = l.Export
+	}
+	return nil
+}
+
+// sources returns those of the packages and their dependencies that are checked
+// from source.
+func (ps *Packages) sources(pkgs []*Package) []*Package {
+	seen := make(map[*Package]bool)
+	var list []*Package
+	var visit func(p *Package)
+	visit = func(p *Package) {
+		if p == nil || seen[p] || !p.source {
+			return
+		}
+		seen[p] = true
+		list = append(list, p)
+		for _, id := range p.imports {
+			visit(ps.byID[id])
+		}
+	}
+	for _, p := range pkgs {
+		visit(p)
+	}
+	return list
+}
+
+// runCgo finds the declarations that cgo writes for those of pkgs that use it.
+func (ps *Packages) runCgo(pkgs []*Package) error {
+	users := make(map[string][]*Package) // a package and its variants, by the import path
+	var paths []string
+	for _, p := range pkgs {
+		if !p.usesCgo || p.cgoTypes != "" {
+			continue
+		}
+		path := p.path()
+		if users[path] == nil && path != commandLine {
+			paths = append(paths, path)
+		}
+		users[path] = append(users[path], p)
+	}
+	if len(users) == 0 {
+		return nil
+	}
+	overlay, remove, err := ps.cgoOverlay()
+	defer remove()
+	if err != nil {
+		return err
+	}
+	slices.Sort(paths)
+	runs := [][]string{paths}
+	if users[commandLine] != nil {
+		runs = append(runs, ps.patterns) // files
+	}
+	for _, patterns := range runs {
+		if len(patterns) == 0 {
+			continue
+		}
+		list, err := ps.cfg.goList([]string{"-compiled", "-json=ImportPath,GoFiles,CompiledGoFiles"}, overlay, patterns)
+		if err != nil {
+			return err
+		}
+		for _, l := range list {
+			// What cgo writes comes after the files that do not import "C",
+			// and the declarations are first. If it fails, there is nothing.
+			if len(l.CompiledGoFiles) <= len(l.GoFiles) {
+				continue
+			}
+			for _, p := range users[l.ImportPath] {
+				p.cgoTypes = l.CompiledGoFiles[len(l.GoFiles)]
+			}
+		}
+	}
+	return nil
+}
+
+// commandLine is the import path that the go command gives to a package of
+// files named on its command line.
+const commandLine = "command-line-arguments"
+
+// cgoOverlay writes an overlay like that of the configuration, but with files
+// that cgo can read. The function removes it.
+func (ps *Packages) cgoOverlay() (path string, remove func(), err error) {
+	overlay := struct{ Replace map[string]string }{make(map[string]string)}
+	if ps.cfg.Overlay != "" {
+		data, err := os.ReadFile(ps.cfg.Overlay)
+		if err == nil {
+			err = json.Unmarshal(data, &overlay)
+		}
+		if err != nil {
+			return "", func() {}, err
+		}
+	}
+	dir, err := os.MkdirTemp("", "goty-cgo-")
+	if err != nil {
+		return "", func() {}, err
+	}
+	remove = func() { os.RemoveAll(dir) }
+	n := 0
+	for _, p := range ps.list {
+		if !p.usesCgo || !p.source {
+			continue
+		}
+		for _, path := range p.GoFiles {
+			if !ps.cfg.IsGoty(path) || overlay.Replace[path] == "" {
+				continue
+			}
+			src := ps.cfg.Source(path)
+			if src == nil || !src.HasGoty() {
+				continue
+			}
+			n++
+			file := filepath.Join(dir, strconv.Itoa(n)+".go")
+			if err := os.WriteFile(file, src.CgoSketch().Go, 0o600); err != nil {
+				return "", remove, err
+			}
+			overlay.Replace[path] = file
+		}
+	}
+	data, err := json.Marshal(overlay)
+	if err != nil {
+		return "", remove, err
+	}
+	path = filepath.Join(dir, "overlay.json")
+	return path, remove, os.WriteFile(path, data, 0o600)
+}
+
+// path returns the import path of p, the same for its variants.
+func (p *Package) path() string {
+	path, _, _ := strings.Cut(p.ID, " ")
+	return path
+}
+
+// CgoFails reports whether cgo has found something wrong with p or with a
+// package that it depends on. The go command will say what.
+func (ps *Packages) CgoFails(p *Package) bool {
+	return slices.ContainsFunc(ps.sources([]*Package{p}), func(p *Package) bool { return p.usesCgo && p.cgoTypes == "" })
+}
+
+// Inputs returns the directories whose .go and .goty files the types in p
+// depend on, but for those that never change.
+func (ps *Packages) Inputs(p *Package) []string {
+	seen := make(map[*Package]bool)
+	var dirs []string
+	var visit func(p *Package)
+	visit = func(p *Package) {
+		if p == nil || seen[p] || p.standard {
+			return
+		}
+		seen[p] = true
+		if !p.fixed && p.Dir != "" {
+			dirs = append(dirs, p.Dir)
+		}
+		for _, id := range p.imports {
+			visit(ps.byID[id])
+		}
+	}
+	visit(p)
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
+// Changed forgets what depends on the contents of the source file path, which
+// has the name of a .go file, after they change. It reports whether the file is
+// in some package. There must not be a Check running.
+func (ps *Packages) Changed(path string) bool {
+	if f := ps.parsed[path]; f != nil {
+		if f.ast != nil {
+			ps.cfg.Fset.RemoveFile(ps.cfg.Fset.File(f.ast.FileStart))
+		}
+		delete(ps.parsed, path)
+	}
+	changed := make(map[*Package]bool)
+	for _, p := range ps.list { // dependencies come first
+		if slices.Contains(p.GoFiles, path) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
+			changed[p] = true
+			p.full, p.light = new(check), new(check)
+		}
+	}
+	return len(changed) > 0
+}
+
+// TakeFiles gives ps the syntax trees of the files that old has read, and what
+// cgo said of the packages for which it fails now. It is for a new list of the
+// same packages; old is of no use anymore.
+func (ps *Packages) TakeFiles(old *Packages) {
+	for id, p := range ps.byID {
+		if o := old.byID[id]; o != nil && p.usesCgo && p.cgoTypes == "" {
+			p.cgoTypes = o.cgoTypes
+		}
+	}
+	for path, f := range old.parsed {
+		if ps.parsed[path] == nil {
+			ps.parsed[path] = f
+		}
+	}
+	old.parsed = nil
+}
+
+// Unknown returns the import paths in the files of p that are not among those
+// that List found, or have no types, and the names of C, as C.x, that cgo has
+// said nothing of.
+func (ps *Packages) Unknown(p *Package) []string {
+	var unknown []string
+	for _, path := range p.GoFiles {
+		f, _ := ps.parse(path)
+		if f == nil {
+			continue
+		}
+		for _, spec := range f.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || path == "unsafe" || path == "C" {
+				continue
+			}
+			id := path
+			if mapped := p.importMap[path]; mapped != "" {
+				id = mapped
+			}
+			if dep := ps.byID[id]; dep == nil || !dep.source && ps.exports[id] == "" {
+				unknown = append(unknown, path)
+			}
+		}
+		if names := transpile.CNames(f); names != nil {
+			scope := ps.Check(p).Pkg.Scope()
+			for sel := range names {
+				name := sel.Sel.Name
+				if name == "malloc" {
+					name = "_CMalloc" // see the type checker
+				}
+				if !slices.ContainsFunc(types.CgoPrefixes(), func(prefix string) bool { return scope.Lookup(prefix+name) != nil }) {
+					unknown = append(unknown, "C."+sel.Sel.Name)
+				}
+			}
+		}
+	}
+	return unknown
+}
+
+// parse returns the syntax tree of a file, and its syntax errors or the error
+// of reading it.
+func (ps *Packages) parse(path string) (*ast.File, error) {
+	if ps.cfg.IsGoty(path) {
+		if src := ps.cfg.Source(path); src != nil {
+			return src.AST, src.Err
+		}
+	}
+	ps.mu.Lock()
+	f := ps.parsed[path]
+	ps.mu.Unlock()
+	if f == nil {
+		f = new(parsedFile)
+		var src []byte
+		if src, f.err = ps.cfg.ReadFile(path); f.err == nil {
+			f.ast, f.err = parser.ParseFile(ps.cfg.Fset, path, src, parser.SkipObjectResolution)
+		}
+		ps.mu.Lock()
+		ps.parsed[path] = f
+		ps.mu.Unlock()
+	}
+	return f.ast, f.err
+}
+
+// Check type-checks p.
+func (ps *Packages) Check(p *Package) *Info {
+	p.full.once.Do(func() { p.full.info = ps.check(p, false) })
+	return &p.full.info
+}
+
+// check type-checks p, without the bodies of its functions if light is set:
+// nothing in other packages depends on them.
+func (ps *Packages) check(p *Package, light bool) Info {
+	res := Info{Types: transpile.Types{Info: &types.Info{
+		Types:     make(map[ast.Expr]types.TypeAndValue),
+		Defs:      make(map[*ast.Ident]types.Object),
+		Uses:      make(map[*ast.Ident]types.Object),
+		Implicits: make(map[ast.Node]types.Object),
+		Scopes:    make(map[ast.Node]*types.Scope),
+	}}}
+	if light {
+		res.Info = nil
+	}
+
+	paths := p.GoFiles
+	if p.cgoTypes != "" {
+		paths = append(slices.Clone(paths), p.cgoTypes)
+	}
+	files := make([]*ast.File, len(paths))
+	errs := make([]error, len(paths))
+	var wg sync.WaitGroup
+	for i, path := range paths {
+		wg.Go(func() { files[i], errs[i] = ps.parse(path) })
+	}
+	wg.Wait()
+	for i, err := range errs {
+		var list scanner.ErrorList
+		if errors.As(err, &list) {
+			for _, e := range list {
+				res.Errors = append(res.Errors, Error{Pos: e.Pos, Msg: "syntax error: " + e.Msg})
+			}
+		} else if err != nil {
+			res.Errors = append(res.Errors, Error{Pos: token.Position{Filename: paths[i]}, Msg: err.Error()})
+		}
+	}
+	files = slices.DeleteFunc(files, func(f *ast.File) bool { return f == nil })
+
+	conf := types.Config{
+		GoVersion:        goVersion(p.goVersion),
+		IgnoreFuncBodies: light,
+		FakeImportC:      p.cgoTypes == "",
+		Importer:         importFunc(func(path string) (*types.Package, error) { return ps.importFor(p, path) }),
+		Sizes:            ps.sizes,
+		Error: func(err error) {
+			var e types.Error
+			if !errors.As(err, &e) {
+				return
+			}
+			e.Msg = cNames(e.Msg)
+			res.TypeErrors = append(res.TypeErrors, e)
+			pos := e.Fset.Position(e.Pos)
+			if more, ok := strings.CutPrefix(e.Msg, "\t"); ok && len(res.Errors) > 0 {
+				// It is part of the last error.
+				res.Errors[len(res.Errors)-1].Msg += fmt.Sprintf("\n\t%s: %s", pos, more)
+				return
+			}
+			res.Errors = append(res.Errors, Error{Pos: pos, Msg: e.Msg})
+		},
+	}
+	if p.cgoTypes != "" {
+		conf.UseCgo()
+	}
+	res.Pkg, _ = conf.Check(p.path(), ps.cfg.Fset, files, res.Info)
+	slices.SortStableFunc(res.Errors, func(a, b Error) int {
+		return cmp.Or(strings.Compare(a.Pos.Filename, b.Pos.Filename), cmp.Compare(a.Pos.Line, b.Pos.Line), cmp.Compare(a.Pos.Column, b.Pos.Column))
+	})
+	return res
+}
+
+// cNames puts the names of C in msg in the place of those that cgo gives them,
+// as the go command does with the messages of the compiler.
+func cNames(msg string) string { return cgoName.ReplaceAllString(msg, "C.") }
+
+var cgoName = regexp.MustCompile(`\b_C2?(type|func|var|macro)_\B`)
+
+type importFunc func(path string) (*types.Package, error)
+
+func (f importFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// importFor returns the package that p gets when it imports path.
+func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
+	if path == "unsafe" {
+		return types.Unsafe, nil
+	}
+	id := path
+	if mapped := p.importMap[path]; mapped != "" {
+		id = mapped
+	}
+	dep := ps.byID[id]
+	if dep == nil {
+		return nil, fmt.Errorf("package %s is not among the dependencies of %s", id, p.ID)
+	}
+	if dep.source {
+		dep.light.once.Do(func() { dep.light.info = ps.check(dep, true) })
+		return dep.light.info.Pkg, nil
+	}
+	file := ps.exports[id]
+	if file == "" {
+		return nil, fmt.Errorf("there is no export data for package %s", id)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	return importer.Import(ps.cfg.Fset, ps.imported, id, f)
+}
+
+// goVersion returns the version of the language for a module whose go.mod file
+// has version v. The type checker refuses versions newer than its own, which
+// the go command has accepted.
+func goVersion(v string) string {
+	if v == "" {
+		return ""
+	}
+	v = "go" + v
+	if version.Compare(version.Lang(v), newestGo) > 0 {
+		return ""
+	}
+	return v
+}
+
+// newestGo is the version of the language that the type checker is for.
+const newestGo = "go1.27"

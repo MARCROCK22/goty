@@ -1,0 +1,16 @@
+# goty fmt formats goty's own syntax.
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+func Abs(n int) int {
+return if n<0{-n} else { n }
+}
+-- match/stdout --
+^-return if n<0\{-n\} else \{ n \}$
+^\+\treturn if n < 0 \{ -n \} else \{ n \}$
