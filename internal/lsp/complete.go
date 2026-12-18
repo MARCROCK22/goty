@@ -130,6 +130,69 @@ func enumBefore(file *ast.File, info *transpile.Types, dot token.Pos) *types.Enu
 	return enum
 }
 
+// variantSignature returns the answer to a signatureHelp request in the data of a
+// variant, which is not a call for gopls, or nil if it is somewhere else.
+func (p *proxy) variantSignature(m message) any {
+	d, info, at := p.typesAt(m.Params)
+	if info == nil {
+		return nil
+	}
+	src := p.parse(d)
+	var call *ast.CallExpr // the innermost one
+	ast.Inspect(src.AST, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if n.Lparen < at && at <= n.Rparen {
+				call = n
+			}
+		case *ast.FuncLit:
+			if n.Body.Lbrace < at && at <= n.Body.Rbrace {
+				call = nil
+			}
+		}
+		return true
+	})
+	if call == nil {
+		return nil
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	tv, ok := info.Info.Types[sel.X]
+	if !ok || !tv.IsType() || types.EnumOf(tv.Type) == nil {
+		return nil
+	}
+	v := types.EnumOf(tv.Type).Variant(sel.Sel.Name)
+	if v == nil || v.Decl().Params == nil {
+		return nil
+	}
+	active := 0
+	for _, arg := range call.Args {
+		if arg.End() < at && bytes.ContainsRune(src.Src[src.File.Offset(arg.End()):src.File.Offset(at)], ',') {
+			active++
+		}
+	}
+	params := []any{}
+	for _, f := range v.Decl().Params.List {
+		for _, name := range f.Names {
+			params = append(params, map[string]any{"label": name.Name + " " + p.sourceOf(f.Type)})
+		}
+	}
+	signature := map[string]any{"label": p.sourceOf(v.Decl()), "parameters": params}
+	if v.Decl().Params.NumFields() != len(v.Decl().Params.List) { // w, h float64
+		var list []string
+		for _, param := range params {
+			list = append(list, object(param)["label"].(string))
+		}
+		signature["label"] = v.Name() + "(" + strings.Join(list, ", ") + ")"
+	}
+	if doc := strings.TrimSpace(v.Decl().Doc.Text()); doc != "" {
+		signature["documentation"] = doc
+	}
+	return map[string]any{"signatures": []any{signature}, "activeSignature": 0, "activeParameter": active}
+}
+
 // matchAt returns the innermost match expression that has at in its braces, and
 // its arm that has it, if there is one.
 func matchAt(file *ast.File, at token.Pos) (e *ast.MatchExpr, arm *ast.Arm) {

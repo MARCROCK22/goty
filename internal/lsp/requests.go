@@ -45,8 +45,8 @@ var errAddedCode = errors.New("goty-lsp cannot make this change: it is in code t
 
 // mapRequest returns body, a request of the editor with the names that gopls
 // knows, with the positions that it knows, and remembers it for the response.
-// It reports false if it does not have to go to gopls, which does not have the
-// place that it is about. Then it returns the answer.
+// It reports false if it does not have to go to gopls, which does not have what
+// it is about. Then it returns the answer.
 func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok bool) {
 	q := &pending{method: m.Method, exact: true}
 	switch m.Method {
@@ -54,6 +54,10 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		q.hover = p.enumHover(m)
 	case "textDocument/completion":
 		q.completions = p.enumCompletions(m)
+	case "textDocument/signatureHelp":
+		if answer := p.variantSignature(m); answer != nil {
+			return nil, answer, false
+		}
 	}
 	p.mu.Lock()
 	q.all = p.translations
