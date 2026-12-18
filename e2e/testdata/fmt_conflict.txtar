@@ -1,0 +1,13 @@
+# The command that formats files refuses the conflict that build refuses.
+goty fmt .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+-- a.goty --
+package m
+-- want/stderr --
+goty: both a.goty and a.go exist; remove one of them

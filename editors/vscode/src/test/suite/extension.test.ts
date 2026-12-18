@@ -49,10 +49,36 @@ suite('goty', () => {
 
 		// Without the .goty files, Greet would be undefined; a second gopls
 		// (vscode-go's) would say so.
+		let errors: string[] = [];
 		await waitFor('use.go without errors', () => {
-			const errors = vscode.languages.getDiagnostics(use.uri).filter((d) => d.severity === vscode.DiagnosticSeverity.Error);
+			errors = vscode.languages
+				.getDiagnostics(use.uri)
+				.filter((d) => d.severity === vscode.DiagnosticSeverity.Error)
+				.map((d) => `${d.source}: ${d.message}`);
 			return errors.length === 0 ? true : undefined;
+		}).catch((err) => assert.fail(`${err}; errors: ${errors.join('; ')}`));
+	});
+
+	test('.goty files are formatted as goty fmt does', async () => {
+		const doc = await vscode.workspace.openTextDocument(file('unformatted.goty'));
+		const edits = await waitFor('the edits that format unformatted.goty', async () => {
+			const e = await vscode.commands.executeCommand<vscode.TextEdit[]>('vscode.executeFormatDocumentProvider', doc.uri, {
+				insertSpaces: false,
+				tabSize: 4,
+			});
+			return e && e.length > 0 ? e : undefined;
 		});
+		const edit = new vscode.WorkspaceEdit();
+		edit.set(doc.uri, edits);
+		await vscode.workspace.applyEdit(edit);
+		assert.strictEqual(doc.getText(), 'package m\n\nfunc unformatted() int { return 1 }\n');
+		assert.strictEqual(
+			vscode.workspace.getConfiguration('editor', { uri: doc.uri, languageId: 'goty' }).get('formatOnSave'),
+			true,
+		);
+		// Leave the fixture as it was.
+		await vscode.window.showTextDocument(doc);
+		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 	});
 
 	test("gopls's commands run through goty-lsp", async () => {

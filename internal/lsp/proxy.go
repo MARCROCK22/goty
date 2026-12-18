@@ -247,6 +247,10 @@ func (p *proxy) fromClient() error {
 		case "workspace/didChangeWorkspaceFolders":
 			forward = false
 			err = p.changeFolders(body, m.Params)
+		case "textDocument/formatting":
+			var done bool
+			done, err = p.formatting(m)
+			forward = !done
 		case "exit":
 			p.mu.Lock()
 			p.didExit = true
@@ -899,7 +903,7 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 	p.mu.Lock()
 	enc := p.enc
 	p.mu.Unlock()
-	change := diff(d.goText, goText, enc)
+	change := contentDiff(d.goText, goText, enc)
 	d.goText = goText
 	l := own()
 	return l != "", p.notifyServer("textDocument/didChange", l, map[string]any{

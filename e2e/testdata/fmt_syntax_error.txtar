@@ -1,0 +1,19 @@
+# A file with a syntax error does not stop the others.
+goty fmt
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.goty --
+package m
+
+func F() { return + }
+-- b.goty --
+package   m
+-- want/stdout --
+b.goty
+-- want/stderr --
+a.goty:3:21: expected operand, found '}'
+-- after/b.goty --
+package m

@@ -84,10 +84,10 @@ func TestDiff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		for _, enc := range []encoding{utf16Enc, utf8Enc, utf32Enc} {
-			c := diff([]byte(tt.old), []byte(tt.new), enc)
+			c := contentDiff([]byte(tt.old), []byte(tt.new), enc)
 			got, err := applyChanges([]byte(tt.old), []contentChange{c}, enc)
 			if err != nil || string(got) != tt.new {
-				t.Errorf("diff(%q, %q, enc %d) = %+v: applied gives %q, %v", tt.old, tt.new, enc, c, got, err)
+				t.Errorf("contentDiff(%q, %q, enc %d) = %+v: applied gives %q, %v", tt.old, tt.new, enc, c, got, err)
 			}
 		}
 	}
@@ -110,10 +110,10 @@ func TestDiffRandomEdits(t *testing.T) {
 			new = append(new[:i:i], append([]byte(alphabet[r.IntN(len(alphabet))]), new[i:]...)...)
 		}
 		for _, enc := range []encoding{utf16Enc, utf8Enc, utf32Enc} {
-			c := diff(old, new, enc)
+			c := contentDiff(old, new, enc)
 			got, err := applyChanges(old, []contentChange{c}, enc)
 			if err != nil || !bytes.Equal(got, new) {
-				t.Fatalf("diff(%q, %q, enc %d) = %+v: applied gives %q, %v", old, new, enc, c, got, err)
+				t.Fatalf("contentDiff(%q, %q, enc %d) = %+v: applied gives %q, %v", old, new, enc, c, got, err)
 			}
 		}
 	}
@@ -124,7 +124,7 @@ func FuzzDiff(f *testing.F) {
 	f.Add([]byte("é😀"), []byte("è😀x"), uint8(1))
 	f.Fuzz(func(t *testing.T, old, new []byte, e uint8) {
 		enc := encoding(e % 3)
-		c := diff(old, new, enc)
+		c := contentDiff(old, new, enc)
 		got, err := applyChanges(old, []contentChange{c}, enc)
 		if err != nil {
 			t.Fatal(err)
@@ -132,7 +132,7 @@ func FuzzDiff(f *testing.F) {
 		// Invalid UTF-8 has no well-defined positions; only valid text
 		// must round-trip.
 		if utf8.Valid(old) && utf8.Valid(new) && !bytes.Equal(got, new) {
-			t.Fatalf("diff(%q, %q) = %+v: applied gives %q", old, new, c, got)
+			t.Fatalf("contentDiff(%q, %q) = %+v: applied gives %q", old, new, c, got)
 		}
 	})
 }

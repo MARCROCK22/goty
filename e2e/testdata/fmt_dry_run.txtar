@@ -1,0 +1,13 @@
+goty fmt -n .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.goty --
+package   m
+-- b.go --
+package   m
+-- want/stdout --
+goty fmt -l -w a.goty b.go
+-- after/a.goty --
+package   m

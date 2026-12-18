@@ -6,20 +6,37 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"goty/internal/transpile"
 )
 
 // overlay is a translated set of .goty files ready to hand to the go command.
 type overlay struct {
-	path string // the overlay JSON file, for -overlay
-	dir  string // temporary directory holding path and the translated files
+	path  string // the overlay JSON file, for -overlay
+	dir   string // temporary directory holding path and the translated files
+	files []translated
 }
+
+// translated is a .goty file of an overlay.
+type translated struct {
+	goty   string // its path
+	source string // the file with its contents: see userOverlay.source
+	text   []byte // its contents
+	result *transpile.Result
+	path   string // the file with the translation
+}
+
+// overlayName is the name of the overlay JSON file in its directory.
+const overlayName = "overlay.json"
 
 // remove deletes the temporary files of the overlay.
 func (o *overlay) remove() { os.RemoveAll(o.dir) }
@@ -41,12 +58,29 @@ type overlayJSON struct {
 // written in goty build too. Files are looked up as the go command would with
 // the user's -overlay, if any: see userOverlay.
 func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*overlay, error) {
-	user, userErr := readUserOverlay(workDir, inv.userOverlay)
+	set, err := findSources(goBin, workDir, inv.fileArgs(), inv.userOverlay, env)
+	if err != nil || len(set.paths) == 0 {
+		return nil, err
+	}
+	return set.write(workDir, transpile.Translate)
+}
+
+// sources are the .goty files a command may need.
+type sources struct {
+	user  userOverlay
+	paths []string // sorted
+}
+
+// findSources finds the .goty files for a go command that runs in workDir:
+// see prepareOverlay. fileArgs are the ones named on the command line, and
+// overlayFile is the user's -overlay file, or "".
+func findSources(goBin, workDir string, fileArgs []string, overlayFile string, env []string) (*sources, error) {
+	user, userErr := readUserOverlay(workDir, overlayFile)
 	// With an unusable -overlay file, look for .goty files on disk only. If
 	// there are none, go runs unchanged and reports the problem itself.
 
 	files := make(map[string]bool) // absolute paths of .goty files
-	for _, arg := range inv.fileArgs() {
+	for _, arg := range fileArgs {
 		path := arg
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(workDir, path)
@@ -79,65 +113,52 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*over
 			return nil, err
 		}
 	}
-	if len(files) == 0 {
-		return nil, nil
-	}
-	if userErr != nil {
+	if len(files) > 0 && userErr != nil {
 		return nil, userErr
 	}
+	return &sources{user: user, paths: slices.Sorted(maps.Keys(files))}, nil
+}
 
-	replace := make(map[string]string, len(user)+len(files))
-	for from, to := range user {
+// write translates the files with translate and writes the translations and
+// the overlay JSON into a temporary directory.
+func (set *sources) write(workDir string, translate func(name string, src []byte, mode transpile.Mode) (*transpile.Result, error)) (*overlay, error) {
+	replace := make(map[string]string, len(set.user)+len(set.paths))
+	for from, to := range set.user {
 		replace[from] = to
 	}
-
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
 
 	tmp, err := os.MkdirTemp("", "goty-overlay-")
 	if err != nil {
 		return nil, err
 	}
-	ov := &overlay{dir: tmp, path: filepath.Join(tmp, "overlay.json")}
+	ov := &overlay{dir: tmp, path: filepath.Join(tmp, overlayName)}
 	fail := func(err error) (*overlay, error) {
 		ov.remove()
 		return nil, err
 	}
 
-	for i, gotyPath := range paths {
-		goPath := goName(gotyPath)
-		if backing, ok := user[goPath]; ok {
-			if backing != "" {
-				return fail(fmt.Errorf("-overlay file also replaces %s, the translation of %s",
-					displayPath(workDir, goPath), displayPath(workDir, gotyPath)))
+	ov.files = make([]translated, len(set.paths))
+	errs := make([]error, len(set.paths))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(set.paths)) {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(set.paths) {
+					return
+				}
+				path := filepath.Join(tmp, fmt.Sprintf("%04d_%s", i, filepath.Base(goName(set.paths[i]))))
+				ov.files[i], errs[i] = set.translateFile(workDir, set.paths[i], path, translate)
 			}
-			// The overlay deletes goPath; the translation takes its place.
-		} else if _, err := os.Lstat(goPath); err == nil {
-			return fail(fmt.Errorf("both %s and %s exist; remove one of them",
-				displayPath(workDir, gotyPath), displayPath(workDir, goPath)))
+		})
+	}
+	wg.Wait()
+	for i, f := range ov.files {
+		if errs[i] != nil {
+			return fail(errs[i])
 		}
-		// A .goty file from the overlay is translated under the name of its
-		// backing file, as go compiles a .go file from an overlay: compiler
-		// errors and relative //line directives then refer to the backing
-		// file, and go vet, which reads the sources of cgo packages again
-		// from disk by those names, finds it.
-		source := user.source(gotyPath)
-		src, err := os.ReadFile(source)
-		if err != nil {
-			return fail(err)
-		}
-		out, err := transpile.File(source, src)
-		if err != nil {
-			return fail(err)
-		}
-		translated := filepath.Join(tmp, fmt.Sprintf("%04d_%s", i, filepath.Base(goPath)))
-		if err := os.WriteFile(translated, out, 0o644); err != nil {
-			return fail(err)
-		}
-		replace[goPath] = translated
+		replace[goName(f.goty)] = f.path
 	}
 
 	data, err := json.MarshalIndent(overlayJSON{Replace: replace}, "", "\t")
@@ -148,6 +169,40 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*over
 		return fail(err)
 	}
 	return ov, nil
+}
+
+// translateFile translates the .goty file gotyPath and writes the translation
+// to path.
+func (set *sources) translateFile(workDir, gotyPath, path string, translate func(name string, src []byte, mode transpile.Mode) (*transpile.Result, error)) (translated, error) {
+	goPath := goName(gotyPath)
+	if backing, ok := set.user[goPath]; ok {
+		if backing != "" {
+			return translated{}, fmt.Errorf("-overlay file also replaces %s, the translation of %s",
+				displayPath(workDir, goPath), displayPath(workDir, gotyPath))
+		}
+		// The overlay deletes goPath; the translation takes its place.
+	} else if _, err := os.Lstat(goPath); err == nil {
+		return translated{}, fmt.Errorf("both %s and %s exist; remove one of them",
+			displayPath(workDir, gotyPath), displayPath(workDir, goPath))
+	}
+	// A .goty file from the overlay is translated under the name of its
+	// backing file, as go compiles a .go file from an overlay: compiler errors
+	// and relative //line directives then refer to the backing file, and go
+	// vet, which reads the sources of cgo packages again from disk by those
+	// names, finds it.
+	source := set.user.source(gotyPath)
+	src, err := os.ReadFile(source)
+	if err != nil {
+		return translated{}, err
+	}
+	res, err := translate(source, src, transpile.Build)
+	if err != nil {
+		return translated{}, err
+	}
+	if err := os.WriteFile(path, res.Go, 0o644); err != nil {
+		return translated{}, err
+	}
+	return translated{goty: gotyPath, source: source, text: src, result: res, path: path}, nil
 }
 
 // userOverlay is the -overlay file given by the user: its Replace map, with

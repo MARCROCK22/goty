@@ -1,0 +1,23 @@
+# go tool cover finds packages made only of .goty files.
+goty tool cover -func=c.out
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib/lib.goty --
+package lib
+
+func Sign(n int) int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+-- c.out --
+mode: set
+example.com/m/lib/lib.goty:3.24,4.11 1 1
+example.com/m/lib/lib.goty:4.11,6.3 1 0
+example.com/m/lib/lib.goty:7.2,7.10 1 1
+-- match/stdout --
+^example\.com/m/lib/lib\.goty:3:\s+Sign\s+66\.7%$
+^total:\s+\(statements\)\s+66\.7%$

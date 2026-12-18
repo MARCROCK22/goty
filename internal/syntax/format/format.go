@@ -100,7 +100,7 @@ func Node(dst io.Writer, fset *token.FileSet, node any) error {
 // line of src containing code. Imports are not sorted for partial source files.
 func Source(src []byte) ([]byte, error) {
 	fset := token.NewFileSet()
-	file, sourceAdj, indentAdj, err := parse(fset, "", src, true)
+	file, sourceAdj, indentAdj, err := parse(fset, "", src, true, parserMode) // goty: the mode
 	if err != nil {
 		return nil, err
 	}

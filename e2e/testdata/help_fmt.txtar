@@ -1,0 +1,3 @@
+goty help fmt
+-- match/stdout --
+^usage: goty fmt 

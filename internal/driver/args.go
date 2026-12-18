@@ -5,11 +5,19 @@ import "strings"
 // overlayCommands are the go commands that load packages and accept the
 // -overlay flag. goty translates .goty files only for these; every other
 // command (env, version, mod edit, ...) is passed to go untouched. Two-word
-// commands are mod and work subcommands. fmt, fix, generate and clean accept
-// -overlay too, but would act on the virtual files: they stay untouched.
+// commands are mod and work subcommands. fix, generate and clean accept
+// -overlay too, but would act on the virtual files: they stay untouched. For
+// fmt, see runFmt.
 var overlayCommands = set(
 	"build", "install", "list", "run", "test", "vet", "get",
 	"mod tidy", "mod vendor", "mod why", "work sync", "work vendor",
+)
+
+// coverCommands are the overlay commands that accept -cover and the flags
+// that imply it (coverFlags): those that build packages.
+var (
+	coverCommands = set("build", "install", "list", "run", "test")
+	coverFlags    = set("cover", "covermode", "coverpkg", "coverprofile")
 )
 
 // overlayCommand returns the overlay command args starts with and the
@@ -54,10 +62,12 @@ var commandValueFlags = map[string]map[string]bool{
 // invocation is a parsed command line for one of the overlayCommands.
 type invocation struct {
 	sub         string   // the go command, such as "build" or "mod tidy"
-	args        []string // arguments after sub, without any -overlay flag
+	args        []string // arguments after sub, without any -overlay or -toolexec flag
 	chdirLen    int      // number of leading args that form the -C flag (0, 1 or 2)
 	chdir       string   // value of -C, or "" if absent
 	userOverlay string   // value of a -overlay flag given by the user, or ""
+	toolexec    *string  // value of a -toolexec flag given by the user, or nil
+	cover       bool     // the flags turn coverage on
 	gotyFiles   []int    // indexes into args of the .goty file arguments
 }
 
@@ -115,14 +125,20 @@ func parse(sub string, args []string) *invocation {
 				break
 			}
 			if name, val, hasVal, ok := splitFlag(a); ok {
-				if name == "overlay" && (hasVal || i+1 < len(args)) {
-					if hasVal {
+				if (name == "overlay" || name == "toolexec") && (hasVal || i+1 < len(args)) {
+					if !hasVal {
+						i++
+						val = args[i]
+					}
+					if name == "overlay" {
 						inv.userOverlay = val
 					} else {
-						i++
-						inv.userOverlay = args[i]
+						inv.toolexec = &val
 					}
 					continue
+				}
+				if coverFlags[strings.TrimPrefix(name, "test.")] && coverCommands[sub] {
+					inv.cover = true
 				}
 				out = append(out, a)
 				if !hasVal && takesValue(name) && i+1 < len(args) {
@@ -156,13 +172,17 @@ func parse(sub string, args []string) *invocation {
 }
 
 // command returns the arguments for the go command: the subcommand, the -C
-// flag if any (it must stay first), -overlay=overlayPath, and the remaining
-// arguments with each .goty file argument renamed to its .go counterpart.
+// flag if any (it must stay first), -overlay=overlayPath, the -toolexec flag
+// if any, and the remaining arguments with each .goty file argument renamed to
+// its .go counterpart.
 func (inv *invocation) command(overlayPath string) []string {
-	cmd := make([]string, 0, len(inv.args)+3)
+	cmd := make([]string, 0, len(inv.args)+4)
 	cmd = append(cmd, strings.Fields(inv.sub)...)
 	cmd = append(cmd, inv.args[:inv.chdirLen]...)
 	cmd = append(cmd, "-overlay="+overlayPath)
+	if inv.toolexec != nil {
+		cmd = append(cmd, "-toolexec="+*inv.toolexec)
+	}
 	rest := append([]string(nil), inv.args[inv.chdirLen:]...)
 	for _, idx := range inv.gotyFiles {
 		j := idx - inv.chdirLen

@@ -23,6 +23,11 @@
 //
 // A stream with neither file must be empty. Before comparing, the scenario
 // directory in the output is replaced by $WORK.
+//
+// Two more kinds of archive files are not written into the directory either:
+//
+//	stdin         the standard input, empty if absent
+//	after/PATH    the content PATH must have after the command
 package e2e
 
 import (
@@ -71,13 +76,15 @@ type scenario struct {
 	exists   []string
 	absent   []string
 	files    []txtarFile
+	stdin    string
 	want     map[string]string   // stream -> exact content
 	match    map[string][]string // stream -> regexps
+	after    map[string]string   // path -> exact content after the command
 }
 
 func parseScenario(data []byte) (*scenario, error) {
 	comment, files := parseTxtar(data)
-	sc := &scenario{want: map[string]string{}, match: map[string][]string{}}
+	sc := &scenario{want: map[string]string{}, match: map[string][]string{}, after: map[string]string{}}
 	for _, line := range strings.Split(string(comment), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -131,7 +138,13 @@ func parseScenario(data []byte) (*scenario, error) {
 					sc.match[stream] = append(sc.match[stream], re)
 				}
 			}
+		case "stdin":
+			sc.stdin = string(f.data)
 		default:
+			if path, ok := strings.CutPrefix(f.name, "after/"); ok {
+				sc.after[path] = string(f.data)
+				continue
+			}
 			sc.files = append(sc.files, f)
 		}
 	}
@@ -201,6 +214,7 @@ func runScenario(t *testing.T, sc *scenario) {
 	cmd := exec.CommandContext(ctx, gotyBin, args...)
 	cmd.Dir = filepath.Join(work, filepath.FromSlash(sc.dir))
 	cmd.Env = env
+	cmd.Stdin = strings.NewReader(sc.stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -235,6 +249,13 @@ func runScenario(t *testing.T, sc *scenario) {
 		}
 		if got != "" {
 			t.Errorf("%s should be empty, got:\n%s", stream, got)
+			failed = true
+		}
+	}
+	for p, want := range sc.after {
+		got, err := os.ReadFile(filepath.Join(work, filepath.FromSlash(p)))
+		if err != nil || normalize(string(got), work) != want {
+			t.Errorf("%s after the command (%v):\n--- got ---\n%s--- want ---\n%s", p, err, got, want)
 			failed = true
 		}
 	}
