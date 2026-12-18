@@ -14,6 +14,10 @@ goty test ./...
 goty mod tidy        # los comandos que no compilan pasan directo a go
 ```
 
+El plan de la fase 1 (sintaxis propia, extensión de VS Code) está en
+[`docs/PLAN.md`](docs/PLAN.md), y la especificación del lenguaje en
+[`docs/spec.md`](docs/spec.md).
+
 ## Cómo funciona
 
 Para `build`, `install`, `list`, `run`, `test` y `vet`, goty traduce cada
@@ -41,14 +45,18 @@ archivos de los paquetes con cgo, lo encuentra
 
 | Suite | Qué comprueba | Cómo correrla |
 |---|---|---|
-| `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
+| `internal/syntax` | El parser y el formateador de goty (fork de `go/parser` y `go/printer`) dan, con código Go, el mismo árbol, los mismos errores y el mismo formato que go en todos los `.go` de `$GOROOT`; fuzzing diferencial contra go | `go test ./internal/syntax` |
+| `internal/srcmap` | El mapa de posiciones entre un `.goty` y su traducción; fuzzing de sus propiedades | `go test ./internal/srcmap` |
+| `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas, y su mapa de posiciones es correcto; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
 | `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-args`, archivos de `go run`), búsqueda de `.goty`, conflictos, filtro de stderr | `go test ./internal/driver` |
 | `e2e` | El binario completo sobre proyectos pequeños; un escenario por archivo `testdata/*.txtar` | `go test ./e2e` |
 | `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y los tests de los paquetes de la stdlib con sus `.go` convertidos en `.goty`, de dos formas: copiados fuera de GOROOT (`TestStdPackagesAsGoty`) y en su sitio, con un `-overlay` que borra cada `NOMBRE.go` y añade `NOMBRE.goty` sin escribir en GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
-`go test ./...` corre todo con la muestra de conformidad (unos 25 s en 4
-núcleos; la primera vez, alrededor de un minuto, mientras se llena la caché de
-las suites). Con `-short` se saltan las suites lentas.
+`go test ./...` corre todo con la muestra de conformidad (alrededor de un
+minuto en 4 núcleos; la primera vez algo más, mientras se llena la caché de
+las suites). Con `-short` se saltan las suites lentas. Los fuzzers
+(`FuzzParserMatchesGoParser`, `FuzzApply`, `FuzzTranslate`) corren 5 minutos
+cada uno en el CI; en local, `go test -run '^$' -fuzz NOMBRE PAQUETE`.
 
 `e2e` y `conformance` no usan tu caché de go sino una propia, en
 `goty-tests/` dentro de la carpeta de caché del usuario (`~/.cache/goty-tests`

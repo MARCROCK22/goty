@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"goty/internal/srcmap"
 	"goty/internal/testutil"
 )
 
@@ -250,16 +251,26 @@ func TestAbsLineDirectives(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := string(absLineDirectives([]byte(tt.src), dir)); got != tt.want {
+			if got := applyAbs(t, tt.src, dir); got != tt.want {
 				t.Errorf("absLineDirectives(%q)\n got %q\nwant %q", tt.src, got, tt.want)
 			}
 		})
 	}
 }
 
+// applyAbs returns src with the edits of absLineDirectives applied.
+func applyAbs(t *testing.T, src, dir string) string {
+	t.Helper()
+	out, _, err := srcmap.Apply([]byte(src), absLineDirectives([]byte(src), dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 func TestAbsLineDirectivesDotDir(t *testing.T) {
 	src := "//line ./gen.y:1\n"
-	if got := string(absLineDirectives([]byte(src), ".")); got != src {
+	if got := applyAbs(t, src, "."); got != src {
 		t.Errorf("with dir \".\": got %q, want the source unchanged", got)
 	}
 }
@@ -274,4 +285,90 @@ func TestFileMakesRelativeLineDirectivesAbsolute(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("File:\n got %q\nwant %q", got, want)
 	}
+}
+
+func TestTranslateBuildMap(t *testing.T) {
+	name := filepath.Join(string(filepath.Separator)+"proj", "parser.goty")
+	for _, bomPrefix := range []string{"", "\uFEFF"} {
+		src := bomPrefix + "package p\n//line parser.y:12\nvar x = 1\n"
+		r, err := Translate(name, []byte(src), Build)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header := LineDirective(name)
+		// "package" maps to the byte after the header.
+		pkg := strings.Index(src, "package")
+		if got, exact := r.Map.ToOut(pkg); got != len(header) || !exact {
+			t.Errorf("bom %q: ToOut(package) = %d, %v; want %d, true", bomPrefix, got, exact, len(header))
+		}
+		// "var" is copied after the rewritten directive.
+		v := strings.Index(src, "var")
+		got, exact := r.Map.ToOut(v)
+		if !exact || !bytes.HasPrefix(r.Go[got:], []byte("var x")) {
+			t.Errorf("bom %q: ToOut(var) = %d, %v, at %q", bomPrefix, got, exact, r.Go[got:])
+		}
+		if back, exact := r.Map.ToSrc(got); back != v || !exact {
+			t.Errorf("bom %q: ToSrc(%d) = %d, %v; want %d, true", bomPrefix, got, back, exact, v)
+		}
+		// The header and the rewritten name map to what they replaced.
+		if back, exact := r.Map.ToSrc(2); back != 0 || exact {
+			t.Errorf("bom %q: ToSrc(inside header) = %d, %v; want 0, false", bomPrefix, back, exact)
+		}
+		nameOut := bytes.Index(r.Go, []byte("/proj/parser.y")) + 3
+		if back, exact := r.Map.ToSrc(nameOut); back != strings.Index(src, "parser.y") || exact {
+			t.Errorf("bom %q: ToSrc(inside rewritten name) = %d, %v", bomPrefix, back, exact)
+		}
+		file, err := File(name, []byte(src))
+		if err != nil || !bytes.Equal(file, r.Go) {
+			t.Errorf("bom %q: File differs from Translate(Build): %q, %v", bomPrefix, file, err)
+		}
+	}
+}
+
+func TestTranslateEditorIsIdentity(t *testing.T) {
+	src := []byte("\uFEFFpackage p\n//line parser.y:12\nvar x = 1\n")
+	r, err := Translate("/proj/a.goty", src, Editor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(r.Go, src) {
+		t.Errorf("Editor translation = %q, want the source", r.Go)
+	}
+	for off := 0; off <= len(src); off++ {
+		if got, exact := r.Map.ToOut(off); got != off || !exact {
+			t.Fatalf("ToOut(%d) = %d, %v", off, got, exact)
+		}
+	}
+	r.Go[0] = 'X'
+	if src[0] == 'X' {
+		t.Error("the Editor translation shares memory with the source")
+	}
+}
+
+// FuzzTranslate checks that a Build translation of any input succeeds and
+// that its map copies bytes faithfully.
+func FuzzTranslate(f *testing.F) {
+	f.Add([]byte("package p\n//line parser.y:12\nvar x = 1\n"))
+	f.Add([]byte("\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n"))
+	f.Add([]byte("//line :1\n/*line \nx.y:3*/"))
+	f.Fuzz(func(t *testing.T, src []byte) {
+		r, err := Translate("/proj/dir/a.goty", src, Build)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcPos, outPos := 0, 0
+		for _, s := range r.Map.Segments() {
+			if s.Src != srcPos || s.Out != outPos {
+				t.Fatalf("segment %+v does not follow the previous one", s)
+			}
+			if s.Copied && !bytes.Equal(src[s.Src:s.Src+s.SrcLen], r.Go[s.Out:s.Out+s.OutLen]) {
+				t.Fatalf("copied segment %+v holds different bytes", s)
+			}
+			srcPos += s.SrcLen
+			outPos += s.OutLen
+		}
+		if srcPos != len(src) || outPos != len(r.Go) {
+			t.Fatalf("segments cover %d and %d bytes, want %d and %d", srcPos, outPos, len(src), len(r.Go))
+		}
+	})
 }

@@ -1,0 +1,276 @@
+package syntax_test
+
+import (
+	"bytes"
+	"fmt"
+	stdformat "go/format"
+	stdparser "go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+
+	"goty/internal/syntax/format"
+	"goty/internal/syntax/parser"
+	"goty/internal/testutil"
+)
+
+// goFiles returns every .go file under GOROOT/src and GOROOT/test, including
+// testdata and the compiler tests that are meant not to compile. In -short
+// mode it returns every 20th file.
+func goFiles(t *testing.T) []string {
+	t.Helper()
+	goroot, err := testutil.GOROOT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, dir := range []string{"src", "test"} {
+		err := filepath.WalkDir(filepath.Join(goroot, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(path, ".go") {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if testing.Short() {
+		var sample []string
+		for i := 0; i < len(files); i += 20 {
+			sample = append(sample, files[i])
+		}
+		files = sample
+	}
+	if len(files) == 0 {
+		t.Fatal("no .go files found in GOROOT")
+	}
+	return files
+}
+
+// forEachFile runs check on every file in parallel and reports each failure.
+func forEachFile(t *testing.T, files []string, check func(path string, src []byte) error) {
+	t.Helper()
+	var (
+		mu       sync.Mutex
+		failures []string
+		wg       sync.WaitGroup
+	)
+	work := make(chan string)
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for path := range work {
+				src, err := os.ReadFile(path)
+				if err == nil {
+					err = check(path, src)
+				}
+				if err != nil {
+					mu.Lock()
+					failures = append(failures, fmt.Sprintf("%s: %v", path, err))
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, f := range files {
+		work <- f
+	}
+	close(work)
+	wg.Wait()
+	for i, f := range failures {
+		if i == 20 {
+			t.Errorf("... and %d more", len(failures)-20)
+			break
+		}
+		t.Error(f)
+	}
+}
+
+// TestParserMatchesGoParser checks that, on Go code, goty's parser builds the
+// same syntax tree and reports the same errors as go/parser. Every .go file
+// in GOROOT is tried, including files that are meant not to compile.
+func TestParserMatchesGoParser(t *testing.T) {
+	files := goFiles(t)
+	forEachFile(t, files, func(path string, src []byte) error {
+		want, wantErr := stdparser.ParseFile(token.NewFileSet(), path, src, stdparser.ParseComments|stdparser.AllErrors)
+		got, gotErr := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments|parser.AllErrors)
+		if g, w := errString(gotErr), errString(wantErr); g != w {
+			return fmt.Errorf("errors differ:\ngoty: %s\ngo:   %s", g, w)
+		}
+		if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
+			return fmt.Errorf("syntax trees differ at File%w", err)
+		}
+		return nil
+	})
+	t.Logf("compared %d files", len(files))
+}
+
+// TestFormatMatchesGofmt checks that goty's format.Source formats Go code
+// exactly as go/format does, and fails on the same inputs with the same
+// errors.
+func TestFormatMatchesGofmt(t *testing.T) {
+	files := goFiles(t)
+	forEachFile(t, files, func(path string, src []byte) error {
+		want, wantErr := stdformat.Source(src)
+		got, gotErr := format.Source(src)
+		if g, w := errString(gotErr), errString(wantErr); g != w {
+			return fmt.Errorf("errors differ:\ngoty: %s\ngo:   %s", g, w)
+		}
+		if !bytes.Equal(got, want) {
+			return fmt.Errorf("formatted output differs from gofmt")
+		}
+		return nil
+	})
+	t.Logf("compared %d files", len(files))
+}
+
+func errString(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return err.Error()
+}
+
+// equalTrees compares two syntax trees built by different packages with the
+// same shape (goty's fork of go/ast and go/ast itself): types must have the
+// same names and fields, and every value must be equal. A pair of pointers is
+// compared once: the resolver's objects and scopes point back into the tree.
+func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
+	if a.Kind() != b.Kind() {
+		return fmt.Errorf(": kind %v, want %v", a.Kind(), b.Kind())
+	}
+	switch a.Kind() {
+	case reflect.Pointer:
+		if a.IsNil() || b.IsNil() {
+			if a.IsNil() != b.IsNil() {
+				return fmt.Errorf(": nil %v, want nil %v", a.IsNil(), b.IsNil())
+			}
+			return nil
+		}
+		key := [2]uintptr{a.Pointer(), b.Pointer()}
+		if seen[key] {
+			return nil
+		}
+		seen[key] = true
+		return equalTrees(a.Elem(), b.Elem(), seen)
+	case reflect.Interface:
+		if a.IsNil() || b.IsNil() {
+			if a.IsNil() != b.IsNil() {
+				return fmt.Errorf(": nil %v, want nil %v", a.IsNil(), b.IsNil())
+			}
+			return nil
+		}
+		return equalTrees(a.Elem(), b.Elem(), seen)
+	case reflect.Struct:
+		if an, bn := typeName(a.Type()), typeName(b.Type()); an != bn {
+			return fmt.Errorf(": type %s, want %s", an, bn)
+		}
+		if a.NumField() != b.NumField() {
+			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), a.NumField(), b.NumField())
+		}
+		for i := range a.NumField() {
+			if err := equalTrees(a.Field(i), b.Field(i), seen); err != nil {
+				return fmt.Errorf(".%s%w", a.Type().Field(i).Name, err)
+			}
+		}
+		return nil
+	case reflect.Slice, reflect.Array:
+		if a.Len() != b.Len() {
+			return fmt.Errorf(": length %d, want %d", a.Len(), b.Len())
+		}
+		for i := range a.Len() {
+			if err := equalTrees(a.Index(i), b.Index(i), seen); err != nil {
+				return fmt.Errorf("[%d]%w", i, err)
+			}
+		}
+		return nil
+	case reflect.Map:
+		if a.Len() != b.Len() {
+			return fmt.Errorf(": %d entries, want %d", a.Len(), b.Len())
+		}
+		for _, k := range a.MapKeys() {
+			bv := b.MapIndex(k)
+			if !bv.IsValid() {
+				return fmt.Errorf("[%v]: missing", k)
+			}
+			if err := equalTrees(a.MapIndex(k), bv, seen); err != nil {
+				return fmt.Errorf("[%v]%w", k, err)
+			}
+		}
+		return nil
+	case reflect.String:
+		if a.String() != b.String() {
+			return fmt.Errorf(": %q, want %q", a.String(), b.String())
+		}
+	case reflect.Bool:
+		if a.Bool() != b.Bool() {
+			return fmt.Errorf(": %v, want %v", a.Bool(), b.Bool())
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if a.Int() != b.Int() {
+			return fmt.Errorf(": %d, want %d", a.Int(), b.Int())
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if a.Uint() != b.Uint() {
+			return fmt.Errorf(": %d, want %d", a.Uint(), b.Uint())
+		}
+	default:
+		return fmt.Errorf(": cannot compare kind %v", a.Kind())
+	}
+	return nil
+}
+
+// typeName is a type's name without its package, so that goty's ast.Ident
+// and go/ast's ast.Ident match. Unnamed types (pointers, slices, maps) have
+// no name and are compared through their elements.
+func typeName(t reflect.Type) string {
+	if t.Name() == "" {
+		return t.Kind().String()
+	}
+	return t.Name()
+}
+
+// FuzzParserMatchesGoParser compares goty's parser and format.Source with
+// go/parser and go/format on arbitrary input. The seeds are small programs;
+// the fuzzer mutates them into broken and unusual code.
+func FuzzParserMatchesGoParser(f *testing.F) {
+	for _, seed := range []string{
+		"package p\n",
+		"package p\n\nfunc f() { x := 1; _ = x }\n",
+		"package p\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"hi\") }\n",
+		"package p\n\ntype T[P any] struct{ f P }\n\nfunc (t *T[P]) M() P { return t.f }\n",
+		"package p\n\nfunc f(ch chan int) { select { case v := <-ch: _ = v; default: } }\n",
+		"package p\n\nvar _ = func() int { if a := 1; a > 0 { return a } else { return -a } }()\n",
+		"package p\n\n//line foo.go:10\nvar x = []int{1, 2, 3}[1:2:3]\n",
+		"package p\n\nfunc f() { for i := range 10 { switch { case i > 1: goto L }; L: } }\n",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, src []byte) {
+		want, wantErr := stdparser.ParseFile(token.NewFileSet(), "fuzz.go", src, stdparser.ParseComments|stdparser.AllErrors)
+		got, gotErr := parser.ParseFile(token.NewFileSet(), "fuzz.go", src, parser.ParseComments|parser.AllErrors)
+		if g, w := errString(gotErr), errString(wantErr); g != w {
+			t.Fatalf("parse errors differ:\ngoty: %s\ngo:   %s", g, w)
+		}
+		if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
+			t.Fatalf("syntax trees differ at File%v", err)
+		}
+		wantFmt, wantFmtErr := stdformat.Source(src)
+		gotFmt, gotFmtErr := format.Source(src)
+		if g, w := errString(gotFmtErr), errString(wantFmtErr); g != w {
+			t.Fatalf("format errors differ:\ngoty: %s\ngo:   %s", g, w)
+		}
+		if !bytes.Equal(gotFmt, wantFmt) {
+			t.Fatalf("formatted output differs:\ngoty: %q\ngo:   %q", gotFmt, wantFmt)
+		}
+	})
+}
