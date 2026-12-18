@@ -1,0 +1,67 @@
+package p
+
+import tmpPkg1 "fmt"
+
+import f "fmt"
+
+type T struct{ n int }
+
+func run() error                   { return nil }
+func get(s string) (string, error) { return s, nil }
+func two() (int, string, error)    { return 1, "a", nil }
+
+// Names that have another meaning.
+func names() (T, error) {
+	tmp1, tmp2, err := two()
+	if err != nil {
+		return T{}, err
+	}
+	fmt, T := tmp1, tmp2
+	if err := run(); err != nil {
+		return tmpType1{}, f.Errorf("%s: %w", T, err)
+	}
+	{
+		T := T
+		if err := run(); err != nil {
+			return tmpType1{}, err
+		}
+		_ = T
+	}
+	_ = fmt
+	return zero, nil
+}
+
+var zero T
+
+func local(f string) error {
+	if err := run(); err != nil {
+		return tmpPkg1.Errorf("local: %w", err)
+	}
+	_, err2 := f, "err1"
+	if err := run(); err != nil {
+		return tmpPkg1.Errorf("%s: %w", f+err2, err)
+	}
+	return nil
+}
+
+func nested(err error) error {
+	if err1 := run(); err1 != nil {
+		tmp1, err3 := get("a")
+		if err3 != nil {
+			tmp2, err4 := get("b")
+			if err4 != nil {
+				return f.Errorf("c: %w", err4)
+			}
+			return f.Errorf("%s: %w", tmp2, err3)
+		}
+		return f.Errorf("%s: %w", tmp1, err1)
+	}
+	if err1 := run(); err1 != nil {
+		return f.Errorf("b: %w", err1)
+	}
+	return err
+}
+
+var _ = f.Sprint()
+
+type tmpType1 = T

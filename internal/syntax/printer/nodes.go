@@ -880,6 +880,15 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.IfExpr: // goty:
 		p.ifExpr(x)
 
+	case *ast.TryExpr: // goty:
+		p.expr1(x.X, token.HighestPrec, depth)
+		p.setPos(x.Question)
+		p.print("?")
+		if x.Context != nil {
+			p.print(blank)
+			p.expr0(x.Context, depth)
+		}
+
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {
 			// don't print parentheses around an already parenthesized expression

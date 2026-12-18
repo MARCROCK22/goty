@@ -1,0 +1,39 @@
+package p
+
+import f "fmt"
+
+type T struct{ n int }
+
+func run() error                   { return nil }
+func get(s string) (string, error) { return s, nil }
+func two() (int, string, error)    { return 1, "a", nil }
+
+// Names that have another meaning.
+func names() (T, error) {
+	fmt, T := two()?
+	run()? T
+	{
+		T := T
+		run()?
+		_ = T
+	}
+	_ = fmt
+	return zero, nil
+}
+
+var zero T
+
+func local(f string) error {
+	run()? "local"
+	_, err2 := f, "err1"
+	run()? f + err2
+	return nil
+}
+
+func nested(err error) error {
+	run()? get("a")? get("b")? "c"
+	run()? "b"
+	return err
+}
+
+var _ = f.Sprint()

@@ -135,3 +135,32 @@ func (p *parser) skipToRbrace() {
 		p.next()
 	}
 }
+
+// isQuestion reports whether the current token is a "?", for which go/token
+// has no token.
+func (p *parser) isQuestion() bool { return p.tok == token.ILLEGAL && p.lit == "?" }
+
+// parseTry parses what follows x, a call:
+//
+//	"?" [ Expression ]
+//
+// The expression is the context. It begins with a name, a literal, "func" or
+// "if", so that anything else after the "?" goes on with the expression that
+// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i].
+func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
+	if p.trace {
+		defer un(trace(p, "Try"))
+	}
+
+	switch ast.Unparen(x).(type) {
+	case *ast.CallExpr, *ast.BadExpr:
+	default:
+		p.error(p.pos, "? must come after a function call")
+	}
+	t := &ast.TryExpr{X: x, Question: p.pos}
+	p.next()
+	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF {
+		t.Context = p.parseExpr()
+	}
+	return t
+}

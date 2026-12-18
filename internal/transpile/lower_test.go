@@ -126,17 +126,20 @@ func TestLower(t *testing.T) {
 			}
 			compare(t, base+".go.golden", got)
 
-			// The translation for a build has the same code. Compile it.
-			res, _, err = translate(filepath.Join(t.TempDir(), filepath.Base(in)), src, transpile.Build)
-			if err != nil {
-				t.Fatal(err)
-			}
-			file := filepath.Join(t.TempDir(), "p.go")
-			if err := os.WriteFile(file, res.Go, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
-				t.Errorf("go vet: %v\n%s", err, out)
+			// The translation for a build has the same code, and the one for
+			// the editor does the same. Compile them.
+			for _, mode := range []transpile.Mode{transpile.Build, transpile.Editor} {
+				res, _, err = translate(filepath.Join(t.TempDir(), filepath.Base(in)), src, mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file := filepath.Join(t.TempDir(), "p.go")
+				if err := os.WriteFile(file, res.Go, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
+					t.Errorf("go vet (mode %d): %v\n%s\n%s", mode, err, out, numbered(string(res.Go)))
+				}
 			}
 		})
 	}

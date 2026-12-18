@@ -299,6 +299,73 @@ func (check *Checker) kindOfBranch(v *operand) string {
 	return check.sprintf("%s", v.typ())
 }
 
+// tryExpr type-checks a call with a "?". Its value has the results of the call
+// without the last one, the error.
+func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
+	at := atPos(e.Question)
+	if check.sig == nil {
+		check.error(at, InvalidCall, "cannot use ? outside a function")
+	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
+		check.error(at, InvalidCall, "cannot use ? in a function whose last result is not error")
+	}
+
+	kind := check.rawExpr(nil, x, e.X, nil, false)
+	if x.isValid() {
+		check.tryResults(x, kind)
+	}
+
+	if e.Context != nil {
+		var y operand
+		check.expr(nil, &y, e.Context)
+		check.assignment(&y, Typ[String], "the context of ?")
+	}
+}
+
+// tryResults takes the last result, the error, out of x, the value of a call.
+func (check *Checker) tryResults(x *operand, kind exprKind) {
+	if kind == conversion {
+		check.errorf(x, InvalidCall, "cannot use ? on a conversion: %s", x)
+		x.invalidate()
+		return
+	}
+	var results []*Var
+	switch t := x.typ_.(type) {
+	case *Tuple:
+		results = t.vars
+	case nil:
+	default:
+		if x.mode() != novalue {
+			results = []*Var{NewParam(token.NoPos, check.pkg, "", t)}
+		}
+	}
+	n := len(results) - 1
+	switch {
+	case n < 0 || !isError(results[n].typ):
+		check.errorf(x, InvalidCall, "cannot use ? on a call whose last result is not error: %s", x)
+		x.invalidate()
+	case n == 0:
+		x.mode_ = novalue
+	case n == 1:
+		x.mode_ = value
+		x.typ_ = results[0].typ
+	default:
+		x.mode_ = value
+		x.typ_ = NewTuple(results[:n]...)
+	}
+}
+
+// isCallOrTry reports whether e is a call, with or without a "?": the
+// expressions that can have several values.
+func isCallOrTry(e ast.Expr) bool {
+	switch ast.Unparen(e).(type) {
+	case *ast.CallExpr, *ast.TryExpr:
+		return true
+	}
+	return false
+}
+
+func isError(t Type) bool { return Identical(t, universeError) }
+
 // UseCgo makes the type checker look for what C.x means in the declarations
 // that cgo writes to the file _cgo_gotypes.go, which has to be one of those of
 // the package.

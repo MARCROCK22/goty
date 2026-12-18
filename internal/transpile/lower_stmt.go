@@ -41,7 +41,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		return
 	}
 	l.markAt(s.Pos())
-	if l.fn.hasGoto && l.hoists[s] && !declares(s) {
+	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
 		l.gen("{ ", s.Pos())
@@ -58,8 +58,14 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	case *ast.DeclStmt:
 		l.declStmt(s.Decl.(*ast.GenDecl))
 	case *ast.ExprStmt:
-		if _, ok := ast.Unparen(s.X).(*ast.IfExpr); ok {
+		switch x := ast.Unparen(s.X).(type) {
+		case *ast.IfExpr:
 			l.fail(s) // not used
+		case *ast.TryExpr:
+			if l.hoists[x] {
+				l.tryStmt(x)
+				return
+			}
 		}
 		l.add(l.simpleStmt(s))
 	case *ast.ForStmt:
@@ -98,6 +104,17 @@ func declares(s ast.Stmt) bool {
 		return true
 	}
 	return false
+}
+
+// isTryStmt reports whether s is a call with a "?" that becomes an if statement,
+// without more variables.
+func (l *lowerer) isTryStmt(s ast.Stmt) bool {
+	e, ok := s.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	t, ok := ast.Unparen(e.X).(*ast.TryExpr)
+	return ok && !l.hoists[t.X]
 }
 
 // simpleStmt returns the code for s, which evaluates its operands in order and
@@ -211,6 +228,11 @@ func isShort(e ast.Expr) bool {
 }
 
 func (l *lowerer) assign(s *ast.AssignStmt) {
+	if len(s.Rhs) == 1 && l.hoists[s.Rhs[0]] {
+		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.assignTry(s, e) {
+			return
+		}
+	}
 	if len(s.Lhs) == len(s.Rhs) {
 		switch s.Tok {
 		case token.DEFINE:
@@ -279,6 +301,17 @@ func mentions(e ast.Expr, name string) bool {
 			found = found || mentions(n.X, name)
 			return false
 		}
+		return !found
+	})
+	return found
+}
+
+// hasIdent reports whether name appears in n.
+func hasIdent(n ast.Node, name string) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && id.Name == name
 		return !found
 	})
 	return found
@@ -833,6 +866,7 @@ func (l *lowerer) selectStmt(s *ast.SelectStmt) {
 					left := l.operands(a.Pos(), a.Lhs[len(a.Lhs)-1].End(), a.Lhs)
 					l.add(left)
 					l.gen(" = "+names+end, a.TokPos)
+					l.markAt(c.Colon + 1)
 				}
 			} else if ok {
 				for _, e := range a.Lhs {

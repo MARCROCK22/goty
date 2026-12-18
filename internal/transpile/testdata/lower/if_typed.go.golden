@@ -1,7 +1,7 @@
 // Package p has if expressions whose translation needs types.
 package p
 
-import fs "io/fs"
+import "io/fs"
 
 import (
 	"errors"

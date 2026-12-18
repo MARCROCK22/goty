@@ -57,8 +57,10 @@ func TestSemantics(t *testing.T) {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
 				}
 				write(name+"/p.go", string(res.Go))
+				write(name+"/catch.go", semanticsCatch)
 				if mode != transpile.Plain {
 					write("covered"+name+"/p.go", withCounters(src, res))
+					write("covered"+name+"/catch.go", semanticsCatch)
 					write("covered"+name+"/count.go", "package p\n\nvar Counts = map[int]int{}\n\nfunc count(n int) { Counts[n]++ }\n")
 				}
 			}
@@ -104,6 +106,8 @@ func withCounters(src string, res *transpile.Result) string {
 			return len(n.Body.List) > 0
 		case *ast.Branch:
 			add(n.Lbrace + 1)
+		case *ast.TryExpr:
+			add(n.Question + 1)
 		}
 		return true
 	})
@@ -230,10 +234,51 @@ func (s S) m(x int) int { return s.f*3 + x }
 
 func ptr(id int) *S { t(id, 0); return &S{f: id % 5, g: 1} }
 
+// f0, f1 and f2 are calls that leave a trace, and fail sometimes.
+func f0(id, v int) error {
+	if t(id, v)&7 == 3 {
+		return &E{id}
+	}
+	return nil
+}
+
+func f1(id, v int) (int, error) { return v + 1, f0(id, v) }
+
+func f2(id, v int) (int, int, error) { return v + 1, v + 2, f0(id, v) }
+
 type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
 
+`
+
+// semanticsCatch is for the reference translation, which returns an error with a
+// panic with a tryError.
+const semanticsCatch = `package p
+
+type tryError struct{ error }
+
+func catch1[T any](f func() T) (x T) {
+	defer func() {
+		if r := recover(); r != nil {
+			x = any(r.(tryError).error).(T)
+		}
+	}()
+	return f()
+}
+
+func catch2[T any](f func() (T, error)) (x T, err error) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case tryError:
+			x, err = *new(T), r.error
+		default:
+			panic(r)
+		}
+	}()
+	return f()
+}
 `
 
 // A generator writes random code.
@@ -246,7 +291,7 @@ type generator struct {
 	depth int
 	loop  int // the number of loops around
 	label []string
-	lit   bool
+	try   bool // the function around returns an error
 }
 
 func (g *generator) program(n int) string {
@@ -260,6 +305,7 @@ func (g *generator) program(n int) string {
 	for i := range n {
 		g.names = 0
 		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
+		g.try = true
 		fmt.Fprintf(&b, "func F%d(n int, p bool) (int, error) {\n", i)
 		b.WriteString("\tx, y, q, xs, m, s := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}\n")
 		g.block(&b, 1+g.IntN(6), "\t")
@@ -348,10 +394,44 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("map[int]int{%s: %s}[%s]", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("(int(1) << (%s & 7))", i()) },
 		1, func() string { return g.funcLit(d) + "()" },
+		g.ifTry(4), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), i()) },
+		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.string(d-1)) },
+		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
+		g.ifTry(1), func() string { return g.funcLitErr(d) + "()?" },
 	)
 }
 
+// ifTry returns weight where an expression can have a "?", and 0 elsewhere.
+func (g *generator) ifTry(weight int) int {
+	if g.try {
+		return weight
+	}
+	return 0
+}
+
+// string returns the context of a "?".
+func (g *generator) string(d int) string {
+	return pick[string](g,
+		2, func() string { return fmt.Sprintf("%q", fmt.Sprint(g.call(), "%")) },
+		2, func() string { return fmt.Sprintf("fmt.Sprint(%s)", g.int(d)) },
+		1, func() string { return fmt.Sprintf(`"a" + fmt.Sprint(%s)`, g.int(d)) },
+		1, func() string { return g.ifExpr(max(d, 0), g.string) },
+	)
+}
+
+// funcLitErr returns a function literal that returns an error too.
+func (g *generator) funcLitErr(d int) string {
+	saved := g.try
+	g.try = true
+	lit := "func() (int, error) { return " + g.int(d-1) + ", " + g.error(d-1) + " }"
+	g.try = saved
+	return lit
+}
+
 func (g *generator) funcLit(d int) string {
+	savedTry := g.try
+	g.try = false
+	defer func() { g.try = savedTry }()
 	if d > 2 {
 		return "func() int { return " + g.int(d-1) + " }"
 	}
@@ -454,6 +534,24 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
 		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
+		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
+		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.string(2)); return "" },
+		g.ifTry(2), func() string {
+			v, w := g.newVar("v"), g.newVar("v")
+			p("%s, %s := f2(%d, %s)? %s", v, w, g.call(), g.int(2), g.string(1))
+			p("_, _ = %s, %s", v, w)
+			g.ints = append(g.ints, v, w)
+			return ""
+		},
+		g.ifTry(1), func() string { p("%s, %s = f2(%d, %s)?", g.lvalue(1), g.lvalue(1), g.call(), g.int(2)); return "" },
+		g.ifTry(1), func() string { p("%s = f1(%d, %s)?", g.lvalue(1), g.call(), g.int(2)); return "" },
+		g.ifTry(1), func() string {
+			v := g.newVar("v")
+			p("x, %s := f2(%d, x)? fmt.Sprint(x)", v, g.call())
+			p("_, _ = x, %s", v)
+			g.ints = append(g.ints, v)
+			return ""
+		},
 	}
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {

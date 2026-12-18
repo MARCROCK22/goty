@@ -1,0 +1,344 @@
+package transpile
+
+import (
+	"go/token"
+	"slices"
+	"strconv"
+	"strings"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/types"
+)
+
+// Calls with a "?". The function returns the error of the call, if there is
+// one:
+//
+//	x := f()? "reading"
+//
+//	x, err := f(); if err != nil { return 0, fmt.Errorf("reading: %w", err) }
+//
+// How many results f has, and the zero values of those of the function around,
+// take types.
+
+// tryResults returns the types of the results of the call of e without the last
+// one, the error. If it has none, which the type checker has reported, ok is
+// false.
+func (l *lowerer) tryResults(e *ast.TryExpr) (results []types.Type, ok bool) {
+	switch t := l.needTypes().TypeOf(e.X).(type) {
+	case nil:
+	case *types.Tuple:
+		for v := range t.Variables() {
+			results = append(results, v.Type())
+		}
+	default:
+		results = append(results, t)
+	}
+	n := len(results) - 1
+	if n < 0 || !isError(results[n]) {
+		l.fail(e)
+		return nil, false
+	}
+	return results[:n], true
+}
+
+func isError(t types.Type) bool {
+	return types.Identical(t, types.Universe.Lookup("error").Type())
+}
+
+// tryExpr writes statements that do the call of e and return its error, if
+// there is one, and returns the code for its other results: variables, with
+// commas between them. If there are none, the code is empty.
+func (l *lowerer) tryExpr(e *ast.TryExpr) code {
+	results, ok := l.tryResults(e)
+	if !ok { // an Editor translation
+		return l.notTry(e)
+	}
+	if len(results) == 0 {
+		l.tryStmt(e)
+		l.gen("; ", e.End())
+		return nil
+	}
+	c := l.expr(e.X)
+	names := make([]string, len(results))
+	for i := range names {
+		names[i] = l.newName()
+	}
+	vars := strings.Join(names, ", ")
+	err := l.errorName()
+	l.gen(vars+", "+err+" := ", e.Pos())
+	l.add(c)
+	l.gen("; ", e.X.End())
+	l.checkError(e, err)
+	l.gen("; ", e.End())
+	return l.ref(vars, e)
+}
+
+// tryStmt writes an if statement that does the call of e, whose results
+// nothing uses, and returns the error, if there is one.
+func (l *lowerer) tryStmt(e *ast.TryExpr) {
+	results, ok := l.tryResults(e)
+	if !ok {
+		l.add(l.notTry(e))
+		return
+	}
+	c := l.inHeader(e.X, l.expr(e.X))
+	err := l.errorName()
+	l.gen("if "+strings.Repeat("_, ", len(results))+err+" := ", e.Pos())
+	l.add(c)
+	l.gen("; "+err+" != nil { ", e.X.End())
+	l.returnError(e, err)
+	l.gen(" }", e.End())
+}
+
+// assignTry writes the code for s, which assigns the results of e, if the
+// variables on its left side can have them without being written when there is
+// an error. Those must be new.
+func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
+	results, ok := l.tryResults(e)
+	if !ok || len(results) != len(s.Lhs) {
+		return false
+	}
+	blank := true
+	for _, v := range s.Lhs {
+		id, ok := v.(*ast.Ident)
+		switch {
+		case !ok:
+			return false
+		case id.Name == "_":
+		case s.Tok != token.DEFINE || l.types.Info.Defs[id] == nil:
+			return false
+		case e.Context != nil && mentions(e.Context, id.Name), l.mentionsResults(id.Name):
+			return false // it would have another meaning there
+		default:
+			blank = false
+		}
+	}
+	if blank {
+		l.tryStmt(e)
+		return true
+	}
+	end := s.Lhs[len(s.Lhs)-1].End()
+	c := l.expr(e.X)
+	err := l.errorName()
+	l.copy(s.Pos(), end)
+	l.gen(", "+err, end)
+	l.copy(end, s.Rhs[0].Pos())
+	l.add(c)
+	l.gen("; ", e.X.End())
+	l.checkError(e, err)
+	return true
+}
+
+// notTry returns the code for e in an Editor translation, if it is not valid:
+// the call alone.
+func (l *lowerer) notTry(e *ast.TryExpr) code {
+	if e.Context != nil {
+		c := l.expr(e.Context)
+		l.gen("_ = ", e.Context.Pos())
+		l.add(c)
+		l.gen("; ", e.Context.End())
+	}
+	return l.expr(e.X)
+}
+
+// errorName returns the name for a variable that holds an error. It is always
+// the same one in a declaration, as in the code that people write, unless
+// another one has to stay visible: see returnError.
+func (l *lowerer) errorName() string {
+	if l.mode == Editor {
+		return l.newName()
+	}
+	if l.errName == "" && !l.errTaken {
+		l.errName = "err"
+	}
+	for l.errName == "" {
+		l.errs++
+		if name := "err" + strconv.Itoa(l.errs); !l.names[name] {
+			l.errName = name
+		}
+	}
+	return l.errName
+}
+
+// checkError writes an if statement that returns the error in the variable
+// err, that of the call of e, if there is one.
+func (l *lowerer) checkError(e *ast.TryExpr, err string) {
+	l.gen("if "+err+" != nil { ", e.Question)
+	l.returnError(e, err)
+	l.gen(" }", e.End())
+}
+
+// returnError writes the statement that returns the error in the variable err,
+// that of the call of e.
+func (l *lowerer) returnError(e *ast.TryExpr, err string) {
+	l.markAt(e.Question + 1)
+	head, end := "return ", ""
+	if l.mode == reference {
+		head, end = "panic(tryError{", "})"
+	} else if zeros, ok := l.zeros(e); ok {
+		head += zeros
+	} else { // an Editor translation
+		head, end = "panic(", ")"
+	}
+	if e.Context == nil {
+		l.gen(head+err+end, e.Question)
+		return
+	}
+
+	// The context can have calls with a "?" too.
+	savedName, savedTaken := l.errName, l.errTaken
+	l.errName, l.errTaken = "", true
+	defer func() { l.errName, l.errTaken = savedName, savedTaken }()
+	if l.mode == Editor {
+		c := l.expr(e.Context)
+		l.gen("var _ string = ", e.Context.Pos())
+		l.add(c)
+		l.gen("; "+head+err+end, e.Context.End())
+		return
+	}
+	l.comments(e.Question+1, e.Context.Pos())
+	pkg := l.importName("fmt", "fmt", e.Pos())
+	l.store(e.Context, func(v ast.Expr, c code) {
+		if format, ok := errorFormat(v); ok {
+			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
+			return
+		}
+		l.gen(head+pkg+`.Errorf("%s: %w", `, v.Pos())
+		l.add(c)
+		l.gen(", "+err+")"+end, v.End())
+	})
+}
+
+// comments writes the comments between from and to, where there is nothing else.
+func (l *lowerer) comments(from, to token.Pos) {
+	text := string(l.Src[l.offset(from):l.offset(to)])
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	from += token.Pos(len(text) - len(strings.TrimLeft(text, " \t")))
+	to -= token.Pos(len(text) - len(strings.TrimRight(text, " \t")))
+	l.copy(from, to)
+	l.gen(" ", to)
+}
+
+// errorFormat returns the format, as source code, that puts the value of e
+// before an error, if e is a literal.
+func errorFormat(e ast.Expr) (format string, ok bool) {
+	lit, ok := ast.Unparen(e).(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+	if strings.Contains(value, "%") {
+		return strconv.Quote(strings.ReplaceAll(value, "%", "%%") + ": %w"), true
+	}
+	end := len(lit.Value) - 1
+	return lit.Value[:end] + ": %w" + lit.Value[end:], true
+}
+
+// zeros returns the code for the zero values of the results of the function
+// around e, without the last one, an error, and with a comma after each one. If
+// the last one is not an error, which the type checker has reported, ok is
+// false.
+func (l *lowerer) zeros(e *ast.TryExpr) (text string, ok bool) {
+	results := l.resultTypes()
+	n := len(results) - 1
+	if n < 0 || !isError(results[n]) {
+		l.fail(e)
+		return "", false
+	}
+	for _, t := range results[:n] {
+		z := l.zero(t, e.Pos())
+		if z == "" {
+			l.fail(e)
+			return "", false
+		}
+		text += z + ", "
+	}
+	return text, true
+}
+
+// resultTypes returns the types of the results of the function around the code.
+func (l *lowerer) resultTypes() []types.Type {
+	if l.fn == nil || l.fn.typ == nil || l.fn.typ.Results == nil {
+		return nil
+	}
+	var list []types.Type
+	for _, f := range l.fn.typ.Results.List {
+		t := l.needTypes().TypeOf(f.Type)
+		if t == nil {
+			return nil
+		}
+		list = append(list, slices.Repeat([]types.Type{t}, max(1, len(f.Names)))...)
+	}
+	return list
+}
+
+// tryType returns the code for the type of the results of e without the error, as
+// that of the results of a function.
+func (l *lowerer) tryType(e *ast.TryExpr) code {
+	results, ok := l.tryResults(e)
+	if t := l.types.Info.TypeOf(e.X); !ok && t != nil { // see notTry
+		results = []types.Type{t}
+	}
+	var list []string
+	for _, t := range results {
+		text, _ := l.typeText(t, e.Pos(), "", "")
+		if text == "" {
+			text = "any"
+		}
+		list = append(list, text)
+	}
+	if list == nil {
+		return nil
+	}
+	return gen("("+strings.Join(list, ", ")+")", l.offset(e.Pos()))
+}
+
+// mentionsResults reports whether name appears in the types of the results of
+// the function around the code.
+func (l *lowerer) mentionsResults(name string) bool {
+	return l.fn.typ != nil && l.fn.typ.Results != nil &&
+		slices.ContainsFunc(l.fn.typ.Results.List, func(f *ast.Field) bool { return mentions(f.Type, name) })
+}
+
+// zero returns the code for the zero value of type t at pos. If the type has
+// errors, it is empty.
+func (l *lowerer) zero(t types.Type, pos token.Pos) string {
+	open, end := "", "{}"
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		open, end = "*new(", ")"
+	} else {
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			switch info := u.Info(); {
+			case u.Kind() == types.Invalid:
+				return ""
+			case info&types.IsNumeric != 0:
+				return "0"
+			case info&types.IsString != 0:
+				return `""`
+			case info&types.IsBoolean != 0:
+				return "false"
+			}
+			return "nil"
+		case *types.Struct, *types.Array:
+		default:
+			return "nil"
+		}
+	}
+	text, err := l.typeText(t, pos, "cannot use ? here: cannot name the type of a result of the function", "declare it with another name")
+	if err != nil {
+		if l.mode != Editor {
+			panic(err)
+		}
+		l.problems = append(l.problems, err)
+	}
+	if text == "" {
+		return ""
+	}
+	return open + text + end
+}
