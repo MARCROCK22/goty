@@ -57,6 +57,7 @@ conditions, `a && f()?`, ...).
   `if`/`match` as an expression whose type does not come from the context
   (`x := if ...`, `f(if ...)`). `x = if ...`, `return if ...`,
   `var x T = if ...` and `?` are translated without types. A cache per package.
+  (`?` turned out to need them: see the log.)
 
 ### Tools
 
@@ -132,7 +133,7 @@ much goty adds to `go build`/`go test`.
    and **`goty test -cover`**.
 5. [x] **`if` as an expression** (PR #13): moving code out to temporaries while
    respecting order and short-circuit; type-checking with a cache.
-6. [ ] **`?` with context** (issue #7), with the action "convert to `?`".
+6. [x] **`?` with context** (PR #15), with the action "convert to `?`".
 7. [ ] **`enum` + `match`** (issue #8), with the action "add the missing cases".
 8. [ ] **Lambdas** (issue #9).
 9. [ ] **`goty export`** (issue #10).
@@ -262,5 +263,13 @@ see the `.goty` files.
   it adds about 450 ms, most of it to type-check its package again with the ones
   before it in a chain of 50: if that becomes a problem, the packages that go has
   already compiled could come from its export data.
+- 2026-12-18: `?`. A file with a `?` always needs types, against what the plan
+  said: the translation of `x := g(f()?)` has to know how many results `f` has,
+  and that of `return` the zero value of a type that may be declared in another
+  file. goty's cache keeps the translations, as those of if expressions.
+- 2026-12-18: the action "Convert error check to ?" is checked by converting the
+  standard library, more than 2,200 error checks, and running its tests with goty
+  (`TestConvertStd`). It is not offered when the function would do something else,
+  such as with a call that assigns to a field or to a variable that a closure has.
 - Pending for the next milestones: the `x.go`/`x.goty` conflict in `goty fmt`
   changes with `goty export`.
