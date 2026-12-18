@@ -96,6 +96,8 @@ func takesSeveral(stack []ast.Node) bool {
 		return len(n.Results) == 1
 	case *ast.ValueSpec:
 		return len(n.Values) == 1 && n.Values[0] == stack[i+1]
+	case *ast.ExprStmt:
+		return true
 	}
 	return false
 }
