@@ -207,10 +207,11 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	return textRange{Start: t.out.position(a, enc), End: t.out.position(b, enc)}, exact && ok1 && ok2
 }
 
-// atNameEnd reports whether off is the end of a name in src.
+// atNameEnd reports whether off is the end of a name in src, or of the dot before
+// one that somebody is going to write.
 func (t *translation) atNameEnd(off int) bool {
 	inName := func(i int) bool { return i >= 0 && i < len(t.src) && isNameByte(t.src[i]) }
-	return inName(off-1) && !inName(off)
+	return (inName(off-1) || off > 0 && t.src[off-1] == '.') && !inName(off)
 }
 
 // toText maps a range of gopls's text to the editor's.

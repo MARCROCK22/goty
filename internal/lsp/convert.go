@@ -196,36 +196,71 @@ func (c *errorCheck) callReturnsError(info *types.Info) bool {
 	}
 }
 
-// function returns the innermost function around the code: its type and its
-// body.
-func (c *errorCheck) function() (*ast.FuncType, *ast.BlockStmt) {
+// function returns the innermost function around the code, with its type, which
+// a lambda does not have, and its body.
+func (c *errorCheck) function() (fn ast.Node, typ *ast.FuncType, body ast.Node) {
 	for _, n := range slices.Backward(c.stack) {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
-			return n.Type, n.Body
+			return n.Type, n.Type, n.Body
 		case *ast.FuncLit:
-			return n.Type, n.Body
+			return n, n.Type, n.Body
+		case *ast.LambdaExpr:
+			if n.X != nil {
+				return n, nil, n.X
+			}
+			return n, nil, n.Body
 		}
 	}
-	return nil, nil
+	return nil, nil, nil
+}
+
+// results returns the types of the results of the function around the code, or
+// nil if the last one is not an error.
+func (c *errorCheck) results(info *types.Info) (list []types.Type) {
+	fn, typ, _ := c.function()
+	if lambda, ok := fn.(*ast.LambdaExpr); ok {
+		// What the lambda is assigned to must say that there is an error.
+		want, sig := info.Lambdas[lambda], signature(info, lambda)
+		if want == nil || sig == nil || !endsInError(tupleTypes(want.Results())) {
+			return nil
+		}
+		list = tupleTypes(sig.Results())
+	} else if typ != nil && typ.Results != nil {
+		for _, f := range typ.Results.List {
+			list = append(list, slices.Repeat([]types.Type{info.TypeOf(f.Type)}, max(1, len(f.Names)))...)
+		}
+	}
+	if !endsInError(list) {
+		return nil
+	}
+	return list
+}
+
+func signature(info *types.Info, e ast.Expr) *types.Signature {
+	sig, _ := info.TypeOf(e).(*types.Signature)
+	return sig
+}
+
+func tupleTypes(t *types.Tuple) (list []types.Type) {
+	for v := range t.Variables() {
+		list = append(list, v.Type())
+	}
+	return list
+}
+
+func endsInError(list []types.Type) bool {
+	return len(list) > 0 && isErrorType(list[len(list)-1])
 }
 
 // returnsZeros reports whether the function returns an error, and the return
 // statement has zero values for the other results.
 func (c *errorCheck) returnsZeros(info *types.Info) bool {
-	fn, _ := c.function()
-	if fn == nil || fn.Results == nil {
+	results := c.results(info)
+	if results == nil || len(c.ret.Results) != len(results) {
 		return false
 	}
-	var results []types.Type
-	for _, f := range fn.Results.List {
-		results = append(results, slices.Repeat([]types.Type{info.TypeOf(f.Type)}, max(1, len(f.Names)))...)
-	}
-	n := len(results) - 1
-	if len(c.ret.Results) != len(results) || !isErrorType(results[n]) {
-		return false
-	}
-	for i, t := range results[:n] {
+	for i, t := range results[:len(results)-1] {
 		if !isZero(info, c.ret.Results[i], t) {
 			return false
 		}
@@ -283,8 +318,8 @@ func isZero(info *types.Info, e ast.Expr, t types.Type) bool {
 func (c *errorCheck) canDrop(info *types.Info, err *types.Var) bool {
 	start, end, listEnd := c.assign.Pos(), c.check.End(), c.list[len(c.list)-1].End()
 	isNew := info.Defs[c.err().(*ast.Ident)] != nil
-	fn, body := c.function()
-	isResult := fn.Results != nil && fn.Results.Pos() <= err.Pos() && err.Pos() < fn.Results.End()
+	fn, typ, body := c.function()
+	isResult := typ != nil && typ.Results != nil && typ.Results.Pos() <= err.Pos() && err.Pos() < typ.Results.End()
 	isParam := !isResult && err.Pos() < body.Pos()
 	if err.Pos() < fn.Pos() || err.Pos() > body.End() {
 		return false // another function can read it
@@ -343,8 +378,7 @@ func (c *errorCheck) canDrop(info *types.Info, err *types.Var) bool {
 		// who knows when.
 		later := slices.ContainsFunc(stack, func(n ast.Node) bool {
 			u, isUnary := n.(*ast.UnaryExpr)
-			_, isLit := n.(*ast.FuncLit)
-			return isLit || isUnary && u.Op == token.AND
+			return isFunction(n) || isUnary && u.Op == token.AND
 		})
 		switch pos := n.Pos(); {
 		case pos < start:
@@ -369,7 +403,7 @@ func (c *errorCheck) canKeep(info *types.Info, v ast.Expr) bool {
 	if id.Name == "_" || info.Defs[id] != nil {
 		return true
 	}
-	fn, body := c.function()
+	fn, _, body := c.function()
 	obj := info.Uses[id]
 	if obj == nil || obj.Pos() < fn.Pos() || obj.Pos() > body.End() {
 		return false
@@ -377,7 +411,7 @@ func (c *errorCheck) canKeep(info *types.Info, v ast.Expr) bool {
 	ok = true
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit:
+		case *ast.FuncLit, *ast.LambdaExpr:
 			ok = ok && !uses(info, n, obj)
 		case *ast.UnaryExpr:
 			ok = ok && !(n.Op == token.AND && uses(info, n, obj))
@@ -399,6 +433,15 @@ func (c *errorCheck) canKeep(info *types.Info, v ast.Expr) bool {
 		return ok
 	})
 	return ok
+}
+
+// isFunction reports whether n is a function in an expression.
+func isFunction(n ast.Node) bool {
+	switch n.(type) {
+	case *ast.FuncLit, *ast.LambdaExpr:
+		return true
+	}
+	return false
 }
 
 // setsError is like sets, for an assignment that gives err the type error if

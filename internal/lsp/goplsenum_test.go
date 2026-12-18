@@ -323,24 +323,6 @@ var one = Option[int].None
 	check(use, "shapes.Na|me")
 
 	// The data of a variant, like the parameters of a function.
-	signature := func(mark string) string {
-		t.Helper()
-		var res struct {
-			Signatures []struct {
-				Label      string `json:"label"`
-				Parameters []struct {
-					Label string `json:"label"`
-				} `json:"parameters"`
-			} `json:"signatures"`
-			Active int `json:"activeParameter"`
-		}
-		json.Unmarshal(s.call("textDocument/signatureHelp", s.params(use, mark)), &res)
-		if len(res.Signatures) == 0 {
-			return ""
-		}
-		sig := res.Signatures[0]
-		return sig.Label + ": " + sig.Parameters[res.Active].Label
-	}
 	s.edit(use, "Circle(2)", "Rect(2, )")
 	for mark, want := range map[string]string{
 		"Rect(|2, )":            "Rect(w float64, h float64): w float64",
@@ -348,7 +330,7 @@ var one = Option[int].None
 		"shapes.Name(|l)":       "Name(l shapes.Level) string: l shapes.Level",
 		"shapes.Shape.Re|ct(2,": "",
 	} {
-		if got := signature(mark); got != want {
+		if got := s.signature(use, mark); got != want {
 			t.Errorf("signature at %s: %q, want %q", mark, got, want)
 		}
 	}
