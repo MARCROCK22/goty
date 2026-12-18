@@ -1,0 +1,868 @@
+package transpile
+
+import (
+	"go/token"
+	"slices"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/types"
+)
+
+// Match expressions. They become a switch statement:
+//
+//	x := match s { Circle(r) => r, Empty => 0 }
+//
+//	var x float64
+//	switch tmp1 := s.(type) {
+//	case ShapeCircle:
+//		r := tmp1.R
+//		x = r
+//	case ShapeEmpty:
+//		x = 0
+//	default:
+//		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", tmp1))
+//	}
+//
+// A guard that is false makes the next arms have their chance. Where that does
+// not fit in the cases of a switch, the arms are if statements, one after the
+// other, in one that only has a default case, which a break statement leaves.
+
+// A matcher writes the code for a match expression.
+type matcher struct {
+	l      *lowerer
+	e      *ast.MatchExpr
+	to     sink
+	stmt   bool // it is a statement
+	typ    types.Type
+	enum   *types.Enum // of the value, or nil
+	data   bool        // it is an enum with data
+	arms   []*matchArm
+	x      code // the value
+	v      code // the code to read the value again: a variable, or nil if it has none yet
+	inCase code // the variable of a type switch, which has the type of the case
+}
+
+type matchArm struct {
+	*ast.Arm
+	arrow    token.Pos        // position of "=>", or the end of the arm if it is missing
+	patterns []*types.Pattern // an element is nil after an error
+	all      bool             // the pattern has any value
+	variable *ast.Ident       // the pattern, if it is a variable
+}
+
+// match writes statements for e that use its value with to. If e is a
+// statement, to is not used.
+func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
+	info := l.needTypes()
+	m := &matcher{l: l, e: e, to: to, stmt: stmt}
+	if t := info.TypeOf(e.X); t != nil {
+		m.typ = types.Default(t)
+		m.enum = types.EnumOf(t)
+		m.data = m.enum != nil && m.enum.HasData()
+	}
+	guards := false
+	for _, a := range e.Arms {
+		arm := &matchArm{Arm: a, arrow: a.Arrow}
+		if !a.Arrow.IsValid() {
+			arm.arrow = a.End()
+		}
+		for _, p := range a.Patterns {
+			known := info.Patterns[p]
+			if known == nil {
+				l.fail(p)
+			} else if known.Kind == types.AnyPattern {
+				arm.all = true
+			} else if known.Kind == types.VarPattern {
+				arm.all = true
+				arm.variable = p.(*ast.Ident)
+			}
+			arm.patterns = append(arm.patterns, known)
+		}
+		guards = guards || a.Guard != nil
+		m.arms = append(m.arms, arm)
+	}
+
+	m.x = l.expr(e.X)
+	if len(m.x) == 1 && isName(m.x) {
+		m.v = m.x
+	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() {
+		m.v = m.x.repeat()
+	}
+
+	var groups [][]*matchArm
+	switch {
+	case l.mode == reference:
+		m.sequence()
+	case m.data && !guards:
+		for _, a := range m.arms {
+			groups = append(groups, []*matchArm{a})
+		}
+		m.typeSwitch(groups)
+	case m.data:
+		if groups = m.group(); groups != nil {
+			m.typeSwitch(groups)
+		} else {
+			m.sequence()
+		}
+	case !guards:
+		m.valueSwitch()
+	case m.simpleGuards():
+		m.conditions()
+	default:
+		m.sequence()
+	}
+}
+
+// guardsRun reports whether some guard does more than read variables, so that
+// the value could change.
+func (m *matcher) guardsRun() bool {
+	return slices.ContainsFunc(m.e.Arms, func(a *ast.Arm) bool { return a.Guard != nil && m.l.ordered(a.Guard) })
+}
+
+// variable writes, for the header of a statement, the declaration of a variable
+// with the value, if there is none yet. If nothing reads the value, it is only
+// evaluated.
+func (m *matcher) variable() (header code) {
+	if m.v != nil {
+		return nil
+	}
+	l := m.l
+	read := !m.covered()
+	for i, a := range m.arms {
+		// The last arm has all the values that are left, if there are no others.
+		read = read || a.variable != nil || !a.all && i < len(m.arms)-1
+	}
+	if !read {
+		return append(gen("_ = ", l.offset(m.e.Match)), l.inHeader(m.e.X, m.x)...)
+	}
+	if id := m.sharedVariable(); id != nil {
+		header = append(l.source(id.Pos(), id.End()), gen(" := ", l.offset(m.e.Match))...)
+		m.v = header[:1].repeat()
+		for _, a := range m.arms {
+			if a.variable != nil {
+				a.variable = nil
+			}
+		}
+	} else {
+		name := l.newName()
+		header = gen(name+" := ", l.offset(m.e.Match))
+		m.v = l.ref(name, m.e.X)
+	}
+	return append(header, l.inHeader(m.e.X, m.x)...)
+}
+
+// sharedVariable returns the variable that all the arms with one have for the
+// value, if the others do not use its name for something else. Otherwise, it
+// returns nil.
+func (m *matcher) sharedVariable() *ast.Ident {
+	if m.l.mode == Editor {
+		return nil
+	}
+	var id *ast.Ident
+	for _, a := range m.arms {
+		if a.variable != nil {
+			if id != nil && id.Name != a.variable.Name {
+				return nil
+			}
+			id = a.variable
+		}
+	}
+	if id == nil {
+		return nil
+	}
+	for _, a := range m.arms {
+		if a.variable == nil && hasIdent(a.Arm, id.Name) {
+			return nil
+		}
+	}
+	return id
+}
+
+// The forms of the code.
+
+// typeSwitch writes a type switch, with a case for the arms of each group.
+// Only the last one of a group has no guard.
+func (m *matcher) typeSwitch(groups [][]*matchArm) {
+	l := m.l
+	// The variable of the switch is only there if something needs it.
+	needsVar := false
+	for _, a := range m.arms {
+		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && a.variable != nil
+	}
+	l.gen("switch ", m.e.Match)
+	if needsVar || m.v == nil && !m.covered() {
+		name := l.newName()
+		l.gen(name+" := ", m.e.Match)
+		m.inCase = l.ref(name, m.e.X)
+		if m.v == nil {
+			m.v = m.inCase
+		}
+	}
+	x := m.x
+	switch ast.Unparen(m.e.X).(type) {
+	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit:
+		if _, ok := m.e.X.(*ast.ParenExpr); !ok && !isName(x) {
+			x = slices.Concat(gen("(", l.offset(m.e.X.Pos())), x, gen(")", l.offset(m.e.X.End())))
+		}
+	}
+	l.add(l.inHeader(m.e.X, x))
+	l.gen(".(type) {", m.e.X.End())
+	m.body(groups, func(a *matchArm) {
+		for i, p := range a.Patterns {
+			if i > 0 {
+				l.copy(a.Patterns[i-1].End(), p.Pos())
+			}
+			m.typeCase(p, a.patterns[i])
+		}
+	})
+}
+
+// typeCase writes the pattern p in a case of a type switch.
+func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) {
+	if known != nil && known.Kind == types.VariantPattern {
+		m.l.add(m.l.structName(known.Variant, known.Struct, patternName(p), p))
+		return
+	}
+	m.l.add(m.l.expr(p)) // nil
+}
+
+// patternName returns the name of the variant in the pattern p.
+func patternName(p ast.Expr) *ast.Ident {
+	if call, ok := p.(*ast.CallExpr); ok {
+		p = call.Fun
+	}
+	if sel, ok := p.(*ast.SelectorExpr); ok {
+		return sel.Sel
+	}
+	return p.(*ast.Ident)
+}
+
+// valueSwitch writes a switch statement for a match without guards whose
+// patterns are constants or nil.
+func (m *matcher) valueSwitch() {
+	l := m.l
+	needsVar := !m.covered() || slices.ContainsFunc(m.arms, func(a *matchArm) bool { return a.variable != nil })
+	l.gen("switch ", m.e.Match)
+	if needsVar && m.v == nil {
+		l.add(m.variable())
+		l.gen("; ", m.e.X.End())
+		l.add(m.v)
+	} else {
+		l.add(l.inHeader(m.e.X, m.x))
+	}
+	l.gen(" {", m.e.X.End())
+	var groups [][]*matchArm
+	for _, a := range m.arms {
+		groups = append(groups, []*matchArm{a})
+	}
+	m.body(groups, func(a *matchArm) {
+		for i, p := range a.Patterns {
+			if i > 0 {
+				l.copy(a.Patterns[i-1].End(), p.Pos())
+			}
+			l.add(m.value(p, a.patterns[i]))
+		}
+	})
+}
+
+// value returns the code for the pattern p, a constant or nil.
+func (m *matcher) value(p ast.Expr, known *types.Pattern) code {
+	if known != nil && known.Variant != nil {
+		return m.l.constant(known.Variant, patternName(p), p)
+	}
+	return m.l.expr(p)
+}
+
+// simpleGuards reports whether conditions can write the arms.
+func (m *matcher) simpleGuards() bool {
+	variable := false
+	for _, a := range m.arms {
+		if a.Guard == nil {
+			continue
+		}
+		if m.l.hoists[a.Guard] || !m.l.isBool(a.Guard) {
+			return false
+		}
+		variable = variable || a.variable != nil
+	}
+	if !variable {
+		return true
+	}
+	if m.sharedVariable() == nil {
+		return false
+	}
+	m.v = nil // it gets the name that the arms give it
+	return true
+}
+
+// conditions writes a switch statement without a value, with a condition for
+// each arm.
+func (m *matcher) conditions() {
+	l := m.l
+	l.gen("switch ", m.e.Match)
+	if header := m.variable(); header != nil {
+		l.add(header)
+		l.gen("; ", m.e.X.End())
+	}
+	l.gen("{", m.e.X.End())
+	var groups [][]*matchArm
+	for _, a := range m.arms {
+		groups = append(groups, []*matchArm{a})
+	}
+	m.body(groups, func(a *matchArm) {
+		if !a.all {
+			m.test(a, ", ")
+		}
+		if a.Guard != nil {
+			if !a.all {
+				l.gen(" && ", a.If)
+			}
+			m.guard(a, !a.all)
+		}
+	})
+}
+
+// test writes the condition that the value is one of the constants of the arm.
+// If it has no guard, or separates the conditions.
+func (m *matcher) test(a *matchArm, or string) {
+	l := m.l
+	open, end := "", ""
+	if a.Guard != nil {
+		or = " || "
+		if len(a.Patterns) > 1 {
+			open, end = "(", ")"
+		}
+	}
+	l.gen(open, a.Pos())
+	for i, p := range a.Patterns {
+		if i > 0 {
+			l.gen(or, p.Pos())
+		}
+		l.add(m.v.repeat())
+		l.gen(" == ", p.Pos())
+		c := m.value(p, a.patterns[i])
+		if _, ok := ast.Unparen(p).(*ast.BinaryExpr); ok {
+			c = slices.Concat(gen("(", l.offset(p.Pos())), c, gen(")", l.offset(p.End())))
+		}
+		l.add(c)
+	}
+	l.gen(end, a.Pos())
+}
+
+// guard writes the guard of an arm. and tells whether it is an operand of &&.
+func (m *matcher) guard(a *matchArm, and bool) {
+	l := m.l
+	c := l.cond(a.Guard)
+	l.comments(a.If+2, a.Guard.Pos())
+	if b, ok := a.Guard.(*ast.BinaryExpr); ok && and && b.Op == token.LOR && !isName(c) {
+		c = slices.Concat(gen("(", l.offset(b.Pos())), c, gen(")", l.offset(b.End())))
+	}
+	l.add(c)
+}
+
+// body writes what a switch statement has after its brace: the arms of each
+// group, after their case, whose expressions head writes.
+func (m *matcher) body(groups [][]*matchArm, head func(*matchArm)) {
+	l := m.l
+	covered := m.covered()
+	// A boolean has no other value for the last arm.
+	last := covered && !m.arms[len(m.arms)-1].all
+	for i, g := range groups {
+		a := g[0]
+		l.between(m.before(a), a.Pos())
+		if a.all && a.Guard == nil || last && i == len(groups)-1 {
+			l.gen("default: ", a.Pos())
+		} else {
+			l.gen("case ", a.Pos())
+			head(a)
+			l.gen(": ", a.arrow)
+		}
+		if len(g) == 1 {
+			m.bind(a)
+			m.arm(a)
+		} else {
+			m.chain(g)
+		}
+		l.gen("; ", a.End())
+		for _, b := range g[1:] {
+			l.between(m.before(b), b.Pos())
+		}
+	}
+	pos := m.e.Lbrace + 1
+	if len(m.arms) > 0 {
+		pos = m.arms[len(m.arms)-1].End()
+	}
+	m.end(pos, !covered, "default: ")
+}
+
+// end writes what is after the last arm, from pos. If panics is set, that
+// includes the panic for a value that has no arm, after head.
+func (m *matcher) end(pos token.Pos, panics bool, head string) {
+	l := m.l
+	end := m.e.Rbrace
+	if !end.IsValid() {
+		end = max(pos, m.e.Lbrace)
+	}
+	if !m.e.Lbrace.IsValid() { // an Editor translation
+		l.gen(" }", m.e.End())
+		return
+	}
+	l.between(pos, end)
+	if panics {
+		l.gen(head, end)
+		m.panic(end)
+		l.gen(" ", end)
+	}
+	if m.e.Rbrace.IsValid() {
+		l.copy(end, end+1)
+	} else {
+		l.gen("}", end)
+	}
+}
+
+// before returns the position where the arm before a ends.
+func (m *matcher) before(a *matchArm) token.Pos {
+	for i, b := range m.arms {
+		if a == b && i > 0 {
+			return m.arms[i-1].End()
+		}
+	}
+	return m.e.Lbrace + 1
+}
+
+// covered reports whether the arms have all the values that the type allows, so
+// that no other one can be there when the program runs. Enums can have them.
+func (m *matcher) covered() bool {
+	for _, a := range m.arms {
+		if a.all && a.Guard == nil {
+			return true
+		}
+	}
+	return m.enum == nil && len(m.arms) > 0
+}
+
+// panic writes the statement for a value that has no arm.
+func (m *matcher) panic(pos token.Pos) {
+	l := m.l
+	if l.mode == Editor || m.typ == nil {
+		l.gen(`panic("goty: match")`, pos)
+		return
+	}
+	verb := "%d" // it does not call the String method, which can be what has the match
+	if m.data {
+		verb = "%T"
+	}
+	name := types.TypeString(m.typ, func(p *types.Package) string {
+		if p == l.types.Pkg {
+			return ""
+		}
+		return p.Name()
+	})
+	fmtName := l.importName("fmt", "fmt", m.e.Pos())
+	l.gen("panic("+fmtName+`.Sprintf("goty: match does not cover `+name+"("+verb+`)", `, pos)
+	l.add(m.v.repeat())
+	l.gen("))", pos)
+}
+
+// The arms.
+
+// A binding is a variable that a pattern gives to the data of a variant.
+type binding struct {
+	id    *ast.Ident
+	field string
+}
+
+func (m *matcher) bindings(a *matchArm) []binding {
+	if len(a.Patterns) != 1 || a.patterns[0] == nil || a.patterns[0].Variant == nil {
+		return nil
+	}
+	call, ok := a.Patterns[0].(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	var list []binding
+	params := a.patterns[0].Variant.Params()
+	for i, arg := range call.Args {
+		if id, ok := arg.(*ast.Ident); ok && id.Name != "_" && i < len(params) {
+			list = append(list, binding{id, exported(params[i])})
+		}
+	}
+	return list
+}
+
+// declaration returns the code that declares the variables of the arm, whose
+// data are in the variable v, if it has some.
+func (m *matcher) declaration(a *matchArm, v code) code {
+	l := m.l
+	if a.variable != nil {
+		return slices.Concat(l.source(a.variable.Pos(), a.variable.End()), gen(" := ", l.offset(a.variable.End())), m.v.repeat())
+	}
+	list := m.bindings(a)
+	if list == nil {
+		return nil
+	}
+	var c, values code
+	for i, b := range list {
+		off := l.offset(b.id.End())
+		if i > 0 {
+			c = append(c, gen(", ", off)...)
+			values = append(values, gen(", ", off)...)
+		}
+		c = append(c, l.source(b.id.Pos(), b.id.End())...)
+		values = append(values, v.repeat()...)
+		values = append(values, gen("."+b.field, off)...)
+	}
+	return slices.Concat(c, gen(" := ", l.offset(a.arrow)), values)
+}
+
+// bind writes the declaration of the variables of the arm.
+func (m *matcher) bind(a *matchArm) {
+	if d := m.declaration(a, m.inCase); d != nil {
+		m.l.add(d)
+		m.l.gen("; ", a.arrow)
+	}
+}
+
+// arm writes what the arm does.
+func (m *matcher) arm(a *matchArm) {
+	l := m.l
+	switch {
+	case a.Body != nil:
+		l.comments(a.arrow+2, a.Body.Pos())
+		if l.Src[l.offset(a.Body.Lbrace)] != '{' { // after a syntax error
+			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
+			return
+		}
+		if m.redeclares(a) {
+			l.block(a.Body)
+			return
+		}
+		end := a.Body.Rbrace
+		if !end.IsValid() {
+			end = a.Body.End()
+		}
+		l.markAt(a.Body.Lbrace + 1)
+		l.stmts(a.Body.List, a.Body.Lbrace+1, end)
+	case m.stmt || m.isVoid(a):
+		l.comments(a.arrow+2, a.X.Pos())
+		if !l.changes[a.X] { // otherwise, stmt writes the mark
+			l.markAt(a.X.Pos())
+		}
+		l.stmt(l.armStmt(a.Arm))
+	default:
+		l.comments(a.arrow+2, a.X.Pos())
+		l.markAt(a.X.Pos())
+		l.store(a.X, m.to)
+	}
+}
+
+// armStmt returns the expression of an arm as a statement.
+func (l *lowerer) armStmt(a *ast.Arm) ast.Stmt {
+	s := &ast.ExprStmt{X: a.X}
+	l.changes[s] = l.changes[a.X]
+	l.hoists[s] = l.hoists[a.X]
+	return s
+}
+
+// isVoid reports whether the arm has no value: it is a call of panic.
+func (m *matcher) isVoid(a *matchArm) bool {
+	tv, ok := m.l.types.Info.Types[a.X]
+	return ok && tv.IsVoid()
+}
+
+// redeclares reports whether the block of the arm declares a variable of the
+// pattern again, so that it must be a block in Go too.
+func (m *matcher) redeclares(a *matchArm) bool {
+	names := make(map[string]bool)
+	for _, b := range m.bindings(a) {
+		names[b.id.Name] = true
+	}
+	if p, ok := a.Patterns[0].(*ast.Ident); ok {
+		names[p.Name] = true // the variable, which can be that of the switch statement
+	}
+	for _, s := range a.Body.List {
+		for {
+			labeled, ok := s.(*ast.LabeledStmt)
+			if !ok {
+				break
+			}
+			s = labeled.Stmt
+		}
+		switch s := s.(type) {
+		case *ast.AssignStmt:
+			if s.Tok == token.DEFINE {
+				for _, v := range s.Lhs {
+					if id, ok := v.(*ast.Ident); ok && names[id.Name] {
+						return true
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			d, ok := s.Decl.(*ast.GenDecl)
+			if !ok {
+				return true
+			}
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.ValueSpec:
+					for _, id := range spec.Names {
+						if names[id.Name] {
+							return true
+						}
+					}
+				case *ast.TypeSpec:
+					if names[spec.Name.Name] {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Guards on variants with data.
+
+// group returns the arms that each case of a type switch has: those of a
+// variant, in which a guard makes the next one have its chance. If a guard can
+// take the value to an arm that others get to too, it returns nil.
+func (m *matcher) group() [][]*matchArm {
+	var groups [][]*matchArm
+	open := make(map[*types.Variant]int) // the groups that need more arms, plus 1
+	for _, a := range m.arms {
+		if a.Guard != nil && m.l.hoists[a.Guard] {
+			return nil
+		}
+		single := len(a.patterns) == 1 && a.patterns[0] != nil && a.patterns[0].Kind == types.VariantPattern
+		if single {
+			v := a.patterns[0].Variant
+			i := open[v]
+			if i == 0 {
+				groups = append(groups, nil)
+				i = len(groups)
+			}
+			groups[i-1] = append(groups[i-1], a)
+			open[v] = i
+			if a.Guard == nil {
+				delete(open, v)
+			}
+			continue
+		}
+		if a.Guard != nil || a.all && len(open) > 0 {
+			return nil
+		}
+		for _, p := range a.patterns {
+			if p != nil && open[p.Variant] > 0 {
+				return nil
+			}
+		}
+		groups = append(groups, []*matchArm{a})
+	}
+	if len(open) > 0 || slices.ContainsFunc(groups, m.hides) {
+		return nil
+	}
+	return groups
+}
+
+// hides reports whether the variables of an arm of the group would hide
+// something in the next ones, which are in the "else" of its if statement.
+func (m *matcher) hides(group []*matchArm) bool {
+	if m.isFlat(group) || m.shareBindings(group) {
+		return false
+	}
+	for i, a := range group {
+		for _, b := range m.bindings(a) {
+			for _, next := range group[i+1:] {
+				own := slices.ContainsFunc(m.bindings(next), func(c binding) bool { return c.id.Name == b.id.Name })
+				if !own && hasIdent(next.Arm, b.id.Name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// isFlat reports whether the arms of the group, but for the last one, end the
+// function, so that the next ones need no "else".
+func (m *matcher) isFlat(group []*matchArm) bool {
+	return !slices.ContainsFunc(group[:len(group)-1], func(a *matchArm) bool { return !m.terminates(a) })
+}
+
+// chain writes the arms of a group: if statements, up to the last one.
+func (m *matcher) chain(group []*matchArm) {
+	l := m.l
+	shared := m.shareBindings(group)
+	if shared {
+		m.bind(group[0])
+	}
+	guarded, last := group[:len(group)-1], group[len(group)-1]
+	flat := m.isFlat(group)
+	for _, a := range guarded {
+		l.gen("if ", a.Pos())
+		if !shared {
+			if d := m.declaration(a, m.inCase); d != nil {
+				l.add(d)
+				l.gen("; ", a.If)
+			}
+		}
+		c := l.inHeader(a.Guard, l.cond(a.Guard))
+		l.comments(a.If+2, a.Guard.Pos())
+		l.add(c)
+		l.gen(" { ", a.arrow)
+		m.arm(a)
+		if flat {
+			l.gen(" }; ", a.End())
+		} else {
+			l.gen(" } else ", a.End())
+		}
+	}
+	if !flat {
+		l.gen("{ ", last.Pos())
+	}
+	if !shared {
+		m.bind(last)
+	}
+	m.arm(last)
+	if !flat {
+		l.gen(" }", last.End())
+	}
+}
+
+// shareBindings reports whether the arms of the group give the same names to
+// the data, so that their variables can be the same ones.
+func (m *matcher) shareBindings(group []*matchArm) bool {
+	names := func(a *matchArm) string {
+		s := ""
+		for _, b := range m.bindings(a) {
+			s += b.id.Name + "=" + b.field + " "
+		}
+		return s
+	}
+	first := names(group[0])
+	if first == "" {
+		return false
+	}
+	for _, a := range group {
+		if names(a) != first || a.Guard != nil && m.l.ordered(a.Guard) {
+			return false
+		}
+	}
+	return true
+}
+
+// Arms one after the other.
+
+// sequence writes the arms as if statements in the default case of a switch
+// statement. At the end of each one, a break statement leaves it, unless the
+// arm returns.
+func (m *matcher) sequence() {
+	l := m.l
+	l.gen("switch ", m.e.Match)
+	if header := m.variable(); header != nil {
+		l.add(header)
+		l.gen("; ", m.e.X.End())
+	}
+	l.gen("{ default: ", m.e.X.End())
+	pos := m.e.Lbrace + 1
+	for i, a := range m.arms {
+		l.between(pos, a.Pos())
+		last := i == len(m.arms)-1 && m.covered()
+		m.sequenceArm(a, last)
+		l.gen("; ", a.End())
+		pos = a.End()
+	}
+	m.end(pos, !m.covered(), "")
+}
+
+func (m *matcher) sequenceArm(a *matchArm, last bool) {
+	l := m.l
+	body := func() {
+		m.arm(a)
+		if !last && !m.terminates(a) {
+			l.gen("; break", a.End())
+		}
+	}
+	// guarded writes the rest of the arm once the pattern has the value.
+	guarded := func() {
+		if a.Guard == nil {
+			body()
+			return
+		}
+		c := l.inHeader(a.Guard, l.cond(a.Guard))
+		l.gen("if ", a.If)
+		l.comments(a.If+2, a.Guard.Pos())
+		l.add(c)
+		l.gen(" { ", a.arrow)
+		body()
+		l.gen(" }", a.End())
+	}
+
+	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
+	switch {
+	case last && len(m.bindings(a)) == 0:
+		m.bind(a)
+		guarded()
+	case a.all:
+		l.gen("{ ", a.Pos())
+		m.bind(a)
+		guarded()
+		l.gen(" }", a.End())
+	case variant && len(a.Patterns) == 1:
+		v := code(nil)
+		ok := "ok"
+		if l.mode == Editor || l.names[ok] {
+			ok = l.newName()
+		}
+		l.gen("if ", a.Pos())
+		d := len(m.bindings(a)) > 0
+		if d {
+			name := l.newName()
+			v = gen(name, l.offset(a.Pos()))
+			l.gen(name+", "+ok+" := ", a.Pos())
+		} else {
+			l.gen("_, "+ok+" := ", a.Pos())
+		}
+		l.add(m.v.repeat())
+		l.gen(".(", a.Pos())
+		m.typeCase(a.Patterns[0], a.patterns[0])
+		l.gen("); "+ok+" { ", a.Pos())
+		if d {
+			l.add(m.declaration(a, v))
+			l.gen("; ", a.arrow)
+		}
+		guarded()
+		l.gen(" }", a.End())
+	case variant:
+		name := l.newName()
+		l.gen(name+" := false; switch ", a.Pos())
+		l.add(m.v.repeat())
+		l.gen(".(type) { case ", a.Pos())
+		for i, p := range a.Patterns {
+			if i > 0 {
+				l.copy(a.Patterns[i-1].End(), p.Pos())
+			}
+			m.typeCase(p, a.patterns[i])
+		}
+		l.gen(": "+name+" = true }; if "+name+" { ", a.arrow)
+		guarded()
+		l.gen(" }", a.End())
+	default:
+		l.gen("if ", a.Pos())
+		saved := a.Guard
+		a.Guard = nil // it is not in this condition
+		m.test(a, " || ")
+		a.Guard = saved
+		l.gen(" { ", a.arrow)
+		guarded()
+		l.gen(" }", a.End())
+	}
+}
+
+// terminates reports whether nothing runs after the arm.
+func (m *matcher) terminates(a *matchArm) bool {
+	if m.stmt || m.isVoid(a) {
+		return m.l.types.Info.Terminating[a.Arm]
+	}
+	return m.to.returns
+}

@@ -75,10 +75,10 @@ type Mark struct{ Src, Out int }
 
 // Insertions returns the offsets in the translation where to write a
 // statement that has to run before the code at an offset of the source: that of
-// a statement of a block, or the one after "{", ":" or "else". There are several
-// if the translation repeats the code. For an if expression outside functions,
-// the statement goes at the beginning of the function that the translation has
-// for it.
+// a statement of a block, that of the expression of an arm of match, or the one
+// after "{", ":" or "else". There are several if the translation repeats the
+// code. For an if or match expression outside functions, the statement goes at
+// the beginning of the function that the translation has for it.
 func (r *Result) Insertions(off int) []int {
 	var list []int
 	for _, m := range r.Marks {
@@ -155,7 +155,7 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 			return nil, fmt.Errorf("transpile: file name %q contains */", f.Name)
 		}
 	}
-	if !f.HasGoty() {
+	if !f.HasGoty() && (t == nil || f.Err != nil && mode != Editor) {
 		return f.render(code{{kind: copied, start: f.skipFor(mode), end: len(f.Src)}}, mode), nil
 	}
 	if f.Err != nil && mode != Editor {

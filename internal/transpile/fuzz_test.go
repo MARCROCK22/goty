@@ -34,6 +34,8 @@ func FuzzTranslate(f *testing.F) {
 		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
 		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
 		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
+		"package p\nenum L { A, B = 2; C }\nenum S[T any, _ any] { X(a, b T), Y(c []L)\n Z }\nfunc (s S[_, T]) M(T) T { match s { X(a, _) if a == nil => { break }; Y(c) => c, nil => 1; _ => {} }; return L.A }\nvar x = match L.A { A => S.Z, B if x => S.X(1, 2), v => v.A }\n",
+		"package p\nenum L { A, \nenum (M) { _, b(x) }\nenum N int {}\nfunc f() { for { match x { => 1; 2 => ; A() { break } } }; match L. { A }; enum P { A } }\nfunc (L) String()\n",
 	} {
 		f.Add([]byte(s))
 	}

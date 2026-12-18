@@ -4,16 +4,34 @@ import (
 	"fmt"
 	"go/token"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
+	"goty/internal/syntax/ast"
 	"goty/internal/syntax/types"
 )
 
 // Types is what the type checker knows of the package of a file.
 type Types struct {
 	Pkg  *types.Package
-	Info *types.Info // with Types, Defs, Uses, Implicits and Scopes
+	Info *types.Info // with the maps of NewInfo
+}
+
+// NewInfo returns an Info with the maps that translations use.
+func NewInfo() *types.Info {
+	return &types.Info{
+		Types:       make(map[ast.Expr]types.TypeAndValue),
+		Defs:        make(map[*ast.Ident]types.Object),
+		Uses:        make(map[*ast.Ident]types.Object),
+		Implicits:   make(map[ast.Node]types.Object),
+		Scopes:      make(map[ast.Node]*types.Scope),
+		Variants:    make(map[ast.Expr]*types.VariantUse),
+		Patterns:    make(map[ast.Expr]*types.Pattern),
+		Matches:     make(map[*ast.MatchExpr]bool),
+		Terminating: make(map[*ast.Arm]bool),
+	}
 }
 
 // An addedImport is an import that a translation needs to name a type.
@@ -67,6 +85,7 @@ const invalidType = "invalid type"
 type typeNamer struct {
 	l       *lowerer
 	pos     token.Pos // where the type goes; token.NoPos is the top level of the file
+	tparams []string  // type parameters that the type can have there, whatever they mean at pos
 	hidden  bool      // some name has another meaning at pos
 	problem string    // why the type has no name, if it does not
 }
@@ -192,9 +211,15 @@ func (n *typeNamer) cType(name string) string {
 	return ""
 }
 
-// object looks at the name of a type.
+// object looks at the name of a type or constant.
 func (n *typeNamer) object(obj types.Object) {
 	pkg := obj.Pkg()
+	if slices.Contains(n.tparams, obj.Name()) && (pkg == nil || pkg == n.l.types.Pkg) {
+		if t, ok := obj.(*types.TypeName); !ok || !isTypeParam(t.Type()) {
+			n.hidden = true
+		}
+		return
+	}
 	if pkg == n.l.types.Pkg && strings.HasPrefix(obj.Name(), cTypePrefix) {
 		if n.cType(obj.Name()) == "" {
 			n.problem = "it has no name in C"
@@ -206,7 +231,9 @@ func (n *typeNamer) object(obj types.Object) {
 			n.problem = fmt.Sprintf("%s is not exported by package %s", obj.Name(), pkg.Path())
 			return
 		}
-		n.qualifier(pkg)
+		if n.qualifier(pkg) == "" && n.problem == "" && n.l.lookup(obj.Name(), n.pos) != obj { // a dot import
+			n.hidden = true
+		}
 		return
 	}
 	if n.l.lookup(obj.Name(), n.pos) != obj {
@@ -214,14 +241,23 @@ func (n *typeNamer) object(obj types.Object) {
 	}
 }
 
+func isTypeParam(t types.Type) bool {
+	_, ok := t.(*types.TypeParam)
+	return ok
+}
+
 // lookup returns what name means at pos; token.NoPos is the top level of the
-// file.
+// file. It returns nil for the names that the statement being written gives
+// another meaning.
 func (l *lowerer) lookup(name string, pos token.Pos) types.Object {
 	scope := l.types.Info.Scopes[l.AST]
 	if scope == nil {
 		return nil
 	}
 	if pos.IsValid() {
+		if slices.Contains(l.hiding, name) {
+			return nil
+		}
 		if inner := scope.Innermost(pos); inner != nil {
 			scope = inner
 		}
@@ -230,14 +266,17 @@ func (l *lowerer) lookup(name string, pos token.Pos) types.Object {
 	return obj
 }
 
-// qualifier returns the name of pkg in the file. If the file does not import
-// it, it adds an import.
+// qualifier returns the name of pkg in the file, which is empty if its names
+// need none. If the file does not import it, it adds an import.
 func (n *typeNamer) qualifier(pkg *types.Package) string {
 	l := n.l
 	if pkg == l.types.Pkg {
 		return ""
 	}
 	name, hidden := l.importedAs(pkg.Path(), n.pos)
+	if name == "" && l.importsNames(pkg.Path()) {
+		return ""
+	}
 	if hidden {
 		n.hidden = true
 		return ""
@@ -277,6 +316,18 @@ func (l *lowerer) importedAs(path string, pos token.Pos) (name string, hidden bo
 		}
 	}
 	return "", hidden
+}
+
+// importsNames reports whether the file has a dot import of the package at path.
+func (l *lowerer) importsNames(path string) bool {
+	for _, spec := range l.AST.Imports {
+		if spec.Name != nil && spec.Name.Name == "." {
+			if p, err := strconv.Unquote(spec.Path.Value); err == nil && p == path {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // addImport adds an import of the package at path, and returns the name it has

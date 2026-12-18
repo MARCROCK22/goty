@@ -195,31 +195,86 @@ func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>"
 // possible in Go in the header of a statement:
 //
 //	if match(x) {
+//
+// After a token that can be a binary operator, such as the "*" in
+//
+//	match *p {
+//
+// it looks for the arms.
 func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
 	}
+	for tok := range p.ahead {
+		switch {
+		case tok.IsLiteral() || startsSubject[tok]:
+			return true
+		case p.exprLev < 0:
+			return false
+		case tok == token.LPAREN:
+			return p.braceFollows() || p.armsFollow()
+		case startsOperand[tok]:
+			return p.armsFollow()
+		}
+		return false
+	}
+	return false
+}
+
+// braceFollows reports whether there is a "{" after the parentheses that follow
+// the current token.
+func (p *parser) braceFollows() bool {
 	depth, closed := 0, false
 	for tok := range p.ahead {
 		switch {
-		case tok == token.EOF:
-			return false
 		case tok == token.LPAREN:
-			if p.exprLev < 0 {
-				return false
-			}
 			depth++
-		case tok == token.RPAREN && depth > 0:
+		case tok == token.RPAREN:
 			depth--
-			closed = true
-		case depth > 0:
+			closed = depth == 0
 		case closed:
 			return tok == token.LBRACE
-		default:
-			return tok.IsLiteral() || startsSubject[tok]
 		}
 	}
 	return false
+}
+
+// armsFollow reports whether there is a "=>" in the braces of an expression
+// that follows the current token.
+func (p *parser) armsFollow() bool {
+	var open []token.Token
+	for tok, lit := range p.ahead {
+		switch tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			open = append(open, tok)
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			if len(open) == 0 {
+				return false
+			}
+			open = open[:len(open)-1]
+		case token.SEMICOLON, token.COMMA, token.COLON:
+			if len(open) == 0 {
+				return false
+			}
+		case token.ILLEGAL:
+			if lit == "=>" && len(open) <= 1 {
+				return len(open) == 1 && open[0] == token.LBRACE
+			}
+		}
+	}
+	return false
+}
+
+// startsOperand has the tokens that begin an operand, but can come after one
+// too.
+var startsOperand = map[token.Token]bool{
+	token.ADD:    true,
+	token.AND:    true,
+	token.ARROW:  true,
+	token.LBRACK: true,
+	token.MUL:    true,
+	token.SUB:    true,
+	token.XOR:    true,
 }
 
 // startsSubject has the tokens, besides names and literals, that begin what is

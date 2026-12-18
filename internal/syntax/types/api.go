@@ -327,6 +327,10 @@ type Info struct {
 
 	// goty: Matches maps match expressions to whether they are statements.
 	Matches map[*ast.MatchExpr]bool
+
+	// goty: Terminating has the arms of match expressions that are terminating
+	// statements.
+	Terminating map[*ast.Arm]bool
 }
 
 func (info *Info) recordTypes() bool {

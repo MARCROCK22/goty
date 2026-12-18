@@ -1,0 +1,138 @@
+// Package p has match expressions.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+enum Level { Debug, Info, Warn, Error }
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T), None }
+
+// Area has a match that a return statement uses.
+func (s Shape) Area() float64 {
+	return match s {
+		Circle(r) => 3 * r * r // not very precise
+		// The sides.
+		Rect(w, h) => w * h
+		Empty => 0
+	}
+}
+
+func (o Option[T]) Or(def T) T {
+	return match o { Some(v) => v, None => def }
+}
+
+func (l Level) Color() string {
+	return match l {
+		Debug, Info => "gray"
+		Level.Warn => "yellow"
+		Error => "red"
+	}
+}
+
+var color = match os.Args[0] {
+	"a", "b" => "ab"
+	_ => "other"
+}
+
+func values(n int, s string, b bool, x any, err error, f func() int) (int, error) {
+	a := match n { 0 => "zero", 1, 2, 3 => "few", _ => "many" }
+	c := match f() { 0 => 10, m => m * 2 }
+	n = match s { "x" => 1, _ => n }
+	d := match b { true => 1, false => 2 }
+	e := match x { nil => "nil", 1 => "one", "a" => "a", _ => fmt.Sprint(x) }
+	match err {
+		nil => fmt.Println("fine")
+		_ => {
+			// Print it.
+			fmt.Println(err)
+			return 0, err
+		}
+	}
+	fmt.Println(a, c, d, e, match s { "y" => f(), _ => 0 }, f())
+	if (match n { 1 => true, _ => false }) && b {
+		fmt.Println("one")
+	}
+	g := match strings.Index(s, "a") { -1 => panic("no a"), i => s[i:] }
+	fmt.Println(g)
+	return match s { "" => 1, _ => 2 }, errors.New("a")
+}
+
+func guards(n int, s Shape, l Level, f func() int, b bool) string {
+	size := match n {
+		x if x < 0 => "negative"
+		0 => "zero"
+		1, 2 if b || n > 1 => "few"
+		x if x > 100 => "huge"
+		_ => "many"
+	}
+	size += match f() { v if v > 1 => "more", v => fmt.Sprint(v) }
+	size += match l { Warn if b => "!", Warn, Error => "?", _ => "" }
+	size += match s {
+		Circle(r) if r > 10 => "big"
+		Circle(r) if r > 5 => "medium"
+		Circle(_) => "small"
+		Rect(w, h) if w == h => "square"
+		Rect(w, _) => fmt.Sprint(w)
+		Empty => "empty"
+	}
+	size += match s { Circle(r) if r > 10 => "big", _ => "other" }
+	match s {
+		Rect(w, h) if w == h => fmt.Println("square", w)
+		Rect(a, b) => fmt.Println("rect", a, b)
+		Circle, Empty => {}
+	}
+	return match s {
+		Circle(r) if r > 10 => "big"
+		Rect(w, h) if w > h && f() > 1 => "wide"
+		Circle, Rect if b => "some"
+		nil => "nil"
+		v => fmt.Sprint(v)
+	}
+}
+
+func loops(list []Shape, l Level) (n int) {
+	for i, s := range list {
+		match s {
+			Circle => { break }
+			Rect(w, _) => {
+				if w > 1 { continue }
+				w := i
+				n += w
+			}
+			Empty => { switch { default: break } }
+		}
+	}
+outer:
+	for {
+		match l {
+			Debug => { break outer }
+			Info => { break }
+			_ => {}
+		}
+		n++
+	}
+	select {
+	default:
+		match l { Warn => { break }, _ => {} }
+	}
+	return match l { Debug => 1, _ => n }
+}
+
+func nested(o Option[Option[int]], s *Shape, ch chan Shape, f func(string) (int, error)) (Shape, error) {
+	x := match o { Some(v) => match v { Some(n) => n, None => -1 }, None => if len(ch) > 0 { 1 } else { 0 } }
+	y := match *s { Circle(_) if f("a")? > 1 => f("b")?, Circle(r) => int(r), v => len(fmt.Sprint(v)) }
+	match <-ch { Circle(r) => f(fmt.Sprint(r))?, _ => f("c")? }
+	fmt.Println(x, y, match Option.Some(x) { Some(n) if n > y => Level.Warn, _ => Level.Error })
+	return match f("d")? { 1 => Shape.Circle(1), _ => Shape.Empty }, nil
+}

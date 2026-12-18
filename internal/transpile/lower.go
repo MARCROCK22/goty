@@ -74,9 +74,15 @@ type lowerer struct {
 	names    map[string]bool             // the names in the file
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
-	known    map[*ast.IfExpr]code        // types written in the source
+	known    map[ast.Expr]code           // types of if and match expressions written in the source
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
+	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
+	labels   map[ast.Stmt]string         // the names of the labels to add to statements
+	methods  map[*ast.FuncDecl]*types.EnumMethod
+	uses     []ast.Expr        // the variants of enums, in the order of the source
+	bare     map[ast.Expr]bool // those that get their type from where they are
+	hiding   []string                    // the names of the variables that the statement being written declares
 	imports  []addedImport
 	aliases  []string // declarations to add at the end of the file
 
@@ -112,9 +118,13 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 		hoists:   make(map[ast.Node]bool),
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
-		known:    make(map[*ast.IfExpr]code),
+		known:    make(map[ast.Expr]code),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
+		breaks:   make(map[*ast.BranchStmt]string),
+		labels:   make(map[ast.Stmt]string),
+		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
+		bare:     make(map[ast.Expr]bool),
 	}
 	defer func() {
 		e := recover()
@@ -138,6 +148,10 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 	}
 	l.out = new(code)
 	pos := l.File.Pos(f.skipFor(mode))
+	if len(l.changes) == 0 && len(l.uses) == 0 { // a Go file
+		l.copy(pos, l.File.Pos(l.File.Size()))
+		return *l.out, nil, nil
+	}
 	nameEnd := f.AST.Name.End()
 	l.copy(pos, nameEnd)
 	imports := len(*l.out) // where to add them
@@ -174,7 +188,8 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 
 func (l *lowerer) offset(pos token.Pos) int { return l.File.Offset(pos) }
 
-// source returns the code from from to to as it is in the source.
+// source returns the code from from to to as it is in the source, but for the
+// variants of enums.
 func (l *lowerer) source(from, to token.Pos) code {
 	if from >= to || !from.IsValid() {
 		return nil
@@ -189,6 +204,13 @@ func (l *lowerer) source(from, to token.Pos) code {
 			l.inTypes = all
 			from = e.End()
 		}
+	}
+	for _, e := range l.usesIn(from, to) {
+		if from < e.Pos() {
+			c = append(c, piece{kind: copied, start: l.offset(from), end: l.offset(e.Pos())})
+		}
+		c = append(c, l.variant(e, l.values(variantData(e)))...)
+		from = e.End()
 	}
 	if from >= to {
 		return c
@@ -312,6 +334,9 @@ func (l *lowerer) inspect() {
 		case *ast.FuncDecl:
 			if n.Recv == nil {
 				declare(n.Name)
+			} else if m := l.enumMethodOf(n); m != nil {
+				l.methods[n] = m
+				l.changes[n] = true
 			}
 			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
 		case *ast.FuncLit:
@@ -321,6 +346,8 @@ func (l *lowerer) inspect() {
 				funcs[len(funcs)-1].gotos[n.Label.Name] = true
 			} else if n.Label != nil {
 				funcs[len(funcs)-1].others[n.Label.Name] = true
+			} else if n.Tok == token.BREAK {
+				l.labelBreak(stack)
 			}
 		case *ast.LabeledStmt:
 			// A label stays at the loop it is for. If there are also goto
@@ -334,13 +361,84 @@ func (l *lowerer) inspect() {
 					l.renameGotos(body, name, l.starts[n])
 				}
 			})
+		case *ast.EnumDecl:
+			l.needTypes()
+			l.changes[n] = true
+		case *ast.Arm:
+			declare(patternVars(n)...)
+		case *ast.MatchExpr:
+			l.needTypes()
+			l.mark(stack)
 		case *ast.IfExpr, *ast.TryExpr:
 			l.mark(stack)
+		case *ast.CallExpr, *ast.SelectorExpr:
+			if e := n.(ast.Expr); l.isVariant(e) {
+				l.uses = append(l.uses, e)
+				if l.types.Info.Variants[e].Struct != nil {
+					l.bare[e] = l.isBare(stack)
+				}
+			}
 		}
 		return true
 	})
 	for _, f := range labels {
 		f()
+	}
+}
+
+// enumMethodOf returns the method of an enum with data that d declares, or nil.
+func (l *lowerer) enumMethodOf(d *ast.FuncDecl) *types.EnumMethod {
+	if l.types == nil {
+		return nil
+	}
+	f, ok := l.types.Info.Defs[d.Name].(*types.Func)
+	if !ok || f.Signature().Recv() == nil {
+		return nil
+	}
+	enum := types.EnumOf(f.Signature().Recv().Type())
+	if enum == nil {
+		return nil
+	}
+	for _, m := range enum.Methods() {
+		if m.Func() == f {
+			return m
+		}
+	}
+	return nil
+}
+
+// isMatchStmt reports whether e is a match expression that is a statement.
+func (l *lowerer) isMatchStmt(e *ast.MatchExpr) bool { return l.needTypes().Matches[e] }
+
+// labelBreak gives a label to the last node of stack, a break statement, if
+// there is a match between it and the statement that it leaves. In Go, the match
+// is a switch statement.
+func (l *lowerer) labelBreak(stack []ast.Node) {
+	inMatch := false
+	for i := len(stack) - 2; i >= 0; i-- {
+		switch n := stack[i].(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			return
+		case *ast.MatchExpr:
+			inMatch = true
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt:
+			if !inMatch {
+				return
+			}
+			s := n.(ast.Stmt)
+			name := l.labels[s]
+			if labeled, ok := stack[i-1].(*ast.LabeledStmt); ok {
+				name = labeled.Label.Name
+			} else if name == "" {
+				name = l.unusedName("loop")
+				l.labels[s] = name
+			}
+			l.breaks[stack[len(stack)-1].(*ast.BranchStmt)] = name
+			for _, m := range stack {
+				l.changes[m] = true
+			}
+			return
+		}
 	}
 }
 
@@ -447,9 +545,13 @@ func (l *lowerer) mark(stack []ast.Node) {
 // typeOf returns the type of an expression, as code to declare a variable with
 // it at the place of the expression.
 func (l *lowerer) typeOf(e ast.Expr) code {
-	if e, ok := ast.Unparen(e).(*ast.IfExpr); ok {
-		if c, ok := l.known[e]; ok {
+	what := "cannot name the type of this if expression"
+	if x := branching(e); x != nil {
+		if c, ok := l.known[x]; ok {
 			return c.repeat()
+		}
+		if _, ok := x.(*ast.MatchExpr); ok {
+			what = "cannot name the type of this match expression"
 		}
 	}
 	info := l.needTypes()
@@ -460,18 +562,13 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 	text := ""
 	if t != nil && t != types.Typ[types.UntypedNil] {
 		var err *lowerError
-		text, err = l.typeText(types.Default(t), e.Pos(), "cannot name the type of this if expression", "assign it to a variable declared with a type that you can name")
+		text, err = l.typeText(types.Default(t), e.Pos(), what, "assign it to a variable declared with a type that you can name")
 		if err != nil {
-			if l.mode != Editor {
-				panic(err)
-			}
-			l.problems = append(l.problems, err)
+			l.problem(err)
 		}
 	}
 	if text == "" {
-		if l.mode != Editor {
-			panic(errTypes)
-		}
+		l.failed()
 		text = "any"
 	}
 	return gen(text, l.offset(e.Pos()))
@@ -491,9 +588,24 @@ func (l *lowerer) needTypes() *types.Info {
 // on.
 func (l *lowerer) fail(e ast.Node) {
 	l.needTypes()
+	l.failed()
+}
+
+// failed stops the translation because of something that the type checker has
+// reported. An Editor translation goes on.
+func (l *lowerer) failed() {
 	if l.mode != Editor {
 		panic(errTypes)
 	}
+}
+
+// problem stops the translation because of err. An Editor translation records
+// it, and goes on.
+func (l *lowerer) problem(err *lowerError) {
+	if l.mode != Editor {
+		panic(err)
+	}
+	l.problems = append(l.problems, err)
 }
 
 // Declarations.
@@ -502,7 +614,13 @@ func (l *lowerer) decl(d ast.Decl) {
 	l.temps = 0
 	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err")
 	switch d := d.(type) {
+	case *ast.EnumDecl:
+		l.enumDecl(d)
 	case *ast.FuncDecl:
+		if m := l.methods[d]; m != nil {
+			l.enumMethod(d, m)
+			return
+		}
 		if d.Body == nil {
 			l.copy(d.Pos(), d.End())
 			return
@@ -540,7 +658,7 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 		return
 	}
 	for _, v := range s.Values {
-		if e, ok := ast.Unparen(v).(*ast.IfExpr); ok {
+		if e := branching(v); e != nil {
 			l.known[e] = l.source(s.Type.Pos(), s.Type.End())
 		}
 	}

@@ -36,4 +36,9 @@ func nested(err error) error {
 	return err
 }
 
+func declares() error {
+	f := get("a")? "reading"
+	return if f == "" { nil } else { run() }
+}
+
 var _ = f.Sprint()

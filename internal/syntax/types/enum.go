@@ -3,6 +3,9 @@ package types
 import (
 	"go/constant"
 	"go/token"
+	"slices"
+	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -220,6 +223,11 @@ func (check *Checker) plainEnum(named *Named, enum *Enum) {
 		}).describef(d.Type, "check type of enum")
 	}
 
+	for _, m := range check.methods[enum.obj] {
+		if m.name == "String" {
+			check.canDeclareMethod(enum, m)
+		}
+	}
 	check.collectMethods(enum.obj)
 	if named.methodIndex("String", false) < 0 {
 		pos := d.Name.Pos()
@@ -315,6 +323,7 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 		check.openScope(d, "type parameters")
 		defer check.closeScope()
 		check.collectTypeParams(&named.tparams, d.TypeParams)
+		check.nameTParams(named.tparams)
 	}
 	smaps := make([]substMap, len(types))
 	for i, t := range types {
@@ -415,6 +424,9 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 // to those of its variants.
 func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap, mset *objset, m *Func) {
 	enum := named.obj.enum
+	if !check.canDeclareMethod(enum, m) {
+		return
+	}
 	if alt := mset.insert(m); alt != nil {
 		check.errorf(m, DuplicateMethod, "method %s.%s already declared at %v", enum.obj.name, m.name, check.fset.Position(alt.Pos()))
 		return
@@ -442,10 +454,65 @@ func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap,
 
 	decl := &Signature{params: sig.params, results: sig.results, variadic: sig.variadic}
 	if sig.rparams != nil {
+		check.nameTParams(sig.rparams)
 		decl = check.subst(m.pos, decl, makeRenameMap(sig.rparams.list(), named.tparams.list()), nil, check.context()).(*Signature)
 	}
 	check.addEnumMethod(named, types, smaps, NewFunc(m.pos, check.pkg, m.name, decl))
 	enum.methods = append(enum.methods, &EnumMethod{fun: m})
+}
+
+// canDeclareMethod reports an error if the file that declares the method m
+// cannot have one of the enum, which changes the declaration of the enum in Go:
+// go compiles that without the test files of the package, and the others are not
+// translated.
+func (check *Checker) canDeclareMethod(enum *Enum, m *Func) bool {
+	file := func(obj Object) string { return check.fset.PositionFor(obj.Pos(), false).Filename }
+	switch {
+	case check.inTest(m) && !check.inTest(enum.obj):
+		check.errorf(m, InvalidRecv, "a method %s of %s cannot be in a test file: the declaration of the enum depends on it", m.name, enum.obj.name)
+		return false
+	case enum.HasData() && strings.HasSuffix(file(m), ".go") && strings.HasSuffix(file(enum.obj), ".goty"):
+		check.errorf(m, InvalidRecv, "a method of %s, an enum with data, must be in a .goty file", enum.obj.name)
+		return false
+	}
+	return true
+}
+
+// inTest reports whether a test file declares obj.
+func (check *Checker) inTest(obj Object) bool {
+	name := check.fset.PositionFor(obj.Pos(), false).Filename
+	return strings.HasSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".goty"), ".go"), "_test")
+}
+
+// nameTParams gives names to the blank type parameters of an enum or a method,
+// since its translation uses them.
+func (check *Checker) nameTParams(tparams *TypeParamList) {
+	used := func(name string) bool {
+		return slices.ContainsFunc(tparams.list(), func(t *TypeParam) bool { return t.obj.name == name }) || check.isDeclared(name)
+	}
+	for _, t := range tparams.list() {
+		if t.obj.name != "_" {
+			continue
+		}
+		for i := 1; t.obj.name == "_"; i++ {
+			if name := "T" + strconv.Itoa(i); !used(name) {
+				t.obj.name = name
+			}
+		}
+	}
+}
+
+// isDeclared reports whether the package, or one of its files, declares name.
+func (check *Checker) isDeclared(name string) bool {
+	if check.pkg.scope.Lookup(name) != nil {
+		return true
+	}
+	for _, file := range check.pkg.scope.children {
+		if file.Lookup(name) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // addEnumMethod adds the method m, whose signature has the type parameters of
@@ -481,20 +548,10 @@ func typeArgs(tparams *TypeParamList) []Type {
 }
 
 // nameEnumMethods gives the functions with the bodies of the methods of enums
-// names that the package does not use.
+// names that the package does not use. go compiles the same files with and
+// without the tests of the package, so those cannot change the names.
 func (check *Checker) nameEnumMethods() {
 	taken := make(map[string]bool)
-	isTaken := func(name string) bool {
-		if taken[name] || check.pkg.scope.Lookup(name) != nil {
-			return true
-		}
-		for _, file := range check.pkg.scope.children {
-			if file.Lookup(name) != nil {
-				return true
-			}
-		}
-		return false
-	}
 	for _, obj := range check.objList {
 		obj, _ := obj.(*TypeName)
 		if obj == nil || obj.enum == nil {
@@ -502,7 +559,15 @@ func (check *Checker) nameEnumMethods() {
 		}
 		for _, m := range obj.enum.methods {
 			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
-			for isTaken(m.name) {
+			for {
+				other := check.pkg.scope.Lookup(m.name)
+				if other != nil && check.inTest(other) && !check.inTest(obj) {
+					check.errorf(other, DuplicateDecl, "%s redeclared: in Go, it is the function for the method %s of %s", m.name, m.fun.name, obj.name)
+					break
+				}
+				if !taken[m.name] && !check.isDeclared(m.name) {
+					break
+				}
 				m.name += "_"
 			}
 			taken[m.name] = true

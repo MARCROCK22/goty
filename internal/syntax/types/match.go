@@ -447,6 +447,7 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 		v := new(operand)
 		check.rawExpr(T, v, arm.X, nil, false)
 		if v.mode() == novalue && check.isPanicCall(arm.X) {
+			check.recordTerminating(arm)
 			return
 		}
 		check.exclude(v, 1<<novalue|1<<builtin|1<<typexpr)
@@ -476,7 +477,13 @@ func (check *Checker) isPanicCall(e ast.Expr) bool {
 // matchStmt type-checks a match expression that is a statement, so that its
 // arms are too.
 func (check *Checker) matchStmt(ctxt stmtContext, e *ast.MatchExpr) {
-	check.match(e, func(arm *ast.Arm) { check.stmt(ctxt, armStmt(arm)) })
+	check.match(e, func(arm *ast.Arm) {
+		s := armStmt(arm)
+		check.stmt(ctxt, s)
+		if check.isTerminating(s, "") {
+			check.recordTerminating(arm)
+		}
+	})
 	check.recordTypeAndValue(e, novalue, (*Tuple)(nil), nil)
 	check.recordMatch(e, true)
 }
@@ -519,6 +526,13 @@ func (check *Checker) isTerminatingMatch(s *ast.ExprStmt) bool {
 func (check *Checker) recordPattern(p ast.Expr, pattern *Pattern) {
 	if check.Patterns != nil {
 		check.Patterns[p] = pattern
+	}
+}
+
+// recordTerminating records that arm is a terminating statement.
+func (check *Checker) recordTerminating(arm *ast.Arm) {
+	if check.Terminating != nil {
+		check.Terminating[arm] = true
 	}
 }
 

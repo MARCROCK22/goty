@@ -124,6 +124,10 @@ func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
 	l.copy(end, s.Rhs[0].Pos())
 	l.add(c)
 	l.gen("; ", e.X.End())
+	defer func(saved []string) { l.hiding = saved }(l.hiding)
+	for _, v := range s.Lhs {
+		l.hiding = append(l.hiding[:len(l.hiding):len(l.hiding)], v.(*ast.Ident).Name)
+	}
 	l.checkError(e, err)
 	return true
 }
@@ -197,7 +201,7 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	pkg := l.importName("fmt", "fmt", e.Pos())
-	l.store(e.Context, func(v ast.Expr, c code) {
+	l.store(e.Context, sink{returns: true, use: func(v ast.Expr, c code) {
 		if format, ok := errorFormat(v); ok {
 			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
 			return
@@ -205,11 +209,14 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 		l.gen(head+pkg+`.Errorf("%s: %w", `, v.Pos())
 		l.add(c)
 		l.gen(", "+err+")"+end, v.End())
-	})
+	}})
 }
 
 // comments writes the comments between from and to, where there is nothing else.
 func (l *lowerer) comments(from, to token.Pos) {
+	if from >= to {
+		return
+	}
 	text := string(l.Src[l.offset(from):l.offset(to)])
 	if strings.TrimSpace(text) == "" {
 		return
