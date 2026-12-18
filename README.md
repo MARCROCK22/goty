@@ -180,7 +180,9 @@ goty se repite siempre.
 - goty-lsp lee `expandWorkspaceToModule` y `env` de las opciones de
   inicialización; si cambian después en la configuración, no los sigue.
 - Al arrancar, gopls carga el workspace una vez más que sin goty-lsp (ver
-  "Editor: goty-lsp").
+  "Editor: goty-lsp"), y en ese momento un `.go` abierto puede mostrar un
+  instante errores de lo que declaran los `.goty` (`undefined: …`), hasta que
+  gopls los tiene.
 - `runtime.Caller` y las trazas dicen `NOMBRE.goty`; un programa que compruebe
   que su propio archivo se llama `.go` se comporta distinto (son las entradas
   de `known_differences.txt`).

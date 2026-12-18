@@ -84,11 +84,10 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, opts Options) error
 			<-serverDone
 		}
 	case err := <-serverDone:
-		if err == nil || errors.Is(err, io.EOF) {
-			err = errors.New("gopls exited")
+		result = goplsEnded(err, p.exited())
+		if result != nil {
+			cmd.Process.Kill()
 		}
-		result = err
-		cmd.Process.Kill()
 	}
 	if err := cmd.Wait(); err != nil && result == nil && !p.exited() {
 		result = fmt.Errorf("gopls: %w", err)
@@ -98,6 +97,21 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, opts Options) error
 
 // errExit ends the editor loop when the editor sends exit.
 var errExit = errors.New("exit")
+
+// goplsEnded is what Serve returns when the gopls loop ends first, with err.
+// gopls exits when the editor sends exit, and the gopls loop can see that
+// before the editor loop returns; the editor loop marks the exit before it
+// passes it on, so exited tells the two apart.
+func goplsEnded(err error, exited bool) error {
+	switch {
+	case err != nil && !errors.Is(err, io.EOF):
+		return err
+	case exited:
+		return nil
+	default:
+		return errors.New("gopls exited")
+	}
+}
 
 // A document is a .goty file that gopls sees as a virtual .go file.
 //

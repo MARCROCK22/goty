@@ -239,8 +239,11 @@ func TestGopls(t *testing.T) {
 	if len(bad.Diagnostics) != 1 || !strings.Contains(bad.Diagnostics[0].Message, "cannot use \"s\"") || bad.Diagnostics[0].Range.Start.Line != 2 {
 		t.Errorf("bad.goty diagnostics: %+v", bad.Diagnostics)
 	}
-	if d, ok := seen[uri("main.go")]; ok && len(d.Diagnostics) > 0 {
-		t.Errorf("main.go diagnostics: %+v", d.Diagnostics)
+	// gopls may first publish what it found before it had the virtual files
+	// (undefined: Greet), from the load it does when initialized; main.go is
+	// open, so gopls publishes it again once it has them.
+	if d, ok := seen[uri("main.go")]; !ok || len(d.Diagnostics) > 0 {
+		c.waitDiagnostics(uri("main.go"), seen, func(d publishedDiagnostics) bool { return len(d.Diagnostics) == 0 })
 	}
 
 	atGreet := map[string]any{
