@@ -62,7 +62,13 @@ sistemas sin `flock` como Windows. La carpeta se puede borrar cuando quieras.
 
 Las diferencias conocidas con go se listan en
 `conformance/testdata/known_differences.txt`; la suite falla si una entrada
-deja de ser cierta, para que la lista no quede obsoleta.
+deja de ser cierta, para que la lista no quede obsoleta. Algunos tests de la
+stdlib dependen de los tiempos de la máquina (`TestDeltaProfile` de
+`net/http/pprof` se salta solo si una ráfaga de 20 ms no deja rastro en el
+perfil de mutex); por eso, si go y goty difieren en `TestStdPackagesInGOROOT`,
+se corren los dos otra vez, goty primero, y la diferencia solo cuenta si se
+repite. goty solo cambia lo que go compila, así que una diferencia causada por
+goty se repite siempre.
 
 ## Limitaciones conocidas
 

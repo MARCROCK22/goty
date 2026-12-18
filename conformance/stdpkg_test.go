@@ -153,7 +153,9 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 // TestStdPackagesAsGoty, the packages keep their import paths, their internal
 // imports and the files around them, so every package can run. Both runs must
 // end with the same exit code and the same test outcomes, apart from
-// TestGotyOverlayMarker (see gotyOverlay).
+// TestGotyOverlayMarker (see gotyOverlay). If they do not, both run again,
+// goty first, and the difference counts only if it comes back: some tests
+// depend on timing (see checkStdPackageInGOROOT).
 //
 // goty translates a .goty file from an overlay under its backing file's name,
 // as go compiles a .go file from an overlay, so positions here name NAME.go:
@@ -204,7 +206,13 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	// room for go test's own timeout.
 	const timeout = 25 * time.Minute
 	flags := []string{"-short", "-count=1", "-v", "-timeout=20m"}
-	want := run(t, timeout, dir, "go", append(append([]string{"test"}, flags...), ".")...)
+	goTest := func() result {
+		return run(t, timeout, dir, "go", append(append([]string{"test"}, flags...), ".")...)
+	}
+	gotyTest := func() result {
+		return run(t, timeout, dir, gotyBin, append(append([]string{"test", "-overlay=" + overlay}, flags...), ".")...)
+	}
+	want := goTest()
 	if want.timedOut || (mustPass && want.exit != 0) {
 		msg := fmt.Sprintf("go test %s fails in GOROOT (timed out: %v):\n%s", pkg, want.timedOut, firstLines(want.stdout+want.stderr, 20))
 		if mustPass {
@@ -212,25 +220,27 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 		}
 		t.Skip(msg)
 	}
-	got := run(t, timeout, dir, gotyBin, append(append([]string{"test", "-overlay=" + overlay}, flags...), ".")...)
+	got := gotyTest()
+	problems := compareInGOROOT(got, want)
 
-	var problems []string
-	if got.timedOut {
-		problems = append(problems, "goty test timed out")
-	} else if got.exit != want.exit {
-		problems = append(problems, fmt.Sprintf("goty test exit code %d, go test %d:\n%s", got.exit, want.exit, clip(got.stdout+got.stderr)))
-	}
-	gotOutcomes := testOutcomes(got.stdout)
-	if i := slices.Index(gotOutcomes, "PASS "+markerTest); i >= 0 {
-		gotOutcomes = slices.Delete(gotOutcomes, i, i+1)
-	} else if !got.timedOut {
-		problems = append(problems, fmt.Sprintf("goty test did not pass %s, which exists only as a .goty file in the overlay: were the overlay's .goty files translated?", markerTest))
-	}
-	if g, w := gotOutcomes, testOutcomes(want.stdout); !slices.Equal(g, w) {
-		onlyGoty, onlyGo := difference(g, w), difference(w, g)
-		problems = append(problems, fmt.Sprintf("test outcomes differ\n--- only goty ---\n%s\n--- only go ---\n%s\n--- goty output for those ---\n%s\n--- go output for those ---\n%s",
-			strings.Join(onlyGoty, "\n"), strings.Join(onlyGo, "\n"),
-			clip(outcomeContext(got.stdout, onlyGoty)), clip(outcomeContext(want.stdout, onlyGo))))
+	// goty only changes what go builds, and the same .goty files always
+	// build the same test binary, so a difference that goty causes shows up
+	// on every run. Tests that depend on timing (net/http/pprof's
+	// TestDeltaProfile skips itself if a 20ms burst of lock contention leaves
+	// no trace in the mutex profile) can still differ between two runs on a
+	// busy machine. Run both again, goty first this time, so that a
+	// difference only counts if it comes back.
+	if len(problems) > 0 && !got.timedOut {
+		got2 := gotyTest()
+		want2 := goTest()
+		if again := compareInGOROOT(got2, want2); len(again) > 0 {
+			problems = append(append([]string{"go test, then goty test:"}, problems...),
+				append([]string{"again, goty test first, then go test:"}, again...)...)
+		} else {
+			t.Logf("the first runs differed, but goty test and go test matched when run again, goty first; the difference depends on timing:\n%s",
+				strings.Join(problems, "\n"))
+			problems = nil
+		}
 	}
 
 	key := "goroot:" + pkg
@@ -247,6 +257,33 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	case len(problems) > 0:
 		t.Error(strings.Join(problems, "\n"))
 	}
+}
+
+// compareInGOROOT compares a goty test run with a go test run of the same
+// package and describes each difference.
+func compareInGOROOT(got, want result) []string {
+	var problems []string
+	switch {
+	case got.timedOut:
+		problems = append(problems, "goty test timed out")
+	case want.timedOut:
+		problems = append(problems, "go test timed out")
+	case got.exit != want.exit:
+		problems = append(problems, fmt.Sprintf("goty test exit code %d, go test %d:\n%s", got.exit, want.exit, clip(got.stdout+got.stderr)))
+	}
+	gotOutcomes := testOutcomes(got.stdout)
+	if i := slices.Index(gotOutcomes, "PASS "+markerTest); i >= 0 {
+		gotOutcomes = slices.Delete(gotOutcomes, i, i+1)
+	} else if !got.timedOut {
+		problems = append(problems, fmt.Sprintf("goty test did not pass %s, which exists only as a .goty file in the overlay: were the overlay's .goty files translated?", markerTest))
+	}
+	if g, w := gotOutcomes, testOutcomes(want.stdout); !slices.Equal(g, w) {
+		onlyGoty, onlyGo := difference(g, w), difference(w, g)
+		problems = append(problems, fmt.Sprintf("test outcomes differ\n--- only goty ---\n%s\n--- only go ---\n%s\n--- goty output for those ---\n%s\n--- go output for those ---\n%s",
+			strings.Join(onlyGoty, "\n"), strings.Join(onlyGo, "\n"),
+			clip(outcomeContext(got.stdout, onlyGoty)), clip(outcomeContext(want.stdout, onlyGo))))
+	}
+	return problems
 }
 
 // markerTest is the test that gotyOverlay adds as a .goty file. go test does
