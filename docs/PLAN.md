@@ -1,233 +1,231 @@
-# Plan de goty, fase 1
+# goty's plan, phase 1
 
-Decidido con el usuario el 2026-12-18. Este archivo es la fuente de verdad del
-plan: cada hito se marca aquí al terminar, con su PR.
+Agreed with the user on 2026-12-18. This file is the source of truth of the
+plan: each milestone is ticked here when it is finished, with its PR. The open
+ones have a GitHub issue each.
 
-## Decisiones
+## Decisions
 
-### Sintaxis
+### Syntax
 
-Todo Go válido sigue siendo goty válido. Cada feature se traduce a Go legible,
-sin paquete de runtime, respetando el orden de evaluación y el cortocircuito
-de Go. Todas valen en cualquier posición de expresión (argumentos, condiciones
-de `for`, `a && f()?`, ...).
+All valid Go is still valid goty. Each feature is translated to readable Go,
+without a runtime package, respecting Go's order of evaluation and
+short-circuit. All of them work in any expression position (arguments, `for`
+conditions, `a && f()?`, ...).
 
-- **`?` para errores.** `x := f()?` propaga el error tal cual;
-  `x := f()? "contexto"` devuelve `fmt.Errorf("contexto: %w", err)`. El
-  contexto es cualquier expresión de tipo string y llega hasta la siguiente
-  `,`, el `)` que lo cierra o el fin de la sentencia. Solo vale en funciones
-  (o lambdas) cuyo último resultado es `error`, sobre llamadas cuyo último
-  resultado es `error`; los demás resultados se devuelven con su valor cero.
-  Dentro de una lambda sale de la lambda.
-- **`if` como expresión.** `x := if c { a } else { b }`, con `else`
-  obligatorio y cadenas `else if`. Cada rama es una sola expresión.
+- **`?` for errors.** `x := f()?` propagates the error as it is;
+  `x := f()? "context"` returns `fmt.Errorf("context: %w", err)`. The context is
+  any expression of type string and extends to the next `,`, the `)` that closes
+  it or the end of the statement. It is valid only in functions (or lambdas)
+  whose last result is `error`, on calls whose last result is `error`; the other
+  results are returned with their zero value. Inside a lambda it leaves the
+  lambda.
+- **`if` as an expression.** `x := if c { a } else { b }`, with a mandatory
+  `else` and `else if` chains. Each branch is a single expression.
 - **`enum`.**
-  - Simples: `enum Level { Debug, Info, Warn, Error }` → `type Level int`,
-    constantes `LevelDebug`... con `iota` y un `String()` generado. `int` por
-    defecto; tipo opcional con la sintaxis de `type`:
-    `enum Opcode uint8 { ... }`. Valores explícitos opcionales
-    (`enum Level { Debug = -4, Info = 0, Warn = 4, Error = 8 }`): o todas las
-    variantes llevan valor o ninguna, sin repetidos, y deben caber en el tipo.
-  - Con datos: `enum Shape { Circle(r float64); Rect(w, h float64) }` →
-    interfaz sellada `Shape` (método no exportado `isShape()`) y un struct por
-    variante (`ShapeCircle{R float64}`). Los campos se exportan al traducir
-    (`r` → `R`) para que otros paquetes, en goty o en Go, puedan leerlos.
-    Una variante sin datos en un enum con datos es un struct vacío.
-  - Genéricos: `enum Option[T any] { Some(value T); None }` → interfaz
-    `Option[T]` con marcador `isOption(T)` y structs genéricos.
-  - Las variantes se escriben cualificadas: `Shape.Circle(2)`, `Level.Warn`.
-    En enums genéricos, `Option.Some(x)` y `Option.None` toman `T` de los
-    argumentos o del tipo esperado; si no se puede, `Option[int].None`.
-  - Los métodos de un enum con datos (`func (s Shape) Area() float64`) pasan a
-    ser métodos de la interfaz, implementados en cada variante reenviando a una
-    función con el cuerpo.
-- **`match`** con `=>`, siempre expresión (también usable como sentencia):
-  variantes de enums con sus datos (`Circle(r) => ...`), literales y
-  constantes (`200, 201 => ...`), `_`, enlaces con guarda
-  (`c if c >= 500 => ...`, `Click(x, y) if x < 0 => ...`). Exhaustivo en
-  enums: falta un caso y no hay `_` → error de goty. Usado como sentencia, los
-  brazos pueden ser bloques `{ ... }` (incluido `return`). Si en ejecución
-  llega un valor que ningún caso cubre (`Level(7)`, un enum con datos nil),
-  panic con `goty: match no cubre ...`.
-- **Lambdas** `(a, b) => expr`, `x => expr`, `(a) => { ...; return y }`, con
-  tipos inferidos del contexto y opcionalmente escritos (`(a int) => a*2`). Si
-  no se pueden inferir, error pidiéndolos.
-- **Chequeo de tipos.** Solo en archivos que lo necesitan: lambdas sin tipos,
-  o `if`/`match` como expresión donde el tipo no sale del contexto
+  - Simple: `enum Level { Debug, Info, Warn, Error }` → `type Level int`,
+    constants `LevelDebug`... with `iota` and a generated `String()`. `int` by
+    default; an optional type with the syntax of `type`:
+    `enum Opcode uint8 { ... }`. Optional explicit values
+    (`enum Level { Debug = -4, Info = 0, Warn = 4, Error = 8 }`): either all the
+    variants have a value or none, without repetition, and they must fit the type.
+  - With data: `enum Shape { Circle(r float64); Rect(w, h float64) }` → a sealed
+    interface `Shape` (unexported method `isShape()`) and a struct per variant
+    (`ShapeCircle{R float64}`). The fields are exported in the translation
+    (`r` → `R`) so that other packages, in goty or in Go, can read them. A variant
+    without data in an enum with data is an empty struct.
+  - Generic: `enum Option[T any] { Some(value T); None }` → interface `Option[T]`
+    with a marker `isOption(T)` and generic structs.
+  - Variants are written qualified: `Shape.Circle(2)`, `Level.Warn`. In generic
+    enums, `Option.Some(x)` and `Option.None` take `T` from the arguments or the
+    expected type; if that is not possible, `Option[int].None`.
+  - The methods of an enum with data (`func (s Shape) Area() float64`) become
+    methods of the interface, implemented in each variant by forwarding to a
+    function with the body.
+- **`match`** with `=>`, always an expression (also usable as a statement):
+  variants of enums with their data (`Circle(r) => ...`), literals and constants
+  (`200, 201 => ...`), `_`, bindings with a guard (`c if c >= 500 => ...`,
+  `Click(x, y) if x < 0 => ...`). Exhaustive on enums: if a case is missing and
+  there is no `_`, goty gives an error. Used as a statement, the arms can be
+  blocks `{ ... }` (with `return` too). If at run time there is a value that no
+  case covers (`Level(7)`, a nil enum with data), panic with
+  `goty: match does not cover ...`.
+- **Lambdas** `(a, b) => expr`, `x => expr`, `(a) => { ...; return y }`, with
+  types inferred from the context and optionally written (`(a int) => a*2`). If
+  they cannot be inferred, an error asks for them.
+- **Type-checking.** Only in files that need it: lambdas without types, or
+  `if`/`match` as an expression whose type does not come from the context
   (`x := if ...`, `f(if ...)`). `x = if ...`, `return if ...`,
-  `var x T = if ...` y `?` se traducen sin tipos. Caché por paquete.
+  `var x T = if ...` and `?` are translated without types. A cache per package.
 
-### Herramientas
+### Tools
 
-- **`goty fmt`** propio: en Go puro, byte a byte igual que gofmt (comprobado
-  contra todo GOROOT); reglas nuevas para la sintaxis nueva.
-- **`goty export`**: escribe junto a cada `.goty` su traducción `.go` con
-  `// Code generated by goty export from X.goty. DO NOT EDIT.` para publicar
-  librerías. goty reconoce esos `.go` como suyos (no hay conflicto) y traduce
-  el `.goty`; `goty vet` avisa si están desactualizados.
-- **`goty test -cover`** debe funcionar en paquetes con `.goty` (antes del hito
-  4 fallaba: la herramienta cover ignora `-overlay`).
+- **`goty fmt`** of its own: for pure Go, byte for byte the same as gofmt
+  (checked against all of GOROOT); new rules for the new syntax.
+- **`goty export`**: writes next to each `.goty` file its translation as `.go`,
+  with `// Code generated by goty export from X.goty. DO NOT EDIT.`, to publish
+  libraries. goty recognizes those `.go` files as its own (there is no conflict)
+  and translates the `.goty` file; `goty vet` warns if they are out of date.
+- **`goty test -cover`** must work in packages with `.goty` files (before
+  milestone 4 it failed: the cover tool ignores `-overlay`).
 
 ### Editor
 
-- **goty-lsp** envuelve gopls (proceso aparte; gopls es `internal` y no se
-  puede importar). Versión fijada: gopls v0.25.0, la misma de la suite de
-  paridad; si falta, goty-lsp la instala con `go install` en la caché de goty.
-  Subirla es un cambio explícito que vuelve a pasar la suite.
-- Atiende los `.go` y los `.goty` del proyecto con un solo gopls. La extensión
-  pide a vscode-go que apague su servidor de lenguaje en esos proyectos.
-- Formato de `.goty` con `goty fmt`, no con gopls.
-- **Extensión VS Code**: lenguaje `goty`, resaltado, cliente LSP, `.vsix`
-  como artefacto del CI. No se publica en el Marketplace.
-- **Acciones rápidas**: "añadir los casos que faltan" en un `match` no
-  exhaustivo; "convertir a `?`" sobre `if err != nil { return ..., err }`.
-- **Depuración**: breakpoints y paso a paso en `.goty` con Delve (vía el
-  depurador de vscode-go), sin perderse en el código generado.
+- **goty-lsp** wraps gopls (a separate process; gopls is `internal` and cannot be
+  imported). Pinned version: gopls v0.25.0, the same as that of the parity suite;
+  if it is missing, goty-lsp installs it with `go install` in goty's cache.
+  Upgrading it is an explicit change that runs the suite again.
+- It serves the `.go` and `.goty` files of the project with a single gopls. The
+  extension asks vscode-go to turn off its language server in those projects.
+- `.goty` files are formatted with `goty fmt`, not with gopls.
+- **VS Code extension**: the language `goty`, highlighting, an LSP client, a
+  `.vsix` as a CI artifact. It is not published on the Marketplace.
+- **Quick actions**: "add the missing cases" in a `match` that is not
+  exhaustive; "convert to `?`" on `if err != nil { return ..., err }`.
+- **Debugging**: breakpoints and stepping in `.goty` files with Delve (through
+  the debugger of vscode-go), without getting lost in generated code.
 
-### Cuándo está hecho
+### When it is done
 
-- **Paridad con gopls**: los tests de gopls (marcadores e integración) se
-  corren con gopls sobre `.go` y con goty-lsp sobre los mismos archivos como
-  `.goty`. Todo test que pasa con gopls pasa con goty-lsp, salvo diferencias
-  documentadas con motivo (como `known_differences.txt`).
-- **Velocidad**: goty-lsp añade como mucho un 10% de latencia por petición
-  frente a gopls en Go puro. En archivos que necesitan chequeo de tipos, la
-  latencia se mide y se informa aparte.
-- Cada feature de sintaxis llega completa: parser, traducción, `goty fmt`,
-  errores con posición en el `.goty`, editor (diagnósticos, hover, ir a
-  definición, referencias, rename, completado), tests golden, e2e y de
-  ejecución, especificación y README.
+- **Parity with gopls**: the tests of gopls (marker and integration) run with
+  gopls on `.go` files and with goty-lsp on the same files as `.goty`. Every test
+  that passes with gopls passes with goty-lsp, except for documented differences
+  with a reason (like `known_differences.txt`).
+- **Speed**: goty-lsp adds at most 10% of latency per request over gopls in pure
+  Go. In files that need type-checking, latency is measured and reported apart.
+- Each syntax feature is complete: parser, translation, `goty fmt`, errors
+  positioned in the `.goty` file, editor (diagnostics, hover, go to definition,
+  references, rename, completion), golden, e2e and run tests, specification and
+  README.
 
-### Forma de trabajo
+### Way of working
 
-- Una rama y un PR por hito (o varios PRs si el hito es grande). Cuando todos
-  los checks pasan: merge con commit de merge y borrar la rama, sin preguntar.
-  Nunca force-push ni reescribir `main`.
-- Las suites pesadas (paridad con gopls, conformidad completa, VS Code real)
-  corren en GitHub Actions: el disco local tiene ~7 GB libres.
-- Si algo no se puede cumplir, se documenta con evidencia y se sigue con lo
-  demás.
+- One branch and one PR per milestone (or several PRs if the milestone is large).
+  When all the checks pass: merge with a merge commit and delete the branch,
+  without asking. Never force-push or rewrite `main`.
+- The heavy suites (parity with gopls, full conformance, a real VS Code) run in
+  GitHub Actions: the local disk has about 7 GB free.
+- If something cannot be met, it is documented with evidence and the rest goes
+  on.
+- The whole repository is in English (since 2026-12-18).
 
-## Hitos
+## Milestones
 
-Transversal a todos: `docs/spec.md` (gramática, reglas de traducción y
-errores de cada feature), fuzzing del parser y de la traducción, y medida en
-el CI de cuánto añade goty a `go build`/`go test`.
+Across all of them: `docs/spec.md` (grammar, translation rules and errors of each
+feature), fuzzing of the parser and the translation, and CI measurement of how
+much goty adds to `go build`/`go test`.
 
-1. [x] **Parser y traducción con mapa de posiciones.** (PR #2) Fork de `go/scanner`,
-   `go/ast`, `go/parser` y `go/printer` de go1.27.4 en `internal/syntax`,
-   tolerante a errores. La traducción devuelve el Go y un mapa de posiciones
-   `.goty` ↔ `.go` (todavía identidad). Oráculos: el parser da el mismo AST y
-   los mismos errores que `go/parser` en todos los `.go` de GOROOT; la
-   traducción de Go puro no cambia; fuzzing sin pánicos.
-2. [x] **goty-lsp sobre Go puro.** (PR #3) Proxy LSP (JSON-RPC por stdio, sin
-   dependencias), mapa de posiciones y URIs, `.goty` no abiertos dados a
-   gopls como documentos virtuales, gopls fijado. Suite de paridad en Actions
-   con los tests de gopls; benchmarks de latencia.
-3. [x] **Extensión VS Code** (PR #4) (`editors/vscode`): lenguaje, gramática,
-   cliente, test con VS Code real bajo xvfb, `.vsix`. Depuración de `.goty`
-   con Delve.
-4. [x] **`goty fmt` para Go puro** (PR #5) (oráculo: igual que gofmt en GOROOT) y
-   **`goty test -cover`**.
-5. [ ] **`if` como expresión**: extracción a temporales respetando orden y
-   cortocircuito; chequeo de tipos con caché.
-6. [ ] **`?` con contexto**, con la acción "convertir a `?`".
-7. [ ] **`enum` + `match`**, con la acción "añadir los casos que faltan".
-8. [ ] **Lambdas.**
-9. [ ] **`goty export`.**
+1. [x] **Parser and translation with a position map.** (PR #2) Fork of
+   `go/scanner`, `go/ast`, `go/parser` and `go/printer` of go1.27.4 in
+   `internal/syntax`, tolerant of errors. The translation returns the Go code and
+   a position map `.goty` ↔ `.go` (still the identity). Oracles: the parser gives
+   the same AST and the same errors as `go/parser` on every `.go` file in GOROOT;
+   the translation of pure Go does not change; fuzzing without panics.
+2. [x] **goty-lsp on pure Go.** (PR #3) LSP proxy (JSON-RPC over stdio, without
+   dependencies), map of positions and URIs, `.goty` files that are not open given
+   to gopls as virtual documents, pinned gopls. Parity suite in Actions with the
+   tests of gopls; latency benchmarks.
+3. [x] **VS Code extension** (PR #4) (`editors/vscode`): language, grammar,
+   client, test with a real VS Code under xvfb, `.vsix`. Debugging of `.goty`
+   files with Delve.
+4. [x] **`goty fmt` for pure Go** (PR #5) (oracle: the same as gofmt on GOROOT)
+   and **`goty test -cover`**.
+5. [ ] **`if` as an expression** (issue #6): moving code out to temporaries while
+   respecting order and short-circuit; type-checking with a cache.
+6. [ ] **`?` with context** (issue #7), with the action "convert to `?`".
+7. [ ] **`enum` + `match`** (issue #8), with the action "add the missing cases".
+8. [ ] **Lambdas** (issue #9).
+9. [ ] **`goty export`** (issue #10).
 
-## Fuera del plan
+## Out of the plan
 
-`?.`, interpolación de strings, parámetros por defecto, patrones anidados en
-`match`, y herramientas externas que leen el disco (staticcheck,
-golangci-lint), que no verán los `.goty`.
+`?.`, string interpolation, default parameters, nested patterns in `match`, and
+external tools that read the disk (staticcheck, golangci-lint), which will not
+see the `.goty` files.
 
-## Riesgos conocidos
+## Known risks
 
-- Los tests de gopls usan su harness interno: habrá que parchear una copia de
-  x/tools en el CI para correrlos contra goty-lsp.
-- Latencia del editor con chequeo de tipos.
-- Disco local limitado.
+- The tests of gopls use its internal harness: a copy of x/tools has to be
+  patched in CI to run them against goty-lsp.
+- Latency of the editor with type-checking.
+- Limited local disk.
 
-## Registro
+## Log
 
-- 2026-12-18: plan acordado.
-- 2026-12-18: hito 1 terminado (PR #2).
-- 2026-12-18: hito 2. goty-lsp abre los `.goty` del workspace como `.go`
-  virtuales, y como gopls los carga antes de tenerlos, le hace recargar el
-  workspace con un `vendor/modules.txt` virtual (`.goty-lsp/vendor/modules.txt`,
-  nunca en disco): gopls recarga todo cuando cambia uno. Quitar y volver a
-  añadir la carpeta también recargaba, pero gopls da error con carpetas de
-  varias vistas (módulos anidados); un cambio en disco llega a gopls con
-  retraso y fuera de orden.
-- 2026-12-18: paridad local con gopls v0.25.0 (marcadores e integración): de
-  995 tests que pasan con gopls, 959 pasan igual con goty-lsp; las 33
-  diferencias restantes quedan en `internal/parity/known.txt` con su motivo
-  (3 más, de carpetas añadidas dos veces, se arreglaron después de esa
-  corrida). El CI encontró una más que depende del orden: en modo GOPATH,
-  gopls carga la vista de un archivo abierto antes de que goty-lsp abra los
-  demás, y registra un error mientras busca un go.mod (falla siempre con una
-  sola CPU; después las cargas ven todo). Casi todas vienen de que los `.go` virtuales no están en disco
-  (comandos de gopls que exigen todo guardado; gopls trata distinto a los
-  archivos abiertos) o de lo que goty no traduce por diseño (dependencias
-  hechas de `.goty`). La paridad sacó también fallos reales que se
-  arreglaron: rutas con `=`, `goty mod tidy`/`vendor`/`why` y `get` sin los
-  `.goty`, `vendor/` convertido a `.goty` en el arnés, carpetas dentro de un
-  módulo.
-- 2026-12-18: latencia, **criterio no cumplido del todo**. Con la máquina en
-  reposo, mediana de 200 rondas por petición en un módulo de Go puro de 201
-  archivos, goty-lsp añade entre ~30 y ~250 µs: en las peticiones de varios
-  milisegundos (hover, referencias, editar hasta diagnósticos) queda entre
-  1% y 10%, pero en las de menos de un milisegundo (definición, ~210 µs;
-  símbolos del documento, ~0.5–0.9 ms) llega al 12–17%. Lo que cuesta es el
-  salto por el proceso de goty-lsp (una escritura y una lectura más en cada
-  sentido): el perfil del proceso real muestra 2.5% de CPU, la mitad en
-  llamadas al sistema y despertares; lecturas bloqueantes en vez del poller
-  no cambiaron nada. Se quitó lo que costaba dentro del proxy (renombrar
-  sin `.goty` en el workspace, `url.Parse` por cada URI): de ~160 µs a
-  ~50–80 µs por petición en el benchmark en proceso. `TestLatency` (y su
-  trabajo en el CI) falla si una petición es a la vez más de un 10% y más de
-  0.2 ms más lenta.
-- 2026-12-18: hito 3, extensión de VS Code (`editors/vscode`). Un cliente LSP
-  con `goty-lsp` para `go`, `goty`, `go.mod` y `go.work`; en workspaces con
-  `.goty` pone `go.useLanguageServer: false` en los ajustes del workspace y
-  espera a que el cliente de vscode-go se vaya (sus comandos `gopls.*` chocan
-  con los del segundo cliente). vscode-go v0.60.0 todavía respeta ese ajuste,
-  pero en su rama principal ya está marcado como obsoleto ("gopls will always
-  be enabled"): si lo quitan, habrá que buscar otra forma. Depuración: Delve
-  ya entiende los `.goty` porque cada traducción empieza con `//line`
-  (probado con `dlv exec`: breakpoint, pila, `next` y variables en el
-  `.goty`); lo que faltaba era que Delve compilara con goty. Delve ejecuta
-  `go` del PATH, así que la extensión añade a las configuraciones `go` de
-  vscode-go un PATH con un `go` que es goty, y goty aprendió a saltarse a sí
-  mismo al buscar el `go` de verdad. Las sintaxis nuevas que generen código
-  tienen que mantener con `//line` las líneas del código generado en el
-  `.goty` para que el depurador no se pierda en él. F5 sin `launch.json` desde
-  un `.goty` no funciona: vscode-go solo arma una configuración desde un
-  `.go`, y VS Code no deja que otra extensión añada lenguajes a ese depurador
-  (mezcla las contribuciones sin sobrescribir las que ya existen). El test
-  corre en un VS Code de verdad bajo xvfb, con vscode-go y Delve.
-- 2026-12-18: hito 4. `goty fmt` es el gofmt de go1.27.4 sobre el parser de
-  goty (`internal/gofmt`): misma salida, byte a byte, en todo GOROOT, también
-  con `-s`, `-d` y `-l`. Se comporta como `go fmt` (mismos paquetes, mensajes y
-  códigos de salida, comprobado contra él) y acepta además las opciones de
-  gofmt; sin `.goty` ni esas opciones, ejecuta `go fmt`. goty-lsp formatea los
-  `.goty` con él: dos tests de gopls que piden gofumpt quedan en `known.txt`.
-- 2026-12-18: cobertura. go no tiene forma de decirle a su herramienta `cover`
-  dónde está el contenido de un archivo del overlay, así que goty se pone como
-  `-toolexec` e instrumenta él los paquetes con `.goty` con un fork de
-  `cmd/cover` (`internal/cover`), que da byte a byte lo mismo que la
-  herramienta de go en todos los paquetes de la stdlib y de `cmd`. En un
-  módulo con los mismos archivos como `.go` y como `.goty`, los perfiles, los
-  porcentajes y el HTML son iguales salvo los nombres.
-- 2026-12-18: lo que añade goty a `go build`/`go test` (`TestOverhead`, en el
-  CI en cada cambio): entre 2 y 19 ms con Go puro (arrancar goty y un
-  `go list -m`) y unos 60 ms con 550 archivos `.goty` (leerlos, traducirlos y
-  escribirlos), en un módulo de 50 paquetes donde `go build` sin cambios tarda
+- 2026-12-18: plan agreed.
+- 2026-12-18: milestone 1 finished (PR #2).
+- 2026-12-18: milestone 2. goty-lsp opens the `.goty` files of the workspace as
+  virtual `.go` files, and as gopls loads them before it has them, it makes it
+  load the workspace again with a virtual `vendor/modules.txt`
+  (`.goty-lsp/vendor/modules.txt`, never on disk): gopls loads everything again
+  when one changes. Removing the folder and adding it again also made it reload,
+  but gopls gives an error with folders of several views (nested modules); a
+  change on disk reaches gopls late and out of order.
+- 2026-12-18: local parity with gopls v0.25.0 (marker and integration): of 995
+  tests that pass with gopls, 959 pass the same with goty-lsp; the 33 remaining
+  differences are in `internal/parity/known.txt` with their reason (3 more, about
+  folders added twice, were fixed after that run). CI found one more that depends
+  on the order: in GOPATH mode, gopls loads the view of an open file before
+  goty-lsp opens the others, and logs an error while it looks for a go.mod (it
+  always fails with a single CPU; later loads see everything). Almost all of them
+  come from the virtual `.go` files not being on disk (gopls commands that need
+  everything saved; gopls treats open files differently) or from what goty does
+  not translate by design (dependencies made of `.goty` files). Parity also
+  brought out real bugs, which were fixed: paths with `=`,
+  `goty mod tidy`/`vendor`/`why` and `get` without the `.goty` files, `vendor/`
+  turned into `.goty` files in the harness, folders inside a module.
+- 2026-12-18: latency, **criterion not fully met**. With the machine at rest, the
+  median of 200 rounds per request in a pure Go module of 201 files, goty-lsp adds
+  between ~30 and ~250 µs: in requests of several milliseconds (hover, references,
+  from an edit to diagnostics) it is between 1% and 10%, but in those under a
+  millisecond (definition, ~210 µs; document symbols, ~0.5–0.9 ms) it reaches
+  12–17%. The cost is the hop through goty-lsp's process (one more write and one
+  more read in each direction): the profile of the real process shows 2.5% of CPU,
+  half of it in system calls and wakeups; blocking reads instead of the poller
+  changed nothing. What was expensive inside the proxy was removed (renaming
+  without `.goty` files in the workspace, `url.Parse` for each URI): from ~160 µs
+  to ~50–80 µs per request in the in-process benchmark. `TestLatency` (and its CI
+  job) fails if a request is both more than 10% and more than 0.2 ms slower.
+- 2026-12-18: milestone 3, the VS Code extension (`editors/vscode`). An LSP client
+  with `goty-lsp` for `go`, `goty`, `go.mod` and `go.work`; in workspaces with
+  `.goty` files it sets `go.useLanguageServer: false` in the workspace settings
+  and waits for vscode-go's client to go away (its `gopls.*` commands clash with
+  those of the second client). vscode-go v0.60.0 still respects that setting, but
+  on its main branch it is already marked as deprecated ("gopls will always be
+  enabled"): if they remove it, another way will be needed. Debugging: Delve
+  already understands `.goty` files because each translation starts with `//line`
+  (tried with `dlv exec`: breakpoint, stack, `next` and variables in the `.goty`
+  file); what was missing was making Delve build with goty. Delve runs the `go` in
+  PATH, so the extension adds to vscode-go's `go` configurations a PATH with a `go`
+  that is goty, and goty learned to skip itself when it looks for the real `go`.
+  New syntax that generates code has to keep, with `//line`, the lines of the
+  generated code in the `.goty` file so that the debugger does not get lost in it.
+  F5 without a `launch.json` from a `.goty` file does not work: vscode-go only
+  makes a configuration from a `.go` file, and VS Code does not let another
+  extension add languages to that debugger (it merges contributions without
+  overwriting existing ones). The test runs in a real VS Code under xvfb, with
+  vscode-go and Delve.
+- 2026-12-18: milestone 4. `goty fmt` is the gofmt of go1.27.4 on goty's parser
+  (`internal/gofmt`): the same output, byte for byte, on all of GOROOT, also with
+  `-s`, `-d` and `-l`. It behaves like `go fmt` (the same packages, messages and
+  exit codes, checked against it) and also takes gofmt's flags; without `.goty`
+  files or those flags, it runs `go fmt`. goty-lsp formats `.goty` files with it:
+  two tests of gopls that ask for gofumpt are in `known.txt`.
+- 2026-12-18: coverage. go has no way to tell its `cover` tool where the contents
+  of an overlay file are, so goty puts itself as `-toolexec` and instruments the
+  packages with `.goty` files itself, with a fork of `cmd/cover`
+  (`internal/cover`), which gives byte for byte the same as go's tool on every
+  package of the standard library and of `cmd`. In a module with the same files as
+  `.go` and as `.goty`, the profiles, the percentages and the HTML are the same but
+  for the names.
+- 2026-12-18: what goty adds to `go build`/`go test` (`TestOverhead`, in CI on
+  every change): between 2 and 19 ms with pure Go (starting goty and one
+  `go list -m`) and about 60 ms with 550 `.goty` files (reading, translating and
+  writing them), in a module of 50 packages where `go build` without changes takes
   67 ms.
-- Pendiente para los hitos que siguen: `go tool cover -func` lee los fuentes
-  con `go/parser`, así que con sintaxis nueva hará falta una versión de goty;
-  la caché de go distingue los paquetes instrumentados por su traducción, así
-  que dos `.goty` con la misma traducción y otras posiciones compartirían
-  entrada (la directiva `//line` o un comentario con el hash del fuente lo
-  evita); y el conflicto `x.go`/`x.goty` de `goty fmt` cambia con `goty export`.
+- Pending for the next milestones: `go tool cover -func` reads the sources with
+  `go/parser`, so new syntax will need goty's own version; go's cache tells
+  instrumented packages apart by their translation, so two `.goty` files with the
+  same translation and different positions would share an entry (the `//line`
+  directive or a comment with the hash of the source avoids it); and the
+  `x.go`/`x.goty` conflict in `goty fmt` changes with `goty export`.

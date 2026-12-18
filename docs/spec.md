@@ -1,43 +1,42 @@
-# Especificación de goty
+# The goty specification
 
-goty es Go más sintaxis propia. Este documento define esa sintaxis, cómo se
-traduce a Go y qué errores da. Crece con cada feature del
+goty is Go plus syntax of its own. This document defines that syntax, how it is
+translated to Go and what errors it gives. It grows with each feature of the
 [plan](PLAN.md).
 
-## Relación con Go
+## Relation to Go
 
-Todo programa Go válido es un programa goty válido y significa lo mismo. Un
-archivo `.goty` que solo contiene Go se compila igual que si se llamara `.go`.
-La sintaxis propia de goty solo ocupa construcciones que en Go son errores de
-sintaxis, así que nunca cambia el significado de código Go.
+Every valid Go program is a valid goty program and means the same. A `.goty`
+file that contains only Go compiles as if it were called `.go`. goty's own
+syntax only takes constructs that are syntax errors in Go, so it never changes
+the meaning of Go code.
 
-## Traducción
+## Translation
 
-Cada `NOMBRE.goty` se traduce a un `NOMBRE.go` virtual en la misma carpeta;
-goty se lo pasa a go con `-overlay` y nunca lo escribe en disco (salvo
-`goty export`). En un mismo paquete no pueden existir a la vez `NOMBRE.goty`
-y `NOMBRE.go`.
+Each `NAME.goty` is translated to a virtual `NAME.go` in the same directory;
+goty passes it to go with `-overlay` and never writes it to disk (except for
+`goty export`). A package cannot have both `NAME.goty` and `NAME.go`.
 
-La traducción copia byte a byte todo el texto que no es sintaxis de goty y
-reemplaza solo las construcciones de goty. Cada reemplazo queda registrado en
-un mapa de posiciones (`internal/srcmap`) entre el `.goty` y el `.go`:
+The translation copies, byte for byte, all the text that is not goty syntax, and
+replaces only the constructs of goty. Each replacement is recorded in a position
+map (`internal/srcmap`) between the `.goty` and the `.go` file:
 
-- Una posición en texto copiado corresponde exactamente a la misma en el
-  otro archivo.
-- Una posición dentro de texto generado corresponde al inicio de la
-  construcción de goty que lo produjo.
+- A position in copied text corresponds exactly to the same one in the other
+  file.
+- A position inside generated text corresponds to the start of the goty
+  construct that produced it.
 
-Hay dos traducciones del mismo archivo:
+There are two translations of the same file:
 
-- **Build**, la que compila go. Empieza con `//line RUTA.goty:1:1`, de modo
-  que los errores del compilador, los panics, las trazas y los logs de los
-  tests nombran el `.goty`. Las directivas `//line` y `/*line*/` relativas del
-  archivo se vuelven absolutas respecto a la carpeta del `.goty`, porque go
-  compila la traducción desde una carpeta temporal.
-- **Editor**, la que goty-lsp le da a gopls. No añade cabecera ni reescribe
-  nada más que la sintaxis de goty; gopls informa posiciones en ella y el mapa
-  las lleva al `.goty`.
+- **Build**, the one go compiles. It starts with `//line PATH.goty:1:1`, so that
+  compiler errors, panics, stack traces and test logs name the `.goty` file. The
+  relative `//line` and `/*line*/` directives of the file become absolute,
+  relative to the directory of the `.goty` file, because go compiles the
+  translation from a temporary directory.
+- **Editor**, the one goty-lsp gives gopls. It adds no header and rewrites
+  nothing but goty's syntax; gopls reports positions in it, and the map takes
+  them to the `.goty` file.
 
-## Sintaxis
+## Syntax
 
-Todavía ninguna: llegará en los hitos 5 a 8 del plan.
+None yet: it will come in milestones 5 to 8 of the plan.

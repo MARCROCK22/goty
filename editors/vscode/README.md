@@ -1,17 +1,17 @@
-# Goty para VS Code
+# Goty for VS Code
 
-Soporte de [goty](https://github.com/MARCROCK22/goty) en VS Code:
+Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
 
-- El lenguaje `goty` para los archivos `.goty`.
-- `goty-lsp` (gopls envuelto) para los `.go` y los `.goty` del proyecto, con un
-  solo gopls: diagnósticos, hover, ir a definición, referencias, rename,
-  completado y el resto de gopls también en los `.goty`, que se formatean con
-  `goty fmt` (al guardar, como vscode-go hace con los `.go`).
-- Depuración de los `.goty` con el depurador de vscode-go (Delve).
+- The language `goty` for `.goty` files.
+- `goty-lsp` (gopls, wrapped) for the `.go` and `.goty` files of the project,
+  with a single gopls: diagnostics, hover, go to definition, references, rename,
+  completion and the rest of gopls also in `.goty` files, which are formatted
+  with `goty fmt` (on save, as vscode-go does with `.go` files).
+- Debugging of `.goty` files with the debugger of vscode-go (Delve).
 
-Necesita `goty` y `goty-lsp` (`go install ./cmd/goty ./cmd/goty-lsp` en el
-repositorio de goty); goty-lsp instala gopls v0.25.0 la primera vez. Para
-depurar, la extensión de Go (vscode-go) y `dlv`.
+It needs `goty` and `goty-lsp` (`go install ./cmd/goty ./cmd/goty-lsp` in goty's
+repository); goty-lsp installs gopls v0.25.0 the first time. To debug, it needs
+the Go extension (vscode-go) and `dlv`.
 
-Los detalles, los ajustes y las limitaciones están en la sección "Editor: VS
-Code" del README de goty.
+The details, the settings and the limitations are in the section "Editor: VS
+Code" of goty's README.
