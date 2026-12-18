@@ -1,7 +1,5 @@
-# Errors in a .goty file that exists only in a -overlay name the .goty file.
-# go names the backing file instead (here it would say main.txt) for a .go
-# file in an overlay; goty keeps pointing at the file the user edits, as its
-# runtime positions do and as go's do.
+# Errors in a .goty file that exists only in a -overlay name its backing file,
+# main.txt, as go's errors do for a .go file in an overlay.
 goty build -overlay ov.json .
 exit 1
 -- go.mod --
@@ -21,5 +19,5 @@ func main() {
 {"Replace": {"main.goty": "main.txt"}}
 -- want/stderr --
 # example.com/m
-./main.goty:6:2: declared and not used: x
-./main.goty:7:14: undefined: y
+./main.txt:6:2: declared and not used: x
+./main.txt:7:14: undefined: y

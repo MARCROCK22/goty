@@ -119,11 +119,17 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*over
 			return fail(fmt.Errorf("both %s and %s exist; remove one of them",
 				displayPath(workDir, gotyPath), displayPath(workDir, goPath)))
 		}
-		src, err := os.ReadFile(user.source(gotyPath))
+		// A .goty file from the overlay is translated under the name of its
+		// backing file, as go compiles a .go file from an overlay: compiler
+		// errors and relative //line directives then refer to the backing
+		// file, and go vet, which reads the sources of cgo packages again
+		// from disk by those names, finds it.
+		source := user.source(gotyPath)
+		src, err := os.ReadFile(source)
 		if err != nil {
 			return fail(err)
 		}
-		out, err := transpile.File(gotyPath, src)
+		out, err := transpile.File(source, src)
 		if err != nil {
 			return fail(err)
 		}
@@ -148,7 +154,8 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*over
 // every path made absolute and clean. The go command builds as if each path it
 // replaces exists with the contents of its backing file, or does not exist if
 // the backing path is empty; goty looks for .goty files the same way, so that
-// a .goty file can come from an overlay, as editors send unsaved files.
+// a .goty file can come from an overlay, as editors send unsaved files. Such a
+// file is translated under its backing file's name (see prepareOverlay).
 type userOverlay map[string]string
 
 // readUserOverlay reads the -overlay file name, relative to workDir. It

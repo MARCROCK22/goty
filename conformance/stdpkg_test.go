@@ -42,10 +42,11 @@ var curatedStdPackages = []string{
 
 // sampleGOROOTPackages run in place in sample mode (TestStdPackagesInGOROOT).
 // Their tests import internal packages, so TestStdPackagesAsGoty cannot run
-// them; each one must pass. Their tests log positions in -short mode, which
-// lets missingGotyPosition check that goty translated the files.
+// them; each one must pass. os/user uses cgo, so go test's vet step reads its
+// sources again from disk.
 var sampleGOROOTPackages = []string{
 	"fmt",
+	"os/user",
 	"path",
 	"sort",
 }
@@ -151,7 +152,13 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 // overlaid file, so this runs all of goty without writing into GOROOT. Unlike
 // TestStdPackagesAsGoty, the packages keep their import paths, their internal
 // imports and the files around them, so every package can run. Both runs must
-// end with the same exit code and the same test outcomes.
+// end with the same exit code and the same test outcomes, apart from
+// TestGotyOverlayMarker (see gotyOverlay).
+//
+// goty translates a .goty file from an overlay under its backing file's name,
+// as go compiles a .go file from an overlay, so positions here name NAME.go:
+// the NAME.goty positions of .goty files on disk are not compared here (the
+// corpus and TestStdPackagesAsGoty cover them).
 func TestStdPackagesInGOROOT(t *testing.T) {
 	m := mode(t)
 	goroot, err := testutil.GOROOT()
@@ -180,7 +187,12 @@ func TestStdPackagesInGOROOT(t *testing.T) {
 
 func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, known map[string]string) {
 	dir := filepath.Join(goroot, "src", filepath.FromSlash(pkg))
-	overlay, n, err := gotyOverlay(dir, t.TempDir())
+	list := run(t, time.Minute, dir, "go", "list", "-f", "{{.Name}}", ".")
+	name := strings.TrimSpace(list.stdout)
+	if list.exit != 0 || name == "" {
+		t.Fatalf("go list %s: exit %d\n%s", pkg, list.exit, list.stderr)
+	}
+	overlay, n, err := gotyOverlay(dir, name, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,14 +220,17 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	} else if got.exit != want.exit {
 		problems = append(problems, fmt.Sprintf("goty test exit code %d, go test %d:\n%s", got.exit, want.exit, clip(got.stdout+got.stderr)))
 	}
-	if g, w := testOutcomes(got.stdout), testOutcomes(want.stdout); !slices.Equal(g, w) {
-		problems = append(problems, fmt.Sprintf("test outcomes differ\n--- goty ---\n%s\n--- go ---\n%s",
-			strings.Join(g, "\n"), strings.Join(w, "\n")))
+	gotOutcomes := testOutcomes(got.stdout)
+	if i := slices.Index(gotOutcomes, "PASS "+markerTest); i >= 0 {
+		gotOutcomes = slices.Delete(gotOutcomes, i, i+1)
+	} else if !got.timedOut {
+		problems = append(problems, fmt.Sprintf("goty test did not pass %s, which exists only as a .goty file in the overlay: were the overlay's .goty files translated?", markerTest))
 	}
-	if !got.timedOut {
-		if p := missingGotyPosition(dir, want.stdout, got.stdout); p != "" {
-			problems = append(problems, fmt.Sprintf("go test logs %s, but goty test does not log the same position in the .goty file: were the files translated?", p))
-		}
+	if g, w := gotOutcomes, testOutcomes(want.stdout); !slices.Equal(g, w) {
+		onlyGoty, onlyGo := difference(g, w), difference(w, g)
+		problems = append(problems, fmt.Sprintf("test outcomes differ\n--- only goty ---\n%s\n--- only go ---\n%s\n--- goty output for those ---\n%s\n--- go output for those ---\n%s",
+			strings.Join(onlyGoty, "\n"), strings.Join(onlyGo, "\n"),
+			clip(outcomeContext(got.stdout, onlyGoty)), clip(outcomeContext(want.stdout, onlyGo))))
 	}
 
 	key := "goroot:" + pkg
@@ -234,12 +249,19 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	}
 }
 
-// gotyOverlay writes into tmp a -overlay file that turns the package in dir
-// into a goty package: it deletes each NAME.go file and adds NAME.goty in its
-// place, backed by NAME.go itself. Files go ignores (names beginning with "."
-// or "_") and subdirectories (testdata, other packages) stay as they are. It
-// returns the overlay's path and the number of files turned into .goty files.
-func gotyOverlay(dir, tmp string) (string, int, error) {
+// markerTest is the test that gotyOverlay adds as a .goty file. go test does
+// not see it; goty test runs it if it translates the overlay's .goty files, so
+// a goty that ignored them, which would compare go with go, cannot pass.
+const markerTest = "TestGotyOverlayMarker"
+
+// gotyOverlay writes into tmp a -overlay file that turns the package in dir,
+// whose name is pkgName, into a goty package: it deletes each NAME.go file and
+// adds NAME.goty in its place, backed by NAME.go itself. Files go ignores
+// (names beginning with "." or "_") and subdirectories (testdata, other
+// packages) stay as they are. It also adds zz_goty_overlay_marker_test.goty,
+// an external test file with markerTest. It returns the overlay's path and the
+// number of files turned into .goty files.
+func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", 0, err
@@ -256,63 +278,19 @@ func gotyOverlay(dir, tmp string) (string, int, error) {
 		replace[strings.TrimSuffix(goPath, ".go")+".goty"] = goPath
 		n++
 	}
+	marker := filepath.Join(tmp, "marker_test.goty.txt")
+	src := fmt.Sprintf("package %s_test\n\nimport \"testing\"\n\nfunc %s(t *testing.T) {}\n", pkgName, markerTest)
+	if err := os.WriteFile(marker, []byte(src), 0o644); err != nil {
+		return "", 0, err
+	}
+	replace[filepath.Join(dir, "zz_goty_overlay_marker_test.goty")] = marker
+
 	data, err := json.Marshal(map[string]map[string]string{"Replace": replace})
 	if err != nil {
 		return "", 0, err
 	}
 	path := filepath.Join(tmp, "overlay.json")
 	return path, n, os.WriteFile(path, data, 0o644)
-}
-
-// logPositionRE matches the position go test -v puts before a test's log
-// output, such as "    fmt_test.go:1525: ".
-var logPositionRE = regexp.MustCompile(`(?m)^\s+([\w.-]+)\.go:(\d+): `)
-
-// missingGotyPosition guards against comparing go with go: if goty did not
-// translate the package's files, its output would name NAME.go where it
-// should name NAME.goty. Of the positions in files of dir that wantOut (from
-// go) logs, at least one must appear in gotOut (from goty) as NAME.goty at the
-// same line; not all, since some tests log depending on timing. It returns
-// the first such position when none appears, or "" otherwise. Packages whose
-// tests log nothing cannot be checked this way.
-func missingGotyPosition(dir, wantOut, gotOut string) string {
-	first := ""
-	for _, m := range logPositionRE.FindAllStringSubmatch(wantOut, -1) {
-		if _, err := os.Stat(filepath.Join(dir, m[1]+".go")); err != nil {
-			continue // a file of another package, or of a test's own program
-		}
-		if strings.Contains(gotOut, " "+m[1]+".goty:"+m[2]+": ") || strings.Contains(gotOut, "\t"+m[1]+".goty:"+m[2]+": ") {
-			return ""
-		}
-		if first == "" {
-			first = m[1] + ".go:" + m[2]
-		}
-	}
-	return first
-}
-
-func TestMissingGotyPosition(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a_test.go"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const goOut = "=== RUN   TestA\n    a_test.go:12: hello\n    a_test.go:30: timing\n    other_test.go:5: elsewhere\n"
-	tests := []struct {
-		name, gotyOut, want string
-	}{
-		{"translated", "    a_test.goty:12: hello\n", ""},
-		{"one of several", "    a_test.goty:30: timing\n", ""},
-		{"not translated", "    a_test.go:12: hello\n    a_test.go:30: timing\n", "a_test.go:12"},
-		{"other line", "    a_test.goty:13: hello\n", "a_test.go:12"},
-	}
-	for _, tt := range tests {
-		if got := missingGotyPosition(dir, goOut, tt.gotyOut); got != tt.want {
-			t.Errorf("%s: missingGotyPosition = %q, want %q", tt.name, got, tt.want)
-		}
-	}
-	if got := missingGotyPosition(dir, "    other_test.go:5: x\n", ""); got != "" {
-		t.Errorf("positions in files outside dir: got %q, want none checked", got)
-	}
 }
 
 // copyStdPackage copies the package in src to dst: its files, without the
@@ -402,6 +380,59 @@ func testOutcomes(out string) []string {
 	}
 	sort.Strings(outcomes)
 	return outcomes
+}
+
+// difference returns the elements of the sorted list a that are not in the
+// sorted list b.
+func difference(a, b []string) []string {
+	var d []string
+	for _, x := range a {
+		if _, found := slices.BinarySearch(b, x); !found {
+			d = append(d, x)
+		}
+	}
+	return d
+}
+
+// outcomeContext returns, from go test -v output, the result line of each of
+// the given outcomes ("RESULT TestName", as testOutcomes makes them) with the
+// indented lines that follow it, where go test prints what the test logged.
+func outcomeContext(out string, outcomes []string) string {
+	want := make(map[string]bool, len(outcomes))
+	for _, o := range outcomes {
+		want[o] = true
+	}
+	var b strings.Builder
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		m := outcomeRE.FindStringSubmatch(line)
+		if m == nil || !want[m[1]+" "+addressRE.ReplaceAllString(m[2], "0xADDR")] {
+			continue
+		}
+		b.WriteString(line + "\n")
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		for _, next := range lines[i+1:] {
+			if strings.TrimSpace(next) == "" || len(next)-len(strings.TrimLeft(next, " \t")) <= indent {
+				break
+			}
+			b.WriteString(next + "\n")
+		}
+	}
+	return b.String()
+}
+
+func TestOutcomeContext(t *testing.T) {
+	out := "=== RUN   TestA\n    a_test.go:3: why it failed\n--- FAIL: TestA (0.00s)\n    a_test.go:9: detail\n" +
+		"=== RUN   TestB\n--- SKIP: TestB (0.00s)\n    b_test.go:5: mutex profile is not working\n" +
+		"=== RUN   TestC\n--- PASS: TestC (0.00s)\nPASS\n"
+	got := outcomeContext(out, []string{"FAIL TestA", "SKIP TestB"})
+	want := "--- FAIL: TestA (0.00s)\n    a_test.go:9: detail\n--- SKIP: TestB (0.00s)\n    b_test.go:5: mutex profile is not working\n"
+	if got != want {
+		t.Errorf("outcomeContext:\n got %q\nwant %q", got, want)
+	}
+	if d := difference([]string{"a", "b", "c"}, []string{"b"}); !slices.Equal(d, []string{"a", "c"}) {
+		t.Errorf("difference = %q", d)
+	}
 }
 
 // allStdPackages lists the standard library packages that a module outside

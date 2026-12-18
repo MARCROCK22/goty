@@ -360,14 +360,15 @@ func TestPrepareOverlayGotyFilesFromUserOverlay(t *testing.T) {
 		}
 	}
 
-	translated := map[string]string{ // .go path -> source of the .goty file
+	// A .goty file from the overlay is translated under the name of its
+	// backing file.
+	translated := map[string]string{ // .go path -> backing file of the .goty file
 		"virtual.go":        "b/virtual.txt",
 		"renamed.go":        "b/renamed.txt",
 		"newdir/sub/sub.go": "b/sub.txt",
 	}
 	for goRel, srcRel := range translated {
 		goPath := filepath.Join(root, filepath.FromSlash(goRel))
-		gotyPath := strings.TrimSuffix(goPath, ".go") + ".goty"
 		tr, ok := got[goPath]
 		if !ok || tr == "" {
 			t.Errorf("no translation for %s (entry %q)", goRel, tr)
@@ -377,8 +378,9 @@ func TestPrepareOverlayGotyFilesFromUserOverlay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		src, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(srcRel)))
-		want, _ := transpile.File(gotyPath, src)
+		backing := filepath.Join(root, filepath.FromSlash(srcRel))
+		src, _ := os.ReadFile(backing)
+		want, _ := transpile.File(backing, src)
 		if string(out) != string(want) {
 			t.Errorf("translation of %s:\n got %q\nwant %q", goRel, out, want)
 		}

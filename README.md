@@ -30,7 +30,12 @@ que vengan en él cuentan como si estuvieran en disco, igual que go trata
 cualquier archivo de un overlay: un `.goty` que solo existe en el overlay se
 traduce, uno que el overlay borra no, y un `.go` que el overlay borra deja
 sitio a la traducción del `.goty` del mismo nombre. Así funcionan también los
-archivos sin guardar que mandan los editores.
+archivos sin guardar que mandan los editores. Un `.goty` del overlay se
+traduce con el nombre de su archivo de respaldo, como go compila un `.go` del
+overlay: los errores nombran ese archivo, sus directivas `//line` relativas se
+resuelven respecto a su carpeta, y `go vet`, que vuelve a leer del disco los
+archivos de los paquetes con cgo, lo encuentra
+(`e2e/testdata/overlay_goty_cgo_vet.txtar`).
 
 ## Tests
 
@@ -73,11 +78,10 @@ deja de ser cierta, para que la lista no quede obsoleta.
   `.go`.
 - `go generate` no se ejecuta sobre directivas dentro de `.goty`.
 - `go list` muestra el nombre virtual `NOMBRE.go`.
-- Un error de compilación en un `.goty` que viene de un `-overlay` nombra el
-  `.goty`; go, en un `.go` de un overlay, nombra el archivo de respaldo (y en
-  las posiciones en tiempo de ejecución, el `.go`, como goty). Por la misma
-  razón, las directivas `//line` relativas de ese `.goty` se resuelven respecto
-  a su carpeta y no a la del archivo de respaldo
+- En tiempo de ejecución (`runtime.Caller`, panics, logs de los tests), las
+  posiciones de un `.goty` que viene de un `-overlay` nombran su archivo de
+  respaldo; go, en un `.go` de un overlay, nombra la ruta virtual del `.go`.
+  En los errores de compilación los dos nombran el archivo de respaldo
   (`e2e/testdata/overlay_goty_compile_error.txtar`).
 - `runtime.Caller` y las trazas dicen `NOMBRE.goty`; un programa que compruebe
   que su propio archivo se llama `.go` se comporta distinto (son las entradas
