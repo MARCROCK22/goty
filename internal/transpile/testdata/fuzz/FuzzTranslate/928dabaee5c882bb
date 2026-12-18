@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package B\nenum L { A,B =0;B18}\nenum S[X any, B any]z{ X(A, A A), B(X*[]x), Z }\nfunc(B S[B,A0])A0(A)A00{ match 00{A0(0%A0) if 00!=A000=>A{A000},A0(0)  %A0%A000=>00,A0=>{} }; retur%A0000}\nvar A0= match A000{A00%A000%A0 if 0=>A00(0%00),A00=>A000} ")

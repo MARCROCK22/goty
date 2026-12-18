@@ -101,6 +101,14 @@ func TestEnumDecl(t *testing.T) {
 			const EX E = 3
 			const EY E = 1
 			const y E = 3`},
+		{`enum E uint8 { A = 1 << iota, B = 1 << iota, AB = E.A | E.B, C = 1 << (iota - 1) }; const x = E.C`, `
+			type E uint8
+			func (E).String() string
+			const EA E = 1
+			const EAB E = 3
+			const EB E = 2
+			const EC E = 4
+			const x E = 4`},
 		{`enum E { A(x int), B }`, `
 			type E interface{isE()}
 			type EA struct{X int}
@@ -184,7 +192,12 @@ func TestEnumDeclErrors(t *testing.T) {
 		{`enum E { A = 1.5 }`, `1:14: cannot use 1.5 (untyped float constant) as E value in constant declaration (truncated)`},
 		{`enum E uint8 { A = -1, B = 256 }`, `1:20: cannot use -1 (untyped int constant) as E value in constant declaration (overflows); 1:28: cannot use 256 (untyped int constant) as E value in constant declaration (overflows)`},
 		{`enum E { A = x }; var x = 1`, `1:14: x (variable of type int) is not constant`},
-		{`enum E { A = iota }`, `1:14: cannot use iota outside constant declaration`},
+		{`enum E { A = iota, B = iota }; enum F { A(x [iota]int) }`, `1:46: cannot use iota outside constant declaration`},
+		{`enum E E.X { A }`, `1:6: invalid recursive type: E refers to itself`},
+		{`enum E E.A { A }`, `1:10: E.A is not a type`},
+		{`enum E { A(x E.X) }`, `1:6: invalid recursive type E; 1:6: 	E refers to EA; 1:10: 	EA refers to E`},
+		{`enum E { A(x E.A) }`, `1:16: E.A is not a type`},
+		{`enum E { A(x int) }; func (e E) F() (x [len(E.X)]int) { return }`, `1:6: invalid recursive type E; 1:6: 	E refers to F; 1:33: 	F refers to E`},
 		{`enum E { A = B, B = 1 }`, `1:14: undefined: B`},
 		{`enum E { A = E.B, B = EA }`, `1:10: initialization cycle for EA; 1:10: 	EA refers to EB; 1:19: 	EB refers to EA`},
 		{`enum E[T any] { A }`, `1:7: an enum without data cannot have type parameters`},

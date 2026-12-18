@@ -26,6 +26,12 @@ enum Opcode uint8 {
 	Int = Opcode.Ret + 1
 }
 
+enum Perm { Read = 1 << iota, Write = 1 << iota, Exec = 1 << iota }
+
+const all = Perm.Read | Perm.Write | Perm.Exec
+
+var _ [all - 7]int = [0]int{}
+
 func (o Opcode) String() string { return fmt.Sprintf("%#x", uint8(o)) }
 
 // Shape is a figure.

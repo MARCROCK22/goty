@@ -136,3 +136,15 @@ func nested(o Option[Option[int]], s *Shape, ch chan Shape, f func(string) (int,
 	fmt.Println(x, y, match Option.Some(x) { Some(n) if n > y => Level.Warn, _ => Level.Error })
 	return match f("d")? { 1 => Shape.Circle(1), _ => Shape.Empty }, nil
 }
+
+// Values that Go does not compare, and variables that nothing else uses.
+func incomparable[T any](x T, list []int, s struct{ a []int }, f func() []int, b bool) (T, int) {
+	n := 1
+	n2 := list
+	match n { _ if b => fmt.Println("b"), _ => {} }
+	match n2 { _ => {} }
+	match s { v if len(v.a) == 3 => fmt.Println("three"), v => fmt.Println(v) }
+	match s { _ => fmt.Println("s") }
+	k := match f() { nil => 0, v => len(v) }
+	return match x { v => v }, match f() { v => len(v) } + match f() { _ => k } + match list { nil => 0, v if len(v) == 1 => v[0], _ => 2 }
+}

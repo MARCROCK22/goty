@@ -329,7 +329,7 @@ func (l *lowerer) enumMethods(d *ast.EnumDecl, enum *types.Enum, tparams []strin
 	for _, m := range enum.Methods() {
 		for f := range iface.ExplicitMethods() {
 			if f.Name() == m.Func().Name() {
-				l.gen("; "+f.Name()+strings.TrimPrefix(l.signatureText(f.Type(), tparams, d.Name.Pos()), "func"), d.Name.End())
+				l.gen("; "+f.Name()+l.methodText(f.Signature(), tparams, d.Name.Pos()), d.Name.End())
 			}
 		}
 	}
@@ -370,6 +370,27 @@ func (l *lowerer) signatureText(t types.Type, tparams []string, pos token.Pos) s
 	}
 	l.problem(&lowerError{pos, "cannot name the type " + types.TypeString(t, types.RelativeTo(l.types.Pkg)) + " of a method of the enum here: " + n.problem})
 	return "any"
+}
+
+// methodText returns the code for the parameters and the results of a method in
+// an interface.
+func (l *lowerer) methodText(sig *types.Signature, tparams []string, pos token.Pos) string {
+	if s, ok := strings.CutPrefix(l.signatureText(sig, tparams, pos), "func"); ok {
+		return s
+	}
+	// Some type has no code: the others do.
+	list := func(tuple *types.Tuple, variadic bool) string {
+		var texts []string
+		for i := range tuple.Len() {
+			if s, ok := tuple.At(i).Type().(*types.Slice); ok && variadic && i == tuple.Len()-1 {
+				texts = append(texts, "..."+l.signatureText(s.Elem(), tparams, pos))
+			} else {
+				texts = append(texts, l.signatureText(tuple.At(i).Type(), tparams, pos))
+			}
+		}
+		return "(" + strings.Join(texts, ", ") + ")"
+	}
+	return list(sig.Params(), sig.Variadic()) + " " + list(sig.Results(), false)
 }
 
 // enumMethod writes the code for d, the method m of an enum with data: a
@@ -449,7 +470,7 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 			for f := range iface.ExplicitMethods() {
 				if f.Name() == d.Name.Name {
 					l.copy(d.Name.Pos(), d.Name.End())
-					l.gen(strings.TrimPrefix(l.signatureText(f.Type(), names, d.Name.Pos()), "func"), d.End())
+					l.gen(l.methodText(f.Signature(), names, d.Name.Pos()), d.End())
 				}
 			}
 			l.gen(" }", d.End())

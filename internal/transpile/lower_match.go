@@ -104,7 +104,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		} else {
 			m.sequence()
 		}
-	case !guards:
+	case !guards && len(m.arms) > 0 && !m.arms[0].all:
 		m.valueSwitch()
 	case m.simpleGuards():
 		m.conditions()
@@ -121,11 +121,8 @@ func (m *matcher) guardsRun() bool {
 
 // variable writes, for the header of a statement, the declaration of a variable
 // with the value, if there is none yet. If nothing reads the value, it is only
-// evaluated.
+// evaluated: a variable needs that too, because Go could see no other use of it.
 func (m *matcher) variable() (header code) {
-	if m.v != nil {
-		return nil
-	}
 	l := m.l
 	read := !m.covered()
 	for i, a := range m.arms {
@@ -134,6 +131,9 @@ func (m *matcher) variable() (header code) {
 	}
 	if !read {
 		return append(gen("_ = ", l.offset(m.e.Match)), l.inHeader(m.e.X, m.x)...)
+	}
+	if m.v != nil {
+		return nil
 	}
 	if id := m.sharedVariable(); id != nil {
 		header = append(l.source(id.Pos(), id.End()), gen(" := ", l.offset(m.e.Match))...)
@@ -296,7 +296,8 @@ func (m *matcher) simpleGuards() bool {
 }
 
 // conditions writes a switch statement without a value, with a condition for
-// each arm.
+// each arm. That includes a match whose only arm has any value, which can be one
+// that Go does not compare.
 func (m *matcher) conditions() {
 	l := m.l
 	l.gen("switch ", m.e.Match)

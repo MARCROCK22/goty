@@ -62,6 +62,30 @@ const (
 	OpcodeInt Opcode = OpcodeRet + 1
 )
 
+type Perm int
+
+const (
+	PermRead  Perm = 1 << iota
+	PermWrite Perm = 1 << iota
+	PermExec  Perm = 1 << iota
+)
+
+func (p Perm) String() string {
+	switch p {
+	case PermRead:
+		return "Read"
+	case PermWrite:
+		return "Write"
+	case PermExec:
+		return "Exec"
+	}
+	return "Perm(" + strconv.Itoa(int(p)) + ")"
+}
+
+const all = PermRead | PermWrite | PermExec
+
+var _ [all - 7]int = [0]int{}
+
 func (o Opcode) String() string { return fmt.Sprintf("%#x", uint8(o)) }
 
 // Shape is a figure.

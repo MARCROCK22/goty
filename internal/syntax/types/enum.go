@@ -324,6 +324,9 @@ func (check *Checker) variantConst(obj *Const, v *Variant) {
 	}
 	switch {
 	case v.decl.Value != nil:
+		// The variants are the constants of one declaration.
+		defer func(iota constant.Value) { check.iota = iota }(check.iota)
+		check.iota = val
 		obj.typ = typ
 		var x operand
 		check.expr(nil, &x, v.decl.Value)
@@ -666,6 +669,11 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 	v := enum.Variant(e.Sel.Name)
 	if v == nil {
 		check.objDecl(enum.obj)
+		if !check.isComplete(enum.obj.typ) { // it reports the cycle
+			x.invalidate()
+			x.expr = e
+			return true
+		}
 		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil {
 			return false
 		}
@@ -800,15 +808,16 @@ func (check *Checker) variantType(v *Variant, T Type) Type {
 
 // variantFields returns the fields of the variant v of T, an enum with data.
 func (check *Checker) variantFields(v *Variant, T Type) []*Var {
-	typ := check.variantType(v, T)
-	if !check.isComplete(typ) {
-		fields := make([]*Var, len(v.params))
-		for i, name := range v.params {
-			fields[i] = NewField(nopos, check.pkg, name, Typ[Invalid], false)
+	if typ := check.variantType(v, T); check.isComplete(typ) {
+		if s, ok := typ.Underlying().(*Struct); ok { // otherwise, its type arguments have errors
+			return s.fields
 		}
-		return fields
 	}
-	return typ.Underlying().(*Struct).fields
+	fields := make([]*Var, len(v.params))
+	for i, name := range v.params {
+		fields[i] = NewField(nopos, check.pkg, name, Typ[Invalid], false)
+	}
+	return fields
 }
 
 // assignData assigns the data of a variant to its fields.

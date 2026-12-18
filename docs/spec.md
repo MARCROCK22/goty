@@ -448,7 +448,8 @@ constants of it:
   integer type: `enum Opcode uint8 { ... }`.
 - The values are 0, 1, 2... in the order of the declaration. Or all the variants
   have a value, a constant that fits in the type; two cannot have the same one.
-  The value can use other variants: `Int = Opcode.Ret + 1`.
+  The value can use other variants, as in `Int = Opcode.Ret + 1`, and `iota`, which
+  is the place of the variant: `enum Perm { Read = 1 << iota; Write = 1 << iota }`.
 - `Level.Warn` is a constant of type `Level`. It can be anywhere a constant can:
   the length of an array, the key of a composite literal, a `case`.
 - The type has a method `String() string` that gives the name of the variant, or
