@@ -779,15 +779,14 @@ func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Va
 }
 
 // usage returns the variant with the names of its data.
-func (v *Variant) usage() string {
-	s := v.String() + "("
-	for i, name := range v.params {
-		if i > 0 {
-			s += ", "
-		}
-		s += name
+func (v *Variant) usage() string { return v.enum.obj.name + "." + v.Pattern() }
+
+// Pattern returns the pattern for the variant that gives its data their names.
+func (v *Variant) Pattern() string {
+	if len(v.params) == 0 {
+		return v.Name()
 	}
-	return s + ")"
+	return v.Name() + "(" + strings.Join(v.params, ", ") + ")"
 }
 
 // variantType returns the type of the variant v of T, an enum with data.

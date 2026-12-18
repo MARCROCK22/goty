@@ -37,6 +37,10 @@ type translation struct {
 	head, tail int
 	names      []changedName // in the order of out
 
+	file *transpile.Source // whose text is src, or nil if it is not
+
+	added []string // the functions and methods that are only in out
+
 	version int32        // the document's, if it is open in the editor
 	typed   bool         // the translation depends on types
 	broken  bool         // the file has syntax errors
@@ -340,6 +344,10 @@ type mapper struct {
 	// badName is a new name in the edits of a rename that cannot be the one of
 	// something that has another name in the source.
 	badName string
+	// enum is the enum that gets another name in the edits of a rename, if any.
+	// goNames is set for the edits of its variants.
+	enum    *enumRename
+	goNames bool
 	// completion is set for the edits of a completion, which are at the cursor.
 	completion bool
 	// inexact is set when an edit changes something that the translation added.
@@ -494,12 +502,19 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 		old, start := tr.out.slice(r, w.enc)
 		same, _ := tr.text.slice(to, w.enc)
 		if n := tr.nameInOut(r, w.enc); n != nil && w.names && exact {
+			if w.goNames {
+				return false
+			}
 			name, ok := tr.renamedInSource(n, text)
 			if !ok {
 				w.badName = text
 			}
 			m["newText"] = name
 			continue
+		}
+		if w.names && exact && w.enum == nil {
+			a, b, _ := tr.m.SrcRange(tr.out.offset(r.Start, w.enc), tr.out.offset(r.End, w.enc))
+			w.enum = tr.renamedEnum(a, b, text)
 		}
 		switch {
 		case w.names && !exact && len(old) > 0:

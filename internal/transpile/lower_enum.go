@@ -241,6 +241,7 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 	if enum != nil {
 		marker = enum.Marker()
 	}
+	l.added = append(l.added, marker)
 	l.add(tparams)
 	l.gen(" interface { "+marker+"("+strings.Join(names, ", ")+")", d.Name.End())
 	if enum != nil {
@@ -384,6 +385,7 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 	// func shapeArea(s Shape) float64 { ... }
 	l.copy(d.Pos(), d.Pos()+token.Pos(len("func")))
 	l.gen(" "+m.Name(), d.Name.Pos())
+	l.added = append(l.added, m.Name())
 	if tparams != nil {
 		l.gen("[", d.Name.Pos())
 		i := 0

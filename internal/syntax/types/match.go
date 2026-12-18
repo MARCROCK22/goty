@@ -138,6 +138,7 @@ func (m *matcher) pattern(p ast.Expr) {
 			return
 		}
 		if m.enum != nil && check.denotesEnum(p.X) == m.enum {
+			m.qualified(p)
 			m.noVariant(p.Sel)
 			return
 		}
@@ -166,6 +167,7 @@ func (m *matcher) pattern(p ast.Expr) {
 				return
 			}
 			if m.enum != nil && check.denotesEnum(fun.X) == m.enum {
+				m.qualified(fun)
 				m.noVariant(fun.Sel)
 				m.variables(p.Args, nil)
 				return
@@ -393,28 +395,44 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	}
 	check := m.check
 	typ := m.x.typ()
-	var missing []string
+	var missing, patterns []string
 	switch {
 	case m.enum != nil:
-		missing = m.missingVariants(typ)
+		for _, v := range m.missingVariants() {
+			name := v.Name()
+			if m.guarded[v] {
+				name += " (without a guard)"
+			}
+			missing = append(missing, name)
+			p := v.Name()
+			if n := len(v.params); n > 0 {
+				p += "(_" + strings.Repeat(", _", n-1) + ")"
+			}
+			patterns = append(patterns, p)
+		}
 	case isBoolean(typ) && !isTypeParam(typ):
 		for _, b := range []bool{true, false} {
 			if m.constant[b] == nil {
 				missing = append(missing, constant.MakeBool(b).String())
 			}
 		}
+		patterns = missing
 	default:
 		missing = []string{"_"}
+		patterns = missing
 	}
 	if missing != nil {
+		if check.Missing != nil {
+			check.Missing[e] = patterns
+		}
 		at := posSpan{e.Match, e.Match, e.X.End()}
 		check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s", strings.Join(missing, ", "))
 	}
 }
 
 // missingVariants returns the variants without an arm.
-func (m *matcher) missingVariants(typ Type) []string {
-	var missing []string
+func (m *matcher) missingVariants() []*Variant {
+	var missing []*Variant
 	for _, v := range m.enum.variants {
 		if c, _ := v.obj.(*Const); c != nil {
 			m.check.objDecl(c)
@@ -424,11 +442,7 @@ func (m *matcher) missingVariants(typ Type) []string {
 		} else if m.variants[v].IsValid() {
 			continue
 		}
-		name := v.Name()
-		if m.guarded[v] {
-			name += " (without a guard)"
-		}
-		missing = append(missing, name)
+		missing = append(missing, v)
 	}
 	return missing
 }

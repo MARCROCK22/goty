@@ -311,7 +311,7 @@ func (m *matcher) conditions() {
 	}
 	m.body(groups, func(a *matchArm) {
 		if !a.all {
-			m.test(a, ", ")
+			m.test(a, ", ", a.Guard != nil)
 		}
 		if a.Guard != nil {
 			if !a.all {
@@ -323,11 +323,11 @@ func (m *matcher) conditions() {
 }
 
 // test writes the condition that the value is one of the constants of the arm.
-// If it has no guard, or separates the conditions.
-func (m *matcher) test(a *matchArm, or string) {
+// If it is not an operand of &&, or separates the conditions.
+func (m *matcher) test(a *matchArm, or string, and bool) {
 	l := m.l
 	open, end := "", ""
-	if a.Guard != nil {
+	if and {
 		or = " || "
 		if len(a.Patterns) > 1 {
 			open, end = "(", ")"
@@ -849,10 +849,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		l.gen(" }", a.End())
 	default:
 		l.gen("if ", a.Pos())
-		saved := a.Guard
-		a.Guard = nil // it is not in this condition
-		m.test(a, " || ")
-		a.Guard = saved
+		m.test(a, " || ", false)
 		l.gen(" { ", a.arrow)
 		guarded()
 		l.gen(" }", a.End())

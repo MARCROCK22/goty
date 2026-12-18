@@ -64,6 +64,10 @@ type Result struct {
 	// Marks has the places that Insertions cannot find with Map.
 	Marks []Mark
 
+	// Added has, for an Editor translation, the names of functions and methods
+	// that are not in the source.
+	Added []string
+
 	// Errors has, for an Editor translation, what makes a Build translation
 	// fail and is neither a syntax error nor one of the type checker.
 	Errors scanner.ErrorList
@@ -161,7 +165,7 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	if f.Err != nil && mode != Editor {
 		return nil, f.Err
 	}
-	pieces, problems, err := f.lower(mode, t)
+	pieces, added, problems, err := f.lower(mode, t)
 	var le *lowerError
 	if errors.As(err, &le) {
 		return nil, f.errorList([]*lowerError{le})
@@ -171,6 +175,7 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	}
 	r := f.render(pieces, mode)
 	r.Errors = f.errorList(problems)
+	r.Added = added
 	return r, nil
 }
 

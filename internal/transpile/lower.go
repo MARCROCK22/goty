@@ -86,6 +86,7 @@ type lowerer struct {
 	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
 	aliases  []string // declarations to add at the end of the file
+	added    []string // the names of functions and methods that are not in the source
 
 	fn       *function // around the code; nil outside functions
 	closures bool      // there is no statement around the code
@@ -109,8 +110,8 @@ type function struct {
 // An Editor translation takes files with errors, so that the editor helps while
 // somebody writes them: what is wrong is translated in some way that keeps the
 // rest in its place. problems has what would be wrong in a Build translation and
-// neither the parser nor the type checker report.
-func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError, err error) {
+// neither the parser nor the type checker report, and added is Result.Added.
+func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, problems []*lowerError, err error) {
 	l := &lowerer{
 		Source:   f,
 		mode:     mode,
@@ -152,7 +153,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 	pos := l.File.Pos(f.skipFor(mode))
 	if len(l.changes) == 0 && len(l.uses) == 0 { // a Go file
 		l.copy(pos, l.File.Pos(l.File.Size()))
-		return *l.out, nil, nil
+		return *l.out, nil, nil, nil
 	}
 	nameEnd := f.AST.Name.End()
 	l.copy(pos, nameEnd)
@@ -183,7 +184,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}
-	return pieces, l.problems, nil
+	return pieces, l.added, l.problems, nil
 }
 
 // Writing code.

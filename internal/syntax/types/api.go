@@ -325,6 +325,10 @@ type Info struct {
 	// goty: Patterns maps the patterns of match expressions to what they are.
 	Patterns map[ast.Expr]*Pattern
 
+	// goty: Missing maps the match expressions that do not cover every value to
+	// patterns for the values without an arm.
+	Missing map[*ast.MatchExpr][]string
+
 	// goty: Matches maps match expressions to whether they are statements.
 	Matches map[*ast.MatchExpr]bool
 
