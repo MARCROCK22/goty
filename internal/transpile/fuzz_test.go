@@ -40,7 +40,7 @@ func FuzzTranslate(f *testing.F) {
 	} {
 		f.Add([]byte(s))
 	}
-	files, _ := filepath.Glob("testdata/lower/*.goty")
+	files, _ := filepath.Glob("testdata/lower/*.gty")
 	for _, name := range files {
 		src, err := os.ReadFile(name)
 		if err != nil {
@@ -49,7 +49,7 @@ func FuzzTranslate(f *testing.F) {
 		f.Add(src)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		const name = "/proj/dir/a.goty"
+		const name = "/proj/dir/a.gty"
 		fset := token.NewFileSet()
 		src := transpile.Parse(fset, name, data)
 		types := func() *transpile.Types {

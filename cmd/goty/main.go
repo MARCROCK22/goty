@@ -1,13 +1,13 @@
 // Command goty is a drop-in replacement for the go command that also builds
-// .goty files.
+// .gty files.
 //
 // Use it exactly like go:
 //
-//	goty run main.goty
+//	goty run main.gty
 //	goty build ./...
 //	goty test ./...
 //
-// Any Go program works unchanged. `goty fmt` formats the .goty files too (see
+// Any Go program works unchanged. `goty fmt` formats the .gty files too (see
 // `goty help fmt`). Subcommands that do not load packages, such as `goty env`,
 // are passed straight to go.
 package main

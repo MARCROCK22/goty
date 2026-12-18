@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 func f(ok bool) int {
@@ -17,4 +17,4 @@ func f(ok bool) int {
 func g() int { return "g" }
 -- match/stderr --
 ^# example\.com/m$
-^(vet: )?\./lib\.goty:4:18: syntax error: 
+^(vet: )?\./lib\.gty:4:18: syntax error: 

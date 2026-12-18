@@ -11,7 +11,7 @@ import (
 func TestProxyGoty(t *testing.T) {
 	t.Setenv("GOTOOLCHAIN", "local")
 	dir := t.TempDir()
-	typed, typedGo, lib := filepath.Join(dir, "typed.goty"), filepath.Join(dir, "typed.go"), filepath.Join(dir, "lib.go")
+	typed, typedGo, lib := filepath.Join(dir, "typed.gty"), filepath.Join(dir, "typed.go"), filepath.Join(dir, "lib.go")
 	src := `package w
 
 func f(ok bool) {

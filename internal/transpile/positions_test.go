@@ -14,7 +14,7 @@ import (
 	"goty/internal/transpile"
 )
 
-// TestPositions checks that the code of a .goty file has in its Build
+// TestPositions checks that the code of a .gty file has in its Build
 // translation the positions that go gives to the same code in a .go file. The
 // exceptions are the few tokens after something that takes less space than what
 // it stands for, up to the first one that can end a line.
@@ -45,7 +45,7 @@ func f(x int, c bool) (int, int) {
 }
 `,
 	}
-	files, err := filepath.Glob("testdata/lower/*.goty")
+	files, err := filepath.Glob("testdata/lower/*.gty")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func f(x int, c bool) (int, int) {
 	}
 	for name, src := range inputs {
 		t.Run(name, func(t *testing.T) {
-			path := testutil.AbsPath("/src/p.goty")
+			path := testutil.AbsPath("/src/p.gty")
 			res, _, err := translate(path, []byte(src), transpile.Build)
 			if err != nil {
 				t.Fatal(err)

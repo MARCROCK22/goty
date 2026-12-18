@@ -3,11 +3,11 @@ goty fmt -n .
 module example.com/m
 
 go 1.21
--- a.goty --
+-- a.gty --
 package   m
 -- b.go --
 package   m
 -- want/stdout --
-goty fmt -l -w a.goty b.go
--- after/a.goty --
+goty fmt -l -w a.gty b.go
+-- after/a.gty --
 package   m

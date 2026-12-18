@@ -11,14 +11,14 @@ import (
 	"testing"
 )
 
-// compareWithGo runs the same commands with go on a module, whose .goty files
+// compareWithGo runs the same commands with go on a module, whose .gty files
 // it names .go, and with goty on the module as it is. It wants the same output
 // and exit code from each, and the same content in the files called outputs.
 //
 // A command is the arguments of go or goty, or a program that starts with
 // "./"; KEY=VALUE arguments before it go to its environment, and $WORK is the
 // module's directory and $EXE the extension of programs. Commands that start with "! " must fail. clean, if not
-// nil, changes every output before they are compared; names ending in .goty
+// nil, changes every output before they are compared; names ending in .gty
 // are already changed then.
 func compareWithGo(t *testing.T, module map[string]string, clean func(string) string, commands []string, outputs ...string) {
 	t.Helper()
@@ -33,7 +33,7 @@ func compareWithGo(t *testing.T, module map[string]string, clean func(string) st
 			writeFile(t, path, content)
 		}
 		output := func(data []byte) string {
-			s := strings.ReplaceAll(normalize(string(data), work), ".goty", ".go")
+			s := strings.ReplaceAll(normalize(string(data), work), ".gty", ".go")
 			if clean != nil {
 				s = clean(s)
 			}
@@ -74,7 +74,7 @@ func compareWithGo(t *testing.T, module map[string]string, clean func(string) st
 		}
 		return results
 	}
-	want := run("go", func(name string) string { return strings.ReplaceAll(name, ".goty", ".go") })
+	want := run("go", func(name string) string { return strings.ReplaceAll(name, ".gty", ".go") })
 	got := run(gotyBin, func(name string) string { return name })
 	for i, name := range slices.Concat(commands, outputs) {
 		if got[i] != want[i] {

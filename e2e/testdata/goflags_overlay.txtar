@@ -6,7 +6,7 @@ goty run .
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import "fmt"

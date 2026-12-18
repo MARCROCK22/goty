@@ -19,13 +19,13 @@ import (
 	"goty/internal/transpile"
 )
 
-// Coverage of .goty files.
+// Coverage of .gty files.
 //
 // With -cover, go runs its cover tool on the source files of each package to
 // write instrumented copies of them. The tool reads the files from disk and
 // knows nothing of -overlay, so it does not find the virtual .go files. goty
 // has go run its tools through goty, with the -toolexec flag: goty instruments
-// the packages that have .goty files itself (package cover) and runs go's own
+// the packages that have .gty files itself (package cover) and runs go's own
 // tool for everything else.
 
 // toolexecCommand is the first argument of goty when go runs a tool through
@@ -34,11 +34,11 @@ import (
 // as go would run it without goty.
 const toolexecCommand = "-goty-toolexec"
 
-// coverFile is what the toolexec mode needs to know of a .goty file. It is in
+// coverFile is what the toolexec mode needs to know of a .gty file. It is in
 // the overlay's directory, next to the translation, with the name of the
 // translation and coverSuffix.
 type coverFile struct {
-	Goty   string // the path of the .goty file
+	Goty   string // the path of the .gty file
 	Source string // the file with its contents: see userOverlay.source
 	Text   []byte // the contents
 	Map    *srcmap.Map
@@ -51,7 +51,7 @@ type coverFile struct {
 const coverSuffix = ".cover.json"
 
 // coverWith makes inv, whose flags or GOFLAGS turn coverage on, instrument the
-// .goty files of ov. goflags is the GOFLAGS setting.
+// .gty files of ov. goflags is the GOFLAGS setting.
 func (ov *overlay) coverWith(inv *invocation, goflags []string) error {
 	for _, f := range ov.files {
 		data, err := json.Marshal(coverFile{
@@ -219,7 +219,7 @@ func (s coverSources) get(name string) (*cover.Source, error) {
 // toolCoverEnv returns the environment for `go tool cover`, whose arguments
 // are args: to print a profile, the tool looks for the directories of the
 // packages with go list, which needs the overlay to find packages made only of
-// .goty files. It returns a nil overlay if there are no .goty files or args do
+// .gty files. It returns a nil overlay if there are no .gty files or args do
 // not print a profile.
 func toolCoverEnv(goBin string, args, goflags, env []string) ([]string, *overlay, error) {
 	prints := false

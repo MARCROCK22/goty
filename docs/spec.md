@@ -6,22 +6,22 @@ translated to Go and what errors it gives. It grows with each feature of the
 
 ## Relation to Go
 
-Every valid Go program is a valid goty program and means the same. A `.goty`
+Every valid Go program is a valid goty program and means the same. A `.gty`
 file that contains only Go compiles as if it were called `.go`. goty's own
 syntax only takes constructs that are syntax errors in Go, so it never changes
 the meaning of Go code.
 
 ## Translation
 
-Each `NAME.goty` is translated to a virtual `NAME.go` in the same directory;
+Each `NAME.gty` is translated to a virtual `NAME.go` in the same directory;
 goty passes it to go with `-overlay` and never writes it to disk (except for
-`goty export`). A package cannot have both `NAME.goty` and `NAME.go`.
+`goty export`). A package cannot have both `NAME.gty` and `NAME.go`.
 
 The translation of a file without goty's syntax is the file itself. In the
 others, goty replaces the statements and declarations that have some of it, and
 copies the rest byte for byte, with its comments. What it writes is ordinary Go
 without a runtime package. Every piece of the translation is recorded in a
-position map (`internal/srcmap`) between the `.goty` and the `.go` file:
+position map (`internal/srcmap`) between the `.gty` and the `.go` file:
 
 - A position in copied text corresponds exactly to the same one in the other
   file.
@@ -30,16 +30,16 @@ position map (`internal/srcmap`) between the `.goty` and the `.go` file:
 
 There are two translations of the same file:
 
-- **Build**, the one go compiles. It starts with `//line PATH.goty:1:1`, so that
-  compiler errors, panics, stack traces and test logs name the `.goty` file. The
+- **Build**, the one go compiles. It starts with `//line PATH.gty:1:1`, so that
+  compiler errors, panics, stack traces and test logs name the `.gty` file. The
   relative `//line` and `/*line*/` directives of the file become absolute,
-  relative to the directory of the `.goty` file, because go compiles the
+  relative to the directory of the `.gty` file, because go compiles the
   translation from a temporary directory. Code that does not stay in its place
   gets `//line` directives with its line and column, so that all the positions
-  the compiler and the debugger know are those of the `.goty` file.
+  the compiler and the debugger know are those of the `.gty` file.
 - **Editor**, the one goty-lsp gives gopls. It has neither the header nor the
   directives: gopls reports positions in it, and the map takes them to the
-  `.goty` file. It exists for files with errors too.
+  `.gty` file. It exists for files with errors too.
 
 The examples below show the translation without directives and laid out by gofmt.
 
@@ -466,7 +466,7 @@ implement:
   declaration. All of them are necessary. A variant without data has no
   parentheses: `Shape.Empty`.
 - The zero value of the type is `nil`, which is none of its variants.
-- The package of the enum can declare methods for it, in `.goty` files that are
+- The package of the enum can declare methods for it, in `.gty` files that are
   not tests. Their receiver is not a pointer. They are called on any value of the
   enum, but for `nil`, as with any interface.
 - Two values are equal if they are the same variant and their data are equal. As
@@ -560,7 +560,7 @@ Besides those of Go for what is in the declaration:
 | `the type of an enum must be an integer type, not T`, `an enum with data cannot have a type` | |
 | `an enum without data cannot have type parameters` | |
 | `the data x of V has the name of a method of E: in Go, it is the field X` | |
-| `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .goty file`, `a method M of E cannot be in a test file: ...` | |
+| `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .gty file`, `a method M of E cannot be in a test file: ...` | |
 | `enum E has no variant V` | |
 | `E.V needs its data: E.V(x, y)`, `E.V has no data: write it without ()`, `wrong number of data for E.V: ...` | |
 | `E.V is not a type` | |
@@ -577,7 +577,7 @@ In the debugger, the value of an enum is the one of its translation:
 `main.ShapeCircle {R: 2}`.
 
 In the editor, a variant is one thing in all the files: its declaration, the
-patterns, `Level.Warn` in `.goty` files and `LevelWarn` in `.go` files. So
+patterns, `Level.Warn` in `.gty` files and `LevelWarn` in `.go` files. So
 references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
 After `Level.`, completion offers the variants.

@@ -8,7 +8,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- cgo.goty --
+-- cgo.gty --
 // Package m is for go vet.
 package m
 
@@ -28,11 +28,11 @@ func f(n int) (int, error) {
 	C.take(unsafe.Pointer(&c))
 	return n, nil
 }
--- other.goty --
+-- other.gty --
 package m
 
 func g(n int) (int, error) {
 	return f(if n > 0 { n } else { 0 })? "g", nil
 }
 -- want/stderr --
-cgo.goty:17:9: possibly passing Go type with embedded pointer to C
+cgo.gty:17:9: possibly passing Go type with embedded pointer to C

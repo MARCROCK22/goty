@@ -66,7 +66,7 @@ func Println(a ...any) {}
 
 func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 	fset := token.NewFileSet()
-	f := transpile.Parse(fset, "p.goty", []byte(src))
+	f := transpile.Parse(fset, "p.gty", []byte(src))
 	if f.Err != nil {
 		return nil, nil, f.Err
 	}

@@ -55,7 +55,7 @@ var sampleGOROOTPackages = []string{
 const copyModule = "example.com/stdcopy"
 
 // TestStdPackagesAsGoty copies standard library packages into a module, once
-// as they are and once with every .go file renamed to .goty, and runs their
+// as they are and once with every .go file renamed to .gty, and runs their
 // own tests: go test on the plain copy, goty test on the goty copy. Both must
 // pass and run the same tests with the same outcomes.
 //
@@ -146,9 +146,9 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 
 // TestStdPackagesInGOROOT runs the tests of standard library packages where
 // they are, in GOROOT, twice: go test on the package as it is, and goty test
-// with a -overlay that turns every .go file of the package into a .goty file
-// with the same contents (the overlay deletes NAME.go and adds NAME.goty,
-// backed by NAME.go). goty finds .goty files in an overlay as go finds any
+// with a -overlay that turns every .go file of the package into a .gty file
+// with the same contents (the overlay deletes NAME.go and adds NAME.gty,
+// backed by NAME.go). goty finds .gty files in an overlay as go finds any
 // overlaid file, so this runs all of goty without writing into GOROOT. Unlike
 // TestStdPackagesAsGoty, the packages keep their import paths, their internal
 // imports and the files around them, so every package can run. Both runs must
@@ -157,9 +157,9 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 // goty first, and the difference counts only if it comes back: some tests
 // depend on timing (see checkStdPackageInGOROOT).
 //
-// goty translates a .goty file from an overlay under its backing file's name,
+// goty translates a .gty file from an overlay under its backing file's name,
 // as go compiles a .go file from an overlay, so positions here name NAME.go:
-// the NAME.goty positions of .goty files on disk are not compared here (the
+// the NAME.gty positions of .gty files on disk are not compared here (the
 // corpus and TestStdPackagesAsGoty cover them).
 func TestStdPackagesInGOROOT(t *testing.T) {
 	m := mode(t)
@@ -223,7 +223,7 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	got := gotyTest()
 	problems := compareInGOROOT(got, want)
 
-	// goty only changes what go builds, and the same .goty files always
+	// goty only changes what go builds, and the same .gty files always
 	// build the same test binary, so a difference that goty causes shows up
 	// on every run. Tests that depend on timing (net/http/pprof's
 	// TestDeltaProfile skips itself if a 20ms burst of lock contention leaves
@@ -275,7 +275,7 @@ func compareInGOROOT(got, want result) []string {
 	if i := slices.Index(gotOutcomes, "PASS "+markerTest); i >= 0 {
 		gotOutcomes = slices.Delete(gotOutcomes, i, i+1)
 	} else if !got.timedOut {
-		problems = append(problems, fmt.Sprintf("goty test did not pass %s, which exists only as a .goty file in the overlay: were the overlay's .goty files translated?", markerTest))
+		problems = append(problems, fmt.Sprintf("goty test did not pass %s, which exists only as a .gty file in the overlay: were the overlay's .gty files translated?", markerTest))
 	}
 	if g, w := gotOutcomes, testOutcomes(want.stdout); !slices.Equal(g, w) {
 		onlyGoty, onlyGo := difference(g, w), difference(w, g)
@@ -286,18 +286,18 @@ func compareInGOROOT(got, want result) []string {
 	return problems
 }
 
-// markerTest is the test that gotyOverlay adds as a .goty file. go test does
-// not see it; goty test runs it if it translates the overlay's .goty files, so
+// markerTest is the test that gotyOverlay adds as a .gty file. go test does
+// not see it; goty test runs it if it translates the overlay's .gty files, so
 // a goty that ignored them, which would compare go with go, cannot pass.
 const markerTest = "TestGotyOverlayMarker"
 
 // gotyOverlay writes into tmp a -overlay file that turns the package in dir,
 // whose name is pkgName, into a goty package: it deletes each NAME.go file and
-// adds NAME.goty in its place, backed by NAME.go itself. Files go ignores
+// adds NAME.gty in its place, backed by NAME.go itself. Files go ignores
 // (names beginning with "." or "_") and subdirectories (testdata, other
-// packages) stay as they are. It also adds zz_goty_overlay_marker_test.goty,
+// packages) stay as they are. It also adds zz_goty_overlay_marker_test.gty,
 // an external test file with markerTest. It returns the overlay's path and the
-// number of files turned into .goty files.
+// number of files turned into .gty files.
 func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -312,15 +312,15 @@ func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 		}
 		goPath := filepath.Join(dir, name)
 		replace[goPath] = ""
-		replace[strings.TrimSuffix(goPath, ".go")+".goty"] = goPath
+		replace[strings.TrimSuffix(goPath, ".go")+".gty"] = goPath
 		n++
 	}
-	marker := filepath.Join(tmp, "marker_test.goty.txt")
+	marker := filepath.Join(tmp, "marker_test.gty.txt")
 	src := fmt.Sprintf("package %s_test\n\nimport \"testing\"\n\nfunc %s(t *testing.T) {}\n", pkgName, markerTest)
 	if err := os.WriteFile(marker, []byte(src), 0o644); err != nil {
 		return "", 0, err
 	}
-	replace[filepath.Join(dir, "zz_goty_overlay_marker_test.goty")] = marker
+	replace[filepath.Join(dir, "zz_goty_overlay_marker_test.gty")] = marker
 
 	data, err := json.Marshal(map[string]map[string]string{"Replace": replace})
 	if err != nil {
@@ -333,7 +333,7 @@ func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 // copyStdPackage copies the package in src to dst: its files, without the
 // subdirectories (other packages) except testdata, which tests read. In the
 // .go files, imports of the package itself (from external test packages) are
-// rewritten from oldPath to newPath. With rename, .go files become .goty
+// rewritten from oldPath to newPath. With rename, .go files become .gty
 // files; files under testdata keep their names because tests read them.
 func copyStdPackage(src, dst, oldPath, newPath string, rename bool) error {
 	entries, err := os.ReadDir(src)
@@ -366,7 +366,7 @@ func copyStdPackage(src, dst, oldPath, newPath string, rename bool) error {
 				return fmt.Errorf("%s: %v", from, err)
 			}
 			if rename {
-				name = strings.TrimSuffix(name, ".go") + ".goty"
+				name = strings.TrimSuffix(name, ".go") + ".gty"
 			}
 		}
 		if err := os.WriteFile(filepath.Join(dst, name), data, 0o644); err != nil {

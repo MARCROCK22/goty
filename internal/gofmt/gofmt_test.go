@@ -241,16 +241,16 @@ func TestWrite(t *testing.T) {
 		}
 		return path
 	}
-	good := write("good.goty", "package p\n", 0o644)
-	bad := write("bad.goty", "package  p\n\n\n\nvar x int\n", 0o600)
-	broken := write("broken.goty", "package p\nvar\n", 0o644)
+	good := write("good.gty", "package p\n", 0o644)
+	bad := write("bad.gty", "package  p\n\n\n\nvar x int\n", 0o600)
+	broken := write("broken.gty", "package p\nvar\n", 0o644)
 	before, err := os.Stat(good)
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "link.goty")
+	link := filepath.Join(dir, "link.gty")
 	target := write("target.txt", "package   p\n", 0o644)
-	files := []string{good, bad, broken, filepath.Join(dir, "missing.goty")}
+	files := []string{good, bad, broken, filepath.Join(dir, "missing.gty")}
 	if runtime.GOOS != "windows" {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
@@ -269,7 +269,7 @@ func TestWrite(t *testing.T) {
 	if got.stdout != wantOut {
 		t.Errorf("stdout %q, want %q", got.stdout, wantOut)
 	}
-	for _, want := range []string{broken + ":2:5: expected ", "missing.goty: " + testutil.NotExist()} {
+	for _, want := range []string{broken + ":2:5: expected ", "missing.gty: " + testutil.NotExist()} {
 		if !strings.Contains(got.stderr, want) && runtime.GOOS != "windows" {
 			t.Errorf("stderr %q does not have %q", got.stderr, want)
 		}
@@ -300,7 +300,7 @@ func TestWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".goty") && e.Name() != "target.txt" {
+		if !strings.HasSuffix(e.Name(), ".gty") && e.Name() != "target.txt" {
 			t.Errorf("left behind %s", e.Name())
 		}
 	}
@@ -312,7 +312,7 @@ func TestRunOrder(t *testing.T) {
 	var files []string
 	var want strings.Builder
 	for i := range 200 {
-		path := filepath.Join(dir, string(rune('a'+i%26))+strings.Repeat("x", i/26)+".goty")
+		path := filepath.Join(dir, string(rune('a'+i%26))+strings.Repeat("x", i/26)+".gty")
 		text := "package p\n\nvar x = " + strings.Repeat("1 + ", i*20%997) + "1\n"
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)

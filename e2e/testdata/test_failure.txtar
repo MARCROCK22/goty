@@ -1,15 +1,15 @@
-# A failing goty test makes goty test fail and reports the .goty position.
+# A failing goty test makes goty test fail and reports the .gty position.
 goty test .
 exit 1
 -- go.mod --
 module example.com/m
 
 go 1.21
--- lib.goty --
+-- lib.gty --
 package lib
 
 func Double(n int) int { return n * 2 }
--- lib_test.goty --
+-- lib_test.gty --
 package lib
 
 import "testing"
@@ -21,5 +21,5 @@ func TestDouble(t *testing.T) {
 }
 -- match/stdout --
 ^--- FAIL: TestDouble
-^    lib_test\.goty:7: Double\(2\) = 4, want 5$
+^    lib_test\.gty:7: Double\(2\) = 4, want 5$
 ^FAIL\texample\.com/m\t

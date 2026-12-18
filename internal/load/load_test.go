@@ -13,7 +13,7 @@ import (
 	"goty/internal/transpile"
 )
 
-// A tree is a directory with .go files, some of which stand for .goty files: the
+// A tree is a directory with .go files, some of which stand for .gty files: the
 // tests use the same text for both.
 type tree struct {
 	t    *testing.T
@@ -46,7 +46,7 @@ func newTree(t *testing.T, files map[string]string) *tree {
 			t.Fatal(err)
 		}
 		tr.write(name, text)
-		if goName, ok := strings.CutSuffix(path, ".goty"); ok {
+		if goName, ok := strings.CutSuffix(path, ".gty"); ok {
 			replace = append(replace, fmt.Sprintf("%q: %q", goName+".go", path))
 		}
 	}
@@ -63,7 +63,7 @@ func (tr *tree) write(name, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		tr.t.Fatal(err)
 	}
-	if goName, ok := strings.CutSuffix(path, ".goty"); ok {
+	if goName, ok := strings.CutSuffix(path, ".gty"); ok {
 		tr.goty[goName+".go"] = transpile.Parse(tr.cfg.Fset, path, []byte(text))
 	}
 }
@@ -113,7 +113,7 @@ func (tr *tree) typeOf(ps *Packages, file, name string) string {
 var module = map[string]string{
 	"go.mod":  "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n",
 	"main.go": "package main\n\nimport \"example.com/m/b\"\n\nvar x = b.B\n\nfunc main() {}\n",
-	"a/a.goty": `package a
+	"a/a.gty": `package a
 
 import (
 	"net/url"
@@ -127,17 +127,17 @@ var U = if A > 0 { &url.URL{} } else { nil }
 
 func hidden() { undefined() }
 `,
-	"a/a_test.go":         "package a\n\nvar T = A + 1\n",
-	"a/x_test.goty":       "package a_test\n\nimport \"example.com/m/a\"\n\nvar X = if a.T > 1 { a.T } else { 2 }\n",
-	"b/b.go":              "package b\n\nimport \"example.com/m/a\"\n\nvar B = a.U\n",
-	"excluded/x.goty":     "//go:build ignore\n\npackage excluded\n",
-	"dep/go.mod":          "module example.com/dep\n\ngo 1.20\n",
-	"dep/dep.go":          "package dep\n\nvar D uint16\n",
-	"loop/loop.go":        "package loop\n\nfunc F() {\n\tfor range 3 {\n\t}\n}\n",
-	"broken/broken.goty":  "package broken\n\nvar a = if true { 1 } else { }\n",
-	"broken/other.go":     "package broken\n\nvar b int = \"b\"\n",
-	"missing/missing.go":  "package missing\n\nimport \"example.com/none\"\n\nvar M = none.N\n",
-	"missing/second.goty": "package missing\n\nvar S = if true { M } else { M }\n",
+	"a/a_test.go":        "package a\n\nvar T = A + 1\n",
+	"a/x_test.gty":       "package a_test\n\nimport \"example.com/m/a\"\n\nvar X = if a.T > 1 { a.T } else { 2 }\n",
+	"b/b.go":             "package b\n\nimport \"example.com/m/a\"\n\nvar B = a.U\n",
+	"excluded/x.gty":     "//go:build ignore\n\npackage excluded\n",
+	"dep/go.mod":         "module example.com/dep\n\ngo 1.20\n",
+	"dep/dep.go":         "package dep\n\nvar D uint16\n",
+	"loop/loop.go":       "package loop\n\nfunc F() {\n\tfor range 3 {\n\t}\n}\n",
+	"broken/broken.gty":  "package broken\n\nvar a = if true { 1 } else { }\n",
+	"broken/other.go":    "package broken\n\nvar b int = \"b\"\n",
+	"missing/missing.go": "package missing\n\nimport \"example.com/none\"\n\nvar M = none.N\n",
+	"missing/second.gty": "package missing\n\nvar S = if true { M } else { M }\n",
 }
 
 func TestCheck(t *testing.T) {
@@ -155,7 +155,7 @@ func TestCheck(t *testing.T) {
 	if got := tr.typeOf(ps, "a/a.go", "A"); got != "uint16" {
 		t.Errorf("type of A: %q", got)
 	}
-	if got, want := tr.errors(ps, "a/a.go"), []string{"a/a.goty:13:17: undefined: undefined"}; !slices.Equal(got, want) {
+	if got, want := tr.errors(ps, "a/a.go"), []string{"a/a.gty:13:17: undefined: undefined"}; !slices.Equal(got, want) {
 		t.Errorf("errors in a: %q, want %q", got, want)
 	}
 
@@ -172,7 +172,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	if got, want := tr.errors(ps, "broken/other.go"), []string{
-		"broken/broken.goty:3:30: syntax error: missing expression in {}",
+		"broken/broken.gty:3:30: syntax error: missing expression in {}",
 		`broken/other.go:3:13: cannot use "b" (untyped string constant) as int value in variable declaration`,
 	}; !slices.Equal(got, want) {
 		t.Errorf("errors in broken: %q, want %q", got, want)
@@ -192,7 +192,7 @@ func TestChanged(t *testing.T) {
 	tr.typeOf(ps, "main.go", "x")
 	broken := ps.Check(ps.Find(tr.path("broken/other.go")))
 
-	tr.write("a/a.goty", "package a\n\nvar U = 1\n")
+	tr.write("a/a.gty", "package a\n\nvar U = 1\n")
 	if !ps.Changed(tr.path("a/a.go")) {
 		t.Error("a/a.go is in no package")
 	}
@@ -230,7 +230,7 @@ func TestChanged(t *testing.T) {
 func TestFiles(t *testing.T) {
 	tr := newTree(t, map[string]string{
 		"one.go":   "package main\n\nfunc main() { println(x) }\n",
-		"two.goty": "package main\n\nvar x = if true { \"a\" } else { \"b\" }\n",
+		"two.gty":  "package main\n\nvar x = if true { \"a\" } else { \"b\" }\n",
 		"three.go": "package main\n\nvar x int\n",
 	})
 	ps := tr.load([]string{"one.go", "two.go"}, false, "two.go")
@@ -255,7 +255,7 @@ func TestCgo(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"c/c.goty": `package c
+		"c/c.gty": `package c
 
 // typedef struct { int x; } point;
 // static point get(void) { point p = {1}; return p; }
@@ -265,21 +265,21 @@ type Point = C.point
 
 var P = if true { C.get() } else { C.point{} }
 `,
-		"main.goty": "package main\n\nimport \"example.com/m/c\"\n\nvar p = if true { c.P } else { c.P }\n\nvar n int = c.P\n\nfunc main() {}\n",
+		"main.gty": "package main\n\nimport \"example.com/m/c\"\n\nvar p = if true { c.P } else { c.P }\n\nvar n int = c.P\n\nfunc main() {}\n",
 	}
 	tr := newTree(t, files)
 	ps := tr.load([]string{"./..."}, false, "main.go")
 	if got := tr.typeOf(ps, "main.go", "p"); got != "example.com/m/c._Ctype_struct___0" && got != "example.com/m/c._Ctype_point" {
 		t.Errorf("type of p: %q", got)
 	}
-	if got, want := tr.errors(ps, "main.go"), []string{"main.goty:7:13: cannot use c.P (variable of struct type c.C.struct___0) as int value in variable declaration"}; !slices.Equal(got, want) {
+	if got, want := tr.errors(ps, "main.go"), []string{"main.gty:7:13: cannot use c.P (variable of struct type c.C.struct___0) as int value in variable declaration"}; !slices.Equal(got, want) {
 		t.Errorf("errors: %q, want %q", got, want)
 	}
 	if ps.CgoFails(ps.Find(tr.path("main.go"))) {
 		t.Error("cgo fails")
 	}
 
-	tr.write("c/c.goty", strings.Replace(files["c/c.goty"], "C.point{}", "C.none", 1))
+	tr.write("c/c.gty", strings.Replace(files["c/c.gty"], "C.point{}", "C.none", 1))
 	ps.Changed(tr.path("c/c.go"))
 	if got, want := ps.Unknown(ps.Find(tr.path("c/c.go"))), []string{"C.none"}; !slices.Equal(got, want) {
 		t.Errorf("unknown: %q, want %q", got, want)
@@ -289,7 +289,7 @@ var P = if true { C.get() } else { C.point{} }
 		t.Error("cgo does not fail")
 	}
 	again.TakeFiles(ps)
-	if got, want := tr.errors(again, "c/c.go"), []string{"c/c.goty:9:38: undefined: C.none"}; !slices.Equal(got, want) {
+	if got, want := tr.errors(again, "c/c.go"), []string{"c/c.gty:9:38: undefined: C.none"}; !slices.Equal(got, want) {
 		t.Errorf("errors: %q, want %q", got, want)
 	}
 }

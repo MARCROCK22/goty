@@ -78,7 +78,7 @@ func (r renamer) rewrite(msg []byte) []byte {
 		end := i + j + len(ext)
 		i = end
 		if end < len(msg) && !nameBoundary(msg[end]) {
-			continue // "x.gold", "x.goty" when looking for ".go", ...
+			continue // "x.gold", "x.gty" when looking for ".go", ...
 		}
 		start := end - len(ext)
 		for start > last && !tokenBoundary(msg[start-1]) {

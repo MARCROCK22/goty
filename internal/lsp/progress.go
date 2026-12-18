@@ -43,7 +43,7 @@ func (p *proxy) expectWork(method, label string) {
 // expectLoad records how the editor must see the diagnosis after gopls
 // loads the folders of an initialized or didChangeWorkspaceFolders
 // notification: as goty-lsp's if goty-lsp will load them again for their
-// .goty files.
+// .gty files.
 func (p *proxy) expectLoad(reload bool) {
 	label := iwlTitle
 	if reload {

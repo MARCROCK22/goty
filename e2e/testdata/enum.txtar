@@ -5,7 +5,7 @@ goty run .
 module example.com/m
 
 go 1.27
--- levels/level.goty --
+-- levels/level.gty --
 // Package levels has enums.
 package levels
 
@@ -27,7 +27,7 @@ enum Code uint8 {
 	OK       = 20
 	NotFound = 44
 }
--- levels/find.goty --
+-- levels/find.gty --
 package levels
 
 func Find(list []Level, l Level) Option[int] {
@@ -56,7 +56,7 @@ type (
 )
 
 var Worst = levels.LevelError
--- shape.goty --
+-- shape.gty --
 package main
 
 enum Shape {
@@ -91,7 +91,7 @@ func describe(n int) string {
 		_ => "many"
 	}
 }
--- area.goty --
+-- area.gty --
 package main
 
 import "math"
@@ -106,7 +106,7 @@ func (s Shape) Area() float64 {
 	}
 	return 0
 }
--- main.goty --
+-- main.gty --
 package main
 
 import (

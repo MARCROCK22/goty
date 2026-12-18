@@ -15,7 +15,7 @@ import (
 // An analyzer of go vet, cgocall, parses again the files of the packages that
 // use cgo: what go gives it is the output of cgo, so it looks for each file by
 // the name that the //line directives give to its package clause. That is the
-// .goty file, which may not be Go.
+// .gty file, which may not be Go.
 
 // forVet makes the analyzer find the translations of the files of ov with
 // goty's syntax, if the command of inv runs it. goflags is the GOFLAGS

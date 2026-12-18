@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 import "fmt"
@@ -31,6 +31,6 @@ func main() {
 -- match/stderr --
 ^panic: runtime error: integer divide by zero$
 ^main\.div\(
-^\t\$WORK/main\.goty:10 \+0x[0-9a-f]+$
+^\t\$WORK/main\.gty:10 \+0x[0-9a-f]+$
 ^main\.main\(\)$
-^\t\$WORK/main\.goty:18 \+0x[0-9a-f]+$
+^\t\$WORK/main\.gty:18 \+0x[0-9a-f]+$

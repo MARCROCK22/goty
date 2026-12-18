@@ -1,9 +1,9 @@
 # goty removes its temporary translations when go finishes.
 env TMPDIR=$WORK/tmp
-goty run main.goty
+goty run main.gty
 absent tmp/goty-overlay-*
 -- tmp/.keep --
--- main.goty --
+-- main.gty --
 package main
 
 func main() {}

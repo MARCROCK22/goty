@@ -4,7 +4,7 @@
 // It copies gopls's sources at the version goty-lsp wraps, adds a switch to
 // their test harness (see patch/), and runs the marker and integration tests
 // twice: with gopls as the server, and with goty-lsp as the server and every
-// .go file of the tests stored as .goty. Both servers run as separate
+// .go file of the tests stored as .gty. Both servers run as separate
 // processes, with the same gopls binary. A test that passes with gopls and
 // fails with goty-lsp is a difference: it must be listed in known.txt with
 // the reason, or parity fails.

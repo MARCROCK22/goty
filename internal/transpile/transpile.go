@@ -3,22 +3,22 @@
 // A file without goty's own syntax is a Go file, and its translation copies it.
 // In the others, the statements and declarations with some of it are lowered to
 // Go (see lower.go), and the rest is copied. A translation comes with a map
-// between offsets in the .goty file and in the Go file (package srcmap). See
+// between offsets in the .gty file and in the Go file (package srcmap). See
 // docs/spec.md for the rules.
 //
 // There are two main kinds of translation. A Build translation is what go
-// compiles: it starts with a //line directive that points back at the .goty
+// compiles: it starts with a //line directive that points back at the .gty
 // file, so compiler errors, panics, stack traces and test logs report
 // positions in the file the user wrote. Code that moves gets directives of its
 // own. The directives already present in the source change too. The compiler
 // resolves a relative file name in a line directive against the directory of
 // the file it compiles. The translation is compiled from a temporary directory,
-// so relative names are made absolute against the directory of the .goty file:
+// so relative names are made absolute against the directory of the .gty file:
 // the result is the path go would compute for a .go file in the same place.
 //
 // An Editor translation is what goty-lsp gives gopls as the .go file next to
-// the .goty file. It has no directives: gopls reports positions in it, and the
-// map takes them back to the .goty file. It is there for files with errors too.
+// the .gty file. It has no directives: gopls reports positions in it, and the
+// map takes them back to the .gty file. It is there for files with errors too.
 package transpile
 
 import (
@@ -103,7 +103,7 @@ func (r *Result) Insertions(off int) []int {
 // translation adds.
 const EditorPrefix = "gotyTmp"
 
-// A Source is a parsed .goty file.
+// A Source is a parsed .gty file.
 type Source struct {
 	Name string // absolute path
 	Src  []byte

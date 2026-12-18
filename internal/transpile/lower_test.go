@@ -91,17 +91,17 @@ func translate(name string, src []byte, mode transpile.Mode) (res *transpile.Res
 	return res, true, err
 }
 
-// TestLower translates every testdata/lower/NAME.goty file and compares the
+// TestLower translates every testdata/lower/NAME.gty file and compares the
 // result, formatted with gofmt, with testdata/lower/NAME.go.golden. The files
-// called *_typed.goty need types, and the others do not. The translations must
+// called *_typed.gty need types, and the others do not. The translations must
 // compile. The -update flag rewrites the expected files.
 func TestLower(t *testing.T) {
-	inputs, err := filepath.Glob(filepath.Join("testdata", "lower", "*.goty"))
+	inputs, err := filepath.Glob(filepath.Join("testdata", "lower", "*.gty"))
 	if err != nil || len(inputs) == 0 {
 		t.Fatalf("no input files (%v)", err)
 	}
 	for _, in := range inputs {
-		base := strings.TrimSuffix(in, ".goty")
+		base := strings.TrimSuffix(in, ".gty")
 		t.Run(filepath.Base(base), func(t *testing.T) {
 			src, err := os.ReadFile(in)
 			if err != nil {

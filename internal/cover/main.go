@@ -1,11 +1,11 @@
 // Package cover instruments the source files of a package for `go test -cover`
 // and `go build -cover`, as go's cover tool does, when some of them are
-// translations of .goty files.
+// translations of .gty files.
 //
 // go runs its cover tool on the paths of the source files, and the tool reads
 // them from disk: it knows nothing of -overlay, where the translations are.
 // goty has go run this package instead (see the toolexec mode of package
-// driver). Coverage data then names the .goty files and has positions in them,
+// driver). Coverage data then names the .gty files and has positions in them,
 // not in their translations.
 //
 // It also does what `go tool cover -func` does, for files in goty.

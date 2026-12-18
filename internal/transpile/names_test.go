@@ -7,7 +7,7 @@ import (
 )
 
 func TestNames(t *testing.T) {
-	src := Parse(token.NewFileSet(), "/x.goty", []byte(`package p
+	src := Parse(token.NewFileSet(), "/x.gty", []byte(`package p
 
 import (
 	"fmt"

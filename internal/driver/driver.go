@@ -1,13 +1,13 @@
 // Package driver implements the goty command, a drop-in replacement for the go
-// command that also understands .goty files.
+// command that also understands .gty files.
 //
 // goty runs the real go command with the same arguments. For the commands
 // that load packages (build, install, list, run, test, vet, get, mod tidy,
 // mod vendor, mod why, work sync, work vendor) it first translates every
-// .goty file into Go and passes the translations through go's -overlay flag:
-// the go command then sees a virtual NAME.go file next to each NAME.goty,
+// .gty file into Go and passes the translations through go's -overlay flag:
+// the go command then sees a virtual NAME.go file next to each NAME.gty,
 // and nothing is written into the user's project. goty also instruments the
-// .goty files for -cover, which go does not do with an overlay (see
+// .gty files for -cover, which go does not do with an overlay (see
 // coverWith), and formats them in goty fmt (see runFmt).
 package driver
 

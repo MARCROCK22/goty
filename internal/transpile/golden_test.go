@@ -10,7 +10,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the .go.golden files with the current output")
 
-// TestGolden translates every testdata/golden/NAME.goty file and compares the
+// TestGolden translates every testdata/golden/NAME.gty file and compares the
 // result with testdata/golden/NAME.go.golden. Run
 //
 //	go test ./internal/transpile -run TestGolden -update
@@ -18,15 +18,15 @@ var update = flag.Bool("update", false, "rewrite the .go.golden files with the c
 // to regenerate the expected files after an intended change, then review the
 // diff. Each new piece of goty syntax should come with golden cases here.
 func TestGolden(t *testing.T) {
-	inputs, err := filepath.Glob(filepath.Join("testdata", "golden", "*.goty"))
+	inputs, err := filepath.Glob(filepath.Join("testdata", "golden", "*.gty"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(inputs) == 0 {
-		t.Fatal("no testdata/golden/*.goty files found")
+		t.Fatal("no testdata/golden/*.gty files found")
 	}
 	for _, in := range inputs {
-		name := strings.TrimSuffix(filepath.Base(in), ".goty")
+		name := strings.TrimSuffix(filepath.Base(in), ".gty")
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(in)
 			if err != nil {
@@ -38,7 +38,7 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatalf("File: %v", err)
 			}
-			goldenPath := strings.TrimSuffix(in, ".goty") + ".go.golden"
+			goldenPath := strings.TrimSuffix(in, ".gty") + ".go.golden"
 			if *update {
 				if err := os.WriteFile(goldenPath, got, 0o644); err != nil {
 					t.Fatal(err)

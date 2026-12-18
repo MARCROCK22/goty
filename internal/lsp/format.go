@@ -15,7 +15,7 @@ type textEdit struct {
 	NewText string    `json:"newText"`
 }
 
-// formatting answers a textDocument/formatting request for a .goty file,
+// formatting answers a textDocument/formatting request for a .gty file,
 // which goty-lsp formats itself, as `goty fmt` does: gopls has a translation
 // of the file, not the file. It reports whether the request was for one.
 func (p *proxy) formatting(m message) (bool, error) {

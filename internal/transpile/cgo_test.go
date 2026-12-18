@@ -13,7 +13,7 @@ import (
 	"goty/internal/transpile"
 )
 
-var aGoty, bGo = testutil.AbsPath("/w/a.goty"), testutil.AbsPath("/w/b.go")
+var aGoty, bGo = testutil.AbsPath("/w/a.gty"), testutil.AbsPath("/w/b.go")
 
 func TestCgoSketch(t *testing.T) {
 	src := transpile.Parse(token.NewFileSet(), aGoty, []byte(`package p

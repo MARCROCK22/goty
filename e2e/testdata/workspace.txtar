@@ -1,4 +1,4 @@
-# In a go.work workspace, goty translates the .goty files of every module.
+# In a go.work workspace, goty translates the .gty files of every module.
 goty run ./app
 -- go.work --
 go 1.21
@@ -11,7 +11,7 @@ use (
 module example.com/app
 
 go 1.21
--- app/main.goty --
+-- app/main.gty --
 package main
 
 import (
@@ -27,7 +27,7 @@ func main() {
 module example.com/lib
 
 go 1.21
--- lib/lib.goty --
+-- lib/lib.gty --
 package lib
 
 func Greeting() string { return "hello from a workspace module" }

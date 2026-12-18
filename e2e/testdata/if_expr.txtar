@@ -4,7 +4,7 @@ goty run . -v
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 import (
@@ -71,7 +71,7 @@ type square struct{ side float64 }
 func (s square) Area() float64 { return s.side * s.side }
 
 func Square(side float64) Shape { return square{side} }
--- shape/circle.goty --
+-- shape/circle.gty --
 package shape
 
 type circle struct{ r float64 }

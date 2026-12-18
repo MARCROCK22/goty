@@ -164,9 +164,9 @@ func TestMatchesGoCover(t *testing.T) {
 	}
 }
 
-// TestTranslation checks that instrumenting the translation of a .goty file
+// TestTranslation checks that instrumenting the translation of a .gty file
 // gives what go's cover tool gives for a .go file with the same text: the
-// meta-data has the positions of the .goty file, although the translation has
+// meta-data has the positions of the .gty file, although the translation has
 // a header and longer //line directives. The source keeps the .go file's name,
 // so that the meta-data can be equal.
 func TestTranslation(t *testing.T) {
@@ -196,7 +196,7 @@ func B(a []int) (s int) {
 }
 `)
 	tmp := t.TempDir()
-	goFile, gotyFile := filepath.Join(tmp, "p.go"), filepath.Join(tmp, "p.goty")
+	goFile, gotyFile := filepath.Join(tmp, "p.go"), filepath.Join(tmp, "p.gty")
 	if err := os.WriteFile(goFile, src, 0o644); err != nil {
 		t.Fatal(err)
 	}

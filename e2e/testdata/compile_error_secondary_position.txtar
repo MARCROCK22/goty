@@ -7,7 +7,7 @@ exit 1
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 var x int
@@ -16,5 +16,5 @@ var x string
 func main() {}
 -- want/stderr --
 # example.com/m
-./main.goty:4:5: x redeclared in this block
-	./main.goty:3:5: other declaration of x
+./main.gty:4:5: x redeclared in this block
+	./main.gty:3:5: other declaration of x

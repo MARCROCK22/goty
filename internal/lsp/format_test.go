@@ -78,11 +78,11 @@ func TestLineEditsRandom(t *testing.T) {
 	}
 }
 
-// TestFormatting checks that goty-lsp formats .goty files itself, from the
+// TestFormatting checks that goty-lsp formats .gty files itself, from the
 // editor's text, and leaves .go files to gopls.
 func TestFormatting(t *testing.T) {
 	dir := t.TempDir()
-	a, b := filepath.Join(dir, "a.goty"), filepath.Join(dir, "b.go")
+	a, b := filepath.Join(dir, "a.gty"), filepath.Join(dir, "b.go")
 	writeFile(t, filepath.Join(dir, "go.mod"), "module w\n")
 	writeFile(t, a, "package w\n\nvar  A = 1\n")
 	editor, gopls, _ := startProxy(t)
@@ -108,7 +108,7 @@ func TestFormatting(t *testing.T) {
 	// A file the editor does not have open is formatted as it is on disk.
 	format(a)
 	answer(obj{"result": []obj{{"range": rng(2, 4, 2, 5), "newText": ""}}})
-	outside := filepath.Join(t.TempDir(), "x.goty")
+	outside := filepath.Join(t.TempDir(), "x.gty")
 	writeFile(t, outside, "package  x\n")
 	format(outside)
 	answer(obj{"result": []obj{{"range": rng(0, 8, 0, 9), "newText": ""}}})

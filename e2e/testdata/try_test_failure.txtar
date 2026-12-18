@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib_test.goty --
+-- lib_test.gty --
 package lib
 
 import (
@@ -30,5 +30,5 @@ func TestSum(t *testing.T) {
 	}
 }
 -- match/stdout --
-^    lib_test\.goty:12: 6 is too much$
-^    lib_test\.goty:20: item "x": strconv\.Atoi: parsing "x": invalid syntax$
+^    lib_test\.gty:12: 6 is too much$
+^    lib_test\.gty:20: item "x": strconv\.Atoi: parsing "x": invalid syntax$

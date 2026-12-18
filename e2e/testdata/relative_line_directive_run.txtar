@@ -1,11 +1,11 @@
-# Runtime positions under a relative //line or /*line*/ directive in a .goty
-# file point next to the .goty file, as they would for a .go file.
+# Runtime positions under a relative //line or /*line*/ directive in a .gty
+# file point next to the .gty file, as they would for a .go file.
 goty run .
 -- go.mod --
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import "runtime"

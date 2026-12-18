@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- cgo.goty --
+-- cgo.gty --
 package m
 
 // static void take(void *p) {}
@@ -37,4 +37,4 @@ FAIL
 -- want/stderr --
 # example.com/m
 # [example.com/m]
-./cgo.goty:16:9: possibly passing Go type with embedded pointer to C
+./cgo.gty:16:9: possibly passing Go type with embedded pointer to C

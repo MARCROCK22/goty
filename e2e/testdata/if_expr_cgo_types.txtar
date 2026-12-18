@@ -11,7 +11,7 @@ typedef struct { int x, y; } point;
 struct pair { point a; unsigned char b; };
 enum color { RED, GREEN = 5 };
 static point make_point(int x, int y) { point p = {x, y}; return p; }
--- point/point.goty --
+-- point/point.gty --
 package point
 
 /*
@@ -44,7 +44,7 @@ func String(s string, ok bool) string {
 }
 
 func pair() (C.struct_pair, error) { return C.struct_pair{b: 'c'}, nil }
--- point/other.goty --
+-- point/other.gty --
 package point
 
 func b(ok bool) byte {
@@ -53,7 +53,7 @@ func b(ok bool) byte {
 	a := if ok { p.a } else { p.a }
 	return byte(q) + byte(a.x)
 }
--- main.goty --
+-- main.gty --
 package main
 
 import (

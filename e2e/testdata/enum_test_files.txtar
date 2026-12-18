@@ -4,7 +4,7 @@ goty test -v ./...
 module example.com/m
 
 go 1.27
--- p.goty --
+-- p.gty --
 package p
 
 enum Level { Low, High }
@@ -23,7 +23,7 @@ func (t Tree[T]) Walk(f func(T)) {
 		}
 	}
 }
--- in_test.goty --
+-- in_test.gty --
 package p
 
 import "testing"
@@ -38,7 +38,7 @@ func TestIn(t *testing.T) {
 	}
 	t.Log(step.Two, Level.High, level(step.One))
 }
--- plain_test.goty --
+-- plain_test.gty --
 package p
 
 func level(s step) Level {
@@ -49,7 +49,7 @@ func level(s step) Level {
 }
 
 func (s step) next() step { return step.Two }
--- out_test.goty --
+-- out_test.gty --
 package p_test
 
 import (
@@ -63,7 +63,7 @@ func TestOut(t *testing.T) {
 		t.Log(match l { Low => "low", High => "high" })
 	}
 }
--- plain_out_test.goty --
+-- plain_out_test.gty --
 package p_test
 
 import (
@@ -77,8 +77,8 @@ func Example() {
 	// Output: High
 }
 -- match/stdout --
-^    in_test\.goty:13: Two High Low$
-^    out_test\.goty:11: low$
-^    out_test\.goty:11: high$
+^    in_test\.gty:13: Two High Low$
+^    out_test\.gty:11: low$
+^    out_test\.gty:11: high$
 ^--- PASS: Example
 ^ok

@@ -1,4 +1,4 @@
-// goty-lsp is the language server for goty: it serves .go and .goty files
+// goty-lsp is the language server for goty: it serves .go and .gty files
 // over standard input and output, wrapping gopls.
 //
 // Usage:

@@ -157,6 +157,9 @@ func (s *gotySession) waitHover(name, mark, want string) {
 // open opens a file in the editor.
 func (s *gotySession) open(name string) {
 	lang := strings.TrimPrefix(filepath.Ext(name), ".")
+	if lang == "gty" {
+		lang = "goty"
+	}
 	s.version++
 	s.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
 		"uri": s.uri(name), "languageId": lang, "version": s.version, "text": s.texts[name],
@@ -212,7 +215,7 @@ func startGotySession(t *testing.T, files map[string]string) (*gotySession, <-ch
 func TestGoplsGoty(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"lib.goty": `package m
+		"lib.gty": `package m
 
 import "fmt"
 
@@ -227,7 +230,7 @@ func Pick(ok bool, a, b int) int {
 func Twice(x int) int { return x * 2 }
 `,
 		"main.go": "package m\n\nfunc use() int { return Pick(true, 1, 2) + Twice(3) }\n",
-		"bad.goty": `package m
+		"bad.gty": `package m
 
 func bad(ok bool) {
 	x := if ok { 1 } else { "one" }
@@ -236,44 +239,44 @@ func bad(ok bool) {
 }
 `,
 	})
-	s.wait("bad.goty",
-		`bad.goty:4:if ok { 1 } else { "one" }: the branches of the if expression have different types: untyped int and untyped string`,
-		`bad.goty:5:"a": cannot use "a" (untyped string constant) as int value in variable declaration`)
+	s.wait("bad.gty",
+		`bad.gty:4:if ok { 1 } else { "one" }: the branches of the if expression have different types: untyped int and untyped string`,
+		`bad.gty:5:"a": cannot use "a" (untyped string constant) as int value in variable declaration`)
 
 	s.open("main.go")
-	s.open("lib.goty")
-	s.wait("lib.goty")
+	s.open("lib.gty")
+	s.wait("lib.gty")
 
-	if h := s.hover("lib.goty", "n| := if"); !strings.Contains(h, "var n int") {
+	if h := s.hover("lib.gty", "n| := if"); !strings.Contains(h, "var n int") {
 		t.Errorf("hover of n: %q", h)
 	}
-	if h := s.hover("lib.goty", "b + Twi|ce(a)"); !strings.Contains(h, "Twice doubles x.") {
+	if h := s.hover("lib.gty", "b + Twi|ce(a)"); !strings.Contains(h, "Twice doubles x.") {
 		t.Errorf("hover of Twice: %q", h)
 	}
-	if h := s.hover("lib.goty", "n := i|f ok"); h != "" {
+	if h := s.hover("lib.gty", "n := i|f ok"); h != "" {
 		t.Errorf("hover of if: %q", h)
 	}
-	if got := s.places("textDocument/definition", s.params("lib.goty", "b + Twi|ce(a)")); !slices.Equal(got, []string{"lib.goty:13:Twice"}) {
+	if got := s.places("textDocument/definition", s.params("lib.gty", "b + Twi|ce(a)")); !slices.Equal(got, []string{"lib.gty:13:Twice"}) {
 		t.Errorf("definition: %q", got)
 	}
 	params := s.params("main.go", "+ Tw|ice(3)")
 	params["context"] = map[string]any{"includeDeclaration": true}
-	if got := s.places("textDocument/references", params); !slices.Equal(got, []string{"lib.goty:13:Twice", "lib.goty:7:Twice", "main.go:3:Twice"}) {
+	if got := s.places("textDocument/references", params); !slices.Equal(got, []string{"lib.gty:13:Twice", "lib.gty:7:Twice", "main.go:3:Twice"}) {
 		t.Errorf("references: %q", got)
 	}
 	for _, mark := range []string{"b + Twi|ce(a)", "func Twi|ce(x"} {
-		if got := s.rename("lib.goty", mark, "Double"); !slices.Equal(got, []string{"lib.goty:12:Twice=Double", "lib.goty:13:Twice=Double", "lib.goty:7:Twice=Double", "main.go:3:Twice=Double"}) {
+		if got := s.rename("lib.gty", mark, "Double"); !slices.Equal(got, []string{"lib.gty:12:Twice=Double", "lib.gty:13:Twice=Double", "lib.gty:7:Twice=Double", "main.go:3:Twice=Double"}) {
 			t.Errorf("rename at %s: %q", mark, got)
 		}
 	}
-	if got := s.rename("lib.goty", "a|, b int", "c"); !slices.Equal(got, []string{"lib.goty:6:a=c", "lib.goty:7:a=c", "lib.goty:7:a=c"}) {
+	if got := s.rename("lib.gty", "a|, b int", "c"); !slices.Equal(got, []string{"lib.gty:6:a=c", "lib.gty:7:a=c", "lib.gty:7:a=c"}) {
 		t.Errorf("rename of a: %q", got)
 	}
-	doc := map[string]any{"textDocument": map[string]any{"uri": s.uri("lib.goty")}}
+	doc := map[string]any{"textDocument": map[string]any{"uri": s.uri("lib.gty")}}
 	var highlights []struct {
 		Range textRange `json:"range"`
 	}
-	json.Unmarshal(s.call("textDocument/documentHighlight", s.params("lib.goty", "{ a| }")), &highlights)
+	json.Unmarshal(s.call("textDocument/documentHighlight", s.params("lib.gty", "{ a| }")), &highlights)
 	if len(highlights) != 3 {
 		t.Errorf("highlights: %+v", highlights)
 	}
@@ -285,60 +288,60 @@ func bad(ok bool) {
 	if len(symbols) != 2 || symbols[0].Range != (textRange{position{5, 0}, position{9, 1}}) || symbols[1].Range != (textRange{position{12, 0}, position{12, 38}}) {
 		t.Errorf("symbols: %+v", symbols)
 	}
-	if got, want := s.tokens("lib.goty", doc["textDocument"]), []string{"7:n:variable", "7:if:keyword", "7:ok:parameter", "7:a:parameter", "7:else:keyword", "7:b:parameter", "7:+:operator", "7:Twice:function", "7:a:parameter"}; !slices.Equal(got["7"], want) {
+	if got, want := s.tokens("lib.gty", doc["textDocument"]), []string{"7:n:variable", "7:if:keyword", "7:ok:parameter", "7:a:parameter", "7:else:keyword", "7:b:parameter", "7:+:operator", "7:Twice:function", "7:a:parameter"}; !slices.Equal(got["7"], want) {
 		t.Errorf("semantic tokens of line 7: %q", got["7"])
 	}
 	var selections []struct {
 		Range textRange `json:"range"`
 	}
 	json.Unmarshal(s.call("textDocument/selectionRange", map[string]any{
-		"textDocument": doc["textDocument"], "positions": []any{s.at("lib.goty", "Twi|ce(a)"), s.at("lib.goty", "i|f ok { a")},
+		"textDocument": doc["textDocument"], "positions": []any{s.at("lib.gty", "Twi|ce(a)"), s.at("lib.gty", "i|f ok { a")},
 	}), &selections)
-	if len(selections) != 2 || s.place(s.uri("lib.goty"), selections[0].Range) != "lib.goty:7:Twice" || s.place(s.uri("lib.goty"), selections[1].Range) != "lib.goty:7:if ok { a } else { b + Twice(a) }" {
+	if len(selections) != 2 || s.place(s.uri("lib.gty"), selections[0].Range) != "lib.gty:7:Twice" || s.place(s.uri("lib.gty"), selections[1].Range) != "lib.gty:7:if ok { a } else { b + Twice(a) }" {
 		t.Errorf("selections: %+v", selections)
 	}
 
 	// The code changes: a branch while somebody writes it, with completion.
-	s.edit("lib.goty", "b + Twice(a)", "fmt.")
-	items := s.complete("lib.goty", "else { fmt.|")
+	s.edit("lib.gty", "b + Twice(a)", "fmt.")
+	items := s.complete("lib.gty", "else { fmt.|")
 	if !slices.Contains(items, "Sprintf") {
 		t.Errorf("completion after fmt.: %q", items)
 	}
-	s.edit("lib.goty", "{ fmt. }", "{ T }")
-	if items := s.complete("lib.goty", "else { T|"); !slices.Contains(items, "Twice") {
+	s.edit("lib.gty", "{ fmt. }", "{ T }")
+	if items := s.complete("lib.gty", "else { T|"); !slices.Contains(items, "Twice") {
 		t.Errorf("completion of T: %q", items)
 	}
-	s.wait("lib.goty", `lib.goty:7:T: undefined: T`)
-	s.edit("lib.goty", "{ T }", "{")
-	s.wait("lib.goty", `lib.goty:9:: expected '}' after the expression of the branch, found 'return'`)
-	s.edit("lib.goty", "else {\n", "else { b * 2 }\n")
-	s.wait("lib.goty")
+	s.wait("lib.gty", `lib.gty:7:T: undefined: T`)
+	s.edit("lib.gty", "{ T }", "{")
+	s.wait("lib.gty", `lib.gty:9:: expected '}' after the expression of the branch, found 'return'`)
+	s.edit("lib.gty", "else {\n", "else { b * 2 }\n")
+	s.wait("lib.gty")
 
 	// The types come from another file, and from a package that nobody imported.
 	s.edit("main.go", "func use()", "var big int64 = 3\n\nfunc use()")
-	s.edit("lib.goty", "{ b * 2 }", "{ big }")
-	s.wait("lib.goty", `lib.goty:7:if ok { a } else { big }: the branches of the if expression have different types: int and int64`)
+	s.edit("lib.gty", "{ b * 2 }", "{ big }")
+	s.wait("lib.gty", `lib.gty:7:if ok { a } else { big }: the branches of the if expression have different types: int and int64`)
 	s.edit("main.go", "big int64", "big int")
-	s.wait("lib.goty")
-	if h := s.hover("lib.goty", "n| := if"); !strings.Contains(h, "var n int") {
+	s.wait("lib.gty")
+	if h := s.hover("lib.gty", "n| := if"); !strings.Contains(h, "var n int") {
 		t.Errorf("hover of n: %q", h)
 	}
-	s.edit("lib.goty", `import "fmt"`, `import (
+	s.edit("lib.gty", `import "fmt"`, `import (
 	"fmt"
 	"time"
 )`)
-	s.edit("lib.goty", "n := if ok { a } else { big }", "n := if ok { time.Second } else { 2 * time.Minute }")
-	s.edit("lib.goty", "return n\n", "return int(n.Seconds())\n")
-	s.wait("lib.goty")
-	s.waitHover("lib.goty", "n| := if", "var n time.Duration")
+	s.edit("lib.gty", "n := if ok { a } else { big }", "n := if ok { time.Second } else { 2 * time.Minute }")
+	s.edit("lib.gty", "return n\n", "return int(n.Seconds())\n")
+	s.wait("lib.gty")
+	s.waitHover("lib.gty", "n| := if", "var n time.Duration")
 
-	// A package that did not exist, whose types come from a .goty file.
-	writeFile(t, filepath.Join(s.dir, "sub", "sub.goty"), "package sub\n\ntype Size uint8\n\nfunc Of(big bool) Size { return if big { 2 } else { 1 } }\n")
-	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("sub/sub.goty"), "type": 1}}})
-	s.edit("lib.goty", "\"time\"\n", "\"time\"\n\n\t\"example.com/m/sub\"\n")
-	s.edit("lib.goty", "return int(n.Seconds())\n", "size := if ok { sub.Of(true) } else { 0 }\n\treturn int(n) + int(size)\n")
-	s.waitHover("lib.goty", "size| := if", "var size sub.Size")
-	s.wait("lib.goty")
+	// A package that did not exist, whose types come from a .gty file.
+	writeFile(t, filepath.Join(s.dir, "sub", "sub.gty"), "package sub\n\ntype Size uint8\n\nfunc Of(big bool) Size { return if big { 2 } else { 1 } }\n")
+	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("sub/sub.gty"), "type": 1}}})
+	s.edit("lib.gty", "\"time\"\n", "\"time\"\n\n\t\"example.com/m/sub\"\n")
+	s.edit("lib.gty", "return int(n.Seconds())\n", "size := if ok { sub.Of(true) } else { 0 }\n\treturn int(n) + int(size)\n")
+	s.waitHover("lib.gty", "size| := if", "var size sub.Size")
+	s.wait("lib.gty")
 	s.stop(served)
 }
 
@@ -397,7 +400,7 @@ func (s *gotySession) apply(action json.RawMessage) {
 func TestGoplsGotyActions(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"x.goty": `package m
+		"x.gty": `package m
 
 func f(ok bool, s []int) int {
 	n := if ok { strings.Count("a", "b") } else { len(s) }
@@ -405,7 +408,7 @@ func f(ok bool, s []int) int {
 	return n + if ok { 1 } else { 2 }
 }
 `,
-		"x_test.goty": `package m
+		"x_test.gty": `package m
 
 import "testing"
 
@@ -417,40 +420,40 @@ func TestF(t *testing.T) {
 }
 `,
 	})
-	s.open("x.goty")
-	s.open("x_test.goty")
-	s.wait("x.goty", `x.goty:4:strings: undefined: strings`, `x.goty:5:missing: undefined: missing`)
+	s.open("x.gty")
+	s.open("x_test.gty")
+	s.wait("x.gty", `x.gty:4:strings: undefined: strings`, `x.gty:5:missing: undefined: missing`)
 
 	// The import goes in its place.
-	imports := s.actions("x.goty", "|package m", "|package m")["Organize Imports"]
+	imports := s.actions("x.gty", "|package m", "|package m")["Organize Imports"]
 	if imports == nil {
 		t.Fatal("no Organize Imports")
 	}
 	s.apply(imports)
-	if want := "package m\n\nimport \"strings\"\n\nfunc f("; !strings.HasPrefix(s.texts["x.goty"], want) {
-		t.Errorf("after Organize Imports: %s", s.texts["x.goty"])
+	if want := "package m\n\nimport \"strings\"\n\nfunc f("; !strings.HasPrefix(s.texts["x.gty"], want) {
+		t.Errorf("after Organize Imports: %s", s.texts["x.gty"])
 	}
-	s.wait("x.goty", `x.goty:7:missing: undefined: missing`)
+	s.wait("x.gty", `x.gty:7:missing: undefined: missing`)
 
 	// A quick fix for an error that goty-lsp has reported.
-	missing := textRange{s.at("x.goty", "|missing"), s.at("x.goty", "missing|")}
-	fix := s.actions("x.goty", "|missing", "missing|", map[string]any{
+	missing := textRange{s.at("x.gty", "|missing"), s.at("x.gty", "missing|")}
+	fix := s.actions("x.gty", "|missing", "missing|", map[string]any{
 		"source": "compiler", "severity": 1, "message": "undefined: missing", "range": missing,
 	})["Create function missing"]
 	if fix == nil {
 		t.Fatal("no Create function missing")
 	}
 	s.apply(fix)
-	if want := "\nfunc missing(n int, s string) {\n\tpanic(\"unimplemented\")\n}\n"; !strings.HasSuffix(s.texts["x.goty"], want) {
-		t.Errorf("after Create function: %s", s.texts["x.goty"])
+	if want := "\nfunc missing(n int, s string) {\n\tpanic(\"unimplemented\")\n}\n"; !strings.HasSuffix(s.texts["x.gty"], want) {
+		t.Errorf("after Create function: %s", s.texts["x.gty"])
 	}
-	s.wait("x.goty")
-	s.wait("x_test.goty", `x_test.goty:8:t.Errorf("f = %d", got, want): (*testing.common).Errorf call needs 1 arg but has 2 args`)
+	s.wait("x.gty")
+	s.wait("x_test.gty", `x_test.gty:8:t.Errorf("f = %d", got, want): (*testing.common).Errorf call needs 1 arg but has 2 args`)
 
 	// What gopls would do to the statements of the translation has no place in
 	// an expression.
 	refused := 0
-	for title, action := range s.actions("x.goty", "{ |strings.Count", `"b")| }`) {
+	for title, action := range s.actions("x.gty", "{ |strings.Count", `"b")| }`) {
 		if strings.Contains(title, "Extract") {
 			if m := s.request("codeAction/resolve", action); !strings.Contains(string(m.Error), errAddedCode.Error()) {
 				t.Errorf("%s in a branch: %s %s", title, m.Result, m.Error)
@@ -461,7 +464,7 @@ func TestF(t *testing.T) {
 	if refused == 0 {
 		t.Error("gopls does not offer to extract a branch: the test needs another action")
 	}
-	for title := range s.actions("x.goty", "n :|= if", "n :|= if") {
+	for title := range s.actions("x.gty", "n :|= if", "n :|= if") {
 		if strings.Contains(title, "Extract") || strings.Contains(title, "Invert") {
 			t.Errorf("action %s in added code", title)
 		}
@@ -473,22 +476,22 @@ func TestF(t *testing.T) {
 // a module that the go command cannot load.
 func TestGoplsGotyPlaces(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
-		"main.goty":  "package main\n\nfunc main() { n := if size > 1 { size } else { 1 }; println(n, if size > 2 { 1 } else { \"a\" }) }\n",
+		"main.gty":   "package main\n\nfunc main() { n := if size > 1 { size } else { 1 }; println(n, if size > 2 { 1 } else { \"a\" }) }\n",
 		"size.go":    "package main\n\nvar size uint = 3\n",
 		"mod/go.mod": "module example.com/mod\n\ngo 1.27\n\nrequire (\n",
-		"mod/x.goty": "package mod\n\nvar n = if true { 1 } else { 2 }\n",
+		"mod/x.gty":  "package mod\n\nvar n = if true { 1 } else { 2 }\n",
 	})
-	s.open("main.goty")
-	s.wait("main.goty", `main.goty:3:if size > 2 { 1 } else { "a" }: the branches of the if expression have different types: untyped int and untyped string`)
-	s.waitHover("main.goty", "n| := if", "var n uint")
+	s.open("main.gty")
+	s.wait("main.gty", `main.gty:3:if size > 2 { 1 } else { "a" }: the branches of the if expression have different types: untyped int and untyped string`)
+	s.waitHover("main.gty", "n| := if", "var n uint")
 
-	s.open("mod/x.goty")
-	s.waitDiagnostics(s.uri("mod/x.goty"), nil, func(d publishedDiagnostics) bool {
+	s.open("mod/x.gty")
+	s.waitDiagnostics(s.uri("mod/x.gty"), nil, func(d publishedDiagnostics) bool {
 		return len(d.Diagnostics) > 0 && strings.Contains(d.Diagnostics[0].Message, "goty cannot find the types in the package: ")
 	})
 	writeFile(t, filepath.Join(s.dir, "mod", "go.mod"), "module example.com/mod\n\ngo 1.27\n")
 	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("mod/go.mod"), "type": 2}}})
-	s.waitHover("mod/x.goty", "var n| = if", "var n int")
+	s.waitHover("mod/x.gty", "var n| = if", "var n int")
 	s.notify("shutdown", nil)
 	_ = served
 }
@@ -500,7 +503,7 @@ func TestGoplsGotyCgo(t *testing.T) {
 	}
 	s, served := startGotySession(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"c.goty": `package m
+		"c.gty": `package m
 
 // static int one(void) { return 1; }
 import "C"
@@ -511,27 +514,27 @@ func One(ok bool) C.int {
 }
 `,
 	})
-	s.open("c.goty")
-	s.waitHover("c.goty", "n| := if", "var n _Ctype_int")
-	s.wait("c.goty")
+	s.open("c.gty")
+	s.waitHover("c.gty", "n| := if", "var n _Ctype_int")
+	s.wait("c.gty")
 
 	// Other C code, and another use of it.
-	s.edit("c.goty", "return 1; }", "return 1; }\n// static double half(int x) { return x / 2.0; }")
-	s.edit("c.goty", "\treturn n\n", "\th := if ok { C.half(n) } else { 0 }\n\tprintln(h)\n\treturn n\n")
-	s.wait("c.goty")
+	s.edit("c.gty", "return 1; }", "return 1; }\n// static double half(int x) { return x / 2.0; }")
+	s.edit("c.gty", "\treturn n\n", "\th := if ok { C.half(n) } else { 0 }\n\tprintln(h)\n\treturn n\n")
+	s.wait("c.gty")
 	// gopls finds out when somebody asks it to.
 	var lenses []struct {
 		Command json.RawMessage `json:"command"`
 	}
-	json.Unmarshal(s.call("textDocument/codeLens", map[string]any{"textDocument": map[string]any{"uri": s.uri("c.goty")}}), &lenses)
+	json.Unmarshal(s.call("textDocument/codeLens", map[string]any{"textDocument": map[string]any{"uri": s.uri("c.gty")}}), &lenses)
 	for _, l := range lenses {
 		if strings.Contains(string(l.Command), "regenerate_cgo") {
 			s.call("workspace/executeCommand", l.Command)
 		}
 	}
-	s.waitHover("c.goty", "h| := if", "var h _Ctype_double")
-	s.edit("c.goty", "{ 0 }", `{ "a" }`)
-	s.wait("c.goty", `c.goty:9:if ok { C.half(n) } else { "a" }: the branches of the if expression have different types: C.double and untyped string`)
+	s.waitHover("c.gty", "h| := if", "var h _Ctype_double")
+	s.edit("c.gty", "{ 0 }", `{ "a" }`)
+	s.wait("c.gty", `c.gty:9:if ok { C.half(n) } else { "a" }: the branches of the if expression have different types: C.double and untyped string`)
 	s.stop(served)
 }
 
@@ -542,7 +545,7 @@ func TestGoplsNoModule(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			lines := func(s string) string { return strings.ReplaceAll(s, "\n", eol) }
 			s, served := startGotySession(t, map[string]string{
-				"main.goty": lines(`package main
+				"main.gty": lines(`package main
 
 import ("fmt")
 
@@ -551,26 +554,26 @@ func main() {
 	fmt.Println(value)
 `),
 			})
-			s.open("main.goty")
-			s.wait("main.goty", "main.goty:8:: expected ';', found 'EOF'")
-			if items := s.complete("main.goty", "fmt.Print|ln"); !slices.Contains(items, "Printf") {
+			s.open("main.gty")
+			s.wait("main.gty", "main.gty:8:: expected ';', found 'EOF'")
+			if items := s.complete("main.gty", "fmt.Print|ln"); !slices.Contains(items, "Printf") {
 				t.Errorf("completion of fmt.Print: %q", items)
 			}
-			s.edit("main.goty", "fmt.Println(value)", lines("fmt.Println(value)\n\tstrings.\n}"))
-			if items := s.complete("main.goty", "strings.|"); !slices.Contains(items, "ToUpper") {
+			s.edit("main.gty", "fmt.Println(value)", lines("fmt.Println(value)\n\tstrings.\n}"))
+			if items := s.complete("main.gty", "strings.|"); !slices.Contains(items, "ToUpper") {
 				t.Errorf("completion of a package that is not imported: %q", items)
 			}
-			s.edit("main.goty", "strings.", "os.Exit(value)")
-			s.wait("main.goty", "main.goty:8:os: undefined: os")
-			s.waitHover("main.goty", "val|ue := if", "var value int")
-			fix := s.actions("main.goty", "|package main", "|package main")["Organize Imports"]
+			s.edit("main.gty", "strings.", "os.Exit(value)")
+			s.wait("main.gty", "main.gty:8:os: undefined: os")
+			s.waitHover("main.gty", "val|ue := if", "var value int")
+			fix := s.actions("main.gty", "|package main", "|package main")["Organize Imports"]
 			if fix == nil {
 				t.Fatal("no Organize Imports")
 			}
 			s.apply(fix)
-			s.wait("main.goty")
-			if got := s.places("textDocument/definition", s.params("main.goty", "Exit(val|ue)")); !slices.Equal(got, []string{"main.goty:9:value"}) {
-				t.Errorf("definition: %q\n%s", got, s.texts["main.goty"])
+			s.wait("main.gty")
+			if got := s.places("textDocument/definition", s.params("main.gty", "Exit(val|ue)")); !slices.Equal(got, []string{"main.gty:9:value"}) {
+				t.Errorf("definition: %q\n%s", got, s.texts["main.gty"])
 			}
 			s.stop(served)
 		})

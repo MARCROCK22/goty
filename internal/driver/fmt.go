@@ -19,7 +19,7 @@ const (
 	fmtUsageLine = `usage: goty fmt [-n] [-x] [-l] [-w] [-d] [-e] [-s] [-r rule] [packages or files]
 `
 	fmtUsage = fmtUsageLine + `
-goty fmt formats the .go and .goty files of the packages, as go fmt does with
+goty fmt formats the .go and .gty files of the packages, as go fmt does with
 the .go files: it rewrites them and prints the names of the ones it changes. It
 also takes files, from any directory, and - for the standard input.
 
@@ -103,7 +103,7 @@ func parseFmt(args, goflags []string) (*fmtFlags, []string, error) {
 }
 
 // runFmt runs goty fmt with args, the arguments after "fmt". It reports that
-// it did not handle the command if it is one for go fmt: there are no .goty
+// it did not handle the command if it is one for go fmt: there are no .gty
 // files and no flag go fmt does not have.
 func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, stderr io.Writer) (code int, handled bool) {
 	f, names, err := parseFmt(args, goflags)
@@ -125,7 +125,7 @@ func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, 
 	for _, name := range names {
 		isGo := strings.HasSuffix(name, ".go")
 		onlyGo = onlyGo && isGo
-		onlyFiles = onlyFiles && (isGo || strings.HasSuffix(name, ".goty") || name == gofmt.Stdin)
+		onlyFiles = onlyFiles && (isGo || strings.HasSuffix(name, ".gty") || name == gofmt.Stdin)
 	}
 	if onlyGo && !f.extended {
 		return 0, false
@@ -202,7 +202,7 @@ const fmtListTemplate = `{{printf "P%q" .Dir}}
 	`{{range .XTestGoFiles}}{{printf "F%q\n" .}}{{end}}`
 
 // packageFiles returns the files of the packages called names, as go fmt
-// finds them, with the .goty files in the place of their virtual .go files.
+// finds them, with the .gty files in the place of their virtual .go files.
 // Like go fmt, it reports packages with errors and goes on: failed is then
 // set. It reports that it did not handle the command if go fmt must: see
 // runFmt.
@@ -210,7 +210,7 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 	var gotyArgs []string
 	names = slices.Clone(names)
 	for i, name := range names {
-		if strings.HasSuffix(name, ".goty") {
+		if strings.HasSuffix(name, ".gty") {
 			gotyArgs = append(gotyArgs, name)
 			names[i] = goName(name)
 		}

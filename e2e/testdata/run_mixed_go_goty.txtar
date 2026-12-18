@@ -1,4 +1,4 @@
-# .go and .goty files in the same package call each other.
+# .go and .gty files in the same package call each other.
 goty run .
 -- go.mod --
 module example.com/mixed
@@ -12,7 +12,7 @@ import "fmt"
 func main() {
 	fmt.Println(fromGoty())
 }
--- helper.goty --
+-- helper.gty --
 package main
 
 func fromGoty() string {

@@ -1,6 +1,6 @@
-# goty run with a single .goty file and no module.
-goty run hello.goty
--- hello.goty --
+# goty run with a single .gty file and no module.
+goty run hello.gty
+-- hello.gty --
 package main
 
 import "fmt"
