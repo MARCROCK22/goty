@@ -131,12 +131,23 @@ func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, 
 		return 0, false
 	}
 
+	workDir, err := filepath.Abs(f.chdir)
+	if err != nil {
+		return fail(err)
+	}
 	files, failed := names, false
-	if !onlyFiles {
-		workDir, err := filepath.Abs(f.chdir)
-		if err != nil {
-			return fail(err)
+	if onlyFiles && !f.extended {
+		// go fmt sorts the files, and prints its own names for them.
+		files = nil
+		for _, name := range names {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(workDir, name)
+			}
+			files = append(files, shortPath(workDir, filepath.Clean(name)))
 		}
+		slices.Sort(files)
+	}
+	if !onlyFiles {
 		files, failed, handled, err = packageFiles(goBin, workDir, f, names, env, stderr)
 		if err != nil {
 			return fail(err)

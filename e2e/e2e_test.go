@@ -13,7 +13,8 @@
 //	exists PATH      PATH must exist after the command
 //	absent GLOB      nothing may match GLOB after the command
 //
-// $WORK in arguments, env values and paths expands to the scenario directory.
+// $WORK in arguments, env values and paths expands to the scenario directory,
+// and $EXE to the extension of programs.
 //
 // Expected output lives in special archive files:
 //
@@ -22,7 +23,8 @@
 //	                             match some line of the output
 //
 // A stream with neither file must be empty. Before comparing, the scenario
-// directory in the output is replaced by $WORK.
+// directory in the output is replaced by $WORK and, on Windows, the rest of the
+// output is changed to what it would be elsewhere: see normalizeOutput.
 //
 // Two more kinds of archive files are not written into the directory either:
 //
@@ -52,6 +54,9 @@ var (
 	gotyBin string
 	gocache string // private build cache; see testutil.Workspace
 )
+
+// exe is the extension of programs.
+var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]
 
 func TestMain(m *testing.M) {
 	ws, err := testutil.NewWorkspace("e2e")
@@ -189,7 +194,7 @@ func runScenario(t *testing.T, sc *scenario) {
 	}
 
 	work := t.TempDir()
-	expand := func(s string) string { return strings.ReplaceAll(s, "$WORK", work) }
+	expand := strings.NewReplacer("$WORK", work, "$EXE", exe).Replace
 	for _, f := range sc.files {
 		path := filepath.Join(work, filepath.FromSlash(f.name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -221,8 +226,8 @@ func runScenario(t *testing.T, sc *scenario) {
 	exit := exitCode(t, cmd.Run())
 
 	outputs := map[string]string{
-		"stdout": normalize(stdout.String(), work),
-		"stderr": normalize(stderr.String(), work),
+		"stdout": normalizeOutput(stdout.String(), work),
+		"stderr": normalizeOutput(stderr.String(), work),
 	}
 	failed := false
 	if exit != sc.exit {
@@ -289,6 +294,7 @@ func baseEnv() []string {
 		"GOWORK=",
 		"GOCACHE="+gocache,
 		"XDG_CACHE_HOME="+gocache, // for goty's own cache
+		"LocalAppData="+gocache,   // the same on Windows
 	)
 }
 
@@ -311,7 +317,23 @@ func normalize(s, work string) string {
 	if real, err := filepath.EvalSymlinks(work); err == nil && real != work {
 		s = strings.ReplaceAll(s, real, "$WORK")
 	}
-	return strings.ReplaceAll(s, work, "$WORK")
+	s = strings.ReplaceAll(s, work, "$WORK")
+	return strings.ReplaceAll(s, filepath.ToSlash(work), "$WORK") // in stack traces on Windows
+}
+
+var windowsPath = regexp.MustCompile(`[\w$.-]+(\\{1,2}[\w.-]+)+\.\w+\b`)
+
+// normalizeOutput is normalize for what a command prints: on Windows it also
+// writes paths to files with slashes, and vet for vet.exe.
+func normalizeOutput(s, work string) string {
+	s = normalize(s, work)
+	if runtime.GOOS != "windows" {
+		return s
+	}
+	s = windowsPath.ReplaceAllStringFunc(s, func(path string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(path, `\\`, `/`), `\`, `/`)
+	})
+	return strings.ReplaceAll(s, "vet.exe: ", "vet: ")
 }
 
 // TestBuildThenRunBinary checks that a binary built by goty runs and that its
@@ -320,25 +342,25 @@ func TestBuildThenRunBinary(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/app\n\ngo 1.21\n")
 	writeFile(t, filepath.Join(work, "main.goty"), "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif len(os.Args) > 1 {\n\t\tpanic(\"asked to panic\")\n\t}\n\tfmt.Println(\"built by goty\")\n}\n")
-	exe := filepath.Join(work, "app")
+	app := filepath.Join(work, "app"+exe)
 
-	cmd := exec.Command(gotyBin, "build", "-o", exe, ".")
+	cmd := exec.Command(gotyBin, "build", "-o", app, ".")
 	cmd.Dir = work
 	cmd.Env = baseEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("goty build: %v\n%s", err, out)
 	}
 
-	out, err := exec.Command(exe).CombinedOutput()
+	out, err := exec.Command(app).CombinedOutput()
 	if err != nil || string(out) != "built by goty\n" {
 		t.Errorf("running the binary: err=%v, output %q, want %q", err, out, "built by goty\n")
 	}
 
-	out, err = exec.Command(exe, "panic").CombinedOutput()
+	out, err = exec.Command(app, "panic").CombinedOutput()
 	if err == nil {
 		t.Fatal("binary did not panic")
 	}
-	want := filepath.Join(work, "main.goty") + ":10"
+	want := filepath.ToSlash(filepath.Join(work, "main.goty")) + ":10"
 	if !strings.Contains(string(out), want) {
 		t.Errorf("panic trace does not mention %s:\n%s", want, out)
 	}
@@ -362,19 +384,19 @@ func TestGotyNamedGo(t *testing.T) {
 	if err := os.Symlink(gotyBin, filepath.Join(bin, "go")); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(work, "app")
+	app := filepath.Join(work, "app")
 
 	// The timeout stops goty if it runs itself as go, forever.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(bin, "go"), "build", "-o", exe, ".")
+	cmd := exec.CommandContext(ctx, filepath.Join(bin, "go"), "build", "-o", app, ".")
 	cmd.Dir = work
 	cmd.Env = append(baseEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("go build through goty: %v\n%s", err, out)
 	}
-	out, err = exec.Command(exe).CombinedOutput()
+	out, err = exec.Command(app).CombinedOutput()
 	if err != nil || string(out) != "3\n" {
 		t.Errorf("running the binary: err=%v, output %q, want %q", err, out, "3\n")
 	}

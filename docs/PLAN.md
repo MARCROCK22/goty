@@ -262,5 +262,11 @@ see the `.goty` files.
   it adds about 450 ms, most of it to type-check its package again with the ones
   before it in a chain of 50: if that becomes a problem, the packages that go has
   already compiled could come from its export data.
+- 2026-12-18: Windows. With VS Code on Windows, goty-lsp gave almost nothing in
+  `.goty` files: VS Code writes `file:///c%3A/…` and gopls answers
+  `file:///C:/…`, so goty-lsp did not recognize the names of its virtual files in
+  the answers. Nothing had run there before, and the cross-compiled `go vet` does
+  not see that. CI now runs the tests and the extension, in a real VS Code, on
+  Windows too.
 - Pending for the next milestones: the `x.go`/`x.goty` conflict in `goty fmt`
   changes with `goty export`.

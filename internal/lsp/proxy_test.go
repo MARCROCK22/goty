@@ -31,10 +31,7 @@ func newPeer(t *testing.T, name string, r io.Reader, w io.Writer) *peer {
 				close(pe.in)
 				return
 			}
-			if pe.name == "editor" {
-				body = fromVSCode(body)
-			}
-			pe.in <- body
+			pe.in <- fromVSCode(body)
 		}
 	}()
 	return pe
@@ -59,7 +56,7 @@ func asVSCode(v any) any {
 }
 
 // fromVSCode returns a message with the URIs that asVSCode changes as they
-// were.
+// were. The proxy may pass them on to gopls, or back, either way.
 func fromVSCode(body []byte) []byte {
 	return vscodeDrive.ReplaceAllFunc(body, func(m []byte) []byte {
 		return []byte("file:///" + strings.ToUpper(string(m[8])) + ":")
