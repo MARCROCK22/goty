@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package p\n\nfunc f() (bool, error)\nfunc h() (int, error)\nfunc k() (func(), error)\nfunc a() (any, error)\nfunc g() error\nvar ok bool\nfunc m()error{defer(k()?)();return(nil)}")
