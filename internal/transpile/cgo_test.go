@@ -9,11 +9,14 @@ import (
 	"slices"
 	"testing"
 
+	"goty/internal/testutil"
 	"goty/internal/transpile"
 )
 
+var aGoty, bGo = testutil.AbsPath("/w/a.goty"), testutil.AbsPath("/w/b.go")
+
 func TestCgoSketch(t *testing.T) {
-	src := transpile.Parse(token.NewFileSet(), "/w/a.goty", []byte(`package p
+	src := transpile.Parse(token.NewFileSet(), aGoty, []byte(`package p
 
 import "fmt"
 
@@ -54,12 +57,12 @@ func f(ok bool) C.int {
 		return false
 	})
 	want := []string{
-		"/w/a.goty:10:18 point",
-		"/w/a.goty:12:17 int",
-		"/w/a.goty:13:15 f()",
-		"/w/a.goty:13:35 MAX",
-		"/w/a.goty:14:14 f",
-		"/w/a.goty:14:26 int()",
+		aGoty + ":10:18 point",
+		aGoty + ":12:17 int",
+		aGoty + ":13:15 f()",
+		aGoty + ":13:35 MAX",
+		aGoty + ":14:14 f",
+		aGoty + ":14:26 int()",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q\n%s", got, want, code)
@@ -70,7 +73,7 @@ func f(ok bool) C.int {
 // the errors that the compiler finds. For those, see the scenarios of package
 // e2e.
 func TestStub(t *testing.T) {
-	src := transpile.Parse(token.NewFileSet(), "/w/a.goty", []byte(`package p
+	src := transpile.Parse(token.NewFileSet(), aGoty, []byte(`package p
 
 import "C"
 
@@ -82,7 +85,7 @@ func f(ok bool) {
 	at := func(file string, line, col int) token.Position {
 		return token.Position{Filename: file, Line: line, Column: col}
 	}
-	stub := src.Stub([]transpile.StubError{{Pos: at("/w/a.goty", 6, 7), Number: 0}, {Pos: at("/w/a.goty", 7, 7), Number: 1}, {Pos: at("/w/b.go", 3, 1), Number: 2}})
+	stub := src.Stub([]transpile.StubError{{Pos: at(aGoty, 6, 7), Number: 0}, {Pos: at(aGoty, 7, 7), Number: 1}, {Pos: at(bGo, 3, 1), Number: 2}})
 	_, err := parser.ParseFile(token.NewFileSet(), "", stub.Go, 0)
 	var list scanner.ErrorList
 	errors.As(err, &list)
@@ -91,9 +94,9 @@ func f(ok bool) {
 		got = append(got, e.Error())
 	}
 	want := []string{
-		"/w/a.goty:6:7: expected ';', found goty_error_0",
-		"/w/a.goty:7:7: expected ';', found goty_error_1",
-		"/w/b.go:3:1: expected ';', found goty_error_2",
+		aGoty + ":6:7: expected ';', found goty_error_0",
+		aGoty + ":7:7: expected ';', found goty_error_1",
+		bGo + ":3:1: expected ';', found goty_error_2",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q\n%s", got, want, stub.Go)

@@ -60,7 +60,7 @@ func newLSPClient(t *testing.T, r io.Reader, w io.Writer) *lspClient {
 				return
 			}
 			var m message
-			if err := json.Unmarshal(body, &m); err != nil {
+			if err := json.Unmarshal(fromVSCode(body), &m); err != nil {
 				t.Errorf("client: %v in %s", err, body)
 				continue
 			}
@@ -96,7 +96,7 @@ func newLSPClient(t *testing.T, r io.Reader, w io.Writer) *lspClient {
 
 func (c *lspClient) notify(method string, params any) {
 	c.t.Helper()
-	if err := c.s.writeJSON(notification(method, params)); err != nil {
+	if err := c.s.writeJSON(asVSCode(notification(method, params))); err != nil {
 		c.t.Fatal(err)
 	}
 }
@@ -121,7 +121,7 @@ func (c *lspClient) request(method string, params any) message {
 	ch := make(chan message, 1)
 	c.calls[fmt.Sprint(id)] = ch
 	c.mu.Unlock()
-	if err := c.s.writeJSON(request{JSONRPC: "2.0", ID: id, Method: method, Params: params}); err != nil {
+	if err := c.s.writeJSON(asVSCode(request{JSONRPC: "2.0", ID: id, Method: method, Params: params})); err != nil {
 		c.t.Fatal(err)
 	}
 	select {

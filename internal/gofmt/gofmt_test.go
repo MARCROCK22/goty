@@ -136,7 +136,7 @@ func TestMatchesGofmt(t *testing.T) {
 		{"rewrite", 30, []string{"-l", "-d", "-r", "a[b:c] -> c[b:a]"}, Options{List: true, Diff: true, Rewrite: "a[b:c] -> c[b:a]"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			for batch := range slices.Chunk(sample(tt.every), 500) {
+			for batch := range slices.Chunk(sample(tt.every), 200) {
 				compare(t, "files from "+batch[0], run(t, "", tt.opts, batch...), runGofmt(t, "", append(tt.args, batch...)...))
 				if t.Failed() {
 					return
@@ -269,7 +269,7 @@ func TestWrite(t *testing.T) {
 	if got.stdout != wantOut {
 		t.Errorf("stdout %q, want %q", got.stdout, wantOut)
 	}
-	for _, want := range []string{broken + ":2:5: expected ", "missing.goty: no such file"} {
+	for _, want := range []string{broken + ":2:5: expected ", "missing.goty: " + testutil.NotExist()} {
 		if !strings.Contains(got.stderr, want) && runtime.GOOS != "windows" {
 			t.Errorf("stderr %q does not have %q", got.stderr, want)
 		}

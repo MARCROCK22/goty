@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,25 @@ import (
 	"sync"
 	"time"
 )
+
+// AbsPath returns an absolute path of this system for one with slashes, such as
+// /w/x.go: on Windows, C:\w\x.go.
+func AbsPath(path string) string {
+	if runtime.GOOS == "windows" {
+		path = "C:" + path
+	}
+	return filepath.FromSlash(path)
+}
+
+// NotExist returns what the system says of a file that does not exist.
+func NotExist() string {
+	_, err := os.Stat("a file that does not exist")
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) {
+		return "no error"
+	}
+	return pathErr.Err.Error()
+}
 
 var (
 	gorootOnce sync.Once

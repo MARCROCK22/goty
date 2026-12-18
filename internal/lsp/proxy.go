@@ -368,7 +368,7 @@ func (p *proxy) fromServer() error {
 					p.mu.Unlock()
 				}
 			}
-			body = p.mapResponse(m, body)
+			body = markCanceled(m, p.mapResponse(m, body))
 		} else if m.isRequest() {
 			if body, err = p.mapServerRequest(m, body); err != nil {
 				return err
@@ -449,7 +449,10 @@ func (p *proxy) workspaceRoots(dir string) []string {
 	}
 	// Keep the outermost directories: the walk from one finds the files of
 	// the others in it.
-	dirs := append([]string{dir}, strings.Split(strings.TrimSpace(string(out)), "\n")...)
+	dirs := []string{dir}
+	for line := range strings.Lines(string(out)) {
+		dirs = append(dirs, cleanDrive(strings.TrimSpace(line)))
+	}
 	var roots []string
 	for i, d := range dirs {
 		inner := slices.ContainsFunc(dirs, func(o string) bool { return o != d && inDir(d, o) })

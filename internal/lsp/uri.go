@@ -11,7 +11,7 @@ import (
 // pathFromURI returns the file path of a file URI, or "" if uri is not one.
 func pathFromURI(uri string) string {
 	// Most URIs need no decoding: messages are full of them.
-	if rest, ok := strings.CutPrefix(uri, "file:///"); ok && runtime.GOOS != "windows" && !strings.ContainsAny(rest, "%?#") {
+	if rest, ok := strings.CutPrefix(uri, "file:///"); ok && !onWindows && !strings.ContainsAny(rest, "%?#") {
 		return "/" + rest
 	}
 	u, err := url.Parse(uri)
@@ -19,10 +19,22 @@ func pathFromURI(uri string) string {
 		return ""
 	}
 	p := u.Path
-	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+	if onWindows && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
 		p = p[1:] // "/C:/dir" -> "C:/dir"
 	}
-	return filepath.FromSlash(p)
+	return cleanDrive(filepath.FromSlash(p))
+}
+
+const onWindows = runtime.GOOS == "windows"
+
+// cleanDrive returns an absolute path with its drive letter, if it has one, in
+// upper case, as gopls writes them all. VS Code writes them in lower case, and
+// paths have to be equal to be of the same file.
+func cleanDrive(path string) string {
+	if onWindows && len(path) >= 2 && path[1] == ':' && 'a' <= path[0] && path[0] <= 'z' {
+		return strings.ToUpper(path[:1]) + path[1:]
+	}
+	return path
 }
 
 // uriFromPath returns the file URI of an absolute path.
@@ -72,14 +84,8 @@ func (r renamer) rewrite(msg []byte) []byte {
 		for start > last && !tokenBoundary(msg[start-1]) {
 			start--
 		}
-		// A JSON escape such as \n can come right before a path in text;
-		// the path starts after it. (Paths and URIs here hold no
-		// backslashes of their own.)
-		if k := bytes.LastIndexByte(msg[start:end], '\\'); k >= 0 {
-			start += k + 2
-			if start >= end-len(ext) {
-				continue
-			}
+		if start = afterEscapes(msg, start, end); start >= end-len(ext) {
+			continue
 		}
 		// An "=" can come right before a name, as in "-overlay=/w/x.go",
 		// or be part of it, as in "/w/a=b/x.go": the longest name the
@@ -111,8 +117,31 @@ func (r renamer) rewrite(msg []byte) []byte {
 	return append(out, msg[last:]...)
 }
 
-// replace returns what replaces token, a file name or URI, if the renamer
-// renames it.
+// afterEscapes returns where a file name or URI that ends msg[start:end]
+// starts: a JSON escape such as \n can come right before it in text. On Windows,
+// the escapes of backslashes are part of a name.
+func afterEscapes(msg []byte, start, end int) int {
+	if bytes.IndexByte(msg[start:end], '\\') < 0 {
+		return start
+	}
+	for i := start; i < end; {
+		if msg[i] != '\\' {
+			i++
+			continue
+		}
+		escaped := msg[i+1] // there is something: the text does not end with "\"
+		if i += 2; escaped == 'u' {
+			i += 4
+		}
+		if !onWindows || escaped != '\\' {
+			start = i
+		}
+	}
+	return start
+}
+
+// replace returns what replaces token, a file name or URI in JSON, if the
+// renamer renames it.
 func (r renamer) replace(token string) (string, bool) {
 	if strings.HasPrefix(token, "file://") {
 		path := pathFromURI(token)
@@ -122,10 +151,18 @@ func (r renamer) replace(token string) (string, bool) {
 		_, newURI, ok := r.rename(path)
 		return newURI, ok
 	}
+	escapes := 0 // two, if the text has the name quoted
+	for onWindows && len(token) > 1 && strings.Contains(token[1:], `\\`) {
+		token = strings.ReplaceAll(token, `\\`, `\`)
+		escapes++
+	}
 	if !filepath.IsAbs(token) {
 		return "", false
 	}
-	newPath, _, ok := r.rename(token)
+	newPath, _, ok := r.rename(cleanDrive(token))
+	for range escapes {
+		newPath = strings.ReplaceAll(newPath, `\`, `\\`)
+	}
 	return newPath, ok
 }
 

@@ -38,7 +38,7 @@ var fmtModule = map[string]string{
 func TestFmtMatchesGo(t *testing.T) {
 	// go also says how gofmt ended, and prints its path.
 	gofmtExit := regexp.MustCompile(`(?m)^exit status \d+\n`)
-	gofmtCommand := regexp.MustCompile(`(?m)^(/.*/bin/gofmt|goty fmt) `)
+	gofmtCommand := regexp.MustCompile(`(?m)^(\S+[/\\]bin[/\\]gofmt(\.exe)?|goty fmt) `)
 	clean := func(out string) string {
 		return gofmtCommand.ReplaceAllString(gofmtExit.ReplaceAllString(out, ""), "gofmt ")
 	}
@@ -53,7 +53,7 @@ func TestFmtMatchesGo(t *testing.T) {
 			"! fmt ./bad", "! fmt ./broken", "! fmt ./mixed", "fmt ./nogo", "! fmt ./nowhere",
 			"! fmt example.com/m/nowhere", "fmt example.com/dep", "fmt fmt", "! fmt all",
 		},
-		"files":  {"fmt a/a.goty a/x_test.goty", "! fmt bad/bad.goty"},
+		"files":  {"fmt ./a/x_test.goty a/a.goty", "fmt $WORK/embed/e.goty", "! fmt bad/bad.goty"},
 		"chdir":  {"fmt -C a -n", "fmt -C a", "fmt -C=embed ."},
 		"module": {"fmt -mod=vendor ./a", "! fmt -mod=mod -n example.com/dep"},
 	} {
