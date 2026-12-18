@@ -62,6 +62,9 @@ func (l *lowerer) tryExpr(e *ast.TryExpr) code {
 	for i := range names {
 		names[i] = l.newName()
 	}
+	if len(names) > 1 && !l.several[e] { // an Editor translation
+		names = append(names[:1], slices.Repeat([]string{"_"}, len(names)-1)...)
+	}
 	vars := strings.Join(names, ", ")
 	err := l.errorName()
 	l.gen(vars+", "+err+" := ", e.Pos())
@@ -69,7 +72,32 @@ func (l *lowerer) tryExpr(e *ast.TryExpr) code {
 	l.gen("; ", e.X.End())
 	l.checkError(e, err)
 	l.gen("; ", e.End())
+	if len(names) > 1 && !l.several[e] {
+		vars = names[0]
+	}
 	return l.ref(vars, e)
+}
+
+// takesSeveral reports whether the last node of stack, an expression, is where
+// Go takes a call with several results.
+func takesSeveral(stack []ast.Node) bool {
+	i := len(stack) - 2
+	for ; i >= 0; i-- {
+		if _, ok := stack[i].(*ast.ParenExpr); !ok {
+			break
+		}
+	}
+	switch n := stack[i].(type) {
+	case *ast.AssignStmt:
+		return len(n.Rhs) == 1 && n.Rhs[0] == stack[i+1]
+	case *ast.CallExpr:
+		return len(n.Args) == 1 && n.Args[0] == stack[i+1]
+	case *ast.ReturnStmt:
+		return len(n.Results) == 1
+	case *ast.ValueSpec:
+		return len(n.Values) == 1 && n.Values[0] == stack[i+1]
+	}
+	return false
 }
 
 // tryStmt writes an if statement that does the call of e, whose results
