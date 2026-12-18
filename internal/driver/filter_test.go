@@ -15,8 +15,8 @@ func TestOverlayFilter(t *testing.T) {
 	}{
 		{
 			name:   "secondary position",
-			writes: []string{"\t./a.goty:5:6[/tmp/goty-overlay-42/0000_a.go:6:6]: other declaration of x\n"},
-			want:   "\t./a.goty:5:6: other declaration of x\n",
+			writes: []string{"\t./a.gty:5:6[/tmp/goty-overlay-42/0000_a.go:6:6]: other declaration of x\n"},
+			want:   "\t./a.gty:5:6: other declaration of x\n",
 		},
 		{
 			name:   "two brackets on one line",
@@ -30,8 +30,8 @@ func TestOverlayFilter(t *testing.T) {
 		},
 		{
 			name:   "bracket split across writes",
-			writes: []string{"./a.goty:5:6[/tmp/goty-ov", "erlay-42/0000_a.go:6:6]: other", " declaration\nnext line\n"},
-			want:   "./a.goty:5:6: other declaration\nnext line\n",
+			writes: []string{"./a.gty:5:6[/tmp/goty-ov", "erlay-42/0000_a.go:6:6]: other", " declaration\nnext line\n"},
+			want:   "./a.gty:5:6: other declaration\nnext line\n",
 		},
 		{
 			name:   "incomplete last line is flushed",

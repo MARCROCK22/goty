@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 func get(n int) (int, error) {
@@ -29,8 +29,8 @@ func main() {
 -- match/stderr --
 ^panic: three$
 ^main\.get\(
-^\t\$WORK/main\.goty:5
+^\t\$WORK/main\.gty:5
 ^main\.f\(
-^\t\$WORK/main\.goty:12
+^\t\$WORK/main\.gty:12
 ^main\.main\(
-^\t\$WORK/main\.goty:19
+^\t\$WORK/main\.gty:19

@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- c/c.goty --
+-- c/c.gty --
 package c
 
 /*
@@ -18,7 +18,7 @@ func F(ok bool) int {
 	n := if ok { C.add(1, 2) } else { C.nope(3) }
 	return int(n)
 }
--- main.goty --
+-- main.gty --
 package main
 
 import "example.com/m/c"
@@ -29,4 +29,4 @@ func main() {
 }
 -- want/stderr --
 # example.com/m/c
-c/c.goty:9:36: could not determine what C.nope refers to
+c/c.gty:9:36: could not determine what C.nope refers to

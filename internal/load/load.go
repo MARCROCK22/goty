@@ -1,9 +1,9 @@
-// Package load type-checks the packages that have .goty files whose translation
+// Package load type-checks the packages that have .gty files whose translation
 // depends on types.
 //
 // The go command says which files make up each package and its dependencies. The
 // packages of the main modules are checked from source, because some of them
-// may not compile yet: they can have .goty files that are not translated. For
+// may not compile yet: they can have .gty files that are not translated. For
 // the rest, the go command has or makes export data, as for a build.
 package load
 
@@ -40,11 +40,11 @@ type Config struct {
 	Dir     string    // the directory to run it in
 	Env     []string  // its environment
 	Flags   []string  // build flags for it
-	Overlay string    // the file for -overlay, where it finds the .go names of .goty files
+	Overlay string    // the file for -overlay, where it finds the .go names of .gty files
 	Stderr  io.Writer // gets what the go command says it downloads
 	Fset    *token.FileSet
 
-	// IsGoty reports whether path, the name of a .go file, stands for a .goty
+	// IsGoty reports whether path, the name of a .go file, stands for a .gty
 	// file. Source returns it, or nil if it is not there anymore. LoadSource is
 	// Source for Load, if it is not nil.
 	IsGoty     func(path string) bool
@@ -78,7 +78,7 @@ type parsedFile struct {
 type Package struct {
 	ID      string // such as "p", "p [p.test]" or "p_test [p.test]"
 	Dir     string
-	GoFiles []string // absolute paths; .goty files with their .go name
+	GoFiles []string // absolute paths; .gty files with their .go name
 
 	standard  bool
 	fixed     bool // its files never change: it is in the module cache or the standard library
@@ -442,7 +442,7 @@ func (ps *Packages) CgoFails(p *Package) bool {
 	return slices.ContainsFunc(ps.sources([]*Package{p}), func(p *Package) bool { return p.usesCgo && p.cgoTypes == "" })
 }
 
-// Inputs returns the directories whose .go and .goty files the types in p
+// Inputs returns the directories whose .go and .gty files the types in p
 // depend on, but for those that never change.
 func (ps *Packages) Inputs(p *Package) []string {
 	seen := make(map[*Package]bool)

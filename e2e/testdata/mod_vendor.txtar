@@ -1,4 +1,4 @@
-# goty mod vendor vendors the packages .goty files import.
+# goty mod vendor vendors the packages .gty files import.
 goty mod vendor
 exists vendor/modules.txt
 exists vendor/example.com/dep/dep.go
@@ -10,7 +10,7 @@ go 1.21
 require example.com/dep v0.0.0
 
 replace example.com/dep => ./dep
--- main.goty --
+-- main.gty --
 package main
 
 import "example.com/dep"

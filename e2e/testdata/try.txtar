@@ -28,7 +28,7 @@ func divmod(n int) (int, int, error) {
 	h, err := half(n)
 	return h, n % 2, err
 }
--- main.goty --
+-- main.gty --
 package main
 
 import (

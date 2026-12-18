@@ -1,11 +1,11 @@
-# //go:build lines and _GOOS file name suffixes work in .goty files.
-# Exactly one os_*.goty file is built for any GOOS, and -tags selects fancy.goty.
+# //go:build lines and _GOOS file name suffixes work in .gty files.
+# Exactly one os_*.gty file is built for any GOOS, and -tags selects fancy.gty.
 goty run -tags fancy .
 -- go.mod --
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import (
@@ -16,19 +16,19 @@ import (
 func main() {
 	fmt.Println(osName() == runtime.GOOS, mode())
 }
--- os_linux.goty --
+-- os_linux.gty --
 package main
 
 func osName() string { return "linux" }
--- os_darwin.goty --
+-- os_darwin.gty --
 package main
 
 func osName() string { return "darwin" }
--- os_windows.goty --
+-- os_windows.gty --
 package main
 
 func osName() string { return "windows" }
--- os_others.goty --
+-- os_others.gty --
 //go:build !linux && !darwin && !windows
 
 package main
@@ -36,13 +36,13 @@ package main
 import "runtime"
 
 func osName() string { return runtime.GOOS }
--- fancy.goty --
+-- fancy.gty --
 //go:build fancy
 
 package main
 
 func mode() string { return "fancy" }
--- plain.goty --
+-- plain.gty --
 //go:build !fancy
 
 package main

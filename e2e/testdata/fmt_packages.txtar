@@ -1,11 +1,11 @@
-# go fmt formats the .go and the .goty files of the packages, and prints the
+# go fmt formats the .go and the .gty files of the packages, and prints the
 # names of the ones it changes.
 goty fmt ./...
 -- go.mod --
 module example.com/m
 
 go 1.21
--- a.goty --
+-- a.gty --
 package m
 import ("os"; "fmt")
 func   F( ) {fmt.Println( os.Args )}
@@ -13,20 +13,20 @@ func   F( ) {fmt.Println( os.Args )}
 package m
 
 var  B   = 1
--- fine.goty --
+-- fine.gty --
 package m
 
 var Fine = 1
--- sub/sub_test.goty --
+-- sub/sub_test.gty --
 package sub
 var x=1// why
--- testdata/t.goty --
+-- testdata/t.gty --
 package   t
 -- want/stdout --
-a.goty
+a.gty
 b.go
-sub/sub_test.goty
--- after/a.goty --
+sub/sub_test.gty
+-- after/a.gty --
 package m
 
 import (
@@ -39,9 +39,9 @@ func F() { fmt.Println(os.Args) }
 package m
 
 var B = 1
--- after/sub/sub_test.goty --
+-- after/sub/sub_test.gty --
 package sub
 
 var x = 1 // why
--- after/testdata/t.goty --
+-- after/testdata/t.gty --
 package   t

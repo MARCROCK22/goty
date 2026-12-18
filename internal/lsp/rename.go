@@ -15,7 +15,7 @@ import (
 // For gopls, an enum and its variants have nothing to do with each other, but in
 // Go the names of the variants begin with that of the enum. So goty-lsp asks
 // gopls to rename the variants too, and takes from that the places where the Go
-// name is written, in .go files or in .goty files that use them as types. The
+// name is written, in .go files or in .gty files that use them as types. The
 // rest comes by itself, since the translation has other names.
 
 // An enumRename is an enum that gets another name.

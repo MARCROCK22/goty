@@ -10,7 +10,7 @@ import (
 // BenchmarkProxy measures what goty-lsp adds to a request in pure Go, without
 // the processes around it: an editor sends a references request, and a fake
 // gopls answers with 40 locations in .go files, straight or through the
-// proxy, with or without .goty files in the workspace.
+// proxy, with or without .gty files in the workspace.
 func BenchmarkProxy(b *testing.B) {
 	var locs []string
 	for i := range 40 {
@@ -31,7 +31,7 @@ func BenchmarkProxy(b *testing.B) {
 				pxFromGp, gpOut := io.Pipe()
 				p := newProxy(newStream(pxIn, pxOut), newStream(pxFromGp, pxToGp), io.Discard)
 				if mode == "proxy with goty" {
-					p.doc("/home/u/src/m/z.goty") // names get renamed
+					p.doc("/home/u/src/m/z.gty") // names get renamed
 				}
 				go p.fromClient()
 				go p.fromServer()

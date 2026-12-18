@@ -106,10 +106,10 @@ func collectCorpus(t *testing.T) []corpusCase {
 //
 //  1. go run (or go build) on the .go file: the reference;
 //  2. goty on the same .go file: goty as a plain go replacement;
-//  3. goty on a copy renamed to .goty: the goty translation path.
+//  3. goty on a copy renamed to .gty: the goty translation path.
 //
-// For the .goty copy, mentions of NAME.goty in the output are compared as
-// NAME.go: reporting the .goty name is the intended difference.
+// For the .gty copy, mentions of NAME.gty in the output are compared as
+// NAME.go: reporting the .gty name is the intended difference.
 func TestGoCorpus(t *testing.T) {
 	m := mode(t)
 	cases := collectCorpus(t)
@@ -155,7 +155,7 @@ func checkCorpusCase(t *testing.T, c corpusCase, known map[string]string) {
 	base := strings.TrimSuffix(filepath.Base(c.path), ".go")
 	tmp := t.TempDir()
 	goDir, gotyDir := filepath.Join(tmp, "go"), filepath.Join(tmp, "goty")
-	for _, f := range []string{filepath.Join(goDir, base+".go"), filepath.Join(gotyDir, base+".goty")} {
+	for _, f := range []string{filepath.Join(goDir, base+".go"), filepath.Join(gotyDir, base+".gty")} {
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func checkCorpusCase(t *testing.T, c corpusCase, known map[string]string) {
 	}
 	want = normalizeCorpus(want, goDir, base)
 	passthrough := normalizeCorpus(run(t, timeout, goDir, gotyBin, sub, base+".go"), goDir, base)
-	translated := normalizeCorpus(run(t, timeout, gotyDir, gotyBin, sub, base+".goty"), gotyDir, base)
+	translated := normalizeCorpus(run(t, timeout, gotyDir, gotyBin, sub, base+".gty"), gotyDir, base)
 
 	passDiff := diff(passthrough, want)
 	transDiff := diff(translated, want)
@@ -204,7 +204,7 @@ func checkCorpusCase(t *testing.T, c corpusCase, known map[string]string) {
 		t.Skipf("known difference: %s", reason)
 	}
 	if transDiff != "" {
-		t.Errorf("goty %s %s.goty differs from go %s %s.go:\n%s", sub, base, sub, base, transDiff)
+		t.Errorf("goty %s %s.gty differs from go %s %s.go:\n%s", sub, base, sub, base, transDiff)
 	}
 }
 
@@ -219,7 +219,7 @@ var (
 )
 
 // normalizeCorpus removes the differences between two runs that have nothing
-// to do with goty: the test directory, the .goty file name, addresses in
+// to do with goty: the test directory, the .gty file name, addresses in
 // panic traces, log timestamps and randomly named temporary directories.
 // $DIR is substituted first, so the test directory never reaches tmpEntryRE.
 func normalizeCorpus(r result, dir, base string) result {
@@ -228,7 +228,7 @@ func normalizeCorpus(r result, dir, base string) result {
 			s = strings.ReplaceAll(s, real, "$DIR")
 		}
 		s = strings.ReplaceAll(s, dir, "$DIR")
-		s = strings.ReplaceAll(s, base+".goty", base+".go")
+		s = strings.ReplaceAll(s, base+".gty", base+".go")
 		s = hexRE.ReplaceAllString(s, "0x?")
 		s = goBuildRE.ReplaceAllString(s, "go-build?")
 		s = logTimeRE.ReplaceAllString(s, "TIME")

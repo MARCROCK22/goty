@@ -10,7 +10,7 @@ exit 1
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 var x int
@@ -18,5 +18,5 @@ var x string
 
 func main() {}
 -- match/stderr --
-^\./main\.goty:4:5: x redeclared in this block$
-^\t\./main\.goty:3:5\[[^\]]*goty-overlay-[^\]]*\]: other declaration of x$
+^\./main\.gty:4:5: x redeclared in this block$
+^\t\./main\.gty:3:5\[[^\]]*goty-overlay-[^\]]*\]: other declaration of x$

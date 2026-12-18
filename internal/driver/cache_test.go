@@ -105,19 +105,19 @@ func TestRemember(t *testing.T) {
 
 	ownCache(t)
 	writeTree(t, dir, map[string]string{
-		"go.mod":       "module m\n\ngo 1.27\n",
-		"plain.goty":   "package m\n\n//line x.go:1\nvar ok bool\n\nfunc n() int { return 1 }\n",
-		"alone.goty":   "package m\n\nfunc f() int { return if ok { 1 } else { 2 } }\n",
-		"typed.goty":   "package m\n\nfunc g() int { x := if ok { n() } else { 2 }; return x }\n",
-		"b/bad.goty":   "package b\n\nfunc g() int { return if ok { 1 } }\n",
-		"b/plain.goty": "package b\n\nfunc g() int { return 1 +}\n", // go reports it
-		"c/types.goty": "package c\n\nfunc g() int { x := if true { 1 } else { nope }; return x }\n",
+		"go.mod":      "module m\n\ngo 1.27\n",
+		"plain.gty":   "package m\n\n//line x.go:1\nvar ok bool\n\nfunc n() int { return 1 }\n",
+		"alone.gty":   "package m\n\nfunc f() int { return if ok { 1 } else { 2 } }\n",
+		"typed.gty":   "package m\n\nfunc g() int { x := if ok { n() } else { 2 }; return x }\n",
+		"b/bad.gty":   "package b\n\nfunc g() int { return if ok { 1 } }\n",
+		"b/plain.gty": "package b\n\nfunc g() int { return 1 +}\n", // go reports it
+		"c/types.gty": "package c\n\nfunc g() int { x := if true { 1 } else { nope }; return x }\n",
 	})
 	check("at first")
-	writeTree(t, dir, map[string]string{"plain.goty": "package m\n\nvar ok = if n() > 1 { true } else { false }\n\nfunc n() int64 { return 1 }\n"})
-	check("after a change in plain.goty")
-	writeTree(t, dir, map[string]string{"typed.goty": "package m\n\nfunc g() int { return 2 }\n"})
-	check("after a change in typed.goty")
+	writeTree(t, dir, map[string]string{"plain.gty": "package m\n\nvar ok = if n() > 1 { true } else { false }\n\nfunc n() int64 { return 1 }\n"})
+	check("after a change in plain.gty")
+	writeTree(t, dir, map[string]string{"typed.gty": "package m\n\nfunc g() int { return 2 }\n"})
+	check("after a change in typed.gty")
 	// The packages have to be type-checked again, with files that goty
 	// remembers.
 	writeTree(t, dir, map[string]string{"go.mod": "module m\n\ngo 1.26\n"})

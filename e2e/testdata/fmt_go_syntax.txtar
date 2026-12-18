@@ -12,7 +12,7 @@ func   f() error {
 	g()?
 	return nil
 }
--- b/b.goty --
+-- b/b.gty --
 package b
 
 func   f() error {
@@ -20,6 +20,6 @@ func   f() error {
 	return nil
 }
 -- want/stdout --
-b/b.goty
+b/b.gty
 -- match/stderr --
 ^a/a\.go:4:5: illegal character U\+003F '\?'$

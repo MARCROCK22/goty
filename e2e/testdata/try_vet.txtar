@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 import (
@@ -30,5 +30,5 @@ func Write(name string) (n int, err error) {
 	return fmt.Printf("%s\n", n)?, nil
 }
 -- want/stderr --
-lib.goty:11:50: fmt.Sprintf format %d has arg name of wrong type string
-lib.goty:21:21: fmt.Printf format %s has arg n of wrong type int
+lib.gty:11:50: fmt.Sprintf format %d has arg name of wrong type string
+lib.gty:21:21: fmt.Printf format %s has arg n of wrong type int

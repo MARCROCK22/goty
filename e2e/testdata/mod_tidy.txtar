@@ -1,5 +1,5 @@
-# goty mod tidy sees the imports of .goty files: the requirement that only
-# main.goty needs stays (-diff prints nothing and exits 0 when go.mod is tidy).
+# goty mod tidy sees the imports of .gty files: the requirement that only
+# main.gty needs stays (-diff prints nothing and exits 0 when go.mod is tidy).
 goty mod tidy -diff
 -- go.mod --
 module example.com/m
@@ -9,7 +9,7 @@ go 1.21
 require example.com/dep v0.0.0
 
 replace example.com/dep => ./dep
--- main.goty --
+-- main.gty --
 package main
 
 import "example.com/dep"

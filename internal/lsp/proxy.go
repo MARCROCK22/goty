@@ -2,14 +2,14 @@
 // gopls.
 //
 // goty-lsp sits between the editor and a gopls process. gopls never sees a
-// .goty file: for every NAME.goty in the workspace, goty-lsp opens a virtual
+// .gty file: for every NAME.gty in the workspace, goty-lsp opens a virtual
 // NAME.go in gopls holding its translation, and keeps it up to date as the
-// editor changes the .goty file or the file changes on disk. Messages pass
-// through with the names of virtual files rewritten: NAME.goty on the
+// editor changes the .gty file or the file changes on disk. Messages pass
+// through with the names of virtual files rewritten: NAME.gty on the
 // editor's side, NAME.go on gopls's side. Real .go files pass through
 // untouched, so goty-lsp serves a whole Go and goty project with one gopls.
 //
-// The positions in a .goty file are those of its translation, unless it has
+// The positions in a .gty file are those of its translation, unless it has
 // syntax of goty. Then goty-lsp changes them in the messages (mapping.go), and
 // reports the errors in the file itself (diagnostics.go). If the translation
 // depends on types, it type-checks the package too (types.go).
@@ -123,13 +123,13 @@ func goplsEnded(err error, exited bool) error {
 	}
 }
 
-// A document is a .goty file that gopls sees as a virtual .go file.
+// A document is a .gty file that gopls sees as a virtual .go file.
 //
 // Only who holds proxy.editing changes documents. The fields that the gopls
 // loop uses (clientURI, realGo, fromGopls) change under proxy.mu.
 type document struct {
 	goty, goPath string
-	clientURI    string // the URI the editor uses for the .goty file, while it has it open
+	clientURI    string // the URI the editor uses for the .gty file, while it has it open
 	open         bool   // the editor has it open: text is the editor's
 	onDisk       bool   // the file exists: text is the file's unless open
 	text         []byte // the goty source
@@ -155,7 +155,7 @@ type document struct {
 // A folder is a workspace folder.
 type folder struct {
 	path, uri, name string
-	// roots are the directories whose .goty files belong to the workspace
+	// roots are the directories whose .gty files belong to the workspace
 	// through this folder: see workspaceRoots.
 	roots []string
 }
@@ -183,7 +183,7 @@ type proxy struct {
 	mu           sync.Mutex           // guards the rest; can be locked while holding the others
 	enc          encoding             // position encoding agreed with gopls
 	initializeID string               // JSON of the initialize request's ID
-	docs         map[string]*document // by .goty path; documents are never removed
+	docs         map[string]*document // by .gty path; documents are never removed
 	virtual      map[string]*document // by virtual .go path
 	didExit      bool
 	verboseWork  bool                // gopls reports the diagnosis of each change as work
@@ -220,7 +220,7 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 	}
 	p.types = newTypeLoader(p)
 	p.enums = &enumNames{p: p}
-	p.toServer = renamer{from: ".goty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
+	p.toServer = renamer{from: ".gty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		d := p.docs[path]
@@ -473,7 +473,7 @@ func (p *proxy) newFolder(path, uri, name string) folder {
 	return folder{path: path, uri: uri, name: name, roots: p.workspaceRoots(path)}
 }
 
-// workspaceRoots returns the directories whose .goty files belong to the
+// workspaceRoots returns the directories whose .gty files belong to the
 // workspace through the folder at dir: the folder, and, as gopls's
 // expandWorkspaceToModule setting has it, the main modules of the folder,
 // which may lie around it. Those are the directories gopls loads packages
@@ -505,7 +505,7 @@ func (p *proxy) workspaceRoots(dir string) []string {
 	return roots
 }
 
-// openWorkspace opens in gopls the .goty files at paths, the ones of the
+// openWorkspace opens in gopls the .gty files at paths, the ones of the
 // workspace folders.
 func (p *proxy) openWorkspace(paths []string) error {
 	if err := p.openPaths(paths); err != nil {
@@ -518,10 +518,10 @@ func (p *proxy) openWorkspace(paths []string) error {
 }
 
 // watchGoty returns gopls's client/registerCapability request with the
-// .goty files added to the files it asks the editor to watch: goty-lsp
-// follows the .goty files on disk itself. For every pattern of the form
+// .gty files added to the files it asks the editor to watch: goty-lsp
+// follows the .gty files on disk itself. For every pattern of the form
 // BASE/**/..., where gopls watches the files of a directory, the editor
-// watches BASE/**/*.goty too. Adding them to gopls's registrations, rather
+// watches BASE/**/*.gty too. Adding them to gopls's registrations, rather
 // than registering a watcher of its own, keeps them for clients that keep
 // only the last registration.
 func watchGoty(body []byte) []byte {
@@ -558,16 +558,16 @@ func watchGoty(body []byte) []byte {
 			switch glob := w["globPattern"].(type) {
 			case string:
 				if i := strings.Index(glob, "**/"); i >= 0 {
-					add(glob[:i] + "**/*.goty")
+					add(glob[:i] + "**/*.gty")
 				}
 			case map[string]any: // a RelativePattern
 				if pattern, _ := glob["pattern"].(string); strings.HasPrefix(pattern, "**/") {
-					add(map[string]any{"baseUri": glob["baseUri"], "pattern": "**/*.goty"})
+					add(map[string]any{"baseUri": glob["baseUri"], "pattern": "**/*.gty"})
 				}
 			}
 		}
 		if len(added) == 0 {
-			add("**/*.goty")
+			add("**/*.gty")
 		}
 		opts["watchers"] = append(watchers, added...)
 		changed = true
@@ -582,7 +582,7 @@ func watchGoty(body []byte) []byte {
 	return out
 }
 
-// scanFolders returns the workspace's .goty files in folders.
+// scanFolders returns the workspace's .gty files in folders.
 func (p *proxy) scanFolders(folders []folder) []string {
 	var roots []string
 	for _, f := range folders {
@@ -591,7 +591,7 @@ func (p *proxy) scanFolders(folders []folder) []string {
 	return p.scanDirs(roots)
 }
 
-// scanDirs returns the workspace's .goty files under dirs.
+// scanDirs returns the workspace's .gty files under dirs.
 func (p *proxy) scanDirs(dirs []string) []string {
 	var paths []string
 	for _, dir := range dirs {
@@ -614,7 +614,7 @@ func (p *proxy) scanDirs(dirs []string) []string {
 	return paths
 }
 
-// openPaths opens in gopls the .goty files at paths.
+// openPaths opens in gopls the .gty files at paths.
 func (p *proxy) openPaths(paths []string) error {
 	var docs []*document
 	for _, path := range paths {
@@ -697,7 +697,7 @@ func (p *proxy) closeTrigger() error {
 
 // filterClosed returns a publishDiagnostics message about a virtual file as
 // gopls would send it if it did not have the virtual file open, when the
-// editor does not have the .goty file open: every virtual file is open in
+// editor does not have the .gty file open: every virtual file is open in
 // gopls, and gopls reports some diagnostics only for open files. It drops
 //   - the hints, which gopls shows only in open files;
 //   - every diagnostic, if the file is orphaned: gopls has it in no package
@@ -777,7 +777,7 @@ func (p *proxy) isTrigger(params json.RawMessage) bool {
 }
 
 // changeFolders handles workspace/didChangeWorkspaceFolders: it passes the
-// notification on, and brings gopls up to date with the .goty files of the
+// notification on, and brings gopls up to date with the .gty files of the
 // folders.
 func (p *proxy) changeFolders(body []byte, params json.RawMessage) error {
 	var v struct {
@@ -879,7 +879,7 @@ func (p *proxy) syncUnder(dir string) error {
 	return nil
 }
 
-// inWorkspace reports whether path is a .goty file in a workspace folder
+// inWorkspace reports whether path is a .gty file in a workspace folder
 // that go would consider: not in testdata, vendor or a directory whose name
 // starts with "." or "_".
 func (p *proxy) inWorkspace(path string) bool {
@@ -901,13 +901,13 @@ func (p *proxy) inWorkspace(path string) bool {
 	return false
 }
 
-// doc returns the document for the .goty file at path, creating it.
+// doc returns the document for the .gty file at path, creating it.
 func (p *proxy) doc(path string) *document {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := p.docs[path]
 	if d == nil {
-		d = &document{goty: path, goPath: strings.TrimSuffix(path, ".goty") + ".go"}
+		d = &document{goty: path, goPath: strings.TrimSuffix(path, ".gty") + ".go"}
 		p.docs[path] = d
 		p.virtual[d.goPath] = d
 		p.hasDocs.Store(true)
@@ -915,7 +915,7 @@ func (p *proxy) doc(path string) *document {
 	return d
 }
 
-// reload reads the .goty file at path again from disk and brings gopls up
+// reload reads the .gty file at path again from disk and brings gopls up
 // to date with it.
 func (p *proxy) reload(path string) error {
 	d := p.read(path)
@@ -926,7 +926,7 @@ func (p *proxy) reload(path string) error {
 	return err
 }
 
-// read reads the .goty file at path again from disk and returns its document,
+// read reads the .gty file at path again from disk and returns its document,
 // or nil if it is none.
 func (p *proxy) read(path string) *document {
 	p.mu.Lock()
@@ -1121,10 +1121,10 @@ func (p *proxy) setTranslation(d *document, tr *translation) bool {
 
 // sync brings gopls and the editor up to date with the state of d.
 //
-// gopls has the virtual file open while the .goty file exists, in the
+// gopls has the virtual file open while the .gty file exists, in the
 // editor or on disk, and it is open in the editor or is part of the
 // workspace, unless a real .go file has the virtual file's name. In that
-// case the editor shows an error on the .goty file instead.
+// case the editor shows an error on the .gty file instead.
 //
 // If label is not "", sync handles an editor notification: it sends gopls
 // a notification even if nothing changed, and labels the diagnosis after it
@@ -1233,7 +1233,7 @@ func (p *proxy) notifyServer(method, label string, params any) error {
 	return p.server.write(body)
 }
 
-// publishDiagnostics sends the editor goty-lsp's own diagnostics for a .goty
+// publishDiagnostics sends the editor goty-lsp's own diagnostics for a .gty
 // file that gopls does not see.
 func (p *proxy) publishDiagnostics(d *document, diags []diagnostic) error {
 	if diags == nil {
@@ -1250,10 +1250,10 @@ func (p *proxy) publishDiagnostics(d *document, diags []diagnostic) error {
 }
 
 // gotyDocument returns the URI in params.textDocument.uri if it names a
-// .goty file.
+// .gty file.
 func gotyDocument(params json.RawMessage) (uri string) {
 	uri = documentURI(params)
-	if !strings.HasSuffix(pathFromURI(uri), ".goty") {
+	if !strings.HasSuffix(pathFromURI(uri), ".gty") {
 		return ""
 	}
 	return uri
@@ -1341,7 +1341,7 @@ func (p *proxy) didClose(params json.RawMessage) (forward bool, err error) {
 		return true, nil
 	}
 	// gopls goes back to the file on disk, as it does for a .go file: the
-	// virtual file's content becomes the translation of the .goty file on
+	// virtual file's content becomes the translation of the .gty file on
 	// disk. The virtual file stays open in gopls if it is part of the
 	// workspace.
 	text, readErr := os.ReadFile(d.goty)
@@ -1358,7 +1358,7 @@ func (p *proxy) didClose(params json.RawMessage) (forward bool, err error) {
 	return !labeled, err
 }
 
-// didSave handles the editor saving a .goty file. gopls must keep the
+// didSave handles the editor saving a .gty file. gopls must keep the
 // virtual file unsaved, as it is not on disk: gopls gives go list only
 // unsaved files. It gets an empty change instead, whose diagnosis the
 // editor sees as the diagnosis after saving.
@@ -1377,9 +1377,9 @@ func (p *proxy) didSave(params json.RawMessage) (forward bool, err error) {
 	return !labeled, err
 }
 
-// didChangeWatchedFiles updates gopls's virtual files after .goty files
+// didChangeWatchedFiles updates gopls's virtual files after .gty files
 // change on disk, before the notification goes on to gopls with the names
-// of virtual files. A .go file created or deleted next to a .goty file
+// of virtual files. A .go file created or deleted next to a .gty file
 // starts or ends a conflict.
 func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 	var v struct {
@@ -1396,7 +1396,7 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 	for _, e := range v.Changes {
 		path := pathFromURI(e.URI)
 		switch {
-		case strings.HasSuffix(path, ".goty"):
+		case strings.HasSuffix(path, ".gty"):
 			if err := p.reload(path); err != nil {
 				return err
 			}
@@ -1408,14 +1408,14 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 		case slices.Contains([]string{"go.mod", "go.sum", "go.work", "go.work.sum", "modules.txt"}, filepath.Base(path)):
 			p.types.changedOnDisk(path)
 		case e.Type == created || e.Type == deleted:
-			// A directory may come or go with .goty files in it and no
+			// A directory may come or go with .gty files in it and no
 			// events for them.
 			dirs = append(dirs, path)
 		}
 	}
 	for _, path := range goFiles {
 		p.mu.Lock()
-		d := p.docs[strings.TrimSuffix(path, ".go")+".goty"]
+		d := p.docs[strings.TrimSuffix(path, ".go")+".gty"]
 		p.mu.Unlock()
 		if d != nil {
 			if _, err := p.sync(d, "", false); err != nil {
@@ -1441,9 +1441,9 @@ func skippedDir(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor"
 }
 
-// isGotyName reports whether name is a .goty file go would consider.
+// isGotyName reports whether name is a .gty file go would consider.
 func isGotyName(name string) bool {
-	return strings.HasSuffix(name, ".goty") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
+	return strings.HasSuffix(name, ".gty") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
 }
 
 func inDir(path, dir string) bool {

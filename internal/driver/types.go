@@ -23,13 +23,13 @@ import (
 	"goty/internal/transpile"
 )
 
-// Files whose translation needs types, and errors in .goty files.
+// Files whose translation needs types, and errors in .gty files.
 //
 // goty translates most files on their own. When it cannot, it type-checks the
 // package of the file, which takes another run or two of the go command, so it
 // keeps the translation in a cache.
 //
-// goty never stops because a .goty file has an error: the file may have nothing
+// goty never stops because a .gty file has an error: the file may have nothing
 // to do with the command. Instead, go gets a stub in its place, and its messages
 // tell whether the error matters: see transpile.Source.Stub.
 
@@ -113,7 +113,7 @@ type typer struct {
 	env            []string
 	set            *sources
 	stderr         io.Writer
-	overlay        string                 // an overlay JSON file with the contents of the .goty files as they are
+	overlay        string                 // an overlay JSON file with the contents of the .gty files as they are
 	files          map[string]*translated // by .go name
 	fset           *token.FileSet
 }
@@ -242,7 +242,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 }
 
 // sourceArgs returns the source files named on the command line, with the .go
-// names of the .goty files.
+// names of the .gty files.
 func (inv *invocation) sourceArgs() []string {
 	var files []string
 	for i, a := range inv.args {
@@ -262,7 +262,7 @@ func (inv *invocation) sourceArgs() []string {
 }
 
 func isSourceName(name string) bool {
-	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".goty")
+	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".gty")
 }
 
 // A typeCache keeps translations that need types on disk. An entry is valid

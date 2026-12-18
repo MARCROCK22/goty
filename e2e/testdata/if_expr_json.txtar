@@ -5,13 +5,13 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 var x = if true { 1 } else { "a\\b" }
 -- lib_test.go --
 package lib
 -- match/stdout --
-"Action":"build-output","Output":"\./lib\.goty:3:9: the branches of the if expression have different types: untyped int and untyped string\\n"
+"Action":"build-output","Output":"\./lib\.gty:3:9: the branches of the if expression have different types: untyped int and untyped string\\n"
 "Action":"build-fail"
 "Action":"fail","Package":"example\.com/m"

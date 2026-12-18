@@ -32,7 +32,7 @@ func f(ok bool, é int) {
 `
 
 func newMapTest(t *testing.T, src string) *mapTest {
-	parsed := transpile.Parse(token.NewFileSet(), "/w/x.goty", []byte(src))
+	parsed := transpile.Parse(token.NewFileSet(), "/w/x.gty", []byte(src))
 	res, err := parsed.Translate(transpile.Editor, &transpile.Types{Info: new(types.Info)}) // nothing known
 	if err != nil {
 		t.Fatal(err)

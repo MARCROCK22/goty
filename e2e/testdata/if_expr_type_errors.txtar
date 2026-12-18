@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 import "os"
@@ -26,19 +26,19 @@ func main() { println(f(true)) }
 package main
 
 var unused int = "other"
--- good/good.goty --
+-- good/good.gty --
 package good
 
 func Abs(n int) int { return if n < 0 { -n } else { n } }
 -- match/stdout --
 -- want/stderr --
 # example.com/m
-./main.goty:3:8: "os" imported and not used
-./main.goty:8:7: the branches of the if expression have different types: untyped int and untyped string
-./main.goty:9:26: undefined: undefined
-./main.goty:10:6: declared and not used: c
-./main.goty:10:38: cannot use T{} (value of struct type T) as string value in variable declaration
-./main.goty:11:2: declared and not used: d
-./main.goty:11:10: non-boolean condition in if expression
-./main.goty:12:28: cannot use nil as int value in return statement
+./main.gty:3:8: "os" imported and not used
+./main.gty:8:7: the branches of the if expression have different types: untyped int and untyped string
+./main.gty:9:26: undefined: undefined
+./main.gty:10:6: declared and not used: c
+./main.gty:10:38: cannot use T{} (value of struct type T) as string value in variable declaration
+./main.gty:11:2: declared and not used: d
+./main.gty:11:10: non-boolean condition in if expression
+./main.gty:12:28: cannot use nil as int value in return statement
 ./other.go:3:18: cannot use "other" (untyped string constant) as int value in variable declaration

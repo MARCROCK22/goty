@@ -20,8 +20,8 @@ async function topFrame(session: vscode.DebugSession, threadId: number): Promise
 }
 
 suite('debugging', () => {
-	test('stops at a breakpoint in a .goty file and steps in it', async () => {
-		const add = file('app/add.goty');
+	test('stops at a breakpoint in a .gty file and steps in it', async () => {
+		const add = file('app/add.gty');
 		const stops: StoppedEvent[] = [];
 		const tracker = vscode.debug.registerDebugAdapterTrackerFactory('go', {
 			createDebugAdapterTracker: () => ({

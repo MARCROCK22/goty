@@ -25,44 +25,44 @@ func TestParse(t *testing.T) {
 		},
 		{
 			name:    "run one goty file",
-			cmdline: "run main.goty",
+			cmdline: "run main.gty",
 			want:    "run " + ov + " main.go",
-			files:   []string{"main.goty"},
+			files:   []string{"main.gty"},
 		},
 		{
 			name:    "run mixed go and goty files",
-			cmdline: "run main.goty util.go extra.goty",
+			cmdline: "run main.gty util.go extra.gty",
 			want:    "run " + ov + " main.go util.go extra.go",
-			files:   []string{"main.goty", "extra.goty"},
+			files:   []string{"main.gty", "extra.gty"},
 		},
 		{
 			name:    "run program arguments are not files",
-			cmdline: "run main.goty input input.goty",
-			want:    "run " + ov + " main.go input input.goty",
-			files:   []string{"main.goty"},
+			cmdline: "run main.gty input input.gty",
+			want:    "run " + ov + " main.go input input.gty",
+			files:   []string{"main.gty"},
 		},
 		{
 			name:    "run package then program arguments",
-			cmdline: "run . data.goty",
-			want:    "run " + ov + " . data.goty",
+			cmdline: "run . data.gty",
+			want:    "run " + ov + " . data.gty",
 		},
 		{
 			name:    "run value flags",
-			cmdline: "run -tags foo -exec wrapper -race main.goty",
+			cmdline: "run -tags foo -exec wrapper -race main.gty",
 			want:    "run " + ov + " -tags foo -exec wrapper -race main.go",
-			files:   []string{"main.goty"},
+			files:   []string{"main.gty"},
 		},
 		{
-			name:    "run flag values ending in .goty are not files",
-			cmdline: "run -o out.goty -ldflags=-s main.goty",
-			want:    "run " + ov + " -o out.goty -ldflags=-s main.go",
-			files:   []string{"main.goty"},
+			name:    "run flag values ending in .gty are not files",
+			cmdline: "run -o out.gty -ldflags=-s main.gty",
+			want:    "run " + ov + " -o out.gty -ldflags=-s main.go",
+			files:   []string{"main.gty"},
 		},
 		{
 			name:    "chdir flag stays first",
-			cmdline: "run -C sub main.goty",
+			cmdline: "run -C sub main.gty",
 			want:    "run -C sub " + ov + " main.go",
-			files:   []string{"main.goty"},
+			files:   []string{"main.gty"},
 			chdir:   "sub",
 		},
 		{
@@ -90,56 +90,56 @@ func TestParse(t *testing.T) {
 		},
 		{
 			name:    "double dash ends flags",
-			cmdline: "build -- -odd.goty",
+			cmdline: "build -- -odd.gty",
 			want:    "build " + ov + " -- -odd.go",
-			files:   []string{"-odd.goty"},
+			files:   []string{"-odd.gty"},
 		},
 		{
 			name:    "build stops reading flags at first positional",
-			cmdline: "build a.goty -v b.goty",
+			cmdline: "build a.gty -v b.gty",
 			want:    "build " + ov + " a.go -v b.go",
-			files:   []string{"a.goty", "b.goty"},
+			files:   []string{"a.gty", "b.gty"},
 		},
 		{
 			name:    "test flags after packages",
-			cmdline: "test a_test.goty -count 1 a.goty",
+			cmdline: "test a_test.gty -count 1 a.gty",
 			want:    "test " + ov + " a_test.go -count 1 a.go",
-			files:   []string{"a_test.goty", "a.goty"},
+			files:   []string{"a_test.gty", "a.gty"},
 		},
 		{
 			name:    "test args after -args are untouched",
-			cmdline: "test ./... -run X -args in.goty -v",
-			want:    "test " + ov + " ./... -run X -args in.goty -v",
+			cmdline: "test ./... -run X -args in.gty -v",
+			want:    "test " + ov + " ./... -run X -args in.gty -v",
 		},
 		{
 			name:    "test.-prefixed value flag",
-			cmdline: "test -test.run case.goty x_test.goty",
-			want:    "test " + ov + " -test.run case.goty x_test.go",
-			files:   []string{"x_test.goty"},
+			cmdline: "test -test.run case.gty x_test.gty",
+			want:    "test " + ov + " -test.run case.gty x_test.go",
+			files:   []string{"x_test.gty"},
 		},
 		{
 			name:    "vet value flag -c",
-			cmdline: "vet -c 2 a.goty",
+			cmdline: "vet -c 2 a.gty",
 			want:    "vet " + ov + " -c 2 a.go",
-			files:   []string{"a.goty"},
+			files:   []string{"a.gty"},
 		},
 		{
 			name:    "test bool flag -c does not take a value",
-			cmdline: "test -c a_test.goty",
+			cmdline: "test -c a_test.gty",
 			want:    "test " + ov + " -c a_test.go",
-			files:   []string{"a_test.goty"},
+			files:   []string{"a_test.gty"},
 		},
 		{
 			name:    "list format flag",
-			cmdline: "list -f {{.Dir}}.goty a.goty",
-			want:    "list " + ov + " -f {{.Dir}}.goty a.go",
-			files:   []string{"a.goty"},
+			cmdline: "list -f {{.Dir}}.gty a.gty",
+			want:    "list " + ov + " -f {{.Dir}}.gty a.go",
+			files:   []string{"a.gty"},
 		},
 		{
 			name:    "test file name suffixes are kept",
-			cmdline: "test x_linux_test.goty",
+			cmdline: "test x_linux_test.gty",
 			want:    "test " + ov + " x_linux_test.go",
-			files:   []string{"x_linux_test.goty"},
+			files:   []string{"x_linux_test.gty"},
 		},
 		{
 			name:    "mod tidy value flags",
@@ -182,9 +182,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			name:    "coverage flag with a value after the packages",
-			cmdline: "test a_test.goty -coverprofile c.goty",
-			want:    "test " + ov + " a_test.go -coverprofile c.goty",
-			files:   []string{"a_test.goty"},
+			cmdline: "test a_test.gty -coverprofile c.gty",
+			want:    "test " + ov + " a_test.go -coverprofile c.gty",
+			files:   []string{"a_test.gty"},
 			cover:   true,
 		},
 		{
@@ -267,7 +267,7 @@ func TestOverlayCommand(t *testing.T) {
 }
 
 func TestParseDoesNotModifyInput(t *testing.T) {
-	args := []string{"-C", "sub", "-overlay", "x.json", "main.goty"}
+	args := []string{"-C", "sub", "-overlay", "x.json", "main.gty"}
 	orig := slices.Clone(args)
 	inv := parse("run", args)
 	inv.command("OV")
@@ -291,7 +291,7 @@ func TestSplitFlag(t *testing.T) {
 		{in: "-overlay=", name: "overlay", value: "", hasValue: true, ok: true},
 		{in: "-", ok: false},
 		{in: "--", ok: false},
-		{in: "main.goty", ok: false},
+		{in: "main.gty", ok: false},
 		{in: "", ok: false},
 	}
 	for _, tt := range tests {
@@ -305,11 +305,11 @@ func TestSplitFlag(t *testing.T) {
 
 func TestGoName(t *testing.T) {
 	tests := map[string]string{
-		"main.goty":           "main.go",
-		"dir/x_test.goty":     "dir/x_test.go",
-		"/abs/x_windows.goty": "/abs/x_windows.go",
-		"weird.goty.goty":     "weird.goty.go",
-		"name.with.dots.goty": "name.with.dots.go",
+		"main.gty":           "main.go",
+		"dir/x_test.gty":     "dir/x_test.go",
+		"/abs/x_windows.gty": "/abs/x_windows.go",
+		"weird.gty.gty":      "weird.gty.go",
+		"name.with.dots.gty": "name.with.dots.go",
 	}
 	for in, want := range tests {
 		if got := goName(in); got != want {

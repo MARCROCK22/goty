@@ -1,6 +1,6 @@
 package main
 
-// add is in a .goty file.
+// add is in a .gty file.
 func add(a, b int) int {
 	s := a + b
 	return s

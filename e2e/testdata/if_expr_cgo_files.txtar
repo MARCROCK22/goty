@@ -1,7 +1,7 @@
 # Files with C code named on the command line.
 requires cgo
-goty run one.goty two.goty
--- one.goty --
+goty run one.gty two.gty
+-- one.gty --
 package main
 
 // static double half(double x) { return x / 2; }
@@ -11,7 +11,7 @@ func main() {
 	x := if true { C.half(5) } else { 0 }
 	println(name(float64(x)))
 }
--- two.goty --
+-- two.gty --
 package main
 
 func name(x float64) string {

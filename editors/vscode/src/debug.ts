@@ -5,8 +5,8 @@ import * as vscode from 'vscode';
 // Debugging goes through vscode-go's debugger: Delve builds the program with
 // the go command on its PATH. The extension puts a directory first on that
 // PATH whose go is goty (a link to it, or a copy on Windows), so the build
-// includes the .goty files; goty skips itself when it looks for the real go.
-// The binary's line table names the .goty files (goty translates each one with
+// includes the .gty files; goty skips itself when it looks for the real go.
+// The binary's line table names the .gty files (goty translates each one with
 // a //line directive), so breakpoints and steps land in them.
 
 // goShim makes dir/go (go.exe on Windows) run goty, and returns dir.

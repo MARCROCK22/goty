@@ -1,4 +1,4 @@
-# A .goty file that exists only in the user's overlay has coverage too.
+# A .gty file that exists only in the user's overlay has coverage too.
 goty test -overlay ov.json -coverprofile=c.out .
 -- go.mod --
 module example.com/m
@@ -8,16 +8,16 @@ go 1.21
 package lib
 
 func Double(n int) int { return n * 2 }
--- lib_test.goty --
+-- lib_test.gty --
 package lib
 
 import "testing"
 
 func TestDouble(t *testing.T) { Double(2) }
 -- ov.json --
-{"Replace": {"lib.goty": "lib.txt"}}
+{"Replace": {"lib.gty": "lib.txt"}}
 -- match/stdout --
 ^ok  \texample\.com/m\t.*\tcoverage: 100\.0% of statements$
 -- after/c.out --
 mode: set
-example.com/m/lib.goty:3.26,3.40 1 1
+example.com/m/lib.gty:3.26,3.40 1 1

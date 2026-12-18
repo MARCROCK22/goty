@@ -19,7 +19,7 @@ import (
 )
 
 func TestFileIdentity(t *testing.T) {
-	const name = "/work/main.goty"
+	const name = "/work/main.gty"
 	header := LineDirective(name)
 
 	tests := []struct {
@@ -53,7 +53,7 @@ func TestFileIdentity(t *testing.T) {
 func TestFileDoesNotModifyInput(t *testing.T) {
 	src := []byte("\xEF\xBB\xBFpackage p\n")
 	orig := bytes.Clone(src)
-	if _, err := File("x.goty", src); err != nil {
+	if _, err := File("x.gty", src); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(src, orig) {
@@ -62,7 +62,7 @@ func TestFileDoesNotModifyInput(t *testing.T) {
 }
 
 func TestFileRejectsLineBreakInName(t *testing.T) {
-	for _, name := range []string{"a\nb.goty", "a\rb.goty"} {
+	for _, name := range []string{"a\nb.gty", "a\rb.gty"} {
 		if _, err := File(name, []byte("package p\n")); err == nil {
 			t.Errorf("File(%q): got nil error, want an error", name)
 		}
@@ -71,11 +71,11 @@ func TestFileRejectsLineBreakInName(t *testing.T) {
 
 func TestLineDirective(t *testing.T) {
 	tests := map[string]string{
-		"/abs/main.goty":          "//line /abs/main.goty:1:1\n",
-		"rel/main.goty":           "//line rel/main.goty:1:1\n",
-		"/with space/a b.goty":    "//line /with space/a b.goty:1:1\n",
-		"/odd:colon/dir/x.goty":   "//line /odd:colon/dir/x.goty:1:1\n",
-		`C:\Users\me\x\main.goty`: "//line C:\\Users\\me\\x\\main.goty:1:1\n",
+		"/abs/main.gty":          "//line /abs/main.gty:1:1\n",
+		"rel/main.gty":           "//line rel/main.gty:1:1\n",
+		"/with space/a b.gty":    "//line /with space/a b.gty:1:1\n",
+		"/odd:colon/dir/x.gty":   "//line /odd:colon/dir/x.gty:1:1\n",
+		`C:\Users\me\x\main.gty`: "//line C:\\Users\\me\\x\\main.gty:1:1\n",
 	}
 	for in, want := range tests {
 		if got := LineDirective(in); got != want {
@@ -281,7 +281,7 @@ func TestAbsLineDirectivesDotDir(t *testing.T) {
 }
 
 func TestFileMakesRelativeLineDirectivesAbsolute(t *testing.T) {
-	name := filepath.Join(string(filepath.Separator)+"proj", "parser.goty")
+	name := filepath.Join(string(filepath.Separator)+"proj", "parser.gty")
 	got, err := File(name, []byte("package p\n//line parser.y:12\nvar x = 1\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestFileMakesRelativeLineDirectivesAbsolute(t *testing.T) {
 }
 
 func TestTranslateBuildMap(t *testing.T) {
-	name := filepath.Join(string(filepath.Separator)+"proj", "parser.goty")
+	name := filepath.Join(string(filepath.Separator)+"proj", "parser.gty")
 	for _, bomPrefix := range []string{"", "\uFEFF"} {
 		src := bomPrefix + "package p\n//line parser.y:12\nvar x = 1\n"
 		r, err := Translate(name, []byte(src), Build)
@@ -332,7 +332,7 @@ func TestTranslateBuildMap(t *testing.T) {
 
 func TestTranslateEditorIsIdentity(t *testing.T) {
 	src := []byte("\uFEFFpackage p\n//line parser.y:12\nvar x = 1\n")
-	r, err := Translate("/proj/a.goty", src, Editor)
+	r, err := Translate("/proj/a.gty", src, Editor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestTranslateEditorIsIdentity(t *testing.T) {
 // goty's syntax: otherwise, go would report that syntax as an error.
 func TestParseManyErrors(t *testing.T) {
 	src := "package p\n\nfunc f() int { return if true { 1 } else { 2 } }\n" + strings.Repeat("\nfunc () {\n\tx := (\n}\n", 20)
-	f := Parse(token.NewFileSet(), "/p.goty", []byte(src))
+	f := Parse(token.NewFileSet(), "/p.gty", []byte(src))
 	var list scanner.ErrorList
 	if !errors.As(f.Err, &list) || len(list) < 20 || !f.HasGoty() {
 		t.Errorf("%d errors, %v; with goty's syntax: %v", len(list), f.Err, f.HasGoty())

@@ -263,7 +263,7 @@ func (t *typeLoader) load(m *module) {
 	tests := false
 	for d := range m.docs {
 		paths = append(paths, d.goPath)
-		tests = tests || strings.HasSuffix(d.goty, "_test.goty")
+		tests = tests || strings.HasSuffix(d.goty, "_test.gty")
 	}
 	slices.Sort(paths)
 	if m.inMod {
@@ -428,7 +428,7 @@ func (t *typeLoader) prepare(docs []*document) {
 
 // read returns the contents of a file, in the editor if it is open there.
 func (t *typeLoader) read(path string) ([]byte, error) {
-	if strings.HasSuffix(path, ".goty") {
+	if strings.HasSuffix(path, ".gty") {
 		t.p.mu.Lock()
 		d := t.p.docs[path]
 		t.p.mu.Unlock()

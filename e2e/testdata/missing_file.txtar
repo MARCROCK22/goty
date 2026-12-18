@@ -1,5 +1,5 @@
-# A .goty file named on the command line must exist.
-goty run nope.goty
+# A .gty file named on the command line must exist.
+goty run nope.gty
 exit 1
 -- match/stderr --
-^goty: \S+ nope\.goty: \S+
+^goty: \S+ nope\.gty: \S+

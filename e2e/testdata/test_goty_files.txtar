@@ -1,16 +1,16 @@
 # goty test runs internal tests, external test packages and examples written
-# in goty; t.Log positions point at the .goty file.
+# in goty; t.Log positions point at the .gty file.
 goty test -v ./...
 -- go.mod --
 module example.com/m
 
 go 1.21
--- lib/lib.goty --
+-- lib/lib.gty --
 package lib
 
 // Double returns twice n.
 func Double(n int) int { return n * 2 }
--- lib/lib_test.goty --
+-- lib/lib_test.gty --
 package lib
 
 import "testing"
@@ -21,7 +21,7 @@ func TestDouble(t *testing.T) {
 	}
 	t.Log("internal test ran")
 }
--- lib/example_test.goty --
+-- lib/example_test.gty --
 package lib_test
 
 import (
@@ -36,7 +36,7 @@ func ExampleDouble() {
 }
 -- match/stdout --
 ^=== RUN   TestDouble$
-^    lib_test\.goty:9: internal test ran$
+^    lib_test\.gty:9: internal test ran$
 ^--- PASS: TestDouble
 ^--- PASS: ExampleDouble
 ^ok  \texample\.com/m/lib\t

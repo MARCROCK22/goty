@@ -2,7 +2,7 @@
 // code: the Go compiler's own test corpus and standard library packages.
 //
 // The suites run differentially. Each program or package is built and run
-// with go, then again with goty after renaming its .go files to .goty, and
+// with go, then again with goty after renaming its .go files to .gty, and
 // the results (exit code, stdout, stderr) must match.
 //
 // How much runs is controlled by the GOTY_CONFORMANCE environment variable:

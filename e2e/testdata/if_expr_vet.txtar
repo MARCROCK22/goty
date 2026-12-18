@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 import "fmt"
@@ -16,5 +16,5 @@ func f(ok bool) {
 	fmt.Println(if ok { fmt.Sprintf("%d", "a") } else { "b" })
 }
 -- want/stderr --
-lib.goty:7:14: fmt.Printf format %s has arg n of wrong type int
-lib.goty:8:35: fmt.Sprintf format %d has arg "a" of wrong type string
+lib.gty:7:14: fmt.Printf format %s has arg n of wrong type int
+lib.gty:8:35: fmt.Sprintf format %d has arg "a" of wrong type string

@@ -1,4 +1,4 @@
-# goty work vendor vendors the packages the .goty files of the workspace
+# goty work vendor vendors the packages the .gty files of the workspace
 # modules import.
 goty work vendor
 exists vendor/modules.txt
@@ -15,7 +15,7 @@ module example.com/app
 go 1.22
 
 require example.com/dep v0.0.0
--- app/main.goty --
+-- app/main.gty --
 package main
 
 import "example.com/dep"

@@ -1,4 +1,4 @@
-# Programs and packages where goty on .goty files is known to differ from go.
+# Programs and packages where goty on .gty files is known to differ from go.
 #
 # Format: KEY REASON
 #   KEY is a GOROOT/test path (fixedbugs/issue1.go), std:IMPORTPATH for
@@ -11,18 +11,18 @@
 # starts matching go, so this list cannot go stale silently.
 
 # These programs look for their own file name, NAME.go, in stack traces or in
-# runtime.Caller results. Under goty the runtime reports NAME.goty, by design:
+# runtime.Caller results. Under goty the runtime reports NAME.gty, by design:
 # that is what makes panics point at the file the user edits.
-fixedbugs/issue22083.go checks for "issue22083.go:40" in a stack trace; goty reports issue22083.goty
-fixedbugs/issue27201.go checks for "issue27201.go" in a stack trace; goty reports issue27201.goty
-fixedbugs/issue4562.go checks for "issue4562.go" in a stack trace; goty reports issue4562.goty
-fixedbugs/issue5856.go checks that runtime.Caller returns a file ending in issue5856.go; goty reports issue5856.goty
-fixedbugs/issue7690.go matches /issue7690.go:N in a stack trace with a regexp; goty reports issue7690.goty
-fixedbugs/issue79762.go checks for "issue79762.go:27" in a stack trace; goty reports issue79762.goty
+fixedbugs/issue22083.go checks for "issue22083.go:40" in a stack trace; goty reports issue22083.gty
+fixedbugs/issue27201.go checks for "issue27201.go" in a stack trace; goty reports issue27201.gty
+fixedbugs/issue4562.go checks for "issue4562.go" in a stack trace; goty reports issue4562.gty
+fixedbugs/issue5856.go checks that runtime.Caller returns a file ending in issue5856.go; goty reports issue5856.gty
+fixedbugs/issue7690.go matches /issue7690.go:N in a stack trace with a regexp; goty reports issue7690.gty
+fixedbugs/issue79762.go checks for "issue79762.go:27" in a stack trace; goty reports issue79762.gty
 
 # These tests read their own source file from disk by its .go name, which
-# does not exist in the copy where every file was renamed to .goty.
-std:go/format format_test.go reads its own source, format_test.go; the goty copy has format_test.goty
+# does not exist in the copy where every file was renamed to .gty.
+std:go/format format_test.go reads its own source, format_test.go; the goty copy has format_test.gty
 
 # goty's own syntax gives other errors where go does not know a character.
 fixedbugs/issue11610.go has "var?", and a "?" is not an illegal character in goty: the error says that it expected a name

@@ -1,4 +1,4 @@
-//line hello.goty:1:1
+//line hello.gty:1:1
 package main
 
 import "fmt"

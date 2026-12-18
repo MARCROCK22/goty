@@ -1,5 +1,5 @@
-# A relative //line directive inside a .goty file resolves against the
-# .goty file's directory, as it would for a .go file, not against the
+# A relative //line directive inside a .gty file resolves against the
+# .gty file's directory, as it would for a .go file, not against the
 # temporary directory holding the translation.
 goty build .
 exit 1
@@ -7,7 +7,7 @@ exit 1
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 func main() {

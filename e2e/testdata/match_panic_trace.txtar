@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 import "fmt"
@@ -53,6 +53,6 @@ assignment to entry in nil map
 -- match/stderr --
 ^panic: goty: match does not cover Level\(7\)$
 ^main\.name\(
-^\t\$WORK/main\.goty:13
+^\t\$WORK/main\.gty:13
 ^main\.main\(
-^\t\$WORK/main\.goty:38
+^\t\$WORK/main\.gty:38

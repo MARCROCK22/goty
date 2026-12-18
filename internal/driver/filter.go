@@ -9,12 +9,12 @@ import (
 // overlayFilter removes the physical positions that the compiler appends to
 // some error messages for files of the overlay.
 //
-// A //line directive makes the compiler report positions in the .goty file.
+// A //line directive makes the compiler report positions in the .gty file.
 // For the secondary positions of an error (such as "other declaration of x"
 // or "previous case"), it also appends the position in the file it actually
 // compiled, in brackets:
 //
-//	./a.goty:5:6[/tmp/goty-overlay-123/0000_a.go:6:6]: other declaration of x
+//	./a.gty:5:6[/tmp/goty-overlay-123/0000_a.go:6:6]: other declaration of x
 //
 // That file is goty's temporary translation, so the bracket is noise that a
 // .go file would not produce. overlayFilter deletes brackets that contain the

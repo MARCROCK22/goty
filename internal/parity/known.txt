@@ -12,8 +12,8 @@
 # are never on disk.
 internal/test/marker Test/diagnostics/analyzers.txt # cgocall: gopls finds no cgo finding in a file that is not on disk, as every virtual file
 # gopls completes import paths by walking the directories on disk for .go
-# files: a package made only of .goty files has none.
-internal/test/marker Test/signature/signature.txt # import path completion does not offer packages made only of .goty files
+# files: a package made only of .gty files has none.
+internal/test/marker Test/signature/signature.txt # import path completion does not offer packages made only of .gty files
 # gopls makes a view for the first open file outside the workspace folders
 # and loads it right away; goty-lsp opens the virtual files one by one, so
 # when that load wins the race (always on one CPU) it sees only the first
@@ -47,20 +47,20 @@ internal/test/integration/diagnostics TestMissingDependency/default # one more w
 internal/test/integration/diagnostics TestNoReinitialize/default # one more workspace load at startup, to find the virtual files
 
 # The test compares a file name it gets with a .go name it expects; goty-lsp
-# rightly names the .goty file.
-internal/test/integration/misc TestAssemblyDefinition/default # the test expects the name a.go; goty-lsp gives a.goty, the file there is
-internal/test/integration/misc TestPackageReferences/default # the test expects a name ending in main.go; goty-lsp gives main.goty, the file there is
-internal/test/integration/modfile TestGoModInvalidatesOnSave/default # the test expects the name hello.go; goty-lsp gives hello.goty, the file there is
+# rightly names the .gty file.
+internal/test/integration/misc TestAssemblyDefinition/default # the test expects the name a.go; goty-lsp gives a.gty, the file there is
+internal/test/integration/misc TestPackageReferences/default # the test expects a name ending in main.go; goty-lsp gives main.gty, the file there is
+internal/test/integration/modfile TestGoModInvalidatesOnSave/default # the test expects the name hello.go; goty-lsp gives hello.gty, the file there is
 
-# goty translates the .goty files of the main modules only, not those of
+# goty translates the .gty files of the main modules only, not those of
 # dependencies, here modules reached through a replace directive (see the
-# README): a dependency made only of .goty files has no package.
-internal/test/integration/modfile TestModUpdateQuickFix/default/default # a dependency module made only of .goty files: goty translates main modules only
-internal/test/integration/modfile TestMultipleExactMissingDependencies/default # a dependency module made only of .goty files: goty translates main modules only
-internal/test/integration/workspace TestClearNonWorkspaceDiagnostics_NoView/default # a dependency module made only of .goty files: goty translates main modules only
+# README): a dependency made only of .gty files has no package.
+internal/test/integration/modfile TestModUpdateQuickFix/default/default # a dependency module made only of .gty files: goty translates main modules only
+internal/test/integration/modfile TestMultipleExactMissingDependencies/default # a dependency module made only of .gty files: goty translates main modules only
+internal/test/integration/workspace TestClearNonWorkspaceDiagnostics_NoView/default # a dependency module made only of .gty files: goty translates main modules only
 
 # gopls treats open files differently, and every virtual file is open in
-# gopls. goty-lsp drops hints and orphaned-file warnings in .goty files the
+# gopls. goty-lsp drops hints and orphaned-file warnings in .gty files the
 # editor does not have open, but not these.
 internal/test/integration/workspace TestClearAnalysisDiagnostics/default # gopls analyzes packages with an open file, and every virtual file is open
 internal/test/integration/workspace TestStandaloneFiles/default # an open standalone file is in gopls's workspace symbols, and every virtual file is open
@@ -71,14 +71,14 @@ internal/test/integration/workspace TestOpenAndClosePorts/default # gopls makes 
 internal/test/integration/workspace TestDirectoryFiltersTransitiveDep/default # gopls diagnoses an open file in a directory its directoryFilters exclude, and every virtual file is open
 
 # gopls passes its overlay to go list and go mod, but not to go get: go get
-# ./... does not see the packages made only of .goty files.
+# ./... does not see the packages made only of .gty files.
 internal/test/integration/codelens TestUpgradeCodelens_Workspace/Upgrade_transitive_dependencies/default # gopls runs go get without its overlay, so go get ./... misses the virtual files
 
 # gopls's import fixer reads the other files of the package from disk (as for
-# an unsaved .go file): it does not see what a .goty file imports.
-internal/test/integration/misc Test60663/default # organize imports reads sibling files from disk, so it misses the imports of .goty files
+# an unsaved .go file): it does not see what a .gty file imports.
+internal/test/integration/misc Test60663/default # organize imports reads sibling files from disk, so it misses the imports of .gty files
 
-# goty-lsp formats .goty files with goty fmt, which follows gofmt (see
+# goty-lsp formats .gty files with goty fmt, which follows gofmt (see
 # docs/PLAN.md); .go files still follow the gofumpt setting.
-internal/test/integration/misc TestGofumptFormatting/default # .goty files are formatted as goty fmt does, not with gofumpt
-internal/test/marker Test/format/issue59554.txt # .goty files are formatted as goty fmt does, not with gofumpt
+internal/test/integration/misc TestGofumptFormatting/default # .gty files are formatted as goty fmt does, not with gofumpt
+internal/test/marker Test/format/issue59554.txt # .gty files are formatted as goty fmt does, not with gofumpt

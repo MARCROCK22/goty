@@ -211,13 +211,13 @@ func initialize(t *testing.T, editor, gopls *peer, dir, encoding string) {
 
 func TestProxy(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "w@1") // VS Code writes @ as %40
-	a, aGo := filepath.Join(dir, "a.goty"), filepath.Join(dir, "a.go")
-	e, eGo := filepath.Join(dir, "sub", "e.goty"), filepath.Join(dir, "sub", "e.go")
+	a, aGo := filepath.Join(dir, "a.gty"), filepath.Join(dir, "a.go")
+	e, eGo := filepath.Join(dir, "sub", "e.gty"), filepath.Join(dir, "sub", "e.go")
 	writeFile(t, filepath.Join(dir, "go.mod"), "module w\n")
 	writeFile(t, a, "package w\n\nvar A = 1\n")
 	writeFile(t, filepath.Join(dir, "b.go"), "package w\n")
 	writeFile(t, e, "package sub\n")
-	for _, skipped := range []string{"testdata/c.goty", "_x/c.goty", ".x/c.goty", "vendor/c.goty", "_c.goty"} {
+	for _, skipped := range []string{"testdata/c.gty", "_x/c.gty", ".x/c.gty", "vendor/c.gty", "_c.gty"} {
 		writeFile(t, filepath.Join(dir, skipped), "package c\n")
 	}
 	clientA := strings.Replace(uriFromPath(a), "@", "%40", 1)
@@ -225,7 +225,7 @@ func TestProxy(t *testing.T) {
 	editor, gopls, done := startProxy(t)
 	initialize(t, editor, gopls, dir, "utf-16")
 
-	// gopls gets the workspace's .goty files as virtual .go files with
+	// gopls gets the workspace's .gty files as virtual .go files with
 	// version 0, as files on disk have.
 	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{
 		"uri": uriFromPath(aGo), "languageId": "go", "version": 0, "text": "package w\n\nvar A = 1\n",
@@ -237,14 +237,14 @@ func TestProxy(t *testing.T) {
 	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": trigger, "version": 1, "text": ""}})
 	// The editor does not hear of the trigger.
 	gopls.send(obj{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": obj{"uri": trigger, "diagnostics": []obj{}}})
-	// The editor watches .goty files for goty-lsp along with the files gopls
+	// The editor watches .gty files for goty-lsp along with the files gopls
 	// asks it to watch.
 	gopls.send(obj{"jsonrpc": "2.0", "id": 7, "method": "client/registerCapability", "params": obj{"registrations": []obj{
 		{"id": "w", "method": "workspace/didChangeWatchedFiles", "registerOptions": obj{"watchers": []obj{{"globPattern": "**/*.go", "kind": 7}}}},
 		{"id": "c", "method": "workspace/didChangeConfiguration"},
 	}}})
 	reg := editor.expect("client/registerCapability", obj{"registrations": []obj{
-		{"id": "w", "registerOptions": obj{"watchers": []obj{{"globPattern": "**/*.go", "kind": 7}, {"globPattern": "**/*.goty"}}}},
+		{"id": "w", "registerOptions": obj{"watchers": []obj{{"globPattern": "**/*.go", "kind": 7}, {"globPattern": "**/*.gty"}}}},
 		{"id": "c"},
 	}})
 	if reg["id"] != float64(7) {
@@ -253,7 +253,7 @@ func TestProxy(t *testing.T) {
 	editor.send(obj{"jsonrpc": "2.0", "id": 7, "result": nil})
 	gopls.expect("", nil)
 
-	// Opening a .goty file in the editor opens the virtual file again, with
+	// Opening a .gty file in the editor opens the virtual file again, with
 	// the editor's text and version.
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": obj{"textDocument": obj{
 		"uri": clientA, "languageId": "goty", "version": 3, "text": "package w\n\nvar A = 2\n",
@@ -270,7 +270,7 @@ func TestProxy(t *testing.T) {
 		"contentChanges": []obj{{"range": rng(2, 9, 2, 9), "text": "0"}},
 	})
 
-	// Saving a .goty file is an empty change for gopls: it must keep the
+	// Saving a .gty file is an empty change for gopls: it must keep the
 	// virtual file unsaved. Requests name the virtual file.
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didSave", "params": obj{"textDocument": obj{"uri": clientA}}})
 	gopls.expect("textDocument/didChange", obj{
@@ -282,7 +282,7 @@ func TestProxy(t *testing.T) {
 	}})
 	gopls.expect("textDocument/hover", obj{"textDocument": obj{"uri": uriFromPath(aGo)}})
 
-	// Answers name the .goty file, as the editor spells it while it has it
+	// Answers name the .gty file, as the editor spells it while it has it
 	// open.
 	gopls.send(obj{"jsonrpc": "2.0", "id": 2, "result": obj{"contents": obj{
 		"kind": "markdown", "value": "var A int\n\n[A](" + uriFromPath(aGo) + "#L3)",
@@ -297,7 +297,7 @@ func TestProxy(t *testing.T) {
 	}})
 	editor.expect("textDocument/publishDiagnostics", obj{"uri": clientA})
 
-	// A .go file's text goes to gopls as it is, even if it names a .goty
+	// A .go file's text goes to gopls as it is, even if it names a .gty
 	// file.
 	bText := "package w\n\n// " + a + "\n"
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": obj{"textDocument": obj{
@@ -313,7 +313,7 @@ func TestProxy(t *testing.T) {
 	})
 
 	// A real a.go takes the place of the virtual one, and the editor shows
-	// an error on a.goty; messages about a.go are about the real file.
+	// an error on a.gty; messages about a.go are about the real file.
 	writeFile(t, aGo, "package w\n")
 	watched := obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(aGo), "type": 1},
@@ -321,7 +321,7 @@ func TestProxy(t *testing.T) {
 	editor.send(watched)
 	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(aGo)}})
 	m := editor.expect("textDocument/publishDiagnostics", obj{"uri": uriFromPath(a)})
-	if diags := m["params"].(obj)["diagnostics"].([]any); len(diags) != 1 || !strings.Contains(diags[0].(obj)["message"].(string), "both a.goty and a.go exist") {
+	if diags := m["params"].(obj)["diagnostics"].([]any); len(diags) != 1 || !strings.Contains(diags[0].(obj)["message"].(string), "both a.gty and a.go exist") {
 		t.Fatalf("conflict diagnostics: %v", diags)
 	}
 	gopls.expect("workspace/didChangeWatchedFiles", watched["params"])
@@ -342,9 +342,9 @@ func TestProxy(t *testing.T) {
 	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(aGo), "text": "package w\n\nvar A = 1\n"}})
 	gopls.expect("workspace/didChangeWatchedFiles", watched["params"])
 
-	// goty-lsp follows .goty files on disk itself; the events go on to
+	// goty-lsp follows .gty files on disk itself; the events go on to
 	// gopls about the virtual files.
-	f, fGo := filepath.Join(dir, "f.goty"), filepath.Join(dir, "f.go")
+	f, fGo := filepath.Join(dir, "f.gty"), filepath.Join(dir, "f.go")
 	writeFile(t, f, "package w\n")
 	editor.send(obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(f), "type": 1},
@@ -368,7 +368,7 @@ func TestProxy(t *testing.T) {
 	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(fGo)}})
 	gopls.expect("workspace/didChangeWatchedFiles", obj{"changes": []obj{{"uri": uriFromPath(fGo), "type": 3}}})
 
-	// A deleted directory takes its .goty files with it.
+	// A deleted directory takes its .gty files with it.
 	os.RemoveAll(filepath.Join(dir, "sub"))
 	editor.send(obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(filepath.Join(dir, "sub")), "type": 3},
@@ -376,18 +376,18 @@ func TestProxy(t *testing.T) {
 	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(eGo)}})
 	gopls.expect("workspace/didChangeWatchedFiles", nil)
 
-	// A .goty file outside the workspace is in gopls only while open.
-	out := filepath.Join(dir, "testdata", "c.goty")
+	// A .gty file outside the workspace is in gopls only while open.
+	out := filepath.Join(dir, "testdata", "c.gty")
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": obj{"textDocument": obj{
 		"uri": uriFromPath(out), "languageId": "goty", "version": 1, "text": "package c\n",
 	}}})
-	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, "ty")), "version": 1}})
+	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, ".gty") + ".go"), "version": 1}})
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didClose", "params": obj{"textDocument": obj{"uri": uriFromPath(out)}}})
-	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, "ty"))}})
+	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, ".gty") + ".go")}})
 
 	// gopls shows hints only in open files, and diagnoses files in no
 	// package of the workspace only if they are open: in the virtual files
-	// of .goty files the editor does not have open, goty-lsp drops them.
+	// of .gty files the editor does not have open, goty-lsp drops them.
 	for _, open := range []bool{false, true} {
 		if open {
 			editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": obj{"textDocument": obj{
@@ -413,7 +413,7 @@ func TestProxy(t *testing.T) {
 			gopls.send(obj{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": obj{"uri": uriFromPath(aGo), "diagnostics": tt.diags}})
 			m := editor.expect("textDocument/publishDiagnostics", obj{"uri": uriFromPath(a)})
 			if diags := m["params"].(obj)["diagnostics"].([]any); len(diags) != map[bool]int{false: tt.closed, true: tt.open}[open] {
-				t.Errorf("diagnostics with a.goty open=%v: %v", open, diags)
+				t.Errorf("diagnostics with a.gty open=%v: %v", open, diags)
 			}
 		}
 	}
@@ -442,7 +442,7 @@ func TestProxy(t *testing.T) {
 
 func TestProxyUTF8(t *testing.T) {
 	dir := t.TempDir()
-	a, aGo := filepath.Join(dir, "a.goty"), filepath.Join(dir, "a.go")
+	a, aGo := filepath.Join(dir, "a.gty"), filepath.Join(dir, "a.go")
 	writeFile(t, a, "package w\n\nvar s = \"ñ\"\n")
 	editor, gopls, _ := startProxy(t)
 	initialize(t, editor, gopls, dir, "utf-8")
@@ -493,7 +493,7 @@ func TestStreamFraming(t *testing.T) {
 // notifications as goty-lsp's.
 func TestProxyProgress(t *testing.T) {
 	dir := t.TempDir()
-	a := filepath.Join(dir, "a.goty")
+	a := filepath.Join(dir, "a.gty")
 	writeFile(t, a, "package w\n")
 	editor, gopls, _ := startProxy(t)
 	editor.send(obj{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": obj{
@@ -547,10 +547,10 @@ func TestProxyProgress(t *testing.T) {
 	begin("diagnosing changed files")
 	expectTitle("diagnosing changed files")
 
-	// A folder added without .goty files loads as gopls says; one with
-	// .goty files, as at the start.
+	// A folder added without .gty files loads as gopls says; one with
+	// .gty files, as at the start.
 	plain, withGoty := t.TempDir(), t.TempDir()
-	writeFile(t, filepath.Join(withGoty, "b.goty"), "package b\n")
+	writeFile(t, filepath.Join(withGoty, "b.gty"), "package b\n")
 	for _, f := range []string{plain, withGoty} {
 		editor.send(obj{"jsonrpc": "2.0", "method": "workspace/didChangeWorkspaceFolders", "params": obj{"event": obj{
 			"added": []obj{{"uri": uriFromPath(f), "name": "f"}}, "removed": []obj{},
@@ -579,18 +579,18 @@ func TestWatchGoty(t *testing.T) {
 		watchers []string
 		want     []string // the watchers added
 	}{
-		{"plain", []string{`{"globPattern":"**/*.{mod,work}","kind":7}`}, []string{`{"globPattern":"**/*.goty"}`}},
+		{"plain", []string{`{"globPattern":"**/*.{mod,work}","kind":7}`}, []string{`{"globPattern":"**/*.gty"}`}},
 		{"absolute", []string{
 			`{"globPattern":"**/*.{mod,work}","kind":7}`,
 			`{"globPattern":"/w/m/**/*.{go,mod,sum,work,vet}","kind":7}`,
 			`{"globPattern":"/w/m/sub","kind":7}`,
-		}, []string{`{"globPattern":"**/*.goty"}`, `{"globPattern":"/w/m/**/*.goty"}`}},
+		}, []string{`{"globPattern":"**/*.gty"}`, `{"globPattern":"/w/m/**/*.gty"}`}},
 		{"relative", []string{
 			`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.{go,mod}"},"kind":7}`,
 			`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.{tmpl}"},"kind":7}`,
 			`{"globPattern":{"baseUri":"file:///w","pattern":"go.work"},"kind":7}`,
-		}, []string{`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.goty"}}`}},
-		{"none", nil, []string{`{"globPattern":"**/*.goty"}`}},
+		}, []string{`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.gty"}}`}},
+		{"none", nil, []string{`{"globPattern":"**/*.gty"}`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got, want any
@@ -656,14 +656,14 @@ func TestProxyFolders(t *testing.T) {
 	base := t.TempDir()
 	mod, sub, other := filepath.Join(base, "m"), filepath.Join(base, "m", "sub"), filepath.Join(base, "other")
 	writeFile(t, filepath.Join(mod, "go.mod"), "module m\n")
-	writeFile(t, filepath.Join(mod, "o.goty"), "package m\n")
-	writeFile(t, filepath.Join(sub, "s.goty"), "package sub\n")
-	writeFile(t, filepath.Join(other, "x.goty"), "package x\n")
+	writeFile(t, filepath.Join(mod, "o.gty"), "package m\n")
+	writeFile(t, filepath.Join(sub, "s.gty"), "package sub\n")
+	writeFile(t, filepath.Join(other, "x.gty"), "package x\n")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOWORK", "")
 	editor, gopls, _ := startProxy(t)
 
-	// A folder inside a module brings the .goty files of the whole module.
+	// A folder inside a module brings the .gty files of the whole module.
 	initialize(t, editor, gopls, sub, "utf-16")
 	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(filepath.Join(mod, "o.go"))}})
 	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(filepath.Join(sub, "s.go"))}})

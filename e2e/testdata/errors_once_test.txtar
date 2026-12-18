@@ -6,23 +6,23 @@ exit 1
 module example.com/m
 
 go 1.27
--- a.goty --
+-- a.gty --
 package m
 
 enum Level { Low, High }
 
 func a() string { return Level.Low }
--- b.goty --
+-- b.gty --
 package m
 
 func b() {
 	x := if true { 1 } else { 2 }
 }
--- c.goty --
+-- c.gty --
 package m
 
 var c string = Level.High
--- m_test.goty --
+-- m_test.gty --
 package m
 
 import "testing"
@@ -32,7 +32,7 @@ func Test(t *testing.T) {
 }
 -- want/stderr --
 # example.com/m
-a.goty:5:26: cannot use Level.Low (constant 0 of int type Level) as string value in return statement
+a.gty:5:26: cannot use Level.Low (constant 0 of int type Level) as string value in return statement
 -- want/stdout --
 FAIL	example.com/m [setup failed]
 FAIL

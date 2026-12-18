@@ -14,16 +14,16 @@ import (
 	"goty/internal/transpile"
 )
 
-// Positions in .goty files with syntax of goty.
+// Positions in .gty files with syntax of goty.
 //
-// The virtual file that gopls has for most .goty files is a copy, with the same
+// The virtual file that gopls has for most .gty files is a copy, with the same
 // positions. For a file with syntax of goty it is another text, and the
 // positions in messages about the file have to change on their way. LSP has
 // them in dozens of kinds of messages, but always in the same form: a position,
 // or a range, in an object that names its document, or in the answer to a
 // request about one. A mapper finds them without knowing each kind.
 
-// A translation relates the text of a .goty file with the one gopls has.
+// A translation relates the text of a .gty file with the one gopls has.
 //
 // It does not change once made, so that both loops of the proxy can use it.
 type translation struct {

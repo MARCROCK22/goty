@@ -52,7 +52,7 @@ func TestSemantics(t *testing.T) {
 			write("go.mod", "module m\ngo 1.27\n")
 			write("main.go", semanticsMain)
 			for name, mode := range map[string]transpile.Mode{"real": transpile.Plain, "reference": transpile.Reference, "build": transpile.Build} {
-				res, _, err := translate("/src/p.goty", []byte(src), mode)
+				res, _, err := translate("/src/p.gty", []byte(src), mode)
 				if err != nil {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
 				}
@@ -77,7 +77,7 @@ func TestSemantics(t *testing.T) {
 // withCounters returns the translation of src with a call of count before each
 // statement and in each block, and the offset in the source as its argument.
 func withCounters(src string, res *transpile.Result) string {
-	f := transpile.Parse(token.NewFileSet(), "/src/p.goty", []byte(src))
+	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", []byte(src))
 	points := make(map[int]bool)
 	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
 	list := func(stmts []ast.Stmt) {

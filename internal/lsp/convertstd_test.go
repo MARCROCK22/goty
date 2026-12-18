@@ -25,7 +25,7 @@ var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "e
 
 // TestConvertStd converts to "?" every error check that it can in packages of
 // the standard library, with the edits of the code action, and runs their own
-// tests with goty: they must pass as they do with go. The files are .goty files
+// tests with goty: they must pass as they do with go. The files are .gty files
 // of an overlay, since nothing can write into GOROOT.
 func TestConvertStd(t *testing.T) {
 	if testing.Short() {
@@ -51,12 +51,12 @@ func TestConvertStd(t *testing.T) {
 	replace := map[string]string{}
 	dirs := map[string]bool{}
 	for path, text := range files {
-		file := filepath.Join(tmp, fmt.Sprintf("%d.goty", len(dirs)+len(replace)))
+		file := filepath.Join(tmp, fmt.Sprintf("%d.gty", len(dirs)+len(replace)))
 		if err := os.WriteFile(file, text, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		replace[path] = ""
-		replace[strings.TrimSuffix(path, ".go")+".goty"] = file
+		replace[strings.TrimSuffix(path, ".go")+".gty"] = file
 		dirs[filepath.Dir(path)] = true
 	}
 	overlay := filepath.Join(tmp, "overlay.json")
@@ -127,7 +127,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 			if texts[path] == nil {
 				texts[path], _ = os.ReadFile(path) // an empty file is a syntax error
 			}
-			sources[path] = transpile.Parse(fset, strings.TrimSuffix(path, ".go")+".goty", texts[path])
+			sources[path] = transpile.Parse(fset, strings.TrimSuffix(path, ".go")+".gty", texts[path])
 		}
 		return sources[path]
 	}

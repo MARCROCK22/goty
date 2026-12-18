@@ -75,7 +75,7 @@ func TestLatency(t *testing.T) {
 	const call, goCall, gotyCall = "v := p19.F0(3)", "var tmp1 int; if fmt.Sprint() == \"\" { tmp1 = 3 } else { tmp1 = 4 }; v := p19.F0(tmp1)", "v := p19.F0(if fmt.Sprint() == \"\" { 3 } else { 4 })"
 	goText, gotyText := strings.Replace(latencyMain, call, goCall, 1), strings.Replace(latencyMain, call, gotyCall, 1)
 	writeFile(t, mainGo, goText)
-	mainGoty := writeLatencyModule(t, gotyDir, "main.goty", gotyText)
+	mainGoty := writeLatencyModule(t, gotyDir, "main.gty", gotyText)
 	table, _ = measureLatency(rounds, startLatency(t, mainGo, goText, gopls), startLatency(t, mainGoty, gotyText, gotyLSP, "GOTY_GOPLS="+gopls))
 	report("## goty-lsp latency with types\n\n", fmt.Sprintf("On a file with an if expression whose translation depends on types, against gopls with the translation. Median of %d rounds.\n\n%s", rounds, table))
 }
