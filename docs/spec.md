@@ -749,3 +749,158 @@ The variables of the pattern are among the local variables.
 In the editor, completion offers in the patterns the variants that have no arm, and
 the code action "Add the missing cases" adds an arm for each value that is missing:
 an empty block in a statement, or a call of `panic("unimplemented")`.
+
+## Lambdas
+
+```go
+slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))
+names := Map(users, u => u.Name)
+
+http.HandleFunc("/health", (w, r) => {
+	w.WriteHeader(http.StatusOK)
+})
+
+double := (x int) => x * 2
+```
+
+A lambda is a function literal without `func`, `return` and the types that its place
+already says.
+
+### Syntax
+
+```ebnf
+Operand = /* those of Go */ | Lambda .
+Lambda  = ( identifier | "(" [ Names | ParameterList [ "," ] ] ")" ) "=>" ( Expression | Block ) .
+Names   = identifier { "," identifier } [ "," ] .
+```
+
+- The parameters have all a type, as those of a function, or none has it. With
+  only one, without a type, the parentheses are optional; with none, it is `() =>`.
+  `_` is a parameter that is not necessary.
+- The body is an expression, whose value is the result, or a block, in which
+  `return` gives the results as in any function. In a lambda that gives nothing back,
+  the expression is one that can be a statement, such as a call:
+  `() => fmt.Println("done")`.
+- The expression goes as far as it can: `x => x + 1` is `x => (x + 1)`, and
+  `x => y => x + y` is a lambda that returns another one. To call a lambda in its
+  place, it needs parentheses, `(() => 1)()`, unless its body is a block, as a
+  function literal: `defer () => { wg.Done() }()`.
+- After a `{` in the place of the body comes a block: a composite literal
+  has its type before, as always.
+- The `=>` goes on the line of the parameters. The expression can be on the next one.
+- A lambda cannot be a guard of `match`, nor a part of one, without parentheses:
+  there, the `=>` is the one of the arm.
+
+`goty fmt` writes a space on each side of the `=>`, formats the block as the body of
+a function literal, and leaves the parentheses around a single parameter as they are.
+
+### Type and value
+
+A lambda is a function literal: its value is a function that can use the variables
+around it. Its type comes from its place:
+
+1. **Where a value is assigned to a type that is known**, as in an assignment, an
+   argument, a `return`, an element of a composite literal, a send or a conversion,
+   that is a function type, or one with that underlying type. It gives the parameters
+   their types, and the results theirs. There must be as many parameters as it has:
+   for `func(http.ResponseWriter, *http.Request)`, `w => ...` is an error, and
+   `(w, _) => ...` is not.
+2. **In a call of a generic function**, the other arguments, also if they go after
+   it, say the types of its parameters, and then what it returns gives other type
+   arguments, from left to right:
+
+   ```go
+   func Map[T, R any](xs []T, f func(T) R) []R
+   func Reduce[T, A any](xs []T, a A, f func(A, T) A) A
+
+   Map(users, u => u.Name)                     // T is User, and so R is string
+   Reduce(users, 0, (n, u) => n + u.Age)       // A is int, as in Go for an untyped 0
+   Map(Map(users, u => u.Age), n => n > 18)    // a []bool
+   ```
+3. **In an if or match expression**, it follows the rules of those: each lambda
+   takes the type from the place of the expression, or if there is none there, from the
+   first branch that has one: `if c { strings.ToUpper } else { s => s }`.
+4. **Anywhere else**, its parameters need types. The type of the result is the one of
+   what it returns, with the same rule as the branches of an
+   [if expression](#type-and-value) if there are several `return`:
+   `(x int) => x * 2` is a `func(x int) int`. This includes a place whose type is
+   an interface, such as `any`.
+
+A lambda that says the types of its parameters has them, and its place only gives it
+the type of the results.
+
+A [`?`](#-return-the-error) in a lambda returns from it, so its place has to say
+that it returns an error: `g.Go(() => { upload(f)?; return nil })`. A lambda with
+a single expression returns all the values of a call, as `return f(x)` does:
+`MapErr(words, w => strconv.Atoi(w))`.
+
+A call of `panic` can be the whole body in any case: `err => panic(err)`.
+
+### Translation
+
+It becomes a function literal in its place, with the types:
+
+```go
+slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))
+http.HandleFunc("/health", (w, r) => {
+	w.WriteHeader(http.StatusOK)
+})
+```
+```go
+slices.SortFunc(users, func(a, b User) int { return cmp.Compare(a.Age, b.Age) })
+http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+})
+```
+
+What it has of goty's syntax is translated in its body, without moving out of it:
+
+```go
+max := Reduce(xs, 0, (a, b) => if a > b { a } else { b })
+```
+```go
+max := Reduce(xs, 0, func(a, b int) int {
+	if a > b {
+		return a
+	} else {
+		return b
+	}
+})
+```
+
+The types are written as the variables of an [if expression](#translation-1)
+have them: with the import or the alias that they need.
+
+### Errors
+
+Besides those of Go for a function:
+
+| Error | When |
+|---|---|
+| `cannot infer the type of x: write it, as in (x int) => ...` | Nothing says the types of the parameters. |
+| `the lambda has 1 parameter, but T has 2 (use _ for one that is not necessary)` | |
+| `cannot use x => ..., a function, as T value` | `T` is not a function type. |
+| `a parameter of a lambda must have a name` | `(a, []int) => 1` |
+| `a statement in a lambda must be in {}` | `() => return` |
+| `cannot infer the type that the lambda returns from nil` | Only `nil` says the type of the result. |
+| `cannot infer the type that the lambda returns, because it never does` | The generic function needs to know it, and the lambda only has a `panic` or a loop. |
+| `the lambda returns values of different types: T and U` | |
+| `the return statements of the lambda have a different number of values: 1 and 2` | |
+| `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | |
+| `cannot name the type of the parameter x, T: ...; in Go, a function literal needs it` | Its type has names that the file cannot write, such as a type that another package does not export. |
+
+### Coverage
+
+With `-cover`, the expression of a lambda is a block with one statement, which counts
+the calls. A block is measured as the body of a function literal.
+
+### Debugger and editor
+
+A lambda is a function in the debugger, with its parameters: a breakpoint on the
+line of its expression stops in each call, and a step at its end goes to the
+function that calls it.
+
+In the editor, hover shows the types of the parameters, and completion works in the
+body while it is being written: after `Map(users, u => u.`, the fields of a
+`User`. The code action "Convert error check to ?" works in the blocks of lambdas
+too.

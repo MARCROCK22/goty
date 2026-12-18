@@ -135,7 +135,7 @@ much goty adds to `go build`/`go test`.
    respecting order and short-circuit; type-checking with a cache.
 6. [x] **`?` with context** (PR #15), with the action "convert to `?`".
 7. [x] **`enum` + `match`** (PR #17), with the action "add the missing cases".
-8. [ ] **Lambdas** (issue #9).
+8. [x] **Lambdas** (PR #19).
 9. [ ] **`goty export`** (issue #10).
 
 ## Out of the plan
@@ -296,5 +296,19 @@ see the `.gty` files.
   ended in `.goty`, and goty does not read those any more. The language, its id in
   editors and the commands are still `goty`. The extension has the logo that the
   user chose (`editors/vscode/icons`).
+- 2026-12-18: milestone 8, lambdas. The type checker checks the body of a lambda
+  when it knows the type of its place, which in a call of a generic function is
+  after the other arguments, and then what it returns gives the type arguments
+  that are left. Go does that with function literals that have types, not with
+  parameters, so `Map(users, u => u.Name)` needed an inference of its own around
+  that of `go/types`. The number of parameters has to be that of the function type,
+  with `_` for those that are not necessary: a lambda with fewer would be easier to
+  write, but it would hide that a function has changed.
+- 2026-12-18: lambdas in the editor. While somebody writes `Map(users, u => u.)`,
+  the parser keeps the `)` and the rest of the call, so that gopls knows the type
+  of `u` and completes its fields, and one error in a call does not become others in
+  its lambdas. The random programs of `TestSemantics` have lambdas too, and they
+  found that a `match` guard with an if expression inside lost the limits of its
+  patterns.
 - Pending for the next milestones: the `x.go`/`x.gty` conflict in `goty fmt`
   changes with `goty export`.

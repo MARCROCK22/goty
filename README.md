@@ -52,8 +52,11 @@ goty's own syntax, so far:
   }
   ```
 
-Short lambdas are on their way: the plan is in [`docs/PLAN.md`](docs/PLAN.md). The specification of the language, with how each
-thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
+- **Lambdas**: `slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))`,
+  `x => x + 1` or `() => { ... }`, whose types come from the place where they are.
+
+The plan is in [`docs/PLAN.md`](docs/PLAN.md). The specification of the language,
+with how each thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
 
 ## How it works
 
@@ -74,12 +77,12 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with enums and `match`), goty type-checks the package with a fork of
-`go/types`, for which go compiles what the package imports, and keeps the
-translation in its cache until something in the package or its imports changes.
-Other files are translated on their own. The cache, which also remembers which
-files have no goty syntax so as not to parse them again, is in
-`goty/translations` inside the user's cache directory
+`?`, which returns zero values, and with enums, `match` and lambdas), goty
+type-checks the package with a fork of `go/types`, for which go compiles what the
+package imports, and keeps the translation in its cache until something in the
+package or its imports changes. Other files are translated on their own. The
+cache, which also remembers which files have no goty syntax so as not to parse
+them again, is in `goty/translations` inside the user's cache directory
 (`~/.cache/goty/translations` on Linux, `%LocalAppData%\goty\translations` on
 Windows); you can delete it at any time.
 
@@ -109,9 +112,9 @@ its `cover` tool, which reads the files from disk and ignores `-overlay`; goty
 passes `-toolexec` to `go` to run in its place, and instruments the packages
 with `.gty` files itself, with a fork of `cover` (`internal/cover`) that measures
 the blocks of the `.gty` file: each branch of an if expression is one, and so are
-each arm of a match and what a `?` does with an error. go's own tool instruments the packages without
-`.gty` files. `goty tool cover -func` and `-html` also find the packages made
-only of `.gty` files.
+each arm of a match, the expression of a lambda and what a `?` does with an error.
+go's own tool instruments the packages without `.gty` files. `goty tool cover
+-func` and `-html` also find the packages made only of `.gty` files.
 
 ## goty fmt
 
@@ -244,7 +247,7 @@ code --install-extension goty.vsix
 | `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
 | `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
 | `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats | `go test ./internal/driver` |
-| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch and each arm has to count as many times as it runs), and breakpoints and steps in it with Delve | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
+| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), and breakpoints and steps in it with Delve | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
 | `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
