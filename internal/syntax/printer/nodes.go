@@ -880,6 +880,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.IfExpr: // goty:
 		p.ifExpr(x)
 
+	case *ast.LambdaExpr: // goty:
+		p.lambda(x)
+
 	case *ast.MatchExpr: // goty:
 		p.matchExpr(x)
 
@@ -1272,7 +1275,7 @@ func stripParens(x ast.Expr) ast.Expr {
 					strip = false // do not strip parentheses
 				}
 				return false
-			case *ast.IfExpr, *ast.MatchExpr: // goty: their braces would be hard to tell from the statement's
+			case *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr: // goty: their braces would be hard to tell from the statement's
 				strip = false
 				return false
 			}

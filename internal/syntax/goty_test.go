@@ -215,10 +215,143 @@ func TestParseMatch(t *testing.T) {
 		{src: `match s { 1 => return 1; _ => 2 }`, err: "2:16: a statement in an arm of match must be in {}"},
 		{src: "match s {\n1 => x = 1\n_ => x++\n}", err: "3:6: a statement in an arm of match must be in {} (and 1 more errors)"},
 		{src: "match s {\n\t1 => 2\n\nfunc f() {}", err: "5:1: expected '}' after the arms of match, found 'func'"},
-		{src: `a => b`, err: "2:3: expected ';', found '=>'"},
+		{src: `match s { x.y => 1 } => 2`, err: "2:22: expected ';', found '=>'"},
 	} {
 		checkParse(t, tt.src, tt.err, !tt.isGo)
 	}
+}
+
+func TestParseLambda(t *testing.T) {
+	for _, tt := range []struct {
+		src  string // an expression
+		want string // what it is, as a function literal LAMBDA
+		err  string
+		isGo bool
+	}{
+		{src: `a => b`, want: `LAMBDA(a) { b }`},
+		{src: `(a) => b`, want: `LAMBDA(a) { b }`},
+		{src: `() => 1`, want: `LAMBDA() { 1 }`},
+		{src: `(a, b) => a + b`, want: `LAMBDA(a, b) { a + b }`},
+		{src: `(a, b,) => a`, want: `LAMBDA(a, b,) { a }`},
+		{src: "(\n\ta,\n\tb,\n) =>\n\ta + b", want: `LAMBDA(a, b) { a + b }`},
+		{src: `(a int) => a`, want: `LAMBDA(a int) { a }`},
+		{src: `(a, b int, c ...string) => a`, want: `LAMBDA(a, b int, c ...string) { a }`},
+		{src: `(a *T, b []T, c func(x int) int, d map[a]b, e <-chan T, f chan T, g pkg.T[int]) => a`,
+			want: `LAMBDA(a *T, b []T, c func(x int) int, d map[a]b, e <-chan T, f chan T, g pkg.T[int]) { a }`},
+		{src: `(a struct{ x int }, b interface{ f() }) => a`, want: `LAMBDA(a struct{ x int }, b interface{ f() }) { a }`},
+		{src: `(_, _) => 1`, want: `LAMBDA(_, _) { 1 }`},
+		{src: `() => {}`, want: `LAMBDA() {}`},
+		{src: `(a) => { return a }`, want: `LAMBDA(a) { return a }`},
+		{src: "a => {\n\tf()\n\treturn T{a}\n}", want: `LAMBDA(a) { f() return T{a} }`},
+
+		// The body takes all that it can.
+		{src: `a => b => a + b`, want: `LAMBDA(a) { LAMBDA(b) { a + b } }`},
+		{src: `a => a || b && c`, want: `LAMBDA(a) { a || b && c }`},
+		{src: `a => T{a}`, want: `LAMBDA(a) { T{a} }`},
+		{src: `a => (b)`, want: `LAMBDA(a) { (b) }`},
+		{src: `a => b.c(d)[e]`, want: `LAMBDA(a) { b.c(d)[e] }`},
+		{src: `1 + a => b + 2`, want: `1 + LAMBDA(a) { b + 2 }`},
+		{src: `f(a => b, c)`, want: `f(LAMBDA(a) { b }, c)`},
+		{src: `f(a, b => c)`, want: `f(a, LAMBDA(b) { c })`},
+		{src: `f((a, b) => c, d)`, want: `f(LAMBDA(a, b) { c }, d)`},
+		{src: `(a => b)(c)`, want: `(LAMBDA(a) { b })(c)`},
+		{src: `() => { f() }()`, want: `LAMBDA() { f() }()`},
+		{src: `() => { f() }.x`, want: `LAMBDA() { f() }.x`},
+		{src: `T{a => b, c: d => e}`, want: `T{LAMBDA(a) { b }, c: LAMBDA(d) { e }}`},
+		{src: `a => f()?`, want: `LAMBDA(a) { f()? }`},
+		{src: `a => f()? "a" + b`, want: `LAMBDA(a) { f()? "a" + b }`},
+		{src: `a => if b { c } else { d }`, want: `LAMBDA(a) { if b { c } else { d } }`},
+		{src: `if a { b => c } else { (d) => e }`, want: `if a { LAMBDA(b) { c } } else { LAMBDA(d) { e } }`},
+		{src: `match => enum`, want: `LAMBDA(match) { enum }`},
+		{src: `(match, enum) => match`, want: `LAMBDA(match, enum) { match }`},
+
+		// The arrows of match.
+		{src: `match a { b => c => d, e => f }`, want: `match a { b => LAMBDA(c) { d }, e => f }`},
+		{src: `match a { (b) => (c) => d }`, want: `match a { (b) => LAMBDA(c) { d } }`},
+		{src: `match a { f(b => c) => d }`, want: `match a { f(LAMBDA(b) { c }) => d }`},
+		{src: `match a { b if c => d }`, want: `match a { b if c => d }`},
+		{src: `match a { b if (c) => d }`, want: `match a { b if (c) => d }`},
+		{src: `match a { b if any(c => d) => e }`, want: `match a { b if any(LAMBDA(c) { d }) => e }`},
+		{src: `match a { b if (c => d)(1) => e }`, want: `match a { b if (LAMBDA(c) { d })(1) => e }`},
+		{src: `match a { b => { c(d => e) }, f => g }`, want: `match a { b => { c(LAMBDA(d) { e }) }, f => g }`},
+		{src: `match a { b => func() { c = d => e } }`, want: `match a { b => func() { c = LAMBDA(d) { e } } }`},
+		{src: `match a { b if func() bool { c = d => e; return f }() => g }`, want: `match a { b if func() bool { c = LAMBDA(d) { e }; return f }() => g }`},
+		{src: `match a { b if if c { d => e } else { f } => g }`, want: `match a { b if if c { LAMBDA(d) { e } } else { f } => g }`},
+
+		// Statements.
+		{src: `func() { if f(a => T{a}) { } }`, want: `func() { if f(LAMBDA(a) { T{a} }) { } }`},
+		{src: `func() { for a := range () => { b() } { } }`, want: `func() { for a := range LAMBDA() { b() } { } }`},
+		{src: `func() { go () => { a() }() }`, want: `func() { go LAMBDA() { a() }() }`},
+		{src: `func() { a = b => c; d := e => f }`, want: `func() { a = LAMBDA(b) { c }; d := LAMBDA(e) { f } }`},
+		{src: `func() { return a => b, c }`, want: `func() { return LAMBDA(a) { b }, c }`},
+		{src: `func() { a <- b => c }`, want: `func() { a <- LAMBDA(b) { c } }`},
+
+		// What is not a lambda.
+		{src: `(a)`, isGo: true},
+		{src: `(a)(b)`, isGo: true},
+		{src: `(a * b) + (c[1]) + (d(e))`, isGo: true},
+		{src: `(func(a int))(b)`, isGo: true},
+
+		// Line 1 is before the expression.
+		{src: `=> a`, err: "2:1: expected operand, found '=>'"},
+		{src: `a =>`, err: "2:6: expected operand, found 'EOF'"},
+		{src: `1 => a`, err: "2:3: expected ';', found '=>'"},
+		{src: `a.b => c`, err: "2:5: expected ';', found '=>'"},
+		{src: `(a.b) => c`, err: "2:7: expected ';', found '=>'"},
+		{src: `(a, 1) => c`, err: "2:5: expected ')', found 1"},
+		{src: `(a, []b) => c`, err: "2:5: a parameter of a lambda must have a name"},
+		{src: `(a, b.c) => c`, err: "2:5: a parameter of a lambda must have a name"},
+		{src: `(a, b c, d) => c`, err: "2:11: missing parameter type"},
+		{src: `(a int) int => a`, err: "2:4: expected ')', found int"},
+		{src: `a => return a`, err: "2:6: a statement in a lambda must be in {}"},
+		{src: `a => b = 1`, err: "2:6: a statement in a lambda must be in {}"},
+		{src: `f(a => a++)`, err: "2:8: a statement in a lambda must be in {}"},
+		{src: `a => { return a`, err: "2:17: expected '}', found 'EOF'"},
+	} {
+		file := checkParse(t, tt.src, tt.err, !tt.isGo)
+		if tt.want == "" || file == nil {
+			continue
+		}
+		if got := lambdaString(file, tt.src); got != tt.want {
+			t.Errorf("%s: parsed as\n%s\nwant\n%s", tt.src, got, tt.want)
+		}
+	}
+}
+
+// lambdaString returns the code for the expression src, whose file is file, on
+// one line and with the lambdas as LAMBDA(params) { body }.
+func lambdaString(file *ast.File, src string) string {
+	start := len("package p; var _ =\n") + 1
+	edits := map[int]string{} // by offset, what to write before it
+	skip := map[int]int{}     // from one offset to another
+	ast.Inspect(file, func(n ast.Node) bool {
+		l, ok := n.(*ast.LambdaExpr)
+		if !ok {
+			return true
+		}
+		from, to := int(l.Params.Pos())-start, int(l.Params.End())-start
+		params := src[from:to]
+		if !l.Params.Opening.IsValid() {
+			params = "(" + params + ")"
+		}
+		edits[from] += "LAMBDA" + params
+		skip[from] = int(l.Arrow) + 2 - start
+		if l.X != nil {
+			edits[from] += " {"
+			edits[int(l.End())-start] += " }"
+		}
+		return true
+	})
+	var b strings.Builder
+	for i := 0; i <= len(src); i++ {
+		b.WriteString(edits[i])
+		if to, ok := skip[i]; ok {
+			i = to - 1
+		} else if i < len(src) {
+			b.WriteByte(src[i])
+		}
+	}
+	return strings.NewReplacer("( ", "(", ", )", ")").Replace(strings.Join(strings.Fields(b.String()), " "))
 }
 
 func TestParseEnum(t *testing.T) {
@@ -358,6 +491,40 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match s {\n\tA => // why\n\t\t1,\n\t_ => /* no */ 2,\n}", ""},
 		{"x := match s { A => match t { B => 1, _ => 2 }, _ => if c { 3 } else { 4 } }", ""},
 		{"x := match s {\n\tA(a) => f(a)? \"a\" + b,\n\tB    => 1,\n}", ""},
+	} {
+		checkFormatted(t, tt.src, tt.want)
+	}
+}
+
+// TestFormatLambda is like TestFormatIfExpr.
+func TestFormatLambda(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))", ""},
+		{"f(x=>x+1,( a,b )=>a*2+b, ()=>1)", "f(x => x + 1, (a, b) => a*2 + b, () => 1)"},
+		{"f := x=>x*2+1", "f := x => x*2 + 1"},
+		{"f := (x) => (x)", ""},
+		{"f := (a,b int,c ...string)=>a", "f := (a, b int, c ...string) => a"},
+		{"f := ( a  *T ) => a", "f := (a *T) => a"},
+		{"f := x=>y=>x+y", "f := x => y => x + y"},
+		{"f := T{f: x=>x, g: ()=>{}}", "f := T{f: x => x, g: () => {}}"},
+		{"http.HandleFunc(\"/\", (w, r)=>{\nw.Write(nil)\n})", "http.HandleFunc(\"/\", (w, r) => {\n\tw.Write(nil)\n})"},
+		{"f(()=>{g()})", "f(() => { g() })"},
+		{"f(()=>{g();h()\n})", "f(() => {\n\tg()\n\th()\n})"},
+		{"go ()=>{ f() }()", "go () => { f() }()"},
+		{"f := (\na,\nb,\n) => a", "f := (\n\ta,\n\tb,\n) => a"},
+		{"f(a, x =>\nx+1, b)", "f(a, x =>\n\tx + 1, b)"},
+		{"f(\n\ta,\n\tx => x+1, // why\n\t(a, b) => b, // because\n)", "f(\n\ta,\n\tx => x + 1,  // why\n\t(a, b) => b, // because\n)"},
+		{"f := x /* a */ => /* b */ x // c", "f := x /* a */ => /* b */ x // c"},
+		{"f := x => { // a\n// b\nreturn x\n// c\n}", "f := x => { // a\n\t// b\n\treturn x\n\t// c\n}"},
+		{"f := x => if x { 1 } else { 2 }", ""},
+		{"f := x => g(x)? \"a\" + b", ""},
+		{"x := match s { A => a => b, _ => { f(c => d) } }", ""},
+		{"if (f(x => x)) {\n}", ""},
+		{"for x := range (() => { f() }) {\n}", ""},
+		{"if (x => T{x})(1) {\n}", ""},
+		{"match (x => x) { _ => 1 }", ""},
+		{"match ((x) => x) { _ => 1 }", ""},
+		{"f := (x => x)(1) + 2", ""},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

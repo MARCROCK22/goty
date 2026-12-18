@@ -70,6 +70,7 @@ type parser struct {
 	imports []*ast.ImportSpec // list of imports
 	goty    bool              // goty: the source uses goty's syntax
 	newLine bool              // goty: the token before is the semicolon of a line break
+	armLev  int               // goty: see inPattern
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -1487,6 +1488,9 @@ func (p *parser) parseOperand() ast.Expr {
 			return p.parseMatchExpr()
 		}
 		x := p.parseIdent()
+		if p.isArrow() && !p.inPattern() { // goty:
+			return p.parseLambda(&ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{x}}}})
+		}
 		return x
 
 	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
@@ -1495,6 +1499,9 @@ func (p *parser) parseOperand() ast.Expr {
 		return x
 
 	case token.LPAREN:
+		if p.startsLambda() { // goty:
+			return p.parseLambda(p.parseLambdaParams())
+		}
 		lparen := p.pos
 		p.next()
 		p.exprLev++

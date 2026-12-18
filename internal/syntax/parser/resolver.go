@@ -341,6 +341,9 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 			ast.Walk(r, n.Else)
 		}
 
+	case *ast.LambdaExpr: // goty:
+		r.lambda(n)
+
 	case *ast.IfExpr: // goty:
 		r.openScope(n.Pos())
 		defer r.closeScope()
