@@ -108,7 +108,7 @@ func (check *Checker) lambdaType(l *lambda, T Type, tparams []*TypeParam) *Signa
 
 	sig := &Signature{scope: l.scope, params: NewTuple(l.params...), variadic: l.variadic}
 	if want == nil || isParameterized(tparams, want.results) {
-		if !check.inferResults(l, sig, want, tparams) {
+		if !check.inferResults(l, sig, want, tparams, T != nil && !isValid(T)) {
 			return nil
 		}
 	} else {
@@ -230,6 +230,7 @@ type lambdaResults struct {
 	stmts   []ast.Stmt   // the return statements
 	values  [][]*operand // what each one returns
 	failed  bool         // an error was reported
+	quiet   bool         // because of another error, nothing gives their types
 }
 
 // knows reports whether the type of the result i is known.
@@ -239,9 +240,10 @@ func (r *lambdaResults) knows(i int) bool {
 
 // inferResults checks the body of a lambda, whose type but for the results is
 // sig, and gives sig the results: those of want if it knows them, and otherwise
-// the ones of the values that the lambda returns. It reports whether it can.
-func (check *Checker) inferResults(l *lambda, sig, want *Signature, tparams []*TypeParam) bool {
-	r := &lambdaResults{tparams: tparams}
+// the ones of the values that the lambda returns. It reports whether it can. If
+// quiet is set, there is an error already that can be why it cannot.
+func (check *Checker) inferResults(l *lambda, sig, want *Signature, tparams []*TypeParam, quiet bool) bool {
+	r := &lambdaResults{tparams: tparams, quiet: quiet}
 	if want != nil {
 		r.counted = true
 		var results []*Var
@@ -372,7 +374,7 @@ func (check *Checker) giveResults(l *lambda, sig *Signature, r *lambdaResults) {
 		for _, values := range r.values {
 			info.values = append(info.values, values[i])
 		}
-		typ := check.returnType(info)
+		typ := check.returnType(info, r.quiet)
 		if typ == nil {
 			r.failed = true
 			continue
@@ -386,10 +388,17 @@ func (check *Checker) giveResults(l *lambda, sig *Signature, r *lambdaResults) {
 }
 
 // returnType returns the type that the values of info, those of a result of a
-// lambda, give it. If there is none, it reports the error and returns nil.
-func (check *Checker) returnType(info *openExpr) Type {
+// lambda, give it. If there is none, it reports the error, unless quiet is set,
+// and returns nil.
+func (check *Checker) returnType(info *openExpr, quiet bool) Type {
 	if slices.ContainsFunc(info.values, func(v *operand) bool { return !v.isValid() }) {
 		return nil // an error was reported
+	}
+	if quiet {
+		if typ := check.commonType(info.leaves(check, nil)); typ != nil && typ != Typ[UntypedNil] {
+			return Default(typ)
+		}
+		return nil
 	}
 	if len(info.values) == 0 { // the lambda never returns
 		check.error(info.expr, CannotInferTypeArgs, "cannot infer the type that the lambda returns, because it never does")
@@ -563,9 +572,24 @@ func (check *Checker) inferLambdas(call *ast.CallExpr, tparams []*TypeParam, tar
 			break
 		}
 	}
+	// If an argument has an error, that can be why they have none.
+	failed := slices.ContainsFunc(args, func(arg *operand) bool {
+		return !arg.isValid() || !isValid(arg.typ()) && check.openExprOf(arg.expr) == nil
+	})
 	for _, a := range lambdas {
 		T := params.At(a.index).typ
-		if _, ok := T.(*TypeParam); ok || signatureOf(T) != nil {
+		if failed { // the rest of the type is still good to know
+			known := slices.Clone(check.inferSome(call, tparams, targs, params, args, true))
+			if known == nil {
+				known = make([]Type, len(tparams))
+			}
+			for i, t := range known {
+				if t == nil {
+					known[i] = Typ[Invalid]
+				}
+			}
+			T = check.partialType(T, tparams, known)
+		} else if _, ok := T.(*TypeParam); ok || signatureOf(T) != nil {
 			T = nil
 		}
 		check.decideLambda(a.x, a.info, T, nil)

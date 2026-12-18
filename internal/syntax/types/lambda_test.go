@@ -196,6 +196,8 @@ func TestLambdaErrors(t *testing.T) {
 
 		// One error is enough.
 		{"func g() { nope(x => x.a) }", "1:12: undefined: nope"},
+		{"func g() { Map(nope, x => x.a) }", "1:16: undefined: nope"},
+		{"func g() { a := Map(users, u => u.nope); MapErr(a, x => { s := parse(x)?; return s, nil }); nope2(x => { parse(x)?; return nil }) }", "1:35: u.nope undefined (type User has no field or method nope); 1:93: undefined: nope2"},
 		{"func g() { users.nope(x => x.a) }", "1:18: users.nope undefined (type []User has no field or method nope)"},
 		{"var f = nope{x => x}", "1:9: undefined: nope"},
 		{"var f nope = x => x.a", "1:7: undefined: nope"},

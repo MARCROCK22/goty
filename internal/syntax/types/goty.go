@@ -426,7 +426,9 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	if check.sig == nil {
 		check.error(at, InvalidCall, "cannot use ? outside a function")
 	} else if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
-		check.error(at, InvalidCall, "cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one")
+		if !r.quiet {
+			check.error(at, InvalidCall, "cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one")
+		}
 	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
 		check.error(at, InvalidCall, "cannot use ? in a function whose last result is not error")
 	}
