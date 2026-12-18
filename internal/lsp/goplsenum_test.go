@@ -444,7 +444,7 @@ func size(s shapes.Shape) float64 {
 	}
 }
 
-func code(l shapes.Level) int { return match l { Info => 1, Debug => panic("unimplemented"), Warn => panic("unimplemented") } }
+func code(l shapes.Level) int { return match l { Info => 1; Debug => panic("unimplemented"); Warn => panic("unimplemented") } }
 
 func yes(b bool) string {
 	return match b {

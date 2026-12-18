@@ -80,6 +80,49 @@ func main() {
 	}
 }
 
+// TestDebugMatch steps through match expressions: from the value to the arm that
+// runs, with the guards that it tries. The variables of the pattern are there.
+// After the arm, the step in the first line is the one of a type switch in Go.
+func TestDebugMatch(t *testing.T) {
+	out := debug(t, "break main.area", "continue", "next 3", "locals", "next 7", "continue", "next 6", "continue", "next 5")(`package main
+
+enum Shape {
+	Circle(r int)
+	Rect(w, h int)
+	Empty
+}
+
+func area(s Shape) int {
+	size := match s {
+		Circle(r) =>
+			3 * r * r
+		Rect(w, h) if w == h => w * w
+		Rect(w, h) =>
+			w * h
+		Empty => 0
+	}
+	match size {
+		0 => println("empty")
+		n => {
+			n++
+			println(n)
+		}
+	}
+	return size
+}
+
+func main() {
+	area(Shape.Circle(2))
+	area(Shape.Rect(2, 3))
+	area(Shape.Empty)
+}
+`)
+	checkSteps(t, out, "area", "9 10 11 12 10 18 19 20 21 22 25 "+"9 10 13 15 10 18 19 "+"9 10 16 10 18 19")
+	if !regexp.MustCompile(`(?m)^r = 2$`).MatchString(out) {
+		t.Errorf("no r among the variables:\n%s", out)
+	}
+}
+
 // debug returns a function that debugs the program of a source file with Delve,
 // with some commands, and returns what it prints. "next 3" is next three times.
 // It needs dlv in the PATH.

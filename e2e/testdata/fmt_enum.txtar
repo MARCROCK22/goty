@@ -1,0 +1,72 @@
+# goty fmt formats enums and match expressions.
+goty fmt .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shape.goty --
+package shape
+
+enum Level uint8{Debug=1;Info
+// Warn is bad.
+Warn}
+
+enum Shape{
+Circle(r float64) // round
+Rect(w,h float64)
+  Empty
+}
+
+func(s Shape)Area()float64{
+return match s{
+Circle(r)if r>0=>3*r*r
+Rect(w,h)=>w*h
+Circle,Empty=>0
+}}
+
+func name(l Level)string{return match l{Debug=>"debug",_=>"other"}}
+
+func show(l Level){
+match l{
+Debug=>{}
+Info,Warn=>{
+println("bad")
+}
+}
+}
+-- match/stdout --
+^shape\.goty$
+-- after/shape.goty --
+package shape
+
+enum Level uint8 {
+	Debug = 1
+	Info
+	// Warn is bad.
+	Warn
+}
+
+enum Shape {
+	Circle(r float64) // round
+	Rect(w, h float64)
+	Empty
+}
+
+func (s Shape) Area() float64 {
+	return match s {
+		Circle(r) if r > 0 => 3 * r * r
+		Rect(w, h) => w * h
+		Circle, Empty => 0
+	}
+}
+
+func name(l Level) string { return match l { Debug => "debug"; _ => "other" } }
+
+func show(l Level) {
+	match l {
+		Debug => {}
+		Info, Warn => {
+			println("bad")
+		}
+	}
+}
