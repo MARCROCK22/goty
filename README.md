@@ -100,10 +100,11 @@ only of `.goty` files.
 
 `goty fmt [packages or files]` formats `.go` and `.goty` files as `go fmt` does
 `.go` files: it rewrites them and says which ones it changed. With pure Go, the
-result is that of gofmt, byte for byte. Besides the flags of `go fmt`, it takes
-those of gofmt (`-l`, `-w`, `-d`, `-e`, `-s`, `-r`), files from any directory,
-and `-` for standard input; `goty help fmt` explains them. In a project without
-`.goty` files, and without those flags, it runs `go fmt` as it is.
+result is that of gofmt, byte for byte; goty's syntax is an error in a `.go`
+file. Besides the flags of `go fmt`, it takes those of gofmt (`-l`, `-w`, `-d`,
+`-e`, `-s`, `-r`), files from any directory, and `-` for standard input; `goty
+help fmt` explains them. In a project without `.goty` files, and without those
+flags, it runs `go fmt` as it is.
 
 ## Editor: goty-lsp
 

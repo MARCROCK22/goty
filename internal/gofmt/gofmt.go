@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	goparser "go/parser"
+	goscanner "go/scanner"
 	"go/token"
 	"io"
 	"io/fs"
@@ -19,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"goty/internal/diff"
 	"goty/internal/syntax/ast"
@@ -176,6 +179,10 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 // format returns the formatted source.
 func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []byte, warning string, err error) {
 	file, err := format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
+	if strings.HasSuffix(filename, ".go") && (err != nil || file.AST.Goty) {
+		// goty's syntax is only for .goty files.
+		err = f.goErrors(filename, src)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -192,6 +199,23 @@ func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []
 	}
 	res, err = file.Bytes()
 	return res, warning, err
+}
+
+// goErrors returns the errors of go's parser in src.
+func (f *Formatter) goErrors(filename string, src []byte) error {
+	mode := goparser.SkipObjectResolution
+	if f.opts.AllErrors {
+		mode |= goparser.AllErrors
+	}
+	_, err := goparser.ParseFile(token.NewFileSet(), filename, src, mode)
+	if list, ok := err.(goscanner.ErrorList); ok {
+		var errs scanner.ErrorList
+		for _, e := range list {
+			errs.Add(e.Pos, e.Msg)
+		}
+		return errs
+	}
+	return err
 }
 
 // readFile reads the contents of filename, described by info.
