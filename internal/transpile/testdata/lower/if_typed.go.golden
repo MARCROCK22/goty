@@ -445,6 +445,44 @@ again:
 end:
 }
 
+// Composite literals, which need parentheses before a brace.
+func composites(x struct1, a bool) bool {
+	var tmp1 bool
+	if (struct1{1} == x) {
+		if a {
+			tmp1 = struct1{2} == x
+		} else {
+			tmp1 = struct1{3}.n == 4
+		}
+	}
+	b := tmp1
+	tmp2 := x
+	tmp3 := 0
+	if tmp2 == (struct1{4}) {
+		tmp3 = 1
+	}
+	if tmp3 == 0 {
+		var tmp4 struct1
+		if a {
+			tmp4 = struct1{5}
+		} else {
+			tmp4 = struct1{6}
+		}
+		if tmp2 == tmp4 {
+			tmp3 = 2
+		}
+	}
+	switch tmp3 {
+	case 1:
+		b = false
+	case 2:
+		b = !b
+	}
+	return b
+}
+
+type struct1 struct{ n int }
+
 type tmpType1 = *url.URL
 
 type tmpType2 = *Square

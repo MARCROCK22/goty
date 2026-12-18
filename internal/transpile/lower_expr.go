@@ -376,8 +376,38 @@ func (l *lowerer) setBool(name string, e ast.Expr, c code) {
 		return
 	}
 	l.gen("if ", e.Pos())
-	l.add(c)
+	l.add(l.inHeader(e, c))
 	l.gen(" { "+name+" = true }", e.End())
+}
+
+// inHeader returns c, the code for e, to write it before the brace of a
+// statement, where a composite literal needs parentheses.
+func (l *lowerer) inHeader(e ast.Expr, c code) code {
+	found := false
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.IfExpr, *ast.ParenExpr:
+			return false
+		case *ast.CallExpr:
+			ast.Inspect(n.Fun, visit)
+			return false
+		case *ast.CompositeLit:
+			switch n.Type.(type) {
+			case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
+				found = true
+			}
+			return false
+		}
+		return !found
+	}
+	if !isName(c) {
+		ast.Inspect(e, visit)
+	}
+	if !found {
+		return c
+	}
+	return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 }
 
 // isBool reports whether the value of e, a boolean, can be assigned to a
@@ -421,7 +451,7 @@ func (l *lowerer) logicalTemp(e *ast.BinaryExpr, typ code, set func(string, ast.
 	l.gen("var "+name+" ", e.Pos())
 	l.add(typ)
 	l.gen("; ", e.Pos())
-	x := l.cond(e.X)
+	x := l.inHeader(e.X, l.cond(e.X))
 	l.gen("if ", e.Pos())
 	l.add(x)
 	if e.Op == token.LOR {

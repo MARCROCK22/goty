@@ -136,3 +136,17 @@ again:
 	fmt.Println(if a { 1 } else { 2 })
 end:
 }
+
+// Composite literals, which need parentheses before a brace.
+func composites(x struct1, a bool) bool {
+	b := struct1{1} == x && if a { struct1{2} == x } else { struct1{3}.n == 4 }
+	switch x {
+	case struct1{4}:
+		b = false
+	case if a { struct1{5} } else { struct1{6} }:
+		b = !b
+	}
+	return b
+}
+
+type struct1 struct{ n int }

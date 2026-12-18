@@ -638,9 +638,9 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 	// test returns the code of the test that a case does with e.
 	test := func(e ast.Expr) code {
 		if s.Tag == nil {
-			return l.cond(e)
+			return l.inHeader(e, l.cond(e))
 		}
-		v := l.expr(e)
+		v := l.inHeader(e, l.expr(e))
 		c := append(tag.repeat(), gen(" == ", l.offset(e.Pos()))...)
 		if _, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
 			c = append(c, gen("(", l.offset(e.Pos()))...)
