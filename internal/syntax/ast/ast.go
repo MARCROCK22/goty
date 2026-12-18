@@ -1073,6 +1073,7 @@ type File struct {
 	Unresolved         []*Ident        // unresolved identifiers in this file. Deprecated: see Object
 	Comments           []*CommentGroup // comments in the file, in lexical order
 	GoVersion          string          // minimum Go version required by //go:build or // +build directives
+	Goty               bool            // goty: the file uses goty's own syntax, even if with errors
 }
 
 // Pos returns the position of the package declaration.

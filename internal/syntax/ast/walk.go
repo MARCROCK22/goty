@@ -349,6 +349,10 @@ func Walk(v Visitor, node Node) {
 		}
 
 	default:
+		// goty: the nodes of goty's syntax.
+		if walkGoty(v, node) {
+			break
+		}
 		panic(fmt.Sprintf("ast.Walk: unexpected node type %T", n))
 	}
 

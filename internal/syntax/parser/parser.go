@@ -68,6 +68,7 @@ type parser struct {
 	inRhs   bool // if set, the parser is parsing a rhs expression
 
 	imports []*ast.ImportSpec // list of imports
+	goty    bool              // goty: the source uses goty's syntax
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -1494,6 +1495,9 @@ func (p *parser) parseOperand() ast.Expr {
 
 	case token.FUNC:
 		return p.parseFuncTypeOrLit()
+
+	case token.IF: // goty:
+		return p.parseIfExpr()
 	}
 
 	if typ := p.tryIdentOrType(); typ != nil { // do not consume trailing type parameters
@@ -2921,6 +2925,7 @@ func (p *parser) parseFile() *ast.File {
 		Imports:   p.imports,
 		Comments:  p.comments,
 		GoVersion: p.goVersion,
+		Goty:      p.goty, // goty:
 	}
 	var declErr func(token.Pos, string)
 	if p.mode&DeclarationErrors != 0 {

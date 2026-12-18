@@ -877,6 +877,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 		p.signature(x.Type)
 		p.funcBody(p.distanceFrom(x.Type.Pos(), startCol), blank, x.Body)
 
+	case *ast.IfExpr: // goty:
+		p.ifExpr(x)
+
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {
 			// don't print parentheses around an already parenthesized expression
@@ -1256,6 +1259,9 @@ func stripParens(x ast.Expr) ast.Expr {
 				if isTypeName(x.Type) {
 					strip = false // do not strip parentheses
 				}
+				return false
+			case *ast.IfExpr: // goty: its braces would be hard to tell from the statement's
+				strip = false
 				return false
 			}
 			// in all other cases, keep inspecting

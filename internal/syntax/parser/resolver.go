@@ -341,6 +341,16 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 			ast.Walk(r, n.Else)
 		}
 
+	case *ast.IfExpr: // goty:
+		r.openScope(n.Pos())
+		defer r.closeScope()
+		if n.Init != nil {
+			ast.Walk(r, n.Init)
+		}
+		ast.Walk(r, n.Cond)
+		ast.Walk(r, n.Then)
+		ast.Walk(r, n.Else)
+
 	case *ast.CaseClause:
 		r.walkExprs(n.List)
 		r.openScope(n.Pos())
