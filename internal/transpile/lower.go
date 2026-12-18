@@ -100,9 +100,10 @@ type lowerer struct {
 
 // A function is what the code in the body of a function needs to know of it.
 type function struct {
-	typ     *ast.FuncType // nil in a function literal that the translation adds
-	results int           // how many it has
-	hasGoto bool          // has goto statements
+	typ     *ast.FuncType    // nil in a lambda, or a function literal that the translation adds
+	sig     *types.Signature // in a lambda; nil if it has errors
+	results int              // how many it has
+	hasGoto bool             // has goto statements
 }
 
 // lower returns the pieces of the translation.
@@ -298,7 +299,7 @@ func (l *lowerer) inspect() {
 	ast.Inspect(l.AST, func(n ast.Node) bool {
 		if n == nil {
 			switch stack[len(stack)-1].(type) {
-			case *ast.FuncDecl, *ast.FuncLit:
+			case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
 				funcs = funcs[:len(funcs)-1]
 			}
 			stack = stack[:len(stack)-1]
@@ -344,6 +345,10 @@ func (l *lowerer) inspect() {
 			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
 		case *ast.FuncLit:
 			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
+		case *ast.LambdaExpr:
+			funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
+			l.needTypes()
+			l.mark(stack)
 		case *ast.BranchStmt:
 			if n.Label != nil && n.Tok == token.GOTO {
 				funcs[len(funcs)-1].gotos[n.Label.Name] = true
@@ -423,7 +428,7 @@ func (l *lowerer) labelBreak(stack []ast.Node) {
 	inMatch := false
 	for i := len(stack) - 2; i >= 0; i-- {
 		switch n := stack[i].(type) {
-		case *ast.FuncDecl, *ast.FuncLit:
+		case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
 			return
 		case *ast.MatchExpr:
 			inMatch = true
@@ -456,6 +461,8 @@ func innermostBody(stack []ast.Node) *ast.BlockStmt {
 			return n.Body
 		case *ast.FuncLit:
 			return n.Body
+		case *ast.LambdaExpr:
+			return n.Body
 		}
 	}
 	return nil
@@ -470,7 +477,7 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 		case nil:
 			stack = stack[:len(stack)-1]
 			return true
-		case *ast.FuncLit:
+		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.BranchStmt:
 			if n.Tok == token.GOTO && n.Label.Name == label {
@@ -487,12 +494,14 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 }
 
 // mark records the nodes around the last one of stack, an expression that
-// becomes statements: see changes and hoists.
+// becomes statements, or a lambda, which does not: see changes and hoists.
 func (l *lowerer) mark(stack []ast.Node) {
 	for _, n := range stack {
 		l.changes[n] = true
 	}
-	if l.mode != reference {
+	_, isLambda := stack[len(stack)-1].(*ast.LambdaExpr)
+	hoists := !isLambda && l.mode != reference
+	if hoists {
 		l.hoists[stack[len(stack)-1]] = true
 	}
 	clause := false
@@ -504,7 +513,7 @@ func (l *lowerer) mark(stack []ast.Node) {
 	for i := len(stack) - 2; i >= 0; i-- {
 		child := stack[i+1]
 		switch n := stack[i].(type) {
-		case *ast.FuncLit:
+		case *ast.FuncLit, *ast.LambdaExpr:
 			return
 		case *ast.ArrayType, *ast.Field, *ast.TypeSpec:
 			inType()
@@ -537,12 +546,12 @@ func (l *lowerer) mark(stack []ast.Node) {
 		case *ast.LabeledStmt:
 			return
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-			if l.mode != reference {
+			if hoists {
 				l.hoists[n] = true
 			}
 			return
 		}
-		if l.mode != reference {
+		if hoists {
 			l.hoists[stack[i]] = true
 		}
 	}
@@ -632,7 +641,7 @@ func (l *lowerer) decl(d ast.Decl) {
 			return
 		}
 		l.copy(d.Pos(), d.Body.Pos())
-		l.body(d.Type, d.Body)
+		l.body(newFunction(d.Type), d.Body)
 	case *ast.GenDecl:
 		if d.Tok != token.VAR {
 			l.fail(d) // what has to be a constant is not
@@ -670,33 +679,53 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 	}
 }
 
-// body writes the body of a function of type typ.
-func (l *lowerer) body(typ *ast.FuncType, body *ast.BlockStmt) {
+// newFunction returns what the code in a function of type typ needs to know of
+// it.
+func newFunction(typ *ast.FuncType) *function {
+	fn := &function{typ: typ}
+	if typ.Results != nil {
+		fn.results = typ.Results.NumFields()
+	}
+	return fn
+}
+
+// inFunction calls write to write the code of the function fn. body is its
+// body, or nil if it is an expression.
+func (l *lowerer) inFunction(fn *function, body *ast.BlockStmt, write func()) {
 	savedFn, savedClosures, savedLabel := l.fn, l.closures, l.label
 	defer func() { l.fn, l.closures, l.label = savedFn, savedClosures, savedLabel }()
-	l.fn, l.closures, l.label = &function{typ: typ}, false, nil
-
-	if typ.Results != nil {
-		l.fn.results = typ.Results.NumFields()
-	}
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.BranchStmt:
-			if n.Tok == token.GOTO {
-				l.fn.hasGoto = true
+	l.fn, l.closures, l.label = fn, false, nil
+	if body != nil {
+		ast.Inspect(body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit, *ast.LambdaExpr:
+				return false
+			case *ast.BranchStmt:
+				if n.Tok == token.GOTO {
+					fn.hasGoto = true
+				}
 			}
-		}
-		return !l.fn.hasGoto
-	})
-	if l.mode == reference && l.fn.results > 0 && l.changes[body] {
-		// The test has a function that recovers from the panic of a "?".
-		l.gen(fmt.Sprintf("{ return catch%d(func() ", l.fn.results), body.Lbrace)
-		l.add(l.source(typ.Results.Pos(), typ.Results.End()).repeat())
-		l.block(body)
-		l.gen(") }", body.End())
-		return
+			return !fn.hasGoto
+		})
 	}
-	l.block(body)
+	write()
+}
+
+// body writes the body of the function fn.
+func (l *lowerer) body(fn *function, body *ast.BlockStmt) {
+	l.inFunction(fn, body, func() {
+		if l.mode == reference && fn.results > 0 && l.changes[body] {
+			// The test has a function that recovers from the panic of a "?".
+			l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), body.Lbrace)
+			if fn.typ != nil {
+				l.add(l.source(fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
+			} else {
+				l.add(l.typeList(l.resultTypes(), body.Lbrace))
+			}
+			l.block(body)
+			l.gen(") }", body.End())
+			return
+		}
+		l.block(body)
+	})
 }

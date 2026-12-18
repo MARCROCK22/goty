@@ -229,12 +229,9 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
 		}
 		if isReturn {
-			// For a debugger, the statement is where the value is. If there is
-			// no room for the keyword before it, it goes on another line, which
-			// takes a parenthesis.
 			l.gen("return ", v.Pos())
-			if col := l.position(l.offset(v.Pos())).Column; last == 0 && col > 0 && col <= len("return ") {
-				c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+			if last == 0 {
+				c = l.returned(v, c)
 			}
 		}
 		l.add(head)
@@ -243,6 +240,16 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		head, tail = head.repeat(), tail.repeat()
 	}})
 	return true
+}
+
+// returned returns the code to write after "return " for the value v, whose code
+// is c. For a debugger, the statement is where the value is. If there is no room
+// for the keyword before it, it goes on another line, which takes a parenthesis.
+func (l *lowerer) returned(v ast.Expr, c code) code {
+	if col := l.position(l.offset(v.Pos())).Column; l.mode != Build || col == 0 || col > len("return ") {
+		return c
+	}
+	return slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
 }
 
 // declaredIn returns the names of the variables that e declares and that the
@@ -522,7 +529,7 @@ func (l *lowerer) jumpsTo(s *ast.LabeledStmt) bool {
 	found := false
 	ast.Inspect(s.Stmt, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit:
+		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.BranchStmt:
 			found = found || n.Tok != token.GOTO && n.Label != nil && n.Label.Name == s.Label.Name

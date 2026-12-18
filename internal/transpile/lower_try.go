@@ -94,6 +94,8 @@ func takesSeveral(stack []ast.Node) bool {
 		return len(n.Args) == 1 && n.Args[0] == stack[i+1]
 	case *ast.ReturnStmt:
 		return len(n.Results) == 1
+	case *ast.LambdaExpr:
+		return n.X == stack[i+1]
 	case *ast.ValueSpec:
 		return len(n.Values) == 1 && n.Values[0] == stack[i+1]
 	case *ast.ExprStmt:
@@ -299,10 +301,16 @@ func (l *lowerer) zeros(e *ast.TryExpr) (text string, ok bool) {
 
 // resultTypes returns the types of the results of the function around the code.
 func (l *lowerer) resultTypes() []types.Type {
+	var list []types.Type
+	if l.fn != nil && l.fn.sig != nil {
+		for v := range l.fn.sig.Results().Variables() {
+			list = append(list, v.Type())
+		}
+		return list
+	}
 	if l.fn == nil || l.fn.typ == nil || l.fn.typ.Results == nil {
 		return nil
 	}
-	var list []types.Type
 	for _, f := range l.fn.typ.Results.List {
 		t := l.needTypes().TypeOf(f.Type)
 		if t == nil {
@@ -328,23 +336,31 @@ func (l *lowerer) tryType(e *ast.TryExpr) code {
 			results = append(results, types.Default(t))
 		}
 	}
-	var list []string
-	for _, t := range results {
-		text, _ := l.typeText(t, e.Pos(), "", "")
-		if text == "" {
-			text = "any"
-		}
-		list = append(list, text)
-	}
-	if list == nil {
+	return l.typeList(results, e.Pos())
+}
+
+// typeList returns the code for list as the types of the results of a function,
+// at pos.
+func (l *lowerer) typeList(list []types.Type, pos token.Pos) code {
+	if len(list) == 0 {
 		return nil
 	}
-	return gen("("+strings.Join(list, ", ")+")", l.offset(e.Pos()))
+	texts := make([]string, len(list))
+	for i, t := range list {
+		texts[i], _ = l.typeText(t, pos, "", "")
+		if texts[i] == "" {
+			texts[i] = "any"
+		}
+	}
+	return gen("("+strings.Join(texts, ", ")+")", l.offset(pos))
 }
 
 // mentionsResults reports whether name appears in the types of the results of
 // the function around the code.
 func (l *lowerer) mentionsResults(name string) bool {
+	if l.fn.sig != nil {
+		return hasWord(types.TypeString(l.fn.sig.Results(), nil), name)
+	}
 	return l.fn.typ != nil && l.fn.typ.Results != nil &&
 		slices.ContainsFunc(l.fn.typ.Results.List, func(f *ast.Field) bool { return mentions(f.Type, name) })
 }

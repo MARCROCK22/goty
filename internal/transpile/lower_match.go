@@ -200,7 +200,7 @@ func (m *matcher) typeSwitch(groups [][]*matchArm) {
 	}
 	x := m.x
 	switch ast.Unparen(m.e.X).(type) {
-	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit:
+	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr:
 		if _, ok := m.e.X.(*ast.ParenExpr); !ok && !isName(x) {
 			x = slices.Concat(gen("(", l.offset(m.e.X.Pos())), x, gen(")", l.offset(m.e.X.End())))
 		}

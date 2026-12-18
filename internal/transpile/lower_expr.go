@@ -30,8 +30,10 @@ func (l *lowerer) expr(e ast.Expr) code {
 	case *ast.FuncLit:
 		return l.capture(func() {
 			l.copy(e.Pos(), e.Body.Pos())
-			l.body(e.Type, e.Body)
+			l.body(newFunction(e.Type), e.Body)
 		})
+	case *ast.LambdaExpr:
+		return l.lambda(e)
 	case *ast.ParenExpr:
 		switch x := ast.Unparen(e).(type) {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
@@ -177,7 +179,7 @@ func (l *lowerer) ordered(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit:
+		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
 			found = true
@@ -293,6 +295,9 @@ func (l *lowerer) branchTemp(e ast.Expr) code {
 // closure returns the code for e outside functions, where there are no
 // statements: a call of a function literal.
 func (l *lowerer) closure(e ast.Expr) code {
+	if x, ok := e.(*ast.LambdaExpr); ok { // in a type
+		return l.lambda(x)
+	}
 	var typ code
 	if try, ok := e.(*ast.TryExpr); ok {
 		typ = l.tryType(try)
@@ -458,7 +463,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.TryExpr, *ast.ParenExpr:
 			return false
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)
