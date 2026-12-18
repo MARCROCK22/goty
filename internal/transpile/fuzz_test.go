@@ -84,6 +84,10 @@ func addSeeds(f *testing.F) {
 		"package p\ntype O func(a, b int) int\nvar m = map[string]O{\"a\": (a, b) => a + b, \"b\": (_, b) => { return b }}\nfunc M[T, R any](xs []T, f func(T) R) []R { return M(xs, x => f(x)) }\nvar x = M([]int{1}, x => M([]string{}, y => len(y) + x)), () => {}\n",
 		"package p\nfunc f(g func(int) (int, error)) error { return f(n => { x := g(n)? \"a\"; defer () => { g(x) }(); L: for { break L }; return if x > 1 { x } else { g(x)? }, nil }) }\n",
 		"package p\nfunc f(c bool) { a := if c { (x int) => x } else { x => -x }; b := a => ; d := (x, => x.; e := match c { true => x => x, false => a, _ if c => () => panic(1) }(1); _ = (x => x)(1); f(u => u.) }\n",
+		"package p\nenum L { A, B }\nvar x = match L.A { A => { return }; B if { for { break } } => { L: for { if true { break L }; continue L; goto L } }; _ => { switch { case true: break; fallthrough; default: }; goto M; M: } }\n",
+		"package p\nvar x = match 1 { 1 => { f()?; y := f()? \"a\"; if y := f()?; y > 0 { return y, nil }; defer f()?; go f()?; return f()? }, _ => { x = match x { _ => { return match 1 { _ => return } } } } }\nfunc f() (int, error)\n",
+		"package p\nvar x = match 1 { 1 => { for x := f()?; x < (if true { 1 } else { f()? }); x++ { break }; for i := range f()? { L: switch i { case f()?: break L; default: goto L } }; select { case <-f()?: }; var y = f()?; y, x = f()?, 1; y++ }, _ => break, _ => continue }\nfunc f() (int, error)\n",
+		"package p\nenum E[T [len(x)]int] { A(y T), B }\nenum F[T any] { C(y [len(x)]T), D }\nvar x = [...]any{E.A(1), E[int].B, F.C(1), F.D}\ntype T struct { f [match F[int].D { C(y) => { return }, _ => 1 }]int }\n",
 		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
 	} {
 		f.Add([]byte(s))
