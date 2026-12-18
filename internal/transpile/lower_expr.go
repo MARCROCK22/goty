@@ -251,8 +251,10 @@ func (l *lowerer) closure(e ast.Expr) code {
 			l.markAt(e.Pos())
 			l.ifExpr(e, giveBack)
 		case *ast.TryExpr:
-			if c := l.tryExpr(e); c != nil { // it has results
-				giveBack(e, c)
+			if results, ok := l.tryResults(e); ok && len(results) == 0 {
+				l.tryStmt(e)
+			} else {
+				giveBack(e, l.tryExpr(e))
 			}
 		}
 		l.gen(" }()", e.End())

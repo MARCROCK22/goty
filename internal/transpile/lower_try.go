@@ -47,16 +47,15 @@ func isError(t types.Type) bool {
 
 // tryExpr writes statements that do the call of e and return its error, if
 // there is one, and returns the code for its other results: variables, with
-// commas between them. If there are none, the code is empty.
+// commas between them.
 func (l *lowerer) tryExpr(e *ast.TryExpr) code {
 	results, ok := l.tryResults(e)
+	if ok && len(results) == 0 {
+		l.fail(e) // it has no value
+		ok = false
+	}
 	if !ok { // an Editor translation
 		return l.notTry(e)
-	}
-	if len(results) == 0 {
-		l.tryStmt(e)
-		l.gen("; ", e.End())
-		return nil
 	}
 	c := l.expr(e.X)
 	names := make([]string, len(results))

@@ -150,7 +150,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 		t.Fatal(err)
 	}
 	for line := range strings.Lines(string(out)) {
-		if dir, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+		if dir, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && !strings.Contains(dir, "vendor") { // goty does not look there
 			targets[filepath.Join(dir, name)] = true
 		}
 	}
