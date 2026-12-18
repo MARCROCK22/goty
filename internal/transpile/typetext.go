@@ -31,6 +31,7 @@ func NewInfo() *types.Info {
 		Patterns:    make(map[ast.Expr]*types.Pattern),
 		Missing:     make(map[*ast.MatchExpr][]string),
 		Matches:     make(map[*ast.MatchExpr]bool),
+		Lambdas:     make(map[*ast.LambdaExpr]*types.Signature),
 		Terminating: make(map[*ast.Arm]bool),
 	}
 }

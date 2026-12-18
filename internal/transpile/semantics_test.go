@@ -112,6 +112,10 @@ func withCounters(src string, res *transpile.Result) string {
 			if n.X != nil {
 				add(n.X.Pos())
 			}
+		case *ast.LambdaExpr:
+			if n.X != nil {
+				add(n.X.Pos())
+			}
 		}
 		return true
 	})
@@ -271,6 +275,15 @@ func l(id, v int) L { return L(t(id, v) & 3) }
 func sh(id, v int) Sh {
 	return match t(id, v) & 3 { 0 => Sh.Ci(v), 1 => Sh.Re(v, id & 3), 2 => Sh.Em, _ => nil }
 }
+
+// run0, run1, runErr and run call functions.
+func run0(f func() int) int { return f() }
+
+func run1[T any](x int, f func(int) T) T { return f(x) }
+
+func runErr(f func(x, y int) (int, error), x int) (int, error) { return f(x, 3) }
+
+func run(f func()) int { f(); return len(log) & 3 }
 
 func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.No } }
 
@@ -532,7 +545,8 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("sum([]int{%s, %s}...)", i(), i()) },
 		1, func() string { return fmt.Sprintf("map[int]int{%s: %s}[%s]", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("(int(1) << (%s & 7))", i()) },
-		1, func() string { return g.funcLit(d) + "()" },
+		1, func() string { return g.funcLit(d, "func() int") + "()" },
+		4, func() string { return g.lambda(d) },
 		g.ifTry(4), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), i()) },
 		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.string(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
@@ -568,17 +582,18 @@ func (g *generator) funcLitErr(d int) string {
 	return lit
 }
 
-func (g *generator) funcLit(d int) string {
+// funcLit returns a function literal, or a lambda, that returns an int.
+func (g *generator) funcLit(d int, header string) string {
 	savedTry := g.try
 	g.try = false
 	defer func() { g.try = savedTry }()
 	if d > 2 {
-		return "func() int { return " + g.int(d-1) + " }"
+		return header + " { return " + g.int(d-1) + " }"
 	}
 	saved, savedLoop, savedLabel := len(g.ints), g.loop, g.label
 	g.loop, g.label = 0, nil
 	var b strings.Builder
-	b.WriteString("func() int {\n")
+	b.WriteString(header + " {\n")
 	// Go does not say whether a variable is read before or after the calls in
 	// the same expression, so they must not change it.
 	b.WriteString("\t\tx, y, q, xs, m, s := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s\n")
@@ -613,7 +628,65 @@ func (g *generator) bool(d int) string {
 		1, func() string { return "!" + b() },
 		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
 		1, func() string { return b() + " == " + b() },
+		1, func() string {
+			return fmt.Sprintf("run1(%s, %s)", g.int(d-1), g.lambdaOf(1, func() string { return g.bool(d - 1) }))
+		},
 	)
+}
+
+// lambda returns a call of a function with a lambda.
+func (g *generator) lambda(d int) string {
+	i := func() string { return g.int(d - 1) }
+	return pick[string](g,
+		1, func() string { return fmt.Sprintf("run0(%s)", g.lambdaOf(0, i)) },
+		2, func() string { return fmt.Sprintf("run1(%s, %s)", i(), g.lambdaOf(1, i)) },
+		1, func() string {
+			return fmt.Sprintf("run1(%s, %s)(%s)", i(), g.lambdaOf(1, func() string { return "(" + g.lambdaOf(0, i) + ")" }), "")
+		},
+		1, func() string { return fmt.Sprintf("(%s)()", g.lambdaOf(0, i)) },
+		1, func() string { return g.funcLit(d, "() =>") + "()" },
+		1, func() string { return fmt.Sprintf("run0(%s)", g.funcLit(d, "() =>")) },
+		1, func() string {
+			return fmt.Sprintf("run(%s)", g.lambdaOf(0, func() string { return "say(" + i() + ")" }))
+		},
+		1, func() string {
+			return fmt.Sprintf("run(%s)", g.lambdaOf(0, func() string { return g.matchExpr(d, nil) }))
+		},
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string { return fmt.Sprintf("f1(%d, %s)", g.call(), i()) }), i())
+		},
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string {
+				g.try = true
+				return "{ return " + i() + ", " + g.error(d-1) + " }"
+			}), i())
+		},
+	)
+}
+
+// lambdaOf returns a lambda with the given number of parameters and the body
+// that f writes.
+func (g *generator) lambdaOf(params int, f func() string) string {
+	saved, savedTry, savedLoop, savedLabel := len(g.ints), g.try, g.loop, g.label
+	defer func() {
+		g.ints, g.try, g.loop, g.label = g.ints[:saved], savedTry, savedLoop, savedLabel
+	}()
+	g.try, g.loop, g.label = false, 0, nil
+	var names []string
+	for range params {
+		v := pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y")
+		if slices.Contains(names, v) {
+			v = "_"
+		} else {
+			g.ints = append(g.ints, v)
+		}
+		names = append(names, v)
+	}
+	list := strings.Join(names, ", ")
+	if params != 1 || g.IntN(2) == 0 {
+		list = "(" + list + ")"
+	}
+	return list + " => " + f()
 }
 
 func (g *generator) error(d int) string {
