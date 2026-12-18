@@ -48,6 +48,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # With AMX (bits 17 and 18 of the features), recovering from a fault, like
+      # the use of a nil pointer, can corrupt the heap: go.dev/issue/81238.
+      - name: CPU
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name
+          $k = Add-Type -PassThru -Namespace Win32 -Name Kernel32 -MemberDefinition '[DllImport("kernel32.dll")] public static extern ulong GetEnabledXStateFeatures();'
+          'XSTATE features: 0x{0:x}' -f $k::GetEnabledXStateFeatures()
       - run: go vet ./...
       - name: go test -count=1 ./...
         env:
