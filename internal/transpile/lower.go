@@ -75,6 +75,7 @@ type lowerer struct {
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
 	known    map[ast.Expr]code           // types of if and match expressions written in the source
+	several  map[*ast.TryExpr]bool       // those that can have several values
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
@@ -119,6 +120,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[ast.Expr]code),
+		several:  make(map[*ast.TryExpr]bool),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
@@ -369,7 +371,10 @@ func (l *lowerer) inspect() {
 		case *ast.MatchExpr:
 			l.needTypes()
 			l.mark(stack)
-		case *ast.IfExpr, *ast.TryExpr:
+		case *ast.IfExpr:
+			l.mark(stack)
+		case *ast.TryExpr:
+			l.several[n] = takesSeveral(stack)
 			l.mark(stack)
 		case *ast.CallExpr, *ast.SelectorExpr:
 			if e := n.(ast.Expr); l.isVariant(e) {
