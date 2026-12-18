@@ -344,7 +344,7 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 	saved := len(g.ints)
 	cond := ""
 	if g.IntN(5) == 0 {
-		v := g.newVar("v")
+		v := pick[string](g, 2, func() string { return g.newVar("v") }, 1, "x", 1, "y") // x and y hide others
 		init = fmt.Sprintf("%s := %s; ", v, g.int(d-1))
 		g.ints = append(g.ints, v)
 		cond = v + " > 1 && "

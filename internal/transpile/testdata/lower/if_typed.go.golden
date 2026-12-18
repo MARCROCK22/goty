@@ -483,6 +483,51 @@ func composites(x struct1, a bool) bool {
 
 type struct1 struct{ n int }
 
+// hidden has if expressions whose variables have the names of others in the
+// same statement.
+func hidden(f func() int, s []int) (int, int) {
+	x, y := f(), f()
+	var tmp1 int
+	if x := f(); x > 3 {
+		tmp1 = x
+	} else {
+		tmp1 = 0
+	}
+	x = tmp1
+	var tmp2 int
+	if x > 1 {
+		tmp2 = 1
+	} else if y := f(); y > 1 {
+		tmp2 = y
+	} else {
+		tmp2 = 2
+	}
+	s[y] = tmp2
+	var tmp3 int
+	if x > 1 {
+		if y := f(); y > 1 {
+			tmp3 = y
+		} else {
+			tmp3 = 3
+		}
+	} else {
+		tmp3 = 2
+	}
+	s[y] += tmp3
+	if y := f(); y > 1 {
+		s[0] = y
+	} else {
+		s[0] = 2
+	} // it hides nothing here
+	var tmp4 int
+	if x := f(); x > y {
+		tmp4 = x
+	} else {
+		tmp4 = y
+	}
+	return tmp4, x
+}
+
 type tmpType1 = *url.URL
 
 type tmpType2 = *Square
