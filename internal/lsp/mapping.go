@@ -63,7 +63,25 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	start, ok1 := shift(t.text.offset(r.Start, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	end, ok2 := shift(t.text.offset(r.End, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	a, b, exact := t.m.OutRange(start, end)
+	if start == end && t.atNameEnd(start) {
+		// What comes next in the translation can be something else.
+		if _, after, ok := t.m.OutRange(start-1, start); ok {
+			a, b, exact = after, after, true
+		}
+	}
 	return textRange{Start: t.out.position(a, enc), End: t.out.position(b, enc)}, exact && ok1 && ok2
+}
+
+// atNameEnd reports whether off is the end of a name in src.
+func (t *translation) atNameEnd(off int) bool {
+	inName := func(i int) bool {
+		if i < 0 || i >= len(t.src) {
+			return false
+		}
+		b := t.src[i]
+		return b == '_' || b >= utf8.RuneSelf || '0' <= b && b <= '9' || 'a' <= b|0x20 && b|0x20 <= 'z'
+	}
+	return inName(off-1) && !inName(off)
 }
 
 // toText maps a range of gopls's text to the editor's.

@@ -185,6 +185,9 @@ type proxy struct {
 	works        map[string][]string // by diagnosis title: how to label the next ones (see progress.go)
 	triggers     map[string]bool     // paths of the reload triggers: see reloadWorkspace
 	pending      map[string]*pending // by ID: see requests.go
+	// actions has the code actions of goty-lsp for the requests that gopls has
+	// not answered, by ID: see actions.go.
+	actions map[string]<-chan any
 	// translations has those of the documents with syntax of goty, by virtual
 	// .go path. The map does not change: there is another one for each change.
 	translations map[string]*translation
@@ -203,6 +206,7 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 		works:    map[string][]string{},
 		triggers: map[string]bool{},
 		pending:  map[string]*pending{},
+		actions:  map[string]<-chan any{},
 	}
 	p.types = newTypeLoader(p)
 	p.toServer = renamer{from: ".goty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
@@ -300,6 +304,8 @@ func (p *proxy) handleClient(m message, body []byte) (err error) {
 		var done bool
 		done, err = p.formatting(m)
 		forward = !done
+	case "textDocument/codeAction":
+		p.ownActions(m)
 	case "exit":
 		p.mu.Lock()
 		p.didExit = true
@@ -369,6 +375,10 @@ func (p *proxy) fromServer() error {
 				}
 			}
 			body = p.mapResponse(m, body)
+			if actions := p.takeActions(m); actions != nil {
+				go func() { p.client.write(addAction(p.toClient.rewrite(body), <-actions)) }()
+				continue
+			}
 		} else if m.isRequest() {
 			if body, err = p.mapServerRequest(m, body); err != nil {
 				return err
