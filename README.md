@@ -171,16 +171,21 @@ cd editors/vscode && npm ci && npm run compile && npm run package
 code --install-extension goty.vsix
 ```
 
-- It gives `.goty` files the language `goty` (with highlighting) and starts `goty-lsp` for `.go` and `.goty` files,
-  `go.mod` and `go.work`. `.goty` files are formatted on save and indented with
-  tabs, as vscode-go does with `.go` files. It looks for `goty-lsp` and `goty` in
-  PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`, or where the settings
-  `goty.lspPath` and `goty.path` say. The settings of gopls go in `"gopls"`, as
-  with vscode-go.
+- It gives `.goty` files the language `goty` (with highlighting) and starts
+  `goty-lsp` for `.go` and `.goty` files, `go.mod` and `go.work`. `.goty` files
+  are formatted on save, also when `editor.defaultFormatter` names another
+  extension, and indented with tabs, as vscode-go does with `.go` files. It
+  looks for `goty-lsp` and `goty` in PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`,
+  or where the settings `goty.lspPath` and `goty.path` say. The settings of
+  gopls go in `"gopls"`, as with vscode-go.
 - In a workspace with `.goty` files, it turns off the language server of
   vscode-go (`"go.useLanguageServer": false` in the workspace settings, that is,
   in `.vscode/settings.json`) so that a single gopls serves everything;
-  vscode-go may ask, once a month at most, why it was turned off.
+  vscode-go may ask, once a month at most, why it was turned off. If no
+  formatter of `.go` files is chosen, it also chooses goty-lsp there
+  (`"editor.defaultFormatter"` in `"[go]"`): without its server, vscode-go
+  formats them itself, and VS Code does not format on save when two extensions
+  can.
   `"goty.disableGoLanguageServer": false` avoids that, but then there are two
   gopls, and the one of vscode-go marks as undefined what `.goty` files declare.
 - Debugging, with vscode-go and Delve: a normal launch configuration of

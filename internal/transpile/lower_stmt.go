@@ -173,6 +173,13 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 			return false // it would be there twice
 		}
 	}
+	for name := range declaredIn(e) {
+		for i, x := range list {
+			if i != last && hasIdent(x, name) {
+				return false // it would have another meaning there
+			}
+		}
+	}
 
 	var head code
 	pos := s.Pos()
@@ -212,6 +219,33 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		head, tail = head.repeat(), tail.repeat()
 	})
 	return true
+}
+
+// declaredIn returns the names of the variables that e declares and that the
+// code to use one of its values could see.
+func declaredIn(e *ast.IfExpr) map[string]bool {
+	names := make(map[string]bool)
+	var add func(ast.Expr)
+	add = func(e ast.Expr) {
+		switch e := ast.Unparen(e).(type) {
+		case *ast.Branch:
+			add(e.X)
+		case *ast.IfExpr:
+			if s, ok := e.Init.(*ast.AssignStmt); ok && s.Tok == token.DEFINE {
+				for _, v := range s.Lhs {
+					if id, ok := v.(*ast.Ident); ok {
+						names[id.Name] = true
+					}
+				}
+			}
+			if e.Then != nil {
+				add(e.Then)
+			}
+			add(e.Else)
+		}
+	}
+	add(e)
+	return names
 }
 
 // same reports whether x and y are written in the same way.

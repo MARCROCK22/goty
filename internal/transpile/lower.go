@@ -75,6 +75,7 @@ type lowerer struct {
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
 	known    map[*ast.IfExpr]code        // types written in the source
+	several  map[*ast.TryExpr]bool       // those that can have several values
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	imports  []addedImport
@@ -113,6 +114,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[*ast.IfExpr]code),
+		several:  make(map[*ast.TryExpr]bool),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
 	}
@@ -334,7 +336,10 @@ func (l *lowerer) inspect() {
 					l.renameGotos(body, name, l.starts[n])
 				}
 			})
-		case *ast.IfExpr, *ast.TryExpr:
+		case *ast.IfExpr:
+			l.mark(stack)
+		case *ast.TryExpr:
+			l.several[n] = takesSeveral(stack)
 			l.mark(stack)
 		}
 		return true

@@ -34,6 +34,7 @@ func FuzzTranslate(f *testing.F) {
 		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
 		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
 		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
+		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
 	} {
 		f.Add([]byte(s))
 	}

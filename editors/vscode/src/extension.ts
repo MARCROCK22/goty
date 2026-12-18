@@ -92,7 +92,9 @@ async function waitForOtherGopls(): Promise<void> {
 
 // turnOffGoLanguageServer turns off vscode-go's language server in this
 // workspace when it has .goty files: goty-lsp serves its .go files too, and
-// two gopls would report everything twice.
+// two gopls would report everything twice. vscode-go formats .go files itself
+// then, and VS Code does not format them on save until one of the two is the
+// formatter, so it also chooses goty-lsp if nothing is chosen.
 async function turnOffGoLanguageServer(): Promise<void> {
 	if (!vscode.workspace.getConfiguration('goty').get<boolean>('disableGoLanguageServer', true)) {
 		return;
@@ -101,15 +103,23 @@ async function turnOffGoLanguageServer(): Promise<void> {
 		return;
 	}
 	const go = vscode.workspace.getConfiguration('go');
-	if (go.get<boolean>('useLanguageServer') === false) {
+	const editor = vscode.workspace.getConfiguration('editor', { languageId: 'go' });
+	const serves = go.get<boolean>('useLanguageServer') !== false;
+	const formats = !editor.get<string | null>('defaultFormatter');
+	if (!serves && !formats) {
 		return;
 	}
 	const goty = await vscode.workspace.findFiles('**/*.goty', '**/{node_modules,vendor,testdata}/**', 1);
 	if (goty.length === 0) {
 		return;
 	}
-	await go.update('useLanguageServer', false, vscode.ConfigurationTarget.Workspace);
-	void vscode.window.showInformationMessage(
-		"Goty: turned off the Go extension's language server in this workspace (go.useLanguageServer); goty-lsp serves the .go and .goty files.",
-	);
+	if (formats) {
+		await editor.update('defaultFormatter', 'goty.goty', vscode.ConfigurationTarget.Workspace, true);
+	}
+	if (serves) {
+		await go.update('useLanguageServer', false, vscode.ConfigurationTarget.Workspace);
+		void vscode.window.showInformationMessage(
+			"Goty: turned off the Go extension's language server in this workspace (go.useLanguageServer); goty-lsp serves the .go and .goty files.",
+		);
+	}
 }
