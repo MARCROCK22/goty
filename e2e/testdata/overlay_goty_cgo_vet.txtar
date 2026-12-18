@@ -1,0 +1,23 @@
+# go vet reads the source files of a package that uses cgo again from disk,
+# by the file names in their positions. For a .goty file that exists only in a
+# -overlay, the positions must name the backing file, as go's do for a .go
+# file in an overlay: the .goty path itself does not exist on disk.
+requires cgo
+goty vet -overlay ov.json .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- cgo.go --
+package m
+
+// int two(void) { return 2; }
+import "C"
+
+func Two() int { return int(C.two()) }
+-- four.txt --
+package m
+
+func Four() int { return Two() * 2 }
+-- ov.json --
+{"Replace": {"four.goty": "four.txt"}}

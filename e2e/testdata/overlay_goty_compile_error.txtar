@@ -1,0 +1,23 @@
+# Errors in a .goty file that exists only in a -overlay name its backing file,
+# main.txt, as go's errors do for a .go file in an overlay.
+goty build -overlay ov.json .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.txt --
+package main
+
+import "fmt"
+
+func main() {
+	x := 1
+	fmt.Println(y)
+}
+-- ov.json --
+{"Replace": {"main.goty": "main.txt"}}
+-- want/stderr --
+# example.com/m
+./main.txt:6:2: declared and not used: x
+./main.txt:7:14: undefined: y

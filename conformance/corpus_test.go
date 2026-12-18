@@ -120,7 +120,7 @@ func TestGoCorpus(t *testing.T) {
 		inCorpus[c.rel] = true
 	}
 	for key := range known {
-		if !strings.HasPrefix(key, "std:") && !inCorpus[key] {
+		if !strings.HasPrefix(key, "std:") && !strings.HasPrefix(key, "goroot:") && !inCorpus[key] {
 			t.Errorf("known_differences.txt lists %s, which is not in the corpus", key)
 		}
 	}

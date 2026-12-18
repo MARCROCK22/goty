@@ -1,7 +1,9 @@
 # Programs and packages where goty on .goty files is known to differ from go.
 #
 # Format: KEY REASON
-#   KEY is a GOROOT/test path (fixedbugs/issue1.go) or std:IMPORTPATH.
+#   KEY is a GOROOT/test path (fixedbugs/issue1.go), std:IMPORTPATH for
+#   TestStdPackagesAsGoty (copies outside GOROOT) or goroot:IMPORTPATH for
+#   TestStdPackagesInGOROOT (in place, through -overlay).
 #   A REASON starting with "flaky:" marks output that varies between runs
 #   even with go alone; those are skipped whenever they differ.
 #
