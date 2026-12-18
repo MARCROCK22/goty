@@ -1,0 +1,42 @@
+# A "?" in a file with C code.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+/*
+typedef struct { int x; } point;
+static int half(int n) { return n / 2; }
+*/
+import "C"
+
+import (
+	"errors"
+	"fmt"
+)
+
+func half(n C.int) (C.point, error) {
+	if n%2 != 0 {
+		return C.point{}, errors.New("odd")
+	}
+	return C.point{x: C.half(n)}, nil
+}
+
+func quarter(n C.int) (C.point, *C.char, error) {
+	p := half(n)?
+	return half(p.x)? "half of " + fmt.Sprint(n), nil, nil
+}
+
+func main() {
+	fmt.Println(quarter(12))
+	fmt.Println(quarter(6))
+	fmt.Println(quarter(5))
+}
+-- want/stdout --
+{3} <nil> <nil>
+{0} <nil> half of 6: odd
+{0} <nil> odd

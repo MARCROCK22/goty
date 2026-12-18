@@ -1,0 +1,36 @@
+# The errors about a "?" are at their place.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.goty --
+package bad
+
+import "strconv"
+
+func noError(s string) int {
+	return strconv.Atoi(s)?
+}
+
+func notACall(s string) (int, error) {
+	n := len(s)?
+	var t string = strconv.Atoi(s)? "number"
+	m := strconv.Atoi(s)? 1
+	a, b := strconv.Atoi(s)?
+	return n + m, nil
+}
+
+var global = strconv.Atoi("1")?
+-- want/stderr --
+# example.com/m
+./bad.goty:6:24: cannot use ? in a function whose last result is not error
+./bad.goty:10:7: cannot use ? on a call whose last result is not error: len(s) (value of type int)
+./bad.goty:11:6: declared and not used: t
+./bad.goty:11:17: cannot use strconv.Atoi(s)? "number" (value of type int) as string value in variable declaration
+./bad.goty:12:24: cannot use 1 (untyped int constant) as string value in the context of ?
+./bad.goty:13:2: declared and not used: a
+./bad.goty:13:5: declared and not used: b
+./bad.goty:13:10: assignment mismatch: 2 variables but strconv.Atoi(s)? returns 1 value
+./bad.goty:17:31: cannot use ? outside a function

@@ -1,0 +1,34 @@
+# Tests can use "?" in their functions, and fail at their lines.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib_test.goty --
+package lib
+
+import (
+	"strconv"
+	"testing"
+)
+
+func sum(t *testing.T, list ...string) (int, error) {
+	total := 0
+	for _, s := range list {
+		total += strconv.Atoi(s)? "item " + strconv.Quote(s)
+		if total > 5 { t.Errorf("%d is too much", total) }
+	}
+	return total, nil
+}
+
+func TestSum(t *testing.T) {
+	for _, list := range [][]string{{"1", "2"}, {"1", "x"}, {"6"}} {
+		if _, err := sum(t, list...); err != nil {
+			t.Error(err)
+		}
+	}
+}
+-- match/stdout --
+^    lib_test\.goty:12: 6 is too much$
+^    lib_test\.goty:20: item "x": strconv\.Atoi: parsing "x": invalid syntax$

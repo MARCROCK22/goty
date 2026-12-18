@@ -1,0 +1,114 @@
+# A "?" after a call returns its error from the function, anywhere in an
+# expression and in every kind of function.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- errs.go --
+package main
+
+import "errors"
+
+var errOdd = errors.New("odd")
+
+func half(n int) (int, error) {
+	if n%2 != 0 {
+		return 0, errOdd
+	}
+	return n / 2, nil
+}
+
+func check(n int) error {
+	_, err := half(n)
+	return err
+}
+
+func divmod(n int) (int, int, error) {
+	h, err := half(n)
+	return h, n % 2, err
+}
+-- main.goty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+type pair[T any] struct{ a, b T }
+
+func both[T any](n int, v T) (pair[T], []string, error) {
+	check(n)? fmt.Sprintf("both of %d", n)
+	return pair[T]{v, v}, nil, nil
+}
+
+func quarter(n int) (int, error) {
+	return half(half(n)?)? "quarter", nil
+}
+
+// named has named results, which a deferred function sees.
+func named(n int) (q int, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("deferred (%d): %w", q, err)
+		}
+	}()
+	q = 7
+	h := half(n)?
+	q = half(h)? "second"
+	return
+}
+
+func loop(list ...int) (sum int, _ error) {
+	for i, n := range list {
+		if n > 100 || half(n)? > 10 {
+			continue
+		}
+		h, m := divmod(n)? if i == 0 { "first" } else { "rest" }
+		sum += h + m
+	}
+	return sum, nil
+}
+
+func closure(n int) error {
+	f := func(n int) (string, error) {
+		return strings.Repeat("x", half(n)?), nil
+	}
+	fmt.Println(f(n)?, f(4)?)
+	return nil
+}
+
+func show(v any, err error) {
+	fmt.Printf("%v, %v, %t\n", v, err, errors.Is(err, errOdd))
+}
+
+func main() {
+	p, _, err := both(2, 'a')
+	show(p, err)
+	p, _, err = both(1, 'a')
+	show(p, err)
+	for _, n := range []int{8, 6, 3} {
+		show(quarter(n))
+		show(named(n))
+	}
+	show(loop(2, 4, 1001, 30))
+	show(loop(2, 4, 5))
+	show(nil, closure(6))
+	show(nil, closure(7))
+}
+-- want/stdout --
+{97 97}, <nil>, false
+{0 0}, both of 1: odd, true
+2, <nil>, false
+2, <nil>, false
+0, quarter: odd, true
+0, deferred (0): second: odd, true
+0, odd, true
+0, deferred (0): odd, true
+3, <nil>, false
+0, odd, true
+xxx xx
+<nil>, <nil>, false
+<nil>, odd, true

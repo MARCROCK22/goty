@@ -1,0 +1,17 @@
+# A "?" goes after a call.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.goty --
+package bad
+
+func f(x error) error {
+	x?
+	return nil
+}
+-- want/stderr --
+# example.com/m
+./bad.goty:4:3: syntax error: ? must come after a function call
