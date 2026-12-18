@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -39,6 +40,16 @@ var curatedStdPackages = []string{
 	"text/template/parse",
 }
 
+// sampleGOROOTPackages run in place in sample mode (TestStdPackagesInGOROOT).
+// Their tests import internal packages, so TestStdPackagesAsGoty cannot run
+// them; each one must pass. Their tests log positions in -short mode, which
+// lets missingGotyPosition check that goty translated the files.
+var sampleGOROOTPackages = []string{
+	"fmt",
+	"path",
+	"sort",
+}
+
 // copyModule is the module path the copied packages live under.
 const copyModule = "example.com/stdcopy"
 
@@ -49,7 +60,7 @@ const copyModule = "example.com/stdcopy"
 //
 // In full mode it tries every standard library package. Packages whose tests
 // cannot run outside GOROOT (they import internal packages, for example) fail
-// on the plain copy and are skipped.
+// on the plain copy and are skipped; TestStdPackagesInGOROOT runs them.
 func TestStdPackagesAsGoty(t *testing.T) {
 	m := mode(t)
 	goroot, err := testutil.GOROOT()
@@ -132,6 +143,178 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 	}
 }
 
+// TestStdPackagesInGOROOT runs the tests of standard library packages where
+// they are, in GOROOT, twice: go test on the package as it is, and goty test
+// with a -overlay that turns every .go file of the package into a .goty file
+// with the same contents (the overlay deletes NAME.go and adds NAME.goty,
+// backed by NAME.go). goty finds .goty files in an overlay as go finds any
+// overlaid file, so this runs all of goty without writing into GOROOT. Unlike
+// TestStdPackagesAsGoty, the packages keep their import paths, their internal
+// imports and the files around them, so every package can run. Both runs must
+// end with the same exit code and the same test outcomes.
+func TestStdPackagesInGOROOT(t *testing.T) {
+	m := mode(t)
+	goroot, err := testutil.GOROOT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := loadKnownDifferences(t)
+
+	pkgs := sampleGOROOTPackages
+	if m == "full" {
+		pkgs = allStdPackages(t)
+		for key := range known {
+			if pkg, ok := strings.CutPrefix(key, "goroot:"); ok && !slices.Contains(pkgs, pkg) {
+				t.Errorf("known_differences.txt lists %s, which is not a standard library package", key)
+			}
+		}
+	}
+	t.Logf("checking %d standard library packages in GOROOT (GOTY_CONFORMANCE=%s)", len(pkgs), m)
+	for _, pkg := range pkgs {
+		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
+			checkStdPackageInGOROOT(t, goroot, pkg, m == "sample", known)
+		})
+	}
+}
+
+func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, known map[string]string) {
+	dir := filepath.Join(goroot, "src", filepath.FromSlash(pkg))
+	overlay, n, err := gotyOverlay(dir, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Skipf("%s has no .go files", pkg)
+	}
+
+	// The tests of some packages (runtime, net/http) take minutes; leave
+	// room for go test's own timeout.
+	const timeout = 25 * time.Minute
+	flags := []string{"-short", "-count=1", "-v", "-timeout=20m"}
+	want := run(t, timeout, dir, "go", append(append([]string{"test"}, flags...), ".")...)
+	if want.timedOut || (mustPass && want.exit != 0) {
+		msg := fmt.Sprintf("go test %s fails in GOROOT (timed out: %v):\n%s", pkg, want.timedOut, firstLines(want.stdout+want.stderr, 20))
+		if mustPass {
+			t.Fatal(msg)
+		}
+		t.Skip(msg)
+	}
+	got := run(t, timeout, dir, gotyBin, append(append([]string{"test", "-overlay=" + overlay}, flags...), ".")...)
+
+	var problems []string
+	if got.timedOut {
+		problems = append(problems, "goty test timed out")
+	} else if got.exit != want.exit {
+		problems = append(problems, fmt.Sprintf("goty test exit code %d, go test %d:\n%s", got.exit, want.exit, clip(got.stdout+got.stderr)))
+	}
+	if g, w := testOutcomes(got.stdout), testOutcomes(want.stdout); !slices.Equal(g, w) {
+		problems = append(problems, fmt.Sprintf("test outcomes differ\n--- goty ---\n%s\n--- go ---\n%s",
+			strings.Join(g, "\n"), strings.Join(w, "\n")))
+	}
+	if !got.timedOut {
+		if p := missingGotyPosition(dir, want.stdout, got.stdout); p != "" {
+			problems = append(problems, fmt.Sprintf("go test logs %s, but goty test does not log the same position in the .goty file: were the files translated?", p))
+		}
+	}
+
+	key := "goroot:" + pkg
+	reason, isKnown := known[key]
+	switch {
+	case isKnown && strings.HasPrefix(reason, "flaky:"):
+		if len(problems) > 0 {
+			t.Skipf("known flaky package (%s):\n%s", reason, strings.Join(problems, "\n"))
+		}
+	case isKnown && len(problems) == 0:
+		t.Errorf("known_differences.txt lists %s (%s), but goty now matches go: remove the entry", key, reason)
+	case isKnown:
+		t.Skipf("known difference: %s", reason)
+	case len(problems) > 0:
+		t.Error(strings.Join(problems, "\n"))
+	}
+}
+
+// gotyOverlay writes into tmp a -overlay file that turns the package in dir
+// into a goty package: it deletes each NAME.go file and adds NAME.goty in its
+// place, backed by NAME.go itself. Files go ignores (names beginning with "."
+// or "_") and subdirectories (testdata, other packages) stay as they are. It
+// returns the overlay's path and the number of files turned into .goty files.
+func gotyOverlay(dir, tmp string) (string, int, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", 0, err
+	}
+	replace := make(map[string]string)
+	n := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		goPath := filepath.Join(dir, name)
+		replace[goPath] = ""
+		replace[strings.TrimSuffix(goPath, ".go")+".goty"] = goPath
+		n++
+	}
+	data, err := json.Marshal(map[string]map[string]string{"Replace": replace})
+	if err != nil {
+		return "", 0, err
+	}
+	path := filepath.Join(tmp, "overlay.json")
+	return path, n, os.WriteFile(path, data, 0o644)
+}
+
+// logPositionRE matches the position go test -v puts before a test's log
+// output, such as "    fmt_test.go:1525: ".
+var logPositionRE = regexp.MustCompile(`(?m)^\s+([\w.-]+)\.go:(\d+): `)
+
+// missingGotyPosition guards against comparing go with go: if goty did not
+// translate the package's files, its output would name NAME.go where it
+// should name NAME.goty. Of the positions in files of dir that wantOut (from
+// go) logs, at least one must appear in gotOut (from goty) as NAME.goty at the
+// same line; not all, since some tests log depending on timing. It returns
+// the first such position when none appears, or "" otherwise. Packages whose
+// tests log nothing cannot be checked this way.
+func missingGotyPosition(dir, wantOut, gotOut string) string {
+	first := ""
+	for _, m := range logPositionRE.FindAllStringSubmatch(wantOut, -1) {
+		if _, err := os.Stat(filepath.Join(dir, m[1]+".go")); err != nil {
+			continue // a file of another package, or of a test's own program
+		}
+		if strings.Contains(gotOut, " "+m[1]+".goty:"+m[2]+": ") || strings.Contains(gotOut, "\t"+m[1]+".goty:"+m[2]+": ") {
+			return ""
+		}
+		if first == "" {
+			first = m[1] + ".go:" + m[2]
+		}
+	}
+	return first
+}
+
+func TestMissingGotyPosition(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a_test.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const goOut = "=== RUN   TestA\n    a_test.go:12: hello\n    a_test.go:30: timing\n    other_test.go:5: elsewhere\n"
+	tests := []struct {
+		name, gotyOut, want string
+	}{
+		{"translated", "    a_test.goty:12: hello\n", ""},
+		{"one of several", "    a_test.goty:30: timing\n", ""},
+		{"not translated", "    a_test.go:12: hello\n    a_test.go:30: timing\n", "a_test.go:12"},
+		{"other line", "    a_test.goty:13: hello\n", "a_test.go:12"},
+	}
+	for _, tt := range tests {
+		if got := missingGotyPosition(dir, goOut, tt.gotyOut); got != tt.want {
+			t.Errorf("%s: missingGotyPosition = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	if got := missingGotyPosition(dir, "    other_test.go:5: x\n", ""); got != "" {
+		t.Errorf("positions in files outside dir: got %q, want none checked", got)
+	}
+}
+
 // copyStdPackage copies the package in src to dst: its files, without the
 // subdirectories (other packages) except testdata, which tests read. In the
 // .go files, imports of the package itself (from external test packages) are
@@ -201,15 +384,20 @@ func rewriteImport(src []byte, oldPath, newPath string) ([]byte, error) {
 	return out, nil
 }
 
-var outcomeRE = regexp.MustCompile(`^\s*--- (PASS|FAIL|SKIP): (\S+)`)
+var (
+	outcomeRE = regexp.MustCompile(`^\s*--- (PASS|FAIL|SKIP): (\S+)`)
+	addressRE = regexp.MustCompile(`0x[0-9a-f]{6,}`)
+)
 
 // testOutcomes extracts the sorted "RESULT TestName" lines from go test -v
-// output, ignoring durations.
+// output, ignoring durations. Memory addresses in subtest names, such as
+// errors' TestAs/0:As(Errorf(...,_<nil>),_0xc000012070), differ from one
+// binary to another and become 0xADDR.
 func testOutcomes(out string) []string {
 	var outcomes []string
 	for _, line := range strings.Split(out, "\n") {
 		if m := outcomeRE.FindStringSubmatch(line); m != nil {
-			outcomes = append(outcomes, m[1]+" "+m[2])
+			outcomes = append(outcomes, m[1]+" "+addressRE.ReplaceAllString(m[2], "0xADDR"))
 		}
 	}
 	sort.Strings(outcomes)
@@ -271,8 +459,9 @@ func TestRewriteImport(t *testing.T) {
 }
 
 func TestTestOutcomes(t *testing.T) {
-	out := "=== RUN   TestB\n--- PASS: TestB (0.01s)\n=== RUN   TestA\n    --- SKIP: TestA/sub (0.00s)\n--- FAIL: TestA (0.00s)\nok\n"
-	want := []string{"FAIL TestA", "PASS TestB", "SKIP TestA/sub"}
+	out := "=== RUN   TestB\n--- PASS: TestB (0.01s)\n=== RUN   TestA\n    --- SKIP: TestA/sub (0.00s)\n--- FAIL: TestA (0.00s)\n" +
+		"    --- PASS: TestAs/7:As(Errorf(...,_oh_no),_0x1dc46e80a098) (0.00s)\n    --- PASS: TestHex/0x1f (0.00s)\nok\n"
+	want := []string{"FAIL TestA", "PASS TestAs/7:As(Errorf(...,_oh_no),_0xADDR)", "PASS TestB", "PASS TestHex/0x1f", "SKIP TestA/sub"}
 	if got := testOutcomes(out); !slices.Equal(got, want) {
 		t.Errorf("testOutcomes = %q, want %q", got, want)
 	}

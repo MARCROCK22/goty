@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [TestGoCorpus, TestStdPackagesAsGoty]
+        test: [TestGoCorpus, TestStdPackagesAsGoty, TestStdPackagesInGOROOT]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
