@@ -5,12 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -38,10 +38,12 @@ const toolexecCommand = "-goty-toolexec"
 // the overlay's directory, next to the translation, with the name of the
 // translation and coverSuffix.
 type coverFile struct {
-	Goty   string      // the path of the .goty file
-	Source string      // the file with its contents: see userOverlay.source
-	Map    *srcmap.Map // between the contents and the translation
-	Lines  []int       // offsets of the lines of the contents
+	Goty   string // the path of the .goty file
+	Source string // the file with its contents: see userOverlay.source
+	Text   []byte // the contents
+	Map    *srcmap.Map
+	Marks  []transpile.Mark
+	Broken bool // the translation is there for its errors
 }
 
 const coverSuffix = ".cover.json"
@@ -50,13 +52,9 @@ const coverSuffix = ".cover.json"
 // .goty files of ov. goflags is the GOFLAGS setting.
 func (ov *overlay) coverWith(inv *invocation, goflags []string) error {
 	for _, f := range ov.files {
-		c := coverFile{Goty: f.goty, Source: f.source, Map: f.result.Map, Lines: []int{0}}
-		for i, b := range f.text {
-			if b == '\n' {
-				c.Lines = append(c.Lines, i+1)
-			}
-		}
-		data, err := json.Marshal(c)
+		data, err := json.Marshal(coverFile{
+			Goty: f.goty, Source: f.source, Text: f.text, Map: f.result.Map, Marks: f.result.Marks, Broken: f.broken,
+		})
 		if err != nil {
 			return err
 		}
@@ -197,14 +195,21 @@ func (s coverSources) get(name string) (*cover.Source, error) {
 	}
 	// The instrumented file gets a //line directive of its own.
 	header := len(transpile.LineDirective(c.Source))
+	result := transpile.Result{Map: c.Map, Marks: c.Marks}
 	return &cover.Source{
 		Name:     c.Goty,
 		LineName: c.Source,
-		Content:  content[header:],
-		Position: func(offset int) (line, column int) {
-			off, _ := c.Map.ToSrc(offset + header)
-			line = sort.SearchInts(c.Lines, off+1) // the number of lines that start at or before off
-			return line, off - c.Lines[line-1] + 1
+		Content:  c.Text,
+		Translation: &cover.Translation{
+			Content: content[header:],
+			Insertions: func(offset int) []int {
+				list := result.Insertions(offset)
+				for i := range list {
+					list[i] -= header
+				}
+				return list
+			},
+			Broken: c.Broken,
 		},
 	}, nil
 }
@@ -235,6 +240,29 @@ func toolCoverEnv(goBin string, args, goflags, env []string) ([]string, *overlay
 		return env, nil, fmt.Errorf("GOFLAGS: %v", err)
 	}
 	return append(env, "GOFLAGS="+value), ov, nil
+}
+
+// runCoverFunc does what go does for `go tool cover` with args, if they are
+// those of -func. go's tool reads the files in the profile, and knows nothing of
+// goty's syntax.
+func runCoverFunc(goBin string, args, env []string, stdout, stderr io.Writer) (code int, handled bool) {
+	flags := flag.NewFlagSet("cover", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	profile := flags.String("func", "", "")
+	output := flags.String("o", "", "")
+	if err := flags.Parse(args); err != nil || *profile == "" || flags.NArg() > 0 {
+		return 0, false
+	}
+	list := func(args ...string) *exec.Cmd {
+		cmd := exec.Command(goBin, append([]string{"list"}, args...)...)
+		cmd.Env = env
+		return cmd
+	}
+	if err := cover.FuncOutput(*profile, *output, list, stdout); err != nil {
+		fmt.Fprintf(stderr, "cover: %v\n", err)
+		return 2, true
+	}
+	return 0, true
 }
 
 // execCommand runs a command and returns its exit code.

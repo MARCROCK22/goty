@@ -190,6 +190,9 @@ func (l *lowerer) source(from, to token.Pos) code {
 // add writes code.
 func (l *lowerer) add(c code) { *l.out = append(*l.out, c...) }
 
+// markAt writes a Mark for pos.
+func (l *lowerer) markAt(pos token.Pos) { l.add(mark(l.offset(pos))) }
+
 // copy writes the code from from to to as it is in the source.
 func (l *lowerer) copy(from, to token.Pos) { l.add(l.source(from, to)) }
 

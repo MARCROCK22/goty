@@ -42,6 +42,7 @@ type translated struct {
 	text   []byte // its contents
 	parsed *transpile.Source
 	result *transpile.Result // nil if the file does not have its translation yet
+	broken bool              // result is not the translation, but something for go to find the errors, or that it will not compile
 	path   string            // the file with the translation
 }
 
@@ -139,6 +140,7 @@ func (ov *overlay) finish(t *typer) error {
 			}}
 		}
 		f.result = r.Result
+		f.broken = r.Result == nil || r.CgoFails
 		if r.Errors != nil {
 			stubErrors := make([]transpile.StubError, len(r.Errors))
 			for i, e := range r.Errors {

@@ -117,7 +117,7 @@ func TestTypeCache(t *testing.T) {
 	b := srcmap.NewBuilder(src.Src)
 	b.Copy(0, len(src.Src))
 	code, m := b.Result()
-	good := typed{Result: &transpile.Result{Go: code, Map: m}}
+	good := typed{Result: &transpile.Result{Go: code, Map: m, Marks: []transpile.Mark{{Src: 1, Out: 2}}}}
 	dirs := []string{dir, filepath.Join(dir, "sub")}
 
 	if _, ok := open().get(src); ok {

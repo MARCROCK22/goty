@@ -89,6 +89,9 @@ func (b *Builder) Generate(text string, start, end int) {
 	b.out = append(b.out, text...)
 }
 
+// Len returns the length of the translation so far.
+func (b *Builder) Len() int { return len(b.out) }
+
 // Result returns the translation and its map.
 func (b *Builder) Result() ([]byte, *Map) {
 	return b.out, newMap(b.segs, len(b.src), len(b.out))
@@ -154,6 +157,18 @@ func (m *Map) UnmarshalJSON(data []byte) error {
 	}
 	*m = *newMap(j.Segments, j.Src, j.Out)
 	return nil
+}
+
+// Copies returns the offsets in the translation of all the copies of the byte at
+// an offset of the source.
+func (m *Map) Copies(off int) []int {
+	var list []int
+	for _, s := range m.segs {
+		if s.Copied && s.Src <= off && off < s.Src+s.SrcLen {
+			list = append(list, s.Out+off-s.Src)
+		}
+	}
+	return list
 }
 
 // Segments returns the map's segments, in the order of the translation.

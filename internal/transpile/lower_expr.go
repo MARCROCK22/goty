@@ -231,6 +231,7 @@ func (l *lowerer) closure(e *ast.IfExpr) code {
 		l.gen("func() ", e.Pos())
 		l.add(typ)
 		l.gen(" { ", e.Pos())
+		l.markAt(e.Pos())
 		l.ifExpr(e, func(v ast.Expr, c code) {
 			l.gen("return ", v.Pos())
 			l.add(c)

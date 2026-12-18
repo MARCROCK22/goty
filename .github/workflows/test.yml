@@ -27,10 +27,13 @@ jobs:
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - run: go vet ./...
+      - name: Install Delve
+        run: go install github.com/go-delve/delve/cmd/dlv@v1.27.2
       - name: go test -count=1 ./...
         env:
           GOTY_REQUIRE_GOPLS: "1" # goty-lsp's tests with the real gopls: install it
-        run: go test -count=1 ./...
+          GOTY_REQUIRE_DLV: "1"
+        run: PATH=$PATH:$(go env GOPATH)/bin go test -count=1 ./...
 
   fuzz:
     name: fuzz (${{ matrix.target }})
@@ -47,6 +50,8 @@ jobs:
           - target: FuzzTranslate
             pkg: ./internal/transpile
           - target: FuzzParseMessage
+            pkg: ./internal/lsp
+          - target: FuzzMapResult
             pkg: ./internal/lsp
     steps:
       - uses: actions/checkout@v7

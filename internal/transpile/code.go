@@ -27,6 +27,7 @@ const (
 	copied    pieceKind = iota
 	again               // text of the source that another piece holds too
 	generated           // text that is not in the source
+	marked              // a Mark for the offset start
 )
 
 // code is Go code: pieces in order.
@@ -37,6 +38,9 @@ type code []piece
 func gen(text string, at int) code {
 	return code{{kind: generated, start: at, end: at, text: text}}
 }
+
+// mark returns the code for a Mark of the offset at.
+func mark(at int) code { return code{{kind: marked, start: at, end: at}} }
 
 // repeat returns the code to write c once more.
 func (c code) repeat() code {
@@ -54,8 +58,27 @@ func (c code) repeat() code {
 // byte order mark.
 func (f *Source) render(pieces code, mode Mode) *Result {
 	b := srcmap.NewBuilder(f.Src)
-	if mode != Build {
+	before := make(map[int][]int) // the offsets of the marks before a piece
+	if slices.ContainsFunc(pieces, func(p piece) bool { return p.kind == marked }) {
+		var rest code
 		for _, p := range pieces {
+			if p.kind == marked {
+				before[len(rest)] = append(before[len(rest)], p.start)
+			} else {
+				rest = append(rest, p)
+			}
+		}
+		pieces = rest
+	}
+	var marks []Mark
+	addMarks := func(piece int) {
+		for _, off := range before[piece] {
+			marks = append(marks, Mark{Src: off, Out: b.Len()})
+		}
+	}
+	if mode != Build {
+		for i, p := range pieces {
+			addMarks(i)
 			switch p.kind {
 			case copied:
 				b.Copy(p.start, p.end)
@@ -66,7 +89,7 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 			}
 		}
 		out, m := b.Result()
-		return &Result{Go: out, Map: m}
+		return &Result{Go: out, Map: m, Marks: marks}
 	}
 
 	skip := f.skip()
@@ -91,6 +114,7 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 		f.copyRange(write, b, edits, start, end)
 	}
 	for i, c := range pieces {
+		addMarks(i)
 		switch {
 		case c.kind != generated:
 			p.copy(c.start, c.end, c.kind == again)
@@ -103,7 +127,7 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 		}
 	}
 	out, m := b.Result()
-	return &Result{Go: out, Map: m}
+	return &Result{Go: out, Map: m, Marks: marks}
 }
 
 // copyRange copies a range of the source to b with write, after edits.

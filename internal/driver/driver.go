@@ -55,6 +55,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		if ov != nil {
 			defer ov.remove()
+			if code, handled := runCoverFunc(goBin, args[2:], toolEnv, stdout, stderr); handled {
+				return code
+			}
 		}
 		return runGo(goBin, args, toolEnv, stdin, stdout, stderr)
 	}

@@ -8,11 +8,14 @@
 // driver). Coverage data then names the .goty files and has positions in them,
 // not in their translations.
 //
-// cover.go, the directories coverage and edit, and covcmd.go are copies of
-// cmd/cover, internal/coverage, cmd/internal/edit and cmd/internal/cov/covcmd
-// of Go 1.27.4 (see LICENSE), without what goty does not need: the modes of
-// cmd/cover that instrument a single file or print a profile, and the code
-// that reads coverage data. Every other change goty makes to them carries a
+// It also does what `go tool cover -func` does, for files in goty.
+//
+// cover.go, func.go, profile.go, the directories coverage and edit, and
+// covcmd.go are copies of cmd/cover, golang.org/x/tools/cover,
+// internal/coverage, cmd/internal/edit and cmd/internal/cov/covcmd of Go 1.27.4
+// (see LICENSE), without what goty does not need: the modes of cmd/cover that
+// instrument a single file or print HTML, and the code that reads coverage
+// data. Every other change goty makes to them carries a
 // "goty:" comment or follows from the globals of cmd/cover being fields of
 // Package here.
 package cover
@@ -37,11 +40,25 @@ type Source struct {
 	// LineName is the path the compiler should report for the file. It is
 	// Name, except for a file that comes from an overlay.
 	LineName string
-	// Content is the Go source.
+	// Content is the source, in Go or in goty.
 	Content []byte
-	// Position, if not nil, returns the line and column in the file called
-	// Name of an offset in Content. Otherwise Content is that file's.
-	Position func(offset int) (line, column int)
+	// Translation is the Go code for Content, if it is in goty.
+	Translation *Translation
+}
+
+// A Translation is the Go code for a file in goty, which is what Main
+// instruments. The coverage data is about the source.
+type Translation struct {
+	Content []byte
+	// Insertions returns the offsets in Content where to write what goes
+	// before an offset of the source. It can be what follows "{", ":" or
+	// "else", the start of a statement after them or after another one, or
+	// the end of something. For an if expression outside functions, it is the
+	// beginning of the function that stands for it.
+	Insertions func(offset int) []int
+	// Broken is set if Content is there only for the errors it has. It is not
+	// instrumented.
+	Broken bool
 }
 
 // ReadSource returns the .go file called name on disk.

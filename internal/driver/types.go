@@ -101,8 +101,9 @@ func (inv *invocation) loadArgs() []string {
 // part of any package, for example because of its build constraints, it is the
 // zero value.
 type typed struct {
-	Result *transpile.Result
-	Errors []load.Error // if it could not be translated
+	Result   *transpile.Result
+	Errors   []load.Error // if it could not be translated
+	CgoFails bool         // the result is a sketch for cgo
 }
 
 // typer translates files that need types.
@@ -204,7 +205,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		src := t.parsed[path]
 		if pkgs.CgoFails(p) {
 			// go will say why, and it will not compile the package.
-			results[path] = typed{Result: src.CgoSketch()}
+			results[path] = typed{Result: src.CgoSketch(), CgoFails: true}
 			continue
 		}
 		info := pkgs.Check(p)
@@ -270,6 +271,7 @@ type cacheEntry struct {
 	Dirs   map[string]string // the hash of each directory with sources of the types
 	Go     string
 	Map    *srcmap.Map
+	Marks  []transpile.Mark
 	Errors []load.Error
 }
 
@@ -369,7 +371,7 @@ func (c *typeCache) get(src *transpile.Source) (typed, bool) {
 	}
 	r := typed{Errors: e.Errors}
 	if e.Map != nil {
-		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map}
+		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map, Marks: e.Marks}
 	}
 	return r, true
 }
@@ -382,7 +384,7 @@ func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
 	}
 	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors}
 	if r.Result != nil {
-		e.Go, e.Map = string(r.Result.Go), r.Result.Map
+		e.Go, e.Map, e.Marks = string(r.Result.Go), r.Result.Map, r.Result.Marks
 	}
 	for _, dir := range dirs {
 		e.Dirs[dir] = c.hashDir(dir)

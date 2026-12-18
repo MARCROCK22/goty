@@ -60,9 +60,38 @@ type Result struct {
 	Go  []byte
 	Map *srcmap.Map // between offsets in the goty source and in Go
 
+	// Marks has the places that Insertions cannot find with Map.
+	Marks []Mark
+
 	// Errors has, for an Editor translation, what makes a Build translation
 	// fail and is neither a syntax error nor one of the type checker.
 	Errors scanner.ErrorList
+}
+
+// A Mark tells that a statement that has to run before the code at the offset
+// Src of the source goes at the offset Out of its translation.
+type Mark struct{ Src, Out int }
+
+// Insertions returns the offsets in the translation where to write a
+// statement that has to run before the code at an offset of the source: that of
+// a statement of a block, or the one after "{", ":" or "else". There are several
+// if the translation repeats the code. For an if expression outside functions,
+// the statement goes at the beginning of the function that the translation has
+// for it.
+func (r *Result) Insertions(off int) []int {
+	var list []int
+	for _, m := range r.Marks {
+		if m.Src == off {
+			list = append(list, m.Out)
+		}
+	}
+	if list == nil {
+		list = r.Map.Copies(off - 1)
+		for i := range list {
+			list[i]++
+		}
+	}
+	return list
 }
 
 // EditorPrefix is the prefix of the names of the variables that an Editor

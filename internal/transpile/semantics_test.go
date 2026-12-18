@@ -1,15 +1,19 @@
 package transpile_test
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
+	"go/token"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"goty/internal/syntax/ast"
 	"goty/internal/transpile"
 )
 
@@ -23,6 +27,9 @@ var (
 // each expression of goty, and so leaves the order of evaluation to Go. They
 // must do the same things in the same order. The compiler optimizes the code of
 // the real one, as it has crashed with other directives in it: see positioner.
+//
+// The test does the same with counters for coverage in the code, which must
+// count the same.
 func TestSemantics(t *testing.T) {
 	const funcs = 100
 	for i := range *seeds {
@@ -50,8 +57,12 @@ func TestSemantics(t *testing.T) {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
 				}
 				write(name+"/p.go", string(res.Go))
+				if mode != transpile.Plain {
+					write("covered"+name+"/p.go", withCounters(src, res))
+					write("covered"+name+"/count.go", "package p\n\nvar Counts = map[int]int{}\n\nfunc count(n int) { Counts[n]++ }\n")
+				}
 			}
-			cmd := exec.Command("go", "run", "-gcflags=m/reference=-N -l", ".")
+			cmd := exec.Command("go", "run", "-gcflags=m/reference=-N -l", "-gcflags=m/coveredbuild=-N -l", "-gcflags=m/coveredreference=-N -l", ".")
 			cmd.Dir = dir
 			out, err := cmd.CombinedOutput()
 			if err != nil {
@@ -59,6 +70,60 @@ func TestSemantics(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withCounters returns the translation of src with a call of count before each
+// statement and in each block, and the offset in the source as its argument.
+func withCounters(src string, res *transpile.Result) string {
+	f := transpile.Parse(token.NewFileSet(), "/src/p.goty", []byte(src))
+	points := make(map[int]bool)
+	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
+	list := func(stmts []ast.Stmt) {
+		for _, s := range stmts {
+			add(s.Pos())
+		}
+	}
+	ast.Inspect(f.AST, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			for _, s := range n.List {
+				switch s.(type) {
+				case *ast.CaseClause, *ast.CommClause:
+					return true
+				}
+			}
+			add(n.Lbrace + 1)
+			list(n.List)
+		case *ast.CaseClause:
+			add(n.Colon + 1)
+			list(n.Body)
+		case *ast.CommClause:
+			add(n.Colon + 1)
+			list(n.Body)
+		case *ast.SwitchStmt:
+			return len(n.Body.List) > 0
+		case *ast.Branch:
+			add(n.Lbrace + 1)
+		}
+		return true
+	})
+	type insertion struct{ at, point int }
+	var all []insertion
+	for p := range points {
+		for _, at := range res.Insertions(p) {
+			all = append(all, insertion{at, p})
+		}
+	}
+	slices.SortFunc(all, func(x, y insertion) int { return cmp.Or(x.at-y.at, x.point-y.point) })
+	var b strings.Builder
+	last := 0
+	for _, i := range all {
+		b.Write(res.Go[last:i.at])
+		fmt.Fprintf(&b, "count(%d);", i.point)
+		last = i.at
+	}
+	b.Write(res.Go[last:])
+	return b.String()
 }
 
 func numbered(src string) string {
@@ -78,6 +143,8 @@ import (
 	"os"
 
 	build "m/build"
+	covered "m/coveredbuild"
+	coveredReference "m/coveredreference"
 	realp "m/real"
 	reference "m/reference"
 )
@@ -87,12 +154,16 @@ func main() {
 	for i := range reference.Funcs {
 		for n := range 4 {
 			want := reference.Run(i, n)
-			for name, run := range map[string]func(int, int) string{"real": realp.Run, "build": build.Run} {
+			for name, run := range map[string]func(int, int) string{"real": realp.Run, "build": build.Run, "covered": covered.Run, "covered reference": coveredReference.Run} {
 				if got := run(i, n); got != want {
 					fmt.Printf("F%d(%d), %s translation:\n\tgot  %s\n\twant %s\n", i, n, name, got, want)
 					failed = true
 				}
 			}
+		}
+		if got, want := fmt.Sprint(covered.Counts), fmt.Sprint(coveredReference.Counts); got != want {
+			fmt.Printf("F%d, counters:\n\tgot  %s\n\twant %s\n", i, got, want)
+			failed = true
 		}
 		if failed {
 			os.Exit(1)

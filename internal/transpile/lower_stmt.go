@@ -40,6 +40,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		l.copy(s.Pos(), s.End())
 		return
 	}
+	l.markAt(s.Pos())
 	if l.fn.hasGoto && l.hoists[s] && !declares(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
@@ -153,6 +154,10 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 
 	var head code
 	pos := s.Pos()
+	_, isReturn := s.(*ast.ReturnStmt)
+	if isReturn = isReturn && l.mode == Build; isReturn {
+		pos = list[0].Pos()
+	}
 	for _, x := range list[:last] {
 		head = append(head, l.source(pos, x.Pos())...)
 		head = append(head, l.evaluate(x)...)
@@ -169,6 +174,15 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 				return
 			}
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+		}
+		if isReturn {
+			// For a debugger, the statement is where the value is. If there is
+			// no room for the keyword before it, it goes on another line, which
+			// takes a parenthesis.
+			l.gen("return ", v.Pos())
+			if col := l.position(l.offset(v.Pos())).Column; last == 0 && col > 0 && col <= len("return ") {
+				c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+			}
 		}
 		l.add(head)
 		l.add(c)
@@ -241,7 +255,12 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 	l.add(typ)
 	l.gen("; ", id.End())
 	l.ifExpr(x, func(v ast.Expr, c code) {
-		l.add(name.repeat())
+		if l.mode == Build {
+			// For a debugger, the assignment is where the value is.
+			l.gen(id.Name, v.Pos())
+		} else {
+			l.add(name.repeat())
+		}
 		l.gen(" = ", v.Pos())
 		l.add(c)
 	})
@@ -478,6 +497,7 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		l.gen(" { break }; ", s.Cond.End())
 	}
 	l.gen(end, s.Body.Lbrace)
+	l.markAt(s.Body.Lbrace + 1)
 	l.blockEnd(s.Body)
 }
 
@@ -542,6 +562,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 	c := l.operands(vars[0].Pos(), vars[len(vars)-1].End(), vars)
 	l.add(c)
 	l.gen(" = "+names+end, s.TokPos)
+	l.markAt(s.Body.Lbrace + 1)
 	l.blockEnd(s.Body)
 }
 

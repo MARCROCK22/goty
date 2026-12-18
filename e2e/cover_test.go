@@ -1,9 +1,12 @@
 package e2e
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -207,4 +210,212 @@ func TestCoverageMatchesGo(t *testing.T) {
 			"tool cover -func=c.out",
 		}, "c.out")
 	})
+}
+
+// ifExprCoverage has a call hit(n, v), which returns v, at the beginning of each
+// block, with if expressions that the translation moves around in every way.
+const ifExprCoverage = `package m
+
+func f(n int, ok bool) (r int, err error) {
+	x := if hit(1, ok) { hit(2, n) } else { hit(3, -n) }
+	x += if x > 2 { hit(4, 1) } else if x > 1 { hit(5, 2) } else { hit(6, 3) }
+	use(hit(7, x), if ok { hit(8, 1) } else { hit(9, 2) }, if n > 2 { hit(10, 1) } else { hit(11, 2) })
+
+	// The condition and the post statement move into the body.
+	for i := 0; i < (if ok { hit(12, 2) } else { hit(13, 3) }); i += if ok { hit(14, 1) } else { hit(15, 2) } {
+		hit(16, 0)
+		if i == 1 {
+			hit(17, 0)
+			continue
+		}
+		hit(18, 0)
+	}
+	for i := if ok { hit(19, 5) } else { hit(20, 0) }; i < 1; i++ {
+		hit(21, 0)
+	}
+	for (if false { hit(22, ok) } else { hit(23, false) }) {
+		// It never runs.
+	}
+	a := []int{1, 2, 3}
+	for a[if ok { hit(24, 0) } else { hit(25, 1) }] = range a {
+		hit(26, 0)
+	}
+	for _, v := range if ok { a } else { hit(27, []int(nil)) } {
+		hit(28, v)
+	}
+
+	if y := if ok { hit(29, 1) } else { hit(30, 2) }; y > 1 && (if n > 1 { hit(31, true) } else { hit(32, false) }) {
+		hit(33, 0)
+	} else if z := if n > 0 { hit(34, y) } else { hit(35, 0) }; z == 0 {
+		hit(36, 0)
+	} else if y > 5 {
+		hit(37, 0)
+	} else {
+		hit(38, 0)
+	}
+
+	switch w := hit(39, n); w {
+	case 7, if ok { hit(40, 1) } else { hit(41, 2) }:
+		hit(42, 0)
+	case if n > 2 { hit(43, 3) } else { hit(44, 4) }:
+		hit(45, 0)
+	default:
+		hit(46, 0)
+	}
+	switch if ok { hit(47, 1) } else { hit(48, 2) } {
+	case 1:
+		hit(49, 0)
+	}
+	ch := make(chan int, 1)
+	select {
+	case ch <- if ok { hit(50, 1) } else { hit(51, 2) }:
+		hit(52, 0)
+	default:
+		hit(53, 0)
+	}
+
+	count := 0
+again:
+	count += if ok { hit(54, 2) } else { hit(55, 1) }
+	if count < 2 {
+		hit(56, 0)
+		goto again
+	}
+outer:
+	for i := 0; i < (if ok { hit(57, 1) } else { hit(58, 2) }); i++ {
+		hit(59, 0)
+		for {
+			hit(60, 0)
+			continue outer
+		}
+	}
+
+	switch any(if ok { hit(82, n) } else { hit(83, 0) }).(type) {
+	case int:
+		hit(84, 0)
+	}
+
+	g := if ok { func() int { hit(61, 0); return if n > 1 { hit(62, 1) } else { hit(63, 2) } } } else { func() int { return hit(64, 3) } }
+	use(g(), g(), 0)
+	v := ok && (if n > 1 { hit(65, true) } else { hit(66, false) }) || (if hit(67, n) > 0 { hit(68, true) } else { hit(69, false) })
+	defer func() { r += if v { hit(70, 1) } else { hit(71, 2) } }()
+	return if n > 2 { hit(72, 1) } else { if ok { hit(73, 2) } else { hit(74, 3) } }, nil
+}
+
+func use(a, b, c int) {}
+
+var top, second = if hit(75, 1) > 2 { hit(76, 1) } else { hit(77, 2) }, f2(if false { hit(78, 1) } else { func() int { hit(79, 0); return if false { hit(80, 1) } else { 1 } }() })
+
+func f2(n int) int { return hit(81, n) }
+`
+
+// TestCoverageIfExpr checks the coverage of code with if expressions, whose
+// branches are blocks: how many times each block of the source has run.
+func TestCoverageIfExpr(t *testing.T) {
+	work := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"m.goty": ifExprCoverage,
+		"hit.go": "package m\n\nvar hits = map[int]int{}\n\nfunc hit[T any](n int, v T) T {\n\thits[n]++\n\treturn v\n}\n",
+		"m_test.go": `package m
+
+import (
+	"fmt"
+	"testing"
+)
+
+func Test(t *testing.T) {
+	for n := range 4 {
+		f(n, true)
+		f(n, false)
+	}
+	f(1, true)
+	for n, c := range hits {
+		fmt.Println("hits", n, c)
+	}
+}
+`,
+	} {
+		writeFile(t, filepath.Join(work, name), text)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(gotyBin, args...)
+		cmd.Dir = work
+		cmd.Env = baseEnv()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("goty %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	hits := make(map[string]string)
+	for _, m := range regexp.MustCompile(`(?m)^hits (\d+) (\d+)$`).FindAllStringSubmatch(run("test", "-v", "-covermode=count", "-coverprofile=c.out", "."), -1) {
+		hits[m[1]] = m[2]
+	}
+
+	type place struct{ line, col int }
+	before := func(a, b place) bool { return a.line < b.line || a.line == b.line && a.col < b.col }
+	type block struct {
+		start, end  place
+		stmts, text string
+		used        bool
+	}
+	data, err := os.ReadFile(filepath.Join(work, "c.out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []*block
+	for _, m := range regexp.MustCompile(`(?m)^example\.com/m/m\.goty:(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$`).FindAllStringSubmatch(string(data), -1) {
+		n := make([]int, 4)
+		for i := range n {
+			n[i], _ = strconv.Atoi(m[i+1])
+		}
+		blocks = append(blocks, &block{start: place{n[0], n[1]}, end: place{n[2], n[3]}, stmts: m[5], text: m[6]})
+	}
+	slices.SortFunc(blocks, func(a, b *block) int {
+		if before(a.start, b.start) {
+			return -1
+		}
+		return 1
+	})
+	for i, b := range blocks[1:] {
+		if before(b.start, blocks[i].end) {
+			t.Errorf("blocks %+v and %+v overlap", *blocks[i], *b)
+		}
+	}
+
+	calls := 0
+	for i, line := range strings.Split(ifExprCoverage, "\n") {
+		for _, m := range regexp.MustCompile(`hit\((\d+),`).FindAllStringSubmatchIndex(line, -1) {
+			calls++
+			n, at := line[m[2]:m[3]], place{i + 1, m[0] + 1}
+			j := slices.IndexFunc(blocks, func(b *block) bool { return !before(at, b.start) && before(at, b.end) })
+			if j < 0 {
+				// Like the condition after the first branch, or what is
+				// outside functions.
+				if n != "75" && n != "67" {
+					t.Errorf("hit(%s) at %v is in no block", n, at)
+				}
+				continue
+			}
+			blocks[j].used = true
+			want := hits[n]
+			if want == "" {
+				want = "0"
+			}
+			if blocks[j].text != want {
+				t.Errorf("hit(%s) at %v runs %s times, but its block %+v has %s", n, at, want, *blocks[j], blocks[j].text)
+			}
+		}
+	}
+	if calls != 84 {
+		t.Errorf("there are %d calls", calls)
+	}
+
+	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.goty:3:") || !strings.Contains(out, "f2") {
+		t.Errorf("tool cover -func:\n%s", out)
+	}
+	run("tool", "cover", "-html=c.out", "-o", "c.html")
+	run("test", "-cover", "-covermode=atomic", ".")
 }
