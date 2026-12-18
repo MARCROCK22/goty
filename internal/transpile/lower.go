@@ -83,7 +83,7 @@ type lowerer struct {
 	methods  map[*ast.FuncDecl]*types.EnumMethod
 	uses     []ast.Expr        // the variants of enums, in the order of the source
 	bare     map[ast.Expr]bool // those that get their type from where they are
-	hiding   []string                    // the names of the variables that the statement being written declares
+	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
 	aliases  []string // declarations to add at the end of the file
 
