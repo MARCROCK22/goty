@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
@@ -22,36 +23,7 @@ import (
 //   - there is always an Editor translation;
 //   - the maps copy bytes faithfully.
 func FuzzTranslate(f *testing.F) {
-	for _, s := range []string{
-		"package p\n//line parser.y:12\nvar x = 1\n",
-		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",
-		"//line :1\n/*line \nx.y:3*/",
-		"package p\nfunc f(x int, c bool) int { return g(x, if c { x } else if x > 0 { 1 } else { 2 }) }\nfunc g(x, y int) int { return x }\n",
-		"package p\nfunc f(c bool) { for i := 0; i < if c { 1 } else { 2 }; i++ { x := if c { i } else { i + 1 }; _ = x } }\n",
-		"package p\nfunc f(c bool) { x := if c { 1 } ; y := if c { } else { 2 }; z := if c { x. } else\n_ = if }\n",
-		"package p\nvar x = if true { nil } else { &T{} }\ntype T struct { a [if c { 1 } else { 2 }]int }\nconst c = if 1 { 2 } else { \"\" }\n",
-		"package p\nfunc f() (x int, err error) { x = f()? \"a\"; y, z := f()?; if x := f()?; x > 0 { f()? } ; for f()? > 0 { return f()?, nil }; return f()? + y, nil }\n",
-		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
-		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
-		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
-		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
-		"package p\nenum L { A, B = 2; C }\nenum S[T any, _ any] { X(a, b T), Y(c []L)\n Z }\nfunc (s S[_, T]) M(T) T { match s { X(a, _) if a == nil => { break }; Y(c) => c, nil => 1; _ => {} }; return L.A }\nvar x = match L.A { A => S.Z, B if x => S.X(1, 2), v => v.A }\n",
-		"package p\nenum L { A, \nenum (M) { _, b(x) }\nenum N int {}\nfunc f() { for { match x { => 1; 2 => ; A() { break } } }; match L. { A }; enum P { A } }\nfunc (L) String()\n",
-		"package p\ntype O func(a, b int) int\nvar m = map[string]O{\"a\": (a, b) => a + b, \"b\": (_, b) => { return b }}\nfunc M[T, R any](xs []T, f func(T) R) []R { return M(xs, x => f(x)) }\nvar x = M([]int{1}, x => M([]string{}, y => len(y) + x)), () => {}\n",
-		"package p\nfunc f(g func(int) (int, error)) error { return f(n => { x := g(n)? \"a\"; defer () => { g(x) }(); L: for { break L }; return if x > 1 { x } else { g(x)? }, nil }) }\n",
-		"package p\nfunc f(c bool) { a := if c { (x int) => x } else { x => -x }; b := a => ; d := (x, => x.; e := match c { true => x => x, false => a, _ if c => () => panic(1) }(1); _ = (x => x)(1); f(u => u.) }\n",
-		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
-	} {
-		f.Add([]byte(s))
-	}
-	files, _ := filepath.Glob("testdata/lower/*.gty")
-	for _, name := range files {
-		src, err := os.ReadFile(name)
-		if err != nil {
-			f.Fatal(err)
-		}
-		f.Add(src)
-	}
+	addSeeds(f)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		const name = "/proj/dir/a.gty"
 		fset := token.NewFileSet()
@@ -88,6 +60,71 @@ func FuzzTranslate(f *testing.F) {
 		checkMap(t, data, r, !src.HasGoty(), src.Err != nil)
 		if src.Err == nil {
 			checkGo(t, r.Go)
+		}
+	})
+}
+
+// addSeeds adds code with goty's syntax.
+func addSeeds(f *testing.F) {
+	for _, s := range []string{
+		"package p\n//line parser.y:12\nvar x = 1\n",
+		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",
+		"//line :1\n/*line \nx.y:3*/",
+		"package p\nfunc f(x int, c bool) int { return g(x, if c { x } else if x > 0 { 1 } else { 2 }) }\nfunc g(x, y int) int { return x }\n",
+		"package p\nfunc f(c bool) { for i := 0; i < if c { 1 } else { 2 }; i++ { x := if c { i } else { i + 1 }; _ = x } }\n",
+		"package p\nfunc f(c bool) { x := if c { 1 } ; y := if c { } else { 2 }; z := if c { x. } else\n_ = if }\n",
+		"package p\nvar x = if true { nil } else { &T{} }\ntype T struct { a [if c { 1 } else { 2 }]int }\nconst c = if 1 { 2 } else { \"\" }\n",
+		"package p\nfunc f() (x int, err error) { x = f()? \"a\"; y, z := f()?; if x := f()?; x > 0 { f()? } ; for f()? > 0 { return f()?, nil }; return f()? + y, nil }\n",
+		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
+		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
+		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
+		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
+		"package p\nenum L { A, B = 2; C }\nenum S[T any, _ any] { X(a, b T), Y(c []L)\n Z }\nfunc (s S[_, T]) M(T) T { match s { X(a, _) if a == nil => { break }; Y(c) => c, nil => 1; _ => {} }; return L.A }\nvar x = match L.A { A => S.Z, B if x => S.X(1, 2), v => v.A }\n",
+		"package p\nenum L { A, \nenum (M) { _, b(x) }\nenum N int {}\nfunc f() { for { match x { => 1; 2 => ; A() { break } } }; match L. { A }; enum P { A } }\nfunc (L) String()\n",
+		"package p\ntype O func(a, b int) int\nvar m = map[string]O{\"a\": (a, b) => a + b, \"b\": (_, b) => { return b }}\nfunc M[T, R any](xs []T, f func(T) R) []R { return M(xs, x => f(x)) }\nvar x = M([]int{1}, x => M([]string{}, y => len(y) + x)), () => {}\n",
+		"package p\nfunc f(g func(int) (int, error)) error { return f(n => { x := g(n)? \"a\"; defer () => { g(x) }(); L: for { break L }; return if x > 1 { x } else { g(x)? }, nil }) }\n",
+		"package p\nfunc f(c bool) { a := if c { (x int) => x } else { x => -x }; b := a => ; d := (x, => x.; e := match c { true => x => x, false => a, _ if c => () => panic(1) }(1); _ = (x => x)(1); f(u => u.) }\n",
+		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
+	} {
+		f.Add([]byte(s))
+	}
+	files, _ := filepath.Glob("testdata/lower/*.gty")
+	for _, name := range files {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(src)
+	}
+}
+
+// FuzzAddTypes checks that the types that goty infers can be added to any code
+// without syntax errors, that it does the same then, and that doing it again
+// changes nothing.
+func FuzzAddTypes(f *testing.F) {
+	addSeeds(f)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		src := transpile.Parse(token.NewFileSet(), "/src/p.gty", data)
+		if src.Err != nil || !src.HasGoty() {
+			return
+		}
+		typed, _ := addTypes(data)
+		if again, _ := addTypes(typed); !bytes.Equal(again, typed) {
+			t.Errorf("adding types again to\n%s\ngives\n%s", typed, again)
+		}
+		plain := func(src []byte) string {
+			res, _, err := translate("/src/p.gty", src, transpile.Plain)
+			if err != nil {
+				return "error"
+			}
+			out, err := format.Source(res.Go)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, res.Go)
+			}
+			return string(out)
+		}
+		if got, want := plain(typed), plain(data); got != want {
+			t.Errorf("the translation with types is\n%s\nand without them\n%s", got, want)
 		}
 	})
 }

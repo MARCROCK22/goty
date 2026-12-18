@@ -72,6 +72,8 @@ jobs:
             pkg: ./internal/srcmap
           - target: FuzzTranslate
             pkg: ./internal/transpile
+          - target: FuzzAddTypes
+            pkg: ./internal/transpile
           - target: FuzzParseMessage
             pkg: ./internal/lsp
           - target: FuzzMapResult

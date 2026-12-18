@@ -567,13 +567,36 @@ func (ps *Packages) parse(path string) (*ast.File, error) {
 
 // Check type-checks p.
 func (ps *Packages) Check(p *Package) *Info {
-	p.full.once.Do(func() { p.full.info = ps.check(p, false) })
+	p.full.once.Do(func() { p.full.info = ps.check(p, false, ps.parse) })
 	return &p.full.info
 }
 
+// AddTypes returns the contents of a .gty file of p, the one with the .go name
+// path, with the types that goty infers in it: see transpile.Source.AddTypes.
+func (ps *Packages) AddTypes(p *Package, path string) []byte {
+	src := ps.cfg.Source(path)
+	if src == nil {
+		return nil
+	}
+	info := ps.Check(p)
+	return src.AddTypes(&info.Types, len(info.Errors), func(text []byte) (*transpile.Source, *transpile.Types, int) {
+		edited := transpile.Parse(ps.cfg.Fset, src.Name, text)
+		if edited.File != nil {
+			defer ps.cfg.Fset.RemoveFile(edited.File)
+		}
+		info := ps.check(p, false, func(file string) (*ast.File, error) {
+			if file == path {
+				return edited.AST, edited.Err
+			}
+			return ps.parse(file)
+		})
+		return edited, &info.Types, len(info.Errors)
+	})
+}
+
 // check type-checks p, without the bodies of its functions if light is set:
-// nothing in other packages depends on them.
-func (ps *Packages) check(p *Package, light bool) Info {
+// nothing in other packages depends on them. parse returns its files.
+func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.File, error)) Info {
 	res := Info{Types: transpile.Types{Info: transpile.NewInfo()}}
 	if light {
 		res.Info = nil
@@ -587,7 +610,7 @@ func (ps *Packages) check(p *Package, light bool) Info {
 	errs := make([]error, len(paths))
 	var wg sync.WaitGroup
 	for i, path := range paths {
-		wg.Go(func() { files[i], errs[i] = ps.parse(path) })
+		wg.Go(func() { files[i], errs[i] = parse(path) })
 	}
 	wg.Wait()
 	for i, err := range errs {
@@ -658,7 +681,7 @@ func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
 		return nil, fmt.Errorf("package %s is not among the dependencies of %s", id, p.ID)
 	}
 	if dep.source {
-		dep.light.once.Do(func() { dep.light.info = ps.check(dep, true) })
+		dep.light.once.Do(func() { dep.light.info = ps.check(dep, true, ps.parse) })
 		return dep.light.info.Pkg, nil
 	}
 	file := ps.exports[id]

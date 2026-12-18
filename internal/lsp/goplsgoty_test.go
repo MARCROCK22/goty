@@ -201,6 +201,31 @@ func (s *gotySession) edit(name, old, new string) {
 	})
 }
 
+// format formats a file, as an editor does when it saves it, and returns its lines
+// that change.
+func (s *gotySession) format(name string) []string {
+	s.t.Helper()
+	var edits []textEdit
+	json.Unmarshal(s.call("textDocument/formatting", map[string]any{
+		"textDocument": map[string]any{"uri": s.uri(name)},
+		"options":      map[string]any{"tabSize": 4, "insertSpaces": false},
+	}), &edits)
+	old := strings.Split(s.texts[name], "\n")
+	s.texts[name] = applyTextEdits(s.t, s.texts[name], edits, utf16Enc)
+	s.version++
+	s.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": s.uri(name), "version": s.version},
+		"contentChanges": []contentChange{{Text: s.texts[name]}},
+	})
+	lines := []string{}
+	for i, line := range strings.Split(s.texts[name], "\n") {
+		if i >= len(old) || line != old[i] {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	return lines
+}
+
 // wait waits until the diagnostics of a file are want, each one as
 // "place: message".
 func (s *gotySession) wait(name string, want ...string) {

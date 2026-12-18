@@ -1,0 +1,176 @@
+# goty fmt writes the types that goty infers: those of the parameters of lambdas
+# and the type arguments of generic enums, also if another package declares them.
+# It leaves the ones that the file cannot say, and does not change the imports.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- opt/opt.gty --
+package opt
+
+enum Option[T any] { Some(value T); None }
+
+type Maybe[T any] = Option[T]
+
+func (o Option[T]) Or(def T) T { return match o { Some(v) => v, None => def } }
+
+func Of[T any](x T, ok bool) Option[T] { return if ok { Option.Some(x) } else { Option.None } }
+-- user.go --
+package m
+
+import "crypto/tls"
+
+type User struct {
+	Name string
+	conn *tls.Conn
+}
+
+type private struct{ User }
+
+func Conns(users []User, f func(*tls.Conn) int) {}
+
+type Op func(int) int
+-- a.gty --
+package m
+
+import (
+	"net/http"
+	"slices"
+
+	"example.com/m/opt"
+)
+
+func Sort(users []User) {
+	slices.SortFunc(users, ( a,b )=>len(a.Name)-len(b.Name))
+	slices.IndexFunc(users, u=>{
+	return u.Name=="" })
+	Conns(users, c => c.VerifyHostname("x") == nil)
+	Conns(users, _ => 1)
+	http.HandleFunc("/", (w, _) => w.WriteHeader(200))
+}
+
+func Find(users []User, name string) opt.Option[User] {
+	i := slices.IndexFunc(users, (u User) => u.Name == name)
+	return if i < 0 { opt.Option.None } else { opt.Option.Some(users[i]) }
+}
+
+func ops(double Op, c bool) []any {
+	return []any{
+		if c { x => x } else { double }, // an Op: with its type, it would be a func(int) int
+		if c { (x int) => 0.5 } else { x => 1 },
+		opt.Option.Some(1), opt.Maybe.Some("a"), opt.Option.Some([]private{}),
+	}
+}
+-- a_test.gty --
+package m_test
+
+import (
+	"slices"
+	"testing"
+
+	"example.com/m"
+)
+
+func Test(t *testing.T) {
+	if slices.ContainsFunc([]m.User{{Name: "a"}}, u => u.Name == "b") {
+		t.Error("b")
+	}
+}
+-- done.gty --
+package m
+
+var _ = slicesIndex([]string{}, (s string) => s == "")
+
+func slicesIndex[T any](xs []T, f func(T) bool) int { return 0 }
+-- errors/errors.gty --
+package errors
+
+func apply(f func(int) int) int { return f(1) }
+
+var (
+	a = apply(x => x + wrong)
+	b = wrong(x => x)
+	c = apply(x => "")
+)
+-- errors/other.gty --
+package errors
+
+var d = apply(x => x + 1)
+-- match/stdout --
+^a\.gty$
+^a_test\.gty$
+^errors/errors\.gty$
+^errors/other\.gty$
+^opt/opt\.gty$
+-- after/a.gty --
+package m
+
+import (
+	"net/http"
+	"slices"
+
+	"example.com/m/opt"
+)
+
+func Sort(users []User) {
+	slices.SortFunc(users, (a, b User) => len(a.Name) - len(b.Name))
+	slices.IndexFunc(users, (u User) => {
+		return u.Name == ""
+	})
+	Conns(users, c => c.VerifyHostname("x") == nil)
+	Conns(users, _ => 1)
+	http.HandleFunc("/", (w http.ResponseWriter, _ *http.Request) => w.WriteHeader(200))
+}
+
+func Find(users []User, name string) opt.Option[User] {
+	i := slices.IndexFunc(users, (u User) => u.Name == name)
+	return if i < 0 { opt.Option[User].None } else { opt.Option[User].Some(users[i]) }
+}
+
+func ops(double Op, c bool) []any {
+	return []any{
+		if c { x => x } else { double }, // an Op: with its type, it would be a func(int) int
+		if c { (x int) => 0.5 } else { x => 1 },
+		opt.Option[int].Some(1), opt.Maybe[string].Some("a"), opt.Option[[]private].Some([]private{}),
+	}
+}
+-- after/opt/opt.gty --
+package opt
+
+enum Option[T any] { Some(value T); None }
+
+type Maybe[T any] = Option[T]
+
+func (o Option[T]) Or(def T) T { return match o { Some(v) => v, None => def } }
+
+func Of[T any](x T, ok bool) Option[T] { return if ok { Option[T].Some(x) } else { Option[T].None } }
+-- after/a_test.gty --
+package m_test
+
+import (
+	"slices"
+	"testing"
+
+	"example.com/m"
+)
+
+func Test(t *testing.T) {
+	if slices.ContainsFunc([]m.User{{Name: "a"}}, (u m.User) => u.Name == "b") {
+		t.Error("b")
+	}
+}
+-- after/errors/errors.gty --
+package errors
+
+func apply(f func(int) int) int { return f(1) }
+
+var (
+	a = apply((x int) => x + wrong)
+	b = wrong(x => x)
+	c = apply((x int) => "")
+)
+-- after/errors/other.gty --
+package errors
+
+var d = apply((x int) => x + 1)

@@ -1,0 +1,22 @@
+# Outside of modules, the package of a file is the files of its directory.
+goty fmt -d main.gty
+exit 1
+-- main.gty --
+package main
+
+func main() { println(apply(x => x + 1), Option.Some(1) == nil) }
+-- lib.go --
+package main
+
+func apply(f func(int) int) int { return f(1) }
+-- option.gty --
+package main
+
+enum Option[T any] { Some(value T); None }
+-- other_test.gty --
+package main
+
+var _ = apply(x => x)
+-- match/stdout --
+^-func main\(\) \{ println\(apply\(x => x \+ 1\), Option\.Some\(1\) == nil\) \}$
+^\+func main\(\) \{ println\(apply\(\(x int\) => x \+ 1\), Option\[int\]\.Some\(1\) == nil\) \}$

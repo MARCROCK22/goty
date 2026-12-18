@@ -121,7 +121,8 @@ Branch  = "{" Expression [ newline ] "}" .
   branches it does not.
 
 `goty fmt` leaves an if expression on one line if it is on one line, and
-otherwise gives each branch lines of its own.
+otherwise gives each branch lines of its own. If something in it needs several, such
+as a function with two statements, the expression does too.
 
 ### Type and value
 
@@ -220,7 +221,8 @@ fmt.Println(tmp1, tmp2, h())
   in place.
 - The type of a variable is written as the file would write it, adding the import
   of a package if it is missing. If a local declaration hides a name that the type
-  needs, the file gets an alias at its end (`type tmpType1 = *Square`).
+  needs, the file gets an alias at its end (`type tmpType1_shapes = *Square`, in
+  `shapes.gty`).
 - `tmp1`, `tmp2`... skip the names that the file uses.
 
 ### Errors
@@ -479,7 +481,8 @@ An enum with data can have type parameters. After its name, the type arguments c
 be missing if the data give them, or the type that the place of the value wants:
 `Option.Some(3)` is an `Option[int]`, and `Option.None` can be returned from a
 function with a result `Option[int]`. Otherwise, they go after the name:
-`Option[int].None`.
+`Option[int].None`. It is better if they are always there, and
+[`goty fmt` writes them](#types-that-goty-fmt-writes).
 
 ### Translation
 
@@ -633,8 +636,8 @@ Name      = identifier | "_" .
 - As in the header of a `switch` statement, a composite literal such as `Point{}`
   needs parentheses in the value.
 - It is an operand, like an if expression. As a statement it can be alone.
-- `goty fmt` leaves a match on one line if it is on one line, with `,` between the
-  arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
+- `goty fmt` leaves a match on one line if it is on one line and its arms fit in it,
+  with `,` between the arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
   consecutive lines are aligned, as the values of a composite literal.
 
 ### Patterns
@@ -764,7 +767,17 @@ double := (x int) => x * 2
 ```
 
 A lambda is a function literal without `func`, `return` and the types that its place
-already says.
+already says. Those of its parameters are optional, but it is better if they are there
+for who reads the code, so [`goty fmt` writes them](#types-that-goty-fmt-writes):
+
+```go
+slices.SortFunc(users, (a, b User) => cmp.Compare(a.Age, b.Age))
+names := Map(users, (u User) => u.Name)
+
+http.HandleFunc("/health", (w http.ResponseWriter, r *http.Request) => {
+	w.WriteHeader(http.StatusOK)
+})
+```
 
 ### Syntax
 
@@ -904,3 +917,43 @@ In the editor, hover shows the types of the parameters, and completion works in 
 body while it is being written: after `Map(users, u => u.`, the fields of a
 `User`. The code action "Convert error check to ?" works in the blocks of lambdas
 too.
+
+## Types that `goty fmt` writes
+
+The types that goty infers are optional. `goty fmt` writes them where the syntax has a
+place for them, and so does the editor when it formats a `.gty` file:
+
+| Written | Formatted |
+|---|---|
+| `u => u.Name`, `(u) => u.Name` | `(u User) => u.Name` |
+| `(a, b) => a.Age - b.Age` | `(a, b User) => a.Age - b.Age` |
+| `(w, _) => { ... }` | `(w http.ResponseWriter, _ *http.Request) => { ... }` |
+| `Option.Some(1)` | `Option[int].Some(1)` |
+| `return Option.None` | `return Option[User].None` |
+
+The patterns of a `match` have no type arguments, and `x := if c { a } else { b }`
+declares `x` as any `:=` does, so there is nothing to write in them.
+
+Formatting does not change what the code does, nor the rest of the file. A type is not
+written if:
+
+- The file has no name for it: it is of a package that the file does not import, its
+  package does not export it, or a declaration hides its name there. Formatting does
+  not add imports.
+- It would take several lines: a `struct` with some fields, or an `interface` with
+  some methods, that has no name. Writing all of it again does not help to read.
+- With it, the code would be another. In `if c { (x int) => 0.5 } else { x => 1 }`, the
+  second lambda returns a `float64` because the first one does, and with its type it
+  would return an `int`. goty checks the package again with the types and compares the
+  translations.
+- goty does not know it. The standard input (`goty fmt -`) has no package, files that
+  the build constraints exclude are in none, and the package may have errors. The
+  rest of the types are written, also in a file with type errors. With syntax errors,
+  a file is not formatted.
+
+The types are the ones for the system that `goty fmt` runs in, or that `GOOS` and
+`GOARCH` say. They matter only if the type of something is another one in each system,
+as that of a field of `syscall.Stat_t`.
+
+To know the types, `goty fmt` loads the packages of the files that lack some, without
+downloading anything. The others are formatted on their own.

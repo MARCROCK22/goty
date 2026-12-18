@@ -129,3 +129,60 @@ func TestRunFmtLeavesGoFmt(t *testing.T) {
 		t.Errorf("fmt -l: %q, %q, %d, %v", out, errOut, code, handled)
 	}
 }
+
+// TestRunFmtTypes checks for which files goty fmt knows the types.
+func TestRunFmtTypes(t *testing.T) {
+	const (
+		lambda  = "package a\n\nvar F func(int) int = x => x\n"
+		typed   = "package a\n\nvar F func(int) int = (x int) => x\n"
+		enum    = "package b\n\nenum Option[T any] { Some(value T); None }\n"
+		variant = "package a\n\nimport \"example.com/b\"\n\nvar O = b.Option.Some(1)\n"
+	)
+	typedVariant := strings.Replace(variant, ".Some", "[int].Some", 1)
+	dir := t.TempDir()
+	tree := map[string]string{
+		// A workspace with two modules, and a module out of it.
+		"work/go.work":              "go 1.27\n\nuse (\n\t./a\n\t./b\n)\n",
+		"work/a/go.mod":             "module example.com/a\n\ngo 1.27\n",
+		"work/a/lambda.gty":         lambda,
+		"work/a/variant.gty":        variant,
+		"work/b/go.mod":             "module example.com/b\n\ngo 1.27\n",
+		"work/b/enum.gty":           enum,
+		"work/a/testdata/x.gty":     strings.Replace(lambda, "F", "G", 1),
+		"work/a/testdata/_skip.gty": lambda,
+		"out/go.mod":                "module example.com/out\n\ngo 1.27\n\nrequire example.com/missing v1.0.0\n",
+		"out/lambda.gty":            lambda,
+		"out/missing/missing.gty":   "package a\n\nimport \"example.com/missing\"\n\nvar F func(int) int = x => x\n\nvar G func(missing.T) = x => {}\n",
+		"out/plan9/plan9.gty":       "//go:build plan9\n\n" + lambda,
+		"out/both/both.go":          "package a\n",
+		"out/both/both.gty":         strings.Replace(lambda, "var ", "var  ", 1),
+		"none/lambda.gty":           lambda,
+	}
+	writeTree(t, dir, tree)
+	var files []string
+	for name := range tree {
+		if strings.HasSuffix(name, ".gty") {
+			files = append(files, filepath.FromSlash(name))
+		}
+	}
+	slices.Sort(files)
+	if _, errOut, code, _ := runFmtIn(t, dir, "", append([]string{"-w"}, files...)...); errOut != "" || code != 0 {
+		t.Errorf("%q, code %d", errOut, code)
+	}
+	for name, want := range map[string]string{
+		"work/a/lambda.gty":         typed,
+		"work/a/variant.gty":        typedVariant,
+		"work/b/enum.gty":           enum,
+		"work/a/testdata/x.gty":     strings.Replace(typed, "F", "G", 1),
+		"work/a/testdata/_skip.gty": lambda,
+		"out/lambda.gty":            typed,
+		"out/missing/missing.gty":   strings.Replace(tree["out/missing/missing.gty"], "int = x", "int = (x int)", 1),
+		"out/plan9/plan9.gty":       tree["out/plan9/plan9.gty"],
+		"out/both/both.gty":         lambda,
+		"none/lambda.gty":           typed,
+	} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, want)
+		}
+	}
+}

@@ -110,6 +110,10 @@ type Source struct {
 	File *token.File
 	AST  *ast.File
 	Err  error // the syntax errors, a scanner.ErrorList; nil if there are none
+
+	// canonical is for an Editor translation to compare, which must be the same
+	// for the same code whether it says the types that goty infers or not.
+	canonical bool
 }
 
 // Parse parses the goty source src. filename is the absolute path of the file:
