@@ -83,9 +83,55 @@ goty-lsp usa gopls v0.25.0, la versión con la que se prueba. Lo busca en
 `NOMBRE.goty` y `NOMBRE.go` existen a la vez, goty-lsp marca el error en el
 `.goty` y deja el `.go` a gopls.
 
-La extensión de VS Code llega en el hito 3 del plan; mientras tanto, cualquier
-editor con cliente LSP puede usar `goty-lsp` como servidor de los `.go` y los
-`.goty`.
+Cualquier editor con cliente LSP puede usar `goty-lsp` como servidor de los
+`.go` y los `.goty`.
+
+## Editor: VS Code
+
+La extensión está en `editors/vscode`. No se publica en el Marketplace: el CI
+la empaqueta en cada cambio (artefacto `goty-vsix` del trabajo "VS Code
+extension"), o se empaqueta a mano:
+
+```sh
+go install ./cmd/goty ./cmd/goty-lsp
+cd editors/vscode && npm ci && npm run compile && npm run package
+code --install-extension goty.vsix
+```
+
+- Da el lenguaje `goty` a los `.goty` (con el resaltado de Go; cada sintaxis
+  nueva traerá el suyo) y arranca `goty-lsp` para los `.go`, los `.goty`,
+  `go.mod` y `go.work`. Busca `goty-lsp` y `goty` en el PATH, en `GOBIN`, en
+  `GOPATH/bin` y en `~/go/bin`, o donde digan los ajustes `goty.lspPath` y
+  `goty.path`. Los ajustes de gopls van, como con vscode-go, en `"gopls"`.
+- En un workspace con `.goty`, apaga el servidor de lenguaje de vscode-go
+  (`"go.useLanguageServer": false` en los ajustes del workspace, o sea en
+  `.vscode/settings.json`) para que un solo gopls atienda todo; vscode-go
+  puede preguntar, como mucho una vez al mes, por qué se apagó.
+  `"goty.disableGoLanguageServer": false` lo evita, pero entonces hay dos
+  gopls y el de vscode-go marca como no definido lo que declaran los `.goty`.
+- Depuración, con vscode-go y Delve: una configuración de lanzamiento normal de
+  vscode-go (`"type": "go"`) compila con goty. La extensión pone primero en el
+  PATH de Delve una carpeta suya con un `go` que es goty (un enlace; una copia
+  en Windows), y goty, al buscar el `go` de verdad, se salta a sí mismo. Como
+  la traducción de cada `.goty` empieza con una directiva `//line`, el binario
+  apunta a los `.goty`: los breakpoints, los pasos y la pila están en ellos.
+  Hace falta un `.vscode/launch.json`, porque vscode-go solo arma una
+  configuración por su cuenta cuando el archivo activo es un `.go`:
+
+  ```json
+  {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "app",
+        "type": "go",
+        "request": "launch",
+        "mode": "debug",
+        "program": "${workspaceFolder}/app"
+      }
+    ]
+  }
+  ```
 
 ## Tests
 
@@ -98,6 +144,7 @@ editor con cliente LSP puede usar `goty-lsp` como servidor de los `.go` y los
 | `e2e` | El binario completo sobre proyectos pequeños; un escenario por archivo `testdata/*.txtar` | `go test ./e2e` |
 | `internal/lsp` | goty-lsp: el proxy contra un gopls falso (archivos virtuales, renombrado de URIs, progreso, diagnósticos, carpetas), contra gopls de verdad (`TestGopls*`: diagnósticos, recarga del workspace) y la lectura de mensajes JSON-RPC, con fuzzing (`FuzzParseMessage`). `TestLatency` mide cuánto añade goty-lsp a gopls en un proyecto de Go puro | `go test ./internal/lsp` (los `TestGopls*` se saltan sin gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` lo instala) y `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Paridad con gopls: corre los tests de marcadores y de integración de gopls v0.25.0 contra gopls y contra goty-lsp, con cada `.go` del proyecto de prueba convertido en `.goty`, y compara test por test; las diferencias conocidas, con su razón, en `internal/parity/known.txt` | `go run ./internal/parity` (unos 40 minutos en 4 núcleos; el CI lo reparte en 6 trabajos) |
+| `editors/vscode` | La extensión en un VS Code de verdad: lenguaje de los `.goty`, errores de un `.goty` cerrado, hover y definición de un `.go` a un `.goty`, comandos de gopls, servidor de vscode-go apagado, y un breakpoint y un paso en un `.goty` con Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (descarga VS Code y vscode-go en `.vscode-test`; necesita `dlv`) |
 | `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y los tests de los paquetes de la stdlib con sus `.go` convertidos en `.goty`, de dos formas: copiados fuera de GOROOT (`TestStdPackagesAsGoty`) y en su sitio, con un `-overlay` que borra cada `NOMBRE.go` y añade `NOMBRE.goty` sin escribir en GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
 `go test ./...` corre todo con la muestra de conformidad (alrededor de un
@@ -179,6 +226,8 @@ goty se repite siempre.
   (`//go:build ignore`) aparece en la búsqueda de símbolos del workspace.
 - goty-lsp lee `expandWorkspaceToModule` y `env` de las opciones de
   inicialización; si cambian después en la configuración, no los sigue.
+- Al depurar desde VS Code, el programa depurado hereda el PATH de Delve: si
+  ejecuta `go`, ejecuta goty (que hace lo mismo que go con los `.go`).
 - Al arrancar, gopls carga el workspace una vez más que sin goty-lsp (ver
   "Editor: goty-lsp"), y en ese momento un `.go` abierto puede mostrar un
   instante errores de lo que declaran los `.goty` (`undefined: …`), hasta que

@@ -1,0 +1,7 @@
+src/**
+out/test/**
+test-fixtures/**
+.vscode-test/**
+tsconfig.json
+.gitignore
+**/*.map

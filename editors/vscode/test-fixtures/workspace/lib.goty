@@ -1,0 +1,4 @@
+package m
+
+// Greet returns a greeting.
+func Greet(name string) string { return "hola " + name }

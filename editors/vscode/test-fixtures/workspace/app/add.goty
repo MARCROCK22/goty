@@ -1,0 +1,7 @@
+package main
+
+// add is in a .goty file.
+func add(a, b int) int {
+	s := a + b
+	return s
+}
