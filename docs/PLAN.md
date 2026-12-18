@@ -124,7 +124,7 @@ el CI de cuánto añade goty a `go build`/`go test`.
    dependencias), mapa de posiciones y URIs, `.goty` no abiertos dados a
    gopls como documentos virtuales, gopls fijado. Suite de paridad en Actions
    con los tests de gopls; benchmarks de latencia.
-3. [ ] **Extensión VS Code** (`editors/vscode`): lenguaje, gramática,
+3. [x] **Extensión VS Code** (PR #4) (`editors/vscode`): lenguaje, gramática,
    cliente, test con VS Code real bajo xvfb, `.vsix`. Depuración de `.goty`
    con Delve.
 4. [ ] **`goty fmt` para Go puro** (oráculo: igual que gofmt en GOROOT) y
@@ -188,3 +188,22 @@ golangci-lint), que no verán los `.goty`.
   ~50–80 µs por petición en el benchmark en proceso. `TestLatency` (y su
   trabajo en el CI) falla si una petición es a la vez más de un 10% y más de
   0.2 ms más lenta.
+- 2026-12-18: hito 3, extensión de VS Code (`editors/vscode`). Un cliente LSP
+  con `goty-lsp` para `go`, `goty`, `go.mod` y `go.work`; en workspaces con
+  `.goty` pone `go.useLanguageServer: false` en los ajustes del workspace y
+  espera a que el cliente de vscode-go se vaya (sus comandos `gopls.*` chocan
+  con los del segundo cliente). vscode-go v0.60.0 todavía respeta ese ajuste,
+  pero en su rama principal ya está marcado como obsoleto ("gopls will always
+  be enabled"): si lo quitan, habrá que buscar otra forma. Depuración: Delve
+  ya entiende los `.goty` porque cada traducción empieza con `//line`
+  (probado con `dlv exec`: breakpoint, pila, `next` y variables en el
+  `.goty`); lo que faltaba era que Delve compilara con goty. Delve ejecuta
+  `go` del PATH, así que la extensión añade a las configuraciones `go` de
+  vscode-go un PATH con un `go` que es goty, y goty aprendió a saltarse a sí
+  mismo al buscar el `go` de verdad. Las sintaxis nuevas que generen código
+  tienen que mantener con `//line` las líneas del código generado en el
+  `.goty` para que el depurador no se pierda en él. F5 sin `launch.json` desde
+  un `.goty` no funciona: vscode-go solo arma una configuración desde un
+  `.go`, y VS Code no deja que otra extensión añada lenguajes a ese depurador
+  (mezcla las contribuciones sin sobrescribir las que ya existen). El test
+  corre en un VS Code de verdad bajo xvfb, con vscode-go y Delve.

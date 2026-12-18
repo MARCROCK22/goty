@@ -1,0 +1,10 @@
+{
+	"$comment": "goty is Go for now: the new syntax adds its own rules with each feature.",
+	"name": "Goty",
+	"scopeName": "source.goty",
+	"patterns": [
+		{
+			"include": "source.go"
+		}
+	]
+}

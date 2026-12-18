@@ -34,6 +34,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -332,6 +333,42 @@ func TestBuildThenRunBinary(t *testing.T) {
 	want := filepath.Join(work, "main.goty") + ":10"
 	if !strings.Contains(string(out), want) {
 		t.Errorf("panic trace does not mention %s:\n%s", want, out)
+	}
+}
+
+// TestGotyNamedGo checks goty installed on PATH as go, as the VS Code
+// extension sets it up for Delve: a go build that finds goty as go builds
+// the .goty files with the real go.
+func TestGotyNamedGo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a symbolic link")
+	}
+	work := t.TempDir()
+	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/app\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(work, "main.go"), "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(add(1, 2)) }\n")
+	writeFile(t, filepath.Join(work, "add.goty"), "package main\n\nfunc add(a, b int) int { return a + b }\n")
+	bin := filepath.Join(t.TempDir(), "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(gotyBin, filepath.Join(bin, "go")); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(work, "app")
+
+	// The timeout stops goty if it runs itself as go, forever.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(bin, "go"), "build", "-o", exe, ".")
+	cmd.Dir = work
+	cmd.Env = append(baseEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go build through goty: %v\n%s", err, out)
+	}
+	out, err = exec.Command(exe).CombinedOutput()
+	if err != nil || string(out) != "3\n" {
+		t.Errorf("running the binary: err=%v, output %q, want %q", err, out, "3\n")
 	}
 }
 

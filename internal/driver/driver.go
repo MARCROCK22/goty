@@ -24,7 +24,7 @@ import (
 // Main runs goty with the given arguments (without the program name) and
 // returns the process exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	goBin, err := exec.LookPath("go")
+	goBin, err := goCommand()
 	if err != nil {
 		fmt.Fprintf(stderr, "goty: cannot find the go command: %v\n", err)
 		return 1
