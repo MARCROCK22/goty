@@ -1,11 +1,12 @@
 // Package driver implements the goty command, a drop-in replacement for the go
 // command that also understands .goty files.
 //
-// goty runs the real go command with the same arguments. For the subcommands
-// that compile code (build, install, list, run, test, vet) it first translates
-// every .goty file into Go and passes the translations through go's -overlay
-// flag: the go command then sees a virtual NAME.go file next to each
-// NAME.goty, and nothing is written into the user's project.
+// goty runs the real go command with the same arguments. For the commands
+// that load packages (build, install, list, run, test, vet, get, mod tidy,
+// mod vendor, mod why, work sync, work vendor) it first translates every
+// .goty file into Go and passes the translations through go's -overlay flag:
+// the go command then sees a virtual NAME.go file next to each NAME.goty,
+// and nothing is written into the user's project.
 package driver
 
 import (
@@ -31,8 +32,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	env := os.Environ()
 
 	goArgs := args
-	if len(args) > 0 && overlayCommands[args[0]] {
-		inv := parse(args[0], args[1:])
+	if sub, rest := overlayCommand(args); sub != "" {
+		inv := parse(sub, rest)
 		if inv.userOverlay == "" {
 			inv.userOverlay = goflagsOverlay(os.Getenv("GOFLAGS"))
 		}

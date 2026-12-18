@@ -27,7 +27,10 @@ jobs:
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - run: go vet ./...
-      - run: go test -count=1 ./...
+      - name: go test -count=1 ./...
+        env:
+          GOTY_REQUIRE_GOPLS: "1" # goty-lsp's tests with the real gopls: install it
+        run: go test -count=1 ./...
 
   fuzz:
     name: fuzz (${{ matrix.target }})
@@ -43,6 +46,8 @@ jobs:
             pkg: ./internal/srcmap
           - target: FuzzTranslate
             pkg: ./internal/transpile
+          - target: FuzzParseMessage
+            pkg: ./internal/lsp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -55,6 +60,23 @@ jobs:
         with:
           name: fuzz-${{ matrix.target }}
           path: '**/testdata/fuzz/**'
+
+  latency:
+    name: goty-lsp latency
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: TestLatency
+        env:
+          GOTY_LATENCY: "1"
+          GOTY_LATENCY_N: "200"
+          GOTY_REQUIRE_GOPLS: "1"
+        run: go test -count=1 -run '^TestLatency$' -v ./internal/lsp
 
   conformance:
     name: conformance full (${{ matrix.test }})
@@ -89,3 +111,39 @@ jobs:
         with:
           name: conformance-${{ matrix.test }}
           path: conformance.log
+
+  parity:
+    name: parity (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: marker
+            pkgs: ./internal/test/marker
+          - name: integration/misc
+            pkgs: ./internal/test/integration/misc
+          - name: integration/workspace
+            pkgs: ./internal/test/integration/workspace
+          - name: integration/diagnostics
+            pkgs: ./internal/test/integration/diagnostics
+          - name: integration/completion
+            pkgs: ./internal/test/integration/completion
+          - name: integration (rest)
+            pkgs: ./internal/test/integration,./internal/test/integration/codelens,./internal/test/integration/debug,./internal/test/integration/hover,./internal/test/integration/inlayhints,./internal/test/integration/modfile,./internal/test/integration/template,./internal/test/integration/watch,./internal/test/integration/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: go run ./internal/parity
+        run: go run ./internal/parity -work "$RUNNER_TEMP/parity" -pkgs '${{ matrix.pkgs }}' -report parity.md
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-${{ strategy.job-index }}
+          path: |
+            parity.md
+            ${{ runner.temp }}/parity/*.json

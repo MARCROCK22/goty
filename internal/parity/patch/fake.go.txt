@@ -1,0 +1,103 @@
+// goty: added to gopls's test harness by goty's parity suite.
+
+package fake
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/gopls/internal/protocol"
+)
+
+// gotyMode is set when the parity suite runs gopls's tests against goty-lsp.
+// Then every .go file of the working directory is stored as a .goty file:
+// the harness keeps naming it .go, while files on disk and the URIs the
+// editor and the server exchange name it .goty. Files in vendor directories
+// stay .go files: the go command builds vendored packages from .go files
+// only, and goty leaves them alone.
+var gotyMode = os.Getenv("GOTY_PARITY") == "goty"
+
+// AbsPath returns an absolute filesystem path for the workdir-relative path.
+func (r RelativeTo) AbsPath(path string) string {
+	fp := r.absPath(path)
+	if gotyMode && strings.HasSuffix(fp, ".go") && inRoot(string(r), fp) && !inVendor(string(r), fp) {
+		if _, err := os.Lstat(fp); err != nil {
+			// Not a real .go file, such as one go mod vendor writes.
+			return fp + "ty"
+		}
+	}
+	return fp
+}
+
+// RelPath returns a '/'-encoded path relative to the working directory (or an
+// absolute path if the file is outside of workdir)
+func (r RelativeTo) RelPath(fp string) string {
+	rel := r.relPath(fp)
+	if gotyMode && strings.HasSuffix(rel, ".goty") && !filepath.IsAbs(filepath.FromSlash(rel)) {
+		return strings.TrimSuffix(rel, "ty")
+	}
+	return rel
+}
+
+func inRoot(root, fp string) bool {
+	rel, err := filepath.Rel(root, fp)
+	return err == nil && !strings.HasPrefix(rel, "..")
+}
+
+// inVendor reports whether fp, a file under root, lies in a vendor directory.
+func inVendor(root, fp string) bool {
+	rel, err := filepath.Rel(root, filepath.Dir(fp))
+	return err == nil && slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "vendor")
+}
+
+// runGotyCommand runs a go command of the sandbox with goty, which sees the
+// .goty files.
+func (sb *Sandbox) runGotyCommand(ctx context.Context, dir, verb string, args, env []string, checkForFileChanges bool) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, os.Getenv("GOTY_PARITY_GOTY"), append([]string{verb}, args...)...)
+	cmd.Env = os.Environ()
+	for k, v := range sb.GoEnv() {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	cmd.Env = append(cmd.Env, env...)
+	if sb.Workdir != nil {
+		cmd.Dir = string(sb.Workdir.RelativeTo)
+	}
+	if dir != "" {
+		cmd.Dir = sb.Workdir.AbsPath(dir)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("go command failed (stdout: %s) (stderr: %s): %v", stdout.String(), stderr.String(), err)
+	}
+	if sb.Workdir != nil && checkForFileChanges {
+		if err := sb.Workdir.CheckForFileChanges(ctx); err != nil {
+			return nil, fmt.Errorf("checking for file changes: %w", err)
+		}
+	}
+	return stdout.Bytes(), nil
+}
+
+// URIToPath converts a uri to a workdir-relative path (or an absolute path,
+// if the uri is outside of workdir).
+//
+// In goty mode, the URI of a virtual .go file, one that does not exist next
+// to a .goty file that does, is gopls's name for the .goty file that
+// goty-lsp failed to rename. The path says so, which fails the test.
+func (w *Workdir) URIToPath(uri protocol.DocumentURI) string {
+	path := w.uriToPath(uri)
+	if fp := uri.Path(); gotyMode && strings.HasSuffix(fp, ".go") && inRoot(string(w.RelativeTo), fp) {
+		if _, err := os.Lstat(fp); err != nil {
+			if _, err := os.Lstat(fp + "ty"); err == nil {
+				return path + " (goty-lsp leaked the name of the virtual file)"
+			}
+		}
+	}
+	return path
+}

@@ -1,0 +1,104 @@
+package lsp
+
+import (
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestURIRoundTrip(t *testing.T) {
+	for _, path := range []string{"/a/b.go", "/a b/c@v1/d#e.goty", "/ñ/x.go"} {
+		uri := uriFromPath(path)
+		if !strings.HasPrefix(uri, "file:///") {
+			t.Errorf("uriFromPath(%q) = %q", path, uri)
+		}
+		if got := pathFromURI(uri); got != path {
+			t.Errorf("pathFromURI(uriFromPath(%q) = %q) = %q", path, uri, got)
+		}
+	}
+	if got := pathFromURI("untitled:Untitled-1"); got != "" {
+		t.Errorf("pathFromURI(untitled) = %q, want \"\"", got)
+	}
+	// Without decoding, the path is what url.Parse gives.
+	for _, uri := range []string{
+		"file:///a/b.go", "file:///a%20b/c.go", "file:///a b/c.go", "file:///a/b.go#L3",
+		"file:///a/b.go?x=1", "file:///", "file:////a", "file://host/a", "FILE:///a",
+		"file:///k=v/x.go", "file:///m@v1/x.go", "file:///ñ/x.go", "file:/a", "http:///a",
+	} {
+		want := ""
+		if u, err := url.Parse(uri); err == nil && u.Scheme == "file" {
+			want = filepath.FromSlash(u.Path)
+		}
+		if got := pathFromURI(uri); got != want {
+			t.Errorf("pathFromURI(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
+func TestRenamer(t *testing.T) {
+	// Virtual Go files and the .goty files they come from.
+	virtual := map[string]string{
+		"/w/p/a.go":      "/w/p/a.goty",
+		"/w/my dir/b.go": "/w/my dir/b.goty",
+		"/w/m@v1/c.go":   "/w/m@v1/c.goty",
+		"/w/k=v/d.go":    "/w/k=v/d.goty",
+	}
+	toGoty := renamer{from: ".go", rename: func(path string) (string, string, bool) {
+		g, ok := virtual[path]
+		return g, uriFromPath(g), ok
+	}}
+	tests := []struct{ in, want string }{
+		{`{"uri":"file:///w/p/a.go"}`, `{"uri":"file:///w/p/a.goty"}`},
+		{`{"uri":"file:///w/p/real.go"}`, `{"uri":"file:///w/p/real.go"}`},
+		{`{"uri":"file:///w/my%20dir/b.go","x":1}`, `{"uri":"file:///w/my%20dir/b.goty","x":1}`},
+		// gopls and VS Code spell some characters differently; matching
+		// goes by path.
+		{`{"uri":"file:///w/m%40v1/c.go"}`, `{"uri":"file:///w/m@v1/c.goty"}`},
+		{`"see [a.go](file:///w/p/a.go#L3)"`, `"see [a.go](file:///w/p/a.goty#L3)"`},
+		{`"/w/p/a.go:3:4: undefined: x"`, `"/w/p/a.goty:3:4: undefined: x"`},
+		{`"error\n/w/p/a.go:3"`, `"error\n/w/p/a.goty:3"`},
+		{`"file:///w/p/a.gold"`, `"file:///w/p/a.gold"`},
+		{`"file:///w/p/a.go/x"`, `"file:///w/p/a.go/x"`},
+		{`"p/a.go"`, `"p/a.go"`}, // relative: not a name goty-lsp knows
+		{`[{"uri":"file:///w/p/a.go"},{"uri":"file:///w/p/a.go"}]`, `[{"uri":"file:///w/p/a.goty"},{"uri":"file:///w/p/a.goty"}]`},
+		{`no names at all`, `no names at all`},
+		// An "=" can be part of a name or come before one.
+		{`{"uri":"file:///w/k=v/d.go"}`, `{"uri":"file:///w/k=v/d.goty"}`},
+		{`"/w/k=v/d.go:1:2: x"`, `"/w/k=v/d.goty:1:2: x"`},
+		{`"-overlay=/w/p/a.go"`, `"-overlay=/w/p/a.goty"`},
+		{`"x=/w/k=v/d.go"`, `"x=/w/k=v/d.goty"`},
+		{`"uri=file:///w/p/a.go"`, `"uri=file:///w/p/a.goty"`},
+		{`"/w/k=v/real.go"`, `"/w/k=v/real.go"`},
+	}
+	for _, tt := range tests {
+		if got := string(toGoty.rewrite([]byte(tt.in))); got != tt.want {
+			t.Errorf("rewrite(%s)\n got %s\nwant %s", tt.in, got, tt.want)
+		}
+	}
+
+	toGo := renamer{from: ".goty", rename: func(path string) (string, string, bool) {
+		for g, goty := range virtual {
+			if goty == path {
+				return g, uriFromPath(g), true
+			}
+		}
+		return "", "", false
+	}}
+	in := `{"textDocument":{"uri":"file:///w/p/a.goty"},"position":{"line":1,"character":2}}`
+	want := `{"textDocument":{"uri":"file:///w/p/a.go"},"position":{"line":1,"character":2}}`
+	if got := string(toGo.rewrite([]byte(in))); got != want {
+		t.Errorf("rewrite(%s)\n got %s\nwant %s", in, got, want)
+	}
+	// Without documents, there is nothing to rename.
+	idle := toGo
+	idle.active = func() bool { return false }
+	if got := string(idle.rewrite([]byte(in))); got != in {
+		t.Errorf("inactive rewrite(%s) = %s", in, got)
+	}
+	// Unchanged messages come back as the same slice.
+	msg := []byte(`{"uri":"file:///w/p/other.goty"}`)
+	if got := toGo.rewrite(msg); &got[0] != &msg[0] {
+		t.Error("an unchanged message was copied")
+	}
+}

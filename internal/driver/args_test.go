@@ -139,11 +139,32 @@ func TestParse(t *testing.T) {
 			want:    "test " + ov + " x_linux_test.go",
 			files:   []string{"x_linux_test.goty"},
 		},
+		{
+			name:    "mod tidy value flags",
+			cmdline: "mod tidy -go 1.21 -compat 1.20 -e",
+			want:    "mod tidy " + ov + " -go 1.21 -compat 1.20 -e",
+		},
+		{
+			name:    "mod vendor with -C and a user overlay",
+			cmdline: "mod vendor -C sub -overlay u.json -o out",
+			want:    "mod vendor -C sub " + ov + " -o out",
+			chdir:   "sub", userOverlay: "u.json",
+		},
+		{
+			name:    "work vendor output directory",
+			cmdline: "work vendor -o out",
+			want:    "work vendor " + ov + " -o out",
+		},
+		{
+			name:    "get packages",
+			cmdline: "get -u example.com/m@latest",
+			want:    "get " + ov + " -u example.com/m@latest",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fields := strings.Fields(tt.cmdline)
-			inv := parse(fields[0], fields[1:])
+			sub, rest := overlayCommand(strings.Fields(tt.cmdline))
+			inv := parse(sub, rest)
 			if got := strings.Join(inv.command("OV"), " "); got != tt.want {
 				t.Errorf("command:\n got: %s\nwant: %s", got, tt.want)
 			}
@@ -157,6 +178,33 @@ func TestParse(t *testing.T) {
 				t.Errorf("userOverlay = %q, want %q", inv.userOverlay, tt.userOverlay)
 			}
 		})
+	}
+}
+
+func TestOverlayCommand(t *testing.T) {
+	for _, tt := range []struct {
+		cmdline, sub string
+	}{
+		{"build ./...", "build"},
+		{"get example.com/m", "get"},
+		{"mod tidy", "mod tidy"},
+		{"mod why -m example.com/m", "mod why"},
+		{"work sync", "work sync"},
+		{"mod edit -require example.com/m@v1.0.0", ""},
+		{"mod", ""},
+		{"work use ./m", ""},
+		{"fmt ./...", ""},
+		{"generate ./...", ""},
+		{"env GOPATH", ""},
+		{"", ""},
+	} {
+		sub, rest := overlayCommand(strings.Fields(tt.cmdline))
+		if sub != tt.sub {
+			t.Errorf("overlayCommand(%q) = %q, want %q", tt.cmdline, sub, tt.sub)
+		}
+		if want := strings.Fields(strings.TrimPrefix(tt.cmdline, tt.sub)); sub != "" && !slices.Equal(rest, want) {
+			t.Errorf("overlayCommand(%q) rest = %q, want %q", tt.cmdline, rest, want)
+		}
 	}
 }
 
