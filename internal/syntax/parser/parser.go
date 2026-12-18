@@ -173,7 +173,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() { // goty:
+		if p.isQuestion() || p.isArrow() { // goty:
 			p.goty = true
 		}
 		break
@@ -316,8 +316,8 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 		case p.tok.IsLiteral():
 			// print 123 rather than 'INT', etc.
 			msg += ", found " + p.lit
-		case p.isQuestion(): // goty:
-			msg += ", found '?'"
+		case p.isQuestion() || p.isArrow(): // goty:
+			msg += ", found '" + p.lit + "'"
 		default:
 			msg += ", found '" + p.tok.String() + "'"
 		}
@@ -1483,6 +1483,9 @@ func (p *parser) parseOperand() ast.Expr {
 
 	switch p.tok {
 	case token.IDENT:
+		if p.startsMatch() { // goty:
+			return p.parseMatchExpr()
+		}
 		x := p.parseIdent()
 		return x
 
@@ -2872,6 +2875,9 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 		return p.parseFuncDecl()
 
 	default:
+		if p.tok == token.IDENT && p.lit == "enum" { // goty:
+			return p.parseEnumDecl()
+		}
 		pos := p.pos
 		p.errorExpected(pos, "declaration")
 		p.advance(sync)

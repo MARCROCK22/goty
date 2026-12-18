@@ -962,6 +962,11 @@ scanAgain:
 			tok = s.switch4(token.GTR, token.GEQ, '>', token.SHR, token.SHR_ASSIGN)
 		case '=':
 			tok = s.switch2(token.ASSIGN, token.EQL)
+			if tok == token.ASSIGN && s.ch == '>' { // goty: go/token has no token for it
+				s.next()
+				tok = token.ILLEGAL
+				lit = "=>"
+			}
 		case '!':
 			tok = s.switch2(token.NOT, token.NEQ)
 		case '&':

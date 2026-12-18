@@ -61,13 +61,22 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 
 // elseFollows reports whether the token after the current one is an "else".
 func (p *parser) elseFollows() bool {
+	for tok := range p.ahead {
+		return tok == token.ELSE
+	}
+	return false
+}
+
+// ahead calls yield with the tokens after the current one, without comments,
+// until it returns false or the file ends.
+func (p *parser) ahead(yield func(tok token.Token, lit string) bool) {
 	// Scanning ahead adds errors that the parser will get again.
 	defer func(errors scanner.ErrorList) { p.errors = errors }(p.errors)
 	s := p.scanner
 	for {
-		_, tok, _ := s.Scan()
-		if tok != token.COMMENT {
-			return tok == token.ELSE
+		_, tok, lit := s.Scan()
+		if tok != token.COMMENT && !yield(tok, lit) || tok == token.EOF {
+			return
 		}
 	}
 }
@@ -127,13 +136,23 @@ func (p *parser) skipToRbrace() {
 				return
 			}
 			depth--
-		case token.FUNC, token.TYPE, token.IMPORT:
-			if p.file.PositionFor(p.pos, false).Column == 1 {
+		default:
+			if p.atDecl() {
 				return
 			}
 		}
 		p.next()
 	}
+}
+
+// atDecl reports whether the current token seems to start a declaration at the
+// top level of the file, which no expression can hold.
+func (p *parser) atDecl() bool {
+	switch p.tok {
+	case token.FUNC, token.TYPE, token.IMPORT:
+		return p.file.PositionFor(p.pos, false).Column == 1
+	}
+	return false
 }
 
 // isQuestion reports whether the current token is a "?", for which go/token
@@ -163,4 +182,45 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 		t.Context = p.parseExpr()
 	}
 	return t
+}
+
+// isArrow reports whether the current token is a "=>", for which go/token has
+// no token.
+func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>" }
+
+// startsMatch reports whether the current token, a name, begins a match
+// expression. That is so if it is "match" and what follows, on the same line,
+// cannot come after a name in Go: another name, a literal, "!" or a keyword.
+// After a "(", it looks for a "{" after the ")" that closes it, which is only
+// possible in Go in the header of a statement:
+//
+//	if match(x) {
+func (p *parser) startsMatch() bool {
+	if p.lit != "match" {
+		return false
+	}
+	depth := 0
+	for tok := range p.ahead {
+		switch tok {
+		case token.LPAREN:
+			if p.exprLev < 0 {
+				return false
+			}
+			depth++
+			continue
+		case token.RPAREN:
+			depth--
+			continue
+		case token.EOF:
+			return false
+		}
+		switch {
+		case depth > 0:
+		case depth == 0 && tok == token.LBRACE:
+			return true
+		default:
+			return depth == 0 && (tok.IsLiteral() || startsSubject[tok])
+		}
+	}
+	return false
 }
