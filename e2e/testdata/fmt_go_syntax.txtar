@@ -1,0 +1,25 @@
+# goty's syntax is an error in a .go file, as it is for go.
+goty fmt ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.go --
+package a
+
+func   f() error {
+	g()?
+	return nil
+}
+-- b/b.goty --
+package b
+
+func   f() error {
+	g()?
+	return nil
+}
+-- want/stdout --
+b/b.goty
+-- match/stderr --
+^a/a\.go:4:5: illegal character U\+003F '\?'$

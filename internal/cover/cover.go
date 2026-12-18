@@ -429,6 +429,15 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		}
 	case *ast.Branch:
 		f.addCounters(n.Lbrace, n.Lbrace+1, n.Rbrace+1, []ast.Stmt{&ast.ExprStmt{X: n.X}}, true)
+
+	// goty: what a "?" does with an error is a block with one statement, that
+	// of the if statement that would be in Go.
+	case *ast.TryExpr:
+		var x ast.Expr = &ast.BadExpr{From: n.Question, To: n.End()}
+		if n.Context != nil {
+			x = n.Context
+		}
+		f.addCounters(n.Question, n.Question+1, n.End(), []ast.Stmt{&ast.ExprStmt{X: x}}, true)
 	}
 	return f
 }
@@ -934,6 +943,12 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 		// goty: the block of a branch of an if expression is like the body of a
 		// function literal.
 		*f = funcLitFinder(n.Lbrace)
+		return nil
+	case *ast.TryExpr:
+		// goty: and so is what a "?" does with an error.
+		if ast.Walk(f, n.X); !f.found() {
+			*f = funcLitFinder(n.Question)
+		}
 		return nil
 	}
 	return f

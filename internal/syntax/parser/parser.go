@@ -173,6 +173,9 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
+		if p.isQuestion() { // goty:
+			p.goty = true
+		}
 		break
 	}
 }
@@ -313,6 +316,8 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 		case p.tok.IsLiteral():
 			// print 123 rather than 'INT', etc.
 			msg += ", found " + p.lit
+		case p.isQuestion(): // goty:
+			msg += ", found '?'"
 		default:
 			msg += ", found '" + p.tok.String() + "'"
 		}
@@ -1786,6 +1791,15 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 				// already progressed, no need to advance
 			}
 			x = p.parseLiteralValue(x)
+		case token.ILLEGAL: // goty:
+			if !p.isQuestion() {
+				return x
+			}
+			t := p.parseTry(x)
+			if t.Context != nil {
+				return t // the context takes all that follows
+			}
+			x = t
 		default:
 			return x
 		}

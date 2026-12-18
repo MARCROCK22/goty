@@ -34,10 +34,13 @@ goty's own syntax, so far:
 
 - **`if` as an expression**: `x := if c { a } else { b }`, with `else if`, in any
   place where Go takes a value.
+- **`?` to return errors**: `data := os.ReadFile(path)?` returns the error from
+  the function, if there is one, and `parse(data)? "parsing " + path` puts a
+  context before it.
 
-`?` for errors, enums with `match`, and short lambdas are on their way: the plan
-is in [`docs/PLAN.md`](docs/PLAN.md). The specification of the language, with how
-each thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
+Enums with `match`, and short lambdas are on their way: the plan is in
+[`docs/PLAN.md`](docs/PLAN.md). The specification of the language, with how each
+thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
 
 ## How it works
 
@@ -56,14 +59,16 @@ absolute, relative to the directory of the `.goty` file, which is how go
 resolves them in a `.go` file.
 
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
-code moves, so that positions stay right. When a translation depends on the types
-of the package (as in `x := if ...`, whose variable needs a type), goty
-type-checks the package with a fork of `go/types`, for which go compiles what the
-package imports, and keeps the translation in its cache until something in the
-package or its imports changes. Other files are translated on their own. The
-cache, which also remembers which files have no goty syntax so as not to parse
-them again, is in `goty/translations` inside the user's cache directory
-(`~/.cache/goty/translations` on Linux, `%LocalAppData%\goty\translations` on Windows); you can delete it at any time.
+code moves, so that positions stay right. When a translation depends on the
+types of the package (as in `x := if ...`, whose variable needs a type, and with
+any `?`, which returns zero values), goty type-checks the package with a fork of
+`go/types`, for which go compiles what the package imports, and keeps the
+translation in its cache until something in the package or its imports changes.
+Other files are translated on their own. The cache, which also remembers which
+files have no goty syntax so as not to parse them again, is in
+`goty/translations` inside the user's cache directory
+(`~/.cache/goty/translations` on Linux, `%LocalAppData%\goty\translations` on
+Windows); you can delete it at any time.
 
 Errors in goty's syntax and type errors come out among those of go, in its format
 and order, and only if the package is part of what go builds: the overlay has a
@@ -79,7 +84,9 @@ that editors send work this way too. A `.goty` file from the overlay is
 translated under the name of its backing file, as go compiles a `.go` file from
 an overlay: errors name that file, its relative `//line` directives are resolved
 against its directory, and `go vet`, which reads the files of cgo packages again
-from disk, finds it (`e2e/testdata/overlay_goty_cgo_vet.txtar`).
+from disk, finds it (`e2e/testdata/overlay_goty_cgo_vet.txtar`). For
+files with goty's syntax, `go vet` reads the translation instead
+(`e2e/testdata/vet_cgo_syntax.txtar`).
 
 ### Coverage
 
@@ -88,18 +95,20 @@ measures `.goty` files, and the profile names them. go instruments packages with
 its `cover` tool, which reads the files from disk and ignores `-overlay`; goty
 passes `-toolexec` to `go` to run in its place, and instruments the packages
 with `.goty` files itself, with a fork of `cover` (`internal/cover`) that measures
-the blocks of the `.goty` file: each branch of an if expression is one. go's own
-tool instruments the packages without `.goty` files. `goty tool cover -func` and
-`-html` also find the packages made only of `.goty` files.
+the blocks of the `.goty` file: each branch of an if expression is one, and so is
+what a `?` does with an error. go's own tool instruments the packages without
+`.goty` files. `goty tool cover -func` and `-html` also find the packages made
+only of `.goty` files.
 
 ## goty fmt
 
 `goty fmt [packages or files]` formats `.go` and `.goty` files as `go fmt` does
 `.go` files: it rewrites them and says which ones it changed. With pure Go, the
-result is that of gofmt, byte for byte. Besides the flags of `go fmt`, it takes
-those of gofmt (`-l`, `-w`, `-d`, `-e`, `-s`, `-r`), files from any directory,
-and `-` for standard input; `goty help fmt` explains them. In a project without
-`.goty` files, and without those flags, it runs `go fmt` as it is.
+result is that of gofmt, byte for byte; goty's syntax is an error in a `.go`
+file. Besides the flags of `go fmt`, it takes those of gofmt (`-l`, `-w`, `-d`,
+`-e`, `-s`, `-r`), files from any directory, and `-` for standard input; `goty
+help fmt` explains them. In a project without `.goty` files, and without those
+flags, it runs `go fmt` as it is.
 
 ## Editor: goty-lsp
 
@@ -210,8 +219,8 @@ code --install-extension goty.vsix
 | `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
 | `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
 | `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.goty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats | `go test ./internal/driver` |
-| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.goty` files, which must do the same; the coverage of if expressions (each branch has to count as many times as it runs), and breakpoints and steps in them with Delve | `go test ./e2e` (`TestDebugIfExpr` needs `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
-| `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it) and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
+| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.goty` files, which must do the same; the coverage of goty's syntax (each branch has to count as many times as it runs), and breakpoints and steps in it with Delve | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
+| `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.goty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
 | `editors/vscode` | The extension in a real VS Code: the language of `.goty` files, errors of a closed `.goty` file, hover and definition from a `.go` to a `.goty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.goty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
 | `conformance` | goty against go with real code: the compiler's test corpus (`$GOROOT/test`) and the tests of the standard library packages with their `.go` files turned into `.goty` files, in two ways: copied out of GOROOT (`TestStdPackagesAsGoty`) and in place, with an `-overlay` that deletes each `NAME.go` and adds `NAME.goty` without writing into GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (a sample) or `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
@@ -277,7 +286,7 @@ changes what go compiles, so a difference caused by goty always happens again.
   the local variables.
 - In the editor, gopls works on the translation, so in code with goty's syntax
   some things are missing: signature help in a call whose arguments move out of
-  it; "Create function" for a call with an if expression among its arguments;
+  it; "Create function" for a call with goty's syntax among its arguments;
   extracting a part of a branch; and "Organize Imports" in a file whose
   translation imports a package that the source does not.
 - In the editor, when a file starts to depend on types, errors of other files can

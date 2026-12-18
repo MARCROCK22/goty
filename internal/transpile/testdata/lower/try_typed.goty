@@ -1,0 +1,158 @@
+package p
+
+import (
+	"errors"
+	"os"
+	"strings"
+)
+
+type T struct{ n int }
+
+type pair[K comparable, V any] struct {
+	k K
+	v V
+}
+
+func run() error                              { return nil }
+func get(s string) (string, error)            { return s, nil }
+func num(s string) (int, error)               { return len(s), nil }
+func two() (int, string, error)               { return 1, "a", nil }
+func join(n int, s string, r ...string)       {}
+func open(t T) (func(int) (*T, error), error) { return nil, nil }
+func (t *T) next() (*T, error)                { return t, nil }
+func (t T) check() error                      { return nil }
+
+// Statements that can be translated without more variables.
+func direct(path string) (int, error) {
+	data := get(path)?
+	run()?
+	num(data)? "counting"
+	two()?
+	n, s := two()? "two of " + path // why
+	_, t := two()?
+	_ = num(t)?
+	_, _ = two()? `100% of two`
+	T{n}.check()? /* for the reader */ "50%\t" + s
+	return n, nil
+}
+
+// Statements that cannot.
+func indirect(path string, a bool) (n int, e error) {
+	n = num(path)?
+	var m = num(path)? "m"
+	x, path := two()?
+	n, path = two()?
+	_, path = two()?
+	if a {
+		path := get(path)? "reading " + path
+		_ = path
+	}
+	var y, z = two()? if x > 0 { "a" } else { path }
+	n += num(z)?
+	list := []int{1}
+	list[num(path)?] = num(path)? "b"
+	list[num(path)?]++
+	return m + x + y, run()
+}
+
+// Expressions.
+func expressions(path string, a bool) (*T, error) {
+	join(two()?)
+	join(num(get(path)? "inner")?, strings.ToUpper(get(path)?), path, get(get(path)?)?)
+	x := open(T{1})?(num(path)? + 1)?.next()? "next"
+	ok := a && num(path)? > 1 || !(num("a")? == x.n)
+	y := if ok { num("b")? } else { num("c")? "c" + path }
+	defer join(y, get("d")?)
+	f := func(n int) (string, error) {
+		if num("e")? == n {
+			return get("f")?, nil
+		}
+		return get("g")
+	}
+	var err error = errors.New(f(1)?)
+	_ = err
+	return open(T{num("h")?})?(2)
+}
+
+// Conditions and loops.
+func statements(path string) (a, b string, err error) {
+	if num(path)? > 1 {
+		run()?
+	} else if n := num(path)?; n > 2 {
+		return get(path)?, "", nil
+	} else if n > num("a")? {
+		run()?
+	}
+	for i := num(path)?; i < num("b")?; i += num("c")? {
+		run()? "loop"
+	}
+	for i := range num(path)? {
+		num(path[i:])?
+	}
+	switch s := get(path)?; s {
+	case "a", get("a")?:
+		run()?
+	}
+	ch := make(chan int, 1)
+	select {
+	case ch <- num(path)?:
+		run()?
+	default:
+	}
+	return get(path)?, path, run()
+}
+
+// Zero values.
+func zeros[V any](v V) (int, float64, string, bool, *T, []T, map[T]T, func(), any, T, [2]T, struct{ x int }, pair[string, V], V, os.FileMode, *os.File, error) {
+	run()?
+	panic("")
+}
+
+// Contexts with more of them, which need another name for their errors.
+func contexts() (string, error) {
+	run()? "a" + get("b")? "c"
+	x := get("d")? get(get("e")?)? func() string {
+		_ = func() error { run()?; return nil }
+		return "f"
+	}()
+	run()? if x == "" { "empty" } else if get("g")? == "" { "g" } else { "x is " + x }
+	return x, nil
+}
+
+// With goto statements.
+func gotos() error {
+again:
+	if num("a")? > 1 {
+		goto again
+	}
+	var s string
+	s = get(s)?
+	run()?
+	goto again
+}
+
+var literal = func() error {
+	run()?
+	return nil
+}
+
+// Calls alone in the header of a statement.
+func headers(a any, ok bool) error {
+	if run()?; ok {
+		num("a")?
+	} else if num("b")? "b"; !ok {
+		run()?
+	}
+	if (two()?); num("c")? > 1 {
+		run()?
+	}
+	for run()?; ok; {
+	}
+	for num("d")?; num("e")? > 1; run()? {
+	}
+	switch two()?; ok {
+	}
+	switch run()?; a.(type) {
+	}
+	return nil
+}

@@ -280,6 +280,8 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nfunc f() int { return if a := 1; a > 0 { a } else { -a } }\n",
 		"package p\n\nvar x = if c { // no\n\t1 } else if d { T{2}.f } else {\n\n\t(if e { 3 } else { 4 }) /* yes */ }\n",
 		"package p\n\nfunc f() { if (if c { a } else { b }) == 1 { g(1, if c { func() { h() } } else { nil }, 2) } }\n",
+		"package p\n\nfunc f() error { x := g()? \"a\" + b // c\n\tg(h()?, h()?...)?\n\treturn g()?.f()?[1], nil }\n",
+		"package p\n\nfunc f() error { g()? func() string { return `a` }(); switch g()? { case 1: g()? }; return x? }\n",
 	} {
 		f.Add([]byte(seed))
 	}

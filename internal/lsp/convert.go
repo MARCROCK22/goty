@@ -1,0 +1,613 @@
+package lsp
+
+import (
+	"bytes"
+	"go/constant"
+	"go/token"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/scanner"
+	"goty/internal/syntax/types"
+	"goty/internal/transpile"
+)
+
+// The change of
+//
+//	x, err := f()
+//	if err != nil {
+//		return 0, fmt.Errorf("context: %w", err)
+//	}
+//
+// to
+//
+//	x := f()? "context"
+//
+// It is offered only if the code goes on doing the same. For example, not if
+// the call gives a field of a variable its value, because the field keeps the
+// one that it has if there is an error.
+
+// An errorCheck is code that could be a call with a "?".
+type errorCheck struct {
+	list   []ast.Stmt      // the statements among which it is
+	assign *ast.AssignStmt // of the results of the call
+	call   ast.Expr        // the call, perhaps in parentheses
+	check  *ast.IfStmt     // the assignment is its init statement, or the statement before
+	ret    *ast.ReturnStmt // of the error
+	stack  []ast.Node      // what there is around, from the file to the innermost
+}
+
+// findErrorCheck returns the error check in the code from start to end, by its
+// form alone.
+func findErrorCheck(file *ast.File, start, end token.Pos) *errorCheck {
+	var found *errorCheck
+	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+		if n != file && (end < n.Pos() || n.End() < start) {
+			return false
+		}
+		for i, s := range stmtList(n) {
+			check, ok := s.(*ast.IfStmt)
+			if !ok {
+				continue
+			}
+			c := &errorCheck{list: stmtList(n), check: check}
+			from := check.Pos()
+			if check.Init != nil {
+				c.assign, _ = check.Init.(*ast.AssignStmt)
+			} else if i > 0 {
+				c.assign, _ = c.list[i-1].(*ast.AssignStmt)
+				from = c.list[i-1].Pos()
+			}
+			if from <= start && end <= check.End() && c.assign != nil && c.complete() {
+				c.stack = append(slices.Clone(stack), n)
+				found = c
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func stmtList(n ast.Node) []ast.Stmt {
+	switch n := n.(type) {
+	case *ast.BlockStmt:
+		return n.List
+	case *ast.CaseClause:
+		return n.Body
+	case *ast.CommClause:
+		return n.Body
+	}
+	return nil
+}
+
+// complete looks at the statements of c, and reports whether they have the form
+// of an error check.
+func (c *errorCheck) complete() bool {
+	cond, ok := c.check.Cond.(*ast.BinaryExpr)
+	if !ok || cond.Op != token.NEQ || c.check.Else != nil || len(c.check.Body.List) != 1 || len(c.assign.Rhs) != 1 {
+		return false
+	}
+	c.call = c.assign.Rhs[0]
+	if _, ok := ast.Unparen(c.call).(*ast.CallExpr); !ok {
+		return false
+	}
+	err, ok := c.err().(*ast.Ident)
+	if x, isIdent := cond.X.(*ast.Ident); !ok || !isIdent || x.Name != err.Name {
+		return false
+	}
+	if y, ok := cond.Y.(*ast.Ident); !ok || y.Name != "nil" {
+		return false
+	}
+	c.ret, ok = c.check.Body.List[0].(*ast.ReturnStmt)
+	return ok && len(c.ret.Results) > 0 && (c.assign.Tok == token.DEFINE || c.assign.Tok == token.ASSIGN)
+}
+
+// err returns what the assignment stores the error in.
+func (c *errorCheck) err() ast.Expr { return c.assign.Lhs[len(c.assign.Lhs)-1] }
+
+// An offsetEdit replaces the bytes from start to end.
+type offsetEdit struct {
+	start, end int
+	text       string
+}
+
+// convert returns the edits that put a "?" in the place of the error check, or
+// nil if it would not be the same.
+func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+	info := t.Info
+	err, ok := info.ObjectOf(c.err().(*ast.Ident)).(*types.Var)
+	if !ok || !isErrorType(err.Type()) || err.Parent() == t.Pkg.Scope() || err.Parent() == types.Universe ||
+		!c.callReturnsError(info) || !c.returnsZeros(info) || !c.canDrop(info, err) {
+		return nil
+	}
+	context, ok := c.context(info, file, src, err)
+	if !ok {
+		return nil
+	}
+
+	off := file.Offset
+	start := off(c.assign.Pos())
+	if c.check.Init != nil {
+		start = off(c.check.Pos())
+	}
+	callStart, callEnd := off(c.call.Pos()), off(c.call.End())
+	rest, end := callEnd, off(c.check.End())
+	if c.check.Init == nil {
+		// A comment in the line of the call stays there.
+		line, _, _ := strings.Cut(string(src[callEnd:off(c.check.Pos())]), "\n")
+		if strings.HasPrefix(strings.TrimSpace(line), "//") {
+			rest += len(strings.TrimRight(line, " \t\r"))
+		}
+	}
+	if hasComment(src[start:callStart]) || hasComment(src[rest:end]) {
+		return nil
+	}
+
+	left, tok, isNew := []string{}, token.ASSIGN, false
+	for _, v := range c.assign.Lhs[:len(c.assign.Lhs)-1] {
+		if !c.canKeep(info, v) {
+			return nil
+		}
+		id, ok := v.(*ast.Ident)
+		if !ok || id.Name != "_" {
+			isNew = true
+		}
+		if ok && info.Defs[id] != nil && id.Name != "_" {
+			tok = token.DEFINE
+		}
+		left = append(left, string(src[off(v.Pos()):off(v.End())]))
+	}
+	text := ""
+	switch {
+	case !isNew:
+	case c.check.Init != nil && tok == token.DEFINE:
+		return nil // the variables are for the if statement
+	default:
+		text = strings.Join(left, ", ") + " " + tok.String() + " "
+	}
+	edits := []offsetEdit{{start, callStart, text}, {callEnd, callEnd, "?" + context}, {rest, end, ""}}
+	if rest == callEnd {
+		edits = append(edits[:1], offsetEdit{rest, end, "?" + context})
+	}
+	if drop, ok := c.unusedImport(info, file, src, context); ok {
+		edits = slices.Insert(edits, 0, drop)
+	}
+	return edits
+}
+
+func isErrorType(t types.Type) bool {
+	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type())
+}
+
+// callReturnsError reports whether the last result of the call is an error, as
+// "?" wants it.
+func (c *errorCheck) callReturnsError(info *types.Info) bool {
+	if fun, ok := info.Types[ast.Unparen(c.call).(*ast.CallExpr).Fun]; !ok || fun.IsType() {
+		return false
+	}
+	switch t := info.TypeOf(c.call).(type) {
+	case *types.Tuple:
+		return t.Len() == len(c.assign.Lhs) && isErrorType(t.At(t.Len()-1).Type())
+	default:
+		return len(c.assign.Lhs) == 1 && isErrorType(t)
+	}
+}
+
+// function returns the innermost function around the code: its type and its
+// body.
+func (c *errorCheck) function() (*ast.FuncType, *ast.BlockStmt) {
+	for _, n := range slices.Backward(c.stack) {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			return n.Type, n.Body
+		case *ast.FuncLit:
+			return n.Type, n.Body
+		}
+	}
+	return nil, nil
+}
+
+// returnsZeros reports whether the function returns an error, and the return
+// statement has zero values for the other results.
+func (c *errorCheck) returnsZeros(info *types.Info) bool {
+	fn, _ := c.function()
+	if fn == nil || fn.Results == nil {
+		return false
+	}
+	var results []types.Type
+	for _, f := range fn.Results.List {
+		results = append(results, slices.Repeat([]types.Type{info.TypeOf(f.Type)}, max(1, len(f.Names)))...)
+	}
+	n := len(results) - 1
+	if len(c.ret.Results) != len(results) || !isErrorType(results[n]) {
+		return false
+	}
+	for i, t := range results[:n] {
+		if !isZero(info, c.ret.Results[i], t) {
+			return false
+		}
+	}
+	return true
+}
+
+// isZero reports whether e is for sure the zero value of type t.
+func isZero(info *types.Info, e ast.Expr, t types.Type) bool {
+	e = ast.Unparen(e)
+	tv, ok := info.Types[e]
+	if !ok || t == nil {
+		return false
+	}
+	if tv.IsNil() {
+		return true
+	}
+	if tv.Value != nil {
+		if _, ok := t.Underlying().(*types.Basic); !ok {
+			return false
+		}
+		switch tv.Value.Kind() {
+		case constant.Bool:
+			return !constant.BoolVal(tv.Value)
+		case constant.String:
+			return constant.StringVal(tv.Value) == ""
+		default:
+			return constant.Sign(tv.Value) == 0
+		}
+	}
+	if !types.Identical(tv.Type, t) {
+		return false
+	}
+	switch e := e.(type) {
+	case *ast.CompositeLit:
+		switch t.Underlying().(type) {
+		case *types.Struct, *types.Array:
+			return len(e.Elts) == 0
+		}
+	case *ast.StarExpr: // *new(T)
+		call, ok := ast.Unparen(e.X).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		fun, ok := call.Fun.(*ast.Ident)
+		return ok && info.Uses[fun] == types.Universe.Lookup("new") && info.Types[call.Args[0]].IsType()
+	}
+	return false
+}
+
+// canDrop reports whether the rest of the function does not notice that the
+// variable err does not become nil here, or that it does not exist. It is
+// strict: either nothing reads it, or the same list of statements sets it again
+// before.
+func (c *errorCheck) canDrop(info *types.Info, err *types.Var) bool {
+	start, end, listEnd := c.assign.Pos(), c.check.End(), c.list[len(c.list)-1].End()
+	isNew := info.Defs[c.err().(*ast.Ident)] != nil
+	fn, body := c.function()
+	isResult := fn.Results != nil && fn.Results.Pos() <= err.Pos() && err.Pos() < fn.Results.End()
+	isParam := !isResult && err.Pos() < body.Pos()
+	if err.Pos() < fn.Pos() || err.Pos() > body.End() {
+		return false // another function can read it
+	}
+
+	again := listEnd // where the list sets it again
+	for _, s := range c.list {
+		if a, ok := s.(*ast.AssignStmt); ok && s.Pos() >= end && setsError(info, a, err) && (!isNew || a.Tok == token.DEFINE) {
+			again = a.Pos()
+			break
+		}
+	}
+	// The outermost loop that can come back here with the same variable.
+	loop := token.NoPos
+	for _, n := range c.stack {
+		switch n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			if n.Pos() > err.Pos() && !loop.IsValid() {
+				loop = n.Pos()
+			}
+		}
+	}
+
+	ok, used := true, isParam || isResult
+	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		if start <= n.Pos() && n.Pos() < end {
+			return true
+		}
+		switch n := n.(type) {
+		case *ast.Ident:
+			if info.Uses[n] != err {
+				return true
+			}
+			if a, isAssign := stack[len(stack)-1].(*ast.AssignStmt); !isAssign || !slices.Contains(a.Lhs, ast.Expr(n)) {
+				used = true
+			} else if !isNew || a.Pos() == again {
+				return true // it does not read it, nor need that it exists
+			}
+		case *ast.ReturnStmt:
+			if !isResult || n.Results != nil {
+				return true
+			}
+		case *ast.BranchStmt:
+			ok = ok && n.Tok != token.GOTO // it could come from anywhere
+			return true
+		case *ast.CallExpr:
+			// After a panic, the function returns what the variable has.
+			id, isIdent := n.Fun.(*ast.Ident)
+			ok = ok && !(isResult && isIdent && info.Uses[id] == types.Universe.Lookup("recover"))
+			return true
+		default:
+			return true
+		}
+
+		// Something reads it here. But in a function, or with its address,
+		// who knows when.
+		later := slices.ContainsFunc(stack, func(n ast.Node) bool {
+			u, isUnary := n.(*ast.UnaryExpr)
+			_, isLit := n.(*ast.FuncLit)
+			return isLit || isUnary && u.Op == token.AND
+		})
+		switch pos := n.Pos(); {
+		case pos < start:
+			ok = ok && !later && (!loop.IsValid() || pos < loop)
+		case again <= pos && pos < listEnd:
+			ok = ok && !(later && loop.IsValid())
+		default:
+			ok = false
+		}
+		return true
+	})
+	return ok && (used || isNew && again == listEnd)
+}
+
+// canKeep reports whether nobody notices that v, to which the assignment
+// assigns, keeps its value if there is an error.
+func (c *errorCheck) canKeep(info *types.Info, v ast.Expr) bool {
+	id, ok := v.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	if id.Name == "_" || info.Defs[id] != nil {
+		return true
+	}
+	fn, body := c.function()
+	obj := info.Uses[id]
+	if obj == nil || obj.Pos() < fn.Pos() || obj.Pos() > body.End() {
+		return false
+	}
+	ok = true
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			ok = ok && !uses(info, n, obj)
+		case *ast.UnaryExpr:
+			ok = ok && !(n.Op == token.AND && uses(info, n, obj))
+		case *ast.SliceExpr:
+			if t := info.TypeOf(n.X); t != nil {
+				_, isArray := t.Underlying().(*types.Array)
+				ok = ok && !(isArray && uses(info, n.X, obj))
+			}
+		case *ast.SelectorExpr:
+			// A method can have a pointer to it.
+			m, isFunc := info.Uses[n.Sel].(*types.Func)
+			if !isFunc || m.Signature().Recv() == nil {
+				break
+			}
+			_, toPointer := types.Unalias(m.Signature().Recv().Type()).(*types.Pointer)
+			_, fromPointer := types.Unalias(info.TypeOf(n.X)).(*types.Pointer)
+			ok = ok && !(toPointer && !fromPointer && uses(info, n.X, obj))
+		}
+		return ok
+	})
+	return ok
+}
+
+// setsError is like sets, for an assignment that gives err the type error if
+// it declares it.
+func setsError(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
+	if !sets(info, s, err) {
+		return false
+	}
+	i := slices.IndexFunc(s.Lhs, func(v ast.Expr) bool {
+		id, ok := v.(*ast.Ident)
+		return ok && info.Uses[id] == err
+	})
+	if len(s.Lhs) == len(s.Rhs) {
+		return isErrorType(info.TypeOf(s.Rhs[i]))
+	}
+	t, ok := info.TypeOf(s.Rhs[0]).(*types.Tuple)
+	return ok && i < t.Len() && isErrorType(t.At(i).Type())
+}
+
+// sets reports whether s assigns to err without reading it.
+func sets(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
+	if s.Tok != token.ASSIGN && s.Tok != token.DEFINE {
+		return false
+	}
+	found := false
+	for _, v := range s.Lhs {
+		if id, ok := v.(*ast.Ident); ok && info.Uses[id] == err {
+			found = true
+		} else if uses(info, v, err) {
+			return false
+		}
+	}
+	return found && !slices.ContainsFunc(s.Rhs, func(e ast.Expr) bool { return uses(info, e, err) })
+}
+
+// uses reports whether obj is in n.
+func uses(info *types.Info, n ast.Node, obj types.Object) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && info.Uses[id] == obj
+		return !found
+	})
+	return found
+}
+
+// formatVerb matches a verb of a format that takes one argument, the next one.
+var formatVerb = regexp.MustCompile(`%[-+# 0]*[0-9]*(\.[0-9]*)?[a-zA-Z]`)
+
+// context returns the source code for the context that the return statement adds
+// to the error, with a space before it, or nothing if it returns the error as
+// it is. ok is false if it does something else with it.
+func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err *types.Var) (text string, ok bool) {
+	result := ast.Unparen(c.ret.Results[len(c.ret.Results)-1])
+	if id, ok := result.(*ast.Ident); ok {
+		return "", info.Uses[id] == err
+	}
+	call, ok := result.(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) < 2 {
+		return "", false
+	}
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	if f, ok := info.Uses[fun.Sel].(*types.Func); !ok || f.FullName() != "fmt.Errorf" {
+		return "", false
+	}
+	format, ok := call.Args[0].(*ast.BasicLit)
+	if !ok {
+		return "", false
+	}
+	value, e := strconv.Unquote(format.Value)
+	value, ok = strings.CutSuffix(value, ": %w")
+	last, isIdent := call.Args[len(call.Args)-1].(*ast.Ident)
+	if e != nil || !ok || !isIdent || info.Uses[last] != err {
+		return "", false
+	}
+	args := call.Args[1 : len(call.Args)-1]
+	for _, a := range args {
+		if uses(info, a, err) {
+			return "", false
+		}
+		for _, v := range c.assign.Lhs {
+			if id, ok := v.(*ast.Ident); ok && id.Name != "_" && uses(info, a, info.ObjectOf(id)) {
+				return "", false // it does not have the value of the call yet
+			}
+		}
+	}
+
+	verbs := strings.ReplaceAll(value, "%%", "")
+	source := func(n ast.Node) string { return string(src[file.Offset(n.Pos()):file.Offset(n.End())]) }
+	switch {
+	case !strings.Contains(verbs, "%") && len(args) == 0:
+		if verbs == value {
+			if text, ok := cutContext(format.Value); ok {
+				return " " + text, true
+			}
+		}
+		return " " + strconv.Quote(strings.ReplaceAll(value, "%%", "%")), true
+	case len(formatVerb.FindAllString(verbs, -1)) != len(args) || strings.Count(verbs, "%") != len(args) || strings.Contains(verbs, "%w"):
+		return "", false
+	case value == "%s" && len(args) == 1 && canBeContext(args[0]) && types.Identical(types.Default(info.TypeOf(args[0])), types.Typ[types.String]):
+		return " " + source(args[0]), true
+	}
+	text, ok = cutContext(format.Value)
+	if !ok {
+		text = strconv.Quote(value)
+	}
+	text = " " + source(fun.X) + ".Sprintf(" + text
+	for _, a := range args {
+		text += ", " + source(a)
+	}
+	return text + ")", true
+}
+
+// unusedImport returns the edit that removes the import of fmt if fmt.Errorf in
+// the return statement is the only use of it.
+func (c *errorCheck) unusedImport(info *types.Info, file *token.File, src []byte, context string) (edit offsetEdit, ok bool) {
+	call, isCall := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr)
+	if !isCall {
+		return edit, false
+	}
+	name := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
+	if strings.HasPrefix(context, " "+name.Name+".") {
+		return edit, false
+	}
+	pkg := info.Uses[name]
+	for id, obj := range info.Uses {
+		if obj == pkg && id != name {
+			return edit, false
+		}
+	}
+	for _, d := range c.stack[0].(*ast.File).Decls {
+		d, isGen := d.(*ast.GenDecl)
+		if !isGen || d.Tok != token.IMPORT {
+			break
+		}
+		for _, s := range d.Specs {
+			spec := s.(*ast.ImportSpec)
+			if info.Implicits[spec] != pkg && (spec.Name == nil || info.Defs[spec.Name] != pkg) {
+				continue
+			}
+			var n ast.Node = spec
+			if len(d.Specs) == 1 {
+				n = d
+			}
+			// Take the lines, if there is nothing else in them.
+			before, after := src[:file.Offset(n.Pos())], src[file.Offset(n.End()):]
+			start := bytes.LastIndexByte(before, '\n') + 1
+			rest, _, isLine := bytes.Cut(after, []byte("\n"))
+			if !isLine || len(bytes.TrimSpace(before[start:])) > 0 || len(bytes.TrimSpace(rest)) > 0 ||
+				hasComment(src[len(before):len(src)-len(after)]) || d.Doc != nil && n == ast.Node(d) || spec.Doc != nil {
+				return edit, false
+			}
+			end := len(src) - len(after) + len(rest) + 1
+			if n == ast.Node(d) && bytes.HasPrefix(src[end:], []byte("\n")) {
+				end++
+			}
+			return offsetEdit{start, end, ""}, true
+		}
+	}
+	return edit, false
+}
+
+// cutContext returns the literal without the ": %w" at the end of the string.
+func cutContext(lit string) (string, bool) {
+	quote := lit[len(lit)-1:]
+	text, ok := strings.CutSuffix(lit[:len(lit)-1], ": %w")
+	return text + quote, ok
+}
+
+// canBeContext reports whether e, after a "?", is its context: see
+// parser.parseTry.
+func canBeContext(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.Ident, *ast.BasicLit, *ast.FuncLit, *ast.IfExpr:
+			return true
+		case *ast.BinaryExpr:
+			e = x.X
+		case *ast.CallExpr:
+			e = x.Fun
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		case *ast.TypeAssertExpr:
+			e = x.X
+		case *ast.TryExpr:
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// hasComment reports whether there is a comment in a piece of source.
+func hasComment(src []byte) bool {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, func(token.Position, string) {}, scanner.ScanComments)
+	for {
+		switch _, tok, _ := s.Scan(); tok {
+		case token.COMMENT:
+			return true
+		case token.EOF:
+			return false
+		}
+	}
+}

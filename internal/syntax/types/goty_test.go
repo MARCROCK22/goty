@@ -63,6 +63,16 @@ func takesErr(error) int   { return 0 }
 func takesF(float64) int   { return 0 }
 func mapper[T, U any](x T, f func(T) U) U { return f(x) }
 
+func try0() error                          { return nil }
+func try1() (int, error)                   { return 0, nil }
+func try2() (int, string, error)           { return 0, "", nil }
+func tryFn() (func(int) (*S1, error), error) { return nil, nil }
+func tryID[T any](x T) (T, error)          { return x, nil }
+func two2(int, string) int                 { return 0 }
+
+type S1 struct{ n int }
+
+func (*S1) try() (S1, error) { return S1{}, nil }
 `
 
 // TestIfExprType tests the type that an if expression gets. The code of each
@@ -195,7 +205,7 @@ func TestIfExprType(t *testing.T) {
 			t.Errorf("%s:\n\t%v", test.code, errs)
 			continue
 		}
-		if got := ifExprTypes(info.info, info.file); got != test.want {
+		if got := nodeTypes[*ast.IfExpr](info.info, info.file); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}
 	}
@@ -219,7 +229,7 @@ func TestIfExprTypeParams(t *testing.T) {
 			t.Errorf("%s:\n\t%v", test.code, errs)
 			continue
 		}
-		if got := ifExprTypes(info.info, info.file); got != test.want {
+		if got := nodeTypes[*ast.IfExpr](info.info, info.file); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}
 	}
@@ -281,6 +291,94 @@ func TestIfExprErrors(t *testing.T) {
 	}
 }
 
+// TestTryType tests the type of calls with a "?", as TestIfExprType does.
+func TestTryType(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`try0()?`, "novalue"},
+		{`try1()?`, "int"},
+		{`(try1())?`, "int"},
+		{`try2()? "why"`, "(int, string)"},
+		{`x := try1()?; i = x`, "int"},
+		{`x, y := try2()?; i, s = x, y`, "(int, string)"},
+		{`i, s = try2()?`, "(int, string)"},
+		{`var x, y = try2()?; _, _ = x, y`, "(int, string)"},
+		{`_, _ = try2()?`, "(int, string)"},
+		{`two2(try2()?)`, "(int, string)"},
+		{`f = float64(try1()? + 1) * 2.5`, "int"},
+		{`i = tryFn()?(1)?.try()?.n`, "S1 *S1 func(int) (*S1, error)"},
+		{`e = tryID(e)?`, "error"},
+		{`f = tryID(1.5)? "a" + s`, "float64"},
+		{`f = tryID[float64](1)? + 1`, "float64"},
+		{`for range try1()? {}`, "int"},
+		{`switch try1()? { case tryID(1)?: }`, "int int"},
+		{`if x := try1()?; x > 0 {}`, "int"},
+		{`i = if c { try1()? } else { tryID(1)? }`, "int int"},
+		{`_ = []int{try1()?: 1}`, ""},
+		{`try1()? tryID("a")?`, "int string"},
+		{`try1()? if c { s } else { "b" }`, "int"},
+		{`func() (int, error) { return try1()?, nil }()?`, "int int"},
+		{`_ = func() (x int, err error) { x = try1()?; return }`, "int"},
+		{`_ = func() (int, string, error) { x, y := try2()?; return x, y, nil }`, "(int, string)"},
+	} {
+		info, errs := checkGotyDecl(t, "func _() (string, error) {\n//line f:1:1\n"+test.code+"\nreturn \"\", nil }")
+		if test.want == "" {
+			if errs == nil {
+				t.Errorf("%s: no error", test.code)
+			}
+			continue
+		}
+		if errs != nil {
+			t.Errorf("%s:\n\t%v", test.code, errs)
+			continue
+		}
+		if got := nodeTypes[*ast.TryExpr](info.info, info.file); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+func TestTryErrors(t *testing.T) {
+	const where = "cannot use ? in a function whose last result is not error"
+	for _, test := range []struct{ decl, want string }{
+		{`var _ = try1()?`, `1:15: cannot use ? outside a function`},
+		{`var _ = func() error { try1()?; return nil }`, ``},
+		{`func _() { try0()? }`, `1:18: ` + where},
+		{`func _() int { return try1()? }`, `1:29: ` + where},
+		{`func _() (error, int) { return nil, try1()? }`, `1:43: ` + where},
+		{`func _() *MyErr { try0()?; return nil }`, `1:25: ` + where},
+		{`func _() error { func() { try0()? }(); return nil }`, `1:33: ` + where},
+		{`func _() error { i?; return nil }`, `f:1:19: ? must come after a function call`},
+
+		{`func _() error { takesErr(e)?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: takesErr(e) (value of type int)`},
+		{`func _() error { takesAny()?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: takesAny() (no value)`},
+		{`func _() error { id(me)?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: id(me) (value of type *MyErr)`},
+		{`func _() error { error(me)?; return nil }`, `1:18: cannot use ? on a conversion: error(me) (value of interface type error)`},
+		{`func _() error { len(s)?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: len(s) (value of type int)`},
+		{`func _() error { panic(1)?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: panic(1) (no value)`},
+		{`func _() error { nope()? nope2; return nil }`, `1:18: undefined: nope; 1:26: undefined: nope2`},
+
+		{`func _() error { x := try0()?; return nil }`, `1:23: try0()? (no value) used as value; 1:18: declared and not used: x`},
+		{`func _() error { return try0()? }`, `1:25: try0()? (no value) used as value`},
+		{`func _() error { i, s = try1()?; return nil }`, `1:25: assignment mismatch: 2 variables but try1()? returns 1 value`},
+		{`func _() error { i := try2()? "a"; return nil }`, `1:23: assignment mismatch: 1 variable but try2()? returns 2 values; 1:18: declared and not used: i`},
+		{`func _() error { _ = try2()? + 1; return nil }`, `1:22: multiple-value try2()? (value of type (int, string)) in single-value context`},
+		{`func _() (int, error) { return try1()? }`, `1:32: not enough return values
+	have (int)
+	want (int, error)`},
+		{`func _() error { _ = try1()?; try1()? + 1; return nil }`, `1:31: try1()? + 1 (value of type int) is not used`},
+
+		{`func _() error { try0()? 1; return nil }`, `1:26: cannot use 1 (untyped int constant) as string value in the context of ?`},
+		{`func _() error { try0()? e; return nil }`, `1:26: cannot use e (variable of interface type error) as string value in the context of ?`},
+		{`func _() error { try0()? try0()?; return nil }`, `1:26: try0()? (no value) used as value`},
+		{`func _() error { try0()? if c { 1 } else { s }; return nil }`, `1:33: cannot use 1 (untyped int constant) as string value in the context of ?`},
+	} {
+		_, errs := checkGotyDecl(t, "//line f:1:1\n"+test.decl+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, got, test.want)
+		}
+	}
+}
+
 type checkedFile struct {
 	file *ast.File
 	info *types.Info
@@ -322,12 +420,12 @@ type unsafeImporter struct{}
 
 func (unsafeImporter) Import(path string) (*types.Package, error) { return types.Unsafe, nil }
 
-// ifExprTypes returns the types of the if expressions in the file, separated by
-// spaces.
-func ifExprTypes(info *types.Info, file *ast.File) string {
+// nodeTypes returns the types of the expressions of type N in the file,
+// separated by spaces.
+func nodeTypes[N ast.Expr](info *types.Info, file *ast.File) string {
 	var list []string
 	ast.Inspect(file, func(n ast.Node) bool {
-		if n, ok := n.(*ast.IfExpr); ok {
+		if n, ok := n.(N); ok {
 			tv, ok := info.Types[n]
 			switch {
 			case !ok:

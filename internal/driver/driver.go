@@ -89,6 +89,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		if ov != nil {
 			defer ov.remove()
+			if err := ov.forVet(inv, goflags); err != nil {
+				fmt.Fprintf(stderr, "goty: %v\n", err)
+				return 1
+			}
 			if inv.cover || coverCommands[sub] && goflagsCover(goflags) {
 				if err := ov.coverWith(inv, goflags); err != nil {
 					fmt.Fprintf(stderr, "goty: %v\n", err)

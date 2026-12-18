@@ -1,0 +1,513 @@
+package p
+
+import "fmt"
+
+import (
+	"errors"
+	"os"
+	"strings"
+)
+
+type T struct{ n int }
+
+type pair[K comparable, V any] struct {
+	k K
+	v V
+}
+
+func run() error                              { return nil }
+func get(s string) (string, error)            { return s, nil }
+func num(s string) (int, error)               { return len(s), nil }
+func two() (int, string, error)               { return 1, "a", nil }
+func join(n int, s string, r ...string)       {}
+func open(t T) (func(int) (*T, error), error) { return nil, nil }
+func (t *T) next() (*T, error)                { return t, nil }
+func (t T) check() error                      { return nil }
+
+// Statements that can be translated without more variables.
+func direct(path string) (int, error) {
+	data, err := get(path)
+	if err != nil {
+		return 0, err
+	}
+	if err := run(); err != nil {
+		return 0, err
+	}
+	if _, err := num(data); err != nil {
+		return 0, fmt.Errorf("counting: %w", err)
+	}
+	if _, _, err := two(); err != nil {
+		return 0, err
+	}
+	n, s, err := two()
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", "two of "+path, err)
+	} // why
+	_, t, err := two()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := num(t); err != nil {
+		return 0, err
+	}
+	if _, _, err := two(); err != nil {
+		return 0, fmt.Errorf("100%% of two: %w", err)
+	}
+	if err := (T{n}.check()); err != nil { /* for the reader */
+		return 0, fmt.Errorf("%s: %w", "50%\t"+s, err)
+	}
+	return n, nil
+}
+
+// Statements that cannot.
+func indirect(path string, a bool) (n int, e error) {
+	tmp1, err := num(path)
+	if err != nil {
+		return 0, err
+	}
+	n = tmp1
+	tmp2, err := num(path)
+	if err != nil {
+		return 0, fmt.Errorf("m: %w", err)
+	}
+	var m = tmp2
+	tmp3, tmp4, err := two()
+	if err != nil {
+		return 0, err
+	}
+	x, path := tmp3, tmp4
+	tmp5, tmp6, err := two()
+	if err != nil {
+		return 0, err
+	}
+	n, path = tmp5, tmp6
+	tmp7, tmp8, err := two()
+	if err != nil {
+		return 0, err
+	}
+	_, path = tmp7, tmp8
+	if a {
+		tmp9, err := get(path)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", "reading "+path, err)
+		}
+		path := tmp9
+		_ = path
+	}
+	tmp10, tmp11, err := two()
+	if err != nil {
+		if x > 0 {
+			return 0, fmt.Errorf("a: %w", err)
+		} else {
+			return 0, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	var y, z = tmp10, tmp11
+	tmp12, err := num(z)
+	if err != nil {
+		return 0, err
+	}
+	n += tmp12
+	list := []int{1}
+	tmp13, err := num(path)
+	if err != nil {
+		return 0, err
+	}
+	tmp14, err := num(path)
+	if err != nil {
+		return 0, fmt.Errorf("b: %w", err)
+	}
+	list[tmp13] = tmp14
+	tmp15, err := num(path)
+	if err != nil {
+		return 0, err
+	}
+	list[tmp15]++
+	return m + x + y, run()
+}
+
+// Expressions.
+func expressions(path string, a bool) (*T, error) {
+	tmp1, tmp2, err1 := two()
+	if err1 != nil {
+		return nil, err1
+	}
+	join(tmp1, tmp2)
+	tmp3, err1 := get(path)
+	if err1 != nil {
+		return nil, fmt.Errorf("inner: %w", err1)
+	}
+	tmp4, err1 := num(tmp3)
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp5, err1 := get(path)
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp6 := strings.ToUpper(tmp5)
+	tmp7, err1 := get(path)
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp8, err1 := get(tmp7)
+	if err1 != nil {
+		return nil, err1
+	}
+	join(tmp4, tmp6, path, tmp8)
+	tmp9, err1 := open(T{1})
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp10, err1 := num(path)
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp11, err1 := tmp9(tmp10 + 1)
+	if err1 != nil {
+		return nil, err1
+	}
+	x, err1 := tmp11.next()
+	if err1 != nil {
+		return nil, fmt.Errorf("next: %w", err1)
+	}
+	var tmp12 bool
+	var tmp13 bool
+	if a {
+		tmp14, err1 := num(path)
+		if err1 != nil {
+			return nil, err1
+		}
+		tmp13 = tmp14 > 1
+	}
+	if tmp13 {
+		tmp12 = true
+	} else {
+		tmp15, err1 := num("a")
+		if err1 != nil {
+			return nil, err1
+		}
+		tmp12 = !(tmp15 == x.n)
+	}
+	ok := tmp12
+	var y int
+	if ok {
+		tmp16, err1 := num("b")
+		if err1 != nil {
+			return nil, err1
+		}
+		y = tmp16
+	} else {
+		tmp17, err1 := num("c")
+		if err1 != nil {
+			return nil, fmt.Errorf("%s: %w", "c"+path, err1)
+		}
+		y = tmp17
+	}
+	tmp18, err1 := get("d")
+	if err1 != nil {
+		return nil, err1
+	}
+	defer join(y, tmp18)
+	f := func(n int) (string, error) {
+		tmp19, err1 := num("e")
+		if err1 != nil {
+			return "", err1
+		}
+		if tmp19 == n {
+			tmp20, err1 := get("f")
+			if err1 != nil {
+				return "", err1
+			}
+			return tmp20, nil
+		}
+		return get("g")
+	}
+	tmp21, err1 := f(1)
+	if err1 != nil {
+		return nil, err1
+	}
+	var err error = errors.New(tmp21)
+	_ = err
+	tmp22, err1 := num("h")
+	if err1 != nil {
+		return nil, err1
+	}
+	tmp23, err1 := open(T{tmp22})
+	if err1 != nil {
+		return nil, err1
+	}
+	return tmp23(2)
+}
+
+// Conditions and loops.
+func statements(path string) (a, b string, err error) {
+	tmp1, err1 := num(path)
+	if err1 != nil {
+		return "", "", err1
+	}
+	if tmp1 > 1 {
+		if err1 := run(); err1 != nil {
+			return "", "", err1
+		}
+	} else {
+		tmp2, err1 := num(path)
+		if err1 != nil {
+			return "", "", err1
+		}
+		if n := tmp2; n > 2 {
+			tmp3, err1 := get(path)
+			if err1 != nil {
+				return "", "", err1
+			}
+			return tmp3, "", nil
+		} else {
+			tmp4, err1 := num("a")
+			if err1 != nil {
+				return "", "", err1
+			}
+			if n > tmp4 {
+				if err1 := run(); err1 != nil {
+					return "", "", err1
+				}
+			}
+		}
+	}
+	tmp5 := true
+	tmp6, err1 := num(path)
+	if err1 != nil {
+		return "", "", err1
+	}
+	for i := tmp6; ; {
+		if tmp5 {
+			tmp5 = false
+		} else {
+			tmp7, err1 := num("c")
+			if err1 != nil {
+				return "", "", err1
+			}
+			i += tmp7
+		}
+		tmp8, err1 := num("b")
+		if err1 != nil {
+			return "", "", err1
+		}
+		if !(i < tmp8) {
+			break
+		}
+		if err1 := run(); err1 != nil {
+			return "", "", fmt.Errorf("loop: %w", err1)
+		}
+	}
+	tmp9, err1 := num(path)
+	if err1 != nil {
+		return "", "", err1
+	}
+	for i := range tmp9 {
+		if _, err1 := num(path[i:]); err1 != nil {
+			return "", "", err1
+		}
+	}
+	{
+		s, err1 := get(path)
+		if err1 != nil {
+			return "", "", err1
+		}
+		tmp10 := s
+		tmp11 := 0
+		if tmp10 == "a" {
+			tmp11 = 1
+		}
+		if tmp11 == 0 {
+			tmp12, err1 := get("a")
+			if err1 != nil {
+				return "", "", err1
+			}
+			if tmp10 == tmp12 {
+				tmp11 = 1
+			}
+		}
+		switch tmp11 {
+		case 1:
+			if err1 := run(); err1 != nil {
+				return "", "", err1
+			}
+		}
+	}
+	ch := make(chan int, 1)
+	tmp13, err1 := num(path)
+	if err1 != nil {
+		return "", "", err1
+	}
+	select {
+	case ch <- tmp13:
+		if err1 := run(); err1 != nil {
+			return "", "", err1
+		}
+	default:
+	}
+	tmp14, err1 := get(path)
+	if err1 != nil {
+		return "", "", err1
+	}
+	return tmp14, path, run()
+}
+
+// Zero values.
+func zeros[V any](v V) (int, float64, string, bool, *T, []T, map[T]T, func(), any, T, [2]T, struct{ x int }, pair[string, V], V, os.FileMode, *os.File, error) {
+	if err := run(); err != nil {
+		return 0, 0, "", false, nil, nil, nil, nil, nil, T{}, [2]T{}, struct{ x int }{}, pair[string, V]{}, *new(V), 0, nil, err
+	}
+	panic("")
+}
+
+// Contexts with more of them, which need another name for their errors.
+func contexts() (string, error) {
+	if err := run(); err != nil {
+		tmp1, err1 := get("b")
+		if err1 != nil {
+			return "", fmt.Errorf("c: %w", err1)
+		}
+		return "", fmt.Errorf("%s: %w", "a"+tmp1, err)
+	}
+	x, err := get("d")
+	if err != nil {
+		tmp2, err2 := get("e")
+		if err2 != nil {
+			return "", err2
+		}
+		tmp3, err2 := get(tmp2)
+		if err2 != nil {
+			return "", fmt.Errorf("%s: %w", func() string {
+				_ = func() error {
+					if err3 := run(); err3 != nil {
+						return err3
+					}
+					return nil
+				}
+				return "f"
+			}(), err2)
+		}
+		return "", fmt.Errorf("%s: %w", tmp3, err)
+	}
+	if err := run(); err != nil {
+		if x == "" {
+			return "", fmt.Errorf("empty: %w", err)
+		} else {
+			tmp4, err4 := get("g")
+			if err4 != nil {
+				return "", err4
+			}
+			if tmp4 == "" {
+				return "", fmt.Errorf("g: %w", err)
+			} else {
+				return "", fmt.Errorf("%s: %w", "x is "+x, err)
+			}
+		}
+	}
+	return x, nil
+}
+
+// With goto statements.
+func gotos() error {
+again:
+	{
+		tmp1, err := num("a")
+		if err != nil {
+			return err
+		}
+		if tmp1 > 1 {
+			goto again
+		}
+	}
+	var s string
+	{
+		tmp2, err := get(s)
+		if err != nil {
+			return err
+		}
+		s = tmp2
+	}
+	if err := run(); err != nil {
+		return err
+	}
+	goto again
+}
+
+var literal = func() error {
+	if err := run(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Calls alone in the header of a statement.
+func headers(a any, ok bool) error {
+	if err := run(); err != nil {
+		return err
+	}
+	if ok {
+		if _, err := num("a"); err != nil {
+			return err
+		}
+	} else {
+		if _, err := num("b"); err != nil {
+			return fmt.Errorf("b: %w", err)
+		}
+		if !ok {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+	}
+	{
+		if _, _, err := two(); err != nil {
+			return err
+		}
+		tmp1, err := num("c")
+		if err != nil {
+			return err
+		}
+		if tmp1 > 1 {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+	}
+	if err := run(); err != nil {
+		return err
+	}
+	for ok {
+	}
+	tmp2 := true
+	if _, err := num("d"); err != nil {
+		return err
+	}
+	for {
+		if tmp2 {
+			tmp2 = false
+		} else {
+			if err := run(); err != nil {
+				return err
+			}
+		}
+		tmp3, err := num("e")
+		if err != nil {
+			return err
+		}
+		if !(tmp3 > 1) {
+			break
+		}
+	}
+	if _, _, err := two(); err != nil {
+		return err
+	}
+	switch ok {
+	}
+	if err := run(); err != nil {
+		return err
+	}
+	switch a.(type) {
+	}
+	return nil
+}

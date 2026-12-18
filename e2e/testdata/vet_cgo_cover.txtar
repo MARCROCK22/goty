@@ -1,0 +1,40 @@
+# The same with goty test and coverage, which instruments the translations.
+requires cgo
+goty test -vet=all -cover .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- cgo.goty --
+package m
+
+// static void take(void *p) {}
+import "C"
+
+import (
+	"errors"
+	"unsafe"
+)
+
+func f(n int) (int, error) {
+	if n > 1 {
+		return 0, errors.New("f")
+	}
+	c := make(chan int)
+	C.take(unsafe.Pointer(&c))
+	return f(n+1)? "f", nil
+}
+-- cgo_test.go --
+package m
+
+import "testing"
+
+func Test(t *testing.T) { f(0) }
+-- want/stdout --
+FAIL	example.com/m [build failed]
+FAIL
+-- want/stderr --
+# example.com/m
+# [example.com/m]
+./cgo.goty:16:9: possibly passing Go type with embedded pointer to C

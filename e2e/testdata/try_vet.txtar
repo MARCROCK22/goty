@@ -1,0 +1,34 @@
+# go vet finds the problems of the source, at their place, and none in the code
+# that goty adds.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+import (
+	"fmt"
+	"os"
+)
+
+func Read(name string) ([]byte, error) {
+	f := os.Open(name)? "100% of " + name
+	defer f.Close()
+	data := os.ReadFile(name)? fmt.Sprintf("reading %d", name)
+	return data, nil
+}
+
+func Write(name string) (n int, err error) {
+	if n := len(name); n > 0 {
+		err := fmt.Errorf("shadow")
+		os.Remove(name)?
+		_ = err
+	}
+	return fmt.Printf("%s\n", n)?, nil
+}
+-- want/stderr --
+lib.goty:11:50: fmt.Sprintf format %d has arg name of wrong type string
+lib.goty:21:21: fmt.Printf format %s has arg n of wrong type int

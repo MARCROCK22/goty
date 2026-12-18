@@ -1,0 +1,36 @@
+# The lines of a stack trace are those of the source, also after a "?".
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+func get(n int) (int, error) {
+	if n == 3 {
+		panic("three")
+	}
+	return n, nil
+}
+
+func f() (int, error) {
+	a := get(1)? "one"
+	get(2)?; b := get(
+		a + 2,
+	)?
+	return b, nil
+}
+
+func main() {
+	f()
+}
+-- match/stderr --
+^panic: three$
+^main\.get\(
+^\t\$WORK/main\.goty:5
+^main\.f\(
+^\t\$WORK/main\.goty:12
+^main\.main\(
+^\t\$WORK/main\.goty:19

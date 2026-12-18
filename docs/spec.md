@@ -254,3 +254,129 @@ those of an `if` statement: a branch on a line of its own can have a breakpoint.
 The variables `tmp1`... appear among the local variables in the debugger. In
 the editor, hover, definitions, references, rename and completion work inside
 the condition and the branches.
+
+## `?`: return the error
+
+```go
+func Load(path string) (*Config, error) {
+	data := os.ReadFile(path)?
+	cfg := parse(data)? "parsing " + path
+	cfg.check()?
+	return cfg, nil
+}
+```
+
+`f()?` does the call and, if its error is not nil, returns it from the function
+at once. With a context, `f()? "context"`, it returns
+`fmt.Errorf("context: %w", err)`, so `errors.Is` and `errors.As` still find the
+error of the call.
+
+### Syntax
+
+```ebnf
+PrimaryExpr = /* those of Go */ | PrimaryExpr "?" [ Context ] .
+Context     = Expression .
+```
+
+- What is before the `?` is a function or method call, in parentheses or not. A
+  conversion is not a call, nor is a `?` without one: `err?` is an error.
+- The context begins with a name, a literal, `func` or `if`, and takes all the
+  expression that follows, up to a comma, a closing parenthesis, bracket or
+  brace, or the end of the statement: in `f()? "a" + b, c`, the context is
+  `"a" + b`. Anything else after the `?` goes on with the expression that the call
+  is in, as after the call itself: `open()?.Name()`, `count()? + 1`, `list()?[0]`.
+  To go on after a context, put the call in parentheses:
+  `(open()? "opening").Name()`.
+- A line break after a `?` ends the statement, as after a `)`.
+
+`goty fmt` writes the `?` next to the call and one space before the context.
+
+### Type and value
+
+- The last result of the call must be of type `error`, and so must be that of the
+  function, or function literal, that the `?` is in; it returns from that one. A
+  type that implements `error`, such as `*MyError`, is not enough.
+- The value of `f()?` has the other results of `f`: none, one or several. It can be
+  anywhere a call with those results can: alone as a statement (even if it has
+  results, which nothing uses, as with `f()`), in an expression, on the right
+  side of `x, y := f()?`, or as all the arguments of a function, `g(f()?)`.
+- When there is an error, the rest of the results of the function are the zero
+  values of their types, even if they have names and other values. Deferred
+  functions run as with any `return`, and see those values.
+- The context is a `string`. It is evaluated only if there is an error, before
+  returning it. It can have calls with a `?` of its own.
+- It works wherever an expression does: `for` and `switch` headers, the right
+  operand of `&&`, a branch of an if expression. It respects the
+  [order](#order) of the statement: `g(f(), h()?)` calls `f` before `h`.
+- With cgo, the form of a call with two values, `n, err := C.f()`, is not one
+  with a `?`: `C.f()?` is an error, because `C.f` has no result of type `error`.
+
+### Translation
+
+A call with a `?` becomes the statements that you would write, in front of the
+statement it is in:
+
+```go
+data := os.ReadFile(path)?
+cfg.check()? "checking " + path
+total += count(data)? * 2
+```
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, err
+}
+if err := cfg.check(); err != nil {
+	return nil, fmt.Errorf("%s: %w", "checking "+path, err)
+}
+tmp1, err := count(data)
+if err != nil {
+	return nil, err
+}
+total += tmp1 * 2
+```
+
+How many results the call has, and the zero values of those of the function,
+take types, so goty type-checks every package with a `?`. If the file uses the
+name `err` in the declaration in another way, the variables are called `err1`,
+`err2`... goty adds the import of `fmt` if it is missing. The `%` of a literal
+context are escaped.
+
+### Errors
+
+Besides those of Go for the call and the context:
+
+| Error | When |
+|---|---|
+| `? must come after a function call` | |
+| `cannot use ? outside a function` | In the variable of a package. |
+| `cannot use ? in a function whose last result is not error` | |
+| `cannot use ? on a call whose last result is not error: ...` | |
+| `cannot use ? on a conversion: ...` | |
+| `cannot use ... as string value in the context of ?` | |
+| `f()? (no value) used as value` | `f` returns nothing but the error. |
+| `cannot use ? here: cannot name the type of a result of the function, T: ...; declare it with another name` | The zero value needs a type with names that the file cannot write, because a local declaration hides them. |
+
+### Coverage
+
+With `-cover`, what a `?` does when there is an error is a block with one
+statement, from the `?` to the end of the context, as the body of the `if` in Go:
+the profile shows which errors the tests have caused.
+
+### Debugger and editor
+
+A step over a line with a `?` does the call and goes on to the next line, or
+leaves the function if there is an error. `err` is among the local variables.
+
+In the editor, the code action "Convert error check to ?" turns
+
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, fmt.Errorf("reading: %w", err)
+}
+```
+
+into ``data := os.ReadFile(path)? "reading"``. It is there only when the function
+would do the same: the other results are zero values, the error is returned as it
+is or with a context in front of it, and nothing uses `err` later.

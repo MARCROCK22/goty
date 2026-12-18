@@ -27,16 +27,16 @@ type addedImport struct {
 // The types of the branches of an if expression can come from anywhere, so
 // their names may have another meaning at pos, belong to a package that the
 // file does not import, or not be accessible at all. If the type has errors, the
-// text is empty.
-func (l *lowerer) typeText(t types.Type, pos token.Pos) (string, *lowerError) {
+// text is empty. If there is no such expression, the error says what cannot be
+// done, and how to avoid it.
+func (l *lowerer) typeText(t types.Type, pos token.Pos, what, advice string) (string, *lowerError) {
 	n := &typeNamer{l: l, pos: pos}
 	n.visit(t)
 	if n.problem == invalidType {
 		return "", nil
 	}
 	if n.problem != "" {
-		return "", &lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: %s; assign it to a variable declared with a type that you can name",
-			types.TypeString(t, types.RelativeTo(l.types.Pkg)), n.problem)}
+		return "", &lowerError{pos, fmt.Sprintf("%s, %s: %s; %s", what, types.TypeString(t, types.RelativeTo(l.types.Pkg)), n.problem, advice)}
 	}
 	if !n.hidden {
 		return n.text(t), nil
@@ -46,8 +46,7 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos) (string, *lowerError) {
 	n = &typeNamer{l: l, pos: token.NoPos}
 	n.visit(t)
 	if n.hidden || n.problem != "" {
-		return "", &lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: other declarations hide a name in it; assign it to a variable declared with a type that you can name",
-			types.TypeString(t, types.RelativeTo(l.types.Pkg)))}
+		return "", &lowerError{pos, fmt.Sprintf("%s, %s: other declarations hide a name in it; %s", what, types.TypeString(t, types.RelativeTo(l.types.Pkg)), advice)}
 	}
 	text := n.text(t)
 	for _, a := range l.aliases {
@@ -79,7 +78,7 @@ func (n *typeNamer) visit(t types.Type) {
 	switch t := t.(type) {
 	case *types.Basic:
 		switch t.Kind() {
-		case types.Invalid:
+		case types.Invalid, types.UntypedNil:
 			n.problem = invalidType
 			return
 		case types.UnsafePointer:
@@ -210,23 +209,24 @@ func (n *typeNamer) object(obj types.Object) {
 		n.qualifier(pkg)
 		return
 	}
-	if n.lookup(obj.Name()) != obj {
+	if n.l.lookup(obj.Name(), n.pos) != obj {
 		n.hidden = true
 	}
 }
 
-// lookup returns what name means at pos.
-func (n *typeNamer) lookup(name string) types.Object {
-	scope := n.l.types.Info.Scopes[n.l.AST]
+// lookup returns what name means at pos; token.NoPos is the top level of the
+// file.
+func (l *lowerer) lookup(name string, pos token.Pos) types.Object {
+	scope := l.types.Info.Scopes[l.AST]
 	if scope == nil {
 		return nil
 	}
-	if n.pos.IsValid() {
-		if inner := scope.Innermost(n.pos); inner != nil {
+	if pos.IsValid() {
+		if inner := scope.Innermost(pos); inner != nil {
 			scope = inner
 		}
 	}
-	_, obj := scope.LookupParent(name, n.pos)
+	_, obj := scope.LookupParent(name, pos)
 	return obj
 }
 
@@ -237,12 +237,25 @@ func (n *typeNamer) qualifier(pkg *types.Package) string {
 	if pkg == l.types.Pkg {
 		return ""
 	}
-	for _, imp := range l.imports {
-		if imp.path == pkg.Path() {
-			return imp.name
-		}
+	name, hidden := l.importedAs(pkg.Path(), n.pos)
+	if hidden {
+		n.hidden = true
+		return ""
 	}
-	found := false
+	if name != "" {
+		return name
+	}
+	if !canImport(l.types.Pkg.Path(), pkg.Path()) {
+		n.problem = fmt.Sprintf("package %s is internal to another module", pkg.Path())
+		return ""
+	}
+	return l.addImport(pkg.Path(), pkg.Name())
+}
+
+// importedAs returns the name at pos of the package at path, if the file, or the
+// translation, imports it. If it does, but other declarations hide its name
+// there, it reports that.
+func (l *lowerer) importedAs(path string, pos token.Pos) (name string, hidden bool) {
 	for _, spec := range l.AST.Imports {
 		var name *types.PkgName
 		if spec.Name != nil {
@@ -250,29 +263,40 @@ func (n *typeNamer) qualifier(pkg *types.Package) string {
 		} else {
 			name, _ = l.types.Info.Implicits[spec].(*types.PkgName)
 		}
-		if name == nil || name.Imported() != pkg || name.Name() == "." || name.Name() == "_" {
+		if name == nil || name.Imported().Path() != path || name.Name() == "." || name.Name() == "_" {
 			continue
 		}
-		if n.lookup(name.Name()) == name {
-			return name.Name()
+		if l.lookup(name.Name(), pos) == name {
+			return name.Name(), false
 		}
-		found = true
+		hidden = true
 	}
-	if found {
-		n.hidden = true
-		return ""
+	for _, imp := range l.imports {
+		if imp.path == path {
+			return imp.name, false
+		}
 	}
-	if !canImport(l.types.Pkg.Path(), pkg.Path()) {
-		n.problem = fmt.Sprintf("package %s is internal to another module", pkg.Path())
-		return ""
-	}
-	name := pkg.Name()
+	return "", hidden
+}
+
+// addImport adds an import of the package at path, and returns the name it has
+// in the file.
+func (l *lowerer) addImport(path, name string) string {
 	if l.names[name] || l.types.Pkg.Scope().Lookup(name) != nil {
 		name = l.unusedName(l.prefix() + "Pkg")
 	}
 	l.names[name] = true
-	l.imports = append(l.imports, addedImport{name, pkg.Path()})
+	l.imports = append(l.imports, addedImport{name, path})
 	return name
+}
+
+// importName returns the name at pos of the package at path, called name. If it
+// has none there, it adds an import.
+func (l *lowerer) importName(path, name string, pos token.Pos) string {
+	if name, _ := l.importedAs(path, pos); name != "" {
+		return name
+	}
+	return l.addImport(path, name)
 }
 
 // canImport reports whether the package at path from can import the one at path

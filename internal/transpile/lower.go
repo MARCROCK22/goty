@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"path"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -63,7 +64,7 @@ type lowerer struct {
 	changes map[ast.Node]bool
 	// inTypes holds the expressions of goty in types, where Go wants constants,
 	// so there is an error in the file. They are in the order of the source.
-	inTypes []*ast.IfExpr
+	inTypes []ast.Expr
 	// hoists holds, among them, the expressions and statements that have an
 	// expression that moves to a statement of its own, before the one where it
 	// is; but not those that only have it in the body of a function literal,
@@ -81,6 +82,9 @@ type lowerer struct {
 
 	fn       *function // around the code; nil outside functions
 	closures bool      // there is no statement around the code
+	errName  string    // the name for errors in the declaration; empty if it has none yet
+	errTaken bool      // it cannot be err
+	errs     int       // the number of other names for errors made in the declaration
 	label    code      // the label to write before the next for, switch or select
 
 	problems []*lowerError // in an Editor translation, which goes on after them
@@ -88,8 +92,9 @@ type lowerer struct {
 
 // A function is what the code in the body of a function needs to know of it.
 type function struct {
-	results int  // how many
-	hasGoto bool // has goto statements
+	typ     *ast.FuncType // nil in a function literal that the translation adds
+	results int           // how many it has
+	hasGoto bool          // has goto statements
 }
 
 // lower returns the pieces of the translation.
@@ -151,7 +156,11 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError
 	if l.imports != nil {
 		var c code
 		for _, imp := range l.imports {
-			c = append(c, gen("; import "+imp.name+" "+strconv.Quote(imp.path), l.offset(nameEnd))...)
+			name := imp.name + " "
+			if imp.name == path.Base(imp.path) {
+				name = ""
+			}
+			c = append(c, gen("; import "+name+strconv.Quote(imp.path), l.offset(nameEnd))...)
 		}
 		pieces = append(pieces[:imports:imports], append(c, pieces[imports:]...)...)
 	}
@@ -325,7 +334,7 @@ func (l *lowerer) inspect() {
 					l.renameGotos(body, name, l.starts[n])
 				}
 			})
-		case *ast.IfExpr:
+		case *ast.IfExpr, *ast.TryExpr:
 			l.mark(stack)
 		}
 		return true
@@ -384,7 +393,7 @@ func (l *lowerer) mark(stack []ast.Node) {
 	}
 	clause := false
 	inType := func() {
-		if e := stack[len(stack)-1].(*ast.IfExpr); len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos() {
+		if e := stack[len(stack)-1].(ast.Expr); len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos() {
 			l.inTypes = append(l.inTypes, e)
 		}
 	}
@@ -451,7 +460,8 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 	text := ""
 	if t != nil && t != types.Typ[types.UntypedNil] {
 		var err *lowerError
-		if text, err = l.typeText(types.Default(t), e.Pos()); err != nil {
+		text, err = l.typeText(types.Default(t), e.Pos(), "cannot name the type of this if expression", "assign it to a variable declared with a type that you can name")
+		if err != nil {
 			if l.mode != Editor {
 				panic(err)
 			}
@@ -490,6 +500,7 @@ func (l *lowerer) fail(e ast.Node) {
 
 func (l *lowerer) decl(d ast.Decl) {
 	l.temps = 0
+	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err")
 	switch d := d.(type) {
 	case *ast.FuncDecl:
 		if d.Body == nil {
@@ -539,7 +550,7 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 func (l *lowerer) body(typ *ast.FuncType, body *ast.BlockStmt) {
 	savedFn, savedClosures, savedLabel := l.fn, l.closures, l.label
 	defer func() { l.fn, l.closures, l.label = savedFn, savedClosures, savedLabel }()
-	l.fn, l.closures, l.label = new(function), false, nil
+	l.fn, l.closures, l.label = &function{typ: typ}, false, nil
 
 	if typ.Results != nil {
 		l.fn.results = typ.Results.NumFields()
@@ -555,5 +566,13 @@ func (l *lowerer) body(typ *ast.FuncType, body *ast.BlockStmt) {
 		}
 		return !l.fn.hasGoto
 	})
+	if l.mode == reference && l.fn.results > 0 && l.changes[body] {
+		// The test has a function that recovers from the panic of a "?".
+		l.gen(fmt.Sprintf("{ return catch%d(func() ", l.fn.results), body.Lbrace)
+		l.add(l.source(typ.Results.Pos(), typ.Results.End()).repeat())
+		l.block(body)
+		l.gen(") }", body.End())
+		return
+	}
 	l.block(body)
 }

@@ -312,13 +312,64 @@ var top, second = if hit(75, 1) > 2 { hit(76, 1) } else { hit(77, 2) }, f2(if fa
 func f2(n int) int { return hit(81, n) }
 `
 
+// tryCoverage is like ifExprCoverage, with calls with a "?": what it does with
+// an error is a block.
+const tryCoverage = `package m
+
+import "errors"
+
+func g(n int) (int, error) {
+	if n == 2 {
+		return hit(1, 0), errors.New("g")
+	}
+	return n, nil
+}
+
+func h(n int) error { _, err := g(hit(2, n)); return err }
+
+func s(n int) (string, error) { return "s", h(n) }
+
+func f(n int, ok bool) (r int, err error) {
+	defer func() { hit(3, 0) }()
+	x := g(hit(4, n))? "a" + hit(5, "b")
+	hit(6, x)
+	h(hit(7, x-1))? hit(8, "c")
+	y, z := hit(9, x), hit(10, 1)
+	y = g(hit(11, x+1))? if ok { hit(12, "d") } else { hit(13, "e") + s(hit(14, n+1))? hit(15, "f") }
+	hit(16, 0)
+	if (g(hit(17, y+2))? hit(18, "g")) > 2 {
+		hit(19, 0)
+	} else if h(hit(20, n+1))? hit(21, "h"); hit(22, ok) {
+		hit(23, 0)
+	}
+	for i := g(hit(24, 0))?; i < g(hit(25, 3))? hit(26, "i"); i += g(hit(27, 1))? {
+		hit(28, 0)
+	}
+	w := func(a int) (int, error) { hit(29, 0); return g(hit(30, a))? hit(31, "j"), nil }(hit(32, n+z))? hit(33, "k")
+	use(hit(34, w), (g(hit(35, n))? hit(36, "l")) + hit(37, 1), func() int { return hit(38, 1) }())
+	return g(hit(39, n))? hit(40, "m"), nil
+}
+
+func use(a, b, c int) {}
+`
+
 // TestCoverageIfExpr checks the coverage of code with if expressions, whose
 // branches are blocks: how many times each block of the source has run.
 func TestCoverageIfExpr(t *testing.T) {
+	checkCoverage(t, ifExprCoverage, 84, "75", "67")
+}
+
+func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 40, "22", "25", "27", "32", "37") }
+
+// checkCoverage checks the coverage of source, a file m.goty with a function f
+// that has calls of hit, as many as it says. Those that are in no block, outside
+// functions or after the first block inside the same statement, are outside.
+func checkCoverage(t *testing.T, source string, wantCalls int, outside ...string) {
+	t.Helper()
 	work := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"m.goty": ifExprCoverage,
+		"m.goty": source,
 		"hit.go": "package m\n\nvar hits = map[int]int{}\n\nfunc hit[T any](n int, v T) T {\n\thits[n]++\n\treturn v\n}\n",
 		"m_test.go": `package m
 
@@ -389,15 +440,13 @@ func Test(t *testing.T) {
 	}
 
 	calls := 0
-	for i, line := range strings.Split(ifExprCoverage, "\n") {
+	for i, line := range strings.Split(source, "\n") {
 		for _, m := range regexp.MustCompile(`hit\((\d+),`).FindAllStringSubmatchIndex(line, -1) {
 			calls++
 			n, at := line[m[2]:m[3]], place{i + 1, m[0] + 1}
 			j := slices.IndexFunc(blocks, func(b *block) bool { return !before(at, b.start) && before(at, b.end) })
 			if j < 0 {
-				// Like the condition after the first branch, or what is
-				// outside functions.
-				if n != "75" && n != "67" {
+				if !slices.Contains(outside, n) {
 					t.Errorf("hit(%s) at %v is in no block", n, at)
 				}
 				continue
@@ -412,11 +461,11 @@ func Test(t *testing.T) {
 			}
 		}
 	}
-	if calls != 84 {
+	if calls != wantCalls {
 		t.Errorf("there are %d calls", calls)
 	}
 
-	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.goty:3:") || !strings.Contains(out, "f2") {
+	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.goty:") || !strings.Contains(out, "use") {
 		t.Errorf("tool cover -func:\n%s", out)
 	}
 	run("tool", "cover", "-html=c.out", "-o", "c.html")

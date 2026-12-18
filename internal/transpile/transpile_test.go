@@ -117,6 +117,9 @@ func TestPureGoUntouched(t *testing.T) {
 			}
 			got, err := File(path, src)
 			if err != nil {
+				if _, goErr := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution); goErr != nil {
+					return nil // go has a test with "var?"
+				}
 				t.Errorf("%s: %v", path, err)
 				return nil
 			}

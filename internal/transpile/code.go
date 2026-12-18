@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"goty/internal/srcmap"
 	"goty/internal/syntax/scanner"
@@ -79,6 +80,9 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 	if mode != Build {
 		for i, p := range pieces {
 			addMarks(i)
+			if f.needsSpace(pieces, i) {
+				b.Generate(" ", p.start, p.start)
+			}
 			switch p.kind {
 			case copied:
 				b.Copy(p.start, p.end)
@@ -115,6 +119,9 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 	}
 	for i, c := range pieces {
 		addMarks(i)
+		if f.needsSpace(pieces, i) {
+			p.add(" ", c.start)
+		}
 		switch {
 		case c.kind != generated:
 			p.copy(c.start, c.end, c.kind == again)
@@ -128,6 +135,29 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 	}
 	out, m := b.Result()
 	return &Result{Go: out, Map: m, Marks: marks}
+}
+
+// needsSpace reports whether there must be a space before the piece i for it not
+// to go on with the name or keyword at the end of the one before, which is from
+// another place in the source: in "if(f()?)", what takes the place of the call
+// has no parentheses.
+func (f *Source) needsSpace(pieces code, i int) bool {
+	text := func(p piece) []byte {
+		if p.kind == generated {
+			return []byte(p.text)
+		}
+		return f.Src[p.start:p.end]
+	}
+	next := pieces[i]
+	for i--; i >= 0 && len(text(pieces[i])) == 0; i-- {
+	}
+	if i < 0 || pieces[i].kind == generated || next.kind != generated && pieces[i].end == next.start {
+		return false
+	}
+	inName := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	before, _ := utf8.DecodeLastRune(text(pieces[i]))
+	after, _ := utf8.DecodeRune(text(next))
+	return inName(before) && inName(after)
 }
 
 // copyRange copies a range of the source to b with write, after edits.

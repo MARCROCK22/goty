@@ -1,0 +1,38 @@
+# go vet parses again the files of a package that uses cgo. It reads the
+# translations of those with goty's syntax, and it finds the same problems as
+# in Go, at their place.
+requires cgo
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- cgo.goty --
+// Package m is for go vet.
+package m
+
+// static void take(void *p) {}
+import "C"
+
+import (
+	"errors"
+	"unsafe"
+)
+
+func f(n int) (int, error) {
+	if n > 1 {
+		return 0, errors.New("f")
+	}
+	c := make(chan int)
+	C.take(unsafe.Pointer(&c))
+	return n, nil
+}
+-- other.goty --
+package m
+
+func g(n int) (int, error) {
+	return f(if n > 0 { n } else { 0 })? "g", nil
+}
+-- want/stderr --
+cgo.goty:17:9: possibly passing Go type with embedded pointer to C

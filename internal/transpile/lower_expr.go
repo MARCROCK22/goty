@@ -19,13 +19,19 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.closure(e)
 		}
 		return l.ifTemp(e)
+	case *ast.TryExpr:
+		if l.closures || l.mode == reference {
+			return l.closure(e)
+		}
+		return l.tryExpr(e)
 	case *ast.FuncLit:
 		return l.capture(func() {
 			l.copy(e.Pos(), e.Body.Pos())
 			l.body(e.Type, e.Body)
 		})
 	case *ast.ParenExpr:
-		if x, ok := ast.Unparen(e).(*ast.IfExpr); ok {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.IfExpr, *ast.TryExpr:
 			return l.expr(x)
 		}
 	case *ast.BinaryExpr:
@@ -109,7 +115,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		return l.expr(e)
 	}
 	switch x := ast.Unparen(e).(type) {
-	case *ast.IfExpr:
+	case *ast.IfExpr, *ast.TryExpr:
 		return l.expr(x)
 	case *ast.CallExpr:
 		if !l.isPure(x) {
@@ -153,7 +159,7 @@ func (l *lowerer) ordered(e ast.Expr) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
 			return false
-		case *ast.IfExpr:
+		case *ast.IfExpr, *ast.TryExpr:
 			found = true
 		case *ast.CallExpr:
 			found = found || !l.isPure(n)
@@ -223,19 +229,34 @@ func (l *lowerer) ifTemp(e *ast.IfExpr) code {
 
 // closure returns the code for e outside functions, where there are no
 // statements: a call of a function literal.
-func (l *lowerer) closure(e *ast.IfExpr) code {
-	typ := l.typeOf(e)
+func (l *lowerer) closure(e ast.Expr) code {
+	var typ code
+	if try, ok := e.(*ast.TryExpr); ok {
+		typ = l.tryType(try)
+	} else {
+		typ = l.typeOf(e)
+	}
 	return l.capture(func() {
 		savedFn, savedClosures := l.fn, l.closures
 		l.fn, l.closures = &function{results: 1}, false
 		l.gen("func() ", e.Pos())
 		l.add(typ)
 		l.gen(" { ", e.Pos())
-		l.markAt(e.Pos())
-		l.ifExpr(e, func(v ast.Expr, c code) {
+		giveBack := func(v ast.Expr, c code) {
 			l.gen("return ", v.Pos())
 			l.add(c)
-		})
+		}
+		switch e := e.(type) {
+		case *ast.IfExpr:
+			l.markAt(e.Pos())
+			l.ifExpr(e, giveBack)
+		case *ast.TryExpr:
+			if results, ok := l.tryResults(e); ok && len(results) == 0 {
+				l.tryStmt(e)
+			} else {
+				giveBack(e, l.tryExpr(e))
+			}
+		}
 		l.gen(" }()", e.End())
 		l.fn, l.closures = savedFn, savedClosures
 	})
@@ -387,7 +408,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.TryExpr, *ast.ParenExpr:
 			return false
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)

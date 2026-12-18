@@ -374,6 +374,10 @@ func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
 			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s returns %s", vars, call.Fun, vals)
 			return
 		}
+		if try, _ := ast.Unparen(rhs0).(*ast.TryExpr); try != nil { // goty:
+			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s? returns %s", vars, try.X, vals)
+			return
+		}
 	}
 	check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s", vars, vals)
 }
@@ -412,7 +416,7 @@ func (check *Checker) initVars(lhs []*Var, orig_rhs []ast.Expr, returnStmt ast.S
 	// error message don't handle it as n:n mapping below.
 	isCall := false
 	if r == 1 {
-		_, isCall = ast.Unparen(orig_rhs[0]).(*ast.CallExpr)
+		isCall = isCallOrTry(orig_rhs[0]) // goty:
 	}
 
 	// If we have a n:n mapping from lhs variable to rhs expression,
@@ -496,7 +500,7 @@ func (check *Checker) assignVars(lhs, orig_rhs []ast.Expr) {
 	// error message don't handle it as n:n mapping below.
 	isCall := false
 	if r == 1 {
-		_, isCall = ast.Unparen(orig_rhs[0]).(*ast.CallExpr)
+		isCall = isCallOrTry(orig_rhs[0]) // goty:
 	}
 
 	// If we have a n:n mapping from lhs variable to rhs expression,

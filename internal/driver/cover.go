@@ -44,6 +44,8 @@ type coverFile struct {
 	Map    *srcmap.Map
 	Marks  []transpile.Mark
 	Broken bool // the translation is there for its errors
+
+	Added int // see translated.added
 }
 
 const coverSuffix = ".cover.json"
@@ -53,7 +55,7 @@ const coverSuffix = ".cover.json"
 func (ov *overlay) coverWith(inv *invocation, goflags []string) error {
 	for _, f := range ov.files {
 		data, err := json.Marshal(coverFile{
-			Goty: f.goty, Source: f.source, Text: f.text, Map: f.result.Map, Marks: f.result.Marks, Broken: f.broken,
+			Goty: f.goty, Source: f.source, Text: f.text, Map: f.result.Map, Marks: f.result.Marks, Broken: f.broken, Added: f.added,
 		})
 		if err != nil {
 			return err
@@ -205,7 +207,7 @@ func (s coverSources) get(name string) (*cover.Source, error) {
 			Insertions: func(offset int) []int {
 				list := result.Insertions(offset)
 				for i := range list {
-					list[i] -= header
+					list[i] += c.Added - header // nothing goes before the package clause
 				}
 				return list
 			},

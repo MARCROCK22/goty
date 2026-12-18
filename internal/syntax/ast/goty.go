@@ -25,8 +25,19 @@ type Branch struct {
 	Rbrace token.Pos // position of "}", if any (may be missing due to syntax error)
 }
 
-func (x *IfExpr) Pos() token.Pos { return x.If }
-func (x *Branch) Pos() token.Pos { return x.Lbrace }
+// A TryExpr node represents a call whose error, if any, is returned by the
+// function around it:
+//
+//	X? Context
+type TryExpr struct {
+	X        Expr      // the call
+	Question token.Pos // position of "?"
+	Context  Expr      // what to say before the error; or nil
+}
+
+func (x *IfExpr) Pos() token.Pos  { return x.If }
+func (x *Branch) Pos() token.Pos  { return x.Lbrace }
+func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -35,9 +46,16 @@ func (x *Branch) End() token.Pos {
 	}
 	return x.X.End()
 }
+func (x *TryExpr) End() token.Pos {
+	if x.Context != nil {
+		return x.Context.End()
+	}
+	return x.Question + 1
+}
 
-func (*IfExpr) exprNode() {}
-func (*Branch) exprNode() {}
+func (*IfExpr) exprNode()  {}
+func (*Branch) exprNode()  {}
+func (*TryExpr) exprNode() {}
 
 // walkGoty walks the children of a node of goty's syntax. It reports whether
 // node is one.
@@ -53,6 +71,12 @@ func walkGoty(v Visitor, node Node) bool {
 
 	case *Branch:
 		Walk(v, n.X)
+
+	case *TryExpr:
+		Walk(v, n.X)
+		if n.Context != nil {
+			Walk(v, n.Context)
+		}
 
 	default:
 		return false

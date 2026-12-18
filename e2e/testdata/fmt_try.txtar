@@ -1,0 +1,19 @@
+# goty fmt formats the context of a "?".
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+import "os"
+
+func Remove(name string) error {
+	os.Remove( name ) ?   "removing "+name
+	return os.Remove(name+"~") ?
+}
+-- match/stdout --
+^-	os.Remove\( name \) \?   "removing "\+name$
+^\+	os.Remove\(name\)\? "removing " \+ name$

@@ -23,3 +23,6 @@ fixedbugs/issue79762.go checks for "issue79762.go:27" in a stack trace; goty rep
 # These tests read their own source file from disk by its .go name, which
 # does not exist in the copy where every file was renamed to .goty.
 std:go/format format_test.go reads its own source, format_test.go; the goty copy has format_test.goty
+
+# goty's own syntax gives other errors where go does not know a character.
+fixedbugs/issue11610.go has "var?", and a "?" is not an illegal character in goty: the error says that it expected a name

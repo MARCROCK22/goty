@@ -250,7 +250,7 @@ func TestDescribe(t *testing.T) {
 	mt := newMapTest(t, "package m\n\nfunc f(ok bool) {\n\tg(if ok { 1 } else { 2 }, if ok { "+long+" } else { 2 })\n}\n")
 	for msg, want := range map[string]string{
 		"cannot use gotyTmp1 (variable) as x": "cannot use if ok { 1 } else { 2 } (variable) as x",
-		"gotyTmp2 and gotyTmp1 differ":        "if expression and if ok { 1 } else { 2 } differ",
+		"gotyTmp2 and gotyTmp1 differ":        "expression and if ok { 1 } else { 2 } differ",
 		"gotyTmp9 is not here":                "gotyTmp9 is not here",
 		"nothing":                             "nothing",
 	} {

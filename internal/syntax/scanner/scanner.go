@@ -975,6 +975,10 @@ scanAgain:
 			tok = s.switch3(token.OR, token.OR_ASSIGN, '|', token.LOR)
 		case '~':
 			tok = token.TILDE
+		case '?': // goty: go/token has no token for it
+			insertSemi = true
+			tok = token.ILLEGAL
+			lit = "?"
 		default:
 			// next reports unexpected BOMs - don't repeat
 			if ch != bom {

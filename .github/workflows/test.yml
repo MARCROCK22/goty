@@ -191,7 +191,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [TestGoCorpus, TestStdPackagesAsGoty, TestStdPackagesInGOROOT]
+        include:
+          - test: TestGoCorpus
+            pkg: ./conformance
+          - test: TestStdPackagesAsGoty
+            pkg: ./conformance
+          - test: TestStdPackagesInGOROOT
+            pkg: ./conformance
+          - test: TestConvertStd
+            pkg: ./internal/lsp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -203,7 +211,7 @@ jobs:
           GOTY_CONFORMANCE: full
         run: |
           status=0
-          go test -count=1 -timeout 110m -v -run '^${{ matrix.test }}$' ./conformance > conformance.log 2>&1 || status=$?
+          go test -count=1 -timeout 110m -v -run '^${{ matrix.test }}$' ${{ matrix.pkg }} > conformance.log 2>&1 || status=$?
           echo "::group::failures"
           grep -nE -- '^\s*--- FAIL|differs from go|known_differences.txt lists|^panic' conformance.log | head -300 || true
           echo "::endgroup::"
