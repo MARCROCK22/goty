@@ -357,6 +357,10 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 		types[i] = check.newNamed(v.obj.(*TypeName), nil, nil)
 		check.validLater(types[i])
 	}
+	// No variant is complete until its turn comes.
+	for i := len(enum.variants) - 1; i >= 0; i-- {
+		check.push(enum.variants[i].obj)
+	}
 	if d.TypeParams != nil {
 		check.openScope(d, "type parameters")
 		defer check.closeScope()
@@ -371,10 +375,6 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 	iface := check.newInterface()
 	named.fromRHS = iface
 
-	// No variant is complete until its turn comes.
-	for i := len(enum.variants) - 1; i >= 0; i-- {
-		check.push(enum.variants[i].obj)
-	}
 	for i, v := range enum.variants {
 		types[i].fromRHS = check.variantStruct(v, smaps[i])
 		check.pop()
@@ -745,6 +745,12 @@ func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Va
 	if call != nil {
 		args = call.Args
 	}
+	typ := v.obj.(*TypeName).typ
+	if !isValid(T) || !isValid(typ) || !check.isComplete(typ) || !check.isComplete(v.enum.obj.typ) { // it reports the cycle
+		check.use(args...)
+		x.invalidate()
+		return
+	}
 	want := len(v.params)
 	var at positioner = e
 	if len(args) > want {
@@ -802,8 +808,12 @@ func (v *Variant) Pattern() string {
 // variantType returns the type of the variant v of T, an enum with data.
 func (check *Checker) variantType(v *Variant, T Type) Type {
 	typ := v.obj.(*TypeName).typ
+	orig, ok := typ.(*Named)
+	if !ok {
+		return typ // it is in a cycle
+	}
 	if targs := Unalias(T).(*Named).TypeArgs(); targs != nil {
-		return check.instance(v.obj.Pos(), typ.(*Named), targs.list(), nil, check.context())
+		return check.instance(v.obj.Pos(), orig, targs.list(), nil, check.context())
 	}
 	return typ
 }
@@ -834,9 +844,9 @@ func (check *Checker) assignData(v *Variant, values []*operand, fields []*Var) {
 // give it, or nil and the reason in err.
 func (check *Checker) inferVariant(info *openExpr, err *error_) Type {
 	v := info.variant
-	enum := v.enum.obj.typ.(*Named)
-	typ := v.obj.(*TypeName).typ.(*Named)
-	if len(info.values) == 0 || !check.isComplete(typ) {
+	enum, ok1 := v.enum.obj.typ.(*Named)
+	typ, ok2 := v.obj.(*TypeName).typ.(*Named)
+	if !ok1 || !ok2 || len(info.values) == 0 || !check.isComplete(typ) { // not ok if it is in a cycle
 		return nil
 	}
 	var params []*Var
@@ -925,7 +935,11 @@ func (check *Checker) cannotInfer(info *openExpr) {
 		return
 	}
 	v := info.variant
-	tparams := v.enum.obj.typ.(*Named).TypeParams()
+	enum, ok := v.enum.obj.typ.(*Named)
+	if !ok {
+		return // it is in a cycle, which was reported
+	}
+	tparams := enum.TypeParams()
 	names, example := "", ""
 	for i, t := range tparams.list() {
 		if i > 0 {

@@ -208,6 +208,10 @@ func TestEnumDeclErrors(t *testing.T) {
 		{`enum E { A(_ int, 本 int) }`, `1:12: the name of the data of a variant must begin with a letter that has upper case: _; 1:19: the name of the data of a variant must begin with a letter that has upper case: 本`},
 		{`enum E { A(x nope) }`, `1:14: undefined: nope`},
 		{`enum E { A(x EA) }`, `1:10: invalid recursive type: EA refers to itself`},
+		{`enum E[T x.y] { A, B(z T) }; var x = E.A`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:34: 	x refers to EA`},
+		{`enum E[T [len(x)]int] { A(y T) }; var x = [...]any{E.A(1)}`, `1:25: invalid recursive type EA; 1:25: 	EA refers to x; 1:39: 	x refers to EA`},
+		{`enum E[T any] { A(y [len(x)]T) }; var x = [...]any{E.A(1)}`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:39: 	x refers to EA`},
+		{`enum E[T interface{ m(E[T]) }] { A(y T), B }; type t int; func (t) m(E[t]); var x = E[t].B`, ``},
 		{`enum E { A(x int) }; func (e *E) F() {}`, `1:30: a method of E, an enum with data, cannot have a pointer as receiver`},
 		{`enum E { A(x int) }; func (e E) F[T any]() {}`, `1:34: a method of E, an enum with data, cannot have type parameters`},
 		{`enum E { A(x int) }; func (e E) X() {}`, `1:11: the data x of A has the name of a method of E: in Go, it is the field X`},
@@ -521,6 +525,52 @@ func TestTerminatingMatch(t *testing.T) {
 		}
 		if got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+// TestMatchOutsideFunctions tests the statements in the arms of a match
+// expression that is not in a function.
+func TestMatchOutsideFunctions(t *testing.T) {
+	const block = "an arm of match cannot be a block if the match is used as a value"
+	for _, test := range []struct{ code, want string }{
+		{`var x = match 1 { 1 => { return 2 }, _ => 3 }`, `1:24: ` + block},
+		{`var x = match 1 { 1 => { return nope }, _ => 3 }`, `1:24: ` + block + `; 1:33: undefined: nope`},
+		{`var x = match 1 { 1 => { if true { return } }, _ => 3 }`, `1:24: ` + block},
+	} {
+		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+// TestEnumCycles tests that the type checker reports the enums that depend on a
+// value that depends on them, whatever the cycle goes through.
+func TestEnumCycles(t *testing.T) {
+	for _, enum := range []string{
+		"enum E[T any] { A(y [len(x)]T), B }",
+		"enum E[T any] { B, A(y T), C(z [len(x)]T) }",
+		"enum E[T [len(x)]int] { A(y T), B }",
+		"enum E[T x.y] { A(y T), B }",
+		"enum E[T interface{ [len(x)]int; m(E[T]) }] { A(y T), B }",
+		"enum E[T any] { A(y E[[len(x)]T]), B }",
+		"enum E[T any] { A(y F[T]), B }; enum F[T any] { C(y [len(x)]T), D(e E[T]) }",
+		"enum E[T any] { A(y T), B }; func (e E[T]) m(a [len(x)]T) {}",
+		"type E[T any] = F[T]; enum F[T any] { A(y [len(x)]T), B }",
+	} {
+		for _, value := range []string{
+			"E.A(1)", "E.A", "E.B", "E[int].A(1)", "E[int].B", "E[[2]int].A([2]int{})", "E[E[int]].A(E.B)", "E.A(E.A(1))",
+			"match E[int].B { A(y) => y, B => 1 }", "match E[int].B { A(y) => y, _ => 1 }",
+			"func() E[int] { return E.B }", "func() E[int] { return E.A(1) }",
+			"func(e E[int]) any { return match e { A(y) => y, B => e } }", "if x[0] == nil { E[int].B } else { E.B }",
+			"E[int].B.m", "E[int].B.String()",
+		} {
+			code := enum + "; var x = [...]any{" + value + "}"
+			_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+code+"\n")
+			if got := strings.Join(errs, "; "); !strings.Contains(got, "invalid recursive type") && !strings.Contains(got, "cycle") {
+				t.Errorf("%s: no cycle in the errors: %s", code, got)
+			}
 		}
 	}
 }

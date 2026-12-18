@@ -546,6 +546,10 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("defer", s.Call)
 
 	case *ast.ReturnStmt:
+		if check.sig == nil { // goty: in a match expression outside functions, whose arms cannot be blocks
+			check.use(s.Results...)
+			return
+		}
 		if r := check.lambdaResults[check.sig]; r != nil { // goty:
 			check.lambdaReturn(r, s)
 			return

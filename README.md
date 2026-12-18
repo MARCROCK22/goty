@@ -293,7 +293,7 @@ longer true, so that the list does not go stale. Some tests of the standard
 library depend on the timing of the machine (`TestDeltaProfile` of
 `net/http/pprof` skips itself if a 20 ms burst leaves no trace in the mutex
 profile); so if go and goty differ in `TestStdPackagesInGOROOT`, both run again,
-goty first, and the difference only counts if it happens again. goty only
+up to three times, and the difference only counts if it happens each time. goty only
 changes what go compiles, so a difference caused by goty always happens again.
 
 ## Known limitations
