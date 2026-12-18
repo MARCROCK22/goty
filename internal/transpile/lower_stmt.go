@@ -761,7 +761,7 @@ func (l *lowerer) selectStmt(s *ast.SelectStmt) {
 				return []ast.Expr{u.X}
 			}
 			l.fail(e)
-			return nil
+			return []ast.Expr{e}
 		}
 		switch comm := c.Comm.(type) {
 		case *ast.SendStmt:

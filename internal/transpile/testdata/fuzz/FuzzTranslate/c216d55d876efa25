@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nfunc A(){switch{case 0:select{case if 0{0}else{0}:}}}")
