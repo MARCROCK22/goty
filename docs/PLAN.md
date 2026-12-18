@@ -120,7 +120,7 @@ el CI de cuánto añade goty a `go build`/`go test`.
    `.goty` ↔ `.go` (todavía identidad). Oráculos: el parser da el mismo AST y
    los mismos errores que `go/parser` en todos los `.go` de GOROOT; la
    traducción de Go puro no cambia; fuzzing sin pánicos.
-2. [ ] **goty-lsp sobre Go puro.** Proxy LSP (JSON-RPC por stdio, sin
+2. [x] **goty-lsp sobre Go puro.** (PR #3) Proxy LSP (JSON-RPC por stdio, sin
    dependencias), mapa de posiciones y URIs, `.goty` no abiertos dados a
    gopls como documentos virtuales, gopls fijado. Suite de paridad en Actions
    con los tests de gopls; benchmarks de latencia.
