@@ -88,6 +88,7 @@ func addSeeds(f *testing.F) {
 		"package p\nvar x = match 1 { 1 => { f()?; y := f()? \"a\"; if y := f()?; y > 0 { return y, nil }; defer f()?; go f()?; return f()? }, _ => { x = match x { _ => { return match 1 { _ => return } } } } }\nfunc f() (int, error)\n",
 		"package p\nvar x = match 1 { 1 => { for x := f()?; x < (if true { 1 } else { f()? }); x++ { break }; for i := range f()? { L: switch i { case f()?: break L; default: goto L } }; select { case <-f()?: }; var y = f()?; y, x = f()?, 1; y++ }, _ => break, _ => continue }\nfunc f() (int, error)\n",
 		"package p\nenum E[T [len(x)]int] { A(y T), B }\nenum F[T any] { C(y [len(x)]T), D }\nvar x = [...]any{E.A(1), E[int].B, F.C(1), F.D}\ntype T struct { f [match F[int].D { C(y) => { return }, _ => 1 }]int }\n",
+		"package p\nenum L { A = match 0 {}, B = if true { 1 } else { 2 }, C = f()?, D = match f() { 1, 2 => 1, _ if f()? => { return } } }\nenum M { X(a [match 0 { _ => 1 }]int, b [if true { 1 } else { f()? }]int), Y(c func(x [f()?]int)) }\nfunc f() (int, error)\n",
 		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
 	} {
 		f.Add([]byte(s))

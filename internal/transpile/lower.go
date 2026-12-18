@@ -630,7 +630,9 @@ func (l *lowerer) decl(d ast.Decl) {
 	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:
+		l.closures = true
 		l.enumDecl(d)
+		l.closures = false
 	case *ast.FuncDecl:
 		if m := l.methods[d]; m != nil {
 			l.enumMethod(d, m)
