@@ -36,7 +36,43 @@ func TestURIRoundTrip(t *testing.T) {
 	}
 }
 
+// TestURIWindows checks the spellings of the URIs of Windows paths.
+func TestURIWindows(t *testing.T) {
+	if !onWindows {
+		t.Skip("only on Windows")
+	}
+	for _, uri := range []string{"file:///c%3A/a%20b/x.goty", "file:///C:/a%20b/x.goty", "file:///c:/a b/x.goty"} {
+		if got, want := pathFromURI(uri), `C:\a b\x.goty`; got != want {
+			t.Errorf("pathFromURI(%q) = %q, want %q", uri, got, want)
+		}
+	}
+	if got, want := uriFromPath(`C:\a b\x.goty`), "file:///C:/a%20b/x.goty"; got != want {
+		t.Errorf("uriFromPath: %q, want %q", got, want)
+	}
+
+	r := renamer{from: ".go", rename: func(path string) (string, string, bool) {
+		return `C:\w\a.goty`, "file:///c%3A/w/a.goty", path == `C:\w\a.go`
+	}}
+	for _, tt := range []struct{ in, want string }{
+		{`{"uri":"file:///C:/w/a.go"}`, `{"uri":"file:///c%3A/w/a.goty"}`},
+		{`{"uri":"file:///C:/w/b.go"}`, `{"uri":"file:///C:/w/b.go"}`},
+		{`"C:\\w\\a.go:3:4: undefined: x"`, `"C:\\w\\a.goty:3:4: undefined: x"`},
+		{`"error\nc:\\w\\a.go:3"`, `"error\nC:\\w\\a.goty:3"`},
+		{`"error\tC:\\w\\a.go:3"`, `"error\tC:\\w\\a.goty:3"`},
+		{`"file=\"C:\\\\w\\\\a.go\""`, `"file=\"C:\\\\w\\\\a.goty\""`},
+		{`"C:\\w\\b.go"`, `"C:\\w\\b.go"`},
+		{`"w\\a.go"`, `"w\\a.go"`},
+	} {
+		if got := string(r.rewrite([]byte(tt.in))); got != tt.want {
+			t.Errorf("rewrite(%s)\n got %s\nwant %s", tt.in, got, tt.want)
+		}
+	}
+}
+
 func TestRenamer(t *testing.T) {
+	if onWindows {
+		t.Skip("the paths are not of Windows")
+	}
 	// Virtual Go files and the .goty files they come from.
 	virtual := map[string]string{
 		"/w/p/a.go":      "/w/p/a.goty",
@@ -58,6 +94,8 @@ func TestRenamer(t *testing.T) {
 		{`"see [a.go](file:///w/p/a.go#L3)"`, `"see [a.go](file:///w/p/a.goty#L3)"`},
 		{`"/w/p/a.go:3:4: undefined: x"`, `"/w/p/a.goty:3:4: undefined: x"`},
 		{`"error\n/w/p/a.go:3"`, `"error\n/w/p/a.goty:3"`},
+		{`"\u003c/w/p/a.go\u003e"`, `"\u003c/w/p/a.goty\u003e"`},
+		{`"file=\"/w/p/a.go\""`, `"file=\"/w/p/a.goty\""`},
 		{`"file:///w/p/a.gold"`, `"file:///w/p/a.gold"`},
 		{`"file:///w/p/a.go/x"`, `"file:///w/p/a.go/x"`},
 		{`"p/a.go"`, `"p/a.go"`}, // relative: not a name goty-lsp knows

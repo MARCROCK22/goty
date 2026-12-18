@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -30,14 +31,46 @@ func newPeer(t *testing.T, name string, r io.Reader, w io.Writer) *peer {
 				close(pe.in)
 				return
 			}
+			if pe.name == "editor" {
+				body = fromVSCode(body)
+			}
 			pe.in <- body
 		}
 	}()
 	return pe
 }
 
+var (
+	goplsDrive  = regexp.MustCompile(`file:///([A-Z]):`)
+	vscodeDrive = regexp.MustCompile(`file:///([a-z])%3A`)
+)
+
+// asVSCode returns a message in JSON with the URIs of Windows paths as VS Code
+// writes them, which is not how gopls does: file:///c%3A/dir for
+// file:///C:/dir.
+func asVSCode(v any) any {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	return json.RawMessage(goplsDrive.ReplaceAllFunc(body, func(m []byte) []byte {
+		return []byte("file:///" + strings.ToLower(string(m[8])) + "%3A")
+	}))
+}
+
+// fromVSCode returns a message with the URIs that asVSCode changes as they
+// were.
+func fromVSCode(body []byte) []byte {
+	return vscodeDrive.ReplaceAllFunc(body, func(m []byte) []byte {
+		return []byte("file:///" + strings.ToUpper(string(m[8])) + ":")
+	})
+}
+
 func (pe *peer) send(v any) {
 	pe.t.Helper()
+	if pe.name == "editor" {
+		v = asVSCode(v)
+	}
 	if err := pe.s.writeJSON(v); err != nil {
 		pe.t.Fatalf("%s: sending: %v", pe.name, err)
 	}
@@ -675,4 +708,27 @@ func TestProxyFolders(t *testing.T) {
 	gopls.expect("workspace/didChangeWorkspaceFolders", obj{"event": obj{"added": []obj{{"uri": "virtual:///v", "name": "v"}}, "removed": nil}})
 	editor.expectNone()
 	gopls.expectNone()
+}
+
+// TestMarkCanceled checks the error code of the requests that the editor
+// cancels.
+func TestMarkCanceled(t *testing.T) {
+	const canceled = `{"jsonrpc":"2.0","id":3,"error":{"code":-32800,"message":"context canceled"}}`
+	for _, tt := range []struct{ in, want string }{
+		{`{"jsonrpc":"2.0","id":3,"error":{"code":0,"message":"context canceled"}}`, canceled},
+		{canceled, canceled},
+		{`{"jsonrpc":"2.0","id":3,"error":{"code":0,"message":"no package"}}`, `{"jsonrpc":"2.0","id":3,"error":{"code":0,"message":"no package"}}`},
+		{`{"jsonrpc":"2.0","id":3,"result":"context canceled"}`, `{"jsonrpc":"2.0","id":3,"result":"context canceled"}`},
+	} {
+		m, err := parseMessage([]byte(tt.in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got, want any
+		json.Unmarshal(markCanceled(m, []byte(tt.in)), &got)
+		json.Unmarshal([]byte(tt.want), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("markCanceled(%s) = %v", tt.in, got)
+		}
+	}
 }
