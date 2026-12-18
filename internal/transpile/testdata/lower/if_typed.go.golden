@@ -528,6 +528,40 @@ func hidden(f func() int, s []int) (int, int) {
 	return tmp4, x
 }
 
+// drops has if expressions whose value nobody uses: what would give their type to
+// nil and to the large constant is the other branch.
+func drops(a bool) {
+	var tmp1 func(key string) string
+	if a {
+		tmp1 = os.Getenv
+	} else {
+		tmp1 = nil
+	}
+	_ = tmp1
+	_, b := 1, 2
+	var tmp2 uint64
+	if a {
+		tmp2 = uint64(b)
+	} else {
+		tmp2 = 1 << 63
+	}
+	_, b = tmp2, 3
+	var tmp3 uint64
+	if a {
+		tmp3 = uint64(b)
+	} else {
+		tmp3 = 18446744073709551615
+	}
+	_ = tmp3
+	var tmp4 int
+	if a {
+		tmp4 = 1
+	} else {
+		tmp4 = b + 1
+	}
+	_ = tmp4
+}
+
 type tmpType1 = *url.URL
 
 type tmpType2 = *Square

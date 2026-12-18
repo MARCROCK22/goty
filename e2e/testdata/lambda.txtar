@@ -1,0 +1,125 @@
+# Lambdas with the functions of the standard library and those of the package,
+# which are in a Go file. The types of their parameters come from where they are.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lists.go --
+package main
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func Map[T, R any](xs []T, f func(T) R) []R {
+	var rs []R
+	for _, x := range xs {
+		rs = append(rs, f(x))
+	}
+	return rs
+}
+
+func MapErr[T, R any](xs []T, f func(T) (R, error)) ([]R, error) {
+	var rs []R
+	for _, x := range xs {
+		r, err := f(x)
+		if err != nil {
+			return nil, err
+		}
+		rs = append(rs, r)
+	}
+	return rs, nil
+}
+
+func Reduce[T, A any](xs []T, a A, f func(A, T) A) A {
+	for _, x := range xs {
+		a = f(a, x)
+	}
+	return a
+}
+-- main.gty --
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+enum Level { Low, High }
+
+var ops = map[string]func(a, b int) int{
+	"add": (a, b) => a + b,
+	"max": (a, b) => if a > b { a } else { b },
+	"pow": (a, b) => {
+		r := 1
+		for range b { r *= a }
+		return r
+	},
+}
+
+func older(than int) func(User) bool { return u => u.Age > than }
+
+func numbers(words ...string) ([]int, error) {
+	return MapErr(words, w => {
+		n := strconv.Atoi(w)? "word " + strconv.Quote(w)
+		return n * 2, nil
+	})? "numbers", nil
+}
+
+func main() {
+	users := []User{{"Ana", 30}, {"Bob", 15}, {"Cai", 45}}
+	slices.SortFunc(users, (a, b) => cmp.Compare(b.Age, a.Age))
+	fmt.Println(Map(users, u => u.Name), Map(users, (u) => u.Age >= 18))
+	fmt.Println(slices.DeleteFunc(slices.Clone(users), older(20)))
+	fmt.Println(Reduce(users, 0, (n, u) => n + u.Age))
+	fmt.Println(Reduce(users, map[bool][]string{}, (m, u) => {
+		m[u.Age > 18] = append(m[u.Age > 18], u.Name)
+		return m
+	}))
+	for _, name := range slices.Sorted(maps.Keys(ops)) {
+		fmt.Println(name, ops[name](2, 5))
+	}
+	fmt.Println(numbers("1", "2"))
+	fmt.Println(numbers("1", "x"))
+	fmt.Println(strings.FieldsFunc("a1b2c", r => r >= '0' && r <= '9'))
+
+	double := (x int) => x * 2
+	var once sync.Once
+	once.Do(() => fmt.Println("once", double(4)))
+	label := match Level.High { Low => (s string) => s, High => s => strings.ToUpper(s) }
+	fmt.Println(label("high"), Map([]Level{Level.Low, Level.High}, l => match l { Low => 1, High => 2 }))
+
+	count := 0
+	inc := () => { count++ }
+	inc()
+	inc()
+	defer () => {
+		if v := recover(); v != nil {
+			fmt.Println("recovered:", v, count)
+		}
+	}()
+	var fail func(error) string = err => panic(err)
+	fail(errors.New("failed"))
+}
+-- want/stdout --
+[Cai Ana Bob] [true true false]
+[{Bob 15}]
+90
+map[false:[Bob] true:[Cai Ana]]
+add 7
+max 5
+pow 32
+[2 4] <nil>
+[] numbers: word "x": strconv.Atoi: parsing "x": invalid syntax
+[a b c]
+once 8
+HIGH [1 2]
+recovered: failed 2

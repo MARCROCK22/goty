@@ -128,6 +128,7 @@ var op2str2 = [...]string{
 // The unary expression e may be nil. It's passed in for better error messages only.
 func (check *Checker) unary(x *operand, e *ast.UnaryExpr) {
 	check.expr(nil, x, e.X)
+	check.settle(x) // goty:
 	if !x.isValid() {
 		return
 	}
@@ -797,6 +798,8 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 
 	check.expr(nil, x, lhs)
 	check.expr(nil, &y, rhs)
+	check.settle(x)  // goty:
+	check.settle(&y) // goty:
 
 	if !x.isValid() {
 		return
@@ -1382,6 +1385,7 @@ func (check *Checker) exprOrType(x *operand, e ast.Expr, allowGeneric bool) {
 	check.rawExpr(nil, x, e, nil, allowGeneric)
 	check.exclude(x, 1<<novalue)
 	check.singleValue(x)
+	check.settle(x) // goty:
 }
 
 // exclude reports an error if x.mode is in modeset and sets x.mode to invalid.

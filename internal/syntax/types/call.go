@@ -188,7 +188,6 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 		check.record(x)
 	} else {
 		check.exprOrType(x, call.Fun, true)
-		check.settle(x) // goty:
 	}
 	// x.typ may be generic
 

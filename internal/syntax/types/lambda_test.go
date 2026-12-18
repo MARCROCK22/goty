@@ -124,6 +124,17 @@ func TestLambdaType(t *testing.T) {
 		{"var f = () => panic(1)", "func()"},
 		{"var f Op = x => (panic(x))", "func(x int) int"},
 
+		// From another branch.
+		{"var f = if true { (x int) => x } else { x => -x }", "func(x int) int func(x int) int"},
+		{"var f = if true { x => -x } else if false { nil } else { (x int) => x }", "func(x int) int func(x int) int"},
+		{"var f = match Level.Low { Low => x => x, High => func(x int) int { return x } }", "func(x int) int"},
+		{"var x = match Level.Low { Low => x => { return x * 2 }, _ => (x int) => x }(2)", "func(x int) int func(x int) int"},
+		{"var f = if true { (x int) => x } else { if false { x => x } else { nil } }", "func(x int) int func(x int) int"},
+		{"var ok = (if true { (x int) => x } else { nil }) == nil; var y int = if ok { 1 } else { 2 }", "func(x int) int"},
+		{"var f Op; var x = (if true { f } else { x => x + 1 })(1)", "func(x int) int"},
+		{"var f Op; var x = (if true { x => x + 1 } else { f }) == nil", "func(x int) int"},
+		{"var ok = ((x int) => x) != nil; var y int = if ok { 1 } else { 2 }", "func(x int) int"},
+
 		// The types it says count.
 		{"var x = Map(users, (u User) => u.Name)", "func(u User) string"},
 		{"var f func(int) any = (x int) => x", "func(x int) any"},
@@ -153,6 +164,8 @@ func TestLambdaErrors(t *testing.T) {
 		{"var f = Compose(x => x, (y int) => y)", "1:17: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f = (x => x)(1)", "1:10: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f = if true { x => x } else { nil }", "1:19: cannot infer the type of x: write it, as in (x int) => x"},
+		{"var f any = if true { (x int) => x } else { x => x }", "1:45: cannot infer the type of x: write it, as in (x int) => x"},
+		{"var f = if true { (x int) => x } else { (x, y) => x }", "1:42: cannot infer the type of x: write it, as in (x, y int) => x"},
 		{"var f = Option.Some(x => x)", "1:21: cannot infer the type of x: write it, as in (x int) => x"},
 		{"func g() { x => x }", "1:12: cannot infer the type of x: write it, as in (x int) => x"},
 
@@ -166,6 +179,10 @@ func TestLambdaErrors(t *testing.T) {
 		{"var f Op = x => \"a\"", "1:17: cannot use \"a\" (untyped string constant) as int value in return statement"},
 		{"var f Op = x => { return }", "1:19: not enough return values\n\thave ()\n\twant (int)"},
 		{"var f Op = x => {}", "1:18: missing return"},
+		{"var f = if true { (x int) => x } else { (x string) => x }", "1:9: the branches of the if expression have different types: func(x int) int and func(x string) string"},
+		{"var f = if true { (x int) => x } else { x => \"a\" }", "1:46: cannot use \"a\" (untyped string constant) as int value in return statement"},
+		{"var f = if true { (x int) => x } else { 1 }", "1:9: the branches of the if expression have different types: func(x int) int and untyped int"},
+		{"var f = (if true { (x int) => x } else { nil }).a", "1:49: (if true { (x int) => x } else { nil }).a undefined (type func(x int) int has no field or method a)"},
 		{"var f Op = x => Do(nil)", "1:17: Do(nil) (no value) used as value"},
 		{"func g() { Do(() => 1) }", "1:21: 1 (untyped int constant) is not used"},
 		{"func g() { Do(() => { return 1 }) }", "1:30: too many return values\n\thave (number)\n\twant ()"},
@@ -178,6 +195,8 @@ func TestLambdaErrors(t *testing.T) {
 		{"var x = Filter(users, u => u.Age)", "1:28: cannot use u.Age (variable of type int) as bool value in return statement"},
 		{"func g() { Map(users, u => { y := 1; return u }) }", "1:30: declared and not used: y"},
 		{"func g() { Map(users, u => Do(nil)) }", "1:28: Do(nil) (no value) used as value"},
+		{"func g() { Map(users, u => parse(u.Name)) }", "1:28: too many return values\n\thave (int, error)\n\twant (R)"},
+		{"func g() { Map(users, u => { if u.Age > 1 { return 1, 2 }; return \"a\" }) }", "1:55: too many return values\n\thave (number, number)\n\twant (R)"},
 		{"func g() { Map(users) }", "1:21: not enough arguments in call to Map\n\thave ([]User)\n\twant ([]T, func(T) R)"},
 		{"func g() { Sort((a, b) => a) }", "1:28: not enough arguments in call to Sort\n\thave (unknown type)\n\twant (S, func(a E, b E) int)"},
 		{"var x = Map(users, u => panic(u))", "1:20: cannot infer the type that the lambda returns, because it never does"},

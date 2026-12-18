@@ -161,3 +161,13 @@ func hidden(f func() int, s []int) (int, int) {
 	s[0] = if y := f(); y > 1 { y } else { 2 } // it hides nothing here
 	return if x := f(); x > y { x } else { y }, x
 }
+
+// drops has if expressions whose value nobody uses: what would give their type to
+// nil and to the large constant is the other branch.
+func drops(a bool) {
+	_ = if a { os.Getenv } else { nil }
+	_, b := 1, 2
+	_, b = if a { uint64(b) } else { 1 << 63 }, 3
+	_ = if a { uint64(b) } else { 18446744073709551615 }
+	_ = if a { 1 } else { b + 1 }
+}

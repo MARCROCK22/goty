@@ -1,0 +1,37 @@
+# The errors about lambdas are at their place, also those that go finds.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.go --
+package m
+
+func Map[T, R any](xs []T, f func(T) R) []R { return nil }
+
+func Each(xs []string, f func(int, string)) {}
+-- m.gty --
+package m
+
+import "strconv"
+
+func f(words []string) {
+	g := x => x
+	Map(words, w => w.Len())
+	Map(words, w => strconv.Atoi(w))
+	Map(words, w => { unused := w; return 1 })
+	Each(words, w => println(w))
+	Each(words, (_, w) => w)
+}
+-- want/stderr --
+# example.com/m
+./m.gty:6:2: declared and not used: g
+./m.gty:6:7: cannot infer the type of x: write it, as in (x int) => x
+./m.gty:7:20: w.Len undefined (type string has no field or method Len)
+./m.gty:8:18: too many return values
+	have (int, error)
+	want (R)
+./m.gty:9:20: declared and not used: unused
+./m.gty:10:14: the lambda has 1 parameter, but func(int, string) has 2 (use _ for one that is not necessary)
+./m.gty:11:24: w (variable of type string) is not used

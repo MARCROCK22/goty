@@ -154,3 +154,12 @@ loop:
 	x := if double(1) > 1 { Map([]int{1}, n => { if n > 1 { return errors.New("a") }; return nil }) } else { nil }
 	fmt.Println(x)
 }
+
+// branches has if and match expressions with lambdas, one of which gives its type
+// to the others.
+func branches(l Level, n int) {
+	f := if n > 0 { (x int) => x } else { x => -x }
+	g := match l { Low => x => { return strconv.Quote(strconv.Itoa(x)) }, High => strconv.Itoa }
+	fmt.Println((if n > 1 { f } else { x => x + 1 })(2), g(3), (if n > 1 { (x int) => x } else { nil }) == nil)
+	_ = if n > 0 { () => 1 } else { nil }
+}

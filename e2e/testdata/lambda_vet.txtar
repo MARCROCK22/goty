@@ -1,0 +1,40 @@
+# go vet finds nothing wrong in the translation of lambdas, and what it says of
+# the code in them is at its place.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+func Map[T, R any](xs []T, f func(T) R) []R { return nil }
+
+func f(xs []int, mu *sync.Mutex) func() {
+	names := Map(xs, x => fmt.Sprintf("%s", x))
+	err := func() error { return nil }()
+	Map(names, n => {
+		err := fmt.Errorf("shadow %s", n)
+		return err
+	})
+	time.AfterFunc(0, () => fmt.Printf("%d\n", names))
+	lock := () => { mu.Lock() }
+	ctx := context.Background()
+	stop := () => { <-ctx.Done() }
+	go lock()
+	go stop()
+	x := if err == nil { () => {} } else { () => panic(err) }
+	return () => { x(); return; fmt.Println() }
+}
+-- want/stderr --
+m.gty:13:37: fmt.Sprintf format %s has arg x of wrong type int
+m.gty:19:38: fmt.Printf format %d has arg names of wrong type []string
+m.gty:26:30: unreachable code

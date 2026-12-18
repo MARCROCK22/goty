@@ -230,7 +230,7 @@ type lambdaResults struct {
 	stmts   []ast.Stmt   // the return statements
 	values  [][]*operand // what each one returns
 	failed  bool         // an error was reported
-	quiet   bool         // because of another error, nothing gives their types
+	quiet   bool         // because of another error, they can have no types
 }
 
 // knows reports whether the type of the result i is known.
@@ -324,6 +324,7 @@ func (check *Checker) lambdaReturn(r *lambdaResults, s *ast.ReturnStmt) {
 			check.returnError(s, r.want, values)
 		}
 		r.failed = true
+		r.quiet = true
 		return
 	}
 	check.addReturn(r, s, values)
@@ -436,15 +437,36 @@ func (check *Checker) returnType(info *openExpr, quiet bool) Type {
 // in it, the type that it has by itself.
 func (check *Checker) settle(x *operand) {
 	info := check.openExprOf(x.expr)
-	if info == nil || info.done || info.typ != nil || !x.isValid() {
+	if info == nil || !x.isValid() || !info.hasLambdas(check) {
 		return
 	}
 	if info.lambda != nil {
 		check.decideLambda(x, info, nil, nil)
 		return
 	}
-	if !info.hasLambdas(check) {
-		return
+	if info.hasBranches() {
+		leaves := info.leaves(check, nil)
+		lambdas := func(f func(v *operand, info *openExpr)) {
+			for _, v := range leaves {
+				if inner := check.openExprOf(v.expr); inner != nil && inner.lambda != nil {
+					f(v, inner)
+				}
+			}
+		}
+		if info.typ == nil {
+			// Those that say the types of their parameters can give the others theirs.
+			lambdas(func(v *operand, inner *openExpr) {
+				if inner.lambda.typed {
+					check.decideLambda(v, inner, nil, nil)
+				}
+			})
+			info.typ = check.commonType(leaves)
+		}
+		if info.typ != nil {
+			x.typ_ = info.typ
+			lambdas(func(v *operand, inner *openExpr) { check.decideLambda(v, inner, info.typ, nil) })
+			return
+		}
 	}
 	for _, v := range info.values {
 		check.settle(v)
@@ -489,17 +511,21 @@ func (check *Checker) finishStmt(delayed, exprs, errors int) {
 // from the given one on. failed tells whether an error was reported that can be
 // why they have none.
 func (check *Checker) finishLambdas(from int, failed bool) {
-	for i := from; i < len(check.openExprList); i++ { // there can be more lambdas in them
-		info := check.openExprList[i]
-		if info.lambda == nil || info.done || check.openExprs[info.expr] != info {
-			continue
+	for from < len(check.openExprList) {
+		exprs := check.openExprList[from:]
+		from = len(check.openExprList) // there can be more lambdas in them
+		// An expression comes after the ones in its branches or its data.
+		for _, info := range slices.Backward(exprs) {
+			if check.openExprs[info.expr] != info {
+				continue
+			}
+			x := operand{mode_: value, expr: info.expr, typ_: Typ[Invalid]}
+			if failed && info.lambda != nil && !info.done {
+				check.decideLambda(&x, info, Typ[Invalid], nil)
+			} else if !failed {
+				check.settle(&x)
+			}
 		}
-		x := operand{mode_: value, expr: info.expr, typ_: Typ[Invalid]}
-		var T Type
-		if failed {
-			T = Typ[Invalid]
-		}
-		check.decideLambda(&x, info, T, nil)
 	}
 }
 

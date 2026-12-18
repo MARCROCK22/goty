@@ -1,0 +1,29 @@
+# goty fmt formats lambdas.
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+import "slices"
+
+type User struct { Name string; Age int }
+
+func Sort(users []User) {
+	slices.SortFunc(users, ( a,b )=>a.Age-b.Age)
+	slices.SortFunc(users, (a, b) => { return a.Age - b.Age })
+	slices.IndexFunc(users, (u)=>u.Age>18)
+	slices.IndexFunc(users, u=>{
+	return u.Age>18 })
+}
+-- match/stdout --
+^-	slices\.SortFunc\(users, \( a,b \)=>a\.Age-b\.Age\)$
+^\+	slices\.SortFunc\(users, \(a, b\) => a\.Age - b\.Age\)$
+^ 	slices\.SortFunc\(users, \(a, b\) => \{ return a\.Age - b\.Age \}\)$
+^\+	slices\.IndexFunc\(users, \(u\) => u\.Age > 18\)$
+^\+	slices\.IndexFunc\(users, u => \{$
+^\+		return u\.Age > 18$
+^\+	\}\)$

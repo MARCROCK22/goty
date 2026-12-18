@@ -279,4 +279,46 @@ loop:
 	fmt.Println(x)
 }
 
+// branches has if and match expressions with lambdas, one of which gives its type
+// to the others.
+func branches(l Level, n int) {
+	var f func(x int) int
+	if n > 0 {
+		f = func(x int) int { return x }
+	} else {
+		f = func(x int) int { return -x }
+	}
+	var g func(i int) string
+	switch l {
+	case LevelLow:
+		g = func(x int) string { return strconv.Quote(strconv.Itoa(x)) }
+	case LevelHigh:
+		g = strconv.Itoa
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Level(%d)", l))
+	}
+	var tmp1 func(x int) int
+	if n > 1 {
+		tmp1 = f
+	} else {
+		tmp1 = func(x int) int { return x + 1 }
+	}
+	tmp2 := tmp1(2)
+	tmp3 := g(3)
+	var tmp4 func(x int) int
+	if n > 1 {
+		tmp4 = func(x int) int { return x }
+	} else {
+		tmp4 = nil
+	}
+	fmt.Println(tmp2, tmp3, tmp4 == nil)
+	var tmp5 func() int
+	if n > 0 {
+		tmp5 = func() int { return 1 }
+	} else {
+		tmp5 = nil
+	}
+	_ = tmp5
+}
+
 type tmpType1 = User

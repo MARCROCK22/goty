@@ -1,0 +1,37 @@
+# Lambdas in a file with C code.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+/*
+typedef struct { int x; } point;
+static int twice(int n) { return n * 2; }
+*/
+import "C"
+
+import "fmt"
+
+func Map[T, R any](xs []T, f func(T) R) []R {
+	var rs []R
+	for _, x := range xs {
+		rs = append(rs, f(x))
+	}
+	return rs
+}
+
+var ops = []func(C.int) C.int{n => C.twice(n), (n) => { return n + 1 }}
+
+func main() {
+	points := Map([]int{1, 2}, n => C.point{x: C.int(n)})
+	fmt.Println(Map(points, p => p.x), Map(ops, op => op(5)))
+	f := (p C.point) => C.twice(p.x)
+	fmt.Println(f(points[1]))
+}
+-- want/stdout --
+[1 2] [10 6]
+4

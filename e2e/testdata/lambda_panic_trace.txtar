@@ -1,0 +1,33 @@
+# The lines of a stack trace are those of the source, also in lambdas.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+func each(xs []int, f func(int) int) {
+	for _, x := range xs {
+		f(x)
+	}
+}
+
+func main() {
+	xs := []int{0, 1, 0}
+	each(xs, x =>
+		xs[x] + x +
+			xs[0])
+	each(xs, x => { return x }); each(
+		xs, x =>
+			100 / x)
+}
+-- match/stderr --
+^panic: runtime error: integer divide by zero$
+^main\.main\.func3\(
+^\t\$WORK/main\.gty:16
+^main\.each\(
+^\t\$WORK/main\.gty:5
+^main\.main\(
+^\t\$WORK/main\.gty:14
