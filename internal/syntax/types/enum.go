@@ -63,6 +63,9 @@ func EnumOf(t Type) *Enum {
 // Obj returns the name of the type.
 func (e *Enum) Obj() *TypeName { return e.obj }
 
+// Decl returns the declaration of the enum.
+func (e *Enum) Decl() *ast.EnumDecl { return e.decl }
+
 // Variants returns the variants in the order of the declaration.
 func (e *Enum) Variants() []*Variant { return e.variants }
 
@@ -91,10 +94,42 @@ func (e *Enum) Variant(name string) *Variant {
 	return nil
 }
 
-func (v *Variant) Name() string     { return v.decl.Name.Name }
-func (v *Variant) Enum() *Enum      { return v.enum }
-func (v *Variant) Obj() Object      { return v.obj }
-func (v *Variant) Params() []string { return v.params }
+// VariantOf returns the variant that obj, its constant or its type, is in Go. It
+// returns nil if obj is something else.
+func VariantOf(obj Object) *Variant {
+	if obj == nil || obj.Pkg() == nil {
+		return nil
+	}
+	find := func(e *Enum) *Variant {
+		if e != nil {
+			for _, v := range e.variants {
+				if v.obj == obj {
+					return v
+				}
+			}
+		}
+		return nil
+	}
+	switch obj := obj.(type) {
+	case *Const:
+		return find(EnumOf(obj.typ))
+	case *TypeName:
+		for i := range obj.name {
+			if enum, _ := obj.pkg.scope.Lookup(obj.name[:i]).(*TypeName); enum != nil {
+				if v := find(EnumOf(enum.typ)); v != nil {
+					return v
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (v *Variant) Name() string       { return v.decl.Name.Name }
+func (v *Variant) Decl() *ast.Variant { return v.decl }
+func (v *Variant) Enum() *Enum        { return v.enum }
+func (v *Variant) Obj() Object        { return v.obj }
+func (v *Variant) Params() []string   { return v.params }
 
 // String returns the variant as in an expression: Level.Warn.
 func (v *Variant) String() string { return v.enum.obj.name + "." + v.Name() }

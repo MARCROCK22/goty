@@ -37,7 +37,6 @@ import (
 
 	"goty/internal/load"
 	"goty/internal/syntax/scanner"
-	"goty/internal/syntax/types"
 	"goty/internal/transpile"
 )
 
@@ -143,6 +142,9 @@ type document struct {
 
 	seen   []byte            // the text when it was last brought up to date
 	plain  []byte            // the last text found to have no syntax of goty
+	names  *transpile.Names  // those in text, when something last looked at it
+	named  []byte            // that text
+	known  *transpile.Names  // what enumNames knows of names
 	parsed *transpile.Source // of the text, if something needs it
 
 	// fromGopls has the parameters of gopls's last publishDiagnostics for the
@@ -170,6 +172,7 @@ type proxy struct {
 	trigger *document   // the reload trigger, while open in gopls: see reloadWorkspace
 	expand  bool        // gopls's expandWorkspaceToModule setting
 	types   *typeLoader // for the documents whose translation depends on types
+	enums   *enumNames
 
 	// publishing is held to send diagnostics of documents with syntax of goty,
 	// so that old ones do not get to the editor after new ones.
@@ -209,6 +212,7 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 		actions:  map[string]<-chan any{},
 	}
 	p.types = newTypeLoader(p)
+	p.enums = &enumNames{p: p}
 	p.toServer = renamer{from: ".goty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -917,17 +921,23 @@ func (p *proxy) read(path string) *document {
 	return d
 }
 
-// gotySource returns the source of d, or nil if it has no syntax of goty.
+// gotySource returns the source of d, or nil if it has no syntax of goty. Then
+// the document has its names too.
 func (p *proxy) gotySource(d *document) *transpile.Source {
 	if d.plain != nil && bytes.Equal(d.plain, d.text) {
 		return nil
 	}
-	if src := p.parse(d); src.HasGoty() {
+	src := p.parse(d)
+	if d.names == nil || !bytes.Equal(d.named, d.text) {
+		d.names, d.named = src.Names(), d.text
+	}
+	if src.HasGoty() {
 		d.plain = nil
 		return src
 	}
-	d.plain = d.text
-	p.dropParsed(d)
+	if d.plain = d.text; !p.enums.used(d) {
+		p.dropParsed(d)
+	}
 	return nil
 }
 
@@ -998,12 +1008,17 @@ func (p *proxy) syncTyped(m *module) {
 // to the document, or nil if it is a copy.
 func (p *proxy) translate(d *document) ([]byte, *translation) {
 	src := p.gotySource(d)
+	p.enums.changed(d)
+	usesEnums := p.enums.used(d)
+	if src == nil && usesEnums {
+		src = p.parse(d)
+	}
 	if src == nil {
 		p.types.forget(d)
 		return d.text, nil
 	}
 	enc := p.encoding()
-	res, info, loadErr, err := p.lower(d, src)
+	res, info, loadErr, err := p.lower(d, src, usesEnums)
 	var tr *translation
 	var problems scanner.ErrorList
 	if err != nil {
@@ -1027,22 +1042,24 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 	return tr.out.text, tr
 }
 
-// lower translates src, the source of d. If the translation depends on types,
-// info is what is known of them, if it is something, and loadErr what is wrong
-// with them.
-func (p *proxy) lower(d *document, src *transpile.Source) (res *transpile.Result, info *load.Info, loadErr, err error) {
+// lower translates src, the source of d. If the translation depends on types, as
+// it does if typed is set, info is what is known of them, if it is something, and
+// loadErr what is wrong with them.
+func (p *proxy) lower(d *document, src *transpile.Source, typed bool) (res *transpile.Result, info *load.Info, loadErr, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("%v\n%s", e, debug.Stack())
 		}
 	}()
-	res, err = src.Translate(transpile.Editor, nil)
-	if !errors.Is(err, transpile.ErrNeedTypes) {
-		p.types.forget(d)
-		return res, nil, nil, err
+	if !typed {
+		res, err = src.Translate(transpile.Editor, nil)
+		if !errors.Is(err, transpile.ErrNeedTypes) {
+			p.types.forget(d)
+			return res, nil, nil, err
+		}
 	}
 	info, loadErr = p.types.info(d)
-	known := &transpile.Types{Info: new(types.Info)} // nothing
+	known := &transpile.Types{Info: transpile.NewInfo()} // nothing
 	if info != nil {
 		known = &info.Types
 	}
@@ -1121,6 +1138,7 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 
 	if !p.isVirtual(d) {
 		p.types.edited(d.goPath, d.seen, nil)
+		p.enums.changed(d)
 		p.types.forget(d)
 		p.dropParsed(d)
 		d.seen = nil

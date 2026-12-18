@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"goty/internal/transpile"
@@ -27,6 +28,7 @@ type pending struct {
 	exact bool
 	// positions are those of a selectionRange request.
 	positions []position
+	hover     *enumHover
 }
 
 // errAddedCode is the answer to a request for a change that goty-lsp cannot
@@ -38,8 +40,12 @@ var errAddedCode = errors.New("goty-lsp cannot make this change: it is in code t
 // It reports false if it does not have to go to gopls, because the answer is
 // null.
 func (p *proxy) mapRequest(m message, body []byte) ([]byte, bool) {
+	var hover *enumHover
+	if m.Method == "textDocument/hover" {
+		hover = p.enumHover(m)
+	}
 	p.mu.Lock()
-	q := &pending{method: m.Method, all: p.translations, exact: true}
+	q := &pending{method: m.Method, all: p.translations, exact: true, hover: hover}
 	enc := p.enc
 	p.mu.Unlock()
 	if len(q.all) == 0 {
@@ -71,6 +77,12 @@ func (p *proxy) mapRequest(m message, body []byte) ([]byte, bool) {
 		for _, e := range list {
 			pos, _ := positionIn(object(e))
 			q.positions = append(q.positions, pos)
+		}
+		if name, ok := params["newName"].(string); ok {
+			pos, _ := positionIn(object(params["position"]))
+			if n := q.tr.nameAt(pos, enc); n != nil {
+				params["newName"] = q.tr.renamed(n, name)
+			}
 		}
 		w := &mapper{enc: enc, find: q.find}
 		w.object(params, q.tr)
@@ -114,10 +126,14 @@ func (p *proxy) mapResponse(m message, body []byte) []byte {
 	if q == nil || len(m.Result) == 0 || string(m.Result) == "null" {
 		return body
 	}
-	if q.tr == nil && !bytes.Contains(m.Result, []byte(`.go"`)) {
+	if q.tr == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body // nothing about a file of goty
 	}
-	result, ok := decode(m.Result)
+	data := []byte(m.Result)
+	if q.method != "textDocument/completion" && bytes.Contains(data, []byte(transpile.EditorMethod)) {
+		data = withoutInterfaces(data)
+	}
+	result, ok := decode(data)
 	if !ok {
 		return body
 	}
@@ -173,6 +189,10 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		if _, ok := w.value(result, q.tr); !ok {
 			delete(obj, "range")
 		}
+		if text := object(obj["contents"]); q.hover != nil && text["kind"] == "markdown" {
+			s, _ := text["value"].(string)
+			text["value"] = q.hover.describe(s)
+		}
 		return result, nil
 
 	case "textDocument/completion":
@@ -224,11 +244,21 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			return result, nil
 		}
 
+	case "textDocument/prepareRename":
+		if r, ok := rangeIn(object(obj["range"])); ok && q.tr != nil {
+			if n := q.tr.nameInOut(r, enc); n != nil {
+				obj["placeholder"] = string(q.tr.src[n.src:n.srcEnd])
+			}
+		}
+
 	case "textDocument/rename":
 		w.names = true
 	}
 
 	result, ok := w.value(result, q.tr)
+	if w.badName != "" {
+		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
+	}
 	if w.inexact {
 		return nil, errAddedCode
 	}

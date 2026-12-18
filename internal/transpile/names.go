@@ -2,7 +2,6 @@ package transpile
 
 import (
 	"bytes"
-	"go/token"
 	"path"
 	"slices"
 	"strconv"
@@ -59,7 +58,7 @@ func (f *Source) Names() *Names {
 				uses[typeName(node.Recv.List[0].Type)] = true
 			}
 		case *ast.SelectorExpr:
-			if name := typeName(node.X); token.IsExported(node.Sel.Name) && !imports[name] {
+			if name := typeName(node.X); !imports[name] {
 				uses[name] = true
 			}
 		}

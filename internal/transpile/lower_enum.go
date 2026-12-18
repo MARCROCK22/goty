@@ -336,7 +336,18 @@ func (l *lowerer) enumMethods(d *ast.EnumDecl, enum *types.Enum, tparams []strin
 
 // editorMethod returns the name of the interface that an Editor translation
 // has for m, a method of an enum.
-func editorMethod(m *types.EnumMethod) string { return EditorPrefix + "Method_" + m.Name() }
+func editorMethod(m *types.EnumMethod) string {
+	enum := types.EnumOf(m.Func().Signature().Recv().Type())
+	return EditorMethod + enum.Obj().Name() + EditorMethodSep + m.Func().Name()
+}
+
+// The name of the interface that an Editor translation has for a method of an
+// enum with data is EditorMethod, the name of the enum, EditorMethodSep and the
+// name of the method. The separator is a letter for Go.
+const (
+	EditorMethod    = EditorPrefix + "Method" + EditorMethodSep
+	EditorMethodSep = "ꓸ"
+)
 
 // signatureText returns the code for the type t in the signature of a function,
 // whose type parameters are tparams, at the top level of the file.

@@ -186,6 +186,7 @@ func header(text []byte) []byte {
 // changedOnDisk tells that a .go file that is not open, or one that says how to
 // build the packages, is another one or does not exist anymore.
 func (t *typeLoader) changedOnDisk(path string) {
+	t.p.enums.goChanged(path)
 	if len(t.modules) == 0 {
 		return
 	}
@@ -290,16 +291,24 @@ func (t *typeLoader) load(m *module) {
 		slices.Sort(patterns)
 		patterns = slices.Compact(patterns)
 	}
+	// The documents can change while it loads.
+	names, texts := make(map[string]string), make(map[string][]byte)
+	for path, d := range goty {
+		names[path], texts[path] = d.goty, d.text
+	}
 	overlay, remove, err := t.overlay(goty)
 	cfg := load.Config{
-		Go:       "go",
-		Dir:      m.dir,
-		Env:      slices.Concat(os.Environ(), t.env, []string{"PWD=" + m.dir}),
-		Flags:    t.flags,
-		Overlay:  overlay,
-		Fset:     t.fset,
-		IsGoty:   func(path string) bool { return goty[path] != nil },
-		Source:   t.p.source,
+		Go:      "go",
+		Dir:     m.dir,
+		Env:     slices.Concat(os.Environ(), t.env, []string{"PWD=" + m.dir}),
+		Flags:   t.flags,
+		Overlay: overlay,
+		Fset:    t.fset,
+		IsGoty:  func(path string) bool { return goty[path] != nil },
+		Source:  t.p.source,
+		LoadSource: func(path string) *transpile.Source {
+			return transpile.Parse(token.NewFileSet(), names[path], texts[path])
+		},
 		ReadFile: t.read,
 	}
 	go func() {
@@ -391,9 +400,10 @@ func (t *typeLoader) prepare(docs []*document) {
 		})
 	}
 	wg.Wait()
+	t.p.enums.opened(docs)
 	modules := make(map[*module]bool)
 	for i, d := range docs {
-		if needs[i] {
+		if needs[i] || t.p.enums.used(d) {
 			m := t.module(d)
 			m.docs[d] = true
 			modules[m] = true
@@ -492,6 +502,7 @@ func (t *typeLoader) goNotification(method, path string, params json.RawMessage)
 	case "textDocument/didClose":
 		delete(t.files, path)
 	}
+	t.p.enums.goChanged(path)
 	if len(t.modules) > 0 {
 		text, err := t.read(path)
 		if err != nil {
