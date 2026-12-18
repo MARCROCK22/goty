@@ -1,10 +1,21 @@
 {
-	"$comment": "Go's rules are right for if expressions. Syntax with new words gets its own rules here.",
+	"$comment": "Go's rules are right for if expressions. What Go does not have gets its own rules here: injections, because Go's rules for blocks include Go's, not these.",
 	"name": "Goty",
 	"scopeName": "source.goty",
 	"patterns": [
 		{
 			"include": "source.go"
 		}
-	]
+	],
+	"injections": {
+		"R:source.goty - string - comment": {
+			"patterns": [
+				{
+					"comment": "The operator that returns the error of a call",
+					"match": "\\?",
+					"name": "keyword.operator.try.goty"
+				}
+			]
+		}
+	}
 }

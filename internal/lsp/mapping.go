@@ -140,14 +140,16 @@ func (t *translation) describe(msg string) string {
 	}
 	return addedName.ReplaceAllStringFunc(msg, func(name string) string {
 		for _, s := range t.m.Segments() {
-			if s.Copied || s.SrcLen == 0 || string(t.out.text[s.Out:s.Out+s.OutLen]) != name {
+			// A call with a "?" can have several values.
+			names := strings.Split(string(t.out.text[s.Out:s.Out+s.OutLen]), ", ")
+			if s.Copied || s.SrcLen == 0 || !slices.Contains(names, name) {
 				continue
 			}
 			src := string(t.src[s.Src : s.Src+s.SrcLen])
 			if len(src) <= 60 && !strings.Contains(src, "\n") {
 				return src
 			}
-			return "if expression"
+			return "expression"
 		}
 		return name
 	})
