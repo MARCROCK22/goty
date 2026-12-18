@@ -890,14 +890,6 @@ func (check *Checker) decideVariant(x *operand, info *openExpr, T Type) {
 	check.recordOpenExpr(x.expr, info.typ)
 }
 
-// skipVariant is called when x is assigned to a variable whose type has an
-// error.
-func (check *Checker) skipVariant(x *operand) {
-	if info := check.openExprOf(x.expr); info != nil && info.variant != nil && info.typ == nil {
-		info.done = true
-	}
-}
-
 // verifyVariant checks that the type arguments that the data of a variant give
 // satisfy their constraints.
 func (check *Checker) verifyVariant(info *openExpr) {

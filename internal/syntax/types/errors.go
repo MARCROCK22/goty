@@ -41,6 +41,8 @@ type error_ struct {
 	desc  []errorDesc
 	code  Code
 	soft  bool // TODO(gri) eventually determine this from an error code
+
+	partial bool // goty: infer returns the type arguments that it knows, even if it does not know them all
 }
 
 // newError returns a new error_ with the given error code.
@@ -155,6 +157,7 @@ func (err *error_) report() {
 // handleError should only be called by error_.report.
 func (check *Checker) handleError(index int, posn positioner, code Code, msg string, soft bool) {
 	assert(code != 0)
+	check.errors++ // goty:
 
 	if index == 0 {
 		// If we are encountering an error while evaluating an inherited

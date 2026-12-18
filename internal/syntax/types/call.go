@@ -188,6 +188,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 		check.record(x)
 	} else {
 		check.exprOrType(x, call.Fun, true)
+		check.settle(x) // goty:
 	}
 	// x.typ may be generic
 
@@ -534,6 +535,7 @@ func (check *Checker) arguments(call *ast.CallExpr, sig *Signature, targs []Type
 
 	// check argument count
 	if nargs != npars {
+		check.giveLambdas(sig, args) // goty:
 		var at positioner = call
 		qualifier := "not enough"
 		if nargs > npars {
@@ -626,6 +628,7 @@ func (check *Checker) arguments(call *ast.CallExpr, sig *Signature, targs []Type
 
 	// infer missing type arguments of callee and function arguments
 	if len(tparams) > 0 {
+		check.inferLambdas(call, tparams, targs, sigParams, args) // goty:
 		err := check.newError(CannotInferTypeArgs)
 		targs = check.infer(call, tparams, targs, sigParams, args, false, err)
 		if targs == nil {
@@ -1056,7 +1059,9 @@ func (check *Checker) use1(e ast.Expr, lhs bool) bool {
 			check.usedVars[v] = v_used // restore v.used
 		}
 	default:
+		open := len(check.openExprList)
 		check.rawExpr(nil, &x, e, nil, true)
+		check.finishLambdas(open, true) // goty: nothing will give them a type
 	}
 	return x.isValid()
 }

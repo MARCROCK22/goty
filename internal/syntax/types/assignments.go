@@ -22,15 +22,21 @@ import (
 // Use T == nil to indicate assignment to an untyped blank identifier.
 // If the assignment check fails, x.mode is set to invalid.
 func (check *Checker) assignment(x *operand, T Type, context string) {
-	// goty: each branch of an if or match expression is assigned to T, and a
-	// variant of a generic enum takes its type.
-	if T != nil && x.isValid() {
+	// goty: each branch of an if or match expression is assigned to T, and
+	// lambdas and variants of a generic enum take its type.
+	if x.isValid() {
 		if info := check.openExprOf(x.expr); info != nil {
-			if info.variant == nil {
+			switch {
+			case T == nil:
+				check.settle(x)
+			case info.lambda != nil:
+				check.decideLambda(x, info, T, nil)
+			case info.variant != nil:
+				check.decideVariant(x, info, T)
+			default:
 				check.assignBranches(x, info, T, context)
 				return
 			}
-			check.decideVariant(x, info, T)
 		}
 	}
 
@@ -167,6 +173,10 @@ func (check *Checker) initConst(lhs *Const, x *operand) {
 // or Typ[Invalid] in case of an error.
 // If the initialization check fails, x.mode is set to invalid.
 func (check *Checker) initVar(lhs *Var, x *operand, context string) {
+	if lhs.typ == nil {
+		check.settle(x) // goty:
+	}
+
 	// goty: an expression without a type, such as an if expression whose
 	// branches do not agree on one, can be assigned to a variable that has one.
 	undecided := lhs.typ != nil && check.openExprOf(x.expr) != nil
@@ -174,7 +184,7 @@ func (check *Checker) initVar(lhs *Var, x *operand, context string) {
 		if lhs.typ == nil {
 			lhs.typ = Typ[Invalid]
 		} else {
-			check.skipVariant(x) // goty:
+			check.skipOpenExpr(x) // goty:
 		}
 		x.invalidate()
 		return
@@ -272,6 +282,7 @@ func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, context string) {
 	T := check.lhsVar(lhs) // nil if lhs is _
 	if !isValid(T) {
 		if x != nil {
+			check.skipOpenExpr(x) // goty:
 			x.invalidate()
 		} else {
 			check.use(rhs)

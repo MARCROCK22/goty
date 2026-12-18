@@ -1135,6 +1135,9 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 		x.mode_ = commaok
 		x.typ_ = T
 
+	case *ast.LambdaExpr: // goty:
+		check.lambdaExpr(x, e)
+
 	case *ast.IfExpr: // goty:
 		check.ifExpr(T, x, e)
 		if !x.isValid() {

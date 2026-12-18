@@ -22,9 +22,10 @@ import (
 // Anywhere else the branches decide: see commonType. The arms of a match
 // expression are its branches.
 //
-// The other ones are the variants of a generic enum, if the code does not say
-// its type arguments. The expression has the type of the variable, if it is an
-// instance of the enum, or that which the data of the variant give it:
+// The other ones are lambdas, see lambda.go, and the variants of a generic enum,
+// if the code does not say its type arguments. A variant has the type of the
+// variable, if it is an instance of the enum, or that which the data of the
+// variant give it:
 //
 //	var o Option[float64] = Option.Some(1)
 //	o := Option.Some(1) // an Option[int]
@@ -35,7 +36,8 @@ import (
 // (see finishOpenExprs).
 type openExpr struct {
 	expr    ast.Expr
-	variant *Variant   // nil if it is an if or match expression
+	variant *Variant   // if it is one, or nil
+	lambda  *lambda    // if it is one, or nil; with neither, it is an if or match expression
 	values  []*operand // of the branches, or the data of the variant
 	typ     Type       // the type the values decide, or nil; the final one when done
 	done    bool       // the expression has its final type
@@ -59,6 +61,9 @@ func (check *Checker) addOpenExpr(x *operand, info *openExpr) {
 	check.openExprs[info.expr] = info
 	check.openExprList = append(check.openExprList, info)
 }
+
+// hasBranches reports whether it is an if or match expression.
+func (info *openExpr) hasBranches() bool { return info.variant == nil && info.lambda == nil }
 
 // openExprOf returns the information on e, which may have parentheses, if it
 // is an expression whose type depends on where it is.
@@ -117,7 +122,7 @@ func (check *Checker) branches(x *operand, e ast.Expr, values []*operand) {
 func (info *openExpr) leaves(check *Checker, list []*operand) []*operand {
 	for _, v := range info.values {
 		switch inner := check.openExprOf(v.expr); {
-		case inner != nil && inner.variant == nil:
+		case inner != nil && inner.hasBranches():
 			list = inner.leaves(check, list)
 		case v.isValid() && (inner != nil || isValid(v.typ())):
 			list = append(list, v)
@@ -175,6 +180,9 @@ func (check *Checker) canAssignAll(values []*operand, T Type) bool {
 func (check *Checker) canAssign(v *operand, T Type) bool {
 	if info := check.openExprOf(v.expr); info != nil && info.variant != nil && !info.done && EnumOf(T) == info.variant.enum {
 		return true // if its data cannot, that is a better error
+	} else if info != nil && info.lambda != nil && !info.done {
+		sig := signatureOf(T)
+		return sig != nil && sig.params.Len() == len(info.lambda.params)
 	}
 	w := *v
 	if !isValid(w.typ()) {
@@ -229,6 +237,10 @@ func (check *Checker) convertOpenExpr(x *operand, info *openExpr, T Type) bool {
 	if !x.isValid() {
 		return false
 	}
+	if info.lambda != nil {
+		check.decideLambda(x, info, T, nil)
+		return !x.isValid()
+	}
 	if info.variant != nil {
 		check.decideVariant(x, info, T)
 		return !x.isValid()
@@ -258,6 +270,24 @@ func (check *Checker) compareOpenExpr(x, y *operand) {
 // assigned.
 func (check *Checker) hasNoType(x *operand) bool {
 	return check.undecided && !isValid(x.typ()) && check.openExprOf(x.expr) != nil
+}
+
+// skipOpenExpr is called when x is assigned to a variable whose type has an
+// error.
+func (check *Checker) skipOpenExpr(x *operand) {
+	info := check.openExprOf(x.expr)
+	switch {
+	case info == nil || info.done:
+	case info.lambda != nil:
+		v := *x
+		check.decideLambda(&v, info, Typ[Invalid], nil)
+	case info.variant != nil:
+		info.done = info.typ == nil
+	default:
+		for _, v := range info.values {
+			check.skipOpenExpr(v)
+		}
+	}
 }
 
 // recordOpenExpr records the final type of e, an expression that may have
@@ -298,6 +328,8 @@ func (check *Checker) finishOpenExprs() {
 		x := operand{mode_: value, expr: info.expr, typ_: info.typ}
 		switch {
 		case info.done:
+		case info.lambda != nil: // in an expression with an error
+			check.decideLambda(&x, info, Typ[Invalid], nil)
 		case info.variant != nil:
 			check.decideVariant(&x, info, nil)
 		case info.typ == nil:
@@ -337,7 +369,7 @@ func (check *Checker) nilOpenExpr(x *operand) {
 func (info *openExpr) markDone(check *Checker) {
 	info.done = true
 	for _, v := range info.values {
-		if inner := check.openExprOf(v.expr); inner != nil && inner.variant == nil {
+		if inner := check.openExprOf(v.expr); inner != nil && inner.hasBranches() {
 			inner.markDone(check)
 		}
 	}
@@ -347,6 +379,11 @@ func (info *openExpr) markDone(check *Checker) {
 // have different types.
 func (check *Checker) mismatchedBranches(info *openExpr) {
 	values := info.leaves(check, nil)
+	for _, v := range values {
+		if inner := check.openExprOf(v.expr); inner != nil && inner.lambda != nil && inner.typ == nil {
+			return // an error was reported for the lambda
+		}
+	}
 	first := values[0]
 	other := first
 	for _, v := range values[1:] {
@@ -388,6 +425,8 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	at := atPos(e.Question)
 	if check.sig == nil {
 		check.error(at, InvalidCall, "cannot use ? outside a function")
+	} else if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
+		check.error(at, InvalidCall, "cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one")
 	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
 		check.error(at, InvalidCall, "cannot use ? in a function whose last result is not error")
 	}
