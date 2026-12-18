@@ -1,0 +1,22 @@
+# The user's line directives still count.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+func f(i int) int { return []int{1}[i] }
+
+func main() {
+//line gen.y:40
+	n := if true { f(
+		1) } else { 2 }
+	println(n)
+}
+-- match/stderr --
+^main\.f\(
+^\t\$WORK/main\.goty:3
+^\t\$WORK/gen\.y:40 \+0x[0-9a-f]+$

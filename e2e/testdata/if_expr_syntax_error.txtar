@@ -1,0 +1,20 @@
+# A syntax error in goty's syntax is reported as one of Go, without the rest of
+# the package.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+func f(ok bool) int {
+	x := if ok { 1 }
+	return if ok { 1; 2 } else { x }
+}
+
+func g() int { return "g" }
+-- match/stderr --
+^# example\.com/m$
+^(vet: )?\./lib\.goty:4:18: syntax error: 

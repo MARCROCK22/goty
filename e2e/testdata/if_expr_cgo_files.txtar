@@ -1,0 +1,22 @@
+# Files with C code named on the command line.
+requires cgo
+goty run one.goty two.goty
+-- one.goty --
+package main
+
+// static double half(double x) { return x / 2; }
+import "C"
+
+func main() {
+	x := if true { C.half(5) } else { 0 }
+	println(name(float64(x)))
+}
+-- two.goty --
+package main
+
+func name(x float64) string {
+	s := if x > 2 { "big" } else { "small" }
+	return s
+}
+-- want/stderr --
+big

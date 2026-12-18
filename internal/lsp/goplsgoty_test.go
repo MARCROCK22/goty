@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"goty/internal/testutil"
 )
 
 // A gotySession is a session with the real gopls about documents with syntax of
@@ -489,4 +491,46 @@ func TestGoplsGotyPlaces(t *testing.T) {
 	s.waitHover("mod/x.goty", "var n| = if", "var n int")
 	s.notify("shutdown", nil)
 	_ = served
+}
+
+// TestGoplsGotyCgo checks documents whose types come from C code.
+func TestGoplsGotyCgo(t *testing.T) {
+	if !testutil.CgoWorks() {
+		t.Skip("cgo is not available")
+	}
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"c.goty": `package m
+
+// static int one(void) { return 1; }
+import "C"
+
+func One(ok bool) C.int {
+	n := if ok { C.one() } else { 2 }
+	return n
+}
+`,
+	})
+	s.open("c.goty")
+	s.waitHover("c.goty", "n| := if", "var n _Ctype_int")
+	s.wait("c.goty")
+
+	// Other C code, and another use of it.
+	s.edit("c.goty", "return 1; }", "return 1; }\n// static double half(int x) { return x / 2.0; }")
+	s.edit("c.goty", "\treturn n\n", "\th := if ok { C.half(n) } else { 0 }\n\tprintln(h)\n\treturn n\n")
+	s.wait("c.goty")
+	// gopls finds out when somebody asks it to.
+	var lenses []struct {
+		Command json.RawMessage `json:"command"`
+	}
+	json.Unmarshal(s.call("textDocument/codeLens", map[string]any{"textDocument": map[string]any{"uri": s.uri("c.goty")}}), &lenses)
+	for _, l := range lenses {
+		if strings.Contains(string(l.Command), "regenerate_cgo") {
+			s.call("workspace/executeCommand", l.Command)
+		}
+	}
+	s.waitHover("c.goty", "h| := if", "var h _Ctype_double")
+	s.edit("c.goty", "{ 0 }", `{ "a" }`)
+	s.wait("c.goty", `c.goty:9:if ok { C.half(n) } else { "a" }: the branches of the if expression have different types: C.double and untyped string`)
+	s.stop(served)
 }

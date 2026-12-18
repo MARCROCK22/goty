@@ -263,3 +263,17 @@ func ModuleRoot() (string, error) {
 		dir = parent
 	}
 }
+
+// CgoWorks reports whether go can build packages with C code here.
+func CgoWorks() bool {
+	out, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) != 2 || fields[0] != "1" {
+		return false
+	}
+	_, err = exec.LookPath(fields[1])
+	return err == nil
+}

@@ -56,23 +56,12 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	}
 
 	x.expr = e
-	valid := 0
-	for _, v := range info.values {
-		if v.isValid() {
-			valid++
-			*x = *v
-		}
-	}
-	if valid == 0 {
+	if !info.values[0].isValid() && !info.values[1].isValid() {
 		return // x is invalid
 	}
-	x.expr = e
 	x.mode_ = value
 	x.val = nil
-	if valid == 1 {
-		// An error was reported. Go on with the type of the good branch.
-		return
-	}
+	// If an error was reported for one branch, this goes on with the other.
 	info.typ = check.commonType(info.leaves(check, nil))
 	x.typ_ = info.typ
 	if info.typ == nil {
@@ -87,7 +76,7 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 }
 
 // ifInfoOf returns the information on e, which may have parentheses, if it is
-// an if expression whose branches are both valid.
+// an if expression with a valid branch.
 func (check *Checker) ifInfoOf(e ast.Expr) *ifInfo {
 	if e, ok := ast.Unparen(e).(*ast.IfExpr); ok {
 		return check.ifExprs[e]
@@ -96,12 +85,13 @@ func (check *Checker) ifInfoOf(e ast.Expr) *ifInfo {
 }
 
 // leaves appends to list the values that the expression can give, with those
-// of the if expressions in its branches.
+// of the if expressions in its branches, and without those for which an error
+// was reported.
 func (info *ifInfo) leaves(check *Checker, list []*operand) []*operand {
 	for _, v := range info.values {
 		if inner := check.ifInfoOf(v.expr); inner != nil {
 			list = inner.leaves(check, list)
-		} else {
+		} else if v.isValid() && isValid(v.typ()) {
 			list = append(list, v)
 		}
 	}
@@ -116,7 +106,7 @@ func (info *ifInfo) leaves(check *Checker, list []*operand) []*operand {
 func (check *Checker) commonType(values []*operand) Type {
 	var types []Type
 	for _, v := range values {
-		if isValid(v.typ()) && isTyped(v.typ()) && !slices.ContainsFunc(types, func(t Type) bool { return Identical(t, v.typ()) }) {
+		if isTyped(v.typ()) && !slices.ContainsFunc(types, func(t Type) bool { return Identical(t, v.typ()) }) {
 			types = append(types, v.typ())
 		}
 	}
@@ -130,14 +120,10 @@ func (check *Checker) commonType(values []*operand) Type {
 	}
 	var typ Type
 	for _, v := range values {
-		switch {
-		case !isValid(v.typ()):
-		case typ == nil:
+		if typ == nil {
 			typ = v.typ()
-		default:
-			if typ = maxType(typ, v.typ()); typ == nil {
-				return nil
-			}
+		} else if typ = maxType(typ, v.typ()); typ == nil {
+			return nil
 		}
 	}
 	return typ
@@ -156,9 +142,6 @@ func (check *Checker) canAssignAll(values []*operand, T Type) bool {
 
 // canAssign reports whether v can be assigned to a variable of type T.
 func (check *Checker) canAssign(v *operand, T Type) bool {
-	if !isValid(v.typ()) {
-		return true // an error was reported
-	}
 	w := *v
 	if isUntyped(w.typ()) {
 		// A constant too large for T gets a better error when it is assigned.
@@ -313,6 +296,14 @@ func (check *Checker) kindOfBranch(v *operand) string {
 	}
 	return check.sprintf("%s", v.typ())
 }
+
+// UseCgo makes the type checker look for what C.x means in the declarations
+// that cgo writes to the file _cgo_gotypes.go, which has to be one of those of
+// the package.
+func (conf *Config) UseCgo() { conf.go115UsesCgo = true }
+
+// CgoPrefixes are the prefixes of the names there.
+func CgoPrefixes() []string { return cgoPrefixes[:] }
 
 // Code returns the name of the kind of error, as in the package errors.
 func (err Error) Code() string { return err.go116code.String() }

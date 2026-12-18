@@ -288,3 +288,35 @@ func TestIndexedText(t *testing.T) {
 		}
 	}
 }
+
+// FuzzMapResult maps any result of gopls: goty-lsp must not fail.
+func FuzzMapResult(f *testing.F) {
+	mt := newMapTest(&testing.T{}, mapSource)
+	methods := []string{"textDocument/semanticTokens/full", "textDocument/selectionRange", "textDocument/hover", "textDocument/completion",
+		"textDocument/codeAction", "workspace/executeCommand", "textDocument/diagnostic", "textDocument/rename", "textDocument/references"}
+	for _, seed := range []string{
+		`{"data":[0,0,7,1,0,5,1,3,2,0]}`,
+		`[{"range":{"start":{"line":5,"character":1},"end":{"line":5,"character":9}},"parent":{"range":{"start":{"line":0,"character":0},"end":{"line":9,"character":9}}}}]`,
+		`{"isIncomplete":true,"items":[{"label":"a","textEdit":{"range":{"start":{"line":5,"character":1},"end":{"line":5,"character":9}},"newText":"b"}}]}`,
+		`[{"kind":"source","edit":{"changes":{"file:///w/x.go":[{"range":{"start":{"line":5,"character":1},"end":{"line":5,"character":1}},"newText":"b"}]}}}]`,
+		`{"Files":["file:///w/x.go"],"Symbols":[{"file":0,"range":{"start":{"line":5,"character":1},"end":{"line":5,"character":1}},"children":[{"file":7}]}]}`,
+		`{"items":[{"range":{"start":{"line":5,"character":1},"end":{"line":5,"character":1}},"source":"compiler","message":"gotyTmp1"}]}`,
+		`[{"startLine":1,"endLine":5},{"uri":"file:///w/x.go","range":{"start":{"line":-5,"character":-1},"end":{"line":0,"character":1}}}]`,
+		`{"range":null,"uri":3,"from":{"uri":[]},"fromRanges":[{}],"textDocument":[],"targetUri":0,"targetRange":[]}`,
+	} {
+		for m := range methods {
+			f.Add(uint8(m), []byte(seed))
+		}
+	}
+	f.Fuzz(func(t *testing.T, method uint8, data []byte) {
+		result, ok := decode(data)
+		if !ok {
+			return
+		}
+		q := &pending{method: methods[int(method)%len(methods)], tr: mt.tr, all: map[string]*translation{"/w/x.go": mt.tr}, positions: make([]position, 1)}
+		result, err := q.mapResult(result, utf16Enc)
+		if _, jsonErr := json.Marshal(result); err == nil && jsonErr != nil {
+			t.Error(jsonErr)
+		}
+	})
+}

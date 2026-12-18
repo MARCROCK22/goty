@@ -164,8 +164,12 @@ func (t *typeLoader) edited(path string, old, text []byte) {
 	}
 }
 
-// header returns the part of a file up to its package clause.
+// header returns the part of a file up to its package clause, or up to the
+// import of "C", which comes after the C code of the file.
 func header(text []byte) []byte {
+	if i := bytes.Index(text, []byte(`import "C"`)); i >= 0 {
+		return text[:i]
+	}
 	start := 0
 	if !bytes.HasPrefix(text, []byte("package ")) {
 		if start = bytes.Index(text, []byte("\npackage ")); start < 0 {
@@ -291,7 +295,8 @@ func (t *typeLoader) load(m *module) {
 		Go:       "go",
 		Dir:      m.dir,
 		Env:      slices.Concat(os.Environ(), t.env, []string{"PWD=" + m.dir}),
-		Flags:    append(slices.Clone(t.flags), "-overlay="+overlay),
+		Flags:    t.flags,
+		Overlay:  overlay,
 		Fset:     t.fset,
 		IsGoty:   func(path string) bool { return goty[path] != nil },
 		Source:   t.p.source,
@@ -310,7 +315,7 @@ func (t *typeLoader) load(m *module) {
 					targets = append(targets, pkg)
 				}
 			}
-			err = pkgs.LoadExports(targets)
+			err = pkgs.Load(targets)
 		}
 
 		t.p.editing.Lock()

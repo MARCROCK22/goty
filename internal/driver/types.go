@@ -175,7 +175,8 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		Go:       t.goBin,
 		Dir:      t.workDir,
 		Env:      t.env,
-		Flags:    append(t.inv.loadArgs(), "-overlay="+t.overlay),
+		Flags:    t.inv.loadArgs(),
+		Overlay:  t.overlay,
 		Stderr:   t.stderr,
 		Fset:     t.fset,
 		IsGoty:   func(path string) bool { return t.parsed[path] != nil },
@@ -196,12 +197,17 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			cache.put(t.parsed[path], typed{}, []string{filepath.Dir(path)})
 		}
 	}
-	if err := pkgs.LoadExports(targets); err != nil {
+	if err := pkgs.Load(targets); err != nil {
 		return err
 	}
 	for path, p := range byPath {
-		info := pkgs.Check(p)
 		src := t.parsed[path]
+		if pkgs.CgoFails(p) {
+			// go will say why, and it will not compile the package.
+			results[path] = typed{Result: src.CgoSketch()}
+			continue
+		}
+		info := pkgs.Check(p)
 		// If there are errors, go would find them too, but it would talk about
 		// the variables of the translation.
 		r := typed{Errors: info.Errors}
@@ -295,7 +301,8 @@ func (t *typer) openCache() *typeCache {
 	}
 	// The settings.
 	env := slices.DeleteFunc(slices.Clone(t.env), func(kv string) bool {
-		return !strings.HasPrefix(kv, "GO") && !strings.HasPrefix(kv, "CGO_")
+		name, _, _ := strings.Cut(kv, "=")
+		return !strings.HasPrefix(name, "GO") && !strings.HasPrefix(name, "CGO_") && !cgoVars[name]
 	})
 	slices.Sort(env)
 	write(env...)
@@ -398,7 +405,12 @@ func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
 	c.trim()
 }
 
-// hashDir returns a hash of the Go and goty files in dir.
+// cgoVars are the environment variables that say how cgo runs the C compiler,
+// besides those that begin with CGO_.
+var cgoVars = set("CC", "CXX", "PKG_CONFIG", "PKG_CONFIG_PATH")
+
+// hashDir returns a hash of the Go and goty files in dir, and of those that cgo
+// can read: C code and headers.
 func (c *typeCache) hashDir(dir string) string {
 	if h, ok := c.dirs[dir]; ok {
 		return h
@@ -406,7 +418,7 @@ func (c *typeCache) hashDir(dir string) string {
 	h := sha256.New()
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if name := e.Name(); isSourceName(name) {
+		if name := e.Name(); isSourceName(name) || cExts[filepath.Ext(name)] {
 			io.WriteString(h, name+"\x00")
 			hashFile(h, filepath.Join(dir, name))
 		}
@@ -414,6 +426,9 @@ func (c *typeCache) hashDir(dir string) string {
 	c.dirs[dir] = hex.EncodeToString(h.Sum(nil))
 	return c.dirs[dir]
 }
+
+// cExts are the extensions of the files of C that go looks at.
+var cExts = set(".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m")
 
 func hashFile(h hash.Hash, path string) {
 	data, err := os.ReadFile(path)

@@ -1,0 +1,36 @@
+# The stack trace of a panic inside an if expression has the lines of the source.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+import "fmt"
+
+func div(a, b int) int {
+	fmt.Println(a,
+		if b > 5 {
+			a
+		} else {
+			a / b
+		},
+		b)
+	return 0
+}
+
+func main() {
+	div(1, 2)
+	_ = if true { div(
+		3, 0) } else { 0 }
+}
+-- want/stdout --
+1 0 2
+-- match/stderr --
+^panic: runtime error: integer divide by zero$
+^main\.div\(
+^\t\$WORK/main\.goty:10 \+0x[0-9a-f]+$
+^main\.main\(\)$
+^\t\$WORK/main\.goty:18 \+0x[0-9a-f]+$

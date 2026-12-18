@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"goty/internal/syntax/ast"
 	"goty/internal/syntax/format"
 	"goty/internal/syntax/parser"
 	"goty/internal/testutil"
@@ -263,8 +264,9 @@ func typeName(t reflect.Type) string {
 }
 
 // FuzzParserMatchesGoParser compares goty's parser and format.Source with
-// go/parser and go/format on arbitrary input. The seeds are small programs;
-// the fuzzer mutates them into broken and unusual code.
+// go/parser and go/format on arbitrary input. With goty's own syntax there is
+// nothing to compare with: see checkFormat. The seeds are small programs; the
+// fuzzer mutates them into broken and unusual code.
 func FuzzParserMatchesGoParser(f *testing.F) {
 	for _, seed := range []string{
 		"package p\n",
@@ -275,6 +277,9 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nvar _ = func() int { if a := 1; a > 0 { return a } else { return -a } }()\n",
 		"package p\n\n//line foo.go:10\nvar x = []int{1, 2, 3}[1:2:3]\n",
 		"package p\n\nfunc f() { for i := range 10 { switch { case i > 1: goto L }; L: } }\n",
+		"package p\n\nfunc f() int { return if a := 1; a > 0 { a } else { -a } }\n",
+		"package p\n\nvar x = if c { // no\n\t1 } else if d { T{2}.f } else {\n\n\t(if e { 3 } else { 4 }) /* yes */ }\n",
+		"package p\n\nfunc f() { if (if c { a } else { b }) == 1 { g(1, if c { func() { h() } } else { nil }, 2) } }\n",
 	} {
 		f.Add([]byte(seed))
 	}
@@ -284,7 +289,16 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 			t.Fatal(err)
 		}
 		if isGoty {
+			if err := checkFormat(src); err != nil {
+				t.Fatal(err)
+			}
 			return
+		}
+		for _, before := range []string{"package p;", "package p; func _() {"} {
+			// format.Source takes declarations and statements too.
+			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", 0); f.Goty {
+				return
+			}
 		}
 		wantFmt, wantFmtErr := stdformat.Source(src)
 		gotFmt, gotFmtErr := format.Source(src)
@@ -295,4 +309,86 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 			t.Fatalf("formatted output differs:\ngoty: %q\ngo:   %q", gotFmt, wantFmt)
 		}
 	})
+}
+
+// checkFormat checks that format.Source, for a file with goty's syntax and
+// without errors, returns the same program, which it does not change again.
+func checkFormat(src []byte) error {
+	parse := func(src []byte) (string, error) {
+		f, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
+		if err != nil {
+			return "", err
+		}
+		return outline(f), nil
+	}
+	want, err := parse(src)
+	if err != nil {
+		return nil
+	}
+	formatted, err := format.Source(src)
+	if err != nil {
+		return fmt.Errorf("format: %v", err)
+	}
+	got, err := parse(formatted)
+	if err != nil {
+		return fmt.Errorf("the formatted source does not parse: %v\n%s", err, formatted)
+	}
+	if got != want {
+		return fmt.Errorf("the formatted source is another program:\n%s", formatted)
+	}
+	again, err := format.Source(formatted)
+	if err != nil {
+		return fmt.Errorf("format again: %v", err)
+	}
+	if !bytes.Equal(again, formatted) {
+		return fmt.Errorf("formatted twice, the source changes:\n%s\n%s", formatted, again)
+	}
+	return nil
+}
+
+// outline describes a syntax tree without positions nor what the formatter
+// changes: it drops parentheses and empty statements, and sorts imports.
+func outline(f *ast.File) string {
+	var b strings.Builder
+	var ends []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		text, end := "", "end\n"
+		defer func() {
+			if n != nil && end != "none" {
+				ends = append(ends, end)
+			}
+		}()
+		switch n := n.(type) {
+		case nil:
+			b.WriteString(ends[len(ends)-1])
+			ends = ends[:len(ends)-1]
+			return true
+		case *ast.ParenExpr, *ast.EmptyStmt:
+			end = ""
+			return true
+		case *ast.GenDecl:
+			if n.Tok == token.IMPORT {
+				end = "none" // Inspect does not go on
+				return false
+			}
+			text = n.Tok.String()
+		case *ast.Ident:
+			text = n.Name
+		case *ast.BasicLit:
+			text = n.Kind.String()
+		case *ast.BinaryExpr:
+			text = n.Op.String()
+		case *ast.UnaryExpr:
+			text = n.Op.String()
+		case *ast.AssignStmt:
+			text = n.Tok.String()
+		case *ast.IncDecStmt:
+			text = n.Tok.String()
+		case *ast.BranchStmt:
+			text = n.Tok.String()
+		}
+		fmt.Fprintf(&b, "%T %s\n", n, text)
+		return true
+	})
+	return b.String()
 }

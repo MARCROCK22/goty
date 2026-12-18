@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"goty/internal/srcmap"
-	"goty/internal/syntax/ast"
 )
 
 // ErrorMarker begins the names that a stub uses for errors. A number follows.
@@ -28,21 +27,17 @@ type StubError struct {
 func (f *Source) Stub(errors []StubError) *Result {
 	b := srcmap.NewBuilder(f.Src)
 	b.Generate(LineDirective(f.Name), 0, f.skip())
-	end := f.AST.Name.End()
-	for _, d := range f.AST.Decls {
-		if d, ok := d.(*ast.GenDecl); ok && d.Tok == token.IMPORT {
-			end = d.End()
-		}
-	}
-	off := f.File.Offset(end)
+	off := f.File.Offset(f.importsEnd())
 	b.Copy(f.skip(), off)
 	var s strings.Builder
 	s.WriteString("\nfunc _() {\n")
 	for _, e := range errors {
-		// The compiler reports the second name.
-		s.WriteString("x /*line " + directivePosition(e.Pos) + "*/" + ErrorMarker + strconv.Itoa(e.Number) + "\n")
+		// The compiler reports the second name. In a file that imports "C",
+		// cgo does it before, with go/parser, which after an error goes on at
+		// the next keyword, and has only one error for each line of the source.
+		s.WriteString("return x /*line " + directivePosition(e.Pos) + "*/" + ErrorMarker + strconv.Itoa(e.Number) + "\n")
 	}
-	s.WriteString("}\n")
+	s.WriteString("return\n}\n")
 	b.Generate(s.String(), off, len(f.Src))
 	out, m := b.Result()
 	return &Result{Go: out, Map: m}

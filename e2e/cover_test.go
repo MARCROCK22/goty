@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"goty/internal/testutil"
 )
 
 // coverModule is a module to measure coverage in. The files ending in .goty
@@ -197,7 +199,7 @@ func TestCoverageMatchesGo(t *testing.T) {
 		}, "c.out")
 	})
 	t.Run("cgo", func(t *testing.T) {
-		if !cgoWorks() {
+		if !testutil.CgoWorks() {
 			t.Skip("cgo is not available")
 		}
 		compareWithGo(t, cgoModule, cleanCover, []string{

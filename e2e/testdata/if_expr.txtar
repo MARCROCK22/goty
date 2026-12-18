@@ -1,0 +1,90 @@
+# If expressions work anywhere an expression does, in a program with .go files.
+goty run . -v
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+
+	"example.com/m/shape"
+)
+
+var verbose = if len(os.Args) > 1 && os.Args[1] == "-v" { "verbose" } else { "quiet" }
+
+type pair struct{ a, b any }
+
+func trace[T any](name string, v T) T {
+	fmt.Print(name, " ")
+	return v
+}
+
+func find(m map[string]int, k string) int {
+	return if v, ok := m[k]; ok { v } else if k == "" { -1 } else { len(m) }
+}
+
+func check(ok bool) error {
+	var err error = if ok { nil } else { errors.New("not ok") }
+	return err
+}
+
+func main() {
+	fmt.Println(verbose)
+	m := map[string]int{"a": 1, "b": 2}
+	fmt.Println(find(m, "b"), find(m, ""), find(m, "zz"))
+	fmt.Println(check(true), check(false))
+
+	// From left to right, and only the branch of the condition.
+	p := pair{trace("1", 1), if trace("2", true) { trace("3", "three") } else { trace("4", "four") }}
+	fmt.Println(p)
+	if trace("no", false) && (if trace("never", true) { true } else { false }) {
+		fmt.Println("wrong")
+	}
+	fmt.Println()
+
+	for i := 0; i < (if len(m) > 1 { 3 } else { 1 }); i++ {
+		switch if i%2 == 0 { "even" } else { "odd" } {
+		case "even":
+			fmt.Print(i, " ")
+		}
+	}
+	defer fmt.Println("deferred", if len(m) == 2 { "before" } else { "after" })
+	m["c"] = 3
+
+	s := if len(m) == 3 { shape.Square(2) } else { shape.Circle(1) }
+	fmt.Printf("%T %v\n", s, s.Area())
+	f := func(n int) string { return if n > 0 { "+" } else { "-" } }
+	fmt.Println(f(1) + f(-1))
+}
+-- shape/shape.go --
+package shape
+
+type Shape interface{ Area() float64 }
+
+type square struct{ side float64 }
+
+func (s square) Area() float64 { return s.side * s.side }
+
+func Square(side float64) Shape { return square{side} }
+-- shape/circle.goty --
+package shape
+
+type circle struct{ r float64 }
+
+func (c circle) Area() float64 { return if c.r < 0 { 0 } else { 3 * c.r * c.r } }
+
+func Circle(r float64) Shape { return circle{r} }
+-- want/stdout --
+verbose
+2 -1 2
+<nil> not ok
+1 2 3 {1 three}
+no 
+0 2 shape.square 4
++-
+deferred before

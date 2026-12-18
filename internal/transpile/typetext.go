@@ -3,6 +3,7 @@ package transpile
 import (
 	"fmt"
 	"go/token"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -38,7 +39,7 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos) (string, *lowerError) {
 			types.TypeString(t, types.RelativeTo(l.types.Pkg)), n.problem)}
 	}
 	if !n.hidden {
-		return types.TypeString(t, n.qualifier), nil
+		return n.text(t), nil
 	}
 	// Another declaration hides a name at pos, but not at the top level of the
 	// file.
@@ -48,7 +49,7 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos) (string, *lowerError) {
 		return "", &lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: other declarations hide a name in it; assign it to a variable declared with a type that you can name",
 			types.TypeString(t, types.RelativeTo(l.types.Pkg)))}
 	}
-	text := types.TypeString(t, n.qualifier)
+	text := n.text(t)
 	for _, a := range l.aliases {
 		if name, ok := strings.CutSuffix(a, " = "+text); ok {
 			return strings.TrimPrefix(name, "type "), nil
@@ -149,9 +150,58 @@ func (n *typeNamer) member(obj types.Object) {
 	}
 }
 
+// text returns the type in the code.
+func (n *typeNamer) text(t types.Type) string {
+	text := types.TypeString(t, n.qualifier)
+	if !strings.Contains(text, cTypePrefix) {
+		return text
+	}
+	prefix := cTypePrefix
+	if importsC(n.l.AST) {
+		prefix = "C."
+	}
+	return cTypeName.ReplaceAllStringFunc(text, func(name string) string {
+		return prefix + strings.TrimPrefix(n.cType(name), cTypePrefix)
+	})
+}
+
+// cTypePrefix begins the names of the types of C in the code that cgo writes:
+// _Ctype_int is C.int.
+const cTypePrefix = "_Ctype_"
+
+var (
+	cTypeName = regexp.MustCompile(`\b` + cTypePrefix + `\w+`)
+	// noCName matches the names that cgo makes for types that have none in C.
+	noCName = regexp.MustCompile(`^` + cTypePrefix + `(struct|union|enum)___\d+$`)
+)
+
+// cType returns the name, among those that cgo has declared, to use for the type
+// of C called name there. It is another one if the type has no name in C, but is
+// the one that a typedef is for. If there is none, it returns "".
+func (n *typeNamer) cType(name string) string {
+	if !noCName.MatchString(name) {
+		return name
+	}
+	scope := n.l.types.Pkg.Scope()
+	obj := scope.Lookup(name)
+	for _, other := range scope.Names() {
+		if a, ok := scope.Lookup(other).(*types.TypeName); ok && obj != nil && a.IsAlias() &&
+			strings.HasPrefix(other, cTypePrefix) && types.Identical(a.Type(), obj.Type()) {
+			return other
+		}
+	}
+	return ""
+}
+
 // object looks at the name of a type.
 func (n *typeNamer) object(obj types.Object) {
 	pkg := obj.Pkg()
+	if pkg == n.l.types.Pkg && strings.HasPrefix(obj.Name(), cTypePrefix) {
+		if n.cType(obj.Name()) == "" {
+			n.problem = "it has no name in C"
+		}
+		return
+	}
 	if pkg != nil && pkg != n.l.types.Pkg {
 		if !obj.Exported() {
 			n.problem = fmt.Sprintf("%s is not exported by package %s", obj.Name(), pkg.Path())

@@ -1,0 +1,27 @@
+# Tests with if expressions report positions in the .goty file.
+goty test -vet=off .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.goty --
+package lib
+
+func Double(n int) int { return if n == 0 { 1 } else { n * 2 } }
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	for _, n := range []int{0, 1} {
+		if got, want := Double(n), if n == 0 { 0 } else { 2 }; got != want {
+			t.Errorf("Double(%d) = %d, want %d", n, got, want)
+		}
+	}
+}
+-- match/stdout --
+^--- FAIL: TestDouble
+^    lib_test\.goty:8: Double\(0\) = 1, want 0$
+^FAIL\texample\.com/m\t
