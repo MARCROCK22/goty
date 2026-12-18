@@ -30,6 +30,9 @@ func FuzzTranslate(f *testing.F) {
 		"package p\nfunc f(c bool) { for i := 0; i < if c { 1 } else { 2 }; i++ { x := if c { i } else { i + 1 }; _ = x } }\n",
 		"package p\nfunc f(c bool) { x := if c { 1 } ; y := if c { } else { 2 }; z := if c { x. } else\n_ = if }\n",
 		"package p\nvar x = if true { nil } else { &T{} }\ntype T struct { a [if c { 1 } else { 2 }]int }\nconst c = if 1 { 2 } else { \"\" }\n",
+		"package p\nfunc f() (x int, err error) { x = f()? \"a\"; y, z := f()?; if x := f()?; x > 0 { f()? } ; for f()? > 0 { return f()?, nil }; return f()? + y, nil }\n",
+		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
+		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
 		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
 	} {
 		f.Add([]byte(s))
