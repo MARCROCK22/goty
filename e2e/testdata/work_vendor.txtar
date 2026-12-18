@@ -1,0 +1,31 @@
+# goty work vendor vendors the packages the .goty files of the workspace
+# modules import.
+goty work vendor
+exists vendor/modules.txt
+exists vendor/example.com/dep/dep.go
+-- go.work --
+go 1.22
+
+use ./app
+
+replace example.com/dep => ./dep
+-- app/go.mod --
+module example.com/app
+
+go 1.22
+
+require example.com/dep v0.0.0
+-- app/main.goty --
+package main
+
+import "example.com/dep"
+
+func main() { dep.Hello() }
+-- dep/go.mod --
+module example.com/dep
+
+go 1.22
+-- dep/dep.go --
+package dep
+
+func Hello() {}

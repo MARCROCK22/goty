@@ -1,0 +1,71 @@
+# Known differences between goty-lsp and gopls in gopls's own tests: tests
+# that pass with gopls and fail with goty-lsp, each with the reason. See
+# main.go. Each line is
+#
+#	package test-pattern # reason
+#
+# with the package relative to the gopls module; a pattern ending in ...
+# covers every test whose name starts with the rest.
+
+# gopls runs cgo only on files on disk: with the cgo file open but unsaved,
+# plain gopls misses this cgocall finding too, and goty-lsp's virtual files
+# are never on disk.
+internal/test/marker Test/diagnostics/analyzers.txt # cgocall: gopls finds no cgo finding in a file that is not on disk, as every virtual file
+# gopls completes import paths by walking the directories on disk for .go
+# files: a package made only of .goty files has none.
+internal/test/marker Test/signature/signature.txt # import path completion does not offer packages made only of .goty files
+
+# gopls refuses some commands while a file is unsaved, and the virtual .go
+# files are never on disk: vendor, run tests, generate, govulncheck and the
+# quick fix that edits the go directive fail with "All files must be saved
+# first".
+internal/test/integration/diagnostics TestEditGoDirective/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/diagnostics TestEditGoDirectiveWorkspace/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestGenerateProgress/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestGenerateUseNetwork/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestGovulncheckInfo/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestInconsistentVendoring/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestRunGovulncheckStd/... # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestRunTestsAndBenchmarks/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestRunVulncheckPackageDiagnostics/imports/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestRunVulncheckWarning/default # gopls requires saved files for this command; virtual files are never saved
+internal/test/integration/misc TestVulncheckError/default # gopls requires saved files for this command; virtual files are never saved
+
+# gopls loads the workspace before goty-lsp can give it the virtual files,
+# and goty-lsp has it load again (see reloadWorkspace in internal/lsp): tests
+# that count loads see one more.
+internal/test/integration/misc TestImportChange/... # one more workspace load at startup, to find the virtual files
+internal/test/integration/diagnostics TestMissingDependency/default # one more workspace load at startup, to find the virtual files
+internal/test/integration/diagnostics TestNoReinitialize/default # one more workspace load at startup, to find the virtual files
+
+# The test compares a file name it gets with a .go name it expects; goty-lsp
+# rightly names the .goty file.
+internal/test/integration/misc TestAssemblyDefinition/default # the test expects the name a.go; goty-lsp gives a.goty, the file there is
+internal/test/integration/misc TestPackageReferences/default # the test expects a name ending in main.go; goty-lsp gives main.goty, the file there is
+internal/test/integration/modfile TestGoModInvalidatesOnSave/default # the test expects the name hello.go; goty-lsp gives hello.goty, the file there is
+
+# goty translates the .goty files of the main modules only, not those of
+# dependencies, here modules reached through a replace directive (see the
+# README): a dependency made only of .goty files has no package.
+internal/test/integration/modfile TestModUpdateQuickFix/default/default # a dependency module made only of .goty files: goty translates main modules only
+internal/test/integration/modfile TestMultipleExactMissingDependencies/default # a dependency module made only of .goty files: goty translates main modules only
+internal/test/integration/workspace TestClearNonWorkspaceDiagnostics_NoView/default # a dependency module made only of .goty files: goty translates main modules only
+
+# gopls treats open files differently, and every virtual file is open in
+# gopls. goty-lsp drops hints and orphaned-file warnings in .goty files the
+# editor does not have open, but not these.
+internal/test/integration/workspace TestClearAnalysisDiagnostics/default # gopls analyzes packages with an open file, and every virtual file is open
+internal/test/integration/workspace TestStandaloneFiles/default # an open standalone file is in gopls's workspace symbols, and every virtual file is open
+internal/test/integration/workspace TestPackages/workspace/default # gopls makes a view for a nested module with an open file, and every virtual file is open
+internal/test/integration/workspace TestPackagesWithTests/workspace/default # gopls makes a view for a nested module with an open file, and every virtual file is open
+internal/test/integration/workspace TestModulesCmd/go.mod_view/unloaded/default # gopls makes a view for a nested module with an open file, and every virtual file is open
+internal/test/integration/workspace TestOpenAndClosePorts/default # gopls makes a view for an open file of another GOOS or GOARCH, and every virtual file is open
+internal/test/integration/workspace TestDirectoryFiltersTransitiveDep/default # gopls diagnoses an open file in a directory its directoryFilters exclude, and every virtual file is open
+
+# gopls passes its overlay to go list and go mod, but not to go get: go get
+# ./... does not see the packages made only of .goty files.
+internal/test/integration/codelens TestUpgradeCodelens_Workspace/Upgrade_transitive_dependencies/default # gopls runs go get without its overlay, so go get ./... misses the virtual files
+
+# gopls's import fixer reads the other files of the package from disk (as for
+# an unsaved .go file): it does not see what a .goty file imports.
+internal/test/integration/misc Test60663/default # organize imports reads sibling files from disk, so it misses the imports of .goty files

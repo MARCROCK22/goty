@@ -1,0 +1,107 @@
+// goty: added to gopls's test harness by goty's parity suite.
+
+package integration
+
+import (
+	"context"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"regexp"
+	"time"
+
+	"golang.org/x/tools/internal/jsonrpc2"
+	"golang.org/x/tools/internal/jsonrpc2/servertest"
+)
+
+// ParityConnector returns the server the parity suite tests, or nil outside
+// the parity suite: with GOTY_PARITY=gopls, gopls in a separate process;
+// with GOTY_PARITY=goty or goty-go, goty-lsp in a separate process, running
+// the same gopls. (With goty-go, the tests' .go files stay .go files.)
+func ParityConnector() servertest.Connector {
+	gopls := os.Getenv("GOTY_PARITY_GOPLS")
+	switch os.Getenv("GOTY_PARITY") {
+	case "gopls":
+		return processConnector{path: gopls}
+	case "goty", "goty-go":
+		return processConnector{path: os.Getenv("GOTY_PARITY_LSP"), env: []string{"GOTY_GOPLS=" + gopls}}
+	}
+	return nil
+}
+
+// A processConnector connects to a language server it starts as a process
+// that talks LSP on its standard input and output.
+type processConnector struct {
+	path string
+	env  []string
+}
+
+func (c processConnector) Connect(ctx context.Context) jsonrpc2.Conn {
+	cmd := exec.Command(c.path)
+	cmd.Env = append(os.Environ(), c.env...)
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		panic(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		panic(err)
+	}
+	if err := cmd.Start(); err != nil {
+		panic(err)
+	}
+	return jsonrpc2.NewConn(jsonrpc2.NewHeaderStream(&processConn{r: stdout, w: stdin, cmd: cmd}))
+}
+
+// A processConn is a net.Conn over a process's standard input and output.
+type processConn struct {
+	r   io.ReadCloser
+	w   io.WriteCloser
+	cmd *exec.Cmd
+}
+
+func (c *processConn) Read(b []byte) (int, error)  { return c.r.Read(b) }
+func (c *processConn) Write(b []byte) (int, error) { return c.w.Write(b) }
+
+// Close ends the process's input and waits a moment for it to exit.
+func (c *processConn) Close() error {
+	c.w.Close()
+	done := make(chan struct{})
+	go func() {
+		c.cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		c.cmd.Process.Kill()
+		<-done
+	}
+	return nil
+}
+
+func (c *processConn) LocalAddr() net.Addr                { return processAddr{} }
+func (c *processConn) RemoteAddr() net.Addr               { return processAddr{} }
+func (c *processConn) SetDeadline(t time.Time) error      { return nil }
+func (c *processConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *processConn) SetWriteDeadline(t time.Time) error { return nil }
+
+type processAddr struct{}
+
+func (processAddr) Network() string { return "pipe" }
+func (processAddr) String() string  { return "process" }
+
+var workdirGoty = regexp.MustCompile(`(\$WORKDIR/[^\s()\[\]#"]*)\.goty\b`)
+
+// ParityNormalize names .goty files .go in text from the server, such as
+// hover's Markdown links, that a test compares with what it expects. In goty
+// mode, the harness names every .goty file .go; it maps the URIs it gets,
+// but not free text.
+func ParityNormalize(s string) string {
+	if os.Getenv("GOTY_PARITY") != "goty" {
+		return s
+	}
+	return workdirGoty.ReplaceAllString(s, "${1}.go")
+}

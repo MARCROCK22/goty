@@ -1,0 +1,26 @@
+# goty mod vendor vendors the packages .goty files import.
+goty mod vendor
+exists vendor/modules.txt
+exists vendor/example.com/dep/dep.go
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/dep v0.0.0
+
+replace example.com/dep => ./dep
+-- main.goty --
+package main
+
+import "example.com/dep"
+
+func main() { dep.Hello() }
+-- dep/go.mod --
+module example.com/dep
+
+go 1.21
+-- dep/dep.go --
+package dep
+
+func Hello() {}

@@ -114,7 +114,7 @@ Transversal a todos: `docs/spec.md` (gramática, reglas de traducción y
 errores de cada feature), fuzzing del parser y de la traducción, y medida en
 el CI de cuánto añade goty a `go build`/`go test`.
 
-1. [ ] **Parser y traducción con mapa de posiciones.** Fork de `go/scanner`,
+1. [x] **Parser y traducción con mapa de posiciones.** (PR #2) Fork de `go/scanner`,
    `go/ast`, `go/parser` y `go/printer` de go1.27.4 en `internal/syntax`,
    tolerante a errores. La traducción devuelve el Go y un mapa de posiciones
    `.goty` ↔ `.go` (todavía identidad). Oráculos: el parser da el mismo AST y
@@ -152,3 +152,36 @@ golangci-lint), que no verán los `.goty`.
 ## Registro
 
 - 2026-12-18: plan acordado.
+- 2026-12-18: hito 1 terminado (PR #2).
+- 2026-12-18: hito 2. goty-lsp abre los `.goty` del workspace como `.go`
+  virtuales, y como gopls los carga antes de tenerlos, le hace recargar el
+  workspace con un `vendor/modules.txt` virtual (`.goty-lsp/vendor/modules.txt`,
+  nunca en disco): gopls recarga todo cuando cambia uno. Quitar y volver a
+  añadir la carpeta también recargaba, pero gopls da error con carpetas de
+  varias vistas (módulos anidados); un cambio en disco llega a gopls con
+  retraso y fuera de orden.
+- 2026-12-18: paridad local con gopls v0.25.0 (marcadores e integración): de
+  995 tests que pasan con gopls, 959 pasan igual con goty-lsp; las 33
+  diferencias restantes quedan en `internal/parity/known.txt` con su motivo
+  (3 más, de carpetas añadidas dos veces, se arreglaron después de esa
+  corrida). Casi todas vienen de que los `.go` virtuales no están en disco
+  (comandos de gopls que exigen todo guardado; gopls trata distinto a los
+  archivos abiertos) o de lo que goty no traduce por diseño (dependencias
+  hechas de `.goty`). La paridad sacó también fallos reales que se
+  arreglaron: rutas con `=`, `goty mod tidy`/`vendor`/`why` y `get` sin los
+  `.goty`, `vendor/` convertido a `.goty` en el arnés, carpetas dentro de un
+  módulo.
+- 2026-12-18: latencia, **criterio no cumplido del todo**. Con la máquina en
+  reposo, mediana de 200 rondas por petición en un módulo de Go puro de 201
+  archivos, goty-lsp añade entre ~30 y ~250 µs: en las peticiones de varios
+  milisegundos (hover, referencias, editar hasta diagnósticos) queda entre
+  1% y 10%, pero en las de menos de un milisegundo (definición, ~210 µs;
+  símbolos del documento, ~0.5–0.9 ms) llega al 12–17%. Lo que cuesta es el
+  salto por el proceso de goty-lsp (una escritura y una lectura más en cada
+  sentido): el perfil del proceso real muestra 2.5% de CPU, la mitad en
+  llamadas al sistema y despertares; lecturas bloqueantes en vez del poller
+  no cambiaron nada. Se quitó lo que costaba dentro del proxy (renombrar
+  sin `.goty` en el workspace, `url.Parse` por cada URI): de ~160 µs a
+  ~50–80 µs por petición en el benchmark en proceso. `TestLatency` (y su
+  trabajo en el CI) falla si una petición es a la vez más de un 10% y más de
+  0.2 ms más lenta.

@@ -2,10 +2,27 @@ package driver
 
 import "strings"
 
-// overlayCommands are the go subcommands that accept the -overlay build flag.
-// goty translates .goty files only for these; every other subcommand (mod,
-// env, version, fmt, ...) is passed to go untouched.
-var overlayCommands = set("build", "install", "list", "run", "test", "vet")
+// overlayCommands are the go commands that load packages and accept the
+// -overlay flag. goty translates .goty files only for these; every other
+// command (env, version, mod edit, ...) is passed to go untouched. Two-word
+// commands are mod and work subcommands. fmt, fix, generate and clean accept
+// -overlay too, but would act on the virtual files: they stay untouched.
+var overlayCommands = set(
+	"build", "install", "list", "run", "test", "vet", "get",
+	"mod tidy", "mod vendor", "mod why", "work sync", "work vendor",
+)
+
+// overlayCommand returns the overlay command args starts with and the
+// arguments that follow it, or "" if args start with no overlay command.
+func overlayCommand(args []string) (sub string, rest []string) {
+	if len(args) > 1 && overlayCommands[args[0]+" "+args[1]] {
+		return args[0] + " " + args[1], args[2:]
+	}
+	if len(args) > 0 && overlayCommands[args[0]] {
+		return args[0], args[1:]
+	}
+	return "", nil
+}
 
 // buildValueFlags are the build flags that take a value (see `go help build`).
 // Written as "-flag value", they consume the next argument. Any flag not
@@ -20,9 +37,12 @@ var buildValueFlags = set(
 // commandValueFlags are value-taking flags specific to one subcommand
 // (see `go help run`, `go help list`, `go help vet`, `go help testflag`).
 var commandValueFlags = map[string]map[string]bool{
-	"run":  set("exec"),
-	"list": set("f", "reuse"),
-	"vet":  set("c", "vettool"),
+	"run":         set("exec"),
+	"list":        set("f", "reuse"),
+	"vet":         set("c", "vettool"),
+	"mod tidy":    set("go", "compat"),
+	"mod vendor":  set("o"),
+	"work vendor": set("o"),
 	"test": set(
 		"exec", "bench", "benchtime", "blockprofile", "blockprofilerate", "count",
 		"coverprofile", "cpu", "cpuprofile", "fuzz", "fuzzminimizetime", "fuzztime",
@@ -33,7 +53,7 @@ var commandValueFlags = map[string]map[string]bool{
 
 // invocation is a parsed command line for one of the overlayCommands.
 type invocation struct {
-	sub         string   // the go subcommand, such as "build" or "run"
+	sub         string   // the go command, such as "build" or "mod tidy"
 	args        []string // arguments after sub, without any -overlay flag
 	chdirLen    int      // number of leading args that form the -C flag (0, 1 or 2)
 	chdir       string   // value of -C, or "" if absent
@@ -139,8 +159,8 @@ func parse(sub string, args []string) *invocation {
 // flag if any (it must stay first), -overlay=overlayPath, and the remaining
 // arguments with each .goty file argument renamed to its .go counterpart.
 func (inv *invocation) command(overlayPath string) []string {
-	cmd := make([]string, 0, len(inv.args)+2)
-	cmd = append(cmd, inv.sub)
+	cmd := make([]string, 0, len(inv.args)+3)
+	cmd = append(cmd, strings.Fields(inv.sub)...)
 	cmd = append(cmd, inv.args[:inv.chdirLen]...)
 	cmd = append(cmd, "-overlay="+overlayPath)
 	rest := append([]string(nil), inv.args[inv.chdirLen:]...)

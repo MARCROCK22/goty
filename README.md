@@ -11,7 +11,8 @@ go install ./cmd/goty
 goty run main.goty
 goty build ./...
 goty test ./...
-goty mod tidy        # los comandos que no compilan pasan directo a go
+goty mod tidy        # ve los imports de los .goty
+goty env GOPATH      # los comandos que no cargan paquetes pasan directo a go
 ```
 
 El plan de la fase 1 (sintaxis propia, extensión de VS Code) está en
@@ -20,10 +21,14 @@ El plan de la fase 1 (sintaxis propia, extensión de VS Code) está en
 
 ## Cómo funciona
 
-Para `build`, `install`, `list`, `run`, `test` y `vet`, goty traduce cada
-`NOMBRE.goty` del módulo (o del workspace) y de la línea de comandos, y se lo
-pasa a `go` con `-overlay`: `go` ve un `NOMBRE.go` virtual al lado de cada
-`.goty`. No se escribe nada en tu proyecto. La traducción empieza con una
+Para los comandos que cargan paquetes (`build`, `install`, `list`, `run`,
+`test`, `vet`, `get`, `mod tidy`, `mod vendor`, `mod why`, `work sync` y
+`work vendor`), goty traduce cada `NOMBRE.goty` del módulo (o del workspace) y
+de la línea de comandos, y se lo pasa a `go` con `-overlay`: `go` ve un
+`NOMBRE.go` virtual al lado de cada `.goty`. Así `goty mod tidy` conserva los
+requisitos que solo usan los `.goty`. `fmt`, `fix`, `generate` y `clean`
+también aceptan `-overlay`, pero actuarían sobre los archivos virtuales: pasan
+a `go` sin tocar, como el resto. No se escribe nada en tu proyecto. La traducción empieza con una
 directiva `//line` para que los errores, los panics y los logs de los tests
 apunten al `.goty`. Si el `.goty` trae sus propias directivas `//line` o
 `/*line*/` con ruta relativa, se reescriben como absolutas respecto a la
@@ -41,6 +46,47 @@ resuelven respecto a su carpeta, y `go vet`, que vuelve a leer del disco los
 archivos de los paquetes con cgo, lo encuentra
 (`e2e/testdata/overlay_goty_cgo_vet.txtar`).
 
+## Editor: goty-lsp
+
+```sh
+go install ./cmd/goty-lsp
+```
+
+`goty-lsp` es un servidor de lenguaje (LSP) para `.go` y `.goty` que envuelve
+gopls: un solo gopls sirve todo el proyecto. goty-lsp abre en gopls cada
+`NOMBRE.goty` del workspace como un `NOMBRE.go` virtual con su traducción, lo
+mantiene al día mientras lo editas o cambia en disco, y cambia los nombres en
+los mensajes: el editor solo ve `.goty`, gopls solo ve `.go`. Los `.go` de
+verdad pasan sin tocar. Así funcionan en los `.goty` los diagnósticos, hover,
+ir a definición, referencias, rename, completado y el resto de gopls.
+
+goty-lsp abre los `.goty` de las carpetas del workspace y, como gopls con su
+opción `expandWorkspaceToModule` (activa por defecto), los de los módulos
+principales de cada carpeta, aunque queden fuera de ella: el módulo que la
+contiene o los módulos de su `go.work`. Salta lo que go salta (`testdata`,
+`vendor`, carpetas que empiezan por `.` o `_`). Los `.goty` de fuera los abre
+solo mientras el editor los tenga abiertos. gopls carga el workspace al
+arrancar, antes de tener los archivos virtuales, así que goty-lsp le hace
+cargarlo otra vez con ellos: abre en gopls un archivo virtual
+`.goty-lsp/vendor/modules.txt` (gopls recarga todo cuando cambia un
+`vendor/modules.txt`), que no se escribe en disco y que goty-lsp cierra cuando
+ya no quedan `.goty`. Como gopls tiene abiertos todos los `.go` virtuales,
+goty-lsp quita de los `.goty` que el editor no tiene abiertos lo que gopls solo
+muestra en archivos abiertos: las pistas (hints) y los avisos de archivo fuera
+de todo paquete.
+
+goty-lsp usa gopls v0.25.0, la versión con la que se prueba. Lo busca en
+`GOTY_GOPLS` y en la carpeta de caché del usuario
+(`~/.cache/goty/gopls/v0.25.0/gopls` en Linux); si no está, lo instala ahí con
+`go install`. Los argumentos de `goty-lsp` pasan a gopls, y
+`GOTY_LSP_TRACE=ARCHIVO` guarda todos los mensajes en los dos sentidos. Si
+`NOMBRE.goty` y `NOMBRE.go` existen a la vez, goty-lsp marca el error en el
+`.goty` y deja el `.go` a gopls.
+
+La extensión de VS Code llega en el hito 3 del plan; mientras tanto, cualquier
+editor con cliente LSP puede usar `goty-lsp` como servidor de los `.go` y los
+`.goty`.
+
 ## Tests
 
 | Suite | Qué comprueba | Cómo correrla |
@@ -50,6 +96,8 @@ archivos de los paquetes con cgo, lo encuentra
 | `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas, y su mapa de posiciones es correcto; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
 | `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-args`, archivos de `go run`), búsqueda de `.goty`, conflictos, filtro de stderr | `go test ./internal/driver` |
 | `e2e` | El binario completo sobre proyectos pequeños; un escenario por archivo `testdata/*.txtar` | `go test ./e2e` |
+| `internal/lsp` | goty-lsp: el proxy contra un gopls falso (archivos virtuales, renombrado de URIs, progreso, diagnósticos, carpetas), contra gopls de verdad (`TestGopls*`: diagnósticos, recarga del workspace) y la lectura de mensajes JSON-RPC, con fuzzing (`FuzzParseMessage`). `TestLatency` mide cuánto añade goty-lsp a gopls en un proyecto de Go puro | `go test ./internal/lsp` (los `TestGopls*` se saltan sin gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` lo instala) y `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
+| `internal/parity` | Paridad con gopls: corre los tests de marcadores y de integración de gopls v0.25.0 contra gopls y contra goty-lsp, con cada `.go` del proyecto de prueba convertido en `.goty`, y compara test por test; las diferencias conocidas, con su razón, en `internal/parity/known.txt` | `go run ./internal/parity` (unos 40 minutos en 4 núcleos; el CI lo reparte en 6 trabajos) |
 | `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y los tests de los paquetes de la stdlib con sus `.go` convertidos en `.goty`, de dos formas: copiados fuera de GOROOT (`TestStdPackagesAsGoty`) y en su sitio, con un `-overlay` que borra cada `NOMBRE.go` y añade `NOMBRE.goty` sin escribir en GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
 `go test ./...` corre todo con la muestra de conformidad (alrededor de un
@@ -87,9 +135,12 @@ goty se repite siempre.
   posición en la traducción temporal entre corchetes. Los demás comandos la
   quitan; `run` no puede filtrar stderr sin quitarle la terminal al programa
   (`e2e/testdata/known_limitation_run_secondary_position.txtar`).
-- Los `.goty` de dependencias en la caché de módulos no se traducen: `-overlay`
-  no puede reemplazar archivos bajo `GOMODCACHE`. Las librerías deben publicar
-  `.go`.
+- Solo se traducen los `.goty` de los módulos principales (el módulo actual o
+  los de su `go.work`), no los de las dependencias: ni en la caché de módulos
+  (`-overlay` no puede reemplazar archivos bajo `GOMODCACHE`) ni en una
+  carpeta local de un `replace`. Las librerías deben publicar `.go`; para
+  trabajar con varios módulos propios, usa un `go.work`. Lo mismo vale en el
+  editor.
 - `go generate` no se ejecuta sobre directivas dentro de `.goty`.
 - `go list` muestra el nombre virtual `NOMBRE.go`.
 - En tiempo de ejecución (`runtime.Caller`, panics, logs de los tests), las
@@ -97,6 +148,39 @@ goty se repite siempre.
   respaldo; go, en un `.go` de un overlay, nombra la ruta virtual del `.go`.
   En los errores de compilación los dos nombran el archivo de respaldo
   (`e2e/testdata/overlay_goty_compile_error.txtar`).
+- En el editor, gopls no analiza cgo en archivos que no están en disco, y los
+  `.go` virtuales nunca lo están: en un `.goty` con `import "C"` faltan los
+  avisos del analizador `cgocall` (gopls hace lo mismo con un `.go` sin
+  guardar).
+- En el editor, el completado de rutas de import (`import "modulo/..."`) no
+  ofrece los paquetes hechos solo de `.goty`: gopls busca en disco carpetas
+  con archivos `.go`.
+- En el editor, los comandos de gopls que exigen tener todo guardado (vendor,
+  correr tests y benchmarks desde gopls, `go generate`, govulncheck y el
+  arreglo que cambia la directiva `go`) fallan con "All files must be saved
+  first" si el workspace tiene `.goty`: los `.go` virtuales no están en disco.
+  La lista de archivos sin guardar incluye el `.goty-lsp/vendor/modules.txt`
+  virtual. `go mod tidy` desde el editor sí funciona.
+- En el editor, gopls le pasa su overlay a `go list` y `go mod`, pero no a
+  `go get`: "Upgrade transitive dependencies" (`go get -u ./...`) no ve los
+  paquetes hechos solo de `.goty`. En la terminal, `goty get -u ./...` sí.
+- En el editor, organizar los imports no ve lo que importan los otros `.goty`
+  del paquete: gopls lee del disco los demás archivos del paquete, como con un
+  `.go` sin guardar.
+- En el editor, gopls tiene abiertos todos los `.go` virtuales, y trata
+  distinto a los archivos abiertos. goty-lsp quita las pistas y los avisos de
+  archivo huérfano de los `.goty` que el editor no tiene abiertos, pero quedan
+  diferencias con un proyecto de `.go`: los analizadores corren en todos los
+  paquetes con `.goty`, no solo en los que tienen un archivo abierto; un
+  módulo anidado en la carpeta con `.goty` tiene su propia vista de gopls
+  (sus paquetes se diagnostican y aparecen en `gopls.packages`), y también un
+  `.goty` de otro GOOS o GOARCH; los `.goty` de carpetas que excluye
+  `directoryFilters` se diagnostican; y un `.goty` suelto
+  (`//go:build ignore`) aparece en la búsqueda de símbolos del workspace.
+- goty-lsp lee `expandWorkspaceToModule` y `env` de las opciones de
+  inicialización; si cambian después en la configuración, no los sigue.
+- Al arrancar, gopls carga el workspace una vez más que sin goty-lsp (ver
+  "Editor: goty-lsp").
 - `runtime.Caller` y las trazas dicen `NOMBRE.goty`; un programa que compruebe
   que su propio archivo se llama `.go` se comporta distinto (son las entradas
   de `known_differences.txt`).
