@@ -457,3 +457,18 @@ func nodeTypes[N ast.Expr](info *types.Info, file *ast.File) string {
 	})
 	return strings.Join(list, " ")
 }
+
+// TestParenthesizedCycle tests a cycle that go/types does not see, and that
+// overflows its stack when something needs the type.
+func TestParenthesizedCycle(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`type T (T); var x = T{}`, `1:6: invalid recursive type: T refers to itself`},
+		{`type T ((U)); type U (T); var x any = T{}`, "1:6: invalid recursive type T; 1:6: \tT refers to U; 1:20: \tU refers to T"},
+		{`type T (U); type U (struct{}); var x any = T{}`, ``},
+	} {
+		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
