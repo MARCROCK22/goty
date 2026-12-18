@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+	"sync"
 
 	"goty/internal/load"
 	"goty/internal/srcmap"
@@ -113,8 +113,8 @@ type typer struct {
 	env            []string
 	set            *sources
 	stderr         io.Writer
-	overlay        string                       // an overlay JSON file with the contents of the .goty files as they are
-	parsed         map[string]*transpile.Source // by .go name
+	overlay        string                 // an overlay JSON file with the contents of the .goty files as they are
+	files          map[string]*translated // by .go name
 	fset           *token.FileSet
 }
 
@@ -122,10 +122,13 @@ type typer struct {
 func (t *typer) translate(paths []string) (map[string]typed, error) {
 	results := make(map[string]typed)
 	cache := t.openCache()
+	cached := make([]typed, len(paths))
+	found := make([]bool, len(paths))
+	parallel(len(paths), func(i int) { cached[i], found[i] = cache.get(t.files[paths[i]].unparsed()) })
 	var missing []string
-	for _, p := range paths {
-		if r, ok := cache.get(t.parsed[p]); ok {
-			results[p] = r
+	for i, p := range paths {
+		if found[i] {
+			results[p] = cached[i]
 		} else {
 			missing = append(missing, p)
 		}
@@ -173,15 +176,20 @@ func (t *typer) translate(paths []string) (map[string]typed, error) {
 // translations of those of paths that are in them.
 func (t *typer) load(patterns []string, tests bool, paths []string, results map[string]typed, cache *typeCache) error {
 	pkgs, err := load.List(load.Config{
-		Go:       t.goBin,
-		Dir:      t.workDir,
-		Env:      t.env,
-		Flags:    t.inv.loadArgs(),
-		Overlay:  t.overlay,
-		Stderr:   t.stderr,
-		Fset:     t.fset,
-		IsGoty:   func(path string) bool { return t.parsed[path] != nil },
-		Source:   func(path string) *transpile.Source { return t.parsed[path] },
+		Go:      t.goBin,
+		Dir:     t.workDir,
+		Env:     t.env,
+		Flags:   t.inv.loadArgs(),
+		Overlay: t.overlay,
+		Stderr:  t.stderr,
+		Fset:    t.fset,
+		IsGoty:  func(path string) bool { return t.files[path] != nil },
+		Source: func(path string) *transpile.Source {
+			if f := t.files[path]; f != nil {
+				return f.parse()
+			}
+			return nil
+		},
 		ReadFile: func(path string) ([]byte, error) { return os.ReadFile(t.set.user.source(path)) },
 	}, patterns, tests)
 	if err != nil {
@@ -195,14 +203,14 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			targets = append(targets, p)
 		} else if _, ok := results[path]; !ok {
 			results[path] = typed{}
-			cache.put(t.parsed[path], typed{}, []string{filepath.Dir(path)})
+			cache.put(t.files[path].unparsed(), typed{}, []string{filepath.Dir(path)})
 		}
 	}
 	if err := pkgs.Load(targets); err != nil {
 		return err
 	}
 	for path, p := range byPath {
-		src := t.parsed[path]
+		src := t.files[path].parse()
 		if pkgs.CgoFails(p) {
 			// go will say why, and it will not compile the package.
 			results[path] = typed{Result: src.CgoSketch(), CgoFails: true}
@@ -260,9 +268,9 @@ func isSourceName(name string) bool {
 // A typeCache keeps translations that need types on disk. An entry is valid
 // while the files that the types come from are the same.
 type typeCache struct {
-	dir  string // "" if there is no cache
-	base []byte // a hash of what all the entries depend on
-	dirs map[string]string
+	dir  string   // "" if there is no cache
+	base []byte   // a hash of what all the entries depend on
+	dirs sync.Map // of functions that return the hash of a directory
 }
 
 // cacheEntry is the content of a file of the cache: a typed, with its Result
@@ -278,9 +286,9 @@ type cacheEntry struct {
 // openCache returns the cache for the files of a command. Without a directory
 // for it, or with files that are not on disk, it keeps nothing.
 func (t *typer) openCache() *typeCache {
-	c := &typeCache{dirs: make(map[string]string)}
-	base, err := os.UserCacheDir()
-	if err != nil || len(t.set.user) > 0 {
+	c := &typeCache{}
+	dir := cacheDir()
+	if dir == "" || len(t.set.user) > 0 {
 		return c
 	}
 	h := sha256.New()
@@ -294,13 +302,11 @@ func (t *typer) openCache() *typeCache {
 	if err != nil {
 		return c
 	}
-	for _, path := range []string{goty, t.goBin} {
-		info, err := os.Stat(path)
-		if err != nil {
-			return c
-		}
-		write(path, strconv.FormatInt(info.Size(), 10), info.ModTime().String())
+	programs := programID(goty, t.goBin)
+	if programs == "" {
+		return c
 	}
+	write(programs)
 	// The settings.
 	env := slices.DeleteFunc(slices.Clone(t.env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -333,7 +339,7 @@ func (t *typer) openCache() *typeCache {
 		}
 	}
 	c.base = h.Sum(nil)
-	c.dir = filepath.Join(base, "goty", "translations")
+	c.dir = dir
 	return c
 }
 
@@ -365,10 +371,7 @@ func (c *typeCache) get(src *transpile.Source) (typed, bool) {
 			return typed{}, false
 		}
 	}
-	now := time.Now()
-	if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) > time.Hour {
-		os.Chtimes(path, now, now) // see trim
-	}
+	touch(path)
 	r := typed{Errors: e.Errors}
 	if e.Map != nil {
 		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map, Marks: e.Marks}
@@ -389,22 +392,9 @@ func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
 	for _, dir := range dirs {
 		e.Dirs[dir] = c.hashDir(dir)
 	}
-	data, err := json.Marshal(e)
-	if err != nil || os.MkdirAll(c.dir, 0o777) != nil {
-		return
+	if data, err := json.Marshal(e); err == nil {
+		writeCache(c.path(src), data)
 	}
-	tmp, err := os.CreateTemp(c.dir, "tmp-")
-	if err != nil {
-		return
-	}
-	_, err = tmp.Write(data)
-	if err = errors.Join(err, tmp.Close()); err == nil {
-		err = os.Rename(tmp.Name(), c.path(src))
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	c.trim()
 }
 
 // cgoVars are the environment variables that say how cgo runs the C compiler,
@@ -414,9 +404,11 @@ var cgoVars = set("CC", "CXX", "PKG_CONFIG", "PKG_CONFIG_PATH")
 // hashDir returns a hash of the Go and goty files in dir, and of those that cgo
 // can read: C code and headers.
 func (c *typeCache) hashDir(dir string) string {
-	if h, ok := c.dirs[dir]; ok {
-		return h
-	}
+	hash, _ := c.dirs.LoadOrStore(dir, sync.OnceValue(func() string { return hashDir(dir) }))
+	return hash.(func() string)()
+}
+
+func hashDir(dir string) string {
 	h := sha256.New()
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -425,8 +417,7 @@ func (c *typeCache) hashDir(dir string) string {
 			hashFile(h, filepath.Join(dir, name))
 		}
 	}
-	c.dirs[dir] = hex.EncodeToString(h.Sum(nil))
-	return c.dirs[dir]
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // cExts are the extensions of the files of C that go looks at.
@@ -440,28 +431,6 @@ func hashFile(h hash.Hash, path string) {
 	}
 	sum := sha256.Sum256(data)
 	h.Write(sum[:])
-}
-
-// cacheAge is how long an entry stays in the cache without being used, as in
-// go's build cache.
-const cacheAge = 5 * 24 * time.Hour
-
-// trim removes the entries that nobody uses, once a day.
-func (c *typeCache) trim() {
-	stamp := filepath.Join(c.dir, "trim")
-	now := time.Now()
-	if info, err := os.Stat(stamp); err == nil && now.Sub(info.ModTime()) < 24*time.Hour {
-		return
-	}
-	if os.WriteFile(stamp, nil, 0o666) != nil || os.Chtimes(stamp, now, now) != nil {
-		return
-	}
-	entries, _ := os.ReadDir(c.dir)
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > cacheAge {
-			os.Remove(filepath.Join(c.dir, e.Name()))
-		}
-	}
 }
 
 // errorFilter writes the messages of goty's own errors where go reports the

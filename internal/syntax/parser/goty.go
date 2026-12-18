@@ -4,6 +4,7 @@ import (
 	"go/token"
 
 	"goty/internal/syntax/ast"
+	"goty/internal/syntax/scanner"
 )
 
 // This file parses goty's own syntax.
@@ -26,12 +27,12 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 	x.Init, x.Cond = p.parseIfHeader()
 	x.Then = p.parseBranch()
 
+	if p.tok == token.SEMICOLON && p.lit == "\n" && p.elseFollows() {
+		p.error(x.Then.End(), "the else of an if expression must be on the line of the } before it")
+		p.next()
+	}
 	if p.tok != token.ELSE {
-		if p.tok == token.SEMICOLON && p.lit == "\n" {
-			p.error(x.Then.End(), "if expression must have an else on the line of its }")
-		} else {
-			p.error(x.Then.End(), "if expression must have an else")
-		}
+		p.error(x.Then.End(), "if expression must have an else")
 		x.Else = &ast.BadExpr{From: x.Then.End(), To: x.Then.End()}
 		return x
 	}
@@ -47,6 +48,19 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 		x.Else = &ast.BadExpr{From: p.pos, To: p.pos}
 	}
 	return x
+}
+
+// elseFollows reports whether the token after the current one is an "else".
+func (p *parser) elseFollows() bool {
+	// Scanning ahead adds errors that the parser will get again.
+	defer func(errors scanner.ErrorList) { p.errors = errors }(p.errors)
+	s := p.scanner
+	for {
+		_, tok, _ := s.Scan()
+		if tok != token.COMMENT {
+			return tok == token.ELSE
+		}
+	}
 }
 
 // parseBranch parses an expression in braces.

@@ -459,6 +459,8 @@ func (w *testWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// traceFile returns the file that GOTY_TRACE names, for the messages that pass
+// through goty-lsp in a test; nil without it.
 func traceFile() io.Writer {
 	if path := os.Getenv("GOTY_TRACE"); path != "" {
 		f, _ := os.Create(path)

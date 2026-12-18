@@ -40,10 +40,16 @@ type translated struct {
 	goty   string // its path
 	source string // the file with its contents: see userOverlay.source
 	text   []byte // its contents
-	parsed *transpile.Source
-	result *transpile.Result // nil if the file does not have its translation yet
-	broken bool              // result is not the translation, but something for go to find the errors, or that it will not compile
-	path   string            // the file with the translation
+	kind   fileKind
+	parse  func() *transpile.Source // parses it the first time
+	result *transpile.Result        // nil if the file does not have its translation yet
+	broken bool                     // result is not the translation, but something for go to find the errors, or that it will not compile
+	path   string                   // the file with the translation
+}
+
+// unparsed returns the source without its tree, for what only needs the text.
+func (f *translated) unparsed() *transpile.Source {
+	return &transpile.Source{Name: f.source, Src: f.text}
 }
 
 // overlayName is the name of the overlay JSON file in its directory.
@@ -76,18 +82,37 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 		return nil, err
 	}
 	fset := token.NewFileSet()
+	kinds := openKinds(set.modules)
 	ov, err := set.write(workDir, func(f *translated) (err error) {
-		f.parsed = transpile.Parse(fset, f.source, f.text)
-		f.result, err = f.parsed.Translate(transpile.Build, nil)
-		var syntax scanner.ErrorList
-		if errors.Is(err, transpile.ErrNeedTypes) || errors.As(err, &syntax) {
-			return nil // see finish
+		source, text := f.source, f.text
+		f.parse = sync.OnceValue(func() *transpile.Source { return transpile.Parse(fset, source, text) })
+		hash := hashContent(f.text)
+		src := f.unparsed()
+		f.kind = kinds.get(hash)
+		if f.kind == unknownKind {
+			if src = f.parse(); !src.HasGoty() {
+				f.kind = plainKind
+			}
 		}
-		return err
+		if f.kind != typedKind {
+			var syntax scanner.ErrorList
+			f.result, err = src.Translate(transpile.Build, nil)
+			switch isList := errors.As(err, &syntax); {
+			case errors.Is(err, transpile.ErrNeedTypes), isList && src.Err == nil:
+				f.kind, err = typedKind, nil
+			case isList:
+				err = nil
+			}
+		}
+		if f.kind != unknownKind {
+			kinds.put(hash, f.kind)
+		}
+		return err // for a file without a result, see finish
 	})
 	if err != nil {
 		return nil, err
 	}
+	kinds.save()
 	if err := ov.finish(&typer{goBin: goBin, workDir: workDir, inv: inv, env: env, set: set, stderr: stderr, fset: fset}); err != nil {
 		ov.remove()
 		return nil, err
@@ -106,7 +131,7 @@ func (ov *overlay) finish(t *typer) error {
 			continue
 		}
 		pending = append(pending, f)
-		if f.parsed.Err == nil && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.goty")) {
+		if f.kind == typedKind && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.goty")) {
 			needTypes = append(needTypes, goName(f.goty))
 		}
 	}
@@ -118,9 +143,9 @@ func (ov *overlay) finish(t *typer) error {
 	var loadErr error
 	if needTypes != nil {
 		t.overlay = ov.path
-		t.parsed = make(map[string]*transpile.Source, len(ov.files))
-		for _, f := range ov.files {
-			t.parsed[goName(f.goty)] = f.parsed
+		t.files = make(map[string]*translated, len(ov.files))
+		for i := range ov.files {
+			t.files[goName(ov.files[i].goty)] = &ov.files[i]
 		}
 		results, loadErr = t.translate(needTypes)
 	}
@@ -129,7 +154,7 @@ func (ov *overlay) finish(t *typer) error {
 		r := results[goName(f.goty)]
 		var syntax scanner.ErrorList
 		switch {
-		case errors.As(f.parsed.Err, &syntax):
+		case f.kind != typedKind && errors.As(f.parse().Err, &syntax):
 			for _, e := range syntax {
 				r.Errors = append(r.Errors, load.Error{Pos: e.Pos, Msg: "syntax error: " + e.Msg})
 			}
@@ -154,7 +179,7 @@ func (ov *overlay) finish(t *typer) error {
 				}
 				stubErrors[i] = transpile.StubError{Pos: e.Pos, Number: n}
 			}
-			f.result = f.parsed.Stub(stubErrors)
+			f.result = f.parse().Stub(stubErrors)
 		}
 		if f.result == nil {
 			// go will not compile the file. It stays as it is.
@@ -262,21 +287,10 @@ func (set *sources) write(workDir string, translate func(*translated) error) (*o
 
 	ov.files = make([]translated, len(set.paths))
 	errs := make([]error, len(set.paths))
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(set.paths)) {
-		wg.Go(func() {
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(set.paths) {
-					return
-				}
-				path := filepath.Join(tmp, fmt.Sprintf("%04d_%s", i, filepath.Base(goName(set.paths[i]))))
-				ov.files[i], errs[i] = set.translateFile(workDir, set.paths[i], path, translate)
-			}
-		})
-	}
-	wg.Wait()
+	parallel(len(set.paths), func(i int) {
+		path := filepath.Join(tmp, fmt.Sprintf("%04d_%s", i, filepath.Base(goName(set.paths[i]))))
+		ov.files[i], errs[i] = set.translateFile(workDir, set.paths[i], path, translate)
+	})
 	for i, f := range ov.files {
 		if errs[i] != nil {
 			return fail(errs[i])
@@ -292,6 +306,24 @@ func (set *sources) write(workDir string, translate func(*translated) error) (*o
 		return fail(err)
 	}
 	return ov, nil
+}
+
+// parallel calls f with the numbers below n, several at once.
+func parallel(n int, f func(i int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), n) {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				f(i)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // translateFile translates the .goty file gotyPath and writes the translation

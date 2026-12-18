@@ -94,9 +94,7 @@ func TestLoadArgs(t *testing.T) {
 }
 
 func TestTypeCache(t *testing.T) {
-	for _, env := range []string{"XDG_CACHE_HOME", "LocalAppData", "HOME"} { // see os.UserCacheDir
-		t.Setenv(env, t.TempDir())
-	}
+	ownCache(t)
 	dir := t.TempDir()
 	write := func(name, text string) {
 		t.Helper()
@@ -188,7 +186,7 @@ func TestTypeCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.trim()
+	trimCache(c.dir)
 	if _, err := os.Stat(filepath.Join(c.dir, "old")); err == nil {
 		t.Error("trim left an old entry")
 	}

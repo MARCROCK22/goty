@@ -34,8 +34,10 @@ func TestParseIfExpr(t *testing.T) {
 		{src: "if c { // why\n\ta // b\n} else { b }"},
 
 		// Line 1 is before the expression.
-		{src: `if c { a }`, err: "2:11: if expression must have an else on the line of its }"},
+		{src: `if c { a }`, err: "2:11: if expression must have an else"},
 		{src: `(if c { a })`, err: "2:12: if expression must have an else"},
+		{src: "if c { a }\n\n// why\nelse { b }", err: "2:11: the else of an if expression must be on the line of the } before it"},
+		{src: "if c { a } else if d { b }\nelse if e { c }\nelse { d }", err: "2:27: the else of an if expression must be on the line of the } before it"},
 		{src: `if c { } else { b }`, err: "2:8: missing expression in {}"},
 		{src: `if c { a } else b`, err: "2:17: expected if expression or {, found b"},
 		{src: `if c { a; b } else { c }`, err: "2:9: expected '}' after the expression of the branch, found ';'"},

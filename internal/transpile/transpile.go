@@ -1,23 +1,24 @@
 // Package transpile converts goty source code into Go source code.
 //
-// goty has no syntax of its own yet, so every goty file is a Go file and the
-// translation copies it. A translation is built from edits to the source
-// (package srcmap), so it comes with a map between offsets in the .goty file
-// and in the Go file.
+// A file without goty's own syntax is a Go file, and its translation copies it.
+// In the others, the statements and declarations with some of it are lowered to
+// Go (see lower.go), and the rest is copied. A translation comes with a map
+// between offsets in the .goty file and in the Go file (package srcmap). See
+// docs/spec.md for the rules.
 //
-// There are two kinds of translation. A Build translation is what go
+// There are two main kinds of translation. A Build translation is what go
 // compiles: it starts with a //line directive that points back at the .goty
 // file, so compiler errors, panics, stack traces and test logs report
-// positions in the file the user wrote. Its one rewrite concerns line
-// directives already present in the source. The compiler resolves a relative
-// file name in a line directive against the directory of the file it
-// compiles. The translation is compiled from a temporary directory, so
-// relative names are made absolute against the directory of the .goty file:
+// positions in the file the user wrote. Code that moves gets directives of its
+// own. The directives already present in the source change too. The compiler
+// resolves a relative file name in a line directive against the directory of
+// the file it compiles. The translation is compiled from a temporary directory,
+// so relative names are made absolute against the directory of the .goty file:
 // the result is the path go would compute for a .go file in the same place.
 //
 // An Editor translation is what goty-lsp gives gopls as the .go file next to
-// the .goty file. It has no header and no rewrites: gopls reports positions
-// in it, and the map takes them back to the .goty file.
+// the .goty file. It has no directives: gopls reports positions in it, and the
+// map takes them back to the .goty file. It is there for files with errors too.
 package transpile
 
 import (

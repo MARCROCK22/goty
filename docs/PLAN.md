@@ -130,7 +130,7 @@ much goty adds to `go build`/`go test`.
    files with Delve.
 4. [x] **`goty fmt` for pure Go** (PR #5) (oracle: the same as gofmt on GOROOT)
    and **`goty test -cover`**.
-5. [ ] **`if` as an expression** (issue #6): moving code out to temporaries while
+5. [x] **`if` as an expression** (PR #13): moving code out to temporaries while
    respecting order and short-circuit; type-checking with a cache.
 6. [ ] **`?` with context** (issue #7), with the action "convert to `?`".
 7. [ ] **`enum` + `match`** (issue #8), with the action "add the missing cases".
@@ -223,9 +223,44 @@ see the `.goty` files.
   `go list -m`) and about 60 ms with 550 `.goty` files (reading, translating and
   writing them), in a module of 50 packages where `go build` without changes takes
   67 ms.
-- Pending for the next milestones: `go tool cover -func` reads the sources with
-  `go/parser`, so new syntax will need goty's own version; go's cache tells
-  instrumented packages apart by their translation, so two `.goty` files with the
-  same translation and different positions would share an entry (the `//line`
-  directive or a comment with the hash of the source avoids it); and the
-  `x.go`/`x.goty` conflict in `goty fmt` changes with `goty export`.
+- 2026-12-18: milestone 5, `if` as an expression. The translation keeps the
+  source in its place and moves out only what it has to, with `//line` directives
+  for what moves. Its oracle is a second translation, with a function literal in
+  the place of each expression, that leaves the order of evaluation to Go: random
+  programs must log the same calls with both (`TestSemantics`). The Go compiler
+  crashes ("bad position") or loses columns with two directives on a line or with
+  columns over 255, so each directive has its own line, and only where a line
+  break does not end a statement.
+- 2026-12-18: types. Type-checking is a fork of `go/types` in which an if
+  expression gives its context to each branch (`var r io.Reader = if c { f } else
+  { nil }`), which a first translation to check with the original would lose. The
+  exported types of the dependencies come from go's build cache
+  (`go list -export`), and `.goty` files of the same module in the middle are
+  type-checked from the source. A file that cannot be translated gets a stub with
+  an error in each position, so that go decides which errors matter and in which
+  order they come out. With cgo, go runs cgo on a file that has only the `C.x`
+  names, and the fork reads what it generates (as gopls does).
+- 2026-12-18: goty-lsp with syntax of its own. gopls works on an Editor
+  translation, and the positions and edits in each message go through the map; a
+  fuzzer checks that no request gives a position out of the file. goty-lsp loads
+  the types of the dependencies in the background and goes on with the old ones
+  meanwhile. Latency in a file whose translation depends on types, against gopls
+  with the translation as a `.go` file (median of 100 rounds, with the noise of a
+  shared machine): hover +0.1–0.4 ms, definition +0.1 ms, completion +0.4–0.7 ms,
+  from an edit to diagnostics +0.5–1.9 ms of 3.6 ms. Pure Go stays as it was.
+- 2026-12-18: coverage and debugger. The blocks are computed on the `.goty`
+  source, not on its translation, so that they do not overlap and temporaries do
+  not count; `goty tool cover -func` is goty's own in projects with `.goty`
+  files. A breakpoint on the line of a branch stops there, and stepping does not
+  go back to the line of the variable.
+- 2026-12-18: goty parses `.goty` files, which made it three times slower in a
+  project with 550 of them (+175 ms for each command). It remembers now, by their
+  contents, which files have no goty syntax and which ones need types. With that,
+  what goty adds to each command (`TestOverhead`) is 3–17 ms without `.goty`
+  files, about 70 ms with 550 of them, and about 160 ms if the translations of 500
+  depend on types and nothing has changed. After a change in one of those files,
+  it adds about 450 ms, most of it to type-check its package again with the ones
+  before it in a chain of 50: if that becomes a problem, the packages that go has
+  already compiled could come from its export data.
+- Pending for the next milestones: the `x.go`/`x.goty` conflict in `goty fmt`
+  changes with `goty export`.

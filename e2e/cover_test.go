@@ -419,3 +419,31 @@ func Test(t *testing.T) {
 	run("tool", "cover", "-html=c.out", "-o", "c.html")
 	run("test", "-cover", "-covermode=atomic", ".")
 }
+
+// TestCoverageCache checks that the positions in a profile are those of the
+// source now, and not those of one before with the same translation, whose
+// instrumented package is in go's cache.
+func TestCoverageCache(t *testing.T) {
+	work := t.TempDir()
+	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(work, "m_test.go"), "package m\n\nimport \"testing\"\n\nfunc Test(t *testing.T) { f(true) }\n")
+	for _, tt := range []struct{ src, block string }{
+		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2 }\n}\n", "m.goty:4.31,4.34 1 0"},
+		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2    }\n}\n", "m.goty:4.31,4.37 1 0"},
+	} {
+		writeFile(t, filepath.Join(work, "m.goty"), tt.src)
+		cmd := exec.Command(gotyBin, "test", "-coverprofile=c.out", ".")
+		cmd.Dir = work
+		cmd.Env = baseEnv()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("goty test: %v\n%s", err, out)
+		}
+		data, err := os.ReadFile(filepath.Join(work, "c.out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), tt.block) {
+			t.Errorf("%s\nwant a block %s in\n%s", tt.src, tt.block, data)
+		}
+	}
+}

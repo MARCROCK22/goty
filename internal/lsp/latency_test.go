@@ -16,7 +16,7 @@ import (
 // unless it adds no more than maxAdded. The plan asks for 10%; requests that
 // gopls answers in well under a millisecond cannot meet it: the hop through
 // goty-lsp's process, one write and one read each way, costs some 30 to 130
-// µs on its own (see docs/PLAN.md, Registro).
+// µs on its own (see docs/PLAN.md, Log).
 const (
 	maxSlowdown = 1.10
 	maxAdded    = 200 * time.Microsecond

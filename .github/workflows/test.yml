@@ -53,6 +53,8 @@ jobs:
             pkg: ./internal/lsp
           - target: FuzzMapResult
             pkg: ./internal/lsp
+          - target: FuzzDiff
+            pkg: ./internal/lsp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
