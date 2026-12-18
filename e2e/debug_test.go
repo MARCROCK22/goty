@@ -6,23 +6,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// TestDebugIfExpr steps through if expressions with Delve. The steps have to be
-// the lines that run, in the order in which they do: an if expression in a
-// composite literal, for example, comes before the rest of it. It needs dlv in
-// the PATH.
+// TestDebugIfExpr steps through if expressions. The steps have to be the lines
+// that run, in the order in which they do: an if expression in a composite
+// literal, for example, comes before the rest of it.
 func TestDebugIfExpr(t *testing.T) {
-	dlv, err := exec.LookPath("dlv")
-	if err != nil {
-		if os.Getenv("GOTY_REQUIRE_DLV") != "" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
-	const source = `package main
+	out := debug(t, "break main.sum", "continue", "next 14", "continue", "next 8", "locals")(`package main
 
 func pick(n int) int { return n * 2 }
 
@@ -50,33 +43,94 @@ func sum(ok bool, xs []int) int {
 func main() {
 	println(sum(true, []int{1, 2}), sum(false, nil))
 }
-`
-	work := t.TempDir()
-	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
-	writeFile(t, filepath.Join(work, "main.goty"), source)
-	writeFile(t, filepath.Join(work, "commands"), "break main.sum\ncontinue\n"+strings.Repeat("next\n", 14)+"continue\n"+strings.Repeat("next\n", 8)+"locals\nexit\n")
-	build := exec.Command(gotyBin, "build", "-gcflags=all=-N -l", "-o", "app", ".")
-	build.Dir = work
-	build.Env = baseEnv()
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("goty build: %v\n%s", err, out)
+`)
+	checkSteps(t, out, "sum", "5 6 7 11 12 13 12 13 12 16 15 16 17 19 20 "+"5 6 9 11 12 16 15 16 17")
+	if !regexp.MustCompile(`(?m)^total = 18$`).MatchString(out) {
+		t.Errorf("no total among the variables:\n%s", out)
 	}
-	cmd := exec.Command(dlv, "exec", "./app", "--init", "commands", "--allow-non-terminal-interactive")
-	cmd.Dir = work
-	cmd.Env = append(baseEnv(), "XDG_CONFIG_HOME="+work)
-	out, err := cmd.CombinedOutput()
+}
+
+// TestDebugTry steps through calls with a "?": there is no step in the code that
+// returns the error, unless there is one. Then the context is next.
+func TestDebugTry(t *testing.T) {
+	out := debug(t, "break main.sum", "continue", "next 4", "locals", "next 2", "continue", "next 4")(`package main
+
+import "strconv"
+
+func sum(a, b string) (int, error) {
+	n := strconv.Atoi(a)?
+	m := strconv.Atoi(b)? "second " +
+		b
+	total := n + m
+	println(
+		total,
+		strconv.Atoi(a)?,
+	)
+	return strconv.Atoi(a + b)?, nil
+}
+
+func main() {
+	sum("1", "2")
+	sum("1", "x")
+}
+`)
+	checkSteps(t, out, "sum", "5 6 7 9 12 10 14 "+"5 6 7 8 7")
+	if !regexp.MustCompile(`(?m)^total = 3$`).MatchString(out) {
+		t.Errorf("no total among the variables:\n%s", out)
+	}
+}
+
+// debug returns a function that debugs the program of a source file with Delve,
+// with some commands, and returns what it prints. "next 3" is next three times.
+// It needs dlv in the PATH.
+func debug(t *testing.T, commands ...string) func(source string) string {
+	dlv, err := exec.LookPath("dlv")
 	if err != nil {
-		t.Fatalf("dlv: %v\n%s", err, out)
+		if os.Getenv("GOTY_REQUIRE_DLV") != "" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
 	}
+	var script strings.Builder
+	for _, c := range append(commands, "exit") {
+		times := 1
+		if n, ok := strings.CutPrefix(c, "next "); ok {
+			c = "next"
+			times, _ = strconv.Atoi(n)
+		}
+		script.WriteString(strings.Repeat(c+"\n", times))
+	}
+	return func(source string) string {
+		t.Helper()
+		work := t.TempDir()
+		writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
+		writeFile(t, filepath.Join(work, "main.goty"), source)
+		writeFile(t, filepath.Join(work, "commands"), script.String())
+		build := exec.Command(gotyBin, "build", "-gcflags=all=-N -l", "-o", "app", ".")
+		build.Dir = work
+		build.Env = baseEnv()
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("goty build: %v\n%s", err, out)
+		}
+		cmd := exec.Command(dlv, "exec", "./app", "--init", "commands", "--allow-non-terminal-interactive")
+		cmd.Dir = work
+		cmd.Env = append(baseEnv(), "XDG_CONFIG_HOME="+work)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("dlv: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+}
+
+// checkSteps checks the lines of a function of package main where Delve stops.
+func checkSteps(t *testing.T, out, function, want string) {
+	t.Helper()
 	var lines []string
-	for _, m := range regexp.MustCompile(`(?m)^> .*main\.sum\(\) \./main\.goty:(\d+)`).FindAllStringSubmatch(string(out), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^> .*main\.`+function+`\(\) \./main\.goty:(\d+)`).FindAllStringSubmatch(out, -1) {
 		lines = append(lines, m[1])
 	}
-	want := strings.Fields("5 6 7 11 12 13 12 13 12 16 15 16 17 19 20 " + "5 6 9 11 12 16 15 16 17")
-	if !slices.Equal(lines, want) {
-		t.Errorf("lines %q, want %q\n%s", lines, want, out)
-	}
-	if !regexp.MustCompile(`(?m)^total = 18$`).Match(out) {
-		t.Errorf("no total among the variables:\n%s", out)
+	if !slices.Equal(lines, strings.Fields(want)) {
+		t.Errorf("lines %q, want %s\n%s", lines, want, out)
 	}
 }
