@@ -10,7 +10,8 @@ go install ./cmd/goty
 
 goty run main.goty
 goty build ./...
-goty test ./...
+goty test -cover ./...
+goty fmt ./...       # formatea los .go y los .goty
 goty mod tidy        # ve los imports de los .goty
 goty env GOPATH      # los comandos que no cargan paquetes pasan directo a go
 ```
@@ -26,13 +27,13 @@ Para los comandos que cargan paquetes (`build`, `install`, `list`, `run`,
 `work vendor`), goty traduce cada `NOMBRE.goty` del módulo (o del workspace) y
 de la línea de comandos, y se lo pasa a `go` con `-overlay`: `go` ve un
 `NOMBRE.go` virtual al lado de cada `.goty`. Así `goty mod tidy` conserva los
-requisitos que solo usan los `.goty`. `fmt`, `fix`, `generate` y `clean`
-también aceptan `-overlay`, pero actuarían sobre los archivos virtuales: pasan
-a `go` sin tocar, como el resto. No se escribe nada en tu proyecto. La traducción empieza con una
-directiva `//line` para que los errores, los panics y los logs de los tests
-apunten al `.goty`. Si el `.goty` trae sus propias directivas `//line` o
-`/*line*/` con ruta relativa, se reescriben como absolutas respecto a la
-carpeta del `.goty`, que es como go las resuelve en un `.go`.
+requisitos que solo usan los `.goty`. `fix`, `generate` y `clean` también
+aceptan `-overlay`, pero actuarían sobre los archivos virtuales: pasan a `go`
+sin tocar, como el resto. No se escribe nada en tu proyecto. La traducción
+empieza con una directiva `//line` para que los errores, los panics y los logs
+de los tests apunten al `.goty`. Si el `.goty` trae sus propias directivas
+`//line` o `/*line*/` con ruta relativa, se reescriben como absolutas respecto
+a la carpeta del `.goty`, que es como go las resuelve en un `.go`.
 
 Si le pasas tu propio `-overlay`, goty lo combina con el suyo, y los `.goty`
 que vengan en él cuentan como si estuvieran en disco, igual que go trata
@@ -46,6 +47,26 @@ resuelven respecto a su carpeta, y `go vet`, que vuelve a leer del disco los
 archivos de los paquetes con cgo, lo encuentra
 (`e2e/testdata/overlay_goty_cgo_vet.txtar`).
 
+### Cobertura
+
+`goty test -cover` (y `-coverprofile`, `-coverpkg`, `goty build -cover`...) mide
+los `.goty`, y el perfil los nombra. go instrumenta los paquetes con su
+herramienta `cover`, que lee los archivos del disco e ignora `-overlay`; goty
+le pasa `-toolexec` a `go` para ejecutarse en su lugar, e instrumenta él los
+paquetes con `.goty` con un fork de `cover` (`internal/cover`) que pone las
+posiciones del `.goty`. Los paquetes sin `.goty` los instrumenta la herramienta
+de go. `goty tool cover -func` y `-html` encuentran también los paquetes hechos
+solo de `.goty`.
+
+## goty fmt
+
+`goty fmt [paquetes o archivos]` formatea los `.go` y los `.goty` como `go fmt`
+los `.go`: los reescribe y dice cuáles cambió. Con Go puro el resultado es, byte
+a byte, el de gofmt. Además de las opciones de `go fmt` acepta las de gofmt
+(`-l`, `-w`, `-d`, `-e`, `-s`, `-r`), archivos de cualquier carpeta y `-` para
+la entrada estándar; `goty help fmt` las explica. En un proyecto sin `.goty`, y
+sin esas opciones, ejecuta `go fmt` tal cual.
+
 ## Editor: goty-lsp
 
 ```sh
@@ -58,7 +79,8 @@ gopls: un solo gopls sirve todo el proyecto. goty-lsp abre en gopls cada
 mantiene al día mientras lo editas o cambia en disco, y cambia los nombres en
 los mensajes: el editor solo ve `.goty`, gopls solo ve `.go`. Los `.go` de
 verdad pasan sin tocar. Así funcionan en los `.goty` los diagnósticos, hover,
-ir a definición, referencias, rename, completado y el resto de gopls.
+ir a definición, referencias, rename, completado y el resto de gopls. El
+formato de los `.goty` lo da goty-lsp, el mismo de `goty fmt`.
 
 goty-lsp abre los `.goty` de las carpetas del workspace y, como gopls con su
 opción `expandWorkspaceToModule` (activa por defecto), los de los módulos
@@ -100,7 +122,8 @@ code --install-extension goty.vsix
 
 - Da el lenguaje `goty` a los `.goty` (con el resaltado de Go; cada sintaxis
   nueva traerá el suyo) y arranca `goty-lsp` para los `.go`, los `.goty`,
-  `go.mod` y `go.work`. Busca `goty-lsp` y `goty` en el PATH, en `GOBIN`, en
+  `go.mod` y `go.work`. Los `.goty` se formatean al guardar y se indentan con
+  tabuladores, como hace vscode-go con los `.go`. Busca `goty-lsp` y `goty` en el PATH, en `GOBIN`, en
   `GOPATH/bin` y en `~/go/bin`, o donde digan los ajustes `goty.lspPath` y
   `goty.path`. Los ajustes de gopls van, como con vscode-go, en `"gopls"`.
 - En un workspace con `.goty`, apaga el servidor de lenguaje de vscode-go
@@ -140,11 +163,13 @@ code --install-extension goty.vsix
 | `internal/syntax` | El parser y el formateador de goty (fork de `go/parser` y `go/printer`) dan, con código Go, el mismo árbol, los mismos errores y el mismo formato que go en todos los `.go` de `$GOROOT`; fuzzing diferencial contra go | `go test ./internal/syntax` |
 | `internal/srcmap` | El mapa de posiciones entre un `.goty` y su traducción; fuzzing de sus propiedades | `go test ./internal/srcmap` |
 | `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas, y su mapa de posiciones es correcto; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
-| `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-args`, archivos de `go run`), búsqueda de `.goty`, conflictos, filtro de stderr | `go test ./internal/driver` |
-| `e2e` | El binario completo sobre proyectos pequeños; un escenario por archivo `testdata/*.txtar` | `go test ./e2e` |
+| `internal/gofmt`, `internal/diff` | `goty fmt` da con todos los `.go` de `$GOROOT` la misma salida que gofmt (formato, `-s`, diffs, lista, errores), y con una muestra de ellos las demás opciones; los tests del propio gofmt | `go test ./internal/gofmt ./internal/diff` |
+| `internal/cover` | El fork de `cover` instrumenta los paquetes de la stdlib y de `cmd` igual, byte a byte, que la herramienta de go, en los tres modos | `go test ./internal/cover` |
+| `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-toolexec`, `-args`, archivos de `go run`), `GOFLAGS`, búsqueda de `.goty`, conflictos, filtro de stderr, qué archivos formatea `goty fmt` | `go test ./internal/driver` |
+| `e2e` | El binario completo sobre proyectos pequeños: un escenario por archivo `testdata/*.txtar`; y los mismos comandos de cobertura y de `fmt` con go en un módulo de `.go` y con goty en el mismo módulo con `.goty`, que deben dar lo mismo | `go test ./e2e` |
 | `internal/lsp` | goty-lsp: el proxy contra un gopls falso (archivos virtuales, renombrado de URIs, progreso, diagnósticos, carpetas), contra gopls de verdad (`TestGopls*`: diagnósticos, recarga del workspace) y la lectura de mensajes JSON-RPC, con fuzzing (`FuzzParseMessage`). `TestLatency` mide cuánto añade goty-lsp a gopls en un proyecto de Go puro | `go test ./internal/lsp` (los `TestGopls*` se saltan sin gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` lo instala) y `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Paridad con gopls: corre los tests de marcadores y de integración de gopls v0.25.0 contra gopls y contra goty-lsp, con cada `.go` del proyecto de prueba convertido en `.goty`, y compara test por test; las diferencias conocidas, con su razón, en `internal/parity/known.txt` | `go run ./internal/parity` (unos 40 minutos en 4 núcleos; el CI lo reparte en 6 trabajos) |
-| `editors/vscode` | La extensión en un VS Code de verdad: lenguaje de los `.goty`, errores de un `.goty` cerrado, hover y definición de un `.go` a un `.goty`, comandos de gopls, servidor de vscode-go apagado, y un breakpoint y un paso en un `.goty` con Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (descarga VS Code y vscode-go en `.vscode-test`; necesita `dlv`) |
+| `editors/vscode` | La extensión en un VS Code de verdad: lenguaje de los `.goty`, errores de un `.goty` cerrado, hover y definición de un `.go` a un `.goty`, comandos de gopls, formato, servidor de vscode-go apagado, y un breakpoint y un paso en un `.goty` con Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (descarga VS Code y vscode-go en `.vscode-test`; necesita `dlv`) |
 | `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y los tests de los paquetes de la stdlib con sus `.go` convertidos en `.goty`, de dos formas: copiados fuera de GOROOT (`TestStdPackagesAsGoty`) y en su sitio, con un `-overlay` que borra cada `NOMBRE.go` y añade `NOMBRE.goty` sin escribir en GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
 `go test ./...` corre todo con la muestra de conformidad (alrededor de un
@@ -175,9 +200,15 @@ goty se repite siempre.
 
 ## Limitaciones conocidas
 
-- `goty test -cover` falla en paquetes con `.goty`: la herramienta `cover` de
-  go lee los archivos del disco e ignora `-overlay`
-  (`e2e/testdata/known_limitation_cover.txtar`).
+- `goty fmt` y la instrumentación de `-cover` son las de go1.27.4: en un
+  proyecto que use otra versión de go (la directiva `toolchain`), los `.goty` se
+  formatean e instrumentan con ellas, y los `.go` de paquetes sin `.goty`, con
+  las de la otra versión.
+- Con `-toolexec`, go ejecuta sus herramientas con tu comando, pero la
+  instrumentación de los paquetes con `.goty`, que hace goty mismo, no pasa por
+  él.
+- En el editor, los `.goty` se formatean siempre como gofmt: el ajuste
+  `gofumpt` de gopls solo vale para los `.go`.
 - `goty run` muestra, en errores de compilación con posición secundaria, la
   posición en la traducción temporal entre corchetes. Los demás comandos la
   quitan; `run` no puede filtrar stderr sin quitarle la terminal al programa

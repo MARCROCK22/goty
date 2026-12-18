@@ -111,6 +111,22 @@ jobs:
           GOTY_REQUIRE_GOPLS: "1"
         run: go test -count=1 -run '^TestLatency$' -v ./internal/lsp
 
+  overhead:
+    name: overhead on go build and go test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: TestOverhead
+        env:
+          GOTY_OVERHEAD: "1"
+          GOTY_OVERHEAD_N: "20"
+        run: go test -count=1 -run '^TestOverhead$' -v ./e2e
+
   conformance:
     name: conformance full (${{ matrix.test }})
     runs-on: ubuntu-latest

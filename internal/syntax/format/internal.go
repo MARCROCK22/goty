@@ -20,7 +20,8 @@ import (
 
 // parse parses src, which was read from the named file,
 // as a Go source file, declaration, or statement list.
-func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool) (
+// goty: the parser mode is a parameter, for gofmt's -e flag.
+func parse(fset *token.FileSet, filename string, src []byte, fragmentOk bool, parserMode parser.Mode) (
 	file *ast.File,
 	sourceAdj func(src []byte, indent int) []byte,
 	indentAdj int,

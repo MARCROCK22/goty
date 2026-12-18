@@ -1,0 +1,22 @@
+# With -d, goty fmt prints the changes, writes nothing and exits with 1.
+goty fmt -d -s sub/a.goty b.go
+exit 1
+-- sub/a.goty --
+package sub
+
+var x = [][]int{[]int{1}}
+-- b.go --
+package m
+-- want/stdout --
+diff sub/a.goty.orig sub/a.goty
+--- sub/a.goty.orig
++++ sub/a.goty
+@@ -1,3 +1,3 @@
+ package sub
+ 
+-var x = [][]int{[]int{1}}
++var x = [][]int{{1}}
+-- after/sub/a.goty --
+package sub
+
+var x = [][]int{[]int{1}}

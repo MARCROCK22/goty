@@ -129,9 +129,9 @@ func applyChanges(text []byte, changes []contentChange, enc encoding) ([]byte, e
 	return text, nil
 }
 
-// diff returns one content change that turns old into new: the span between
+// contentDiff returns one content change that turns old into new: the span between
 // their common prefix and suffix, widened to whole characters.
-func diff(old, new []byte, enc encoding) contentChange {
+func contentDiff(old, new []byte, enc encoding) contentChange {
 	midRune := func(b []byte, i int) bool { return i < len(b) && !utf8.RuneStart(b[i]) }
 	prefix := 0
 	for prefix < len(old) && prefix < len(new) && old[prefix] == new[prefix] {

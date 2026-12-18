@@ -77,3 +77,8 @@ internal/test/integration/codelens TestUpgradeCodelens_Workspace/Upgrade_transit
 # gopls's import fixer reads the other files of the package from disk (as for
 # an unsaved .go file): it does not see what a .goty file imports.
 internal/test/integration/misc Test60663/default # organize imports reads sibling files from disk, so it misses the imports of .goty files
+
+# goty-lsp formats .goty files with goty fmt, which follows gofmt (see
+# docs/PLAN.md); .go files still follow the gofumpt setting.
+internal/test/integration/misc TestGofumptFormatting/default # .goty files are formatted as goty fmt does, not with gofumpt
+internal/test/marker Test/format/issue59554.txt # .goty files are formatted as goty fmt does, not with gofumpt

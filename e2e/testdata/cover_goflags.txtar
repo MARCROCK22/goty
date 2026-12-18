@@ -1,0 +1,19 @@
+# Coverage can also be turned on in GOFLAGS.
+env GOFLAGS=-covermode=count
+goty test .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.goty --
+package lib
+
+func Double(n int) int { return n * 2 }
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) { Double(2) }
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 100\.0% of statements$

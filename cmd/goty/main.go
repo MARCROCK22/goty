@@ -7,8 +7,9 @@
 //	goty build ./...
 //	goty test ./...
 //
-// Any Go program works unchanged. Subcommands that do not compile code, such
-// as `goty mod tidy` or `goty env`, are passed straight to go.
+// Any Go program works unchanged. `goty fmt` formats the .goty files too (see
+// `goty help fmt`). Subcommands that do not load packages, such as `goty env`,
+// are passed straight to go.
 package main
 
 import (

@@ -6,7 +6,9 @@
 // mod vendor, mod why, work sync, work vendor) it first translates every
 // .goty file into Go and passes the translations through go's -overlay flag:
 // the go command then sees a virtual NAME.go file next to each NAME.goty,
-// and nothing is written into the user's project.
+// and nothing is written into the user's project. goty also instruments the
+// .goty files for -cover, which go does not do with an overlay (see
+// coverWith), and formats them in goty fmt (see runFmt).
 package driver
 
 import (
@@ -17,25 +19,53 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
+	"slices"
 	"syscall"
 )
 
 // Main runs goty with the given arguments (without the program name) and
 // returns the process exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == toolexecCommand {
+		return runTool(args[1:], stdin, stdout, stderr)
+	}
+	if slices.Equal(args, []string{"help", "fmt"}) {
+		fmt.Fprint(stdout, fmtUsage)
+		return 0
+	}
 	goBin, err := goCommand()
 	if err != nil {
 		fmt.Fprintf(stderr, "goty: cannot find the go command: %v\n", err)
 		return 1
 	}
 	env := os.Environ()
+	goflags := readGOFLAGS()
+
+	if len(args) > 0 && args[0] == "fmt" {
+		if code, handled := runFmt(goBin, args[1:], goflags, env, stdin, stdout, stderr); handled {
+			return code
+		}
+		return runGo(goBin, args, env, stdin, stdout, stderr)
+	}
+	if len(args) > 1 && args[0] == "tool" && args[1] == "cover" {
+		toolEnv, ov, err := toolCoverEnv(goBin, args[2:], goflags, env)
+		if err != nil {
+			fmt.Fprintf(stderr, "goty: %v\n", err)
+			return 1
+		}
+		if ov != nil {
+			defer ov.remove()
+		}
+		return runGo(goBin, args, toolEnv, stdin, stdout, stderr)
+	}
 
 	goArgs := args
 	if sub, rest := overlayCommand(args); sub != "" {
 		inv := parse(sub, rest)
 		if inv.userOverlay == "" {
-			inv.userOverlay = goflagsOverlay(os.Getenv("GOFLAGS"))
+			// goty passes its own -overlay on the command line, which takes
+			// precedence over GOFLAGS, so one in GOFLAGS is merged into it.
+			inv.userOverlay = goflagsValue(goflags, "overlay")
 		}
 		workDir, err := os.Getwd()
 		if err != nil {
@@ -56,6 +86,12 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		if ov != nil {
 			defer ov.remove()
+			if inv.cover || coverCommands[sub] && goflagsCover(goflags) {
+				if err := ov.coverWith(inv, goflags); err != nil {
+					fmt.Fprintf(stderr, "goty: %v\n", err)
+					return 1
+				}
+			}
 			goArgs = inv.command(ov.path)
 			// For run, the program inherits go's stderr: filtering it would
 			// put a pipe between the program and the terminal. Every other
@@ -68,18 +104,6 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	return runGo(goBin, goArgs, env, stdin, stdout, stderr)
-}
-
-// goflagsOverlay returns the value of an -overlay setting in GOFLAGS, or "".
-// goty passes its own -overlay on the command line, which takes precedence
-// over GOFLAGS, so a GOFLAGS overlay must be merged into goty's.
-func goflagsOverlay(goflags string) string {
-	for _, f := range strings.Fields(goflags) {
-		if name, val, hasVal, ok := splitFlag(f); ok && name == "overlay" && hasVal {
-			return val
-		}
-	}
-	return ""
 }
 
 // runGo runs the go command and returns its exit code.

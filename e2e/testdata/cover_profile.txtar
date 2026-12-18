@@ -1,0 +1,37 @@
+# go test -cover works with .goty files, and the profile names them.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.goty --
+package lib
+
+func Sign(n int) int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+-- more.go --
+package lib
+
+func Double(n int) int { return n * 2 }
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestSign(t *testing.T) {
+	if Sign(2) != 1 {
+		t.Fatal("wrong")
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 50\.0% of statements$
+-- after/c.out --
+mode: set
+example.com/m/lib.goty:4.2,4.11 1 1
+example.com/m/lib.goty:5.3,6.1 1 0
+example.com/m/lib.goty:7.2,7.10 1 1
+example.com/m/more.go:3.26,3.40 1 0

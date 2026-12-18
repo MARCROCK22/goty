@@ -1,0 +1,10 @@
+# Without .goty files or gofmt's flags, it is go fmt that runs.
+goty fmt -n .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package   m
+-- match/stdout --
+gofmt -l -w a\.go$

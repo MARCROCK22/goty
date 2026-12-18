@@ -1,0 +1,334 @@
+package gofmt
+
+import (
+	"bytes"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"goty/internal/testutil"
+)
+
+func goroot(t *testing.T) string {
+	t.Helper()
+	dir, err := testutil.GOROOT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// outcome is what running a formatter gives.
+type outcome struct {
+	stdout, stderr string
+	exit           int
+}
+
+// runGofmt runs go's gofmt.
+func runGofmt(t *testing.T, stdin string, args ...string) outcome {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(goroot(t), "bin", "gofmt"), args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	o := outcome{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+	if o.exit == 1 && o.stderr != "" {
+		// gofmt forgets an error if a later file differs.
+		o.exit = 2
+	}
+	return o
+}
+
+// run runs the formatter of this package as gofmt would run.
+func run(t *testing.T, stdin string, opts Options, files ...string) outcome {
+	t.Helper()
+	f, err := New(opts)
+	if err != nil {
+		return outcome{"", err.Error() + "\n", 2}
+	}
+	var stdout, stderr bytes.Buffer
+	st := f.Run(files, strings.NewReader(stdin), &stdout, &stderr)
+	exit := 0
+	if st.Differs {
+		exit = 1
+	}
+	if st.Failed {
+		exit = 2
+	}
+	return outcome{stdout.String(), stderr.String(), exit}
+}
+
+func compare(t *testing.T, what string, got, want outcome) {
+	t.Helper()
+	if got.exit != want.exit {
+		t.Errorf("%s: exit code %d, want %d", what, got.exit, want.exit)
+	}
+	if got.stdout != want.stdout {
+		t.Errorf("%s: stdout differs from gofmt's\n%s", what, firstDifference(got.stdout, want.stdout))
+	}
+	if got.stderr != want.stderr {
+		t.Errorf("%s: stderr differs from gofmt's\n%s", what, firstDifference(got.stderr, want.stderr))
+	}
+}
+
+func firstDifference(got, want string) string {
+	i := 0
+	for i < len(got) && i < len(want) && got[i] == want[i] {
+		i++
+	}
+	from := strings.LastIndexByte(want[:i], '\n') + 1
+	cut := func(s string) string { return s[from:min(len(s), from+300)] }
+	return "got:\n" + cut(got) + "\nwant:\n" + cut(want)
+}
+
+// TestMatchesGofmt checks that the output is gofmt's, byte for byte, on every
+// .go file in GOROOT, including the ones that do not parse, with -d, -l and
+// -s; and with the other flags on a sample of them, as rewriting is slow.
+// (TestFormatMatchesGofmt, in internal/syntax, compares the format of all of
+// them without flags.)
+func TestMatchesGofmt(t *testing.T) {
+	root := goroot(t)
+	var files []string
+	for _, dir := range []string{"src", "test"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".go") {
+				files = append(files, path)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(files) < 10000 {
+		t.Fatalf("found only %d files in GOROOT", len(files))
+	}
+	sample := func(n int) []string {
+		var s []string
+		for i := 0; i < len(files); i += n {
+			s = append(s, files[i])
+		}
+		return s
+	}
+	every := 1
+	if testing.Short() {
+		every = 20
+	}
+	for _, tt := range []struct {
+		name  string
+		every int
+		args  []string
+		opts  Options
+	}{
+		{"simplify and diff", every, []string{"-s", "-d", "-l"}, Options{Simplify: true, Diff: true, List: true}},
+		{"print", 20, nil, Options{}},
+		{"all errors", 10, []string{"-l", "-e"}, Options{List: true, AllErrors: true}},
+		{"rewrite", 30, []string{"-l", "-d", "-r", "a[b:c] -> c[b:a]"}, Options{List: true, Diff: true, Rewrite: "a[b:c] -> c[b:a]"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for batch := range slices.Chunk(sample(tt.every), 500) {
+				compare(t, "files from "+batch[0], run(t, "", tt.opts, batch...), runGofmt(t, "", append(tt.args, batch...)...))
+				if t.Failed() {
+					return
+				}
+			}
+		})
+	}
+}
+
+// TestGofmtTestdata runs gofmt's own tests: it formats each NAME.input with
+// the flags in its //gofmt comment, and NAME.golden again, and wants
+// NAME.golden.
+func TestGofmtTestdata(t *testing.T) {
+	dir := filepath.Join(goroot(t), "src", "cmd", "gofmt", "testdata")
+	inputs, err := filepath.Glob(filepath.Join(dir, "*.input"))
+	if err != nil || len(inputs) < 30 {
+		t.Fatalf("found %d inputs in %s: %v", len(inputs), dir, err)
+	}
+	flagsComment := regexp.MustCompile(`(?m)^\s*//gofmt (.*)$`)
+	for _, input := range inputs {
+		t.Run(strings.TrimSuffix(filepath.Base(input), ".input"), func(t *testing.T) {
+			golden := strings.TrimSuffix(input, ".input") + ".golden"
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{input, golden} {
+				src, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var opts Options
+				stdin := false
+				if m := flagsComment.FindSubmatch(src); m != nil {
+					// As gofmt's test: a rule has no spaces.
+					for _, flag := range strings.Fields(string(m[1])) {
+						name, value, _ := strings.Cut(flag, "=")
+						switch name {
+						case "-s":
+							opts.Simplify = true
+						case "-r":
+							opts.Rewrite = value
+						case "-stdin":
+							stdin = true
+						default:
+							t.Fatalf("unknown flag %q", flag)
+						}
+					}
+				}
+				got := outcome{}
+				if stdin {
+					got = run(t, string(src), opts, Stdin)
+				} else {
+					got = run(t, "", opts, file)
+				}
+				if got.exit != 0 || got.stdout != string(want) {
+					t.Errorf("%s: exit code %d, %s\n%s", filepath.Base(file), got.exit, got.stderr, firstDifference(got.stdout, string(want)))
+				}
+			}
+		})
+	}
+}
+
+// TestStdin compares fragments of programs with gofmt: it accepts them on the
+// standard input only.
+func TestStdin(t *testing.T) {
+	for _, tt := range []struct {
+		name, src string
+		args      []string
+		opts      Options
+	}{
+		{"file", "package p\nvar  x = 1\n", nil, Options{}},
+		{"declarations", "\n  var  x = 1\nfunc f( ) { }\n\n", nil, Options{}},
+		{"statements", "\t\tx  := 1\n\t\tif x>1 { return }\n", nil, Options{}},
+		{"expression", "a+b *c", nil, Options{}},
+		{"spaces", "  \n\t\n", nil, Options{}},
+		{"empty", "", nil, Options{}},
+		{"error", "package p\nvar  = 1\n", nil, Options{}},
+		{"list", "x  := 1\n", []string{"-l"}, Options{List: true}},
+		{"diff", "x  := 1\n", []string{"-d"}, Options{Diff: true}},
+		{"write", "x  := 1\n", []string{"-w"}, Options{Write: true}},
+		{"rewrite a fragment", "x  := a\n", []string{"-r", "a -> b"}, Options{Rewrite: "a -> b"}},
+		{"bad rule", "x\n", []string{"-r", "a"}, Options{Rewrite: "a"}},
+		{"bad pattern", "x\n", []string{"-r", "a+ -> b"}, Options{Rewrite: "a+ -> b"}},
+		{"CRLF", "package p\r\n\r\nvar  x = `a\r\nb`\r\n", nil, Options{}},
+		{"byte order mark", "\uFEFFpackage p\nvar  x = 1\n", nil, Options{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			compare(t, "stdin", run(t, tt.src, tt.opts, Stdin), runGofmt(t, tt.src, tt.args...))
+		})
+	}
+}
+
+// TestWrite checks that -w changes only the files whose format changes,
+// keeps their permissions and leaves nothing else behind.
+func TestWrite(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string, perm os.FileMode) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), perm); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good := write("good.goty", "package p\n", 0o644)
+	bad := write("bad.goty", "package  p\n\n\n\nvar x int\n", 0o600)
+	broken := write("broken.goty", "package p\nvar\n", 0o644)
+	before, err := os.Stat(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.goty")
+	target := write("target.txt", "package   p\n", 0o644)
+	files := []string{good, bad, broken, filepath.Join(dir, "missing.goty")}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, link)
+	}
+
+	got := run(t, "", Options{List: true, Write: true}, files...)
+	if got.exit != 2 {
+		t.Errorf("exit code %d, want 2", got.exit)
+	}
+	wantOut := bad + "\n"
+	if runtime.GOOS != "windows" {
+		wantOut += link + "\n"
+	}
+	if got.stdout != wantOut {
+		t.Errorf("stdout %q, want %q", got.stdout, wantOut)
+	}
+	for _, want := range []string{broken + ":2:5: expected ", "missing.goty: no such file"} {
+		if !strings.Contains(got.stderr, want) && runtime.GOOS != "windows" {
+			t.Errorf("stderr %q does not have %q", got.stderr, want)
+		}
+	}
+	for path, want := range map[string]string{
+		good: "package p\n", bad: "package p\n\nvar x int\n", broken: "package p\nvar\n",
+	} {
+		if text, err := os.ReadFile(path); err != nil || string(text) != want {
+			t.Errorf("%s has %q (%v), want %q", path, text, err, want)
+		}
+	}
+	if after, err := os.Stat(good); err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("a formatted file was written again: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(bad); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("permissions %v, want 0600 (%v)", info.Mode().Perm(), err)
+		}
+		if text, err := os.ReadFile(target); err != nil || string(text) != "package p\n" {
+			t.Errorf("the target of a link has %q (%v)", text, err)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode().Type() != fs.ModeSymlink {
+			t.Errorf("the link is not a link any more (%v)", err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".goty") && e.Name() != "target.txt" {
+			t.Errorf("left behind %s", e.Name())
+		}
+	}
+}
+
+// TestRunOrder checks that the output of many files comes in their order.
+func TestRunOrder(t *testing.T) {
+	dir := t.TempDir()
+	var files []string
+	var want strings.Builder
+	for i := range 200 {
+		path := filepath.Join(dir, string(rune('a'+i%26))+strings.Repeat("x", i/26)+".goty")
+		text := "package p\n\nvar x = " + strings.Repeat("1 + ", i*20%997) + "1\n"
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, path)
+		want.WriteString(text)
+	}
+	f, err := New(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if st := f.Run(files, nil, &out, io.Discard); st.Failed {
+		t.Error("failed")
+	}
+	if out.String() != want.String() {
+		t.Error("output is out of order, or not what the files have")
+	}
+}

@@ -1,0 +1,21 @@
+# With coverage, go reports a syntax error where it is in the .goty file.
+goty test -cover .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.goty --
+package lib
+
+func Double(n int) int { return n * }
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) { Double(2) }
+-- match/stdout --
+^FAIL\texample\.com/m \[(build|setup) failed\]$
+-- match/stderr --
+lib\.goty:3:37: 

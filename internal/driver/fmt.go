@@ -1,0 +1,313 @@
+package driver
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"goty/internal/gofmt"
+	"goty/internal/transpile"
+)
+
+const (
+	fmtUsageLine = `usage: goty fmt [-n] [-x] [-l] [-w] [-d] [-e] [-s] [-r rule] [packages or files]
+`
+	fmtUsage = fmtUsageLine + `
+goty fmt formats the .go and .goty files of the packages, as go fmt does with
+the .go files: it rewrites them and prints the names of the ones it changes. It
+also takes files, from any directory, and - for the standard input.
+
+With any of these flags, as gofmt's, it does only what they say:
+  -l  print the names of the files whose format would change
+  -w  write the result to the files
+  -d  print the changes as diffs, and exit with 1 if there are any
+
+They go with any of the above:
+  -s  simplify the code
+  -r  apply a rewrite rule first, such as 'a[b:len(a)] -> a[b:]'
+  -e  report all errors, not just the first 10 on different lines
+  -n  print the command that would run, and do not run it
+  -x  print the command, and run it
+
+It also takes go fmt's -C, -mod, -modfile, -modcacherw and -overlay.
+`
+)
+
+// fmtFlags are the flags of goty fmt.
+type fmtFlags struct {
+	n, x    bool
+	chdir   string
+	overlay string
+	list    []string // the flags that also go to go list
+	options gofmt.Options
+	// extended is set if there is a flag go fmt does not have.
+	extended bool
+}
+
+// parseFmt reads the command line of goty fmt, after "fmt". goflags is the
+// GOFLAGS setting, which can have some of go fmt's flags.
+func parseFmt(args, goflags []string) (*fmtFlags, []string, error) {
+	f := new(fmtFlags)
+	fs := flag.NewFlagSet("goty fmt", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.BoolVar(&f.n, "n", false, "")
+	fs.BoolVar(&f.x, "x", false, "")
+	fs.StringVar(&f.chdir, "C", "", "")
+	fs.StringVar(&f.overlay, "overlay", goflagsValue(goflags, "overlay"), "")
+	mod := fs.String("mod", "", "")
+	modfile := fs.String("modfile", "", "")
+	modcacherw := fs.Bool("modcacherw", false, "")
+	fs.BoolVar(&f.options.List, "l", false, "")
+	fs.BoolVar(&f.options.Write, "w", false, "")
+	fs.BoolVar(&f.options.Diff, "d", false, "")
+	fs.BoolVar(&f.options.AllErrors, "e", false, "")
+	fs.BoolVar(&f.options.Simplify, "s", false, "")
+	fs.StringVar(&f.options.Rewrite, "r", "", "")
+	for _, goflag := range goflags {
+		if name, _, _, ok := splitFlag(goflag); ok && (name == "n" || name == "x") {
+			if err := fs.Parse([]string{goflag}); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if err := fs.Parse(args); err != nil {
+		return nil, nil, err
+	}
+	fs.Visit(func(fl *flag.Flag) {
+		if slices.Contains([]string{"l", "w", "d", "e", "s", "r"}, fl.Name) {
+			f.extended = true
+		}
+	})
+	if f.chdir != "" {
+		if name, _, _, _ := splitFlag(args[0]); name != "C" {
+			return nil, nil, errors.New("-C flag must be first flag on command line")
+		}
+	}
+	// go list reads GOFLAGS itself.
+	if *mod != "" {
+		f.list = append(f.list, "-mod="+*mod)
+	}
+	if *modfile != "" {
+		f.list = append(f.list, "-modfile="+*modfile)
+	}
+	if *modcacherw {
+		f.list = append(f.list, "-modcacherw")
+	}
+	return f, fs.Args(), nil
+}
+
+// runFmt runs goty fmt with args, the arguments after "fmt". It reports that
+// it did not handle the command if it is one for go fmt: there are no .goty
+// files and no flag go fmt does not have.
+func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, stderr io.Writer) (code int, handled bool) {
+	f, names, err := parseFmt(args, goflags)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stderr, fmtUsage)
+		} else {
+			fmt.Fprintf(stderr, "%v\n%sRun 'goty help fmt' for details.\n", err, fmtUsageLine)
+		}
+		return 2, true
+	}
+	fail := func(err error) (int, bool) {
+		fmt.Fprintf(stderr, "goty: %v\n", err)
+		return 1, true
+	}
+
+	onlyFiles := len(names) > 0
+	onlyGo := onlyFiles
+	for _, name := range names {
+		isGo := strings.HasSuffix(name, ".go")
+		onlyGo = onlyGo && isGo
+		onlyFiles = onlyFiles && (isGo || strings.HasSuffix(name, ".goty") || name == gofmt.Stdin)
+	}
+	if onlyGo && !f.extended {
+		return 0, false
+	}
+
+	files, failed := names, false
+	if !onlyFiles {
+		workDir, err := filepath.Abs(f.chdir)
+		if err != nil {
+			return fail(err)
+		}
+		files, failed, handled, err = packageFiles(goBin, workDir, f, names, env, stderr)
+		if err != nil {
+			return fail(err)
+		}
+		if !handled {
+			return 0, false
+		}
+	}
+
+	if f.chdir != "" {
+		// Files are named relative to the directory.
+		if err := os.Chdir(f.chdir); err != nil {
+			return fail(err)
+		}
+	}
+
+	o := &f.options
+	if !o.List && !o.Write && !o.Diff && !(len(names) == 1 && names[0] == gofmt.Stdin) {
+		o.List, o.Write = true, true // like go fmt
+	}
+	if len(files) > 0 {
+		if f.n || f.x {
+			command := append([]string{"goty", "fmt"}, o.Args()...)
+			fmt.Fprintln(stdout, strings.Join(append(command, files...), " "))
+		}
+		if !f.n {
+			formatter, err := gofmt.New(*o)
+			if err != nil {
+				return fail(err)
+			}
+			st := formatter.Run(files, stdin, stdout, stderr)
+			failed = failed || st.Failed || st.Differs
+		}
+	}
+	if failed {
+		return 1, true
+	}
+	return 0, true
+}
+
+// fmtListTemplate has go list print what go fmt looks at in each package, one
+// fact per line: a letter and a quoted string.
+const fmtListTemplate = `{{printf "P%q" .Dir}}
+{{with .Module}}{{if not .Main}}{{printf "M%q" .Path}}
+{{end}}{{end}}{{with .Error}}{{printf "T%q" (printf "%T" .Err)}}
+{{printf "E%q" .Error}}
+{{end}}` +
+	`{{range .IgnoredGoFiles}}{{printf "F%q\n" .}}{{end}}` +
+	`{{range .GoFiles}}{{printf "F%q\n" .}}{{end}}` +
+	`{{range .CgoFiles}}{{printf "F%q\n" .}}{{end}}` +
+	`{{range .TestGoFiles}}{{printf "F%q\n" .}}{{end}}` +
+	`{{range .XTestGoFiles}}{{printf "F%q\n" .}}{{end}}`
+
+// packageFiles returns the files of the packages called names, as go fmt
+// finds them, with the .goty files in the place of their virtual .go files.
+// Like go fmt, it reports packages with errors and goes on: failed is then
+// set. It reports that it did not handle the command if go fmt must: see
+// runFmt.
+func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stderr io.Writer) (files []string, failed, handled bool, err error) {
+	var gotyArgs []string
+	names = slices.Clone(names)
+	for i, name := range names {
+		if strings.HasSuffix(name, ".goty") {
+			gotyArgs = append(gotyArgs, name)
+			names[i] = goName(name)
+		}
+	}
+	set, err := findSources(goBin, workDir, gotyArgs, f.overlay, env)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if len(set.paths) == 0 && !f.extended {
+		return nil, false, false, nil
+	}
+	ov, err := set.write(workDir, untranslated)
+	if err != nil {
+		return nil, false, false, err
+	}
+	defer ov.remove()
+	gotyFiles := make(map[string]string, len(set.paths)) // by virtual .go path
+	for _, path := range set.paths {
+		gotyFiles[goName(path)] = path
+	}
+
+	args := append([]string{"list", "-e", "-overlay=" + ov.path, "-f", fmtListTemplate}, f.list...)
+	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
+	cmd.Dir = workDir
+	cmd.Env = env
+	cmd.Stderr = stderr
+	out, err := cmd.Output()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		failed = true // go list has said why
+	} else if err != nil {
+		return nil, false, false, err
+	}
+
+	type goPackage struct {
+		dir              string
+		dependency       bool
+		errType, errText string
+		files            []string
+	}
+	var pkgs []*goPackage
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSuffix(line, "\n")
+		if line == "" {
+			continue
+		}
+		value, err := strconv.Unquote(line[1:])
+		if err != nil {
+			return nil, false, false, fmt.Errorf("unexpected output of go list: %q", line)
+		}
+		if line[0] == 'P' {
+			pkgs = append(pkgs, &goPackage{dir: value})
+			continue
+		}
+		p := pkgs[len(pkgs)-1]
+		switch line[0] {
+		case 'M':
+			p.dependency = true
+		case 'T':
+			p.errType = value
+		case 'E':
+			p.errText = value
+		case 'F':
+			p.files = append(p.files, filepath.Join(p.dir, value))
+		}
+	}
+
+	saidDependency := false
+	for _, p := range pkgs {
+		if p.dependency {
+			if !saidDependency {
+				fmt.Fprintln(stderr, "go: not formatting packages in dependency modules")
+				saidDependency = true
+			}
+			continue
+		}
+		// go fmt formats the files even if go would build none of them.
+		if p.errText != "" && p.errType != "*load.NoGoError" && !(p.errType == "*load.EmbedError" && len(p.files) > 0) {
+			fmt.Fprintln(stderr, p.errText)
+			failed = true
+			continue
+		}
+		slices.Sort(p.files)
+		for _, path := range p.files {
+			if goty, ok := gotyFiles[path]; ok {
+				path = goty
+			}
+			files = append(files, shortPath(workDir, path))
+		}
+	}
+	return files, failed, true, nil
+}
+
+// untranslated stands for the translation of a .goty file when go only lists
+// packages: what go reads then, the package clause and the imports, is Go, and
+// goty fmt must not depend on the rest of the file being right.
+func untranslated(name string, src []byte, _ transpile.Mode) (*transpile.Result, error) {
+	src = bytes.TrimPrefix(src, []byte("\uFEFF")) // go accepts it only at the start
+	return &transpile.Result{Go: append([]byte(transpile.LineDirective(name)), src...)}, nil
+}
+
+// shortPath returns path relative to dir if that is shorter, as the go
+// command prints paths.
+func shortPath(dir, path string) string {
+	if rel, err := filepath.Rel(dir, path); err == nil && len(rel) < len(path) {
+		return rel
+	}
+	return path
+}

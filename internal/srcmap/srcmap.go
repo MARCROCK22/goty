@@ -7,6 +7,7 @@
 package srcmap
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 )
@@ -77,6 +78,27 @@ func Identity(n int) *Map {
 		m.segs = []Segment{{SrcLen: n, OutLen: n, Copied: true}}
 	}
 	return m
+}
+
+// jsonMap is the JSON form of a Map.
+type jsonMap struct {
+	Segments []Segment
+	Src, Out int // the lengths of the source and the translation
+}
+
+// MarshalJSON lets one goty process leave a map for another.
+func (m *Map) MarshalJSON() ([]byte, error) {
+	return json.Marshal(jsonMap{m.segs, m.srcLen, m.outLen})
+}
+
+// UnmarshalJSON reads what MarshalJSON writes.
+func (m *Map) UnmarshalJSON(data []byte) error {
+	var j jsonMap
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	*m = Map{segs: j.Segments, srcLen: j.Src, outLen: j.Out}
+	return nil
 }
 
 // Segments returns the map's segments in order.

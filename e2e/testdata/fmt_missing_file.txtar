@@ -1,0 +1,8 @@
+goty fmt a.goty none.goty
+exit 1
+-- a.goty --
+package   m
+-- want/stdout --
+a.goty
+-- match/stderr --
+^(lstat|GetFileAttributesEx) none\.goty: 

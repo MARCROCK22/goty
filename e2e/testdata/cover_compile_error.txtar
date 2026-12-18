@@ -1,0 +1,25 @@
+# With coverage, the compiler reports its errors on their line in the .goty
+# file. The column is that of the instrumented copy, as in go.
+goty test -cover .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.goty --
+package lib
+
+func Double(n int) int {
+	if n > 1 { return "two" }
+	return n * 2
+}
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) { Double(2) }
+-- match/stdout --
+^FAIL\texample\.com/m \[build failed\]$
+-- match/stderr --
+^\./lib\.goty:4:\d+: cannot use "two" 

@@ -15,6 +15,8 @@ func TestParse(t *testing.T) {
 		files       []string
 		chdir       string
 		userOverlay string
+		toolexec    string
+		cover       bool
 	}{
 		{
 			name:    "build without goty files",
@@ -156,6 +158,52 @@ func TestParse(t *testing.T) {
 			want:    "work vendor " + ov + " -o out",
 		},
 		{
+			name:     "user toolexec is taken out",
+			cmdline:  "build -toolexec wrapper -v .",
+			want:     "build " + ov + " -toolexec=wrapper -v .",
+			toolexec: "wrapper",
+		},
+		{
+			name:     "empty toolexec with equals",
+			cmdline:  "test -toolexec= .",
+			want:     "test " + ov + " -toolexec= .",
+			toolexec: "",
+		},
+		{
+			name:    "toolexec without value is left for go to reject",
+			cmdline: "build -toolexec",
+			want:    "build " + ov + " -toolexec",
+		},
+		{
+			name:    "coverage",
+			cmdline: "test -cover ./...",
+			want:    "test " + ov + " -cover ./...",
+			cover:   true,
+		},
+		{
+			name:    "coverage flag with a value after the packages",
+			cmdline: "test a_test.goty -coverprofile c.goty",
+			want:    "test " + ov + " a_test.go -coverprofile c.goty",
+			files:   []string{"a_test.goty"},
+			cover:   true,
+		},
+		{
+			name:    "coverage with the test. prefix",
+			cmdline: "test -test.coverprofile=c.out .",
+			want:    "test " + ov + " -test.coverprofile=c.out .",
+			cover:   true,
+		},
+		{
+			name:    "coverage flags of the program or the test",
+			cmdline: "test . -args -cover",
+			want:    "test " + ov + " . -args -cover",
+		},
+		{
+			name:    "vet has no coverage flags",
+			cmdline: "vet -cover .",
+			want:    "vet " + ov + " -cover .",
+		},
+		{
 			name:    "get packages",
 			cmdline: "get -u example.com/m@latest",
 			want:    "get " + ov + " -u example.com/m@latest",
@@ -176,6 +224,16 @@ func TestParse(t *testing.T) {
 			}
 			if inv.userOverlay != tt.userOverlay {
 				t.Errorf("userOverlay = %q, want %q", inv.userOverlay, tt.userOverlay)
+			}
+			toolexec := ""
+			if inv.toolexec != nil {
+				toolexec = *inv.toolexec
+			}
+			if toolexec != tt.toolexec {
+				t.Errorf("toolexec = %q, want %q", toolexec, tt.toolexec)
+			}
+			if inv.cover != tt.cover {
+				t.Errorf("cover = %v, want %v", inv.cover, tt.cover)
 			}
 		})
 	}
@@ -241,23 +299,6 @@ func TestSplitFlag(t *testing.T) {
 		if name != tt.name || value != tt.value || hasValue != tt.hasValue || ok != tt.ok {
 			t.Errorf("splitFlag(%q) = %q, %q, %v, %v; want %q, %q, %v, %v",
 				tt.in, name, value, hasValue, ok, tt.name, tt.value, tt.hasValue, tt.ok)
-		}
-	}
-}
-
-func TestGoflagsOverlay(t *testing.T) {
-	tests := map[string]string{
-		"":                                "",
-		"-mod=mod":                        "",
-		"-mod=mod -overlay=/tmp/o.json":   "/tmp/o.json",
-		"--overlay=o.json -trimpath":      "o.json",
-		"-overlay":                        "", // GOFLAGS requires -flag=value
-		"-overlayx=o.json":                "",
-		"-tags=a,b    -overlay=last.json": "last.json",
-	}
-	for in, want := range tests {
-		if got := goflagsOverlay(in); got != want {
-			t.Errorf("goflagsOverlay(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
