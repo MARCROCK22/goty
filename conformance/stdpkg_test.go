@@ -363,8 +363,9 @@ func rewriteImport(src []byte, oldPath, newPath string) ([]byte, error) {
 }
 
 var (
-	outcomeRE = regexp.MustCompile(`^\s*--- (PASS|FAIL|SKIP): (\S+)`)
-	addressRE = regexp.MustCompile(`0x[0-9a-f]{6,}`)
+	outcomeRE  = regexp.MustCompile(`^\s*--- (PASS|FAIL|SKIP): (\S+)`)
+	progressRE = regexp.MustCompile(`^=== (?:RUN|PAUSE|CONT|NAME) +(\S+)`)
+	addressRE  = regexp.MustCompile(`0x[0-9a-f]{6,}`)
 )
 
 // testOutcomes extracts the sorted "RESULT TestName" lines from go test -v
@@ -394,39 +395,47 @@ func difference(a, b []string) []string {
 	return d
 }
 
-// outcomeContext returns, from go test -v output, the result line of each of
-// the given outcomes ("RESULT TestName", as testOutcomes makes them) with the
-// indented lines that follow it, where go test prints what the test logged.
+// outcomeContext returns the lines of go test -v output that belong to the
+// tests of the given outcomes ("RESULT TestName", as testOutcomes makes them):
+// the === lines that name one of those tests, its result line, and the
+// indented lines after either, where go test prints what the test logged. With
+// -v, go test prints log lines as the test runs, before its result line.
 func outcomeContext(out string, outcomes []string) string {
-	want := make(map[string]bool, len(outcomes))
+	tests := make(map[string]bool, len(outcomes))
 	for _, o := range outcomes {
-		want[o] = true
+		_, name, _ := strings.Cut(o, " ")
+		tests[name] = true
 	}
 	var b strings.Builder
-	lines := strings.Split(out, "\n")
-	for i, line := range lines {
-		m := outcomeRE.FindStringSubmatch(line)
-		if m == nil || !want[m[1]+" "+addressRE.ReplaceAllString(m[2], "0xADDR")] {
-			continue
+	current := ""
+	for _, line := range strings.Split(out, "\n") {
+		if m := progressRE.FindStringSubmatch(line); m != nil {
+			current = addressRE.ReplaceAllString(m[1], "0xADDR")
+		} else if m := outcomeRE.FindStringSubmatch(line); m != nil {
+			current = addressRE.ReplaceAllString(m[2], "0xADDR")
+		} else if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			current = ""
 		}
-		b.WriteString(line + "\n")
-		indent := len(line) - len(strings.TrimLeft(line, " "))
-		for _, next := range lines[i+1:] {
-			if strings.TrimSpace(next) == "" || len(next)-len(strings.TrimLeft(next, " \t")) <= indent {
-				break
-			}
-			b.WriteString(next + "\n")
+		if tests[current] {
+			b.WriteString(line + "\n")
 		}
 	}
 	return b.String()
 }
 
 func TestOutcomeContext(t *testing.T) {
-	out := "=== RUN   TestA\n    a_test.go:3: why it failed\n--- FAIL: TestA (0.00s)\n    a_test.go:9: detail\n" +
-		"=== RUN   TestB\n--- SKIP: TestB (0.00s)\n    b_test.go:5: mutex profile is not working\n" +
-		"=== RUN   TestC\n--- PASS: TestC (0.00s)\nPASS\n"
-	got := outcomeContext(out, []string{"FAIL TestA", "SKIP TestB"})
-	want := "--- FAIL: TestA (0.00s)\n    a_test.go:9: detail\n--- SKIP: TestB (0.00s)\n    b_test.go:5: mutex profile is not working\n"
+	out := "=== RUN   TestA\n    a_test.go:3: why it failed\n        second line\n--- FAIL: TestA (0.00s)\n" +
+		"=== RUN   TestB\n    b_test.go:5: mutex profile is not working\n--- SKIP: TestB (0.00s)\n" +
+		"=== RUN   TestC\n    c_test.go:1: fine\n--- PASS: TestC (0.00s)\n" +
+		"=== RUN   TestD\n=== PAUSE TestD\n=== RUN   TestE\n=== CONT  TestD\n    d_test.go:2: paused\n" +
+		"=== NAME  TestE\n    e_test.go:4: e\n--- PASS: TestE (0.00s)\n--- FAIL: TestD (0.00s)\n" +
+		"=== RUN   TestF\n=== RUN   TestF/sub\n    f_test.go:7: sub\n--- FAIL: TestF (0.00s)\n    --- FAIL: TestF/sub (0.00s)\n" +
+		"FAIL\nexit status 1\n"
+	got := outcomeContext(out, []string{"FAIL TestA", "SKIP TestB", "FAIL TestD", "FAIL TestF/sub"})
+	want := "=== RUN   TestA\n    a_test.go:3: why it failed\n        second line\n--- FAIL: TestA (0.00s)\n" +
+		"=== RUN   TestB\n    b_test.go:5: mutex profile is not working\n--- SKIP: TestB (0.00s)\n" +
+		"=== RUN   TestD\n=== PAUSE TestD\n=== CONT  TestD\n    d_test.go:2: paused\n--- FAIL: TestD (0.00s)\n" +
+		"=== RUN   TestF/sub\n    f_test.go:7: sub\n    --- FAIL: TestF/sub (0.00s)\n"
 	if got != want {
 		t.Errorf("outcomeContext:\n got %q\nwant %q", got, want)
 	}
