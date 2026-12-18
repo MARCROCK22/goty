@@ -74,7 +74,7 @@ func (check *Checker) directCycle(tname *TypeName, pathIdx map[*TypeName]int) {
 
 		// For direct cycle detection, we don't care about whether we have an alias or not.
 		// If the associated type is not a name, we're at the end of the path and we're done.
-		rhs, ok := check.objMap[tname].tdecl.Type.(*ast.Ident)
+		rhs, ok := check.objMap[tname].rhs().(*ast.Ident) // goty: or an enum
 		if !ok {
 			break
 		}

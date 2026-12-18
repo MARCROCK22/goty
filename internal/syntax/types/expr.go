@@ -302,8 +302,8 @@ func (check *Checker) updateExprType(x ast.Expr, typ Type, final bool) {
 	case *ast.ParenExpr:
 		check.updateExprType(x.X, typ, final)
 
-	case *ast.IfExpr: // goty:
-		check.updateIfExprType(x, typ, final)
+	case *ast.IfExpr, *ast.MatchExpr: // goty:
+		check.updateBranches(x, typ, final)
 
 	case *ast.UnaryExpr:
 		// If x is a constant, the operands were constants.
@@ -484,6 +484,10 @@ func (check *Checker) implicitTypeAndValue(x *operand, target Type) (Type, const
 
 // If switchCase is true, the operator op is ignored.
 func (check *Checker) comparison(x, y *operand, op token.Token, switchCase bool) {
+	// goty: a variant of a generic enum takes the type of the other operand.
+	check.compareOpenExpr(x, y)
+	check.compareOpenExpr(y, x)
+
 	// Avoid spurious errors if any of the operands has an invalid type (go.dev/issue/54405).
 	if !isValid(x.typ()) || !isValid(y.typ()) {
 		x.invalidate()
@@ -598,7 +602,9 @@ Error:
 			cause = check.sprintf("operator %s not defined on %s", op, what)
 		}
 	}
-	if switchCase {
+	if switchCase && check.inMatch { // goty:
+		check.errorf(x, code, "invalid pattern %s in match on %s (%s)", x.expr, y.expr, cause)
+	} else if switchCase {
 		check.errorf(x, code, "invalid case %s in switch on %s (%s)", x.expr, y.expr, cause) // error position always at 1st operand
 	} else {
 		check.errorf(errOp, code, invalidOp+"%s %s %s (%s)", x.expr, op, y.expr, cause)
@@ -747,8 +753,8 @@ func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Token) {
 		}
 	}
 
-	// goty: an if expression can be an untyped value that is not a constant.
-	if info, found := check.untyped[x.expr]; found && check.ifInfoOf(x.expr) != nil {
+	// goty: an if or match expression can be an untyped value that is not a constant.
+	if info, found := check.untyped[x.expr]; found && check.openExprOf(x.expr) != nil {
 		info.isLhs = true
 		check.untyped[x.expr] = info
 	}
@@ -1131,6 +1137,12 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 
 	case *ast.IfExpr: // goty:
 		check.ifExpr(T, x, e)
+		if !x.isValid() {
+			goto Error
+		}
+
+	case *ast.MatchExpr: // goty:
+		check.matchExpr(T, x, e)
 		if !x.isValid() {
 			goto Error
 		}

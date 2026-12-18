@@ -18,8 +18,8 @@ import (
 // conversion type-checks the conversion T(x).
 // The result is in x.
 func (check *Checker) conversion(x *operand, T Type) {
-	// goty: the conversion of an if expression.
-	if info := check.ifInfoOf(x.expr); info != nil && check.convertBranches(x, info, T) {
+	// goty: the conversion of an expression whose type depends on where it is.
+	if info := check.openExprOf(x.expr); info != nil && check.convertOpenExpr(x, info, T) {
 		return
 	}
 

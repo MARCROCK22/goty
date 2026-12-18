@@ -93,7 +93,7 @@ func CheckExpr(fset *token.FileSet, pkg *Package, pos token.Pos, expr ast.Expr, 
 	var x operand
 	check.rawExpr(nil, &x, expr, nil, true) // allow generic expressions
 	check.processDelayed(0)                 // incl. all functions
-	check.finishIfExprs()                   // goty:
+	check.finishOpenExprs()                 // goty:
 	check.recordUntyped()
 
 	return nil

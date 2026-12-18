@@ -46,7 +46,9 @@ async function main(): Promise<void> {
 	}
 }
 
-main().catch((err) => {
+// The tar that @vscode/test-electron runs sometimes does not end, which would
+// keep node waiting for it.
+main().then(() => process.exit(0), (err) => {
 	console.error(err);
 	process.exit(1);
 });

@@ -382,6 +382,7 @@ func TestTryErrors(t *testing.T) {
 type checkedFile struct {
 	file *ast.File
 	info *types.Info
+	pkg  *types.Package
 }
 
 // checkGoty type-checks code, the body of a function, and returns the errors as
@@ -393,16 +394,26 @@ func checkGoty(t *testing.T, code string) (checkedFile, []string) {
 
 func checkGotyDecl(t *testing.T, code string) (checkedFile, []string) {
 	t.Helper()
+	return checkGotySrc(t, ifExprPrelude+code)
+}
+
+// checkGotySrc type-checks a file.
+func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
+	t.Helper()
 	fset := token.NewFileSet()
 	var errs []string
-	f, err := parser.ParseFile(fset, "p.goty", ifExprPrelude+code, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, "p.goty", src, parser.SkipObjectResolution)
 	if err != nil {
 		return checkedFile{}, []string{err.Error()}
 	}
 	info := &types.Info{
-		Types:  make(map[ast.Expr]types.TypeAndValue),
-		Uses:   make(map[*ast.Ident]types.Object),
-		Scopes: make(map[ast.Node]*types.Scope),
+		Types:    make(map[ast.Expr]types.TypeAndValue),
+		Defs:     make(map[*ast.Ident]types.Object),
+		Uses:     make(map[*ast.Ident]types.Object),
+		Scopes:   make(map[ast.Node]*types.Scope),
+		Variants: make(map[ast.Expr]*types.VariantUse),
+		Patterns: make(map[ast.Expr]*types.Pattern),
+		Matches:  make(map[*ast.MatchExpr]bool),
 	}
 	conf := types.Config{
 		Importer: unsafeImporter{},
@@ -412,8 +423,8 @@ func checkGotyDecl(t *testing.T, code string) (checkedFile, []string) {
 			errs = append(errs, fmt.Sprintf("%d:%d: %s", p.Line, p.Column, e.Msg))
 		},
 	}
-	conf.Check("p", fset, []*ast.File{f}, info)
-	return checkedFile{f, info}, errs
+	pkg, _ := conf.Check("p", fset, []*ast.File{f}, info)
+	return checkedFile{f, info, pkg}, errs
 }
 
 type unsafeImporter struct{}

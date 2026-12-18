@@ -486,6 +486,12 @@ func (check *Checker) validRecv(pos positioner, recv *Var) {
 			check.errorf(pos, InvalidRecv, "cannot define new methods on non-local type %s", rtyp)
 			break
 		}
+		if d := check.objMap[T.Origin().obj]; d != nil && d.enum != nil { // goty:
+			if d.variant != nil {
+				check.errorf(pos, InvalidRecv, "cannot define new methods on %s, a variant of an enum: define them on %s", rtyp, d.enum.obj.name)
+			}
+			break // an enum with data can have methods
+		}
 		var cause string
 		switch u := T.Underlying().(type) {
 		case *Basic:

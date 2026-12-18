@@ -441,6 +441,9 @@ func (p *parser) parseVariant() *ast.Variant {
 		defer un(trace(p, "Variant"))
 	}
 
+	if p.tok == token.IDENT && p.lit == "_" {
+		p.error(p.pos, "a variant must have a name")
+	}
 	v := &ast.Variant{Doc: p.leadComment, Name: p.parseIdent()}
 	if p.tok == token.LPAREN {
 		v.Params = p.parseData()

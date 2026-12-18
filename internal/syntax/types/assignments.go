@@ -22,11 +22,15 @@ import (
 // Use T == nil to indicate assignment to an untyped blank identifier.
 // If the assignment check fails, x.mode is set to invalid.
 func (check *Checker) assignment(x *operand, T Type, context string) {
-	// goty: each branch of an if expression is assigned to T.
+	// goty: each branch of an if or match expression is assigned to T, and a
+	// variant of a generic enum takes its type.
 	if T != nil && x.isValid() {
-		if info := check.ifInfoOf(x.expr); info != nil {
-			check.assignBranches(x, info, T, context)
-			return
+		if info := check.openExprOf(x.expr); info != nil {
+			if info.variant == nil {
+				check.assignBranches(x, info, T, context)
+				return
+			}
+			check.decideVariant(x, info, T)
 		}
 	}
 
@@ -58,7 +62,7 @@ func (check *Checker) assignment(x *operand, T Type, context string) {
 		if isTypes2 {
 			if x.isNil() {
 				if T == nil {
-					check.nilIfExpr(x) // goty:
+					check.nilOpenExpr(x) // goty:
 					check.errorf(x, UntypedNilUse, "use of untyped nil in %s", context)
 					x.invalidate()
 					return
@@ -69,7 +73,7 @@ func (check *Checker) assignment(x *operand, T Type, context string) {
 		} else { // go/types
 			if T == nil || isNonTypeParamInterface(T) {
 				if T == nil && x.typ() == Typ[UntypedNil] {
-					check.nilIfExpr(x) // goty:
+					check.nilOpenExpr(x) // goty:
 					check.errorf(x, UntypedNilUse, "use of untyped nil in %s", context)
 					x.invalidate()
 					return
@@ -163,12 +167,14 @@ func (check *Checker) initConst(lhs *Const, x *operand) {
 // or Typ[Invalid] in case of an error.
 // If the initialization check fails, x.mode is set to invalid.
 func (check *Checker) initVar(lhs *Var, x *operand, context string) {
-	// goty: an if expression whose branches do not agree on a type can be
-	// assigned to a variable that has one.
-	undecided := lhs.typ != nil && check.ifInfoOf(x.expr) != nil
+	// goty: an expression without a type, such as an if expression whose
+	// branches do not agree on one, can be assigned to a variable that has one.
+	undecided := lhs.typ != nil && check.openExprOf(x.expr) != nil
 	if !x.isValid() || !isValid(x.typ()) && !undecided || !isValid(lhs.typ) {
 		if lhs.typ == nil {
 			lhs.typ = Typ[Invalid]
+		} else {
+			check.skipVariant(x) // goty:
 		}
 		x.invalidate()
 		return
@@ -180,7 +186,7 @@ func (check *Checker) initVar(lhs *Var, x *operand, context string) {
 		if isUntyped(typ) {
 			// convert untyped types to default types
 			if typ == Typ[UntypedNil] {
-				check.nilIfExpr(x) // goty:
+				check.nilOpenExpr(x) // goty:
 				check.errorf(x, UntypedNilUse, "use of untyped nil in %s", context)
 				lhs.typ = Typ[Invalid]
 				x.invalidate()
@@ -244,7 +250,7 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	case variable, mapindex:
 		// ok
 	default:
-		if sel, ok := x.expr.(*ast.SelectorExpr); ok {
+		if sel, ok := x.expr.(*ast.SelectorExpr); ok && check.variantOf(sel) == nil { // goty: or a variant
 			var op operand
 			check.expr(nil, &op, sel.X)
 			if op.mode() == mapindex {

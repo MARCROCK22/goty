@@ -1,0 +1,856 @@
+package types
+
+import (
+	"go/constant"
+	"go/token"
+	"unicode"
+	"unicode/utf8"
+
+	"goty/internal/syntax/ast"
+	. "goty/internal/syntax/types/errors"
+)
+
+// This file type-checks the declarations of enums and the uses of their
+// variants.
+
+// An Enum describes a type declared as an enum. Without data,
+//
+//	enum Level { Debug, Info }
+//
+// declares the type Level, of underlying type int, and the constants LevelDebug
+// and LevelInfo. With data,
+//
+//	enum Shape { Circle(r float64), Empty }
+//
+// declares the interface Shape and, for each variant, a struct type that
+// implements it: ShapeCircle, with a field R, and ShapeEmpty. The methods of
+// Shape are those that the package declares for it, and isShape, which no type
+// outside the package has.
+type Enum struct {
+	decl     *ast.EnumDecl
+	obj      *TypeName
+	variants []*Variant
+	methods  []*EnumMethod
+	stringer bool
+}
+
+// A Variant describes a variant of an enum.
+type Variant struct {
+	decl   *ast.Variant
+	enum   *Enum
+	obj    Object   // a *Const, or a *TypeName if the enum has data
+	params []string // the names of its data, whose fields are exported
+}
+
+// An EnumMethod is a method that the package declares for an enum with data.
+type EnumMethod struct {
+	fun  *Func  // as declared
+	name string // of the function that has the body
+}
+
+// EnumOf returns the enum that declares the type t, which can be an instance
+// of a generic one. It returns nil if t is another type.
+func EnumOf(t Type) *Enum {
+	if n, _ := Unalias(t).(*Named); n != nil {
+		return n.Origin().obj.enum
+	}
+	return nil
+}
+
+// Obj returns the name of the type.
+func (e *Enum) Obj() *TypeName { return e.obj }
+
+// Variants returns the variants in the order of the declaration.
+func (e *Enum) Variants() []*Variant { return e.variants }
+
+// HasData reports whether the enum has variants with data, so that its type is
+// an interface.
+func (e *Enum) HasData() bool { return e.decl.HasData() }
+
+// Methods returns the methods that the package declares for an enum with data.
+func (e *Enum) Methods() []*EnumMethod { return e.methods }
+
+// Stringer reports whether the enum, without data, gets a String method,
+// because the package does not declare one.
+func (e *Enum) Stringer() bool { return e.stringer }
+
+// Marker returns the name of the method that only the variants of an enum with
+// data have.
+func (e *Enum) Marker() string { return "is" + upperFirst(e.obj.name) }
+
+// Variant returns the variant with the given name, or nil.
+func (e *Enum) Variant(name string) *Variant {
+	for _, v := range e.variants {
+		if v.Name() == name {
+			return v
+		}
+	}
+	return nil
+}
+
+func (v *Variant) Name() string     { return v.decl.Name.Name }
+func (v *Variant) Enum() *Enum      { return v.enum }
+func (v *Variant) Obj() Object      { return v.obj }
+func (v *Variant) Params() []string { return v.params }
+
+// String returns the variant as in an expression: Level.Warn.
+func (v *Variant) String() string { return v.enum.obj.name + "." + v.Name() }
+
+func (m *EnumMethod) Func() *Func  { return m.fun }
+func (m *EnumMethod) Name() string { return m.name }
+
+// upperFirst returns name with its first letter in upper case. If that is not
+// possible, it returns name.
+func upperFirst(name string) string { return mapFirst(name, unicode.ToUpper) }
+
+func lowerFirst(name string) string { return mapFirst(name, unicode.ToLower) }
+
+func mapFirst(name string, f func(rune) rune) string {
+	r, n := utf8.DecodeRuneInString(name)
+	return string(f(r)) + name[n:]
+}
+
+type enumDecl struct{ decl *ast.EnumDecl }
+
+func (d enumDecl) node() ast.Node { return d.decl }
+
+// collectEnum declares the objects of an enum in the package.
+func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
+	obj := NewTypeName(d.Name.Pos(), check.pkg, d.Name.Name, nil)
+	enum := &Enum{decl: d, obj: obj}
+	obj.enum = enum
+	check.declarePkgObj(d.Name, obj, &declInfo{file: file, version: check.version, enum: enum})
+
+	names := make(map[string]*Variant)
+	for i, vd := range d.Variants {
+		name := vd.Name.Name
+		if name == "_" {
+			continue // the parser reported an error
+		}
+		if !token.IsExported(name) {
+			// In a pattern, such a name is a variable.
+			check.errorf(vd.Name, BadDecl, "the name of a variant must begin with an upper case letter: %s", upperFirst(name))
+		}
+		if alt := names[name]; alt != nil {
+			err := check.newError(DuplicateDecl)
+			err.addf(vd.Name, "variant %s of %s redeclared", name, d.Name.Name)
+			err.addf(alt.decl.Name, "other declaration of %s", name)
+			err.report()
+			continue
+		}
+		v := &Variant{decl: vd, enum: enum}
+		names[name] = v
+		enum.variants = append(enum.variants, v)
+
+		id := &ast.Ident{NamePos: vd.Name.Pos(), Name: d.Name.Name + name}
+		if d.HasData() {
+			v.obj = NewTypeName(id.Pos(), check.pkg, id.Name, nil)
+		} else {
+			v.obj = NewConst(id.Pos(), check.pkg, id.Name, nil, constant.MakeInt64(int64(i)))
+		}
+		check.declare(check.pkg.scope, nil, v.obj, nopos)
+		check.recordDef(vd.Name, v.obj)
+		check.objMap[v.obj] = &declInfo{file: file, version: check.version, init: vd.Value, enum: enum, variant: v}
+		v.obj.setOrder(uint32(len(check.objMap)))
+	}
+}
+
+// rhs returns the type that the declaration of a type gives it, or nil.
+func (d *declInfo) rhs() ast.Expr {
+	switch {
+	case d.tdecl != nil:
+		return d.tdecl.Type
+	case d.variant == nil:
+		return d.enum.decl.Type
+	}
+	return nil
+}
+
+// isAlias reports whether d is the declaration of an alias.
+func (d *declInfo) isAlias() bool { return d.tdecl != nil && d.tdecl.Assign.IsValid() }
+
+// variantDecl type-checks the declaration of obj if it is the type of a
+// variant, which the declaration of its enum includes. It reports whether it
+// is.
+func (check *Checker) variantDecl(obj Object) bool {
+	if _, ok := obj.(*TypeName); !ok {
+		return false
+	}
+	d := check.objMap[obj]
+	if d == nil || d.variant == nil {
+		return false
+	}
+	check.objDecl(d.enum.obj)
+	return true
+}
+
+// enumDecl type-checks the declaration of an enum.
+func (check *Checker) enumDecl(enum *Enum) {
+	named := check.newNamed(enum.obj, nil, nil)
+	check.validLater(named)
+	if enum.HasData() {
+		check.dataEnum(named, enum)
+	} else {
+		check.plainEnum(named, enum)
+	}
+}
+
+func (check *Checker) validLater(named *Named) {
+	check.later(func() {
+		if isValid(named.obj.typ) {
+			check.validType(named)
+		}
+	}).describef(named.obj, "validType(%s)", named.obj.Name())
+}
+
+// plainEnum type-checks the declaration of an enum without data.
+func (check *Checker) plainEnum(named *Named, enum *Enum) {
+	d := enum.decl
+	if d.TypeParams != nil {
+		check.error(d.TypeParams, BadDecl, "an enum without data cannot have type parameters")
+	}
+	if d.Type == nil {
+		named.fromRHS = Typ[Int]
+	} else {
+		named.fromRHS = check.declaredType(d.Type, enum.obj)
+		check.later(func() {
+			if isValid(named.Underlying()) && !isInteger(named) {
+				check.errorf(d.Type, InvalidConstType, "the type of an enum must be an integer type, not %s", d.Type)
+			}
+		}).describef(d.Type, "check type of enum")
+	}
+
+	check.collectMethods(enum.obj)
+	if named.methodIndex("String", false) < 0 {
+		pos := d.Name.Pos()
+		recv := newVar(RecvVar, pos, check.pkg, "", named)
+		result := newVar(ResultVar, pos, check.pkg, "", Typ[String])
+		named.AddMethod(NewFunc(pos, check.pkg, "String", NewSignatureType(recv, nil, nil, nil, NewTuple(result), false)))
+		enum.stringer = true
+	}
+
+	if enum.hasValues() {
+		for _, v := range enum.variants {
+			if v.decl.Value == nil {
+				check.errorf(v.decl, BadDecl, "variant %s must have a value, as others of %s do", v.Name(), enum.obj.name)
+				break
+			}
+		}
+		check.later(func() { check.distinctValues(enum) }).describef(d, "check values of enum")
+	}
+}
+
+// hasValues reports whether some variant has a value.
+func (e *Enum) hasValues() bool {
+	for _, v := range e.variants {
+		if v.decl.Value != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// distinctValues reports the variants that have the value of a previous one.
+func (check *Checker) distinctValues(enum *Enum) {
+	seen := make(map[string]*Variant)
+	for _, v := range enum.variants {
+		c := v.obj.(*Const)
+		check.objDecl(c)
+		if c.val.Kind() == constant.Unknown {
+			continue
+		}
+		val := c.val.ExactString()
+		if alt := seen[val]; alt != nil {
+			check.errorf(v.decl.Value, DuplicateCase, "variants %s and %s have the same value, %s", alt.Name(), v.Name(), val)
+			continue
+		}
+		seen[val] = v
+	}
+}
+
+// variantConst type-checks a variant of an enum without data.
+func (check *Checker) variantConst(obj *Const, v *Variant) {
+	val := obj.val
+	obj.val = constant.MakeUnknown()
+
+	check.objDecl(v.enum.obj)
+	typ := v.enum.obj.typ
+	if !isValid(typ) || !check.isComplete(typ) || !isInteger(typ) {
+		obj.typ = Typ[Invalid] // an error was reported, or will be
+		return
+	}
+	switch {
+	case v.decl.Value != nil:
+		obj.typ = typ
+		var x operand
+		check.expr(nil, &x, v.decl.Value)
+		check.initConst(obj, &x)
+	case v.enum.hasValues():
+		obj.typ = typ
+	default:
+		obj.typ = typ
+		if !representableConst(val, check, typ.Underlying().(*Basic), nil) {
+			check.errorf(v.decl, NumericOverflow, "enum %s has more variants than values has %s", v.enum.obj.name, v.enum.decl.Type)
+			return
+		}
+		obj.val = val
+	}
+}
+
+// dataEnum type-checks the declaration of an enum with data, with the types of
+// its variants.
+func (check *Checker) dataEnum(named *Named, enum *Enum) {
+	d := enum.decl
+	if d.Type != nil {
+		check.error(d.Type, BadDecl, "an enum with data cannot have a type")
+	}
+
+	// The variants have the type parameters of the enum, each its own.
+	types := make([]*Named, len(enum.variants))
+	for i, v := range enum.variants {
+		types[i] = check.newNamed(v.obj.(*TypeName), nil, nil)
+		check.validLater(types[i])
+	}
+	if d.TypeParams != nil {
+		check.openScope(d, "type parameters")
+		defer check.closeScope()
+		check.collectTypeParams(&named.tparams, d.TypeParams)
+	}
+	smaps := make([]substMap, len(types))
+	for i, t := range types {
+		smaps[i] = check.copyTParams(t, named.tparams.list())
+	}
+
+	iface := check.newInterface()
+	named.fromRHS = iface
+
+	// No variant is complete until its turn comes.
+	for i := len(enum.variants) - 1; i >= 0; i-- {
+		check.push(enum.variants[i].obj)
+	}
+	for i, v := range enum.variants {
+		types[i].fromRHS = check.variantStruct(v, smaps[i])
+		check.pop()
+	}
+
+	// The marker has the type parameters, so that Option[int] and
+	// Option[string] do not have the same methods.
+	var params []*Var
+	for _, t := range named.tparams.list() {
+		params = append(params, newVar(ParamVar, nopos, check.pkg, "", t))
+	}
+	marker := NewFunc(d.Name.Pos(), check.pkg, enum.Marker(), &Signature{params: NewTuple(params...)})
+	var mset objset
+	mset.insert(marker)
+	check.addEnumMethod(named, types, smaps, marker)
+	for _, m := range check.methods[enum.obj] {
+		check.enumMethod(named, types, smaps, &mset, m)
+	}
+	delete(check.methods, enum.obj)
+
+	sortMethods(iface.methods)
+	iface.complete = true
+	check.later(func() {
+		computeInterfaceTypeSet(check, d.Pos(), iface)
+	}).describef(d, "compute type set for %s", iface)
+}
+
+// copyTParams gives the type t copies of the type parameters tparams, and
+// returns the map that replaces those with the copies.
+func (check *Checker) copyTParams(t *Named, tparams []*TypeParam) substMap {
+	if len(tparams) == 0 {
+		return nil
+	}
+	list := make([]*TypeParam, len(tparams))
+	for i, p := range tparams {
+		list[i] = check.newTypeParam(NewTypeName(p.obj.pos, p.obj.pkg, p.obj.name, nil), Typ[Invalid])
+	}
+	smap := makeRenameMap(tparams, list)
+	for i, p := range tparams {
+		list[i].bound = check.subst(p.obj.pos, p.bound, smap, nil, check.context())
+	}
+	t.tparams = bindTParams(list)
+	return smap
+}
+
+// variantStruct returns the struct type of a variant, with the type parameters
+// that smap gives.
+func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
+	if v.decl.Value != nil {
+		check.error(v.decl.Value, BadDecl, "a variant of an enum with data cannot have a value")
+		check.use(v.decl.Value)
+	}
+	if v.decl.Params == nil {
+		return new(Struct)
+	}
+	var fields []*Var
+	var fset objset
+	for _, f := range v.decl.Params.List {
+		ftype := f.Type
+		if t, _ := ftype.(*ast.Ellipsis); t != nil {
+			check.error(t, InvalidSyntaxTree, "the data of a variant cannot have ...")
+			ftype = t.Elt
+		}
+		typ := check.varType(ftype)
+		typ = check.subst(ftype.Pos(), typ, smap, nil, check.context())
+		for _, name := range f.Names {
+			fld := NewField(name.Pos(), check.pkg, upperFirst(name.Name), typ, false)
+			check.recordDef(name, fld)
+			fields = append(fields, fld)
+			v.params = append(v.params, name.Name)
+			if !fld.Exported() {
+				check.errorf(name, BadDecl, "the name of the data of a variant must begin with a letter that has upper case: %s", name.Name)
+			} else if alt := fset.insert(fld); alt != nil {
+				err := check.newError(DuplicateDecl)
+				err.addf(name, "%s redeclared: in Go, it is the field %s", name.Name, fld.name)
+				err.addAltDecl(alt)
+				err.report()
+			}
+		}
+	}
+	return &Struct{fields: fields} // NewStruct does not accept repeated names
+}
+
+// enumMethod adds m, a method declared for an enum with data, to its type and
+// to those of its variants.
+func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap, mset *objset, m *Func) {
+	enum := named.obj.enum
+	if alt := mset.insert(m); alt != nil {
+		check.errorf(m, DuplicateMethod, "method %s.%s already declared at %v", enum.obj.name, m.name, check.fset.Position(alt.Pos()))
+		return
+	}
+	check.objDecl(m)
+	sig := m.typ.(*Signature)
+	fdecl := check.objMap[m].fdecl
+	switch {
+	case m.hasPtrRecv():
+		check.errorf(fdecl.Recv.List[0].Type, InvalidRecv, "a method of %s, an enum with data, cannot have a pointer as receiver", enum.obj.name)
+		return
+	case sig.tparams != nil:
+		check.errorf(fdecl.Type.TypeParams, InvalidRecv, "a method of %s, an enum with data, cannot have type parameters", enum.obj.name)
+		return
+	case sig.rparams.Len() != named.tparams.Len():
+		return // an error was reported
+	}
+	for _, v := range enum.variants {
+		for i, name := range v.params {
+			if upperFirst(name) == m.name {
+				check.errorf(v.decl.Params, DuplicateFieldAndMethod, "the data %s of %s has the name of a method of %s: in Go, it is the field %s", name, v.Name(), enum.obj.name, upperFirst(v.params[i]))
+			}
+		}
+	}
+
+	decl := &Signature{params: sig.params, results: sig.results, variadic: sig.variadic}
+	if sig.rparams != nil {
+		decl = check.subst(m.pos, decl, makeRenameMap(sig.rparams.list(), named.tparams.list()), nil, check.context()).(*Signature)
+	}
+	check.addEnumMethod(named, types, smaps, NewFunc(m.pos, check.pkg, m.name, decl))
+	enum.methods = append(enum.methods, &EnumMethod{fun: m})
+}
+
+// addEnumMethod adds the method m, whose signature has the type parameters of
+// the enum and no receiver, to the type of the enum and to those of its
+// variants.
+func (check *Checker) addEnumMethod(named *Named, types []*Named, smaps []substMap, m *Func) {
+	sig := m.typ.(*Signature)
+	for i, t := range types {
+		s := *sig
+		if smaps[i] != nil {
+			s = *check.subst(m.pos, &s, smaps[i], nil, check.context()).(*Signature)
+		}
+		var recv Type = t
+		if t.tparams != nil {
+			recv = check.instance(m.pos, t, typeArgs(t.tparams), nil, check.context())
+		}
+		s.recv = newVar(RecvVar, m.pos, check.pkg, "", recv)
+		s.rparams = t.tparams
+		t.AddMethod(NewFunc(m.pos, check.pkg, m.name, &s))
+	}
+	sig.recv = newVar(RecvVar, m.pos, check.pkg, "", named)
+	iface := named.fromRHS.(*Interface)
+	iface.methods = append(iface.methods, m)
+}
+
+// typeArgs returns the type parameters as type arguments.
+func typeArgs(tparams *TypeParamList) []Type {
+	targs := make([]Type, tparams.Len())
+	for i, t := range tparams.list() {
+		targs[i] = t
+	}
+	return targs
+}
+
+// nameEnumMethods gives the functions with the bodies of the methods of enums
+// names that the package does not use.
+func (check *Checker) nameEnumMethods() {
+	taken := make(map[string]bool)
+	isTaken := func(name string) bool {
+		if taken[name] || check.pkg.scope.Lookup(name) != nil {
+			return true
+		}
+		for _, file := range check.pkg.scope.children {
+			if file.Lookup(name) != nil {
+				return true
+			}
+		}
+		return false
+	}
+	for _, obj := range check.objList {
+		obj, _ := obj.(*TypeName)
+		if obj == nil || obj.enum == nil {
+			continue
+		}
+		for _, m := range obj.enum.methods {
+			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
+			for isTaken(m.name) {
+				m.name += "_"
+			}
+			taken[m.name] = true
+		}
+	}
+}
+
+// denotesEnum returns the enum that e, the operand of a selector, denotes, with
+// or without type arguments. It returns nil if e is something else.
+func (check *Checker) denotesEnum(e ast.Expr) *Enum {
+	var obj Object
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		obj = check.lookup(e.Name)
+	case *ast.SelectorExpr:
+		id, _ := e.X.(*ast.Ident)
+		if id == nil {
+			return nil
+		}
+		pkg, _ := check.lookup(id.Name).(*PkgName)
+		if pkg == nil {
+			return nil
+		}
+		obj = pkg.imported.scope.Lookup(e.Sel.Name)
+	case *ast.IndexExpr:
+		return check.denotesEnum(e.X)
+	case *ast.IndexListExpr:
+		return check.denotesEnum(e.X)
+	}
+	tname, _ := obj.(*TypeName)
+	if tname == nil {
+		return nil
+	}
+	if tname.enum != nil {
+		return tname.enum
+	}
+	if d := check.objMap[tname]; tname.typ == nil && d != nil && d.isAlias() {
+		check.objDecl(tname)
+	}
+	if tname.typ == nil {
+		return nil
+	}
+	return EnumOf(tname.typ)
+}
+
+// variantOf returns the variant that e denotes, or nil.
+func (check *Checker) variantOf(e *ast.SelectorExpr) *Variant {
+	if enum := check.denotesEnum(e.X); enum != nil {
+		return enum.Variant(e.Sel.Name)
+	}
+	return nil
+}
+
+// enumSelector type-checks e if it selects a variant of an enum, or something
+// that an enum does not have, and reports whether it does.
+func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType bool) bool {
+	enum := check.denotesEnum(e.X)
+	if enum == nil {
+		return false
+	}
+	v := enum.Variant(e.Sel.Name)
+	if v == nil {
+		check.objDecl(enum.obj)
+		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil {
+			return false
+		}
+	}
+
+	check.exprOrType(x, e.X, true)
+	x.expr = e
+	switch {
+	case !x.isValid():
+	case v == nil:
+		if v := enum.Variant(upperFirst(e.Sel.Name)); v != nil {
+			check.errorf(e.Sel, MissingFieldOrMethod, "enum %s has no variant %s, but has %s", enum.obj.name, e.Sel.Name, v.Name())
+		} else {
+			check.errorf(e.Sel, MissingFieldOrMethod, "enum %s has no variant %s", enum.obj.name, e.Sel.Name)
+		}
+		x.invalidate()
+	case wantType:
+		check.errorf(e.Sel, NotAType, "%s is not a type", ast.Expr(e))
+		x.invalidate()
+	default:
+		check.variantExpr(x, e, e.Sel, v, nil)
+	}
+	return true
+}
+
+// variantCall type-checks call if it is a variant of an enum with data, and
+// reports whether it is.
+func (check *Checker) variantCall(x *operand, call *ast.CallExpr) bool {
+	sel, _ := call.Fun.(*ast.SelectorExpr)
+	if sel == nil {
+		return false
+	}
+	v := check.variantOf(sel)
+	if v == nil || !v.enum.HasData() {
+		return false
+	}
+	check.exprOrType(x, sel.X, true)
+	x.expr = call
+	if !x.isValid() {
+		check.use(call.Args...)
+		return true
+	}
+	check.variantExpr(x, call, sel.Sel, v, call)
+	return true
+}
+
+// variantExpr type-checks e, the variant v of the enum type in x. Its data are
+// the arguments of call, if it is not nil.
+func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Variant, call *ast.CallExpr) {
+	T := x.typ()
+	check.objDecl(v.obj)
+	check.recordUse(name, v.obj)
+	check.addDeclDep(v.obj)
+
+	if c, _ := v.obj.(*Const); c != nil {
+		x.invalidate()
+		if isValid(c.typ) {
+			x.mode_ = constant_
+			x.typ_ = c.typ
+			x.val = c.val
+			check.recordVariant(e, v, T)
+		}
+		return
+	}
+
+	var args []ast.Expr
+	if call != nil {
+		args = call.Args
+	}
+	want := len(v.params)
+	var at positioner = e
+	if len(args) > want {
+		at = args[want]
+	} else if call != nil {
+		at = atPos(call.Rparen)
+	}
+	switch {
+	case call == nil && want > 0:
+		check.errorf(e, WrongArgCount, "%s needs its data: %s", v, v.usage())
+	case call != nil && want == 0:
+		check.errorf(inNode(call, call.Lparen), WrongArgCount, "%s has no data: write it without ()", v)
+	case len(args) != want:
+		check.errorf(at, WrongArgCount, "wrong number of data for %s: have %d, want %d, as in %s", v, len(args), want, v.usage())
+	case call != nil && hasDots(call):
+		check.errorf(inNode(call, call.Ellipsis), NonVariadicDotDotDot, "cannot use ... in %s", v)
+	default:
+		if !isGeneric(T) {
+			values := make([]*operand, len(args))
+			fields := check.variantFields(v, T)
+			for i, arg := range args {
+				values[i] = new(operand)
+				check.expr(newTarget(fields[i].typ, v.params[i]), values[i], arg)
+			}
+			check.assignData(v, values, fields)
+			check.recordVariant(e, v, T)
+			x.mode_ = value
+			return
+		}
+		info := &openExpr{expr: e, variant: v}
+		for _, arg := range args {
+			y := new(operand)
+			check.expr(nil, y, arg)
+			info.values = append(info.values, y)
+		}
+		info.typ = check.inferVariant(info, check.newError(CannotInferTypeArgs))
+		check.addOpenExpr(x, info)
+		return
+	}
+	check.use(args...)
+	x.invalidate()
+}
+
+// usage returns the variant with the names of its data.
+func (v *Variant) usage() string {
+	s := v.String() + "("
+	for i, name := range v.params {
+		if i > 0 {
+			s += ", "
+		}
+		s += name
+	}
+	return s + ")"
+}
+
+// variantType returns the type of the variant v of T, an enum with data.
+func (check *Checker) variantType(v *Variant, T Type) Type {
+	typ := v.obj.(*TypeName).typ
+	if targs := Unalias(T).(*Named).TypeArgs(); targs != nil {
+		return check.instance(v.obj.Pos(), typ.(*Named), targs.list(), nil, check.context())
+	}
+	return typ
+}
+
+// variantFields returns the fields of the variant v of T, an enum with data.
+func (check *Checker) variantFields(v *Variant, T Type) []*Var {
+	typ := check.variantType(v, T)
+	if !check.isComplete(typ) {
+		fields := make([]*Var, len(v.params))
+		for i, name := range v.params {
+			fields[i] = NewField(nopos, check.pkg, name, Typ[Invalid], false)
+		}
+		return fields
+	}
+	return typ.Underlying().(*Struct).fields
+}
+
+// assignData assigns the data of a variant to its fields.
+func (check *Checker) assignData(v *Variant, values []*operand, fields []*Var) {
+	for i, y := range values {
+		w := *y
+		check.assignment(&w, fields[i].typ, check.sprintf("%s of %s", v.params[i], v))
+	}
+}
+
+// inferVariant returns the type that the data of a variant of a generic enum
+// give it, or nil and the reason in err.
+func (check *Checker) inferVariant(info *openExpr, err *error_) Type {
+	v := info.variant
+	enum := v.enum.obj.typ.(*Named)
+	typ := v.obj.(*TypeName).typ.(*Named)
+	if len(info.values) == 0 || !check.isComplete(typ) {
+		return nil
+	}
+	var params []*Var
+	var args []*operand
+	for i, fld := range typ.Underlying().(*Struct).fields {
+		y := *info.values[i]
+		if !y.isValid() {
+			return nil
+		}
+		params = append(params, NewParam(fld.pos, fld.pkg, fld.name, fld.typ))
+		args = append(args, &y)
+	}
+	pos := info.expr.Pos()
+	tparams, tuple := check.renameTParams(pos, typ.tparams.list(), NewTuple(params...))
+	targs := check.infer(info.expr, tparams, nil, tuple.(*Tuple), args, false, err)
+	if targs == nil {
+		return nil
+	}
+	return check.instance(pos, enum, targs, nil, check.context())
+}
+
+// decideVariant gives x, a variant of a generic enum, its final type: T, if it
+// is an instance of the enum. If it is another type, such as an interface, the
+// data decide.
+func (check *Checker) decideVariant(x *operand, info *openExpr, T Type) {
+	if T != nil && !isValid(T) {
+		info.done = info.done || info.typ == nil // an error was reported
+		x.invalidate()
+		return
+	}
+	if !info.done {
+		info.done = true
+		switch {
+		case EnumOf(T) == info.variant.enum && (info.typ == nil || !Identical(T, info.typ)):
+			info.typ = T
+		case info.typ == nil:
+			check.cannotInfer(info)
+			x.invalidate()
+			return
+		default:
+			check.verifyVariant(info)
+		}
+		check.assignData(info.variant, info.values, check.variantFields(info.variant, info.typ))
+		check.recordVariant(info.expr, info.variant, info.typ)
+		check.recordOpenExpr(info.expr, info.typ)
+	}
+	if info.typ == nil {
+		x.invalidate()
+		return
+	}
+	x.mode_ = value
+	x.typ_ = info.typ
+	check.recordOpenExpr(x.expr, info.typ)
+}
+
+// skipVariant is called when x is assigned to a variable whose type has an
+// error.
+func (check *Checker) skipVariant(x *operand) {
+	if info := check.openExprOf(x.expr); info != nil && info.variant != nil && info.typ == nil {
+		info.done = true
+	}
+}
+
+// verifyVariant checks that the type arguments that the data of a variant give
+// satisfy their constraints.
+func (check *Checker) verifyVariant(info *openExpr) {
+	typ := info.typ.(*Named)
+	check.later(func() {
+		pos := info.expr.Pos()
+		tparams, targs := typ.Origin().TypeParams().list(), typ.TypeArgs().list()
+		if _, err := check.verify(pos, tparams, targs, check.context()); err != nil {
+			check.softErrorf(info.expr, InvalidTypeArg, "%s", err)
+		} else {
+			check.mono.recordInstance(check.pkg, pos, tparams, targs, nil)
+		}
+		check.validType(typ)
+	}).describef(info.expr, "verify instantiation %s", typ)
+}
+
+// cannotInfer reports that nothing gives a variant of a generic enum its type
+// arguments.
+func (check *Checker) cannotInfer(info *openExpr) {
+	for _, y := range info.values {
+		if !y.isValid() {
+			return // an error was reported
+		}
+		if inner := check.openExprOf(y.expr); inner != nil && inner.typ == nil {
+			return // an error was reported, or will be
+		}
+	}
+	err := check.newError(CannotInferTypeArgs)
+	if check.inferVariant(info, err); !err.empty() {
+		err.report()
+		return
+	}
+	v := info.variant
+	tparams := v.enum.obj.typ.(*Named).TypeParams()
+	names, example := "", ""
+	for i, t := range tparams.list() {
+		if i > 0 {
+			names += ", "
+			example += ", "
+		}
+		names += t.obj.name
+		example += "int"
+	}
+	check.errorf(info.expr, CannotInferTypeArgs, "cannot infer %s: write the type of the enum, as in %s[%s].%s", names, v.enum.obj.name, example, v.Name())
+}
+
+// A VariantUse is a variant of an enum in an expression.
+type VariantUse struct {
+	Variant *Variant
+	Enum    Type // the type of the expression
+	Struct  Type // the type of the variant; nil if the enum has no data
+}
+
+// recordVariant records that e is the variant v of the enum type T.
+func (check *Checker) recordVariant(e ast.Expr, v *Variant, T Type) {
+	if check.Variants == nil {
+		return
+	}
+	use := &VariantUse{Variant: v, Enum: Unalias(T)}
+	if v.enum.HasData() {
+		use.Struct = check.variantType(v, T)
+	}
+	check.Variants[e] = use
+}
