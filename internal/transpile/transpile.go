@@ -1,16 +1,23 @@
 // Package transpile converts goty source code into Go source code.
 //
-// Phase 0: goty has no syntax of its own yet, so every goty file is a Go file
-// and the translation is the identity. The output starts with a //line
-// directive that points back at the .goty file, so compiler errors, panics,
-// stack traces and test logs report positions in the file the user wrote.
+// goty has no syntax of its own yet, so every goty file is a Go file and the
+// translation copies it. A translation is built from edits to the source
+// (package srcmap), so it comes with a map between offsets in the .goty file
+// and in the Go file.
 //
-// The one rewrite concerns line directives already present in the source.
-// The compiler resolves a relative file name in a line directive against the
-// directory of the file it compiles. The translation is compiled from a
-// temporary directory, so relative names are made absolute against the
-// directory of the .goty file: the result is the path go would compute for
-// a .go file in the same place.
+// There are two kinds of translation. A Build translation is what go
+// compiles: it starts with a //line directive that points back at the .goty
+// file, so compiler errors, panics, stack traces and test logs report
+// positions in the file the user wrote. Its one rewrite concerns line
+// directives already present in the source. The compiler resolves a relative
+// file name in a line directive against the directory of the file it
+// compiles. The translation is compiled from a temporary directory, so
+// relative names are made absolute against the directory of the .goty file:
+// the result is the path go would compute for a .go file in the same place.
+//
+// An Editor translation is what goty-lsp gives gopls as the .go file next to
+// the .goty file. It has no header and no rewrites: gopls reports positions
+// in it, and the map takes them back to the .goty file.
 package transpile
 
 import (
@@ -21,46 +28,81 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"goty/internal/srcmap"
 )
 
 // bom is the UTF-8 byte order mark. The Go compiler accepts it only as the
 // very first bytes of a file, so it must not end up after the //line header.
 var bom = []byte{0xEF, 0xBB, 0xBF}
 
-// File translates the goty source src into Go source.
+// Mode selects the kind of translation.
+type Mode int
+
+const (
+	// Build translations are compiled by go.
+	Build Mode = iota
+	// Editor translations are given to gopls.
+	Editor
+)
+
+// A Result is a translation and its map.
+type Result struct {
+	Go  []byte
+	Map *srcmap.Map // between offsets in the goty source and in Go
+}
+
+// Translate translates the goty source src into Go source.
 //
-// filename is the path written into the //line directive. Pass the absolute
-// path of the .goty file so that tools can locate it. The error result is part
-// of the API for later phases, when goty source can contain syntax errors.
-func File(filename string, src []byte) ([]byte, error) {
+// filename is the absolute path of the .goty file. A Build translation writes
+// it into its //line directive, so that tools can locate the file. The error
+// result is part of the API for goty's own syntax, which can contain errors.
+func Translate(filename string, src []byte, mode Mode) (*Result, error) {
+	if mode == Editor {
+		return &Result{Go: bytes.Clone(src), Map: srcmap.Identity(len(src))}, nil
+	}
 	if strings.ContainsAny(filename, "\r\n") {
 		return nil, fmt.Errorf("transpile: file name %q contains a line break", filename)
 	}
-	src = bytes.TrimPrefix(src, bom)
-
-	var out bytes.Buffer
-	out.Grow(len(filename) + len(src) + 16)
-	out.WriteString(LineDirective(filename))
-	out.Write(absLineDirectives(src, filepath.Dir(filename)))
-	return out.Bytes(), nil
+	// The compiler accepts a byte order mark only as the very first bytes of
+	// a file, so the header replaces it.
+	skip := 0
+	if bytes.HasPrefix(src, bom) {
+		skip = len(bom)
+	}
+	edits := []srcmap.Edit{{Start: 0, End: skip, New: LineDirective(filename)}}
+	for _, e := range absLineDirectives(src[skip:], filepath.Dir(filename)) {
+		e.Start += skip
+		e.End += skip
+		edits = append(edits, e)
+	}
+	out, m, err := srcmap.Apply(src, edits)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Go: out, Map: m}, nil
 }
 
-// absLineDirectives returns src with the relative file names of its line
-// directives joined to dir, following the compiler's rules
+// File returns the Build translation of the goty source src.
+func File(filename string, src []byte) ([]byte, error) {
+	r, err := Translate(filename, src, Build)
+	if err != nil {
+		return nil, err
+	}
+	return r.Go, nil
+}
+
+// absLineDirectives returns the edits that join the relative file names of
+// the line directives in src to dir, following the compiler's rules
 // (cmd/compile/internal/syntax): a //line comment must start at column 1, a
 // /*line*/ comment may appear anywhere, even over several lines, and the
 // directive must end in a valid :line or :line:col. Like the compiler, it
-// leaves names alone when dir is ".". It returns src itself when nothing
-// changes.
-func absLineDirectives(src []byte, dir string) []byte {
+// leaves names alone when dir is ".".
+func absLineDirectives(src []byte, dir string) []srcmap.Edit {
 	if dir == "." || !bytes.Contains(src, []byte("line ")) {
-		return src
+		return nil
 	}
-	type edit struct {
-		start, end int
-		name       string
-	}
-	var edits []edit
+	var edits []srcmap.Edit
 
 	fset := token.NewFileSet()
 	file := fset.AddFile("", fset.Base(), len(src))
@@ -106,19 +148,9 @@ func absLineDirectives(src []byte, dir string) []byte {
 			continue
 		}
 		nameStart := start + len("//line ")
-		edits = append(edits, edit{start: nameStart, end: nameStart + len(name), name: filepath.Join(dir, name)})
+		edits = append(edits, srcmap.Edit{Start: nameStart, End: nameStart + len(name), New: filepath.Join(dir, name)})
 	}
-	if len(edits) == 0 {
-		return src
-	}
-	out := make([]byte, 0, len(src)+len(edits)*len(dir))
-	last := 0
-	for _, e := range edits {
-		out = append(out, src[last:e.start]...)
-		out = append(out, e.name...)
-		last = e.end
-	}
-	return append(out, src[last:]...)
+	return edits
 }
 
 // directiveFilename returns the file name of a line directive's text (what
@@ -157,7 +189,7 @@ func trailingNumber(text string) (rest string, n uint, ok bool) {
 	return text[:i], uint(n64), err == nil
 }
 
-// LineDirective returns the header that File puts before the translated
+// LineDirective returns the header that a Build translation puts before the
 // source: a //line directive that maps the next line to line 1, column 1 of
 // filename. The column is included on purpose; without it the compiler drops
 // column numbers from its messages.
