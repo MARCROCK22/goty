@@ -29,6 +29,7 @@ import (
 type translation struct {
 	text, out *indexedText // what the editor has, and what gopls has
 	m         *srcmap.Map  // from src to out
+	header    func() fileHeader
 
 	// src is the text that out is the translation of. If it is not text,
 	// because goty could not translate that one, they have the same first head
@@ -48,7 +49,7 @@ type translation struct {
 }
 
 func newTranslation(text, src, out []byte, m *srcmap.Map) *translation {
-	t := &translation{text: newIndexedText(text), out: newIndexedText(out), m: m, src: src}
+	t := &translation{text: newIndexedText(text), out: newIndexedText(out), m: m, src: src, header: headerOf(out, text)}
 	t.names = changedNames(src, out, m)
 	if bytes.Equal(text, src) {
 		t.head = len(src)
@@ -355,6 +356,8 @@ type mapper struct {
 	// Nobody can apply it.
 	inexact bool
 	mapped  bool // some position is mapped
+	// imports are the results of editImports.
+	imports map[string][]any
 }
 
 // value maps the positions in v, decoded JSON about a document whose
@@ -463,8 +466,14 @@ func (w *mapper) object(m map[string]any, tr *translation) bool {
 		case "changes":
 			if changes, ok := v.(map[string]any); ok {
 				for uri, edits := range changes {
-					changes[uri], _ = w.value(edits, w.find(uri))
+					list, _ := edits.([]any)
+					changes[uri] = w.documentEdits(list, w.find(uri))
 				}
+				continue
+			}
+		case "edits":
+			if list, ok := v.([]any); ok && m["textDocument"] != nil {
+				m[k] = w.documentEdits(list, tr)
 				continue
 			}
 		}
@@ -520,15 +529,22 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 		switch {
 		case w.names && !exact && len(old) > 0:
 			return false // the translation will have the new name
-		case !exact, !bytes.Equal(old, same), addedName.MatchString(text):
-			w.inexact = true
-		case len(old) == 0 && !w.completion && !tr.m.Inside(start):
-			// What goes next to added code can be a statement, in a place where
-			// goty has an expression.
+		case !exact, !w.canEdit(old, same, start, text, tr):
 			w.inexact = true
 		}
 	}
 	return true
+}
+
+// canEdit reports whether an edit that replaces old, which is at start in the
+// translation, with text can replace same in the source.
+func (w *mapper) canEdit(old, same []byte, start int, text string, tr *translation) bool {
+	if !bytes.Equal(old, same) || addedName.MatchString(text) {
+		return false
+	}
+	// What goes next to added code can be a statement, in a place where goty has
+	// an expression.
+	return len(old) > 0 || w.completion || tr.m.Inside(start)
 }
 
 // folding maps a folding range, whose positions have another form.

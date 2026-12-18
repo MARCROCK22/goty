@@ -85,8 +85,9 @@ type lowerer struct {
 	bare     map[ast.Expr]bool // those that get their type from where they are
 	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
-	aliases  []string // declarations to add at the end of the file
-	added    []string // the names of functions and methods that are not in the source
+	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
+	aliases  []string                // declarations to add at the end of the file
+	added    []string                // the names of functions and methods that are not in the source
 
 	fn       *function // around the code; nil outside functions
 	closures bool      // there is no statement around the code

@@ -319,7 +319,8 @@ func (n *typeNamer) qualifier(pkg *types.Package) string {
 
 // importedAs returns the name at pos of the package at path, if the file, or the
 // translation, imports it. If it does, but other declarations hide its name
-// there, it reports that.
+// there, it reports that. An import that the file does not use is an error that
+// the translation must not hide, so it does not count.
 func (l *lowerer) importedAs(path string, pos token.Pos) (name string, hidden bool) {
 	for _, spec := range l.AST.Imports {
 		var name *types.PkgName
@@ -329,6 +330,10 @@ func (l *lowerer) importedAs(path string, pos token.Pos) (name string, hidden bo
 			name, _ = l.types.Info.Implicits[spec].(*types.PkgName)
 		}
 		if name == nil || name.Imported().Path() != path || name.Name() == "." || name.Name() == "_" {
+			continue
+		}
+		if !l.usesPackage(name) {
+			l.names[name.Name()] = true // the one that the translation adds needs another name
 			continue
 		}
 		if l.lookup(name.Name(), pos) == name {
@@ -342,6 +347,19 @@ func (l *lowerer) importedAs(path string, pos token.Pos) (name string, hidden bo
 		}
 	}
 	return "", hidden
+}
+
+// usesPackage reports whether the file uses an import.
+func (l *lowerer) usesPackage(name *types.PkgName) bool {
+	if l.packages == nil {
+		l.packages = make(map[*types.PkgName]bool)
+		for _, obj := range l.types.Info.Uses {
+			if name, ok := obj.(*types.PkgName); ok {
+				l.packages[name] = true
+			}
+		}
+	}
+	return l.packages[name]
 }
 
 // importsNames reports whether the file has a dot import of the package at path.
