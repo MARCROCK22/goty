@@ -178,6 +178,9 @@ func (s *gotySession) waitHover(name, mark, want string) {
 // open opens a file in the editor.
 func (s *gotySession) open(name string) {
 	lang := strings.TrimPrefix(filepath.Ext(name), ".")
+	if lang == "gty" {
+		lang = "goty"
+	}
 	s.version++
 	s.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
 		"uri": s.uri(name), "languageId": lang, "version": s.version, "text": s.texts[name],

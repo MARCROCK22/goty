@@ -4,6 +4,7 @@
 	"description": "Go with goty's syntax: .gty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
 	"version": "0.0.1",
 	"publisher": "goty",
+	"icon": "icons/goty.png",
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/MARCROCK22/goty"
@@ -31,6 +32,10 @@
 				"extensions": [
 					".gty"
 				],
+				"icon": {
+					"light": "./icons/goty.svg",
+					"dark": "./icons/goty.svg"
+				},
 				"configuration": "./language-configuration.json"
 			}
 		],

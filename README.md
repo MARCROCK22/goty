@@ -1,3 +1,5 @@
+<img src="editors/vscode/icons/goty.svg" width="96" alt="The logo of goty: a g in two colors">
+
 # goty
 
 goty is Go with some more syntax, and a drop-in replacement for the `go` command

@@ -29,7 +29,7 @@ func (r RelativeTo) AbsPath(path string) string {
 	if gotyMode && strings.HasSuffix(fp, ".go") && inRoot(string(r), fp) && !inVendor(string(r), fp) {
 		if _, err := os.Lstat(fp); err != nil {
 			// Not a real .go file, such as one go mod vendor writes.
-			return fp + "ty"
+			return strings.TrimSuffix(fp, ".go") + ".gty"
 		}
 	}
 	return fp
@@ -40,7 +40,7 @@ func (r RelativeTo) AbsPath(path string) string {
 func (r RelativeTo) RelPath(fp string) string {
 	rel := r.relPath(fp)
 	if gotyMode && strings.HasSuffix(rel, ".gty") && !filepath.IsAbs(filepath.FromSlash(rel)) {
-		return strings.TrimSuffix(rel, "ty")
+		return strings.TrimSuffix(rel, ".gty") + ".go"
 	}
 	return rel
 }
@@ -94,7 +94,7 @@ func (w *Workdir) URIToPath(uri protocol.DocumentURI) string {
 	path := w.uriToPath(uri)
 	if fp := uri.Path(); gotyMode && strings.HasSuffix(fp, ".go") && inRoot(string(w.RelativeTo), fp) {
 		if _, err := os.Lstat(fp); err != nil {
-			if _, err := os.Lstat(fp + "ty"); err == nil {
+			if _, err := os.Lstat(strings.TrimSuffix(fp, ".go") + ".gty"); err == nil {
 				return path + " (goty-lsp leaked the name of the virtual file)"
 			}
 		}

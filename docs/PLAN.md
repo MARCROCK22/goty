@@ -292,5 +292,9 @@ see the `.gty` files.
   (`Shape.Circle` in a type switch): there, the name is the one in Go,
   `ShapeCircle`. And `match` can need parentheses in the header of a statement,
   where `match(x) {` is Go already.
+- 2026-12-18: the files of goty end in `.gty`, as the user asked; until here they
+  ended in `.goty`, and goty does not read those any more. The language, its id in
+  editors and the commands are still `goty`. The extension has the logo that the
+  user chose (`editors/vscode/icons`).
 - Pending for the next milestones: the `x.go`/`x.gty` conflict in `goty fmt`
   changes with `goty export`.

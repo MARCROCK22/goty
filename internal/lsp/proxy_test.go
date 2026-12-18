@@ -381,9 +381,9 @@ func TestProxy(t *testing.T) {
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": obj{"textDocument": obj{
 		"uri": uriFromPath(out), "languageId": "goty", "version": 1, "text": "package c\n",
 	}}})
-	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, "ty")), "version": 1}})
+	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, ".gty") + ".go"), "version": 1}})
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didClose", "params": obj{"textDocument": obj{"uri": uriFromPath(out)}}})
-	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, "ty"))}})
+	gopls.expect("textDocument/didClose", obj{"textDocument": obj{"uri": uriFromPath(strings.TrimSuffix(out, ".gty") + ".go")}})
 
 	// gopls shows hints only in open files, and diagnoses files in no
 	// package of the workspace only if they are open: in the virtual files
