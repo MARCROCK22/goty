@@ -32,6 +32,8 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 	}
 
 	p.goty = true
+	defer func(lev int) { p.armLev = lev }(p.armLev)
+	p.armLev = 0
 	x := &ast.IfExpr{If: p.expect(token.IF)}
 	x.Init, x.Cond = p.parseIfHeader()
 	x.Then = p.parseBranch()
@@ -103,10 +105,10 @@ func (p *parser) parseBranch() *ast.Branch {
 		return b
 	}
 
-	prevLev, prevArm := p.exprLev, p.armLev
-	p.exprLev, p.armLev = 0, 0 // the braces delimit composite literals too
+	prevLev := p.exprLev
+	p.exprLev = 0 // the braces delimit composite literals too
 	b.X = p.parseRhs()
-	p.exprLev, p.armLev = prevLev, prevArm
+	p.exprLev = prevLev
 
 	if p.tok == token.SEMICOLON && p.lit == "\n" {
 		p.next()
@@ -305,8 +307,8 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 	x := &ast.MatchExpr{Match: p.pos}
 	p.next()
 
-	defer func(lev int) { p.exprLev = lev }(p.exprLev)
-	p.exprLev = -1 // the brace after the expression does not go on with it
+	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
+	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
 	x.X = p.parseRhs()
 	if p.tok != token.LBRACE {
 		p.errorExpected(p.pos, "'{' after the value to match")
@@ -405,6 +407,18 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 		return nil, &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{s}}, false
 	}
 	return x, nil, false
+}
+
+// endsOperand reports whether tok is for what there is around an operand, if it
+// comes where a part of the operand is missing, as in "f(x => x.)". Somebody is
+// writing it, and the editor needs to know the rest. The parser of Go goes on
+// after the token.
+func endsOperand(tok token.Token) bool {
+	switch tok {
+	case token.COLON, token.COMMA, token.LBRACE, token.RBRACE, token.RBRACK, token.RPAREN, token.SEMICOLON, token.EOF:
+		return true
+	}
+	return false
 }
 
 // parseRestOfStmt parses what follows x if it is the beginning of a simple

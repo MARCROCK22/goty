@@ -277,6 +277,9 @@ func TestParseLambda(t *testing.T) {
 		{src: `match a { b => func() { c = d => e } }`, want: `match a { b => func() { c = LAMBDA(d) { e } } }`},
 		{src: `match a { b if func() bool { c = d => e; return f }() => g }`, want: `match a { b if func() bool { c = LAMBDA(d) { e }; return f }() => g }`},
 		{src: `match a { b if if c { d => e } else { f } => g }`, want: `match a { b if if c { LAMBDA(d) { e } } else { f } => g }`},
+		{src: `match a { b if if c(d => e) { f } else { g } => h }`, want: `match a { b if if c(LAMBDA(d) { e }) { f } else { g } => h }`},
+		{src: `match a { b if match c(d => e) { f => g } => h }`, want: `match a { b if match c(LAMBDA(d) { e }) { f => g } => h }`},
+		{src: `match a { b if func() bool { if c(d => e) { } }() => h }`, want: `match a { b if func() bool { if c(LAMBDA(d) { e }) { } }() => h }`},
 
 		// Statements.
 		{src: `func() { if f(a => T{a}) { } }`, want: `func() { if f(LAMBDA(a) { T{a} }) { } }`},
@@ -303,6 +306,10 @@ func TestParseLambda(t *testing.T) {
 		{src: `(a, b.c) => c`, err: "2:5: a parameter of a lambda must have a name"},
 		{src: `(a, b c, d) => c`, err: "2:11: missing parameter type"},
 		{src: `(a int) int => a`, err: "2:4: expected ')', found int"},
+		{src: `f(a => )`, err: "2:8: expected operand, found ')'"},
+		{src: `f(a => a.)`, err: "2:10: expected selector or type assertion, found ')'"},
+		{src: `f(a => a.b +, c)`, err: "2:13: expected operand, found ','"},
+		{src: `match a { b => { break c } }`},
 		{src: `a => return a`, err: "2:6: a statement in a lambda must be in {}"},
 		{src: `a => b = 1`, err: "2:6: a statement in a lambda must be in {}"},
 		{src: `f(a => a++)`, err: "2:8: a statement in a lambda must be in {}"},

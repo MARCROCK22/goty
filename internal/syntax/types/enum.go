@@ -683,6 +683,8 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 	x.expr = e
 	switch {
 	case !x.isValid():
+	case e.Sel.Name == "": // see Checker.selector
+		x.invalidate()
 	case v == nil:
 		if v := enum.Variant(upperFirst(e.Sel.Name)); v != nil {
 			check.errorf(e.Sel, MissingFieldOrMethod, "enum %s has no variant %s, but has %s", enum.obj.name, e.Sel.Name, v.Name())

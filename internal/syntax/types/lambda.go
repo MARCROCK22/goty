@@ -83,6 +83,9 @@ func (check *Checker) lambdaType(l *lambda, T Type, tparams []*TypeParam) *Signa
 	if T != nil && isValid(T) {
 		want = signatureOf(T)
 	}
+	if check.Lambdas != nil && want != nil {
+		check.Lambdas[l.expr] = want
+	}
 	ok := true
 	if !l.typed {
 		ok = check.giveParams(l, T, want)
@@ -274,7 +277,7 @@ func (check *Checker) inferResults(l *lambda, sig, want *Signature, tparams []*T
 		check.lambdaValue(l, r)
 	}
 	check.giveResults(l, sig, r)
-	if l.expr.Body != nil && sig.results.Len() > 0 && !check.isTerminating(l.expr.Body, "") {
+	if l.expr.Body != nil && l.expr.Body.Rbrace.IsValid() && sig.results.Len() > 0 && !check.isTerminating(l.expr.Body, "") {
 		check.error(atPos(l.expr.Body.Rbrace), MissingReturn, "missing return")
 	}
 	check.usage(sig.scope)
@@ -603,13 +606,32 @@ func (check *Checker) inferSome(call *ast.CallExpr, tparams []*TypeParam, targs 
 
 // giveLambdas gives the lambdas among the arguments of a call with a wrong number
 // of them the types of the parameters, if they are known, so that the editor
-// knows what their bodies are about.
-func (check *Checker) giveLambdas(sig *Signature, args []*operand) {
-	for i, arg := range args {
-		if info := check.openExprOf(arg.expr); info != nil && info.lambda != nil && i < sig.params.Len() {
-			if typ := sig.params.At(i).typ; !isParameterized(sig.TypeParams().list(), typ) {
-				check.decideLambda(arg, info, typ, nil)
-			}
+// knows what their bodies are about while somebody writes the call.
+func (check *Checker) giveLambdas(call *ast.CallExpr, sig *Signature, targs []Type, args []*operand) {
+	if !slices.ContainsFunc(args, func(arg *operand) bool {
+		info := check.openExprOf(arg.expr)
+		return info != nil && info.lambda != nil
+	}) {
+		return
+	}
+	n := min(len(args), sig.params.Len())
+	params := NewTuple(sig.params.list()[:n]...)
+	tparams := sig.TypeParams().list()
+	var known []Type
+	if len(tparams) > 0 && n > 0 {
+		known = check.inferSome(call, tparams, targs, params, args[:n], true)
+	}
+	for i, arg := range args[:n] {
+		info := check.openExprOf(arg.expr)
+		if info == nil || info.lambda == nil || info.done {
+			continue
+		}
+		typ := params.At(i).typ
+		if known != nil {
+			typ = check.partialType(typ, tparams, known)
+		}
+		if want := signatureOf(typ); want != nil && (info.lambda.typed || !isParameterized(tparams, want.params)) {
+			check.decideLambda(arg, info, typ, tparams)
 		}
 	}
 }

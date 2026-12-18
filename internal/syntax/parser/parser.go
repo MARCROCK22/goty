@@ -1423,9 +1423,12 @@ func (p *parser) parseStmtList() (list []ast.Stmt) {
 		defer un(trace(p, "StatementList"))
 	}
 
+	armLev := p.armLev // goty:
+	p.armLev = 0
 	for p.tok != token.CASE && p.tok != token.DEFAULT && p.tok != token.RBRACE && p.tok != token.EOF {
 		list = append(list, p.parseStmt())
 	}
+	p.armLev = armLev
 
 	return
 }
@@ -1529,6 +1532,9 @@ func (p *parser) parseOperand() ast.Expr {
 	// we have an error
 	pos := p.pos
 	p.errorExpected(pos, "operand")
+	if p.goty && endsOperand(p.tok) { // goty:
+		return &ast.BadExpr{From: pos, To: pos}
+	}
 	p.advance(stmtStart)
 	return &ast.BadExpr{From: pos, To: p.pos}
 }
@@ -1765,6 +1771,10 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 				//                pass with the new parsing logic introduced for type
 				//                parameters. Remove this once error recovery has been
 				//                more generally reconsidered.
+				if p.goty && endsOperand(p.tok) { // goty:
+					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: pos}}
+					break
+				}
 				if p.tok != token.RBRACE {
 					p.next() // make progress
 				}

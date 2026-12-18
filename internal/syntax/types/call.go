@@ -535,7 +535,7 @@ func (check *Checker) arguments(call *ast.CallExpr, sig *Signature, targs []Type
 
 	// check argument count
 	if nargs != npars {
-		check.giveLambdas(sig, args) // goty:
+		check.giveLambdas(call, sig, targs, args) // goty:
 		var at positioner = call
 		qualifier := "not enough"
 		if nargs > npars {
@@ -807,6 +807,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 		check.errorf(e.Sel, UncalledBuiltin, "invalid use of %s in selector expression", x)
 		goto Error
 	case invalid:
+		goto Error
+	}
+
+	if sel == "" { // goty: somebody is writing it, and the parser has said so
 		goto Error
 	}
 
