@@ -53,7 +53,9 @@ func (p *printer) branch(b *ast.Branch, oneLine bool) {
 }
 
 // matchExpr prints a match expression: on one line if it is on one line in the
-// source, otherwise with each arm on a line of its own.
+// source, otherwise with each arm on a line of its own. A comma separates them.
+// The arrows of consecutive lines are aligned, as the values of a composite
+// literal after their keys: see exprList.
 func (p *printer) matchExpr(x *ast.MatchExpr) {
 	// save/restore composite literal nesting level
 	defer func(level int) {
@@ -82,10 +84,10 @@ func (p *printer) matchExpr(x *ast.MatchExpr) {
 	if p.lineFor(x.Match) == p.lineFor(x.Rbrace) {
 		for i, a := range x.Arms {
 			if i > 0 {
-				p.print(token.SEMICOLON)
+				p.print(token.COMMA)
 			}
 			p.print(blank)
-			p.arm(a)
+			p.arm(a, blank)
 		}
 		if len(x.Arms) > 0 {
 			p.print(blank)
@@ -97,16 +99,60 @@ func (p *printer) matchExpr(x *ast.MatchExpr) {
 	}
 
 	p.print(indent)
-	var line int
+	var sizes alignment
 	for i, a := range x.Arms {
-		p.linebreak(p.lineFor(a.Pos()), 1, ignore, i == 0 || p.linesFrom(line) > 0)
-		p.recordLine(&line)
-		p.arm(a)
+		size := p.headSize(a)
+		if !p.isOneLine(a) {
+			size = 0
+		}
+		if nbreaks := p.linebreak(p.lineFor(a.Pos()), 1, ignore, sizes.breaks(size) || i == 0); nbreaks > 1 {
+			sizes.reset()
+		}
+		sizes.add(size)
+		sep := vtab
+		if size == 0 {
+			sep = blank
+		}
+		p.arm(a, sep)
+		p.print(token.COMMA)
 	}
 	p.print(unindent)
 	p.linebreak(p.lineFor(x.Rbrace), 1, ignore, true)
 	p.setPos(x.Rbrace)
 	p.print(token.RBRACE)
+}
+
+// An alignment decides, with the sizes of the first columns of consecutive
+// lines, where a new section begins: see exprList, which does the same.
+type alignment struct {
+	size    int // of the previous line; 0 if it is not aligned
+	log2sum float64
+	count   int
+}
+
+// breaks reports whether a line whose first column has the given size begins a
+// section.
+func (a *alignment) breaks(size int) bool {
+	if a.size == 0 || size == 0 {
+		return true
+	}
+	const smallSize = 40
+	if a.count == 0 || a.size <= smallSize && size <= smallSize {
+		return false
+	}
+	const r = 2.5 // threshold
+	ratio := float64(size) / exp2ish(a.log2sum/float64(a.count))
+	return r*ratio <= 1 || r <= ratio
+}
+
+func (a *alignment) reset() { a.log2sum, a.count = 0, 0 }
+
+func (a *alignment) add(size int) {
+	a.size = size
+	if size > 0 {
+		a.log2sum += log2ish(float64(size))
+		a.count++
+	}
 }
 
 // startsSubject reports whether x can come after "match" without parentheses:
@@ -144,25 +190,47 @@ func startsSubject(x ast.Expr) bool {
 	}
 }
 
-// arm prints an arm of a match expression.
-func (p *printer) arm(a *ast.Arm) {
-	size := len(" =>")
-	for _, x := range a.Patterns {
-		size += p.nodeSize(x, 100) + len(", ")
+// headSize returns the size of what an arm has before its arrow.
+func (p *printer) headSize(a *ast.Arm) int {
+	size := 0
+	for i, x := range a.Patterns {
+		if i > 0 {
+			size += len(", ")
+		}
+		size += p.nodeSize(x, 100)
 	}
+	if a.Guard != nil {
+		size += len(" if ") + p.nodeSize(a.Guard, 100)
+	}
+	return size
+}
+
+// isOneLine reports whether the arm is printed on one line.
+func (p *printer) isOneLine(a *ast.Arm) bool {
+	line := p.lineFor(a.Pos())
+	if p.headSize(a) > 100 || p.lineFor(a.Arrow) != line {
+		return false
+	}
+	if a.Body != nil {
+		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
+	}
+	return p.lineFor(a.X.Pos()) == line && p.nodeSize(a.X, infinity) <= infinity
+}
+
+// arm prints an arm of a match expression. sep is the space before the arrow.
+func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 	p.exprList(a.Pos(), a.Patterns, 1, 0, a.Arrow, false)
 	if a.Guard != nil {
-		size += p.nodeSize(a.Guard, 100) + len(" if ")
 		p.print(blank)
 		p.setPos(a.If)
 		p.print(token.IF, blank)
 		p.expr(a.Guard)
 	}
-	p.print(blank)
+	p.print(sep)
 	p.setPos(a.Arrow)
 	p.print(arrow{})
 	if a.Body != nil {
-		p.funcBody(size, blank, a.Body)
+		p.funcBody(p.headSize(a)+len(" =>"), blank, a.Body)
 		return
 	}
 	p.print(blank)

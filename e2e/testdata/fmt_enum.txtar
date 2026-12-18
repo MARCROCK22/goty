@@ -54,19 +54,19 @@ enum Shape {
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r) if r > 0 => 3 * r * r
-		Rect(w, h) => w * h
-		Circle, Empty => 0
+		Circle(r) if r > 0 => 3 * r * r,
+		Rect(w, h)         => w * h,
+		Circle, Empty      => 0,
 	}
 }
 
-func name(l Level) string { return match l { Debug => "debug"; _ => "other" } }
+func name(l Level) string { return match l { Debug => "debug", _ => "other" } }
 
 func show(l Level) {
 	match l {
-		Debug => {}
+		Debug => {},
 		Info, Warn => {
 			println("bad")
-		}
+		},
 	}
 }

@@ -461,8 +461,8 @@ func main() {
 	var s shapes.Shape = shapes.Shape.Empty
 	match s {
 		Empty => {}
-		Circle(_) => {}
-		Rect(_, _) => {}
+		Circle(_) => {},
+		Rect(_, _) => {},
 	}
 	println(size(s), code(shapes.Level.Debug), yes(true), big(3))
 }
@@ -471,24 +471,24 @@ func size(s shapes.Shape) float64 {
 	return match s {
 		Circle(r) if r > 1 => r
 		Empty => 0 // nothing
-		Circle(_) => panic("unimplemented")
-		Rect(_, _) => panic("unimplemented")
+		Circle(_) => panic("unimplemented"),
+		Rect(_, _) => panic("unimplemented"),
 	}
 }
 
-func code(l shapes.Level) int { return match l { Info => 1; Debug => panic("unimplemented"); Warn => panic("unimplemented") } }
+func code(l shapes.Level) int { return match l { Info => 1, Debug => panic("unimplemented"), Warn => panic("unimplemented") } }
 
 func yes(b bool) string {
 	return match b {
 		true => "yes"
-		false => panic("unimplemented")
+		false => panic("unimplemented"),
 	}
 }
 
 func big(n int) string {
 	s := match n {
 		1, 2, 3 => "small"
-		_ => panic("unimplemented")
+		_ => panic("unimplemented"),
 	}
 	return s
 }

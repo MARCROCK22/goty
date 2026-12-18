@@ -45,8 +45,8 @@ goty's own syntax, so far:
   enum Shape { Circle(r float64); Empty }
 
   area := match shape {
-  	Circle(r) => math.Pi * r * r
-  	Empty => 0
+  	Circle(r) => math.Pi * r * r,
+  	Empty     => 0,
   }
   ```
 

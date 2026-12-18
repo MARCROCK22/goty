@@ -402,9 +402,9 @@ enum Option[T any] { Some(value T); None }
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r) => math.Pi * r * r
-		Rect(w, h) => w * h
-		Empty => 0
+		Circle(r)  => math.Pi * r * r,
+		Rect(w, h) => w * h,
+		Empty      => 0,
 	}
 }
 
@@ -586,27 +586,27 @@ After `Level.`, completion offers the variants.
 
 ```go
 name := match level {
-	Debug, Info => "ok"
-	Warn => "careful"
-	Error => "bad"
+	Debug, Info => "ok",
+	Warn        => "careful",
+	Error       => "bad",
 }
 
 kind := match code {
-	200, 201 => "success"
-	404 => "not found"
-	c if c >= 500 => fmt.Sprint("server error ", c)
-	_ => "other"
+	200, 201      => "success",
+	404           => "not found",
+	c if c >= 500 => fmt.Sprint("server error ", c),
+	_             => "other",
 }
 
 match event {
-	Click(x, y) if x < 0 || y < 0 => {}
-	Click(x, y) => draw(x, y)
+	Click(x, y) if x < 0 || y < 0 => {},
+	Click(x, y)                   => draw(x, y),
 	Key(k) => {
 		if k == "q" {
 			return nil
 		}
 		log.Println(k)
-	}
+	},
 }
 ```
 
@@ -633,8 +633,9 @@ Name      = identifier | "_" .
 - As in the header of a `switch` statement, a composite literal such as `Point{}`
   needs parentheses in the value.
 - It is an operand, like an if expression. As a statement it can be alone.
-- `goty fmt` leaves a match on one line if it is on one line, with `;` between the
-  arms. Otherwise each arm begins a line, without separators.
+- `goty fmt` leaves a match on one line if it is on one line, with `,` between the
+  arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
+  consecutive lines are aligned, as the values of a composite literal.
 
 ### Patterns
 
@@ -684,9 +685,9 @@ panic: goty: match does not cover Shape(<nil>)
 
 ```go
 size := match s {
-	Circle(r) if r > 10 => "big"
-	Circle(_) => "small"
-	Empty => "empty"
+	Circle(r) if r > 10 => "big",
+	Circle(_)           => "small",
+	Empty               => "empty",
 }
 ```
 ```go

@@ -55,13 +55,13 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 
 	var text strings.Builder
 	if len(e.Arms) > 0 && !bytes.ContainsRune(src.Src[open:end], '\n') { // in a line
-		separator := "; "
+		separator := ", "
 		if rest := bytes.TrimSpace(src.Src[last:end]); len(rest) > 0 {
 			separator = " " // it is there
 		}
 		for _, p := range missing {
 			text.WriteString(separator + p + " => " + body)
-			separator = "; "
+			separator = ", "
 		}
 		at := open + 1 + len(bytes.TrimRight(src.Src[open+1:end], " \t"))
 		return []offsetEdit{{at, at, text.String()}}
@@ -82,7 +82,7 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 		text.WriteString("\n")
 	}
 	for _, p := range missing {
-		text.WriteString(indent + "\t" + p + " => " + body + "\n")
+		text.WriteString(indent + "\t" + p + " => " + body + ",\n")
 	}
 	if !ownLine {
 		text.WriteString(indent)
