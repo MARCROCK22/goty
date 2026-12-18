@@ -1,0 +1,20 @@
+# A relative //line directive inside a .goty file resolves against the
+# .goty file's directory, as it would for a .go file, not against the
+# temporary directory holding the translation.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+func main() {
+//line gen/src.y:40:1
+	var x int = "s"
+}
+-- want/stderr --
+# example.com/m
+./gen/src.y:40:6: declared and not used: x
+./gen/src.y:40:14: cannot use "s" (untyped string constant) as int value in variable declaration

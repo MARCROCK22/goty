@@ -1,0 +1,76 @@
+//line plain_go_features.goty:1:1
+//go:build !plan9
+
+// Plain Go with constructs a future goty parser could mistake for its own
+// syntax. All of it must pass through unchanged.
+package demo
+
+import (
+	"errors"
+	"fmt"
+	"iter"
+)
+
+type Number interface {
+	~int | ~int64 | ~float64
+}
+
+func Sum[T Number](xs ...T) T {
+	var total T
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+func Pairs[K comparable, V any](m map[K]V) iter.Seq2[K, V] {
+	return func(yield func(K, V) bool) {
+		for k, v := range m {
+			if !yield(k, v) {
+				return
+			}
+		}
+	}
+}
+
+var errNotFound = errors.New("not found")
+
+func find(xs []string, want string) (int, error) {
+	for i, x := range xs {
+		if x == want {
+			return i, nil
+		}
+	}
+	return -1, fmt.Errorf("find %q: %w", want, errNotFound)
+}
+
+func describe(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "nil"
+	case interface{ String() string }:
+		return x.String()
+	default:
+		label := map[bool]string{true: "yes", false: "no"}[x != nil]
+		return label
+	}
+}
+
+func ternaryLike(ok bool) (s string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s = fmt.Sprint(r)
+		}
+	}()
+	ch := make(chan int, 1)
+	ch <- 1
+	select {
+	case v, open := <-ch:
+		_ = open
+		return fmt.Sprint(v)
+	default:
+	}
+	goto end
+end:
+	return `raw ? string : with "quotes"` + "\u00e9"
+}

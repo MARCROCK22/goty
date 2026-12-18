@@ -1,0 +1,64 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: go test ./...
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+
+  conformance:
+    name: conformance full (${{ matrix.test }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [TestGoCorpus, TestStdPackagesAsGoty]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: GOTY_CONFORMANCE=full
+        env:
+          GOTY_CONFORMANCE: full
+        run: |
+          status=0
+          go test -count=1 -timeout 110m -v -run '^${{ matrix.test }}$' ./conformance > conformance.log 2>&1 || status=$?
+          echo "::group::failures"
+          grep -nE -- '^\s*--- FAIL|differs from go|known_differences.txt lists|^panic' conformance.log | head -300 || true
+          echo "::endgroup::"
+          grep -cE -- '^\s*--- PASS' conformance.log | sed 's/^/PASS lines: /'
+          grep -cE -- '^\s*--- SKIP' conformance.log | sed 's/^/SKIP lines: /'
+          tail -3 conformance.log
+          df -h /
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: conformance-${{ matrix.test }}
+          path: conformance.log

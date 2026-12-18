@@ -1,0 +1,12 @@
+# go list shows the virtual .go name that goty gives each .goty file.
+goty list -f={{.GoFiles}} .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+func main() {}
+-- want/stdout --
+[main.go]

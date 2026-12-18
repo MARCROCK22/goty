@@ -1,0 +1,22 @@
+# KNOWN LIMITATION, not desired behaviour.
+# goty run cannot filter go's stderr, because the program inherits it and
+# would lose its terminal. So when the build fails with an error that has a
+# secondary position, the compiler's bracketed position in goty's temporary
+# translation is still shown. goty build, test, vet, list and install remove
+# it (see compile_error_secondary_position.txtar).
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+var x int
+var x string
+
+func main() {}
+-- match/stderr --
+^\./main\.goty:4:5: x redeclared in this block$
+^\t\./main\.goty:3:5\[[^\]]*goty-overlay-[^\]]*\]: other declaration of x$

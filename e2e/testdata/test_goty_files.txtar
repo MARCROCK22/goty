@@ -1,0 +1,42 @@
+# goty test runs internal tests, external test packages and examples written
+# in goty; t.Log positions point at the .goty file.
+goty test -v ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib/lib.goty --
+package lib
+
+// Double returns twice n.
+func Double(n int) int { return n * 2 }
+-- lib/lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	if got := Double(21); got != 42 {
+		t.Fatalf("Double(21) = %d, want 42", got)
+	}
+	t.Log("internal test ran")
+}
+-- lib/example_test.goty --
+package lib_test
+
+import (
+	"fmt"
+
+	"example.com/m/lib"
+)
+
+func ExampleDouble() {
+	fmt.Println(lib.Double(4))
+	// Output: 8
+}
+-- match/stdout --
+^=== RUN   TestDouble$
+^    lib_test\.goty:9: internal test ran$
+^--- PASS: TestDouble
+^--- PASS: ExampleDouble
+^ok  \texample\.com/m/lib\t

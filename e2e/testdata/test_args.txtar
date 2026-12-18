@@ -1,0 +1,22 @@
+# Everything after -args goes to the test binary unchanged, including names
+# ending in .goty.
+goty test . -args input.goty
+-- go.mod --
+module example.com/x
+
+go 1.21
+-- x_test.goty --
+package x
+
+import (
+	"flag"
+	"testing"
+)
+
+func TestArgs(t *testing.T) {
+	if got := flag.Args(); len(got) != 1 || got[0] != "input.goty" {
+		t.Fatalf("flag.Args() = %q, want [input.goty]", got)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/x\t

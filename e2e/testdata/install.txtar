@@ -1,0 +1,12 @@
+# goty install builds the binary into GOBIN.
+env GOBIN=$WORK/gobin
+goty install .
+exists gobin/hello
+-- go.mod --
+module example.com/hello
+
+go 1.21
+-- main.goty --
+package main
+
+func main() {}

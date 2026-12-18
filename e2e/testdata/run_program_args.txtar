@@ -1,0 +1,16 @@
+# Arguments after the source files belong to the program, even when they end
+# in .goty; goty must not rename them.
+goty run main.goty first input.goty
+-- main.goty --
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Println(os.Args[1:])
+}
+-- want/stdout --
+[first input.goty]

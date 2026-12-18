@@ -1,0 +1,4 @@
+# Subcommands that do not compile code go straight to go.
+goty env GOTOOLCHAIN
+-- want/stdout --
+local

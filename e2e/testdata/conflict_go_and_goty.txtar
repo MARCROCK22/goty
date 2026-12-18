@@ -1,0 +1,14 @@
+# a.go and a.goty in the same directory would both become a.go: goty refuses
+# before running go.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package m
+-- a.goty --
+package m
+-- want/stderr --
+goty: both a.goty and a.go exist; remove one of them

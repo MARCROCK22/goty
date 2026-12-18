@@ -1,0 +1,22 @@
+# Runtime positions under a relative //line or /*line*/ directive in a .goty
+# file point next to the .goty file, as they would for a .go file.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "runtime"
+
+func main() {
+//line gen/src.y:40:1
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+	/*line other.y:7:1*/ _, file, line, _ = runtime.Caller(0)
+	println(file, line)
+}
+-- want/stderr --
+$WORK/gen/src.y 40
+$WORK/other.y 7

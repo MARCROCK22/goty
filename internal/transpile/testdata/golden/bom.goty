@@ -1,0 +1,5 @@
+﻿package bom
+
+// A leading byte order mark is legal Go; the translation must drop it so
+// it does not end up after the //line header.
+const Name = "bom"

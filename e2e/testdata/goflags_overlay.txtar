@@ -1,0 +1,28 @@
+# An -overlay set through GOFLAGS is merged too. goty passes its own -overlay
+# on the command line, which would otherwise override the GOFLAGS one.
+env GOFLAGS=-overlay=$WORK/ov.json
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(message)
+}
+-- msg.go --
+package main
+
+const message = "original"
+-- replacement.txt --
+package main
+
+const message = "replaced through GOFLAGS"
+-- ov.json --
+{"Replace": {"msg.go": "replacement.txt"}}
+-- want/stdout --
+replaced through GOFLAGS

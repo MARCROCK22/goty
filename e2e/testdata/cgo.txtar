@@ -1,0 +1,24 @@
+# cgo works in .goty files, including headers from the package directory.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- local.h --
+static int add(int a, int b) { return a + b; }
+-- main.goty --
+package main
+
+/*
+#include "local.h"
+*/
+import "C"
+
+import "fmt"
+
+func main() {
+	fmt.Println("cgo says", C.add(2, 3))
+}
+-- want/stdout --
+cgo says 5

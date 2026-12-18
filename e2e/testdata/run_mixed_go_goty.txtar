@@ -1,0 +1,26 @@
+# .go and .goty files in the same package call each other.
+goty run .
+-- go.mod --
+module example.com/mixed
+
+go 1.21
+-- main.go --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(fromGoty())
+}
+-- helper.goty --
+package main
+
+func fromGoty() string {
+	return "goty calls " + fromGo()
+}
+-- util.go --
+package main
+
+func fromGo() string { return "go" }
+-- want/stdout --
+goty calls go

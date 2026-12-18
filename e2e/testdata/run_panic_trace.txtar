@@ -1,0 +1,19 @@
+# Panic stack traces point at the .goty file and line.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+func main() {
+	var m map[string]int
+	m["boom"] = 1
+}
+-- match/stderr --
+^panic: assignment to entry in nil map$
+^main\.main\(\)$
+^\t\$WORK/main\.goty:5 \+0x[0-9a-f]+$
+^exit status 2$

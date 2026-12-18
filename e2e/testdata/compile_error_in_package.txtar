@@ -1,0 +1,23 @@
+# An error in an imported goty package is reported with its path relative to
+# the working directory, like go does.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "example.com/m/lib"
+
+func main() { lib.N() }
+-- lib/lib.goty --
+package lib
+
+func N() int {
+	return "not a number"
+}
+-- want/stderr --
+# example.com/m/lib
+lib/lib.goty:4:9: cannot use "not a number" (untyped string constant) as int value in return statement

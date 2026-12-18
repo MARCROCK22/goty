@@ -1,0 +1,27 @@
+# A module whose main package imports another package written in goty.
+goty run .
+-- go.mod --
+module example.com/app
+
+go 1.21
+-- main.goty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/app/greet"
+)
+
+func main() {
+	fmt.Println(greet.Hello("goty"))
+}
+-- greet/greet.goty --
+package greet
+
+// Hello returns a greeting for name.
+func Hello(name string) string {
+	return "hello, " + name
+}
+-- want/stdout --
+hello, goty

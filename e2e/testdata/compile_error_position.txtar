@@ -1,0 +1,21 @@
+# Compiler errors name the .goty file with the same line and column go would
+# report for the equivalent .go file.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "fmt"
+
+func main() {
+	x := 1
+	fmt.Println(y)
+}
+-- want/stderr --
+# example.com/m
+./main.goty:6:2: declared and not used: x
+./main.goty:7:14: undefined: y

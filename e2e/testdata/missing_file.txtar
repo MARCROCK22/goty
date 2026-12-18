@@ -1,0 +1,5 @@
+# A .goty file named on the command line must exist.
+goty run nope.goty
+exit 1
+-- want/stderr --
+goty: stat nope.goty: no such file or directory

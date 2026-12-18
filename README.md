@@ -1,0 +1,71 @@
+# goty
+
+goty es un reemplazo directo del comando `go` que además entiende archivos
+`.goty`. Fase 0: goty todavía no tiene sintaxis propia, así que un `.goty` es
+Go puro. El objetivo de esta fase es demostrar que **todo código Go funciona
+igual con goty** antes de añadir nada encima.
+
+```sh
+go install ./cmd/goty
+
+goty run main.goty
+goty build ./...
+goty test ./...
+goty mod tidy        # los comandos que no compilan pasan directo a go
+```
+
+## Cómo funciona
+
+Para `build`, `install`, `list`, `run`, `test` y `vet`, goty traduce cada
+`NOMBRE.goty` del módulo (o del workspace) y de la línea de comandos, y se lo
+pasa a `go` con `-overlay`: `go` ve un `NOMBRE.go` virtual al lado de cada
+`.goty`. No se escribe nada en tu proyecto. La traducción empieza con una
+directiva `//line` para que los errores, los panics y los logs de los tests
+apunten al `.goty`. Si el `.goty` trae sus propias directivas `//line` o
+`/*line*/` con ruta relativa, se reescriben como absolutas respecto a la
+carpeta del `.goty`, que es como go las resuelve en un `.go`.
+
+## Tests
+
+| Suite | Qué comprueba | Cómo correrla |
+|---|---|---|
+| `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
+| `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-args`, archivos de `go run`), búsqueda de `.goty`, conflictos, filtro de stderr | `go test ./internal/driver` |
+| `e2e` | El binario completo sobre proyectos pequeños; un escenario por archivo `testdata/*.txtar` | `go test ./e2e` |
+| `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y paquetes de la stdlib con sus `.go` renombrados a `.goty` | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 60m ./conformance` |
+
+`go test ./...` corre todo con la muestra de conformidad (unos 25 s en 4
+núcleos; la primera vez, alrededor de un minuto, mientras se llena la caché de
+las suites). Con `-short` se saltan las suites lentas.
+
+`e2e` y `conformance` no usan tu caché de go sino una propia, en
+`goty-tests/` dentro de la carpeta de caché del usuario (`~/.cache/goty-tests`
+en Linux): `go run` guarda en la caché cada ejecutable que enlaza, y una
+corrida completa dejaría ahí varios GB. Los paquetes compilados se conservan
+entre corridas y los ejecutables se borran durante y al final de cada una; si
+la caché pasa de 1 GB al terminar una corrida, se vacía entera. Una
+corrida usa en cambio una caché temporal, más lenta, que se borra al terminar,
+si otra corrida de la misma suite está usando la compartida, y siempre en
+sistemas sin `flock` como Windows. La carpeta se puede borrar cuando quieras.
+
+Las diferencias conocidas con go se listan en
+`conformance/testdata/known_differences.txt`; la suite falla si una entrada
+deja de ser cierta, para que la lista no quede obsoleta.
+
+## Limitaciones conocidas
+
+- `goty test -cover` falla en paquetes con `.goty`: la herramienta `cover` de
+  go lee los archivos del disco e ignora `-overlay`
+  (`e2e/testdata/known_limitation_cover.txtar`).
+- `goty run` muestra, en errores de compilación con posición secundaria, la
+  posición en la traducción temporal entre corchetes. Los demás comandos la
+  quitan; `run` no puede filtrar stderr sin quitarle la terminal al programa
+  (`e2e/testdata/known_limitation_run_secondary_position.txtar`).
+- Los `.goty` de dependencias en la caché de módulos no se traducen: `-overlay`
+  no puede reemplazar archivos bajo `GOMODCACHE`. Las librerías deben publicar
+  `.go`.
+- `go generate` no se ejecuta sobre directivas dentro de `.goty`.
+- `go list` muestra el nombre virtual `NOMBRE.go`.
+- `runtime.Caller` y las trazas dicen `NOMBRE.goty`; un programa que compruebe
+  que su propio archivo se llama `.go` se comporta distinto (son las entradas
+  de `known_differences.txt`).

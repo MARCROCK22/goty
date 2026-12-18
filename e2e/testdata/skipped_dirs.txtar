@@ -1,0 +1,32 @@
+# goty only translates .goty files of the main module. Nested modules,
+# testdata, vendor and directories starting with "." or "_" are skipped, like
+# go skips them for ./... ; the conflicting pairs below would fail otherwise.
+goty build ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+func main() {}
+-- tools/go.mod --
+module example.com/tools
+
+go 1.21
+-- tools/x.goty --
+package tools
+-- tools/x.go --
+package tools
+-- testdata/y.goty --
+package y
+-- testdata/y.go --
+package y
+-- _scratch/z.goty --
+package z
+-- _scratch/z.go --
+package z
+-- .cache/w.goty --
+package w
+-- .cache/w.go --
+package w

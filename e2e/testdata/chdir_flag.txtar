@@ -1,0 +1,16 @@
+# -C changes directory before goty looks for the module and its .goty files.
+goty run -C app .
+-- app/go.mod --
+module example.com/app
+
+go 1.21
+-- app/main.goty --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("ran from app")
+}
+-- want/stdout --
+ran from app

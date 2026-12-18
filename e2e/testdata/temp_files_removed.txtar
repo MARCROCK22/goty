@@ -1,0 +1,9 @@
+# goty removes its temporary translations when go finishes.
+env TMPDIR=$WORK/tmp
+goty run main.goty
+absent tmp/goty-overlay-*
+-- tmp/.keep --
+-- main.goty --
+package main
+
+func main() {}

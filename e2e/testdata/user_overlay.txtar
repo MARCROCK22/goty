@@ -1,0 +1,27 @@
+# A -overlay given by the user still applies: goty merges it with its own.
+# Relative paths in it resolve against the working directory.
+goty run -overlay ov.json .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(message)
+}
+-- msg.go --
+package main
+
+const message = "original"
+-- replacement.txt --
+package main
+
+const message = "replaced by the user's overlay"
+-- ov.json --
+{"Replace": {"msg.go": "replacement.txt"}}
+-- want/stdout --
+replaced by the user's overlay

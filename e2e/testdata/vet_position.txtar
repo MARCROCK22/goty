@@ -1,0 +1,19 @@
+# go vet findings point at the .goty file, in the same format go vet uses for
+# .go files.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import "fmt"
+
+func main() {
+	s := "x"
+	fmt.Printf("%d\n", s)
+}
+-- want/stderr --
+main.goty:7:14: fmt.Printf format %d has arg s of wrong type string

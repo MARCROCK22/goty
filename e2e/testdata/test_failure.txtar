@@ -1,0 +1,25 @@
+# A failing goty test makes goty test fail and reports the .goty position.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.goty --
+package lib
+
+func Double(n int) int { return n * 2 }
+-- lib_test.goty --
+package lib
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	if got := Double(2); got != 5 {
+		t.Errorf("Double(2) = %d, want 5", got)
+	}
+}
+-- match/stdout --
+^--- FAIL: TestDouble
+^    lib_test\.goty:7: Double\(2\) = 4, want 5$
+^FAIL\texample\.com/m\t

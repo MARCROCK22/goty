@@ -1,0 +1,12 @@
+# goty run with a single .goty file and no module.
+goty run hello.goty
+-- hello.goty --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("hello from goty")
+}
+-- want/stdout --
+hello from goty

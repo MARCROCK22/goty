@@ -1,0 +1,24 @@
+# //go:embed in a .goty file resolves paths relative to the package directory.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+import (
+	_ "embed"
+	"fmt"
+)
+
+//go:embed greeting.txt
+var greeting string
+
+func main() {
+	fmt.Print(greeting)
+}
+-- greeting.txt --
+hello from an embedded file
+-- want/stdout --
+hello from an embedded file

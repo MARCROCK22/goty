@@ -1,0 +1,4 @@
+# goty version prints go's version: goty is go.
+goty version
+-- match/stdout --
+^go version go\d

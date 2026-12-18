@@ -1,0 +1,20 @@
+# Errors with a secondary position ("other declaration of x") read exactly as
+# go prints them for a .go file. The compiler appends the position in goty's
+# temporary translation in brackets; goty removes it.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.goty --
+package main
+
+var x int
+var x string
+
+func main() {}
+-- want/stderr --
+# example.com/m
+./main.goty:4:5: x redeclared in this block
+	./main.goty:3:5: other declaration of x
