@@ -1,0 +1,450 @@
+// Package p has if expressions whose translation needs types.
+package p
+
+import fs "io/fs"
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+)
+
+type Shape interface{ Area() float64 }
+
+type Square struct{ side float64 }
+
+func (s Square) Area() float64 { return s.side * s.side }
+
+var (
+	name = func() string {
+		if len(os.Args) > 0 {
+			return os.Args[0]
+		} else {
+			return ""
+		}
+	}()
+	shape = describe(func() Shape {
+		if name == "" {
+			return nil
+		} else {
+			return Square{2}
+		}
+	}(), 3)
+)
+
+func describe(s Shape, n int) string { return fmt.Sprint(s, n) }
+
+func calls(a bool, f func() int) {
+	var x int
+	if a {
+		x = 1
+	} else {
+		x = 2
+	}
+	var y float64
+	if a {
+		y = float64(x)
+	} else {
+		y = 2.5
+	}
+	var tmp1 int
+	if a {
+		tmp1 = x
+	} else {
+		tmp1 = 3
+	}
+	x, z := tmp1, f()
+	tmp2 := f()
+	var tmp3 int
+	if a {
+		tmp3 = f()
+	} else {
+		tmp3 = x
+	}
+	x = tmp2 + tmp3 + f()
+	tmp4 := f()
+	var tmp5 any
+	if a {
+		tmp5 = 1
+	} else {
+		tmp5 = f()
+	}
+	fmt.Println(tmp4, tmp5, x, f(), y, z)
+	var tmp6 Shape
+	if a {
+		tmp6 = Square{1}
+	} else {
+		tmp6 = nil
+	}
+	var tmp7 int
+	if a {
+		tmp7 = 1
+	} else {
+		tmp7 = 2
+	}
+	describe(tmp6, tmp7)
+	var tmp8 float64
+	if a {
+		tmp8 = 1
+	} else {
+		tmp8 = 2
+	}
+	tmp9 := f()
+	var tmp10 float64
+	if a {
+		tmp10 = 3
+	} else {
+		tmp10 = 4
+	}
+	s := []float64{1, tmp8, float64(tmp9), 7: tmp10}
+	var tmp11 int
+	if a {
+		tmp11 = 0
+	} else {
+		tmp11 = f()
+	}
+	s[tmp11]++
+	tmp12 := f()
+	if a {
+		s[tmp12] *= 2
+	} else {
+		s[tmp12] *= s[0]
+	}
+	var tmp13 int
+	if a {
+		tmp13 = 1
+	} else {
+		tmp13 = 2
+	}
+	go describe(nil, tmp13)
+	tmp14 := f()
+	var tmp15 int
+	if a {
+		tmp15 = 1
+	} else {
+		tmp15 = 2
+	}
+	defer describe(Square{float64(tmp14)}, len(s)+tmp15)
+	var tmp16 bool
+	if f() > 1 && f() > 2 {
+		tmp16 = true
+	} else {
+		if a {
+			tmp16 = true
+		} else {
+			tmp16 = f() > 3
+		}
+	}
+	b := tmp16
+	var tmp17 int
+	if a {
+		tmp17 = 1
+	} else {
+		tmp17 = x
+	}
+	var tmp18 *os.File
+	if a {
+		tmp18 = os.Stdout
+	} else {
+		tmp18 = os.Stderr
+	}
+	fmt.Println(b, -tmp17, tmp18.Name())
+}
+
+func order(a bool, f func(int) int, ch chan int, p *[]int) {
+	tmp1 := f(1)
+	tmp2 := f(2)
+	tmp3 := <-ch
+	var tmp4 any
+	if a {
+		tmp4 = f(3)
+	} else {
+		tmp4 = f(4)
+	}
+	fmt.Println(
+		tmp1+tmp2, // before
+		tmp3,
+		tmp4, // the one
+		f(5), // after
+	)
+	tmp5 := f(1)
+	var tmp6 int
+	if a {
+		tmp6 = 1
+	} else {
+		tmp6 = 2
+	}
+	_ = map[string]int{"a": tmp5, "b": tmp6, "c": f(3)}
+	tmp7 := f(1)
+	var tmp8 int
+	if a {
+		tmp8 = f(2)
+	} else {
+		tmp8 = f(3)
+	}
+	_ = (*p)[tmp7:tmp8:f(4)]
+	tmp9 := f(1)
+	tmp10 := f(2)
+	var tmp11 int
+	if a {
+		tmp11 = 1
+	} else {
+		tmp11 = 2
+	}
+	_ = [...]int{min(tmp9, 2), len(*p), int(tmp10), tmp11}
+	var tmp12 bool = f(1) > 1 && f(2) > 2
+	var tmp13 bool
+	if a {
+		tmp13 = true
+	} else {
+		tmp13 = false
+	}
+	_ = tmp12 == tmp13
+	tmp14 := f(1)
+	tmp15 := f(2)
+	var tmp16 int
+	if a {
+		tmp16 = 1
+	} else {
+		tmp16 = 2
+	}
+	(*p)[tmp14] = tmp15 + tmp16
+	var tmp17 int
+	if a {
+		tmp17 = 1
+	} else {
+		tmp17 = f(1)
+	}
+	(*p)[tmp17], (*p)[f(2)] = f(3), f(4)
+}
+
+func statements(a bool, f func() int, ch chan int, x any) {
+	{
+		y := f()
+		var tmp1 int
+		if a {
+			tmp1 = y
+		} else {
+			tmp1 = 1
+		}
+		switch tmp1 {
+		case 1:
+		}
+	}
+	tmp2 := f()
+	tmp3 := 0
+	if tmp2 == 1 || tmp2 == 2 {
+		tmp3 = 1
+	}
+	if tmp3 == 0 {
+		var tmp4 int
+		if a {
+			tmp4 = 1
+		} else {
+			tmp4 = f()
+		}
+		if tmp2 == tmp4 {
+			tmp3 = 2
+		}
+	}
+	if tmp3 == 0 && (tmp2 == f() || tmp2 == 5) {
+		tmp3 = 2
+	}
+	switch tmp3 {
+	case 1:
+		fmt.Println("a")
+	case 2:
+		fmt.Println("b")
+	}
+	var tmp5 any
+	if a {
+		tmp5 = x
+	} else {
+		tmp5 = nil
+	}
+	switch v := tmp5.(type) {
+	case int:
+		fmt.Println(v)
+	}
+	var tmp6 string
+	if a {
+		tmp6 = "abc"
+	} else {
+		tmp6 = "d"
+	}
+	for i, r := range tmp6 {
+		fmt.Println(i, r)
+	}
+	arr := [3]int{}
+	var tmp7 int
+	for tmp7 = range 3 {
+		var tmp8 int
+		if a {
+			tmp8 = 1
+		} else {
+			tmp8 = 2
+		}
+		arr[tmp8] = tmp7
+	}
+	var tmp10 int
+	for _, tmp10 = range arr {
+		var tmp11 int
+		if a {
+			tmp11 = 1
+		} else {
+			tmp11 = 2
+		}
+		arr[tmp11] = tmp10
+	}
+	tmp12 := f()
+	var tmp13 chan int
+	if a {
+		tmp13 = ch
+	} else {
+		tmp13 = nil
+	}
+	select {
+	case ch <- tmp12:
+	case tmp14 := <-ch:
+		var tmp15 int
+		if a {
+			tmp15 = 0
+		} else {
+			tmp15 = 1
+		}
+		arr[tmp15] = tmp14
+		fmt.Println(arr)
+	case v, ok := <-tmp13:
+		fmt.Println(v, ok)
+	case <-ch:
+	}
+	var tmp16 int
+	if a {
+		tmp16 = 1
+	} else {
+		tmp16 = 2
+	}
+	var d, e = tmp16, f()
+	fmt.Println(d, e)
+}
+
+// The types need names.
+func names(a bool) {
+	var u *url.URL
+	if a {
+		u = parse("a")
+	} else {
+		u = nil
+	}
+	{
+		url := 1
+		Square := 2
+		var u tmpType1
+		if a {
+			u = parse("a")
+		} else {
+			u = nil
+		}
+		var s tmpType2
+		if a {
+			s = newSquare()
+		} else {
+			s = nil
+		}
+		fmt.Println(url, Square, u, s)
+	}
+	var e error
+	if a {
+		e = errors.Unwrap(nil)
+	} else {
+		e = pathError()
+	}
+	fmt.Println(u, e)
+	var mode fs.FileMode
+	if a {
+		mode = stat().Mode()
+	} else {
+		mode = 0
+	}
+	fmt.Println(mode)
+	var tmp1 int
+	if a {
+		tmp1 = x()
+	} else {
+		tmp1 = 1
+	}
+	x := tmp1
+	fmt.Println(x)
+}
+
+func x() int { return 1 }
+
+func parse(s string) *url.URL { u, _ := url.Parse(s); return u }
+
+func newSquare() *Square { return &Square{} }
+
+func pathError() *os.PathError { return nil }
+
+func stat() os.FileInfo { return nil }
+
+func generic[K comparable, V any](m map[K]V, k K, v V) V {
+	{
+		x, ok := m[k]
+		var tmp1 bool
+		if ok {
+			var tmp2 any
+			if ok {
+				tmp2 = x
+			} else {
+				tmp2 = v
+			}
+			tmp1 = fmt.Sprint(tmp2) != ""
+		}
+		if tmp1 {
+			return x
+		}
+	}
+	var z V
+	if len(m) > 1 {
+		z = v
+	} else {
+		z = m[k]
+	}
+	return z
+}
+
+func jumps(a bool, f func() int) {
+	i := 0
+again:
+	{
+		var tmp1 any
+		if a {
+			tmp1 = 1
+		} else {
+			tmp1 = f()
+		}
+		fmt.Println(tmp1)
+	}
+	i++
+	if i < 3 {
+		goto again
+	}
+	if a {
+		goto end
+	}
+	{
+		var tmp2 any
+		if a {
+			tmp2 = 1
+		} else {
+			tmp2 = 2
+		}
+		fmt.Println(tmp2)
+	}
+end:
+}
+
+type tmpType1 = *url.URL
+
+type tmpType2 = *Square

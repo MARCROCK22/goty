@@ -1,14 +1,18 @@
-// Package srcmap builds a translation out of edits to a source file and maps
+// Package srcmap builds a translation out of pieces of a source file and maps
 // byte offsets between the source and the translation.
 //
-// A translation is the source with some spans replaced: text that is copied
-// keeps its bytes, so offsets inside it map exactly; text that replaces a
-// span (or is inserted between two bytes) maps as a whole to that span.
+// A translation is made of text copied from the source, which keeps its bytes,
+// so that offsets inside it map exactly, and of generated text, which maps as a
+// whole to the span of the source it stands for. The pieces can be in another
+// order than in the source, part of the source can be missing, and part of it
+// can be there twice.
 package srcmap
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -21,63 +25,114 @@ type Edit struct {
 
 // A Segment is a stretch of the translation and the stretch of the source it
 // comes from. Copied segments hold the same bytes in both, so their lengths
-// are equal; other segments hold text that replaced the source span.
+// are equal; other segments hold generated text that stands for the source
+// span.
 type Segment struct {
 	Src, Out       int // start offsets in the source and in the translation
 	SrcLen, OutLen int
 	Copied         bool
+	Again          bool `json:",omitempty"` // a copied segment whose source has another one, the one ToOut takes
 }
 
 // A Map maps offsets between a source and its translation. Its segments
-// cover both files in order, without gaps.
+// cover the translation in order, without gaps.
 type Map struct {
 	segs   []Segment
 	srcLen int
 	outLen int
+	bySrc  []int // indexes of the segments, but for Again ones, sorted by Src
+}
+
+// A Builder builds a translation piece by piece, and its map.
+type Builder struct {
+	src  []byte
+	out  []byte
+	segs []Segment
+}
+
+// NewBuilder returns a Builder for a translation of src.
+func NewBuilder(src []byte) *Builder {
+	return &Builder{src: src, out: make([]byte, 0, len(src)+len(src)/8+64)}
+}
+
+// Copy adds the source bytes [start, end). Each byte of the source can be
+// copied once.
+func (b *Builder) Copy(start, end int) { b.copy(start, end, false) }
+
+// CopyAgain adds the source bytes [start, end), which Copy adds too, before or
+// after.
+func (b *Builder) CopyAgain(start, end int) { b.copy(start, end, true) }
+
+func (b *Builder) copy(start, end int, again bool) {
+	if start >= end {
+		return
+	}
+	if n := len(b.segs); n > 0 {
+		last := &b.segs[n-1]
+		if last.Copied && last.Again == again && last.Src+last.SrcLen == start {
+			last.SrcLen += end - start
+			last.OutLen += end - start
+			b.out = append(b.out, b.src[start:end]...)
+			return
+		}
+	}
+	b.segs = append(b.segs, Segment{Src: start, Out: len(b.out), SrcLen: end - start, OutLen: end - start, Copied: true, Again: again})
+	b.out = append(b.out, b.src[start:end]...)
+}
+
+// Generate adds text that stands for the source bytes [start, end).
+func (b *Builder) Generate(text string, start, end int) {
+	if text == "" && start == end {
+		return
+	}
+	b.segs = append(b.segs, Segment{Src: start, Out: len(b.out), SrcLen: end - start, OutLen: len(text)})
+	b.out = append(b.out, text...)
+}
+
+// Result returns the translation and its map.
+func (b *Builder) Result() ([]byte, *Map) {
+	return b.out, newMap(b.segs, len(b.src), len(b.out))
+}
+
+func newMap(segs []Segment, srcLen, outLen int) *Map {
+	m := &Map{segs: segs, srcLen: srcLen, outLen: outLen, bySrc: make([]int, 0, len(segs))}
+	for i, s := range segs {
+		if !s.Again {
+			m.bySrc = append(m.bySrc, i)
+		}
+	}
+	slices.SortStableFunc(m.bySrc, func(i, j int) int { return cmp.Compare(segs[i].Src, segs[j].Src) })
+	return m
 }
 
 // Apply returns src with edits applied, and the map between the two. Edits
 // must be sorted by position and must not overlap; several insertions at the
 // same offset are applied in order.
 func Apply(src []byte, edits []Edit) ([]byte, *Map, error) {
-	size := len(src)
-	for _, e := range edits {
-		size += len(e.New)
-	}
-	out := make([]byte, 0, size)
-	m := &Map{srcLen: len(src)}
+	b := NewBuilder(src)
 	last := 0
-	copyTo := func(end int) {
-		if end > last {
-			m.segs = append(m.segs, Segment{Src: last, Out: len(out), SrcLen: end - last, OutLen: end - last, Copied: true})
-			out = append(out, src[last:end]...)
-		}
-	}
 	for i, e := range edits {
 		if e.Start < last || e.End < e.Start || e.End > len(src) {
 			return nil, nil, fmt.Errorf("srcmap: edit %d [%d,%d) is out of order, overlapping or out of range (source length %d, previous edit ends at %d)",
 				i, e.Start, e.End, len(src), last)
 		}
-		copyTo(e.Start)
-		if e.End > e.Start || e.New != "" {
-			m.segs = append(m.segs, Segment{Src: e.Start, Out: len(out), SrcLen: e.End - e.Start, OutLen: len(e.New)})
-			out = append(out, e.New...)
-		}
+		b.Copy(last, e.Start)
+		b.Generate(e.New, e.Start, e.End)
 		last = e.End
 	}
-	copyTo(len(src))
-	m.outLen = len(out)
+	b.Copy(last, len(src))
+	out, m := b.Result()
 	return out, m, nil
 }
 
 // Identity returns the map of a translation that is a copy of a source of n
 // bytes.
 func Identity(n int) *Map {
-	m := &Map{srcLen: n, outLen: n}
+	var segs []Segment
 	if n > 0 {
-		m.segs = []Segment{{SrcLen: n, OutLen: n, Copied: true}}
+		segs = []Segment{{SrcLen: n, OutLen: n, Copied: true}}
 	}
-	return m
+	return newMap(segs, n, n)
 }
 
 // jsonMap is the JSON form of a Map.
@@ -97,76 +152,98 @@ func (m *Map) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &j); err != nil {
 		return err
 	}
-	*m = Map{segs: j.Segments, srcLen: j.Src, outLen: j.Out}
+	*m = *newMap(j.Segments, j.Src, j.Out)
 	return nil
 }
 
-// Segments returns the map's segments in order.
+// Segments returns the map's segments, in the order of the translation.
 func (m *Map) Segments() []Segment { return m.segs }
-
-// ToOut maps an offset in the source, 0 through the source length, to the
-// translation. An offset in copied text, including just after it, maps
-// exactly. An offset inside a replaced span maps to the start of its
-// replacement, and exact is false.
-func (m *Map) ToOut(off int) (out int, exact bool) {
-	return convert(m.segs, off, m.srcLen, m.outLen,
-		func(s Segment) (int, int) { return s.Src, s.SrcLen },
-		func(s Segment) int { return s.Out })
-}
 
 // ToSrc maps an offset in the translation, 0 through its length, back to the
 // source. An offset in copied text, including just after it, maps exactly. An
-// offset inside generated text maps to the start of the source span it
-// replaced, and exact is false.
+// offset inside generated text maps to the start of the source span it stands
+// for, and exact is false.
 func (m *Map) ToSrc(off int) (src int, exact bool) {
-	return convert(m.segs, off, m.outLen, m.srcLen,
-		func(s Segment) (int, int) { return s.Out, s.OutLen },
-		func(s Segment) int { return s.Src })
-}
-
-// convert maps off from one side of the segments to the other. from returns
-// a segment's start and length on the side off belongs to; to returns its
-// start on the other side.
-func convert(segs []Segment, off, fromLen, toLen int, from func(Segment) (int, int), to func(Segment) int) (int, bool) {
-	off = min(max(off, 0), fromLen)
+	off = min(max(off, 0), m.outLen)
 	// Segments are contiguous, so their ends grow; skip those that end
 	// before off.
-	i := sort.Search(len(segs), func(i int) bool {
-		start, n := from(segs[i])
-		return start+n >= off
+	i := sort.Search(len(m.segs), func(i int) bool {
+		return m.segs[i].Out+m.segs[i].OutLen >= off
 	})
-	// An offset names the byte that starts there, so copied text holding that
-	// byte wins; next comes copied text that ends at off (a position just
-	// after an identifier, as in completion), then the generated text off
-	// falls in.
-	after, fallback := -1, -1
-	for ; i < len(segs); i++ {
-		s := segs[i]
-		start, n := from(s)
-		if start > off {
+	var best candidate
+	for ; i < len(m.segs) && m.segs[i].Out <= off; i++ {
+		s := m.segs[i]
+		if best.add(s, off-s.Out, s.OutLen, s.Src); best.done {
 			break
 		}
-		switch {
-		case s.Copied && off < start+n:
-			return to(s) + off - start, true
-		case s.Copied:
-			if after < 0 {
-				after = i
+	}
+	return best.result(m.srcLen, len(m.segs) == 0)
+}
+
+// ToOut maps an offset in the source, 0 through the source length, to the
+// translation. An offset in copied text, including just after it, maps
+// exactly. An offset in the rest of the source maps to the start of the
+// generated text that stands for it, if any, or else of the next copied text,
+// and exact is false.
+func (m *Map) ToOut(off int) (out int, exact bool) {
+	off = min(max(off, 0), m.srcLen)
+	// The segments that start after off.
+	end := sort.Search(len(m.bySrc), func(i int) bool { return m.segs[m.bySrc[i]].Src > off })
+	var best candidate
+	for i := end - 1; i >= 0; i-- {
+		s := m.segs[m.bySrc[i]]
+		if best.add(s, off-s.Src, s.SrcLen, s.Out); best.done {
+			break
+		}
+		// Go on: the span of generated text can hold others.
+	}
+	if !best.found {
+		for _, i := range m.bySrc[end:] {
+			if s := m.segs[i]; s.Copied {
+				return s.Out, false
 			}
-		case fallback < 0 && (off < start+n || n == 0):
-			fallback = i
 		}
 	}
+	return best.result(m.outLen, len(m.segs) == 0)
+}
+
+// A candidate is the best way found to map an offset: the copied text that
+// holds the byte there; next, copied text that ends there, as in a position
+// just after an identifier, for completion; then the generated text it falls
+// in.
+type candidate struct {
+	off   int
+	rank  int // 1: generated text; 2: the end of copied text; 3: copied text
+	found bool
+	done  bool
+}
+
+// add considers segment s, which has n bytes on the side of the offset, the
+// offset being the byte rel of it, and starts at to on the other side.
+func (c *candidate) add(s Segment, rel, n, to int) {
+	rank := 0
 	switch {
-	case after >= 0:
-		start, _ := from(segs[after])
-		return to(segs[after]) + off - start, true
-	case fallback >= 0:
-		return to(segs[fallback]), false
-	case len(segs) == 0:
+	case s.Copied && rel < n:
+		rank, to = 3, to+rel
+	case s.Copied && rel == n:
+		rank, to = 2, to+rel
+	case !s.Copied && (rel < n || n == 0 && rel == 0):
+		rank = 1
+	}
+	if rank > c.rank {
+		*c = candidate{off: to, rank: rank, found: true, done: rank == 3}
+	}
+}
+
+// result returns the offset found. If there is none, it is after the generated
+// text at the end of the file, whose length on the other side is end.
+func (c *candidate) result(end int, empty bool) (int, bool) {
+	switch {
+	case c.found:
+		return c.off, c.rank > 1
+	case empty:
 		return 0, true
 	default:
-		// The end of the file, after generated text.
-		return toLen, false
+		return end, false
 	}
 }

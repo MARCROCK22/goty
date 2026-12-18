@@ -204,3 +204,79 @@ func FuzzApply(f *testing.F) {
 		checkMap(t, src, out, m)
 	})
 }
+
+// TestBuilder tests a translation that moves text, drops some and copies some
+// twice:
+//
+//	x = f(if c { a } else { b })
+//	var t int; if c { t = a } else { t = b }; x = f(t)
+func TestBuilder(t *testing.T) {
+	src := "x = f(if c { a } else { b })"
+	b := NewBuilder([]byte(src))
+	b.Generate("var t int; ", 6, 6)
+	b.Copy(6, 13)
+	b.Generate("t = ", 6, 6)
+	b.Copy(13, 24)
+	b.Generate("t = ", 6, 6)
+	b.Copy(24, 27)
+	b.Generate("; ", 27, 27)
+	b.Copy(0, 6)
+	b.Generate("t", 6, 27)
+	b.Copy(27, 28)
+	b.Generate("; _ = ", 0, 0)
+	b.CopyAgain(0, 1)
+	out, m := b.Result()
+	want := "var t int; if c { t = a } else { t = b }; x = f(t); _ = x"
+	if string(out) != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+	for _, test := range []struct {
+		src, out int
+		exact    bool
+	}{
+		{0, 42, true},  // x: not the second one
+		{1, 43, true},  // after it
+		{4, 46, true},  // f
+		{6, 11, true},  // if
+		{9, 14, true},  // c
+		{13, 22, true}, // a
+		{14, 23, true}, // after a
+		{24, 37, true}, // b
+		{27, 49, true}, // )
+		{28, 50, true}, // the end
+	} {
+		out, exact := m.ToOut(test.src)
+		if out != test.out || exact != test.exact {
+			t.Errorf("ToOut(%d) = %d, %v; want %d, %v", test.src, out, exact, test.out, test.exact)
+		}
+		if src, exact := m.ToSrc(out); src != test.src || !exact {
+			t.Errorf("ToSrc(%d) = %d, %v; want %d, true", out, src, exact, test.src)
+		}
+	}
+	for _, test := range []struct {
+		out, src int
+		exact    bool
+	}{
+		{0, 6, false},  // var
+		{19, 6, false}, // the first t = ...
+		{48, 6, true},  // after f(, where the if was
+		{len(want) - 1, 0, true},
+		{len(want), 1, true},
+	} {
+		if src, exact := m.ToSrc(test.out); src != test.src || exact != test.exact {
+			t.Errorf("ToSrc(%d) = %d, %v; want %d, %v", test.out, src, exact, test.src, test.exact)
+		}
+	}
+
+	// Text that is not in the translation.
+	b = NewBuilder([]byte("0123456789"))
+	b.Copy(4, 5)
+	b.Generate("t", 2, 8)
+	b.Copy(9, 10)
+	_, m = b.Result()
+	for src, out := range []int{0, 0, 1, 1, 0, 1, 1, 1, 2, 2, 3} {
+		if got, _ := m.ToOut(src); got != out {
+			t.Errorf("ToOut(%d) = %d, want %d", src, got, out)
+		}
+	}
+}

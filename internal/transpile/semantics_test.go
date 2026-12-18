@@ -1,0 +1,516 @@
+package transpile_test
+
+import (
+	"flag"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"goty/internal/transpile"
+)
+
+var (
+	seed  = flag.Uint64("seed", 1, "seed of the first program of TestSemantics")
+	seeds = flag.Int("programs", 2, "number of programs of TestSemantics")
+)
+
+// TestSemantics runs random code in two translations: the real one, which moves
+// code out of its place, and one that has a function literal in the place of
+// each expression of goty, and so leaves the order of evaluation to Go. They
+// must do the same things in the same order. The compiler optimizes the code of
+// the real one, as it has crashed with other directives in it: see positioner.
+func TestSemantics(t *testing.T) {
+	const funcs = 100
+	for i := range *seeds {
+		n := *seed + uint64(i)
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			g := &generator{Rand: rand.New(rand.NewPCG(n, 0))}
+			src := g.program(funcs)
+			dir := t.TempDir()
+			write := func(name, text string) {
+				t.Helper()
+				path := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("go.mod", "module m\ngo 1.27\n")
+			write("main.go", semanticsMain)
+			for name, mode := range map[string]transpile.Mode{"real": transpile.Plain, "reference": transpile.Reference, "build": transpile.Build} {
+				res, _, err := translate("/src/p.goty", []byte(src), mode)
+				if err != nil {
+					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
+				}
+				write(name+"/p.go", string(res.Go))
+			}
+			cmd := exec.Command("go", "run", "-gcflags=m/reference=-N -l", ".")
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Errorf("%v\n%s\n%s", err, out, numbered(src))
+			}
+		})
+	}
+}
+
+func numbered(src string) string {
+	var b strings.Builder
+	n := 0
+	for line := range strings.Lines(src) {
+		n++
+		fmt.Fprintf(&b, "%4d\t%s", n, line)
+	}
+	return b.String()
+}
+
+const semanticsMain = `package main
+
+import (
+	"fmt"
+	"os"
+
+	build "m/build"
+	realp "m/real"
+	reference "m/reference"
+)
+
+func main() {
+	failed := false
+	for i := range reference.Funcs {
+		for n := range 4 {
+			want := reference.Run(i, n)
+			for name, run := range map[string]func(int, int) string{"real": realp.Run, "build": build.Run} {
+				if got := run(i, n); got != want {
+					fmt.Printf("F%d(%d), %s translation:\n\tgot  %s\n\twant %s\n", i, n, name, got, want)
+					failed = true
+				}
+			}
+		}
+		if failed {
+			os.Exit(1)
+		}
+	}
+}
+`
+
+const semanticsPrelude = `package p
+
+import "fmt"
+
+var log []any
+
+func say(x ...any) { log = append(log, x...) }
+
+func Run(i, n int) (s string) {
+	log = nil
+	steps = 0
+	defer func() {
+		if r := recover(); r != nil {
+			say("panic", r)
+		}
+		s = fmt.Sprint(log...)
+	}()
+	say("result", fmt.Sprint(Funcs[i](n, n&1 == 0)))
+	return
+}
+
+var steps int
+
+// t and b are calls that leave a trace.
+func t(id, v int) int {
+	if steps++; steps > 2000 {
+		panic("too long")
+	}
+	log = append(log, id)
+	return v
+}
+
+func b(id int, v bool) bool { return t(id, 1) == 1 && v }
+
+func c(id, v int) chan int {
+	ch := make(chan int, 2)
+	ch <- t(id, v)
+	return ch
+}
+
+func sum(xs ...int) (s int) {
+	for _, x := range xs {
+		s += x
+	}
+	return
+}
+
+func pair(x, y int) (int, int) { return x, y }
+
+type S struct {
+	f, g int
+	p    *S
+}
+
+func (s S) m(x int) int { return s.f*3 + x }
+
+func ptr(id int) *S { t(id, 0); return &S{f: id % 5, g: 1} }
+
+type E struct{ n int }
+
+func (e *E) Error() string { return fmt.Sprint("E", e.n) }
+
+`
+
+// A generator writes random code.
+type generator struct {
+	*rand.Rand
+	id    int // of the last call
+	names int // the number of variables made
+	ints  []string
+	bools []string
+	depth int
+	loop  int // the number of loops around
+	label []string
+	lit   bool
+}
+
+func (g *generator) program(n int) string {
+	var b strings.Builder
+	b.WriteString(semanticsPrelude)
+	b.WriteString("var Funcs = []func(int, bool) (int, error){")
+	for i := range n {
+		fmt.Fprintf(&b, "F%d, ", i)
+	}
+	b.WriteString("}\n\n")
+	for i := range n {
+		g.names = 0
+		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
+		fmt.Fprintf(&b, "func F%d(n int, p bool) (int, error) {\n", i)
+		b.WriteString("\tx, y, q, xs, m, s := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}\n")
+		g.block(&b, 1+g.IntN(6), "\t")
+		b.WriteString("\tsay(x, y, q, xs, m, s)\n")
+		fmt.Fprintf(&b, "\treturn %s, %s\n}\n\n", g.int(3), g.error(2))
+	}
+	return b.String()
+}
+
+// pick calls one of the functions, each with the given weight.
+func pick[T any](g *generator, choices ...any) T {
+	total := 0
+	for i := 0; i < len(choices); i += 2 {
+		total += choices[i].(int)
+	}
+	n := g.IntN(total)
+	for i := 0; ; i += 2 {
+		if n -= choices[i].(int); n < 0 {
+			switch f := choices[i+1].(type) {
+			case func() T:
+				return f()
+			case T:
+				return f
+			default:
+				panic(fmt.Sprintf("unexpected %T", f))
+			}
+		}
+	}
+}
+
+func (g *generator) call() int { g.id++; return g.id }
+
+// ifExpr returns an if expression with values that f writes.
+func (g *generator) ifExpr(d int, f func(d int) string) string {
+	init := ""
+	saved := len(g.ints)
+	cond := ""
+	if g.IntN(5) == 0 {
+		v := g.newVar("v")
+		init = fmt.Sprintf("%s := %s; ", v, g.int(d-1))
+		g.ints = append(g.ints, v)
+		cond = v + " > 1 && "
+	}
+	cond += g.boolUnary(d - 1)
+	s := fmt.Sprintf("if %s%s { %s } else ", init, cond, f(d-1))
+	if g.IntN(4) == 0 {
+		s += g.ifExpr(d-1, f)
+	} else {
+		s += "{ " + f(d-1) + " }"
+	}
+	g.ints = g.ints[:saved]
+	return s
+}
+
+func (g *generator) newVar(prefix string) string {
+	g.names++
+	return fmt.Sprint(prefix, g.names)
+}
+
+func (g *generator) leaf() string {
+	return pick[string](g, 1, func() string { return fmt.Sprint(g.IntN(5)) }, 2, func() string { return g.ints[g.IntN(len(g.ints))] })
+}
+
+func (g *generator) int(d int) string {
+	if d <= 0 {
+		return pick[string](g, 3, g.leaf, 1, func() string { return fmt.Sprintf("t(%d, %s)", g.call(), g.leaf()) })
+	}
+	i := func() string { return g.int(d - 1) }
+	return pick[string](g,
+		2, g.leaf,
+		4, func() string { n := g.call(); return fmt.Sprintf("t(%d, %s)", n, i()) },
+		6, func() string { return "(" + g.ifExpr(d, g.int) + ")" },
+		4, func() string { return fmt.Sprintf("(%s %s %s)", i(), []string{"+", "-", "*", "^"}[g.IntN(4)], i()) },
+		1, func() string { return fmt.Sprintf("xs[%s&3]", i()) },
+		1, func() string { return fmt.Sprintf("m[%s]", i()) },
+		1, func() string { return fmt.Sprintf("len(xs[%s&1:%s&1+2])", i(), i()) },
+		1, func() string { return fmt.Sprintf("(S{f: %s, g: %s}).g", i(), i()) },
+		1, func() string { return fmt.Sprintf("(&S{%s, %s, ptr(%d)}).p.f", i(), i(), g.call()) },
+		1, func() string { return fmt.Sprintf("<-c(%d, %s)", g.call(), i()) },
+		1, func() string { return fmt.Sprintf("sum(%s, %s, %s)", i(), i(), i()) },
+		1, func() string { return fmt.Sprintf("min(%s, %s)", i(), i()) },
+		1, func() string { return fmt.Sprintf("int(float64(%s))", i()) },
+		1, func() string { return fmt.Sprintf("any(%s).(int)", i()) },
+		1, func() string { return fmt.Sprintf("ptr(%d).m(%s)", g.call(), i()) },
+		1, func() string { return fmt.Sprintf("sum([]int{%s, %s}...)", i(), i()) },
+		1, func() string { return fmt.Sprintf("map[int]int{%s: %s}[%s]", i(), i(), i()) },
+		1, func() string { return fmt.Sprintf("(int(1) << (%s & 7))", i()) },
+		1, func() string { return g.funcLit(d) + "()" },
+	)
+}
+
+func (g *generator) funcLit(d int) string {
+	if d > 2 {
+		return "func() int { return " + g.int(d-1) + " }"
+	}
+	saved, savedLoop, savedLabel := len(g.ints), g.loop, g.label
+	g.loop, g.label = 0, nil
+	var b strings.Builder
+	b.WriteString("func() int {\n")
+	// Go does not say whether a variable is read before or after the calls in
+	// the same expression, so they must not change it.
+	b.WriteString("\t\tx, y, q, xs, m, s := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s\n")
+	g.block(&b, 1, "\t\t")
+	b.WriteString("\t\tsay(x, y, q, xs, m, s)\n")
+	fmt.Fprintf(&b, "\t\treturn %s\n\t}", g.int(d-1))
+	g.ints, g.loop, g.label = g.ints[:saved], savedLoop, savedLabel
+	return b.String()
+}
+
+// boolUnary returns a condition that can be an operand.
+func (g *generator) boolUnary(d int) string { return "(" + g.bool(d) + ")" }
+
+func (g *generator) bool(d int) string {
+	leaf := func() string {
+		return pick[string](g, 2, func() string { return g.bools[g.IntN(len(g.bools))] },
+			2, func() string { return g.leaf() + []string{" == ", " < "}[g.IntN(2)] + g.leaf() }, 1, "true")
+	}
+	if d <= 0 {
+		return pick[string](g, 2, leaf, 1, func() string { return fmt.Sprintf("b(%d, %s)", g.call(), leaf()) })
+	}
+	b := func() string { return g.boolUnary(d - 1) }
+	return pick[string](g,
+		1, leaf,
+		3, func() string { n := g.call(); return fmt.Sprintf("b(%d, %s)", n, g.bool(d-1)) },
+		4, func() string { return g.ifExpr(d, g.bool) },
+		3, func() string { return b() + " && " + b() },
+		3, func() string { return b() + " || " + b() },
+		1, func() string { return "!" + b() },
+		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
+		1, func() string { return b() + " == " + b() },
+	)
+}
+
+func (g *generator) error(d int) string {
+	if d <= 0 {
+		return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.leaf()) })
+	}
+	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) })
+}
+
+// lvalue returns something to assign an int to.
+func (g *generator) lvalue(d int) string {
+	return pick[string](g,
+		3, "x", 3, "y",
+		2, func() string { return fmt.Sprintf("xs[%s&3]", g.int(d)) },
+		2, func() string { return fmt.Sprintf("m[%s]", g.int(d)) },
+		1, "s.f",
+		1, func() string { return fmt.Sprintf("ptr(%d).f", g.call()) },
+	)
+}
+
+// block writes n statements.
+func (g *generator) block(b *strings.Builder, n int, indent string) {
+	ints, bools := len(g.ints), len(g.bools)
+	for range n {
+		g.stmt(b, indent)
+	}
+	if ints > 3 || indent != "\t" { // the return statement can use the rest
+		g.ints = g.ints[:ints]
+	}
+	g.bools = g.bools[:bools]
+}
+
+func (g *generator) stmt(b *strings.Builder, indent string) {
+	p := func(format string, args ...any) { fmt.Fprintf(b, indent+format+"\n", args...) }
+	nested := func() { g.depth++; g.block(b, 1+g.IntN(2), indent+"\t"); g.depth-- }
+	simple := []any{
+		4, func() string { p("%s = %s", g.lvalue(2), g.int(3)); return "" },
+		2, func() string {
+			p("%s %s= %s", g.lvalue(1), []string{"+", "-", "<<"}[g.IntN(3)], "(7&"+g.int(2)+")")
+			return ""
+		},
+		2, func() string { p("%s += %s", g.lvalue(1), g.ifExpr(2, g.int)); return "" },
+		2, func() string { p("%s, %s = %s, %s", g.lvalue(1), g.lvalue(1), g.int(2), g.int(2)); return "" },
+		1, func() string { p("x, y = pair(%s, %s)", g.int(2), g.int(2)); return "" },
+		1, func() string { p("%s++", g.lvalue(2)); return "" },
+		1, func() string { p("q = %s", g.bool(3)); return "" },
+		3, func() string {
+			v := g.newVar("v")
+			p("%s := %s", v, pick[string](g, 1, func() string { return g.int(3) }, 2, func() string { return g.ifExpr(3, g.int) }))
+			p("_ = %s", v)
+			g.ints = append(g.ints, v)
+			return ""
+		},
+		1, func() string {
+			v, w := g.newVar("v"), g.newVar("v")
+			p("var %s, %s int = %s, %s", v, w, g.int(2), g.ifExpr(2, g.int))
+			p("_, _ = %s, %s", v, w)
+			g.ints = append(g.ints, v, w)
+			return ""
+		},
+		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
+		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
+		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
+	}
+	if g.loop > 0 {
+		simple = append(simple, 1, func() string {
+			word := []string{"break", "continue"}[g.IntN(2)]
+			if len(g.label) > 0 && g.IntN(2) == 0 {
+				word += " " + g.label[g.IntN(len(g.label))]
+			}
+			p("if %s { %s }", g.bool(2), word)
+			return ""
+		})
+	}
+	if g.depth > 2 {
+		pick[string](g, simple...)
+		return
+	}
+	// loop writes a loop, sometimes with a label.
+	loop := func(head string, tail string) {
+		label := ""
+		if g.IntN(3) == 0 {
+			label = g.newVar("L")
+			p("%s:", label)
+			g.label = append(g.label, label)
+		}
+		p("for %s {", head)
+		g.loop++
+		if label != "" {
+			p("\tif %s { continue %s }", g.bool(1), label)
+		}
+		nested()
+		g.loop--
+		if label != "" {
+			g.label = g.label[:len(g.label)-1]
+		}
+		p("%s}", tail)
+	}
+	pick[string](g, append(simple,
+		4, func() string {
+			p("if %s {", pick[string](g, 2, func() string { return g.bool(3) }, 1, func() string {
+				return "x := " + g.int(2) + "; x != 100 && " + g.boolUnary(3)
+			}))
+			nested()
+			for range g.IntN(3) {
+				p("} else if %s {", g.bool(2))
+				nested()
+			}
+			if g.IntN(2) == 0 {
+				p("} else {")
+				nested()
+			}
+			p("}")
+			return ""
+		},
+		2, func() string {
+			i := g.newVar("i")
+			saved := len(g.ints)
+			g.ints = append(g.ints, i)
+			loop(fmt.Sprintf("%s := 0; %s < 3 && %s; %s += %s", i, i, g.boolUnary(2), i, pick[string](g, 1, "1", 1, "(if p { 1 } else { 2 })")), "")
+			g.ints = g.ints[:saved]
+			return ""
+		},
+		1, func() string {
+			i, x := g.newVar("i"), g.int(2)
+			saved := len(g.ints)
+			g.ints = append(g.ints, i)
+			loop(fmt.Sprintf("%s := range (%s)&3", i, x), "\t_ = "+i+"\n"+indent)
+			g.ints = g.ints[:saved]
+			return ""
+		},
+		1, func() string { loop(fmt.Sprintf("xs[%s&3] = range 3", g.int(2)), ""); return "" },
+		1, func() string { loop(fmt.Sprintf("_, m[%s] = range xs", g.int(2)), ""); return "" },
+		3, func() string {
+			tag := pick[string](g, 2, func() string { return g.int(2) }, 1, "")
+			expr := func() string {
+				if tag == "" {
+					return g.bool(2)
+				}
+				return g.int(2) + " | x&0" // not a constant: they cannot be there twice
+			}
+			if tag != "" && g.IntN(3) == 0 {
+				p("switch x := %s; x * %s {", g.int(1), tag)
+			} else {
+				p("switch %s {", tag)
+			}
+			n, def := 1+g.IntN(3), g.IntN(4)
+			for i := range n {
+				if i == def {
+					p("default:")
+				} else {
+					list := []string{"b(0, p)"}
+					if tag != "" {
+						list[0] = "t(0, 4)"
+					}
+					for range g.IntN(3) {
+						list = append(list, "("+expr()+" )")
+					}
+					p("case %s:", strings.Join(list, ", "))
+				}
+				nested()
+				if i < n-1 && g.IntN(4) == 0 {
+					p("\tfallthrough")
+				}
+			}
+			p("}")
+			return ""
+		},
+		1, func() string {
+			p("switch v := any(%s).(type) {", g.int(2))
+			p("case int:\n%s\tx = v", indent)
+			p("}")
+			return ""
+		},
+		1, func() string {
+			// Only one case is ready.
+			p("select {")
+			p("case (chan int)(nil) <- %s:", g.int(2))
+			p("case %s = <-c(%d, %s):", g.lvalue(2), g.call(), g.int(2))
+			nested()
+			p("case <-(chan int)(nil):")
+			p("}")
+			return ""
+		},
+		1, func() string {
+			l, i := g.newVar("G"), g.newVar("i")
+			p("%s := 0", i)
+			p("%s:", l)
+			p("%s = %s", g.lvalue(1), g.ifExpr(2, g.int))
+			p("if %s++; %s < 3 && %s { goto %s }", i, i, g.boolUnary(1), l)
+			return ""
+		},
+	)...)
+}

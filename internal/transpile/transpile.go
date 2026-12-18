@@ -22,14 +22,17 @@ package transpile
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"go/scanner"
 	"go/token"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"goty/internal/srcmap"
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/parser"
+	"goty/internal/syntax/scanner"
 )
 
 // bom is the UTF-8 byte order mark. The Go compiler accepts it only as the
@@ -44,6 +47,12 @@ const (
 	Build Mode = iota
 	// Editor translations are given to gopls.
 	Editor
+	// Plain translations are to be read: they have nothing but the code.
+	Plain
+	// reference translations are Plain ones that make no effort to be good
+	// code, for a test: they have a function literal for each expression that
+	// is not Go, in its place.
+	reference
 )
 
 // A Result is a translation and its map.
@@ -52,35 +61,86 @@ type Result struct {
 	Map *srcmap.Map // between offsets in the goty source and in Go
 }
 
-// Translate translates the goty source src into Go source.
-//
-// filename is the absolute path of the .goty file. A Build translation writes
-// it into its //line directive, so that tools can locate the file. The error
-// result is part of the API for goty's own syntax, which can contain errors.
-func Translate(filename string, src []byte, mode Mode) (*Result, error) {
-	if mode == Editor {
-		return &Result{Go: bytes.Clone(src), Map: srcmap.Identity(len(src))}, nil
+// EditorPrefix is the prefix of the names of the variables that an Editor
+// translation adds.
+const EditorPrefix = "gotyTmp"
+
+// A Source is a parsed .goty file.
+type Source struct {
+	Name string // absolute path
+	Src  []byte
+	File *token.File
+	AST  *ast.File
+	Err  error // the syntax errors, a scanner.ErrorList; nil if there are none
+}
+
+// Parse parses the goty source src. filename is the absolute path of the file:
+// a Build translation writes it into its //line directive, so that tools can
+// locate the file.
+func Parse(fset *token.FileSet, filename string, src []byte) *Source {
+	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+	s := &Source{Name: filename, Src: src, AST: f, Err: err}
+	if f != nil {
+		s.File = fset.File(f.FileStart)
 	}
-	if strings.ContainsAny(filename, "\r\n") {
-		return nil, fmt.Errorf("transpile: file name %q contains a line break", filename)
+	return s
+}
+
+// HasGoty reports whether the file uses goty's own syntax. Other files are Go,
+// valid or not.
+func (f *Source) HasGoty() bool { return f.AST != nil && f.AST.Goty }
+
+// ErrNeedTypes is the error of Translate for a file whose translation depends
+// on the types of the package, when it does not get them.
+var ErrNeedTypes = errNeedTypes
+
+// ErrTypes is the error of Translate for a file that does not have the type of
+// some expression that its translation depends on, because the type checker has
+// found errors in the package.
+var ErrTypes = errTypes
+
+// Translate translates the file into Go. t is what the type checker knows of
+// its package, or nil: most files do not need it. Besides ErrNeedTypes and
+// ErrTypes, the error can be a scanner.ErrorList, with the syntax errors of the
+// file or what is wrong with something that the translation has to do.
+func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
+	if mode == Build {
+		if strings.ContainsAny(f.Name, "\r\n") {
+			return nil, fmt.Errorf("transpile: file name %q contains a line break", f.Name)
+		}
+		if f.HasGoty() && strings.Contains(f.Name, "*/") {
+			return nil, fmt.Errorf("transpile: file name %q contains */", f.Name)
+		}
 	}
-	// The compiler accepts a byte order mark only as the very first bytes of
-	// a file, so the header replaces it.
-	skip := 0
-	if bytes.HasPrefix(src, bom) {
-		skip = len(bom)
+	if !f.HasGoty() {
+		return f.render(code{{kind: copied, start: f.skipFor(mode), end: len(f.Src)}}, mode), nil
 	}
-	edits := []srcmap.Edit{{Start: 0, End: skip, New: LineDirective(filename)}}
-	for _, e := range absLineDirectives(src[skip:], filepath.Dir(filename)) {
-		e.Start += skip
-		e.End += skip
-		edits = append(edits, e)
+	if f.Err != nil {
+		return nil, f.Err
 	}
-	out, m, err := srcmap.Apply(src, edits)
+	pieces, err := f.lower(mode, t)
+	var le *lowerError
+	if errors.As(err, &le) {
+		return nil, scanner.ErrorList{{Pos: f.position(f.File.Offset(le.pos)), Msg: le.msg}}
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Go: out, Map: m}, nil
+	return f.render(pieces, mode), nil
+}
+
+// skipFor returns where a translation that copies the whole file starts.
+func (f *Source) skipFor(mode Mode) int {
+	if mode == Build {
+		return f.skip()
+	}
+	return 0
+}
+
+// Translate translates the goty source src into Go, if it can do it without
+// types: see Source.Translate.
+func Translate(filename string, src []byte, mode Mode) (*Result, error) {
+	return Parse(token.NewFileSet(), filename, src).Translate(mode, nil)
 }
 
 // File returns the Build translation of the goty source src.

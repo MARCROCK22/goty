@@ -1,0 +1,138 @@
+// Package p has if expressions whose translation needs types.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+)
+
+type Shape interface{ Area() float64 }
+
+type Square struct{ side float64 }
+
+func (s Square) Area() float64 { return s.side * s.side }
+
+var (
+	name  = if len(os.Args) > 0 { os.Args[0] } else { "" }
+	shape = describe(if name == "" { nil } else { Square{2} }, 3)
+)
+
+func describe(s Shape, n int) string { return fmt.Sprint(s, n) }
+
+func calls(a bool, f func() int) {
+	x := if a { 1 } else { 2 }
+	y := if a { float64(x) } else { 2.5 }
+	x, z := if a { x } else { 3 }, f()
+	x = f() + (if a { f() } else { x }) + f()
+	fmt.Println(f(), if a { 1 } else { f() }, x, f(), y, z)
+	describe(if a { Square{1} } else { nil }, if a { 1 } else { 2 })
+	s := []float64{1, if a { 1 } else { 2 }, float64(f()), 7: if a { 3 } else { 4 }}
+	s[if a { 0 } else { f() }]++
+	s[f()] *= if a { 2 } else { s[0] }
+	go describe(nil, if a { 1 } else { 2 })
+	defer describe(Square{float64(f())}, len(s)+if a { 1 } else { 2 })
+	b := f() > 1 && f() > 2 || if a { true } else { f() > 3 }
+	fmt.Println(b, -(if a { 1 } else { x }), (if a { os.Stdout } else { os.Stderr }).Name())
+}
+
+func order(a bool, f func(int) int, ch chan int, p *[]int) {
+	fmt.Println(
+		f(1)+f(2), // before
+		<-ch,
+		if a { f(3) } else { f(4) }, // the one
+		f(5),                        // after
+	)
+	_ = map[string]int{"a": f(1), "b": if a { 1 } else { 2 }, "c": f(3)}
+	_ = (*p)[f(1):if a { f(2) } else { f(3) }:f(4)]
+	_ = [...]int{min(f(1), 2), len(*p), int(f(2)), if a { 1 } else { 2 }}
+	_ = (f(1) > 1 && f(2) > 2) == if a { true } else { false }
+	(*p)[f(1)] = f(2) + if a { 1 } else { 2 }
+	(*p)[if a { 1 } else { f(1) }], (*p)[f(2)] = f(3), f(4)
+}
+
+func statements(a bool, f func() int, ch chan int, x any) {
+	switch y := f(); if a { y } else { 1 } {
+	case 1:
+	}
+	switch f() {
+	case 1, 2:
+		fmt.Println("a")
+	case if a { 1 } else { f() }, f(), 5:
+		fmt.Println("b")
+	}
+	switch v := (if a { x } else { nil }).(type) {
+	case int:
+		fmt.Println(v)
+	}
+	for i, r := range if a { "abc" } else { "d" } {
+		fmt.Println(i, r)
+	}
+	arr := [3]int{}
+	for arr[if a { 1 } else { 2 }] = range 3 {
+	}
+	for _, arr[if a { 1 } else { 2 }] = range arr {
+	}
+	select {
+	case ch <- f():
+	case arr[if a { 0 } else { 1 }] = <-ch:
+		fmt.Println(arr)
+	case v, ok := <-(if a { ch } else { nil }):
+		fmt.Println(v, ok)
+	case <-ch:
+	}
+	var d, e = if a { 1 } else { 2 }, f()
+	fmt.Println(d, e)
+}
+
+// The types need names.
+func names(a bool) {
+	u := if a { parse("a") } else { nil }
+	{
+		url := 1
+		Square := 2
+		u := if a { parse("a") } else { nil }
+		s := if a { newSquare() } else { nil }
+		fmt.Println(url, Square, u, s)
+	}
+	e := if a { errors.Unwrap(nil) } else { pathError() }
+	fmt.Println(u, e)
+	mode := if a { stat().Mode() } else { 0 }
+	fmt.Println(mode)
+	x := if a { x() } else { 1 }
+	fmt.Println(x)
+}
+
+func x() int { return 1 }
+
+func parse(s string) *url.URL { u, _ := url.Parse(s); return u }
+
+func newSquare() *Square { return &Square{} }
+
+func pathError() *os.PathError { return nil }
+
+func stat() os.FileInfo { return nil }
+
+func generic[K comparable, V any](m map[K]V, k K, v V) V {
+	if x, ok := m[k]; ok && fmt.Sprint(if ok { x } else { v }) != "" {
+		return x
+	}
+	z := if len(m) > 1 { v } else { m[k] }
+	return z
+}
+
+func jumps(a bool, f func() int) {
+	i := 0
+again:
+	fmt.Println(if a { 1 } else { f() })
+	i++
+	if i < 3 {
+		goto again
+	}
+	if a {
+		goto end
+	}
+	fmt.Println(if a { 1 } else { 2 })
+end:
+}
