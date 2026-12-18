@@ -7,7 +7,11 @@
 
 package types
 
-import "goty/internal/syntax/ast"
+import (
+	"slices"
+
+	"goty/internal/syntax/ast"
+)
 
 // directCycles searches for direct cycles among package level type declarations.
 // See directCycle for details.
@@ -45,6 +49,7 @@ func (check *Checker) directCycle(tname *TypeName, pathIdx map[*TypeName]int) {
 	}
 
 	var path []*TypeName
+	var parens []*TypeName // goty: those whose associated type is a name in parentheses
 	for {
 		start, found := pathIdx[tname]
 		if start < 0 {
@@ -54,6 +59,13 @@ func (check *Checker) directCycle(tname *TypeName, pathIdx map[*TypeName]int) {
 		}
 
 		if found {
+			// goty: if there are only aliases in a cycle, go/types reports it later.
+			isNew := func(tname *TypeName) bool { return !check.objMap[tname].isAlias() }
+			inParens := func(tname *TypeName) bool { return slices.Contains(parens, tname) }
+			if slices.ContainsFunc(path[start:], inParens) && !slices.ContainsFunc(path[start:], isNew) {
+				break
+			}
+
 			// tname is marked grey - we have a cycle on the path beginning at start.
 			// Mark tname as invalid.
 			tname.setType(Typ[Invalid])
@@ -74,9 +86,14 @@ func (check *Checker) directCycle(tname *TypeName, pathIdx map[*TypeName]int) {
 
 		// For direct cycle detection, we don't care about whether we have an alias or not.
 		// If the associated type is not a name, we're at the end of the path and we're done.
-		// goty: the associated type can also be an enum, which has none, and a name can be
-		// in parentheses, which go/types does not expect: type T (T) overflows its stack.
-		rhs, ok := ast.Unparen(check.objMap[tname].rhs()).(*ast.Ident)
+		// goty: the associated type can also be an enum, which has none, and the name can
+		// be in parentheses. go/types does not expect them, and type T (T) overflows
+		// its stack.
+		e := check.objMap[tname].rhs()
+		rhs, ok := ast.Unparen(e).(*ast.Ident)
+		if _, isParen := e.(*ast.ParenExpr); isParen && ok {
+			parens = append(parens, tname)
+		}
 		if !ok {
 			break
 		}

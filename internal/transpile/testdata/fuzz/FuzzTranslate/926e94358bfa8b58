@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum E[T![len(x)0]{A(A A),B},enum F*T 000000000000000000000000000000000000000000000000000000000type T struct!A[matc% F[A00!.A 00A0000000000000")

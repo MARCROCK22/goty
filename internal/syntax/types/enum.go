@@ -669,7 +669,13 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 	v := enum.Variant(e.Sel.Name)
 	if v == nil {
 		check.objDecl(enum.obj)
-		if !check.isComplete(enum.obj.typ) { // it reports the cycle
+		ok := check.isComplete(enum.obj.typ) // or else it reports the cycle
+		if ok {
+			if p, isPtr := enum.obj.typ.Underlying().(*Pointer); isPtr {
+				ok = check.isComplete(p.base) // of an enum whose type is an error
+			}
+		}
+		if !ok {
 			x.invalidate()
 			x.expr = e
 			return true

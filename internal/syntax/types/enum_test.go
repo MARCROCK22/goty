@@ -208,6 +208,7 @@ func TestEnumDeclErrors(t *testing.T) {
 		{`enum E { A(_ int, 本 int) }`, `1:12: the name of the data of a variant must begin with a letter that has upper case: _; 1:19: the name of the data of a variant must begin with a letter that has upper case: 本`},
 		{`enum E { A(x nope) }`, `1:14: undefined: nope`},
 		{`enum E { A(x EA) }`, `1:10: invalid recursive type: EA refers to itself`},
+		{`enum F *T { A }; type T struct{ x [F.B]int }`, `1:6: invalid recursive type F; 1:6: 	F refers to T; 1:23: 	T refers to F; 1:8: the type of an enum must be an integer type, not *T`},
 		{`enum E[T x.y] { A, B(z T) }; var x = E.A`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:34: 	x refers to EA`},
 		{`enum E[T [len(x)]int] { A(y T) }; var x = [...]any{E.A(1)}`, `1:25: invalid recursive type EA; 1:25: 	EA refers to x; 1:39: 	x refers to EA`},
 		{`enum E[T any] { A(y [len(x)]T) }; var x = [...]any{E.A(1)}`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:39: 	x refers to EA`},
