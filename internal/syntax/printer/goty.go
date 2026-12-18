@@ -2,6 +2,7 @@ package printer
 
 import (
 	"go/token"
+	"slices"
 
 	"goty/internal/syntax/ast"
 )
@@ -9,7 +10,7 @@ import (
 // This file prints goty's own syntax.
 
 // ifExpr prints an if expression: on one line if it is on one line in the
-// source, otherwise with each branch on lines of its own, as an if statement.
+// source and its parts fit on one, otherwise with each branch on lines of its own, as an if statement.
 func (p *printer) ifExpr(x *ast.IfExpr) {
 	// save/restore composite literal nesting level
 	defer func(level int) {
@@ -17,8 +18,26 @@ func (p *printer) ifExpr(x *ast.IfExpr) {
 	}(p.level)
 	p.level = 0
 
-	p.ifExprChain(x, p.lineFor(x.Pos()) == p.lineFor(x.End()))
+	p.ifExprChain(x, p.lineFor(x.Pos()) == p.lineFor(x.End()) && p.ifExprFits(x))
 }
+
+// ifExprFits reports whether each part of x is printed on one line.
+func (p *printer) ifExprFits(x *ast.IfExpr) bool {
+	if x.Init != nil && !p.fits(x.Init) || !p.fits(x.Cond) || !p.fits(x.Then.X) {
+		return false
+	}
+	switch e := x.Else.(type) {
+	case *ast.IfExpr:
+		return p.ifExprFits(e)
+	case *ast.Branch:
+		return p.fits(e.X)
+	default:
+		return p.fits(e)
+	}
+}
+
+// fits reports whether n is printed on one line, however long it is.
+func (p *printer) fits(n ast.Node) bool { return p.nodeSize(n, infinity) <= infinity }
 
 func (p *printer) ifExprChain(x *ast.IfExpr, oneLine bool) {
 	p.setPos(x.If)
@@ -53,7 +72,7 @@ func (p *printer) branch(b *ast.Branch, oneLine bool) {
 }
 
 // matchExpr prints a match expression: on one line if it is on one line in the
-// source, otherwise with each arm on a line of its own. A comma separates them.
+// source and its arms fit on one, otherwise with each arm on a line of its own. A comma separates them.
 // The arrows of consecutive lines are aligned, as the values of a composite
 // literal after their keys: see exprList.
 func (p *printer) matchExpr(x *ast.MatchExpr) {
@@ -81,7 +100,7 @@ func (p *printer) matchExpr(x *ast.MatchExpr) {
 	p.setPos(x.Lbrace)
 	p.print(token.LBRACE)
 
-	if p.lineFor(x.Match) == p.lineFor(x.Rbrace) {
+	if p.lineFor(x.Match) == p.lineFor(x.Rbrace) && p.fits(x.X) && !slices.ContainsFunc(x.Arms, func(a *ast.Arm) bool { return !p.isOneLine(a) }) {
 		for i, a := range x.Arms {
 			if i > 0 {
 				p.print(token.COMMA)
@@ -216,7 +235,7 @@ func (p *printer) isOneLine(a *ast.Arm) bool {
 	if a.Body != nil {
 		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
 	}
-	return p.lineFor(a.X.Pos()) == line && p.nodeSize(a.X, infinity) <= infinity
+	return p.lineFor(a.X.Pos()) == line && p.fits(a.X)
 }
 
 // arm prints an arm of a match expression. sep is the space before the arrow.
