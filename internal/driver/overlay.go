@@ -42,6 +42,7 @@ type translated struct {
 	source string // the file with its contents: see userOverlay.source
 	text   []byte // its contents
 	kind   fileKind
+	names  *transpile.Names
 	parse  func() *transpile.Source // parses it the first time
 	result *transpile.Result        // nil if the file does not have its translation yet
 	broken bool                     // result is not the translation, but something for go to find the errors, or that it will not compile
@@ -93,11 +94,15 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 		f.parse = sync.OnceValue(func() *transpile.Source { return transpile.Parse(fset, source, text) })
 		hash := hashContent(f.text)
 		src := f.unparsed()
-		f.kind = kinds.get(hash)
-		if f.kind == unknownKind {
+		known := kinds.get(hash)
+		if f.kind = known.kind; f.kind == unknownKind {
 			if src = f.parse(); !src.HasGoty() {
 				f.kind = plainKind
 			}
+			f.names = src.Names()
+			known.names = f.names.String()
+		} else {
+			f.names = transpile.ParseNames(known.names)
 		}
 		if f.kind != typedKind {
 			var syntax scanner.ErrorList
@@ -110,7 +115,7 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 			}
 		}
 		if f.kind != unknownKind {
-			kinds.put(hash, f.kind)
+			kinds.put(hash, remembered{f.kind, known.names})
 		}
 		return err // for a file without a result, see finish
 	})
@@ -118,11 +123,49 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 		return nil, err
 	}
 	kinds.save()
+	ov.findEnums(set, inv, workDir)
 	if err := ov.finish(&typer{goBin: goBin, workDir: workDir, inv: inv, env: env, set: set, stderr: stderr, fset: fset}); err != nil {
 		ov.remove()
 		return nil, err
 	}
 	return ov, nil
+}
+
+// findEnums marks the files that may use enums of others as files whose
+// translation needs types.
+func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
+	var names []*transpile.Names
+	any := false
+	for i := range ov.files {
+		names = append(names, ov.files[i].names)
+		any = any || len(ov.files[i].names.Enums) > 0
+	}
+	if !any {
+		return
+	}
+	// A .go file can give them other names.
+	files := make(map[string]bool)
+	for _, root := range set.modules {
+		findFiles(root, set.user, isGoName, files) // there has been no error
+	}
+	for _, path := range inv.sourceArgs() {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(workDir, path)
+		}
+		files[filepath.Clean(path)] = true
+	}
+	paths := slices.Collect(maps.Keys(files))
+	aliases := make([]*transpile.Names, len(paths))
+	parallel(len(paths), func(i int) {
+		src, _ := os.ReadFile(set.user.source(paths[i]))
+		aliases[i] = transpile.GoAliases(src)
+	})
+	enums := transpile.Enums(append(names, aliases...))
+	for i := range ov.files {
+		if f := &ov.files[i]; f.result != nil && f.names.Use(enums) {
+			f.kind, f.result = typedKind, nil
+		}
+	}
 }
 
 // finish writes the translations of the files that write could not translate
@@ -154,7 +197,10 @@ func (ov *overlay) finish(t *typer) error {
 		}
 		results, loadErr = t.translate(needTypes)
 	}
-	numbers := make(map[load.Error]int)
+	// All the files of a package have its errors. go reports each one once if it
+	// is in one stub, but it stops at the first test file with errors, before it
+	// compiles the package.
+	reported := make(map[load.Error]bool)
 	for _, f := range pending {
 		r := results[goName(f.goty)]
 		var syntax scanner.ErrorList
@@ -172,17 +218,16 @@ func (ov *overlay) finish(t *typer) error {
 		f.result = r.Result
 		f.broken = r.Result == nil || r.CgoFails
 		if r.Errors != nil {
-			stubErrors := make([]transpile.StubError, len(r.Errors))
-			for i, e := range r.Errors {
-				// Two files of a package can have the same errors, those of the
-				// package. go reports an error twice only if it has two numbers.
-				n, ok := numbers[e]
-				if !ok {
-					n = len(ov.errors)
-					numbers[e] = n
-					ov.errors = append(ov.errors, shortenPaths(t.workDir, e.Msg))
+			var stubErrors []transpile.StubError
+			for _, e := range r.Errors {
+				if !strings.HasSuffix(f.goty, "_test.goty") {
+					if reported[e] {
+						continue
+					}
+					reported[e] = true
 				}
-				stubErrors[i] = transpile.StubError{Pos: e.Pos, Number: n}
+				stubErrors = append(stubErrors, transpile.StubError{Pos: e.Pos, Number: len(ov.errors)})
+				ov.errors = append(ov.errors, shortenPaths(t.workDir, e.Msg))
 			}
 			f.result = f.parse().Stub(stubErrors)
 		}
@@ -261,7 +306,7 @@ func findSources(goBin, workDir string, fileArgs []string, overlayFile string, e
 
 	modules := moduleDirs(goBin, workDir, env)
 	for _, root := range modules {
-		if err := findGotyFiles(root, user, files); err != nil {
+		if err := findFiles(root, user, isGotyName, files); err != nil {
 			return nil, err
 		}
 	}
@@ -464,12 +509,11 @@ func moduleDirs(goBin, workDir string, env []string) []string {
 	return dirs
 }
 
-// findGotyFiles adds to files every .goty file under root that belongs to the
-// module rooted there, on disk or in the user overlay. It skips what the go
-// command skips when it expands ./... : directories whose names begin with "."
-// or "_", testdata, vendor and nested modules. Files whose names begin with
-// "." or "_" are ignored by the go command, so they are skipped too.
-func findGotyFiles(root string, user userOverlay, files map[string]bool) error {
+// findFiles adds to files those under root with the names that match reports,
+// if they belong to the module rooted there, on disk or in the user overlay. It
+// skips what the go command skips when it expands ./... : directories whose
+// names begin with "." or "_", testdata, vendor and nested modules.
+func findFiles(root string, user userOverlay, match func(name string) bool, files map[string]bool) error {
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
@@ -490,7 +534,7 @@ func findGotyFiles(root string, user userOverlay, files map[string]bool) error {
 			}
 			return nil
 		}
-		if !isGotyName(name) {
+		if !match(name) {
 			return nil
 		}
 		if _, ok := user[path]; ok {
@@ -507,7 +551,7 @@ func findGotyFiles(root string, user userOverlay, files map[string]bool) error {
 		return err
 	}
 	for path, backing := range user {
-		if backing != "" && isGotyName(filepath.Base(path)) && inModuleTree(root, path, user) {
+		if backing != "" && match(filepath.Base(path)) && inModuleTree(root, path, user) {
 			files[path] = true
 		}
 	}
@@ -516,7 +560,7 @@ func findGotyFiles(root string, user userOverlay, files map[string]bool) error {
 
 // inModuleTree reports whether the go command would see path, a file, when
 // it expands root/... : path lies under root, outside the directories
-// findGotyFiles skips.
+// findFiles skips.
 func inModuleTree(root, path string, user userOverlay) bool {
 	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -541,9 +585,11 @@ func skippedDir(name string) bool {
 
 // isGotyName reports whether a file with this name is a .goty file the go
 // command would consider: not one whose name begins with "." or "_".
-func isGotyName(name string) bool {
-	return strings.HasSuffix(name, ".goty") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
-}
+func isGotyName(name string) bool { return strings.HasSuffix(name, ".goty") && !isIgnored(name) }
+
+func isGoName(name string) bool { return strings.HasSuffix(name, ".go") && !isIgnored(name) }
+
+func isIgnored(name string) bool { return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") }
 
 // displayPath shortens path to be relative to dir when it lies inside dir.
 func displayPath(dir, path string) string {

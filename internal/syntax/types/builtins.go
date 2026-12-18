@@ -627,7 +627,7 @@ func (check *Checker) builtin(x *operand, call *ast.CallExpr, id builtinId) (_ b
 		if x.mode() != constant_ {
 			x.mode_ = value
 			// A value must not be untyped.
-			if check.ifInfoOf(x.expr) != nil { // goty: it would get the type of the interface
+			if check.openExprOf(x.expr) != nil { // goty: it would get the type of the interface
 				check.assignment(x, nil, "argument to built-in "+bin.name)
 			} else {
 				check.assignment(x, &emptyInterface, "argument to built-in "+bin.name)

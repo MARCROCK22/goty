@@ -1,5 +1,5 @@
 {
-	"$comment": "Go's rules are right for if expressions. What Go does not have gets its own rules here: injections, because Go's rules for blocks include Go's, not these.",
+	"$comment": "Go's rules are right for if expressions. What Go does not have gets its own rules here: injections, because Go's rules for blocks include Go's, not these. Those on the left go before Go's rules.",
 	"name": "Goty",
 	"scopeName": "source.goty",
 	"patterns": [
@@ -8,6 +8,32 @@
 		}
 	],
 	"injections": {
+		"L:source.goty - string - comment": {
+			"patterns": [
+				{
+					"comment": "The declaration of an enum: enum Name",
+					"match": "^\\s*(enum)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+					"captures": {
+						"1": {
+							"name": "keyword.enum.goty"
+						},
+						"2": {
+							"name": "entity.name.type.goty"
+						}
+					}
+				},
+				{
+					"comment": "A match expression: match, the beginning of its value, which cannot be next to a name in Go, and a brace after it. An operator next to what follows it has only that operand.",
+					"match": "\\b(?<!\\.)match(?=\\s+(?!struct\\b|interface\\b)(?:[\\p{L}\\p{Nd}_\"'`!(\\[]|(?:[*&^+-]|<-)+[\\p{L}\\p{Nd}_(]))(?=(?:[^(){}]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\{)",
+					"name": "keyword.control.match.goty"
+				},
+				{
+					"comment": "Between a pattern and the arm of a match",
+					"match": "=>",
+					"name": "keyword.operator.arrow.goty"
+				}
+			]
+		},
 		"R:source.goty - string - comment": {
 			"patterns": [
 				{

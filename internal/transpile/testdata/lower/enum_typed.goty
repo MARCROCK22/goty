@@ -1,0 +1,136 @@
+// Package p has enums.
+package p
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"net/url"
+)
+
+// Level is how important a message is.
+enum Level {
+	Debug, // for developers
+	Info
+	// Warn is for things that are not right.
+	Warn
+	Error
+}
+
+enum Weekend { Saturday, Sunday }
+
+// Opcode is an instruction.
+enum Opcode uint8 {
+	Nop = 0x90 // does nothing
+	Ret = 0xc3,
+	Int = Opcode.Ret + 1
+}
+
+enum Perm { Read = 1 << iota, Write = 1 << iota, Exec = 1 << iota }
+
+const all = Perm.Read | Perm.Write | Perm.Exec
+
+var _ [all - 7]int = [0]int{}
+
+func (o Opcode) String() string { return fmt.Sprintf("%#x", uint8(o)) }
+
+// Shape is a figure.
+enum Shape {
+	// Circle is round.
+	Circle(r float64)
+	Rect(w, h float64) // not round
+	Polygon(points []struct{ X, Y float64 },
+		Name string)
+	Empty
+}
+
+// Area returns the area of s.
+func (s Shape) Area() float64 {
+	if c, ok := s.(ShapeCircle); ok {
+		return math.Pi * c.R * c.R
+	}
+	return 0
+}
+
+func (Shape) Kind() string { return "shape" }
+
+func (Shape) Less(Shape, float64) bool { return false }
+
+func (s Shape) Open(url *url.URL, shapeOpen int, _ ...any) (n int, err error) {
+	return fmt.Println(s, url, shapeOpen)
+}
+
+func (s Shape) Write(w io.Writer) {
+	fmt.Fprintln(w, s.Area())
+}
+
+enum Option[T any] { Some(value T), None }
+
+func (o Option[U]) Or(def U) U {
+	if s, ok := o.(OptionSome[U]); ok {
+		return s.Value
+	}
+	return def
+}
+
+func (Option[_]) IsOption() bool { return true }
+
+enum Pair[K comparable, _ fmt.Stringer] { Both(key K, values map[K]int), Neither }
+
+func (p Pair[K, S]) Get(k K) (v S, ok bool) { return }
+
+var (
+	low         = Level.Debug
+	first Shape = Shape.Circle(1)
+	other       = Shape.Rect(2, 3)
+	none        = Option[int].None
+	table       = [Level.Error + 1]string{Level.Debug: "d", Level.Warn: "w"}
+)
+
+const max = Level.Error
+
+type byLevel [Level.Error + 1]int
+
+func uses(l Level, s Shape, ch chan Shape, shapes []Shape) Shape {
+	if l == Level.Warn || s == Shape.Empty {
+		s = Shape.Circle(float64(len(shapes)))
+	}
+	switch l {
+	case Level.Debug, Level.Info:
+		ch <- Shape.Rect(
+			1, // the width
+			2,
+		)
+	}
+	shapes = append(shapes, Shape.Empty, (Shape.Circle(2)))
+	shapes = []Shape{Shape.Empty, 4: Shape.Circle(1)}
+	byName := map[string]Shape{"a": Shape.Circle(1)}
+	x := Shape.Circle(2)
+	var y, z any = Shape.Empty, id(Shape.Empty)
+	use(Shape.Empty, Shape.Circle(3).Area(), Level.Warn.String())
+	use(Option.Some(1), Option[Shape].Some(Shape.Empty), Option.Some(Option.Some("a")))
+	var o Option[float64] = Option.Some(1)
+	o = Option.None
+	fmt.Println(x, y, z, byName, o.Or(2), none.Or(1), Shape.Kind(s), low.String(), first, other)
+	return Shape.Rect(1, 2)
+}
+
+func id[T any](x T) T { return x }
+
+func use(...any) {}
+
+// hidden uses variants where their names in Go mean something else.
+func hidden(x any, n int) Shape {
+	LevelWarn, ShapeCircle := 1, 2
+	fmt.Println(LevelWarn, ShapeCircle, Level.Warn)
+	OptionNone := if n > 1 { Option[int].None } else { Option.Some(n) }
+	fmt.Println(OptionNone)
+	return Shape.Circle(3)
+}
+
+func hiddenByItself(s Shape) int {
+	LevelWarn := match s { Circle => Level.Warn, _ => Level.Debug }
+	ShapeEmpty := if s == nil { Level.Warn } else { match s { Empty => Level.Info, _ => Level.Error } }
+	fmt := match s { Empty => 1, Circle, Rect, Polygon => 2 }
+	return int(LevelWarn + ShapeEmpty) + fmt
+}

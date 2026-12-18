@@ -438,6 +438,11 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.stmt(ctxt, s.Stmt)
 
 	case *ast.ExprStmt:
+		if m, ok := s.X.(*ast.MatchExpr); ok { // goty:
+			check.matchStmt(inner, m)
+			return
+		}
+
 		// spec: "With the exception of specific built-in functions,
 		// function and method calls and receive operations can appear
 		// in statement context. Such statements may be parenthesized."

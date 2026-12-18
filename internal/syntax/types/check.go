@@ -161,10 +161,11 @@ type Checker struct {
 	objPathIdx map[Object]int        // map of object to object path index during type-checking (for cycle reporting)
 	cleaners   []cleaner             // list of types that may need a final cleanup at the end of type-checking
 
-	// goty: the if expressions seen.
-	ifExprs         map[*ast.IfExpr]*ifInfo
-	ifExprList      []*ifInfo
-	undecidedIfExpr bool // whether the branches of one do not agree on a type
+	// goty: the expressions whose type depends on where they are.
+	openExprs    map[ast.Expr]*openExpr
+	openExprList []*openExpr
+	undecided    bool // whether one has no type by itself
+	inMatch      bool // whether the comparison is with a pattern of a match expression
 
 	// environment within which the current object is type-checked (valid only
 	// for the duration of type-checking a specific object)
@@ -454,10 +455,11 @@ func (check *Checker) checkFiles(files []*ast.File) {
 
 	print("== packageObjects ==")
 	check.packageObjects()
+	check.nameEnumMethods() // goty:
 
 	print("== processDelayed ==")
 	check.processDelayed(0) // incl. all functions
-	check.finishIfExprs()   // goty:
+	check.finishOpenExprs() // goty:
 
 	print("== cleanup ==")
 	check.cleanup()

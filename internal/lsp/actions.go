@@ -16,10 +16,15 @@ import (
 // see convert.go.
 const convertKind = "refactor.rewrite.convertToTry"
 
+// casesKind is the kind of the action that adds the missing arms to a match
+// expression: see cases.go.
+const casesKind = "quickfix"
+
 // An actionContext is the context of a codeAction request.
 type actionContext struct {
-	Only        []string `json:"only"`
-	TriggerKind int      `json:"triggerKind"`
+	Only        []string          `json:"only"`
+	TriggerKind int               `json:"triggerKind"`
+	Diagnostics []json.RawMessage `json:"diagnostics"`
 }
 
 // wants reports whether the editor asks for actions of a kind, as gopls decides
@@ -52,7 +57,7 @@ func (p *proxy) ownActions(m message) {
 		Range   textRange     `json:"range"`
 		Context actionContext `json:"context"`
 	}
-	if json.Unmarshal(m.Params, &params) != nil || !params.Context.wants(convertKind) {
+	if json.Unmarshal(m.Params, &params) != nil || !params.Context.wants(convertKind) && !params.Context.wants(casesKind) {
 		return
 	}
 	p.mu.Lock()
@@ -62,44 +67,67 @@ func (p *proxy) ownActions(m message) {
 		return
 	}
 	src := p.parse(d)
-	if src.Err != nil {
-		return
-	}
 	enc := p.encoding()
 	pos := func(pos position) token.Pos { return src.File.Pos(offset(src.Src, pos, enc)) }
-	c := findErrorCheck(src.AST, pos(params.Range.Start), pos(params.Range.End))
-	if c == nil {
+	start, end := pos(params.Range.Start), pos(params.Range.End)
+
+	// An ownAction is an action whose edits depend on types.
+	type ownAction struct {
+		action map[string]any
+		edits  func(*transpile.Types) []offsetEdit
+	}
+	var possible []ownAction
+	if params.Context.wants(casesKind) {
+		if e, stmt := matchHeader(src.AST, start); e != nil {
+			fixes := []json.RawMessage{}
+			for _, raw := range params.Context.Diagnostics {
+				var diag diagnostic
+				if json.Unmarshal(raw, &diag) == nil && diag.Code == "NonExhaustiveMatch" && pos(diag.Range.Start) == e.Match {
+					fixes = append(fixes, raw)
+				}
+			}
+			possible = append(possible, ownAction{
+				map[string]any{"title": "Add the missing cases", "kind": casesKind, "diagnostics": fixes, "isPreferred": true},
+				func(t *transpile.Types) []offsetEdit { return missingCases(e, stmt, src, t) },
+			})
+		}
+	}
+	if params.Context.wants(convertKind) && src.Err == nil {
+		if c := findErrorCheck(src.AST, start, end); c != nil {
+			possible = append(possible, ownAction{
+				map[string]any{"title": "Convert error check to ?", "kind": convertKind},
+				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
+			})
+		}
+	}
+	if possible == nil {
 		return
 	}
 
-	actions := make(chan any, 1)
+	actions := make(chan []any, 1)
 	p.mu.Lock()
 	p.actions[string(m.ID)] = actions
 	p.mu.Unlock()
 	go func() {
-		var edits []offsetEdit
-		version := int32(0)
+		var list []any
 		p.withTypes(d, src, func(t *transpile.Types) {
-			edits = c.convert(src.File, src.Src, t)
-			version = d.version
+			for _, a := range possible {
+				var edits []textEdit
+				for _, e := range a.edits(t) {
+					r := textRange{positionOf(src.Src, e.start, enc), positionOf(src.Src, e.end, enc)}
+					edits = append(edits, textEdit{Range: r, NewText: e.text})
+				}
+				if edits == nil {
+					continue
+				}
+				a.action["edit"] = map[string]any{"documentChanges": []any{map[string]any{
+					"textDocument": map[string]any{"uri": params.TextDocument.URI, "version": d.version},
+					"edits":        edits,
+				}}}
+				list = append(list, a.action)
+			}
 		})
-		if edits == nil {
-			actions <- nil
-			return
-		}
-		var list []textEdit
-		for _, e := range edits {
-			r := textRange{positionOf(src.Src, e.start, enc), positionOf(src.Src, e.end, enc)}
-			list = append(list, textEdit{Range: r, NewText: e.text})
-		}
-		actions <- map[string]any{
-			"title": "Convert error check to ?",
-			"kind":  convertKind,
-			"edit": map[string]any{"documentChanges": []any{map[string]any{
-				"textDocument": map[string]any{"uri": params.TextDocument.URI, "version": version},
-				"edits":        list,
-			}}},
-		}
+		actions <- list
 	}()
 }
 
@@ -139,7 +167,7 @@ func (p *proxy) withTypes(d *document, src *transpile.Source, f func(*transpile.
 
 // takeActions returns the actions that goty-lsp has for the request that gopls
 // answers with m, if it can have some.
-func (p *proxy) takeActions(m message) <-chan any {
+func (p *proxy) takeActions(m message) <-chan []any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	actions := p.actions[string(m.ID)]
@@ -150,24 +178,21 @@ func (p *proxy) takeActions(m message) <-chan any {
 	return actions
 }
 
-// addAction returns body, the response to a codeAction request, with one more
-// action, unless it is nil.
-func addAction(body []byte, action any) []byte {
-	if action == nil {
+// addActions returns body, the response to a codeAction request, with more
+// actions.
+func addActions(body []byte, actions []any) []byte {
+	if len(actions) == 0 {
 		return body
 	}
 	var m struct {
-		ID     json.RawMessage   `json:"id"`
-		Result []json.RawMessage `json:"result"`
-		Error  json.RawMessage   `json:"error"`
+		ID     json.RawMessage `json:"id"`
+		Result []any           `json:"result"`
+		Error  json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(body, &m) != nil || m.Error != nil {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if dec.Decode(&m) != nil || m.Error != nil {
 		return body
 	}
-	raw, err := json.Marshal(action)
-	if err != nil {
-		return body
-	}
-	m.Result = append(m.Result, bytes.TrimSpace(raw))
-	return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": m.Result}, body)
+	return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": append(m.Result, actions...)}, body)
 }

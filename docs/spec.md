@@ -380,3 +380,372 @@ if err != nil {
 into ``data := os.ReadFile(path)? "reading"``. It is there only when the function
 would do the same: the other results are zero values, the error is returned as it
 is or with a context in front of it, and nothing uses `err` later.
+
+## Enums
+
+```go
+enum Level { Debug, Info, Warn, Error }
+
+enum Opcode uint8 {
+	Nop = 0x90
+	Ret = 0xc3
+}
+
+// A Shape is a figure.
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T); None }
+
+func (s Shape) Area() float64 {
+	return match s {
+		Circle(r)  => math.Pi * r * r,
+		Rect(w, h) => w * h,
+		Empty      => 0,
+	}
+}
+
+func main() {
+	shapes := []Shape{Shape.Circle(2), Shape.Rect(1, 2), Shape.Empty}
+	var name Option[string] = Option.None
+	fmt.Println(Level.Warn, shapes[0].Area(), Option.Some(3), name)
+}
+```
+
+An enum is a type whose values are one of its variants. A variant can have data,
+each with a name and a type.
+
+### Syntax
+
+```ebnf
+TopLevelDecl = /* those of Go */ | EnumDecl .
+EnumDecl     = "enum" identifier [ TypeParameters ] [ Type ] "{" Variant { Separator Variant } [ Separator ] "}" .
+Variant      = identifier [ Parameters | "=" Expression ] .
+Separator    = "," | ";" | newline .
+```
+
+- An enum is declared outside functions. `enum` is not a keyword: it is one only
+  at the beginning of a declaration and before a name, where Go has an error, so
+  it can still be the name of anything.
+- The name of a variant begins with an upper case letter, because its name in Go
+  has the name of the enum before: whether other packages see it depends on the
+  enum.
+- The data of a variant are written as the parameters of a function, and all have
+  a name. There is no `...`.
+- `goty fmt` leaves an enum on one line if it is on one line, with `,` between
+  the variants, or `;` if some have data. Otherwise each variant has a line of its
+  own, without separators.
+
+### Enums without data
+
+If no variant has data, the enum is an integer type, and its variants are
+constants of it:
+
+- The type is `int`, or the one after the name of the enum, which must be an
+  integer type: `enum Opcode uint8 { ... }`.
+- The values are 0, 1, 2... in the order of the declaration. Or all the variants
+  have a value, a constant that fits in the type; two cannot have the same one.
+  The value can use other variants, as in `Int = Opcode.Ret + 1`, and `iota`, which
+  is the place of the variant: `enum Perm { Read = 1 << iota; Write = 1 << iota }`.
+- `Level.Warn` is a constant of type `Level`. It can be anywhere a constant can:
+  the length of an array, the key of a composite literal, a `case`.
+- The type has a method `String() string` that gives the name of the variant, or
+  `Level(7)` for a value that has none, unless the package declares that method.
+- As with any integer type of Go, a conversion such as `Level(7)` gives values
+  that no variant has.
+
+### Enums with data
+
+If some variant has data, the enum is an interface that only its variants
+implement:
+
+- `Shape.Circle(2)` is a value of type `Shape`, with its data in the order of the
+  declaration. All of them are necessary. A variant without data has no
+  parentheses: `Shape.Empty`.
+- The zero value of the type is `nil`, which is none of its variants.
+- The package of the enum can declare methods for it, in `.goty` files that are
+  not tests. Their receiver is not a pointer. They are called on any value of the
+  enum, but for `nil`, as with any interface.
+- Two values are equal if they are the same variant and their data are equal. As
+  with any interface, the comparison panics if the data cannot be compared.
+- A variant is not a type of goty: `Shape.Circle` cannot be the type of a variable.
+  To read the data there is [`match`](#match); the Go name of the type of the
+  variant, `ShapeCircle`, works too, as in Go code.
+
+An enum with data can have type parameters. After its name, the type arguments can
+be missing if the data give them, or the type that the place of the value wants:
+`Option.Some(3)` is an `Option[int]`, and `Option.None` can be returned from a
+function with a result `Option[int]`. Otherwise, they go after the name:
+`Option[int].None`.
+
+### Translation
+
+```go
+enum Level { Debug, Info }
+```
+```go
+type Level int
+
+const (
+	LevelDebug Level = iota
+	LevelInfo
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelDebug:
+		return "Debug"
+	case LevelInfo:
+		return "Info"
+	}
+	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+```
+
+```go
+enum Shape { Circle(r float64); Empty }
+
+func (s Shape) Area() float64 { ... }
+```
+```go
+type Shape interface {
+	isShape()
+	Area() float64
+}
+
+type (
+	ShapeCircle struct{ R float64 }
+	ShapeEmpty  struct{}
+)
+
+func (ShapeCircle) isShape() {}
+func (ShapeEmpty) isShape()  {}
+
+func shapeArea(s Shape) float64 { ... }
+
+func (s ShapeCircle) Area() float64 { return shapeArea(s) }
+func (s ShapeEmpty) Area() float64  { return shapeArea(s) }
+```
+
+That is what `.go` files of the same package, and packages in Go, see and can use:
+the constants `LevelDebug`..., the types `ShapeCircle`... in composite literals,
+type assertions and type switches, and the data as fields that begin with an upper
+case letter.
+
+- `Level.Warn` is `LevelWarn`. `Shape.Circle(2)` is `ShapeCircle{R: 2}`, or
+  `Shape(ShapeCircle{R: 2})` where the type of the place does not make it a
+  `Shape`, as in `s := Shape.Circle(2)`.
+- The enum, its methods and the variants need the types of the package, so goty
+  type-checks the packages that declare an enum and those that use it.
+- The names `LevelDebug`, `ShapeCircle`, `shapeArea` (with a `_` after it if it is
+  taken)... belong to the package: another declaration with the name of a variant
+  in Go is an error.
+
+### Errors
+
+Besides those of Go for what is in the declaration:
+
+| Error | When |
+|---|---|
+| `enums can only be declared outside functions` | |
+| `an enum must have variants` | |
+| `the data of a variant must have names`, `a variant without data cannot have ()` | |
+| `a variant with data cannot have a value`, `a variant of an enum with data cannot have a value` | |
+| `the name of a variant must begin with an upper case letter: ...`, `the name of the data of a variant must begin with a letter that has upper case: ...` | |
+| `variant V must have a value, as others of E do` | Only some variants have a value. |
+| `variants V and W have the same value, ...` | |
+| `the type of an enum must be an integer type, not T`, `an enum with data cannot have a type` | |
+| `an enum without data cannot have type parameters` | |
+| `the data x of V has the name of a method of E: in Go, it is the field X` | |
+| `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .goty file`, `a method M of E cannot be in a test file: ...` | |
+| `enum E has no variant V` | |
+| `E.V needs its data: E.V(x, y)`, `E.V has no data: write it without ()`, `wrong number of data for E.V: ...` | |
+| `E.V is not a type` | |
+| `cannot infer T: write the type of the enum, as in E[int].V` | |
+
+### Coverage
+
+The declaration of an enum has no statements. Its methods are measured as any
+function.
+
+### Debugger and editor
+
+In the debugger, the value of an enum is the one of its translation:
+`main.ShapeCircle {R: 2}`.
+
+In the editor, a variant is one thing in all the files: its declaration, the
+patterns, `Level.Warn` in `.goty` files and `LevelWarn` in `.go` files. So
+references finds them all, and a new name for a variant, for the data of one or
+for the enum changes each place in its way. Hover shows the declaration in goty.
+After `Level.`, completion offers the variants.
+
+## `match`
+
+```go
+name := match level {
+	Debug, Info => "ok",
+	Warn        => "careful",
+	Error       => "bad",
+}
+
+kind := match code {
+	200, 201      => "success",
+	404           => "not found",
+	c if c >= 500 => fmt.Sprint("server error ", c),
+	_             => "other",
+}
+
+match event {
+	Click(x, y) if x < 0 || y < 0 => {},
+	Click(x, y)                   => draw(x, y),
+	Key(k) => {
+		if k == "q" {
+			return nil
+		}
+		log.Println(k)
+	},
+}
+```
+
+A match expression compares a value with the patterns of its arms, from the first
+to the last, and evaluates the arm of the first one that has the value.
+
+### Syntax
+
+```ebnf
+Operand   = /* those of Go */ | MatchExpr .
+MatchExpr = "match" Expression "{" Arm { Separator Arm } [ Separator ] "}" .
+Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
+Pattern   = "_" | identifier | Variant [ "(" Name { "," Name } ")" ] | Expression .
+Variant   = [ EnumName "." ] identifier .
+Name      = identifier | "_" .
+```
+
+- `match` is not a keyword: it begins a match expression if what comes after it, on
+  the same line, cannot come after a name in Go, such as another name or a
+  literal. Before something that can, as in `match (x) { ... }` or
+  `match *p { ... }`, what decides is the first arm. In the header of an `if`, `for`
+  or `switch`, where `match(x) {` is Go, such an expression needs parentheses
+  around it: `if (match *p { 0 => true, _ => false }) { ... }`.
+- As in the header of a `switch` statement, a composite literal such as `Point{}`
+  needs parentheses in the value.
+- It is an operand, like an if expression. As a statement it can be alone.
+- `goty fmt` leaves a match on one line if it is on one line, with `,` between the
+  arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
+  consecutive lines are aligned, as the values of a composite literal.
+
+### Patterns
+
+| Pattern | It has |
+|---|---|
+| `_` | any value |
+| `x`, a name that begins with a lower case letter and that is neither a constant nor `nil` | any value, which is the variable `x` in the arm |
+| `Warn`, `Level.Warn` | that variant of the enum that the value is. The name of the enum is not necessary. |
+| `Circle(r)`, `Rect(w, _)` | that variant, whose data are variables in the arm, all of them in order; `_` for one that is not necessary |
+| `Circle`, for a variant with data | that variant, whatever its data are |
+| `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
+| `nil` | `nil`, if the value can be it |
+
+- An arm with several patterns has the values of all of them, and no variables.
+- After an `if`, the guard is a condition on the values of the pattern: if it is
+  false, the next arms have their chance.
+- The variables of a pattern must be used, as any variable of Go.
+- Each constant and each variant can be only once without a guard, and nothing can
+  go after an arm that has all the values.
+
+A match must have an arm for every value: for each variant if it is an enum, for
+`true` and `false` if it is a boolean, and one for any other value (`_` or a
+variable) in the rest. An arm with a guard does not count. So a new variant is an
+error in each match that does not expect it.
+
+If the value is not one of the variants, as `Level(7)` or a `nil` `Shape` can be,
+the match panics:
+
+```
+panic: goty: match does not cover Level(7)
+panic: goty: match does not cover Shape(<nil>)
+```
+
+### Type and value
+
+- The value is evaluated once, before the patterns. Then, only the guards that are
+  reached and the arm of the value are.
+- Used as a value, each arm has one expression, and the type follows the rules of
+  the [if expression](#type-and-value), with arms in the place of branches. An arm
+  can be a call of `panic`, which has no value.
+- As a statement, an arm is an expression that can be a statement, such as a call,
+  or a block in braces, which can have any statement. `return`, `continue` and
+  labels work as in a `switch`; a `break` without a label is for the statement around
+  the match if it is a loop, and not for the match.
+
+### Translation
+
+```go
+size := match s {
+	Circle(r) if r > 10 => "big",
+	Circle(_)           => "small",
+	Empty               => "empty",
+}
+```
+```go
+var size string
+switch tmp1 := s.(type) {
+case ShapeCircle:
+	if r := tmp1.R; r > 10 {
+		size = "big"
+	} else {
+		size = "small"
+	}
+case ShapeEmpty:
+	size = "empty"
+default:
+	panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+}
+```
+
+- A match on an enum without data, or on another value, is a `switch` on the value;
+  with guards, a `switch` without a value that has a condition in each `case`. On an
+  enum with data, it is a type switch.
+- If a guard does not fit in the cases, because it has statements of its own or
+  because a later arm has several variants, the arms become `if` statements, one
+  after the other, in a `switch` that a `break` leaves.
+- As with an if expression, a match whose value is all that a statement needs
+  (`return match ...`, `x = match ...`) goes around it, and in any other place its
+  value is in a variable.
+
+### Errors
+
+Besides those of Go for what is in it:
+
+| Error | When |
+|---|---|
+| `match is not exhaustive: missing Warn, Circle (without a guard)` | |
+| `expected '=>', found ...` | |
+| `a statement in an arm of match must be in {}` | |
+| `an arm of match cannot be a block if the match is used as a value` | |
+| `the match expression has no value: all its arms are calls of panic` | |
+| `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
+| `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
+| `a pattern can only give names to the data of a variant: to compare them, use a guard` | `Circle(2)` |
+| `a pattern with variables must be the only one of its arm: x` | |
+| `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
+| `non-boolean guard in match expression` | |
+| `duplicate pattern V in match expression` | |
+| `no value gets to this arm of match` | It is after one that has all the values. |
+
+### Coverage
+
+With `-cover`, each arm with an expression is a block with one statement, from the
+`=>` to its end. The body of an arm with a block is measured as any block.
+
+### Debugger and editor
+
+A step goes from the value to the arm that runs, through the guards that it tries.
+The variables of the pattern are among the local variables.
+
+In the editor, completion offers in the patterns the variants that have no arm, and
+the code action "Add the missing cases" adds an arm for each value that is missing:
+an empty block in a statement, or a call of `panic("unimplemented")`.

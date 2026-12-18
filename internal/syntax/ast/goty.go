@@ -35,9 +35,65 @@ type TryExpr struct {
 	Context  Expr      // what to say before the error; or nil
 }
 
+// An EnumDecl node represents the declaration of an enum:
+//
+//	enum Name[TypeParams] Type { Variants }
+type EnumDecl struct {
+	Doc        *CommentGroup // associated documentation; or nil
+	Enum       token.Pos     // position of "enum"
+	Name       *Ident
+	TypeParams *FieldList // type parameters; or nil
+	Type       Expr       // underlying type; or nil
+	Lbrace     token.Pos  // position of "{"
+	Variants   []*Variant
+	Rbrace     token.Pos // position of "}", if any (may be missing due to syntax error)
+}
+
+// A Variant node represents a variant of an enum:
+//
+//	Name(Params) = Value
+//
+// It has either data or a value, or none of them.
+type Variant struct {
+	Doc     *CommentGroup // associated documentation; or nil
+	Name    *Ident
+	Params  *FieldList    // its data; or nil
+	Assign  token.Pos     // position of "="; or token.NoPos
+	Value   Expr          // or nil
+	Comment *CommentGroup // line comments; or nil
+}
+
+// A MatchExpr node represents a match expression:
+//
+//	match X { Arms }
+type MatchExpr struct {
+	Match  token.Pos // position of "match"
+	X      Expr
+	Lbrace token.Pos // position of "{"
+	Arms   []*Arm
+	Rbrace token.Pos // position of "}", if any (may be missing due to syntax error)
+}
+
+// An Arm node represents an arm of a match expression:
+//
+//	Patterns if Guard => X
+type Arm struct {
+	Patterns []Expr
+	If       token.Pos  // position of "if"; or token.NoPos
+	Guard    Expr       // or nil
+	Arrow    token.Pos  // position of "=>"; or token.NoPos if it is missing
+	X        Expr       // the value; or nil if it is a block
+	Body     *BlockStmt // the block; or nil
+}
+
 func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
+
+func (d *EnumDecl) Pos() token.Pos  { return d.Enum }
+func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
+func (x *MatchExpr) Pos() token.Pos { return x.Match }
+func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -52,10 +108,64 @@ func (x *TryExpr) End() token.Pos {
 	}
 	return x.Question + 1
 }
+func (d *EnumDecl) End() token.Pos {
+	switch n := len(d.Variants); {
+	case d.Rbrace.IsValid():
+		return d.Rbrace + 1
+	case n > 0:
+		return d.Variants[n-1].End()
+	case d.Lbrace.IsValid():
+		return d.Lbrace + 1
+	case d.Type != nil:
+		return d.Type.End()
+	case d.TypeParams != nil:
+		return d.TypeParams.End()
+	}
+	return d.Name.End()
+}
+func (v *Variant) End() token.Pos {
+	switch {
+	case v.Value != nil:
+		return v.Value.End()
+	case v.Params != nil:
+		return v.Params.End()
+	}
+	return v.Name.End()
+}
+func (x *MatchExpr) End() token.Pos {
+	switch n := len(x.Arms); {
+	case x.Rbrace.IsValid():
+		return x.Rbrace + 1
+	case n > 0:
+		return x.Arms[n-1].End()
+	case x.Lbrace.IsValid():
+		return x.Lbrace + 1
+	}
+	return x.X.End()
+}
+func (a *Arm) End() token.Pos {
+	if a.Body != nil {
+		return a.Body.End()
+	}
+	return a.X.End()
+}
 
-func (*IfExpr) exprNode()  {}
-func (*Branch) exprNode()  {}
-func (*TryExpr) exprNode() {}
+func (*IfExpr) exprNode()    {}
+func (*Branch) exprNode()    {}
+func (*TryExpr) exprNode()   {}
+func (*MatchExpr) exprNode() {}
+
+func (*EnumDecl) declNode() {}
+
+// HasData reports whether some variant of the enum has data.
+func (d *EnumDecl) HasData() bool {
+	for _, v := range d.Variants {
+		if v.Params != nil {
+			return true
+		}
+	}
+	return false
+}
 
 // walkGoty walks the children of a node of goty's syntax. It reports whether
 // node is one.
@@ -76,6 +186,49 @@ func walkGoty(v Visitor, node Node) bool {
 		Walk(v, n.X)
 		if n.Context != nil {
 			Walk(v, n.Context)
+		}
+
+	case *EnumDecl:
+		if n.Doc != nil {
+			Walk(v, n.Doc)
+		}
+		Walk(v, n.Name)
+		if n.TypeParams != nil {
+			Walk(v, n.TypeParams)
+		}
+		if n.Type != nil {
+			Walk(v, n.Type)
+		}
+		walkList(v, n.Variants)
+
+	case *Variant:
+		if n.Doc != nil {
+			Walk(v, n.Doc)
+		}
+		Walk(v, n.Name)
+		if n.Params != nil {
+			Walk(v, n.Params)
+		}
+		if n.Value != nil {
+			Walk(v, n.Value)
+		}
+		if n.Comment != nil {
+			Walk(v, n.Comment)
+		}
+
+	case *MatchExpr:
+		Walk(v, n.X)
+		walkList(v, n.Arms)
+
+	case *Arm:
+		walkList(v, n.Patterns)
+		if n.Guard != nil {
+			Walk(v, n.Guard)
+		}
+		if n.Body != nil {
+			Walk(v, n.Body)
+		} else {
+			Walk(v, n.X)
 		}
 
 	default:

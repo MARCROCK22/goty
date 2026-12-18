@@ -880,6 +880,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.IfExpr: // goty:
 		p.ifExpr(x)
 
+	case *ast.MatchExpr: // goty:
+		p.matchExpr(x)
+
 	case *ast.TryExpr: // goty:
 		p.expr1(x.X, token.HighestPrec, depth)
 		p.setPos(x.Question)
@@ -1269,7 +1272,7 @@ func stripParens(x ast.Expr) ast.Expr {
 					strip = false // do not strip parentheses
 				}
 				return false
-			case *ast.IfExpr: // goty: its braces would be hard to tell from the statement's
+			case *ast.IfExpr, *ast.MatchExpr: // goty: their braces would be hard to tell from the statement's
 				strip = false
 				return false
 			}
@@ -1975,6 +1978,8 @@ func (p *printer) decl(decl ast.Decl) {
 		p.genDecl(d)
 	case *ast.FuncDecl:
 		p.funcDecl(d)
+	case *ast.EnumDecl: // goty:
+		p.enumDecl(d)
 	default:
 		panic("unreachable")
 	}
@@ -1990,6 +1995,8 @@ func declToken(decl ast.Decl) (tok token.Token) {
 		tok = d.Tok
 	case *ast.FuncDecl:
 		tok = token.FUNC
+	case *ast.EnumDecl: // goty:
+		tok = token.TYPE
 	}
 	return
 }

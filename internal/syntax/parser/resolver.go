@@ -515,6 +515,9 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 			r.declare(n, nil, r.pkgScope, ast.Fun, n.Name)
 		}
 
+	case *ast.EnumDecl: // goty:
+		r.enumDecl(n)
+
 	default:
 		return r
 	}

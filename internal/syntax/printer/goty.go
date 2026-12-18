@@ -51,3 +51,265 @@ func (p *printer) branch(b *ast.Branch, oneLine bool) {
 	p.setPos(b.Rbrace)
 	p.print(token.RBRACE, noExtraLinebreak)
 }
+
+// matchExpr prints a match expression: on one line if it is on one line in the
+// source, otherwise with each arm on a line of its own. A comma separates them.
+// The arrows of consecutive lines are aligned, as the values of a composite
+// literal after their keys: see exprList.
+func (p *printer) matchExpr(x *ast.MatchExpr) {
+	// save/restore composite literal nesting level
+	defer func(level int) {
+		p.level = level
+	}(p.level)
+	p.level = 0
+
+	p.setPos(x.Match)
+	p.print("match", blank)
+	switch subject := stripParens(x.X); {
+	case startsSubject(subject):
+		p.expr(subject)
+	case subject != x.X: // it had parentheses
+		p.expr(&ast.ParenExpr{Lparen: x.X.Pos(), X: subject, Rparen: x.X.End() - 1})
+	default:
+		if _, ok := subject.(*ast.ParenExpr); ok {
+			p.expr(subject)
+		} else {
+			p.expr(&ast.ParenExpr{X: subject})
+		}
+	}
+	p.print(blank)
+	p.setPos(x.Lbrace)
+	p.print(token.LBRACE)
+
+	if p.lineFor(x.Match) == p.lineFor(x.Rbrace) {
+		for i, a := range x.Arms {
+			if i > 0 {
+				p.print(token.COMMA)
+			}
+			p.print(blank)
+			p.arm(a, blank)
+		}
+		if len(x.Arms) > 0 {
+			p.print(blank)
+		}
+		p.print(noExtraLinebreak)
+		p.setPos(x.Rbrace)
+		p.print(token.RBRACE, noExtraLinebreak)
+		return
+	}
+
+	p.print(indent)
+	var sizes alignment
+	for i, a := range x.Arms {
+		size := p.headSize(a)
+		if !p.isOneLine(a) {
+			size = 0
+		}
+		if nbreaks := p.linebreak(p.lineFor(a.Pos()), 1, ignore, sizes.breaks(size) || i == 0); nbreaks > 1 {
+			sizes.reset()
+		}
+		sizes.add(size)
+		sep := vtab
+		if size == 0 {
+			sep = blank
+		}
+		p.arm(a, sep)
+		p.print(token.COMMA)
+	}
+	p.print(unindent)
+	p.linebreak(p.lineFor(x.Rbrace), 1, ignore, true)
+	p.setPos(x.Rbrace)
+	p.print(token.RBRACE)
+}
+
+// An alignment decides, with the sizes of the first columns of consecutive
+// lines, where a new section begins: see exprList, which does the same.
+type alignment struct {
+	size    int // of the previous line; 0 if it is not aligned
+	log2sum float64
+	count   int
+}
+
+// breaks reports whether a line whose first column has the given size begins a
+// section.
+func (a *alignment) breaks(size int) bool {
+	if a.size == 0 || size == 0 {
+		return true
+	}
+	const smallSize = 40
+	if a.count == 0 || a.size <= smallSize && size <= smallSize {
+		return false
+	}
+	const r = 2.5 // threshold
+	ratio := float64(size) / exp2ish(a.log2sum/float64(a.count))
+	return r*ratio <= 1 || r <= ratio
+}
+
+func (a *alignment) reset() { a.log2sum, a.count = 0, 0 }
+
+func (a *alignment) add(size int) {
+	a.size = size
+	if size > 0 {
+		a.log2sum += log2ish(float64(size))
+		a.count++
+	}
+}
+
+// startsSubject reports whether x can come after "match" without parentheses:
+// see the method of the parser with this name.
+func startsSubject(x ast.Expr) bool {
+	for {
+		switch e := x.(type) {
+		case *ast.BinaryExpr:
+			x = e.X
+		case *ast.CallExpr:
+			x = e.Fun
+		case *ast.CompositeLit:
+			x = e.Type
+		case *ast.IndexExpr:
+			x = e.X
+		case *ast.IndexListExpr:
+			x = e.X
+		case *ast.SelectorExpr:
+			x = e.X
+		case *ast.SliceExpr:
+			x = e.X
+		case *ast.TryExpr:
+			x = e.X
+		case *ast.TypeAssertExpr:
+			x = e.X
+		case *ast.BasicLit, *ast.FuncLit, *ast.FuncType, *ast.Ident, *ast.IfExpr, *ast.InterfaceType, *ast.MapType, *ast.MatchExpr, *ast.StructType:
+			return true
+		case *ast.ChanType:
+			return e.Dir != ast.RECV
+		case *ast.UnaryExpr:
+			return e.Op == token.NOT
+		default:
+			return false
+		}
+	}
+}
+
+// headSize returns the size of what an arm has before its arrow.
+func (p *printer) headSize(a *ast.Arm) int {
+	size := 0
+	for i, x := range a.Patterns {
+		if i > 0 {
+			size += len(", ")
+		}
+		size += p.nodeSize(x, 100)
+	}
+	if a.Guard != nil {
+		size += len(" if ") + p.nodeSize(a.Guard, 100)
+	}
+	return size
+}
+
+// isOneLine reports whether the arm is printed on one line.
+func (p *printer) isOneLine(a *ast.Arm) bool {
+	line := p.lineFor(a.Pos())
+	if p.headSize(a) > 100 || p.lineFor(a.Arrow) != line {
+		return false
+	}
+	if a.Body != nil {
+		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
+	}
+	return p.lineFor(a.X.Pos()) == line && p.nodeSize(a.X, infinity) <= infinity
+}
+
+// arm prints an arm of a match expression. sep is the space before the arrow.
+func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
+	p.exprList(a.Pos(), a.Patterns, 1, 0, a.Arrow, false)
+	if a.Guard != nil {
+		p.print(blank)
+		p.setPos(a.If)
+		p.print(token.IF, blank)
+		p.expr(a.Guard)
+	}
+	p.print(sep)
+	p.setPos(a.Arrow)
+	p.print(arrow{})
+	if a.Body != nil {
+		p.funcBody(p.headSize(a)+len(" =>"), blank, a.Body)
+		return
+	}
+	p.print(blank)
+	p.exprList(a.Arrow, []ast.Expr{a.X}, 1, 0, token.NoPos, false)
+}
+
+// arrow is the token "=>", for which go/token has no token.
+type arrow struct{}
+
+// enumDecl prints the declaration of an enum: on one line if it is on one line
+// in the source, otherwise with each variant on a line of its own.
+func (p *printer) enumDecl(d *ast.EnumDecl) {
+	p.setComment(d.Doc)
+	p.setPos(d.Enum)
+	p.print("enum", blank)
+	p.expr(d.Name)
+	if d.TypeParams != nil {
+		p.parameters(d.TypeParams, typeTParam)
+	}
+	if d.Type != nil {
+		p.print(blank)
+		p.expr(d.Type)
+	}
+	p.print(blank)
+	p.setPos(d.Lbrace)
+	p.print(token.LBRACE)
+
+	if p.lineFor(d.Enum) == p.lineFor(d.Rbrace) {
+		sep := token.COMMA
+		if d.HasData() {
+			sep = token.SEMICOLON
+		}
+		for i, v := range d.Variants {
+			if i > 0 {
+				p.print(sep)
+			}
+			p.print(blank)
+			p.variant(v, blank)
+		}
+		p.print(blank, noExtraLinebreak)
+		p.setPos(d.Rbrace)
+		p.print(token.RBRACE, noExtraLinebreak)
+		return
+	}
+
+	p.print(indent, formfeed)
+	var line int
+	for i, v := range d.Variants {
+		if i > 0 {
+			p.linebreak(p.lineFor(v.Pos()), 1, ignore, p.linesFrom(line) > 0)
+		}
+		p.setComment(v.Doc)
+		p.recordLine(&line)
+		p.variant(v, vtab)
+		if v.Comment != nil {
+			if v.Value == nil {
+				p.print(vtab)
+			}
+			p.print(vtab)
+			p.setComment(v.Comment)
+		}
+	}
+	p.print(unindent, formfeed)
+	p.setPos(d.Rbrace)
+	p.print(token.RBRACE)
+}
+
+// variant prints a variant of an enum, without its comments. sep is the space
+// before the "=", which are aligned if each variant is on its line.
+func (p *printer) variant(v *ast.Variant, sep whiteSpace) {
+	p.setPos(v.Pos())
+	p.expr(v.Name)
+	if v.Params != nil {
+		p.parameters(v.Params, funcParam)
+	}
+	if v.Value != nil {
+		p.print(sep)
+		p.setPos(v.Assign)
+		p.print(token.ASSIGN, blank)
+		p.expr(v.Value)
+	}
+}

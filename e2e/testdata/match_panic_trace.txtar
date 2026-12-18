@@ -1,0 +1,58 @@
+# A value that no arm covers panics at the end of the match, and a panic in an arm is at its
+# place.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.goty --
+package main
+
+import "fmt"
+
+enum Level { Low, High }
+
+enum Shape { Circle(r float64), Empty }
+
+func name(l Level) string {
+	return match l {
+		Low => "low"
+		High => "high"
+	}
+}
+
+func area(s Shape) float64 {
+	return match s {
+		Circle(r) => r
+		Empty => 0
+	}
+}
+
+func try(f func()) {
+	defer func() { fmt.Println(recover()) }()
+	f()
+}
+
+func main() {
+	try(func() { area(nil) })
+	var m map[string]int
+	match Level.High {
+		Low => {}
+		High => {
+			fmt.Println("high")
+		}
+	}
+	try(func() { match m["x"] { 0 => { m["x"] = 1 }, _ => {} } })
+	fmt.Println(name(7))
+}
+-- want/stdout --
+goty: match does not cover Shape(<nil>)
+high
+assignment to entry in nil map
+-- match/stderr --
+^panic: goty: match does not cover Level\(7\)$
+^main\.name\(
+^\t\$WORK/main\.goty:13
+^main\.main\(
+^\t\$WORK/main\.goty:38

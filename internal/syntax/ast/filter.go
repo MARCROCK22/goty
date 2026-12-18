@@ -240,6 +240,8 @@ func filterDecl(decl Decl, f Filter, export bool) bool {
 		return len(d.Specs) > 0
 	case *FuncDecl:
 		return f(d.Name.Name)
+	case *EnumDecl: // goty:
+		return f(d.Name.Name)
 	}
 	return false
 }

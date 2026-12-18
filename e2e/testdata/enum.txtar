@@ -1,0 +1,155 @@
+# Enums and match, in a program of several packages. Only some of its files have
+# goty's own syntax: others name the variants, or declare methods.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- levels/level.goty --
+// Package levels has enums.
+package levels
+
+// A Level says how bad something is.
+enum Level {
+	Debug // nothing
+	Info
+	Warn
+	Error
+}
+
+// An Option is a value, or none.
+enum Option[T any] {
+	Some(value T)
+	None
+}
+
+enum Code uint8 {
+	OK       = 20
+	NotFound = 44
+}
+-- levels/find.goty --
+package levels
+
+func Find(list []Level, l Level) Option[int] {
+	for i, x := range list {
+		if x == l {
+			return Option.Some(i)
+		}
+	}
+	return Option.None
+}
+
+func (o Option[T]) Or(v T) T {
+	if o, ok := o.(OptionSome[T]); ok {
+		return o.Value
+	}
+	return v
+}
+-- alias/alias.go --
+package alias
+
+import "example.com/m/levels"
+
+type (
+	Severity = levels.Level
+	Maybe[T any] = levels.Option[T]
+)
+
+var Worst = levels.LevelError
+-- shape.goty --
+package main
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+func (s Shape) Scale(k float64) Shape {
+	return match s {
+		Circle(r) => Shape.Circle(r * k)
+		Rect(w, h) => Shape.Rect(w * k, h * k)
+		Empty => s
+	}
+}
+
+func name(s Shape) string {
+	return match s {
+		Circle(r) if r > 10 => "big circle"
+		Circle(_) => "circle"
+		Rect(w, h) if w == h => "square"
+		Rect => "rect"
+		Empty => "empty"
+	}
+}
+
+func describe(n int) string {
+	return match n {
+		0 => "zero"
+		1, 2 => "few"
+		_ if n < 0 => "negative"
+		_ => "many"
+	}
+}
+-- area.goty --
+package main
+
+import "math"
+
+// Area has no syntax of goty: that Shape is an enum is in another file.
+func (s Shape) Area() float64 {
+	switch s := s.(type) {
+	case ShapeCircle:
+		return math.Pi * s.R * s.R
+	case ShapeRect:
+		return s.W * s.H
+	}
+	return 0
+}
+-- main.goty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/alias"
+	"example.com/m/levels"
+)
+
+func main() {
+	fmt.Println(levels.Level.Warn, levels.Level(9), alias.Severity.Info, alias.Worst == levels.Level.Error)
+	list := []levels.Level{levels.Level.Info, levels.Level.Debug}
+	fmt.Println(levels.Find(list, levels.Level.Debug).Or(-1), levels.Find(list, alias.Severity.Warn).Or(-1))
+	var m alias.Maybe[string] = alias.Maybe[string].None
+	fmt.Println(m.Or("nothing"), levels.Code.NotFound, uint8(levels.Code.OK))
+	shapes := []Shape{Shape.Circle(1), Shape.Rect(2, 2), Shape.Rect(2, 3), Shape.Empty}
+	for _, s := range shapes {
+		fmt.Printf("%s %.2f %.2f\n", name(s), s.Area(), s.Scale(10).Area())
+	}
+	count()
+}
+-- count.go --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/levels"
+)
+
+func count() {
+	for l := levels.LevelDebug; l <= levels.LevelError; l++ {
+		fmt.Print(l, " ")
+	}
+	var s Shape = ShapeCircle{R: 2}
+	fmt.Printf("%.1f %s\n", s.Area(), describe(2))
+}
+-- want/stdout --
+Warn Level(9) Info true
+1 -1
+nothing NotFound 20
+circle 3.14 314.16
+square 4.00 400.00
+rect 6.00 600.00
+empty 0.00 0.00
+Debug Info Warn Error 12.6 few

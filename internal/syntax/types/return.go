@@ -32,6 +32,7 @@ func (check *Checker) isTerminating(s ast.Stmt, label string) bool {
 		if call, ok := ast.Unparen(s.X).(*ast.CallExpr); ok && check.isPanic[call] {
 			return true
 		}
+		return check.isTerminatingMatch(s) // goty:
 
 	case *ast.ReturnStmt:
 		return true
@@ -112,7 +113,10 @@ func hasBreak(s ast.Stmt, label string, implicit bool) bool {
 	default:
 		panic("unreachable")
 
-	case *ast.BadStmt, *ast.DeclStmt, *ast.EmptyStmt, *ast.ExprStmt,
+	case *ast.ExprStmt: // goty:
+		return hasBreakList(armStmts(s), label, implicit)
+
+	case *ast.BadStmt, *ast.DeclStmt, *ast.EmptyStmt,
 		*ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
 		*ast.DeferStmt, *ast.ReturnStmt:
 		// no chance

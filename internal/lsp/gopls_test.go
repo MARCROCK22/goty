@@ -226,10 +226,11 @@ func (c *lspClient) initialize(dirs ...string) {
 				"codeAction": map[string]any{
 					"dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
 				},
+				"completion":     map[string]any{"completionItem": map[string]any{"snippetSupport": true}},
 				"documentSymbol": map[string]any{"hierarchicalDocumentSymbolSupport": true},
 				"semanticTokens": map[string]any{
 					"requests":       map[string]any{"range": true, "full": true},
-					"tokenTypes":     []string{"namespace", "type", "parameter", "variable", "function", "keyword", "string", "number", "operator", "comment"},
+					"tokenTypes":     []string{"namespace", "type", "parameter", "variable", "property", "function", "method", "keyword", "string", "number", "operator", "comment"},
 					"tokenModifiers": []string{"definition"},
 					"formats":        []string{"relative"},
 				},

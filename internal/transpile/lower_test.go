@@ -62,13 +62,7 @@ func (i *stdImporter) Import(path string) (*types.Package, error) {
 
 // typecheck type-checks a package of one file.
 func typecheck(src *transpile.Source, fset *token.FileSet) (*transpile.Types, error) {
-	info := &types.Info{
-		Types:     make(map[ast.Expr]types.TypeAndValue),
-		Defs:      make(map[*ast.Ident]types.Object),
-		Uses:      make(map[*ast.Ident]types.Object),
-		Implicits: make(map[ast.Node]types.Object),
-		Scopes:    make(map[ast.Node]*types.Scope),
-	}
+	info := transpile.NewInfo()
 	var errs []error
 	conf := types.Config{
 		Importer: &stdImporter{fset, make(map[string]*types.Package)},

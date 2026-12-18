@@ -41,6 +41,9 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		return
 	}
 	l.markAt(s.Pos())
+	if name := l.labels[s]; name != "" {
+		l.label = gen(name+": ", l.offset(s.Pos()))
+	}
 	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
@@ -53,6 +56,11 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	case *ast.BlockStmt:
 		l.block(s)
 	case *ast.BranchStmt:
+		if s.Label == nil {
+			l.copy(s.Pos(), s.End())
+			l.gen(" "+l.breaks[s], s.End())
+			return
+		}
 		l.copy(s.Pos(), s.Label.Pos())
 		l.gen(l.gotos[s], s.Label.Pos())
 	case *ast.DeclStmt:
@@ -61,6 +69,12 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		switch x := ast.Unparen(s.X).(type) {
 		case *ast.IfExpr:
 			l.fail(s) // not used
+		case *ast.MatchExpr:
+			if l.isMatchStmt(x) {
+				l.match(x, sink{}, true)
+				return
+			}
+			l.fail(s)
 		case *ast.TryExpr:
 			if l.hoists[x] {
 				l.tryStmt(x)
@@ -127,10 +141,19 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	case *ast.DeferStmt:
 		list = append(list, s.Call)
 	case *ast.ExprStmt:
-		if x, ok := ast.Unparen(s.X).(*ast.TryExpr); ok && l.hoists[x] { // in the header of a statement
-			l.tryStmt(x)
-			l.gen("; ", s.End())
-			return nil
+		switch x := ast.Unparen(s.X).(type) { // in the header of a statement
+		case *ast.MatchExpr:
+			if l.isMatchStmt(x) {
+				l.match(x, sink{}, true)
+				l.gen("; ", s.End())
+				return nil
+			}
+		case *ast.TryExpr:
+			if l.hoists[x] {
+				l.tryStmt(x)
+				l.gen("; ", s.End())
+				return nil
+			}
 		}
 		list = append(list, s.X)
 	case *ast.GoStmt:
@@ -164,8 +187,8 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	if last < 0 {
 		return false
 	}
-	e, ok := ast.Unparen(list[last]).(*ast.IfExpr)
-	if !ok {
+	e := branching(list[last])
+	if e == nil {
 		return false
 	}
 	for _, x := range list[last+1:] {
@@ -183,8 +206,9 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 
 	var head code
 	pos := s.Pos()
-	_, isReturn := s.(*ast.ReturnStmt)
-	if isReturn = isReturn && l.mode == Build; isReturn {
+	_, returns := s.(*ast.ReturnStmt)
+	isReturn := returns && l.mode == Build
+	if isReturn {
 		pos = list[0].Pos()
 	}
 	for _, x := range list[:last] {
@@ -194,7 +218,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	}
 	head = append(head, l.source(pos, list[last].Pos())...)
 	tail := l.source(list[last].End(), s.End())
-	l.ifExpr(e, func(v ast.Expr, c code) {
+	l.branches(e, sink{returns: returns, use: func(v ast.Expr, c code) {
 		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && l.same(a.Lhs[0], v) {
 			// x = if c { x } else { y }. go vet would not like x = x.
 			if _, ok := a.Lhs[0].(*ast.Ident); ok {
@@ -217,13 +241,13 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		l.add(c)
 		l.add(tail)
 		head, tail = head.repeat(), tail.repeat()
-	})
+	}})
 	return true
 }
 
 // declaredIn returns the names of the variables that e declares and that the
 // code to use one of its values could see.
-func declaredIn(e *ast.IfExpr) map[string]bool {
+func declaredIn(e ast.Expr) map[string]bool {
 	names := make(map[string]bool)
 	var add func(ast.Expr)
 	add = func(e ast.Expr) {
@@ -242,10 +266,38 @@ func declaredIn(e *ast.IfExpr) map[string]bool {
 				add(e.Then)
 			}
 			add(e.Else)
+		case *ast.MatchExpr:
+			for _, a := range e.Arms {
+				for _, id := range patternVars(a) {
+					names[id.Name] = true
+				}
+				if a.X != nil {
+					add(a.X)
+				}
+			}
 		}
 	}
 	add(e)
 	return names
+}
+
+// patternVars returns the names in the patterns of a that can be variables.
+func patternVars(a *ast.Arm) []*ast.Ident {
+	var list []*ast.Ident
+	add := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && id.Name != "_" {
+			list = append(list, id)
+		}
+	}
+	for _, p := range a.Patterns {
+		add(p)
+		if call, ok := p.(*ast.CallExpr); ok {
+			for _, arg := range call.Args {
+				add(arg)
+			}
+		}
+	}
+	return list
 }
 
 // same reports whether x and y are written in the same way.
@@ -299,8 +351,8 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 // typ is the code for its type if the source has it. declareVar reports whether
 // it has written the declaration.
 func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
-	x, ok := ast.Unparen(e).(*ast.IfExpr)
-	if !ok || !l.hoists[x] || id.Name == "_" || mentions(x, id.Name) {
+	x := branching(e)
+	if x == nil || !l.hoists[x] || id.Name == "_" || mentions(x, id.Name) {
 		return false
 	}
 	if typ == nil {
@@ -315,7 +367,9 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 	l.gen(" ", id.End())
 	l.add(typ)
 	l.gen("; ", id.End())
-	l.ifExpr(x, func(v ast.Expr, c code) {
+	defer func(saved []string) { l.hiding = saved }(l.hiding)
+	l.hiding = append(l.hiding[:len(l.hiding):len(l.hiding)], id.Name)
+	l.branches(x, sink{use: func(v ast.Expr, c code) {
 		if l.mode == Build {
 			// For a debugger, the assignment is where the value is.
 			l.gen(id.Name, v.Pos())
@@ -324,7 +378,7 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 		}
 		l.gen(" = ", v.Pos())
 		l.add(c)
-	})
+	}})
 	return true
 }
 

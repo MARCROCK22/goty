@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"goty/internal/transpile"
@@ -27,6 +30,13 @@ type pending struct {
 	exact bool
 	// positions are those of a selectionRange request.
 	positions []position
+	// hover and completions are what goty-lsp adds to the answer.
+	hover       *enumHover
+	completions []any
+	// added are the names of the package that only the translations have.
+	added []string
+	// enum is the enum that a rename is about, once gopls answers, if any.
+	enum *enumRename
 }
 
 // errAddedCode is the answer to a request for a change that goty-lsp cannot
@@ -35,32 +45,50 @@ var errAddedCode = errors.New("goty-lsp cannot make this change: it is in code t
 
 // mapRequest returns body, a request of the editor with the names that gopls
 // knows, with the positions that it knows, and remembers it for the response.
-// It reports false if it does not have to go to gopls, because the answer is
-// null.
-func (p *proxy) mapRequest(m message, body []byte) ([]byte, bool) {
+// It reports false if it does not have to go to gopls, which does not have what
+// it is about. Then it returns the answer.
+func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok bool) {
+	q := &pending{method: m.Method, exact: true}
+	switch m.Method {
+	case "textDocument/hover":
+		q.hover = p.enumHover(m)
+	case "textDocument/completion":
+		q.completions = p.enumCompletions(m)
+	case "textDocument/signatureHelp":
+		if answer := p.variantSignature(m); answer != nil {
+			return nil, answer, false
+		}
+	}
 	p.mu.Lock()
-	q := &pending{method: m.Method, all: p.translations, exact: true}
+	q.all = p.translations
 	enc := p.enc
 	p.mu.Unlock()
 	if len(q.all) == 0 {
-		return body, true
+		return body, nil, true
 	}
 	v, ok := decode(body)
 	msg, _ := v.(map[string]any)
 	params, _ := msg["params"].(map[string]any)
 	if !ok || params == nil {
-		return body, true
+		return body, nil, true
 	}
 	for _, key := range []string{"textDocument", "item"} {
 		if doc, ok := params[key].(map[string]any); ok {
 			uri, _ := doc["uri"].(string)
 			q.tr = q.find(uri)
+			if m.Method == "textDocument/completion" {
+				for path, tr := range q.all {
+					if filepath.Dir(path) == filepath.Dir(pathFromURI(uri)) {
+						q.added = append(q.added, tr.added...)
+					}
+				}
+			}
 		}
 	}
 	if q.tr != nil {
 		if pos, ok := positionIn(object(params["position"])); ok {
 			if _, exact := q.tr.toOut(textRange{pos, pos}, enc); !exact {
-				return nil, false
+				return nil, addCompletions(nil, q.completions), false
 			}
 		}
 		region, hasRegion := rangeIn(object(params["range"]))
@@ -72,6 +100,12 @@ func (p *proxy) mapRequest(m message, body []byte) ([]byte, bool) {
 			pos, _ := positionIn(object(e))
 			q.positions = append(q.positions, pos)
 		}
+		if name, ok := params["newName"].(string); ok {
+			pos, _ := positionIn(object(params["position"]))
+			if n := q.tr.nameAt(pos, enc); n != nil {
+				params["newName"] = q.tr.renamed(n, name)
+			}
+		}
 		w := &mapper{enc: enc, find: q.find}
 		w.object(params, q.tr)
 		if hasRegion && (m.Method == "textDocument/inlayHint" || m.Method == "textDocument/semanticTokens/range") {
@@ -82,7 +116,7 @@ func (p *proxy) mapRequest(m message, body []byte) ([]byte, bool) {
 	p.mu.Lock()
 	p.pending[string(m.ID)] = q
 	p.mu.Unlock()
-	return body, true
+	return body, nil, true
 }
 
 func (q *pending) find(uri string) *translation { return q.all[pathFromURI(uri)] }
@@ -104,30 +138,49 @@ func encode(msg any, body []byte) []byte {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
-// mapResponse returns body, a response of gopls, with the editor's positions.
-func (p *proxy) mapResponse(m message, body []byte) []byte {
+// mapResponse returns body, a response of gopls, with the editor's positions. If
+// it takes more requests to gopls, it returns a function that makes them and
+// returns the response.
+func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []byte) {
 	p.mu.Lock()
 	q := p.pending[string(m.ID)]
 	delete(p.pending, string(m.ID))
 	enc := p.enc
 	p.mu.Unlock()
-	if q == nil || len(m.Result) == 0 || string(m.Result) == "null" {
-		return body
+	if q == nil || len(m.Error) > 0 {
+		return body, nil
 	}
-	if q.tr == nil && !bytes.Contains(m.Result, []byte(`.go"`)) {
-		return body // nothing about a file of goty
+	if isNull(m.Result) {
+		if len(q.completions) == 0 {
+			return body, nil
+		}
+		return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": addCompletions(nil, q.completions)}, body), nil
 	}
-	result, ok := decode(m.Result)
+	if q.tr == nil && q.added == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+		return body, nil // nothing about a file of goty
+	}
+	data := []byte(m.Result)
+	if q.method != "textDocument/completion" && bytes.Contains(data, []byte(transpile.EditorMethod)) {
+		data = withoutInterfaces(data)
+	}
+	result, ok := decode(data)
 	if !ok {
-		return body
+		return body, nil
 	}
-	response := map[string]any{"jsonrpc": "2.0", "id": m.ID}
-	if result, err := q.mapResult(result, enc); err != nil {
-		response["error"] = map[string]any{"code": 0, "message": err.Error()}
-	} else {
-		response["result"] = result
+	respond := func(result any, err error) []byte {
+		response := map[string]any{"jsonrpc": "2.0", "id": m.ID}
+		if err != nil {
+			response["error"] = map[string]any{"code": 0, "message": err.Error()}
+		} else {
+			response["result"] = result
+		}
+		return encode(response, body)
 	}
-	return encode(response, body)
+	result, err := q.mapResult(result, enc)
+	if err == nil && q.enum != nil {
+		return nil, func() []byte { return respond(p.renameVariants(result, q.enum, q.all, enc)) }
+	}
+	return respond(result, err), nil
 }
 
 // markCanceled returns body, a response of gopls, with the error code that says
@@ -173,6 +226,10 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		if _, ok := w.value(result, q.tr); !ok {
 			delete(obj, "range")
 		}
+		if text := object(obj["contents"]); q.hover != nil && text["kind"] == "markdown" {
+			s, _ := text["value"].(string)
+			text["value"] = q.hover.describe(s)
+		}
 		return result, nil
 
 	case "textDocument/completion":
@@ -188,15 +245,23 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			label, _ := object(item)["label"].(string)
 			w.inexact = false
 			item, _ := w.value(item, q.tr)
-			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) {
+			name, _, _ := strings.Cut(label, "(")
+			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)
 			}
 		}
 		if obj == nil {
-			return kept, nil
+			return addCompletions(kept, q.completions), nil
 		}
 		obj["items"] = kept
-		return obj, nil
+		return addCompletions(obj, q.completions), nil
+
+	case "textDocument/documentSymbol":
+		list := w.list(list, q.tr)
+		if q.tr != nil {
+			list = q.tr.enumSymbols(list, enc)
+		}
+		return list, nil
 
 	case "textDocument/codeAction":
 		kept := make([]any, 0, len(list))
@@ -224,17 +289,28 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			return result, nil
 		}
 
+	case "textDocument/prepareRename":
+		if r, ok := rangeIn(object(obj["range"])); ok && q.tr != nil {
+			if n := q.tr.nameInOut(r, enc); n != nil {
+				obj["placeholder"] = string(q.tr.src[n.src:n.srcEnd])
+			}
+		}
+
 	case "textDocument/rename":
 		w.names = true
 	}
 
 	result, ok := w.value(result, q.tr)
+	if w.badName != "" {
+		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
+	}
 	if w.inexact {
 		return nil, errAddedCode
 	}
 	if !ok {
 		return nil, nil
 	}
+	q.enum = w.enum
 	return result, nil
 }
 

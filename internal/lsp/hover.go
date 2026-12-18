@@ -1,0 +1,154 @@
+package lsp
+
+import (
+	"encoding/json"
+	"go/token"
+	"regexp"
+	"strings"
+
+	"goty/internal/syntax/ast"
+	"goty/internal/syntax/types"
+	"goty/internal/transpile"
+)
+
+// What gopls says about an enum is about its translation. goty-lsp puts the
+// declaration of the enum in the place of the one of gopls, and leaves the rest:
+// the documentation, the methods and the link.
+
+// An enumHover is what goty-lsp knows about the enum, or the variant of one, that
+// a hover request is about.
+type enumHover struct {
+	decl    string // as in the source
+	variant bool
+}
+
+// enumHover returns what to say in the answer to a hover request, or nil if it
+// is not about an enum, or goty-lsp does not know its types yet.
+func (p *proxy) enumHover(m message) *enumHover {
+	d, info, at := p.typesAt(m.Params)
+	if info == nil {
+		return nil
+	}
+	src := p.parse(d)
+	id := identAt(src.AST, at)
+	if id == nil {
+		return nil
+	}
+	obj := info.Info.Uses[id]
+	if obj == nil {
+		obj = info.Info.Defs[id]
+	}
+	prefix := ""
+	if obj != nil && obj.Pkg() != nil && obj.Pkg() != info.Pkg {
+		prefix = obj.Pkg().Name() + "."
+	}
+	if v := types.VariantOf(obj); v != nil && v.Name() == id.Name {
+		text := prefix + v.Enum().Obj().Name() + "." + p.sourceOf(v.Decl())
+		if c, ok := obj.(*types.Const); ok && v.Decl().Value == nil {
+			text += " = " + c.Val().ExactString()
+		}
+		return &enumHover{decl: text, variant: true}
+	}
+	if name, ok := obj.(*types.TypeName); ok && !name.IsAlias() {
+		if e := types.EnumOf(name.Type()); e != nil && e.Obj() == name {
+			return &enumHover{decl: p.sourceOf(e.Decl())}
+		}
+	}
+	return nil
+}
+
+// typesAt returns the open document that a request with a position is about, the
+// types of its package, and the position in the source. The types are nil if
+// goty-lsp does not know them, because the translation of the document does not
+// depend on them or because they are not there yet.
+func (p *proxy) typesAt(params json.RawMessage) (*document, *transpile.Types, token.Pos) {
+	var v struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+		Position position `json:"position"`
+	}
+	if json.Unmarshal(params, &v) != nil {
+		return nil, nil, token.NoPos
+	}
+	p.mu.Lock()
+	d := p.docs[pathFromURI(v.TextDocument.URI)]
+	p.mu.Unlock()
+	if d == nil || !p.isVirtual(d) || !p.types.needs(d) {
+		return nil, nil, token.NoPos
+	}
+	src := p.parse(d)
+	info, _ := p.types.info(d)
+	if info == nil || info.Info.Scopes[src.AST] == nil {
+		return nil, nil, token.NoPos
+	}
+	return d, &info.Types, src.File.Pos(offset(src.Src, v.Position, p.encoding()))
+}
+
+// sourceOf returns the source of n, a node in some file of the workspace.
+func (p *proxy) sourceOf(n ast.Node) string {
+	f := p.types.fset.File(n.Pos())
+	if f == nil {
+		return ""
+	}
+	p.mu.Lock()
+	d := p.docs[f.Name()]
+	p.mu.Unlock()
+	if d == nil || d.parsed == nil || d.parsed.File != f {
+		return ""
+	}
+	return string(d.parsed.Src[f.Offset(n.Pos()):f.Offset(n.End())])
+}
+
+// identAt returns the name that has a position, or ends there, or nil.
+func identAt(file *ast.File, at token.Pos) *ast.Ident {
+	var found *ast.Ident
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil || found != nil || n.Pos() > at || n.End() < at {
+			return false
+		}
+		if id, ok := n.(*ast.Ident); ok {
+			found = id
+		}
+		return true
+	})
+	return found
+}
+
+var methodList = regexp.MustCompile("(?s)(?:^|\n\n\n)```go\nfunc \\(.*\n```$")
+
+// describe returns text, what gopls says about the Go code for an enum, in
+// Markdown.
+func (h *enumHover) describe(text string) string {
+	const separator = "\n\n---\n\n"
+	parts := strings.Split(text, separator)
+	if !strings.HasPrefix(parts[0], "```go\n") || h.decl == "" {
+		return text
+	}
+	parts[0] = "```goty\n" + h.decl + "\n```"
+	if h.variant {
+		// It has no methods of its own.
+		kept := parts[:1]
+		for _, s := range parts[1:] {
+			if s = methodList.ReplaceAllString(s, ""); s != "" {
+				kept = append(kept, s)
+			}
+		}
+		parts = kept
+	}
+	return strings.Join(parts, separator)
+}
+
+// The interfaces that the translation of an enum with data has for its methods
+// are in JSON from gopls with other names, or without them in the declaration of
+// the enum.
+var (
+	methodInterface = regexp.MustCompile(transpile.EditorMethod + `([^` + transpile.EditorMethodSep + `]+)` + transpile.EditorMethodSep + `[\pL\p{Nd}_]+`)
+	embeddedMethod  = regexp.MustCompile(`(?:\\t|    )+` + transpile.EditorMethod + `[\pL\p{Nd}_]+(?:\[[^\]"]*\])?\\n`)
+)
+
+// withoutInterfaces returns data, JSON from gopls, without the names of those
+// interfaces.
+func withoutInterfaces(data []byte) []byte {
+	return methodInterface.ReplaceAll(embeddedMethod.ReplaceAll(data, nil), []byte("$1"))
+}

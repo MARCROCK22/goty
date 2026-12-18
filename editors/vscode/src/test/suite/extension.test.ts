@@ -94,7 +94,18 @@ suite('goty', () => {
 				return editor.document.getText().replaceAll('\r\n', '\n') === want ? true : undefined;
 			}, 30_000);
 		} finally {
-			await vscode.workspace.fs.writeFile(uri, before);
+			// On Windows, a process that reads the file at this time makes it fail.
+			await waitFor(`${uri.path} restored`, async () => {
+				try {
+					await vscode.workspace.fs.writeFile(uri, before);
+					return true;
+				} catch (e) {
+					if (String(e).includes('EBUSY')) {
+						return undefined;
+					}
+					throw e;
+				}
+			}, 30_000);
 			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 		}
 	}

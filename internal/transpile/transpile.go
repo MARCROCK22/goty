@@ -64,6 +64,10 @@ type Result struct {
 	// Marks has the places that Insertions cannot find with Map.
 	Marks []Mark
 
+	// Added has, for an Editor translation, the names of functions and methods
+	// that are not in the source.
+	Added []string
+
 	// Errors has, for an Editor translation, what makes a Build translation
 	// fail and is neither a syntax error nor one of the type checker.
 	Errors scanner.ErrorList
@@ -75,10 +79,10 @@ type Mark struct{ Src, Out int }
 
 // Insertions returns the offsets in the translation where to write a
 // statement that has to run before the code at an offset of the source: that of
-// a statement of a block, or the one after "{", ":" or "else". There are several
-// if the translation repeats the code. For an if expression outside functions,
-// the statement goes at the beginning of the function that the translation has
-// for it.
+// a statement of a block, that of the expression of an arm of match, or the one
+// after "{", ":" or "else". There are several if the translation repeats the
+// code. For an if or match expression outside functions, the statement goes at
+// the beginning of the function that the translation has for it.
 func (r *Result) Insertions(off int) []int {
 	var list []int
 	for _, m := range r.Marks {
@@ -155,13 +159,13 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 			return nil, fmt.Errorf("transpile: file name %q contains */", f.Name)
 		}
 	}
-	if !f.HasGoty() {
+	if !f.HasGoty() && (t == nil || f.Err != nil && mode != Editor) {
 		return f.render(code{{kind: copied, start: f.skipFor(mode), end: len(f.Src)}}, mode), nil
 	}
 	if f.Err != nil && mode != Editor {
 		return nil, f.Err
 	}
-	pieces, problems, err := f.lower(mode, t)
+	pieces, added, problems, err := f.lower(mode, t)
 	var le *lowerError
 	if errors.As(err, &le) {
 		return nil, f.errorList([]*lowerError{le})
@@ -171,6 +175,7 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	}
 	r := f.render(pieces, mode)
 	r.Errors = f.errorList(problems)
+	r.Added = added
 	return r, nil
 }
 

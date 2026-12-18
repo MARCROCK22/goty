@@ -27,6 +27,8 @@ type declInfo struct {
 	inherited bool          // if set, the init expression is inherited from a previous constant declaration
 	tdecl     *ast.TypeSpec // type declaration, or nil
 	fdecl     *ast.FuncDecl // func declaration, or nil
+	enum      *Enum         // goty: the enum that declares it, or nil
+	variant   *Variant      // goty: if it is a variant of the enum, or nil
 
 	// The deps field tracks initialization expression dependencies.
 	deps map[Object]bool // lazily initialized
@@ -397,6 +399,8 @@ func (check *Checker) collectObjects() {
 			case typeDecl:
 				obj := NewTypeName(d.spec.Name.Pos(), pkg, d.spec.Name.Name, nil)
 				check.declarePkgObj(d.spec.Name, obj, &declInfo{file: fileScope, version: check.version, tdecl: d.spec})
+			case enumDecl: // goty:
+				check.collectEnum(d.decl, fileScope)
 			case funcDecl:
 				name := d.decl.Name.Name
 				obj := NewFunc(d.decl.Name.Pos(), pkg, name, nil) // signature set later
@@ -587,7 +591,14 @@ func (check *Checker) resolveBaseTypeName(ptr bool, name *ast.Ident) (ptr_ bool,
 		}
 
 		// we're done if tdecl describes a defined type (not an alias)
-		tdecl := check.objMap[tname].tdecl // must exist for objects in package scope
+		d := check.objMap[tname] // must exist for objects in package scope
+		if d.enum != nil {       // goty: there are no methods of variants
+			if d.variant != nil {
+				break
+			}
+			return ptr, tname
+		}
+		tdecl := d.tdecl
 		if !tdecl.Assign.IsValid() {
 			return ptr, tname
 		}
@@ -670,7 +681,7 @@ func (check *Checker) packageObjects() {
 		// phase 1: non-alias type declarations
 		for _, obj := range check.objList {
 			if tname, _ := obj.(*TypeName); tname != nil {
-				if check.objMap[tname].tdecl.Assign.IsValid() {
+				if check.objMap[tname].isAlias() {
 					aliasList = append(aliasList, tname)
 				} else {
 					check.objDecl(obj)

@@ -7,7 +7,8 @@ Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
   with a single gopls: diagnostics, hover, go to definition, references, rename,
   completion and the rest of gopls also in `.goty` files, which are formatted
   with `goty fmt` (on save, as vscode-go does with `.go` files).
-- The code action "Convert error check to ?".
+- The code actions "Convert error check to ?" and "Add the missing cases" (to a
+  `match`), and the variants of enums in completion.
 - Debugging of `.goty` files with the debugger of vscode-go (Delve).
 
 It needs `goty` and `goty-lsp` (`go install ./cmd/goty ./cmd/goty-lsp` in goty's

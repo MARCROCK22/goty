@@ -13,12 +13,15 @@ func (l *lowerer) expr(e ast.Expr) code {
 	if !l.changes[e] {
 		return l.source(e.Pos(), e.End())
 	}
+	if l.isVariant(e) {
+		return l.variant(e, l.values(variantData(e)))
+	}
 	switch e := e.(type) {
-	case *ast.IfExpr:
+	case *ast.IfExpr, *ast.MatchExpr:
 		if l.closures || l.mode == reference {
 			return l.closure(e)
 		}
-		return l.ifTemp(e)
+		return l.branchTemp(e)
 	case *ast.TryExpr:
 		if l.closures || l.mode == reference {
 			return l.closure(e)
@@ -31,7 +34,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 		})
 	case *ast.ParenExpr:
 		switch x := ast.Unparen(e).(type) {
-		case *ast.IfExpr, *ast.TryExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
 			return l.expr(x)
 		}
 	case *ast.BinaryExpr:
@@ -48,6 +51,18 @@ func (l *lowerer) expr(e ast.Expr) code {
 // are evaluated one after the other, with their code in their place. It writes
 // the statements that must run before.
 func (l *lowerer) operands(from, to token.Pos, list []ast.Expr) code {
+	var c code
+	for i, v := range l.values(list) {
+		c = append(c, l.source(from, list[i].Pos())...)
+		c = append(c, v...)
+		from = list[i].End()
+	}
+	return append(c, l.source(from, to)...)
+}
+
+// values returns the code for each of the expressions of list, which are
+// evaluated one after the other. It writes the statements that must run before.
+func (l *lowerer) values(list []ast.Expr) []code {
 	last := -1 // the last one that moves something out
 	if !l.closures {
 		for i, e := range list {
@@ -56,17 +71,15 @@ func (l *lowerer) operands(from, to token.Pos, list []ast.Expr) code {
 			}
 		}
 	}
-	var c code
+	codes := make([]code, len(list))
 	for i, e := range list {
-		c = append(c, l.source(from, e.Pos())...)
 		if i < last {
-			c = append(c, l.evaluate(e)...)
+			codes[i] = l.evaluate(e)
 		} else {
-			c = append(c, l.expr(e)...)
+			codes[i] = l.expr(e)
 		}
-		from = e.End()
 	}
-	return append(c, l.source(from, to)...)
+	return codes
 }
 
 // operandsOf returns the operands of e, in the order of their evaluation, which
@@ -114,8 +127,15 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 	if !l.ordered(e) {
 		return l.expr(e)
 	}
+	if l.isVariant(e) {
+		var data []code
+		for _, x := range variantData(e) {
+			data = append(data, l.evaluate(x))
+		}
+		return l.variant(e, data)
+	}
 	switch x := ast.Unparen(e).(type) {
-	case *ast.IfExpr, *ast.TryExpr:
+	case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
 		return l.expr(x)
 	case *ast.CallExpr:
 		if !l.isPure(x) {
@@ -159,7 +179,7 @@ func (l *lowerer) ordered(e ast.Expr) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
 			return false
-		case *ast.IfExpr, *ast.TryExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
 			found = true
 		case *ast.CallExpr:
 			found = found || !l.isPure(n)
@@ -171,11 +191,14 @@ func (l *lowerer) ordered(e ast.Expr) bool {
 	return found
 }
 
-// isPure reports whether e, which has the form of a call, is a conversion or
-// calls a built-in function that only computes something from its operands. The
+// isPure reports whether e, which has the form of a call, is a variant of an
+// enum, a conversion or calls a built-in function that only computes something from its operands. The
 // operands can still have calls. If that cannot be known without types, it is a
 // call.
 func (l *lowerer) isPure(e *ast.CallExpr) bool {
+	if l.isVariant(e) {
+		return true
+	}
 	fun := ast.Unparen(e.Fun)
 	if l.types != nil {
 		if tv, ok := l.types.Info.Types[fun]; ok && tv.IsType() {
@@ -209,20 +232,60 @@ var pure = map[string]bool{
 
 func isLogical(e *ast.BinaryExpr) bool { return e.Op == token.LAND || e.Op == token.LOR }
 
-// If expressions.
+// If and match expressions.
 
-// ifTemp writes statements that store the value of e in a new variable, and
-// returns the code for the variable.
-func (l *lowerer) ifTemp(e *ast.IfExpr) code {
+// A sink is what to do with the value of an expression.
+type sink struct {
+	// use writes the statement that uses the value of the expression, whose code
+	// it gets. It is called in each branch.
+	use func(ast.Expr, code)
+	// returns tells that the statement is a return statement or a panic.
+	returns bool
+}
+
+// branching returns e, without parentheses, if it is an if or match expression.
+// Otherwise it returns nil.
+func branching(e ast.Expr) ast.Expr {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.IfExpr, *ast.MatchExpr:
+		return e
+	}
+	return nil
+}
+
+// branches writes the statement for e, an if or match expression, with the
+// statements that use its value in each branch.
+func (l *lowerer) branches(e ast.Expr, to sink) {
+	switch e := e.(type) {
+	case *ast.IfExpr:
+		l.ifChain(e, to, false)
+	case *ast.MatchExpr:
+		l.match(e, to, false)
+	}
+}
+
+// store is branches for any expression: it uses the value of others where it
+// is.
+func (l *lowerer) store(e ast.Expr, to sink) {
+	if x := branching(e); x != nil {
+		l.branches(x, to)
+		return
+	}
+	to.use(e, l.expr(e))
+}
+
+// branchTemp writes statements that store the value of e, an if or match
+// expression, in a new variable, and returns the code for the variable.
+func (l *lowerer) branchTemp(e ast.Expr) code {
 	typ := l.typeOf(e)
 	name := l.newName()
 	l.gen("var "+name+" ", e.Pos())
 	l.add(typ)
 	l.gen("; ", e.Pos())
-	l.ifExpr(e, func(v ast.Expr, c code) {
+	l.branches(e, sink{use: func(v ast.Expr, c code) {
 		l.gen(name+" = ", v.Pos())
 		l.add(c)
-	})
+	}})
 	l.gen("; ", e.End())
 	return l.ref(name, e)
 }
@@ -247,9 +310,11 @@ func (l *lowerer) closure(e ast.Expr) code {
 			l.add(c)
 		}
 		switch e := e.(type) {
-		case *ast.IfExpr:
-			l.markAt(e.Pos())
-			l.ifExpr(e, giveBack)
+		case *ast.IfExpr, *ast.MatchExpr:
+			if savedClosures {
+				l.markAt(e.Pos())
+			}
+			l.branches(e, sink{giveBack, true})
 		case *ast.TryExpr:
 			if results, ok := l.tryResults(e); ok && len(results) == 0 {
 				l.tryStmt(e)
@@ -262,37 +327,22 @@ func (l *lowerer) closure(e ast.Expr) code {
 	})
 }
 
-// store calls use with the code for e, if it is not an if expression. If it is,
-// it writes an if statement, and calls use in each branch with its value.
-func (l *lowerer) store(e ast.Expr, use func(ast.Expr, code)) {
-	if x, ok := ast.Unparen(e).(*ast.IfExpr); ok {
-		l.ifExpr(x, use)
-		return
-	}
-	use(e, l.expr(e))
-}
-
-// ifExpr writes the if statement for e, with the statements that use writes in
-// each branch to use its value.
-func (l *lowerer) ifExpr(e *ast.IfExpr, use func(ast.Expr, code)) {
-	l.ifChain(e, use, false)
-}
-
-// ifChain is ifExpr. inBlock tells whether the statement is alone in a block.
-func (l *lowerer) ifChain(e *ast.IfExpr, use func(ast.Expr, code), inBlock bool) {
+// ifChain writes the if statement for e. inBlock tells whether the statement is
+// alone in a block.
+func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
 	closing := l.ifHeader(e.If, e.Init, e.Cond, e.Then.Lbrace, inBlock)
-	l.branch(e.Then, use)
+	l.branch(e.Then, to)
 	l.copy(e.Then.End(), e.Else.Pos())
 	switch x := e.Else.(type) {
 	case *ast.Branch:
-		l.branch(x, use)
+		l.branch(x, to)
 	case *ast.IfExpr:
 		if l.headerHoists(x.Init, x.Cond) {
 			l.gen("{ ", x.Pos())
-			l.ifChain(x, use, true)
+			l.ifChain(x, to, true)
 			l.gen(" }", x.End())
 		} else {
-			l.ifChain(x, use, false)
+			l.ifChain(x, to, false)
 		}
 	default: // it is missing
 		l.fail(e)
@@ -300,12 +350,12 @@ func (l *lowerer) ifChain(e *ast.IfExpr, use func(ast.Expr, code), inBlock bool)
 	l.gen(closing, e.End())
 }
 
-func (l *lowerer) branch(b *ast.Branch, use func(ast.Expr, code)) {
+func (l *lowerer) branch(b *ast.Branch, to sink) {
 	if off := l.offset(b.Lbrace); off >= len(l.Src) || l.Src[off] != '{' { // it is missing
 		l.gen("{", b.Lbrace)
 	}
 	l.copy(b.Lbrace, b.X.Pos())
-	l.store(b.X, use)
+	l.store(b.X, to)
 	l.copy(b.X.End(), b.End())
 	if !b.Rbrace.IsValid() {
 		l.gen("}", b.End())
@@ -366,10 +416,10 @@ func (l *lowerer) cond(e ast.Expr) code {
 		if x.Op == token.NOT {
 			return append(l.source(x.Pos(), x.X.Pos()), l.cond(x.X)...)
 		}
-	case *ast.IfExpr:
+	case *ast.IfExpr, *ast.MatchExpr:
 		name := l.newName()
 		l.gen("var "+name+" bool; ", x.Pos())
-		l.ifExpr(x, func(v ast.Expr, c code) { l.setBool(name, v, c) })
+		l.branches(x, sink{use: func(v ast.Expr, c code) { l.setBool(name, v, c) }})
 		l.gen("; ", x.End())
 		return l.ref(name, x)
 	case *ast.BinaryExpr:
@@ -408,7 +458,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.TryExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr, *ast.ParenExpr:
 			return false
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)
@@ -480,7 +530,7 @@ func (l *lowerer) logicalTemp(e *ast.BinaryExpr, typ code, set func(string, ast.
 	} else {
 		l.gen(" { ", e.OpPos)
 	}
-	l.store(e.Y, func(v ast.Expr, c code) { set(name, v, c) })
+	l.store(e.Y, sink{use: func(v ast.Expr, c code) { set(name, v, c) }})
 	l.gen(" }; ", e.End())
 	return l.ref(name, e)
 }

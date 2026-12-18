@@ -172,6 +172,9 @@ func (check *Checker) infer(posn positioner, tparams []*TypeParam, targs []Type,
 			// TODO(gri) determine if we still need this check
 			continue
 		}
+		if check.hasNoType(arg) {
+			continue // goty: the other arguments can give it one
+		}
 		par := params.At(i)
 		if isParameterized(tparams, par.typ) || isParameterized(tparams, arg.typ()) {
 			// Function parameters are always typed. Arguments may be untyped.
@@ -453,7 +456,9 @@ func (check *Checker) infer(posn positioner, tparams []*TypeParam, targs []Type,
 	for i, typ := range inferred {
 		if typ == nil || isParameterized(tparams, typ) {
 			obj := tparams[i].obj
-			err.addf(posn, "cannot infer %s (declared at %v)", obj.name, obj.pos)
+			if !slices.ContainsFunc(args, check.hasNoType) { // goty: or we will report an error for it
+				err.addf(posn, "cannot infer %s (declared at %v)", obj.name, obj.pos)
+			}
 			return nil
 		}
 	}

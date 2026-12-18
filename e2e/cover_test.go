@@ -353,6 +353,101 @@ func f(n int, ok bool) (r int, err error) {
 func use(a, b, c int) {}
 `
 
+// matchCoverage is like ifExprCoverage, with match expressions: each arm is a
+// block. A guard, after the first block of the statement, is outside.
+const matchCoverage = `package m
+
+enum Level { Low, Mid, High }
+
+enum Shape {
+	Circle(r int)
+	Rect(w, h int)
+	Empty
+}
+
+func (s Shape) Area() int {
+	return match s {
+		Circle(r) => hit(1, r*r*3)
+		Rect(w, h) => hit(2, w*h)
+		Empty => hit(3, 0)
+	}
+}
+
+func f(n int, ok bool) (r int, err error) {
+	defer func() { hit(4, 0) }()
+	l := hit(5, Level(n%3))
+	x := match l { Low => hit(6, 1), Mid => hit(7, 2), High => hit(8, 3) }
+	s := match n {
+		0 => hit(9, Shape.Empty)
+		1, 2 if ok => hit(10, Shape.Circle(n))
+		_ if hit(11, n) > 2 => hit(12, Shape.Rect(n, x))
+		_ => hit(13, Shape.Rect(1, 1))
+	}
+	hit(14, s.Area())
+	match s {
+		Circle(r) if hit(15, r) > 1 => { hit(16, r) }
+		Circle(_) => {
+			hit(17, 0)
+			if ok {
+				hit(18, 0)
+			}
+			hit(19, 0)
+		}
+		Rect(w, h) if w > 2 && h == 1 => hit(20, 0)
+		Rect(_, h) if h == 1 => {
+			hit(21, 0)
+		}
+		Rect => {}
+		Empty => hit(22, 0)
+	}
+	hit(23, 0)
+	for i := match ok { true => hit(24, 0), false => hit(25, 1) }; i < (match l { Low => hit(26, 1), _ => hit(27, 2) }); i++ {
+		hit(28, 0)
+		match i {
+			0 => { hit(29, 0); continue }
+			_ => {
+				hit(30, 0)
+				if ok {
+					hit(31, 0)
+					break
+				}
+			}
+		}
+		hit(32, 0)
+	}
+	g := match ok {
+		true => func() int { hit(33, 0); return match n { 3 => hit(34, 1), _ => hit(35, 2) } }
+		false => func() int { return hit(36, 3) }
+	}
+	use(g(), g(), match x { 1 => if ok { hit(37, 1) } else { hit(38, 2) }, 2 => hit(39, 2), _ => hit(40, 0) })
+	if (match l { Low => hit(41, true), _ => hit(42, false) }) {
+		hit(43, 0)
+	} else if n > 4 {
+		hit(44, 0)
+	}
+	switch match s { Circle(r) => hit(45, r), Rect(w, _) => hit(46, w), Empty => hit(47, 0) } {
+	case 0:
+		hit(48, 0)
+	}
+	match n { 1 => panicking(hit(49, 1)), 3 => { return hit(57, 1), nil }, _ => {} }
+	return match l {
+		Low => hit(50, 4)
+		_ if ok => hit(51, 5)
+		_ => match n { 1 => hit(52, 5), _ => hit(53, 6) }
+	}, nil
+}
+
+func use(a, b, c int) {}
+
+func panicking(n int) {}
+
+var top = match f2(1) { 1 => hit(54, "a"), _ => hit(55, "b") }
+
+func f2(n int) int { return hit(56, n) }
+`
+
+func TestCoverageMatch(t *testing.T) { checkCoverage(t, matchCoverage, 57, "11", "15") }
+
 // TestCoverageIfExpr checks the coverage of code with if expressions, whose
 // branches are blocks: how many times each block of the source has run.
 func TestCoverageIfExpr(t *testing.T) {

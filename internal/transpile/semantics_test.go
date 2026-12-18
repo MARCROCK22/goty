@@ -108,6 +108,10 @@ func withCounters(src string, res *transpile.Result) string {
 			add(n.Lbrace + 1)
 		case *ast.TryExpr:
 			add(n.Question + 1)
+		case *ast.Arm:
+			if n.X != nil {
+				add(n.X.Pos())
+			}
 		}
 		return true
 	})
@@ -250,6 +254,26 @@ type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
 
+enum L { A, B, C }
+
+enum Sh { Ci(r int), Re(w, h int), Em }
+
+enum Op[T any] { So(v T), No }
+
+func (s Sh) Size() int { return match s { Ci(r) => r, Re(w, h) => w * h, Em => 0, nil => 9 } }
+
+func (o Op[T]) Or(def T) T { return match o { So(v) => v, No => def } }
+
+// l and sh are calls that leave a trace. Sometimes they return a value that no
+// variant has.
+func l(id, v int) L { return L(t(id, v) & 3) }
+
+func sh(id, v int) Sh {
+	return match t(id, v) & 3 { 0 => Sh.Ci(v), 1 => Sh.Re(v, id & 3), 2 => Sh.Em, _ => nil }
+}
+
+func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.No } }
+
 `
 
 // semanticsCatch is for the reference translation, which returns an error with a
@@ -260,8 +284,12 @@ type tryError struct{ error }
 
 func catch1[T any](f func() T) (x T) {
 	defer func() {
-		if r := recover(); r != nil {
-			x = any(r.(tryError).error).(T)
+		switch r := recover().(type) {
+		case nil:
+		case tryError:
+			x = any(r.error).(T)
+		default:
+			panic(r)
 		}
 	}()
 	return f()
@@ -360,6 +388,113 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 	return s
 }
 
+// matchExpr returns a match expression with values that f writes. If it is nil,
+// the expression is a statement.
+func (g *generator) matchExpr(d int, f func(d int) string) string {
+	var b strings.Builder
+	sep := "; "
+	if f == nil {
+		sep = "\n"
+	}
+	subject, patterns := "", []string(nil)
+	isInt := false
+	switch g.IntN(5) {
+	case 0:
+		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
+	case 1:
+		subject, patterns = g.boolUnary(d-1), []string{"true", "false"}
+	case 2:
+		subject, patterns = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1)), []string{"A", "B", "L.C"}
+	case 3:
+		subject, patterns = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)), []string{"Ci(%)", "Sh.Re(%, %)", "Em"}
+		if g.IntN(2) == 0 {
+			patterns = append(patterns, "nil")
+		}
+	case 4:
+		subject, patterns = pick[string](g,
+			1, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
+			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) }), []string{"So(%)", "No"}
+	}
+	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
+
+	// arm writes an arm. If the pattern has variables, something uses them.
+	arm := func(pattern string, guarded bool) {
+		saved := len(g.ints)
+		var vars []string
+		for strings.Contains(pattern, "%") {
+			v := "_"
+			if (guarded || f == nil) && g.IntN(3) > 0 {
+				v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y")
+				if slices.Contains(vars, v) {
+					v = g.newVar("v")
+				}
+				vars = append(vars, v)
+			}
+			pattern = strings.Replace(pattern, "%", v, 1)
+		}
+		g.ints = append(g.ints, vars...)
+		b.WriteString(pattern)
+		if guarded {
+			b.WriteString(" if ")
+			for _, v := range vars {
+				fmt.Fprintf(&b, "%s != 3 && ", v)
+			}
+			b.WriteString(g.boolUnary(d - 1))
+		}
+		b.WriteString(" => ")
+		switch {
+		case f != nil:
+			b.WriteString(f(d - 1))
+		case len(vars) == 0 && g.IntN(2) == 0:
+			fmt.Fprintf(&b, "say(%s)", g.int(d-1))
+		default:
+			b.WriteString("{\n")
+			if len(vars) > 0 {
+				fmt.Fprintf(&b, "say(%s)\n", strings.Join(vars, ", "))
+			}
+			g.depth++
+			g.block(&b, g.IntN(3), "\t\t")
+			g.depth--
+			b.WriteString("}")
+		}
+		b.WriteString(sep)
+		g.ints = g.ints[:saved]
+	}
+
+	left := slices.Clone(patterns)
+	exhaustive := g.IntN(2) == 0
+	for len(left) > 0 && (exhaustive || g.IntN(4) > 0) {
+		if isInt && g.IntN(5) == 0 {
+			arm("%", true)
+			continue
+		}
+		i := g.IntN(len(left))
+		p := left[i]
+		if g.IntN(3) == 0 {
+			arm(p, true)
+			continue
+		}
+		left = slices.Delete(left, i, i+1)
+		for len(left) > 0 && g.IntN(4) == 0 { // another pattern in the same arm
+			p += ", " + left[0]
+			left = left[1:]
+		}
+		if strings.Contains(p, ", ") && !strings.HasPrefix(p, "Sh.Re(%, %)") || strings.Count(p, ", ") > 1 {
+			p = strings.ReplaceAll(p, "%", "_")
+		}
+		arm(p, false)
+	}
+	if len(left) > 0 || isInt {
+		if isInt && g.IntN(2) == 0 {
+			arm("%", false)
+		} else {
+			arm("_", false)
+		}
+	}
+	b.WriteString("}")
+	return b.String()
+}
+
 func (g *generator) newVar(prefix string) string {
 	g.names++
 	return fmt.Sprint(prefix, g.names)
@@ -378,6 +513,10 @@ func (g *generator) int(d int) string {
 		2, g.leaf,
 		4, func() string { n := g.call(); return fmt.Sprintf("t(%d, %s)", n, i()) },
 		6, func() string { return "(" + g.ifExpr(d, g.int) + ")" },
+		4, func() string { return "(" + g.matchExpr(d, g.int) + ")" },
+		1, func() string { return fmt.Sprintf("sh(%d, %s).Size()", g.call(), i()) },
+		1, func() string { return fmt.Sprintf("Op.So(%s).Or(%s)", i(), i()) },
+		1, func() string { return fmt.Sprintf("Sh.Re(%s, %s).Size()", i(), i()) },
 		4, func() string { return fmt.Sprintf("(%s %s %s)", i(), []string{"+", "-", "*", "^"}[g.IntN(4)], i()) },
 		1, func() string { return fmt.Sprintf("xs[%s&3]", i()) },
 		1, func() string { return fmt.Sprintf("m[%s]", i()) },
@@ -416,6 +555,7 @@ func (g *generator) string(d int) string {
 		2, func() string { return fmt.Sprintf("fmt.Sprint(%s)", g.int(d)) },
 		1, func() string { return fmt.Sprintf(`"a" + fmt.Sprint(%s)`, g.int(d)) },
 		1, func() string { return g.ifExpr(max(d, 0), g.string) },
+		1, func() string { return `"" + (` + g.matchExpr(max(d, 1), g.string) + ")" },
 	)
 }
 
@@ -465,6 +605,9 @@ func (g *generator) bool(d int) string {
 		1, leaf,
 		3, func() string { n := g.call(); return fmt.Sprintf("b(%d, %s)", n, g.bool(d-1)) },
 		4, func() string { return g.ifExpr(d, g.bool) },
+		2, func() string { return "(" + g.matchExpr(d, g.bool) + ")" },
+		1, func() string { return fmt.Sprintf("l(%d, %s) == L.B", g.call(), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("sh(%d, %s) == Sh.Ci(%s)", g.call(), g.int(d-1), g.int(d-1)) },
 		3, func() string { return b() + " && " + b() },
 		3, func() string { return b() + " || " + b() },
 		1, func() string { return "!" + b() },
@@ -477,7 +620,8 @@ func (g *generator) error(d int) string {
 	if d <= 0 {
 		return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.leaf()) })
 	}
-	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) })
+	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) },
+		1, func() string { return g.matchExpr(d, g.error) })
 }
 
 // lvalue returns something to assign an int to.
@@ -513,13 +657,14 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			return ""
 		},
 		2, func() string { p("%s += %s", g.lvalue(1), g.ifExpr(2, g.int)); return "" },
+		2, func() string { p("%s = %s", g.lvalue(1), g.matchExpr(2, g.int)); return "" },
 		2, func() string { p("%s, %s = %s, %s", g.lvalue(1), g.lvalue(1), g.int(2), g.int(2)); return "" },
 		1, func() string { p("x, y = pair(%s, %s)", g.int(2), g.int(2)); return "" },
 		1, func() string { p("%s++", g.lvalue(2)); return "" },
 		1, func() string { p("q = %s", g.bool(3)); return "" },
 		3, func() string {
 			v := g.newVar("v")
-			p("%s := %s", v, pick[string](g, 1, func() string { return g.int(3) }, 2, func() string { return g.ifExpr(3, g.int) }))
+			p("%s := %s", v, pick[string](g, 1, func() string { return g.int(3) }, 2, func() string { return g.ifExpr(3, g.int) }, 2, func() string { return g.matchExpr(3, g.int) }))
 			p("_ = %s", v)
 			g.ints = append(g.ints, v)
 			return ""
@@ -588,6 +733,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		p("%s}", tail)
 	}
 	pick[string](g, append(simple,
+		5, func() string { p("%s", g.matchExpr(2, nil)); return "" },
 		4, func() string {
 			p("if %s {", pick[string](g, 2, func() string { return g.bool(3) }, 1, func() string {
 				return "x := " + g.int(2) + "; x != 100 && " + g.boolUnary(3)

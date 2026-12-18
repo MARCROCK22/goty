@@ -1,0 +1,327 @@
+// Package p has enums.
+package p
+
+import "strconv"
+import tmpPkg1 "fmt"
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"net/url"
+)
+
+// Level is how important a message is.
+type Level int
+
+const (
+	LevelDebug Level = iota // for developers
+	LevelInfo
+	// Warn is for things that are not right.
+	LevelWarn
+	LevelError
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelDebug:
+		return "Debug"
+	case LevelInfo:
+		return "Info"
+	case LevelWarn:
+		return "Warn"
+	case LevelError:
+		return "Error"
+	}
+	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+
+type Weekend int
+
+const (
+	WeekendSaturday Weekend = iota
+	WeekendSunday
+)
+
+func (w Weekend) String() string {
+	switch w {
+	case WeekendSaturday:
+		return "Saturday"
+	case WeekendSunday:
+		return "Sunday"
+	}
+	return "Weekend(" + strconv.Itoa(int(w)) + ")"
+}
+
+// Opcode is an instruction.
+type Opcode uint8
+
+const (
+	OpcodeNop Opcode = 0x90 // does nothing
+	OpcodeRet Opcode = 0xc3
+	OpcodeInt Opcode = OpcodeRet + 1
+)
+
+type Perm int
+
+const (
+	PermRead  Perm = 1 << iota
+	PermWrite Perm = 1 << iota
+	PermExec  Perm = 1 << iota
+)
+
+func (p Perm) String() string {
+	switch p {
+	case PermRead:
+		return "Read"
+	case PermWrite:
+		return "Write"
+	case PermExec:
+		return "Exec"
+	}
+	return "Perm(" + strconv.Itoa(int(p)) + ")"
+}
+
+const all = PermRead | PermWrite | PermExec
+
+var _ [all - 7]int = [0]int{}
+
+func (o Opcode) String() string { return fmt.Sprintf("%#x", uint8(o)) }
+
+// Shape is a figure.
+type Shape interface {
+	isShape()
+	Area() float64
+	Kind() string
+	Less(Shape, float64) bool
+	Open(url *url.URL, shapeOpen int, _ ...any) (n int, err error)
+	Write(w io.Writer)
+}
+
+type (
+	// Circle is round.
+	ShapeCircle  struct{ R float64 }
+	ShapeRect    struct{ W, H float64 } // not round
+	ShapePolygon struct {
+		Points []struct{ X, Y float64 }
+		Name   string
+	}
+	ShapeEmpty struct{}
+)
+
+func (ShapeCircle) isShape()  {}
+func (ShapeRect) isShape()    {}
+func (ShapePolygon) isShape() {}
+func (ShapeEmpty) isShape()   {}
+
+// Area returns the area of s.
+func shapeArea(s Shape) float64 {
+	if c, ok := s.(ShapeCircle); ok {
+		return math.Pi * c.R * c.R
+	}
+	return 0
+}
+
+func (s ShapeCircle) Area() float64 { return shapeArea(s) }
+
+func (s ShapeRect) Area() float64 { return shapeArea(s) }
+
+func (s ShapePolygon) Area() float64 { return shapeArea(s) }
+
+func (s ShapeEmpty) Area() float64 { return shapeArea(s) }
+
+func shapeKind(Shape) string { return "shape" }
+
+func (tmp1 ShapeCircle) Kind() string { return shapeKind(tmp1) }
+
+func (tmp1 ShapeRect) Kind() string { return shapeKind(tmp1) }
+
+func (tmp1 ShapePolygon) Kind() string { return shapeKind(tmp1) }
+
+func (tmp1 ShapeEmpty) Kind() string { return shapeKind(tmp1) }
+
+func shapeLess(Shape, Shape, float64) bool { return false }
+
+func (tmp1 ShapeCircle) Less(tmp2 Shape, tmp3 float64) bool { return shapeLess(tmp1, tmp2, tmp3) }
+
+func (tmp1 ShapeRect) Less(tmp2 Shape, tmp3 float64) bool { return shapeLess(tmp1, tmp2, tmp3) }
+
+func (tmp1 ShapePolygon) Less(tmp2 Shape, tmp3 float64) bool { return shapeLess(tmp1, tmp2, tmp3) }
+
+func (tmp1 ShapeEmpty) Less(tmp2 Shape, tmp3 float64) bool { return shapeLess(tmp1, tmp2, tmp3) }
+
+func shapeOpen(s Shape, url *url.URL, shapeOpen int, _ ...any) (n int, err error) {
+	return fmt.Println(s, url, shapeOpen)
+}
+
+func (s ShapeCircle) Open(url *url.URL, tmp1 int, tmp2 ...any) (int, error) {
+	return shapeOpen(s, url, tmp1, tmp2...)
+}
+
+func (s ShapeRect) Open(url *url.URL, tmp1 int, tmp2 ...any) (int, error) {
+	return shapeOpen(s, url, tmp1, tmp2...)
+}
+
+func (s ShapePolygon) Open(url *url.URL, tmp1 int, tmp2 ...any) (int, error) {
+	return shapeOpen(s, url, tmp1, tmp2...)
+}
+
+func (s ShapeEmpty) Open(url *url.URL, tmp1 int, tmp2 ...any) (int, error) {
+	return shapeOpen(s, url, tmp1, tmp2...)
+}
+
+func shapeWrite(s Shape, w io.Writer) {
+	fmt.Fprintln(w, s.Area())
+}
+
+func (s ShapeCircle) Write(w io.Writer) { shapeWrite(s, w) }
+
+func (s ShapeRect) Write(w io.Writer) { shapeWrite(s, w) }
+
+func (s ShapePolygon) Write(w io.Writer) { shapeWrite(s, w) }
+
+func (s ShapeEmpty) Write(w io.Writer) { shapeWrite(s, w) }
+
+type Option[T any] interface {
+	isOption(T)
+	Or(def T) T
+	IsOption() bool
+}
+
+type (
+	OptionSome[T any] struct{ Value T }
+	OptionNone[T any] struct{}
+)
+
+func (OptionSome[T]) isOption(T) {}
+func (OptionNone[T]) isOption(T) {}
+
+func optionOr[U any](o Option[U], def U) U {
+	if s, ok := o.(OptionSome[U]); ok {
+		return s.Value
+	}
+	return def
+}
+
+func (o OptionSome[U]) Or(def U) U { return optionOr[U](o, def) }
+
+func (o OptionNone[U]) Or(def U) U { return optionOr[U](o, def) }
+
+func optionIsOption[T1 any](Option[T1]) bool { return true }
+
+func (tmp1 OptionSome[T1]) IsOption() bool { return optionIsOption[T1](tmp1) }
+
+func (tmp1 OptionNone[T1]) IsOption() bool { return optionIsOption[T1](tmp1) }
+
+type Pair[K comparable, T1 fmt.Stringer] interface {
+	isPair(K, T1)
+	Get(k K) (v T1, ok bool)
+}
+
+type (
+	PairBoth[K comparable, T1 fmt.Stringer] struct {
+		Key    K
+		Values map[K]int
+	}
+	PairNeither[K comparable, T1 fmt.Stringer] struct{}
+)
+
+func (PairBoth[K, T1]) isPair(K, T1)    {}
+func (PairNeither[K, T1]) isPair(K, T1) {}
+
+func pairGet[K comparable, S fmt.Stringer](p Pair[K, S], k K) (v S, ok bool) { return }
+
+func (p PairBoth[K, S]) Get(k K) (S, bool) { return pairGet[K, S](p, k) }
+
+func (p PairNeither[K, S]) Get(k K) (S, bool) { return pairGet[K, S](p, k) }
+
+var (
+	low         = LevelDebug
+	first Shape = ShapeCircle{R: 1}
+	other       = Shape(ShapeRect{W: 2, H: 3})
+	none        = Option[int](OptionNone[int]{})
+	table       = [LevelError + 1]string{LevelDebug: "d", LevelWarn: "w"}
+)
+
+const max = LevelError
+
+type byLevel [LevelError + 1]int
+
+func uses(l Level, s Shape, ch chan Shape, shapes []Shape) Shape {
+	if l == LevelWarn || s == Shape(ShapeEmpty{}) {
+		s = ShapeCircle{R: float64(len(shapes))}
+	}
+	switch l {
+	case LevelDebug, LevelInfo:
+		ch <- ShapeRect{
+			W: 1, // the width
+			H: 2,
+		}
+	}
+	shapes = append(shapes, ShapeEmpty{}, (ShapeCircle{R: 2}))
+	shapes = []Shape{ShapeEmpty{}, 4: ShapeCircle{R: 1}}
+	byName := map[string]Shape{"a": ShapeCircle{R: 1}}
+	x := Shape(ShapeCircle{R: 2})
+	var y, z any = ShapeEmpty{}, id(Shape(ShapeEmpty{}))
+	use(ShapeEmpty{}, Shape(ShapeCircle{R: 3}).Area(), LevelWarn.String())
+	use(OptionSome[int]{Value: 1}, OptionSome[Shape]{Value: ShapeEmpty{}}, OptionSome[Option[string]]{Value: OptionSome[string]{Value: "a"}})
+	var o Option[float64] = OptionSome[float64]{Value: 1}
+	o = OptionNone[float64]{}
+	fmt.Println(x, y, z, byName, o.Or(2), none.Or(1), Shape.Kind(s), low.String(), first, other)
+	return ShapeRect{W: 1, H: 2}
+}
+
+func id[T any](x T) T { return x }
+
+func use(...any) {}
+
+// hidden uses variants where their names in Go mean something else.
+func hidden(x any, n int) Shape {
+	LevelWarn, ShapeCircle := 1, 2
+	fmt.Println(LevelWarn, ShapeCircle, Level(2))
+	var OptionNone Option[int]
+	if n > 1 {
+		OptionNone = tmpType1{}
+	} else {
+		OptionNone = OptionSome[int]{Value: n}
+	}
+	fmt.Println(OptionNone)
+	return tmpType2{R: 3}
+}
+
+func hiddenByItself(s Shape) int {
+	var LevelWarn Level
+	switch s.(type) {
+	case ShapeCircle:
+		LevelWarn = Level(2)
+	default:
+		LevelWarn = LevelDebug
+	}
+	var ShapeEmpty Level
+	if s == nil {
+		ShapeEmpty = Level(2)
+	} else {
+		switch s.(type) {
+		case tmpType3:
+			ShapeEmpty = LevelInfo
+		default:
+			ShapeEmpty = LevelError
+		}
+	}
+	var fmt int
+	switch s.(type) {
+	case tmpType3:
+		fmt = 1
+	case ShapeCircle, ShapeRect, ShapePolygon:
+		fmt = 2
+	default:
+		panic(tmpPkg1.Sprintf("goty: match does not cover Shape(%T)", s))
+	}
+	return int(LevelWarn+ShapeEmpty) + fmt
+}
+
+type tmpType1 = OptionNone[int]
+
+type tmpType2 = ShapeCircle
+
+type tmpType3 = ShapeEmpty

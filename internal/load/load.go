@@ -45,9 +45,11 @@ type Config struct {
 	Fset    *token.FileSet
 
 	// IsGoty reports whether path, the name of a .go file, stands for a .goty
-	// file. Source returns it, or nil if it is not there anymore.
-	IsGoty func(path string) bool
-	Source func(path string) *transpile.Source
+	// file. Source returns it, or nil if it is not there anymore. LoadSource is
+	// Source for Load, if it is not nil.
+	IsGoty     func(path string) bool
+	Source     func(path string) *transpile.Source
+	LoadSource func(path string) *transpile.Source
 	// ReadFile returns the contents of another file.
 	ReadFile func(path string) ([]byte, error)
 }
@@ -395,6 +397,10 @@ func (ps *Packages) cgoOverlay() (path string, remove func(), err error) {
 		return "", func() {}, err
 	}
 	remove = func() { os.RemoveAll(dir) }
+	source := ps.cfg.LoadSource
+	if source == nil {
+		source = ps.cfg.Source
+	}
 	n := 0
 	for _, p := range ps.list {
 		if !p.usesCgo || !p.source {
@@ -404,7 +410,7 @@ func (ps *Packages) cgoOverlay() (path string, remove func(), err error) {
 			if !ps.cfg.IsGoty(path) || overlay.Replace[path] == "" {
 				continue
 			}
-			src := ps.cfg.Source(path)
+			src := source(path)
 			if src == nil || !src.HasGoty() {
 				continue
 			}
@@ -568,13 +574,7 @@ func (ps *Packages) Check(p *Package) *Info {
 // check type-checks p, without the bodies of its functions if light is set:
 // nothing in other packages depends on them.
 func (ps *Packages) check(p *Package, light bool) Info {
-	res := Info{Types: transpile.Types{Info: &types.Info{
-		Types:     make(map[ast.Expr]types.TypeAndValue),
-		Defs:      make(map[*ast.Ident]types.Object),
-		Uses:      make(map[*ast.Ident]types.Object),
-		Implicits: make(map[ast.Node]types.Object),
-		Scopes:    make(map[ast.Node]*types.Scope),
-	}}}
+	res := Info{Types: transpile.Types{Info: transpile.NewInfo()}}
 	if light {
 		res.Info = nil
 	}

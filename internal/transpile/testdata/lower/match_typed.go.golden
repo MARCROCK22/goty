@@ -1,0 +1,507 @@
+// Package p has match expressions.
+package p
+
+import "strconv"
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Level int
+
+const (
+	LevelDebug Level = iota
+	LevelInfo
+	LevelWarn
+	LevelError
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelDebug:
+		return "Debug"
+	case LevelInfo:
+		return "Info"
+	case LevelWarn:
+		return "Warn"
+	case LevelError:
+		return "Error"
+	}
+	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+
+type Shape interface {
+	isShape()
+	Area() float64
+}
+
+type (
+	ShapeCircle struct{ R float64 }
+	ShapeRect   struct{ W, H float64 }
+	ShapeEmpty  struct{}
+)
+
+func (ShapeCircle) isShape() {}
+func (ShapeRect) isShape()   {}
+func (ShapeEmpty) isShape()  {}
+
+type Option[T any] interface {
+	isOption(T)
+	Or(def T) T
+}
+
+type (
+	OptionSome[T any] struct{ Value T }
+	OptionNone[T any] struct{}
+)
+
+func (OptionSome[T]) isOption(T) {}
+func (OptionNone[T]) isOption(T) {}
+
+// Area has a match that a return statement uses.
+func shapeArea(s Shape) float64 {
+	switch tmp1 := s.(type) {
+	case ShapeCircle:
+		r := tmp1.R
+		return 3 * r * r // not very precise
+	// The sides.
+	case ShapeRect:
+		w, h := tmp1.W, tmp1.H
+		return w * h
+	case ShapeEmpty:
+		return 0
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+	}
+}
+
+func (s ShapeCircle) Area() float64 { return shapeArea(s) }
+
+func (s ShapeRect) Area() float64 { return shapeArea(s) }
+
+func (s ShapeEmpty) Area() float64 { return shapeArea(s) }
+
+func optionOr[T any](o Option[T], def T) T {
+	switch tmp1 := o.(type) {
+	case OptionSome[T]:
+		v := tmp1.Value
+		return v
+	case OptionNone[T]:
+		return def
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Option[T](%T)", o))
+	}
+}
+
+func (o OptionSome[T]) Or(def T) T { return optionOr[T](o, def) }
+
+func (o OptionNone[T]) Or(def T) T { return optionOr[T](o, def) }
+
+func (l Level) Color() string {
+	switch l {
+	case LevelDebug, LevelInfo:
+		return "gray"
+	case LevelWarn:
+		return "yellow"
+	case LevelError:
+		return "red"
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Level(%d)", l))
+	}
+}
+
+var color = func() string {
+	switch os.Args[0] {
+	case "a", "b":
+		return "ab"
+	default:
+		return "other"
+	}
+}()
+
+func values(n int, s string, b bool, x any, err error, f func() int) (int, error) {
+	var a string
+	switch n {
+	case 0:
+		a = "zero"
+	case 1, 2, 3:
+		a = "few"
+	default:
+		a = "many"
+	}
+	var c int
+	switch m := f(); m {
+	case 0:
+		c = 10
+	default:
+		c = m * 2
+	}
+	switch s {
+	case "x":
+		n = 1
+	default:
+		_ = n
+	}
+	var d int
+	switch b {
+	case true:
+		d = 1
+	default:
+		d = 2
+	}
+	var e string
+	switch x {
+	case nil:
+		e = "nil"
+	case 1:
+		e = "one"
+	case "a":
+		e = "a"
+	default:
+		e = fmt.Sprint(x)
+	}
+	switch err {
+	case nil:
+		fmt.Println("fine")
+	default:
+		// Print it.
+		fmt.Println(err)
+		return 0, err
+
+	}
+	var tmp1 any
+	switch s {
+	case "y":
+		tmp1 = f()
+	default:
+		tmp1 = 0
+	}
+	fmt.Println(a, c, d, e, tmp1, f())
+	var tmp2 bool
+	switch n {
+	case 1:
+		tmp2 = true
+	default:
+		tmp2 = false
+	}
+	if tmp2 && b {
+		fmt.Println("one")
+	}
+	var g string
+	switch i := strings.Index(s, "a"); i {
+	case -1:
+		panic("no a")
+	default:
+		g = s[i:]
+	}
+	fmt.Println(g)
+	var tmp3 int
+	switch s {
+	case "":
+		tmp3 = 1
+	default:
+		tmp3 = 2
+	}
+	return tmp3, errors.New("a")
+}
+
+func guards(n int, s Shape, l Level, f func() int, b bool) string {
+	var size string
+	switch x := n; {
+	case x < 0:
+		size = "negative"
+	case x == 0:
+		size = "zero"
+	case (x == 1 || x == 2) && (b || n > 1):
+		size = "few"
+	case x > 100:
+		size = "huge"
+	default:
+		size = "many"
+	}
+	switch v := f(); {
+	case v > 1:
+		size += "more"
+	default:
+		size += fmt.Sprint(v)
+	}
+	switch {
+	case l == LevelWarn && b:
+		size += "!"
+	case l == LevelWarn, l == LevelError:
+		size += "?"
+	default:
+		size += ""
+	}
+	switch tmp1 := s.(type) {
+	case ShapeCircle:
+		if r := tmp1.R; r > 10 {
+			size += "big"
+		} else if r := tmp1.R; r > 5 {
+			size += "medium"
+		} else {
+			size += "small"
+		}
+
+	case ShapeRect:
+		if w, h := tmp1.W, tmp1.H; w == h {
+			size += "square"
+		} else {
+			w := tmp1.W
+			size += fmt.Sprint(w)
+		}
+
+	case ShapeEmpty:
+		size += "empty"
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+	}
+	switch {
+	default:
+		if tmp2, ok := s.(ShapeCircle); ok {
+			r := tmp2.R
+			if r > 10 {
+				size += "big"
+				break
+			}
+		}
+		size += "other"
+	}
+	switch tmp3 := s.(type) {
+	case ShapeRect:
+		if w, h := tmp3.W, tmp3.H; w == h {
+			fmt.Println("square", w)
+		} else {
+			a, b := tmp3.W, tmp3.H
+			fmt.Println("rect", a, b)
+		}
+
+	case ShapeCircle, ShapeEmpty:
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+	}
+	switch v := s; {
+	default:
+		if tmp4, ok := v.(ShapeCircle); ok {
+			r := tmp4.R
+			if r > 10 {
+				return "big"
+			}
+		}
+		if tmp5, ok := v.(ShapeRect); ok {
+			w, h := tmp5.W, tmp5.H
+			if w > h && f() > 1 {
+				return "wide"
+			}
+		}
+		tmp6 := false
+		switch v.(type) {
+		case ShapeCircle, ShapeRect:
+			tmp6 = true
+		}
+		if tmp6 {
+			if b {
+				return "some"
+			}
+		}
+		if v == nil {
+			return "nil"
+		}
+		return fmt.Sprint(v)
+	}
+}
+
+func loops(list []Shape, l Level) (n int) {
+loop1:
+	for i, s := range list {
+		switch tmp1 := s.(type) {
+		case ShapeCircle:
+			break loop1
+		case ShapeRect:
+			w := tmp1.W
+			{
+				if w > 1 {
+					continue
+				}
+				w := i
+				n += w
+			}
+		case ShapeEmpty:
+			switch {
+			default:
+				break
+			}
+		default:
+			panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+		}
+	}
+outer:
+	for {
+		switch l {
+		case LevelDebug:
+			break outer
+		case LevelInfo:
+			break outer
+		default:
+		}
+		n++
+	}
+loop2:
+	select {
+	default:
+		switch l {
+		case LevelWarn:
+			break loop2
+		default:
+		}
+	}
+	switch l {
+	case LevelDebug:
+		return 1
+	default:
+		return n
+	}
+}
+
+func nested(o Option[Option[int]], s *Shape, ch chan Shape, f func(string) (int, error)) (Shape, error) {
+	var x int
+	switch tmp1 := o.(type) {
+	case OptionSome[Option[int]]:
+		v := tmp1.Value
+		switch tmp2 := v.(type) {
+		case OptionSome[int]:
+			n := tmp2.Value
+			x = n
+		case OptionNone[int]:
+			x = -1
+		default:
+			panic(fmt.Sprintf("goty: match does not cover Option[int](%T)", v))
+		}
+	case OptionNone[Option[int]]:
+		if len(ch) > 0 {
+			x = 1
+		} else {
+			x = 0
+		}
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Option[Option[int]](%T)", o))
+	}
+	var y int
+	switch v := *s; {
+	default:
+		if _, ok := v.(ShapeCircle); ok {
+			tmp3, err := f("a")
+			if err != nil {
+				return nil, err
+			}
+			if tmp3 > 1 {
+				tmp4, err := f("b")
+				if err != nil {
+					return nil, err
+				}
+				y = tmp4
+				break
+			}
+		}
+		if tmp5, ok := v.(ShapeCircle); ok {
+			r := tmp5.R
+			y = int(r)
+			break
+		}
+		y = len(fmt.Sprint(v))
+	}
+	switch tmp6 := (<-ch).(type) {
+	case ShapeCircle:
+		r := tmp6.R
+		if _, err := f(fmt.Sprint(r)); err != nil {
+			return nil, err
+		}
+	default:
+		if _, err := f("c"); err != nil {
+			return nil, err
+		}
+	}
+	var tmp7 any
+	switch tmp8 := Option[int](OptionSome[int]{Value: x}); {
+	default:
+		if tmp9, ok := tmp8.(OptionSome[int]); ok {
+			n := tmp9.Value
+			if n > y {
+				tmp7 = LevelWarn
+				break
+			}
+		}
+		tmp7 = LevelError
+	}
+	fmt.Println(x, y, tmp7)
+	tmp10, err := f("d")
+	if err != nil {
+		return nil, err
+	}
+	switch tmp10 {
+	case 1:
+		return ShapeCircle{R: 1}, nil
+	default:
+		return ShapeEmpty{}, nil
+	}
+}
+
+// Values that Go does not compare, and variables that nothing else uses.
+func incomparable[T any](x T, list []int, s struct{ a []int }, f func() []int, b bool) (T, int) {
+	n := 1
+	n2 := list
+	switch _ = n; {
+	case b:
+		fmt.Println("b")
+	default:
+	}
+	switch _ = n2; {
+	default:
+	}
+	switch v := s; {
+	case len(v.a) == 3:
+		fmt.Println("three")
+	default:
+		fmt.Println(v)
+	}
+	switch _ = s; {
+	default:
+		fmt.Println("s")
+	}
+	var k int
+	switch v := f(); v {
+	case nil:
+		k = 0
+	default:
+		k = len(v)
+	}
+	var tmp1 T
+	switch {
+	default:
+		v := x
+		tmp1 = v
+	}
+	var tmp2 int
+	switch v := f(); {
+	default:
+		tmp2 = len(v)
+	}
+	var tmp3 int
+	switch _ = f(); {
+	default:
+		tmp3 = k
+	}
+	var tmp4 int
+	switch v := list; {
+	case v == nil:
+		tmp4 = 0
+	case len(v) == 1:
+		tmp4 = v[0]
+	default:
+		tmp4 = 2
+	}
+	return tmp1, tmp2 + tmp3 + tmp4
+}

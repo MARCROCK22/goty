@@ -114,7 +114,7 @@ func (err *error_) report() {
 	// exclude them if these strings are not at the beginning,
 	// and only if we have at least one error already reported.
 	check := err.check
-	if check.firstErr != nil || check.undecidedIfExpr { // goty: or we will report one
+	if check.firstErr != nil || check.undecided { // goty: or we will report one
 		// It is sufficient to look at the first sub-error only.
 		msg := err.desc[0].msg
 		if strings.Index(msg, "invalid operand") > 0 || strings.Index(msg, "invalid type") > 0 {

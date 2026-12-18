@@ -1,0 +1,50 @@
+# go vet finds nothing wrong in the translation of enums and match, and what it
+# says of the code in them is at its place.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.goty --
+package m
+
+import (
+	"fmt"
+)
+
+enum Level { Low, High }
+
+enum Event[T any] {
+	Key(code int, value T)
+	Click(x, y int)
+	Quit
+}
+
+func (e Event[T]) String() string {
+	return match e {
+		Key(code, v) => fmt.Sprintf("key %d %v", code, v)
+		Click(x, y) if x == y => "diagonal"
+		Click(x, _) => fmt.Sprintf("click %s", x)
+		Quit => "quit"
+	}
+}
+
+func run(l Level, n int) (ok bool) {
+	match l {
+		Low => { return }
+		High => {
+			fmt.Printf("%d\n", l.String())
+		}
+	}
+	match n {
+		1 => { ok = true }
+		2, 3 => {}
+		_ => panic(fmt.Sprintf("%d", "x"))
+	}
+	return
+}
+-- want/stderr --
+m.goty:19:37: fmt.Sprintf format %s has arg x of wrong type int
+m.goty:28:16: fmt.Printf format %d has arg l.String() of wrong type string
+m.goty:34:27: fmt.Sprintf format %d has arg "x" of wrong type string

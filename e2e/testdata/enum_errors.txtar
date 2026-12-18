@@ -1,0 +1,60 @@
+# The errors about enums and match are at their place, also those in files
+# without goty's own syntax.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- level/level.goty --
+package level
+
+enum Level { Debug, Info, Warn }
+-- shape.goty --
+package m
+
+enum Shape {
+	Circle(r float64)
+	Empty
+	Circle(x int)
+}
+
+func (s Shape) Area() float64 { return match s { Circle(r) => r } }
+
+func (s *Shape) Wrong() {}
+-- use.goty --
+package m
+
+import "example.com/m/level"
+
+func use(l level.Level) string {
+	_ = level.Level.Error
+	_ = Shape.Circle("x")
+	_ = Shape.Square
+	return match l {
+		Debug => "debug"
+		level.Level.Info => 1
+		Trace => "trace"
+	}
+}
+-- plain.goty --
+package m
+
+import "example.com/m/level"
+
+var l = level.Level.warn
+var n string = level.Level.Info
+-- want/stderr --
+# example.com/m
+./plain.goty:5:21: enum Level has no variant warn, but has Warn
+./plain.goty:6:16: cannot use level.Level.Info (constant 1 of int type level.Level) as string value in variable declaration
+./shape.goty:6:2: variant Circle of Shape redeclared
+	./shape.goty:4:2: other declaration of Circle
+./shape.goty:9:40: match is not exhaustive: missing Empty
+./shape.goty:11:9: a method of Shape, an enum with data, cannot have a pointer as receiver
+./use.goty:6:18: enum Level has no variant Error
+./use.goty:7:19: cannot use "x" (untyped string constant) as float64 value in r of Shape.Circle
+./use.goty:8:12: enum Shape has no variant Square
+./use.goty:11:23: cannot use 1 (untyped int constant) as string value in return statement
+./use.goty:12:3: enum Level has no variant Trace
+./use.goty:12:3: too many errors

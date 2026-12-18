@@ -62,6 +62,18 @@ func nested(err error) error {
 	return err
 }
 
+func declares() error {
+	f, err := get("a")
+	if err != nil {
+		return tmpPkg1.Errorf("reading: %w", err)
+	}
+	if f == "" {
+		return nil
+	} else {
+		return run()
+	}
+}
+
 var _ = f.Sprint()
 
 type tmpType1 = T

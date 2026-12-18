@@ -10,27 +10,66 @@ import (
 
 // This file type-checks goty's own syntax.
 
-// An ifInfo is what the checker knows of an if expression.
+// An openExpr is what the checker knows of an expression whose type depends on
+// where it is.
 //
-// Where the expression is assigned to a variable of a known type, as defined
-// by the assignment method, each branch is assigned to that type, which is
-// also the type of the expression:
+// The main ones are if and match expressions. Where one is assigned to a
+// variable of a known type, as defined by the assignment method, each branch is
+// assigned to that type, which is also the type of the expression:
 //
 //	var err error = if ok { nil } else { &MyError{} }
 //
-// Anywhere else the branches decide: see commonType. Which case it is, the
-// checker learns only after it has looked at the branches. So it remembers
-// them, and by the end of the package, it gives the expressions nobody has
-// assigned the type of their branches (see finishIfExprs).
-type ifInfo struct {
-	expr   *ast.IfExpr
-	values [2]*operand // of the two branches; the second one can be an if expression
-	typ    Type        // the type the branches decide; nil if they do not agree
-	done   bool        // the expression has its final type
+// Anywhere else the branches decide: see commonType. The arms of a match
+// expression are its branches.
+//
+// The other ones are the variants of a generic enum, if the code does not say
+// its type arguments. The expression has the type of the variable, if it is an
+// instance of the enum, or that which the data of the variant give it:
+//
+//	var o Option[float64] = Option.Some(1)
+//	o := Option.Some(1) // an Option[int]
+//
+// Which case it is, the checker learns only after it has looked at the branches
+// or the data. So it remembers them, and by the end of the package, it gives
+// the expressions nobody has assigned the type that they have by themselves
+// (see finishOpenExprs).
+type openExpr struct {
+	expr    ast.Expr
+	variant *Variant   // nil if it is an if or match expression
+	values  []*operand // of the branches, or the data of the variant
+	typ     Type       // the type the values decide, or nil; the final one when done
+	done    bool       // the expression has its final type
 }
 
-// ifExpr type-checks an if expression. If its branches do not agree on a type,
-// x gets an invalid type, which other parts of the checker do not complain of.
+// addOpenExpr makes x the value of the expression of info. If that has no type
+// yet, x gets an invalid type, which other parts of the checker do not complain
+// of.
+func (check *Checker) addOpenExpr(x *operand, info *openExpr) {
+	x.expr = info.expr
+	x.mode_ = value
+	x.val = nil
+	x.typ_ = info.typ
+	if info.typ == nil {
+		x.typ_ = Typ[Invalid]
+		check.undecided = true
+	}
+	if check.openExprs == nil {
+		check.openExprs = make(map[ast.Expr]*openExpr)
+	}
+	check.openExprs[info.expr] = info
+	check.openExprList = append(check.openExprList, info)
+}
+
+// openExprOf returns the information on e, which may have parentheses, if it
+// is an expression whose type depends on where it is.
+func (check *Checker) openExprOf(e ast.Expr) *openExpr {
+	if check.openExprs == nil {
+		return nil
+	}
+	return check.openExprs[ast.Unparen(e)]
+}
+
+// ifExpr type-checks an if expression.
 func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	check.openScope(e, "if")
 	defer check.closeScope()
@@ -44,56 +83,43 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 		check.error(e.Cond, InvalidCond, "non-boolean condition in if expression")
 	}
 
-	info := &ifInfo{expr: e}
 	other := e.Else
 	if b, ok := other.(*ast.Branch); ok {
 		other = b.X
 	}
-	for i, branch := range []ast.Expr{e.Then.X, other} {
+	var values []*operand
+	for _, branch := range []ast.Expr{e.Then.X, other} {
 		v := new(operand)
 		check.expr(T, v, branch)
-		info.values[i] = v
+		values = append(values, v)
 	}
+	check.branches(x, e, values)
+}
 
+// branches makes x the value of e, an if or match expression whose branches
+// have the given values.
+func (check *Checker) branches(x *operand, e ast.Expr, values []*operand) {
+	info := &openExpr{expr: e, values: values}
 	x.expr = e
 	leaves := info.leaves(check, nil)
 	if len(leaves) == 0 {
 		x.invalidate()
 		return
 	}
-	x.mode_ = value
-	x.val = nil
-	// If an error was reported for one branch, this goes on with the other.
+	// If an error was reported for one branch, this goes on with the others.
 	info.typ = check.commonType(leaves)
-	x.typ_ = info.typ
-	if info.typ == nil {
-		x.typ_ = Typ[Invalid]
-		check.undecidedIfExpr = true
-	}
-	if check.ifExprs == nil {
-		check.ifExprs = make(map[*ast.IfExpr]*ifInfo)
-	}
-	check.ifExprs[e] = info
-	check.ifExprList = append(check.ifExprList, info)
-}
-
-// ifInfoOf returns the information on e, which may have parentheses, if it is
-// an if expression with a valid branch.
-func (check *Checker) ifInfoOf(e ast.Expr) *ifInfo {
-	if e, ok := ast.Unparen(e).(*ast.IfExpr); ok {
-		return check.ifExprs[e]
-	}
-	return nil
+	check.addOpenExpr(x, info)
 }
 
 // leaves appends to list the values that the expression can give, with those
-// of the if expressions in its branches, and without those for which an error
-// was reported.
-func (info *ifInfo) leaves(check *Checker, list []*operand) []*operand {
+// of the if and match expressions in its branches, and without those for which
+// an error was reported.
+func (info *openExpr) leaves(check *Checker, list []*operand) []*operand {
 	for _, v := range info.values {
-		if inner := check.ifInfoOf(v.expr); inner != nil {
+		switch inner := check.openExprOf(v.expr); {
+		case inner != nil && inner.variant == nil:
 			list = inner.leaves(check, list)
-		} else if v.isValid() && isValid(v.typ()) {
+		case v.isValid() && (inner != nil || isValid(v.typ())):
 			list = append(list, v)
 		}
 	}
@@ -108,7 +134,7 @@ func (info *ifInfo) leaves(check *Checker, list []*operand) []*operand {
 func (check *Checker) commonType(values []*operand) Type {
 	var types []Type
 	for _, v := range values {
-		if isTyped(v.typ()) && !slices.ContainsFunc(types, func(t Type) bool { return Identical(t, v.typ()) }) {
+		if isValid(v.typ()) && isTyped(v.typ()) && !slices.ContainsFunc(types, func(t Type) bool { return Identical(t, v.typ()) }) {
 			types = append(types, v.typ())
 		}
 	}
@@ -122,6 +148,9 @@ func (check *Checker) commonType(values []*operand) Type {
 	}
 	var typ Type
 	for _, v := range values {
+		if !isValid(v.typ()) {
+			return nil
+		}
 		if typ == nil {
 			typ = v.typ()
 		} else if typ = maxType(typ, v.typ()); typ == nil {
@@ -144,7 +173,13 @@ func (check *Checker) canAssignAll(values []*operand, T Type) bool {
 
 // canAssign reports whether v can be assigned to a variable of type T.
 func (check *Checker) canAssign(v *operand, T Type) bool {
+	if info := check.openExprOf(v.expr); info != nil && info.variant != nil && !info.done && EnumOf(T) == info.variant.enum {
+		return true // if its data cannot, that is a better error
+	}
 	w := *v
+	if !isValid(w.typ()) {
+		return false
+	}
 	if isUntyped(w.typ()) {
 		// A constant too large for T gets a better error when it is assigned.
 		_, _, code := check.implicitTypeAndValue(&w, T)
@@ -154,14 +189,15 @@ func (check *Checker) canAssign(v *operand, T Type) bool {
 	return ok
 }
 
-// assignBranches assigns the branches of x, the value of the if expression of
-// info, to a variable of type T: see assignment.
-func (check *Checker) assignBranches(x *operand, info *ifInfo, T Type, context string) {
+// assignBranches assigns the branches of x, the value of the if or match
+// expression of info, to a variable of type T: see assignment.
+func (check *Checker) assignBranches(x *operand, info *openExpr, T Type, context string) {
 	if !isValid(T) {
 		x.invalidate()
 		return // an error was reported, or will be if the branches do not agree
 	}
 	info.done = true
+	info.typ = T
 	ok := true
 	for _, v := range info.values {
 		w := *v
@@ -175,21 +211,27 @@ func (check *Checker) assignBranches(x *operand, info *ifInfo, T Type, context s
 	x.mode_ = value
 	x.typ_ = T
 	x.val = nil
-	check.recordIfExpr(x.expr, T)
-	check.recordIfExpr(info.expr, T)
+	check.recordOpenExpr(x.expr, T)
+	check.recordOpenExpr(info.expr, T)
 }
 
-// convertBranches checks the conversion to type T of x, the value of the if
-// expression of info, if its branches can be assigned to T, and reports
-// whether it has. They are then the ones that get converted, so that the nil in
+// convertOpenExpr checks the conversion to type T of x, the value of the
+// expression of info, if its type depends on T, and reports whether it has.
+//
+// Such are an if or match expression if its branches can be assigned to T, so
+// that they are the ones that get converted and the nil in
 //
 //	error(if ok { nil } else { &MyError{} })
 //
-// is a nil error. Otherwise, the conversion is that of a value of the type of
-// the if expression.
-func (check *Checker) convertBranches(x *operand, info *ifInfo, T Type) bool {
+// is a nil error, and a variant if T is an instance of its enum. Otherwise, the
+// conversion is that of a value of the type that the expression has by itself.
+func (check *Checker) convertOpenExpr(x *operand, info *openExpr, T Type) bool {
 	if !x.isValid() {
 		return false
+	}
+	if info.variant != nil {
+		check.decideVariant(x, info, T)
+		return !x.isValid()
 	}
 	if isValid(T) && check.canAssignAll(info.leaves(check, nil), T) {
 		check.assignBranches(x, info, T, "conversion")
@@ -201,9 +243,26 @@ func (check *Checker) convertBranches(x *operand, info *ifInfo, T Type) bool {
 	return !x.isValid()
 }
 
-// recordIfExpr records the final type of e, an if expression that may have
+// compareOpenExpr gives x, if it is a variant of a generic enum, the type of y,
+// the value it is compared with.
+func (check *Checker) compareOpenExpr(x, y *operand) {
+	if !x.isValid() || !y.isValid() {
+		return
+	}
+	if info := check.openExprOf(x.expr); info != nil && info.variant != nil && EnumOf(y.typ()) == info.variant.enum {
+		check.decideVariant(x, info, y.typ())
+	}
+}
+
+// hasNoType reports whether x is an expression without a type until it is
+// assigned.
+func (check *Checker) hasNoType(x *operand) bool {
+	return check.undecided && !isValid(x.typ()) && check.openExprOf(x.expr) != nil
+}
+
+// recordOpenExpr records the final type of e, an expression that may have
 // parentheses.
-func (check *Checker) recordIfExpr(e ast.Expr, typ Type) {
+func (check *Checker) recordOpenExpr(e ast.Expr, typ Type) {
 	for {
 		delete(check.untyped, e)
 		check.recordTypeAndValue(e, value, typ, nil)
@@ -215,10 +274,10 @@ func (check *Checker) recordIfExpr(e ast.Expr, typ Type) {
 	}
 }
 
-// updateIfExprType updates the type of the branches of x, an if expression of
-// untyped branches: see updateExprType.
-func (check *Checker) updateIfExprType(x *ast.IfExpr, typ Type, final bool) {
-	info := check.ifExprs[x]
+// updateBranches updates the type of the branches of x, an if or match
+// expression of untyped branches: see updateExprType.
+func (check *Checker) updateBranches(x ast.Expr, typ Type, final bool) {
+	info := check.openExprOf(x)
 	if info == nil {
 		return
 	}
@@ -230,71 +289,95 @@ func (check *Checker) updateIfExprType(x *ast.IfExpr, typ Type, final bool) {
 	}
 }
 
-// finishIfExprs checks the branches of the if expressions that were not
-// assigned to a variable of a known type, and reports those whose branches do
-// not agree on a type.
-func (check *Checker) finishIfExprs() {
-	// An if expression comes after the ones in its branches.
-	for i := len(check.ifExprList) - 1; i >= 0; i-- {
-		info := check.ifExprList[i]
+// finishOpenExprs gives their type to the expressions that were not assigned
+// to a variable of a known type, and reports those that do not have any.
+func (check *Checker) finishOpenExprs() {
+	// An expression comes after the ones in its branches or its data.
+	for i := len(check.openExprList) - 1; i >= 0; i-- {
+		info := check.openExprList[i]
+		x := operand{mode_: value, expr: info.expr, typ_: info.typ}
 		switch {
 		case info.done:
+		case info.variant != nil:
+			check.decideVariant(&x, info, nil)
 		case info.typ == nil:
 			info.markDone(check)
 			check.mismatchedBranches(info)
 		case isUntyped(info.typ):
 			// Nothing gave the expression a type, as in s << if c { 1 } else { 2 }.
-			x := operand{mode_: value, expr: info.expr, typ_: info.typ}
-			check.assignment(&x, nil, "if expression")
+			check.assignment(&x, nil, info.what())
 			info.markDone(check)
 		default:
-			x := operand{mode_: value, expr: info.expr, typ_: info.typ}
-			check.assignBranches(&x, info, info.typ, "if expression")
+			check.assignBranches(&x, info, info.typ, info.what())
 		}
 	}
 	check.processDelayed(0)
-	check.ifExprs = nil
-	check.ifExprList = nil
+	check.openExprs = nil
+	check.openExprList = nil
 }
 
-// nilIfExpr is called when an error is reported for x because it is an untyped
-// nil.
-func (check *Checker) nilIfExpr(x *operand) {
-	if info := check.ifInfoOf(x.expr); info != nil {
+// what returns what the expression is called in errors.
+func (info *openExpr) what() string {
+	if _, ok := info.expr.(*ast.MatchExpr); ok {
+		return "match expression"
+	}
+	return "if expression"
+}
+
+// nilOpenExpr is called when an error is reported for x because it is an
+// untyped nil.
+func (check *Checker) nilOpenExpr(x *operand) {
+	if info := check.openExprOf(x.expr); info != nil {
 		info.markDone(check)
 	}
 }
 
-// markDone marks the expression and the if expressions in its branches as done.
-func (info *ifInfo) markDone(check *Checker) {
+// markDone marks the expression and the if and match expressions in its
+// branches as done.
+func (info *openExpr) markDone(check *Checker) {
 	info.done = true
 	for _, v := range info.values {
-		if inner := check.ifInfoOf(v.expr); inner != nil {
+		if inner := check.openExprOf(v.expr); inner != nil && inner.variant == nil {
 			inner.markDone(check)
 		}
 	}
 }
 
-// mismatchedBranches reports that the branches of an if expression have
-// different types.
-func (check *Checker) mismatchedBranches(info *ifInfo) {
+// mismatchedBranches reports that the branches of an if or match expression
+// have different types.
+func (check *Checker) mismatchedBranches(info *openExpr) {
 	values := info.leaves(check, nil)
 	first := values[0]
 	other := first
 	for _, v := range values[1:] {
-		if check.commonType([]*operand{first, v}) == nil {
+		if check.commonType([]*operand{first, v}) == nil && check.kindOfBranch(first) != check.kindOfBranch(v) {
 			other = v
 			break
 		}
 	}
+	if other == first && !isValid(first.typ()) {
+		return // the error is that of the variant
+	}
+	what := "the branches of the if expression"
+	if _, ok := info.expr.(*ast.MatchExpr); ok {
+		what = "the arms of the match expression"
+	}
 	err := check.newError(MismatchedTypes)
-	err.addf(info.expr, "the branches of the if expression have different types: %s and %s", check.kindOfBranch(first), check.kindOfBranch(other))
+	err.addf(info.expr, "%s have different types: %s and %s", what, check.kindOfBranch(first), check.kindOfBranch(other))
 	err.report()
+	for _, v := range values {
+		if inner := check.openExprOf(v.expr); inner != nil {
+			inner.done = true
+		}
+	}
 }
 
 func (check *Checker) kindOfBranch(v *operand) string {
-	if v.isNil() {
+	switch info := check.openExprOf(v.expr); {
+	case v.isNil():
 		return "nil"
+	case !isValid(v.typ()) && info != nil && info.variant != nil:
+		return info.variant.enum.obj.name
 	}
 	return check.sprintf("%s", v.typ())
 }
@@ -375,7 +458,7 @@ func (conf *Config) UseCgo() { conf.go115UsesCgo = true }
 func CgoPrefixes() []string { return cgoPrefixes[:] }
 
 // Code returns the name of the kind of error, as in the package errors.
-func (err Error) Code() string { return err.go116code.String() }
+func (err Error) Code() string { return err.go116code.Name() }
 
 // Start and End return the limits of the code that the error is about.
 func (err Error) Start() token.Pos { return err.go116start }

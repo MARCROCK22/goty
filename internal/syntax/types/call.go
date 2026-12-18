@@ -170,6 +170,10 @@ func (check *Checker) instantiateSignature(pos token.Pos, expr ast.Expr, typ *Si
 }
 
 func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
+	if check.variantCall(x, call) { // goty:
+		return expression
+	}
+
 	ix := unpackIndexedExpr(call.Fun)
 	if ix != nil {
 		if check.indexExpr(x, ix) {
@@ -787,6 +791,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 			x.expr = e
 			return
 		}
+	}
+
+	if check.enumSelector(x, e, wantType) { // goty:
+		return
 	}
 
 	check.exprOrType(x, e.X, false)

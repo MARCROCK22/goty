@@ -317,6 +317,24 @@ type Info struct {
 	// Version strings begin with “go”, like “go1.21”, and
 	// are suitable for use with the [go/version] package.
 	FileVersions map[*ast.File]string
+
+	// goty: Variants maps the expressions that are a variant of an enum, the
+	// calls for those with data, to what they are.
+	Variants map[ast.Expr]*VariantUse
+
+	// goty: Patterns maps the patterns of match expressions to what they are.
+	Patterns map[ast.Expr]*Pattern
+
+	// goty: Missing maps the match expressions that do not cover every value to
+	// patterns for the values without an arm.
+	Missing map[*ast.MatchExpr][]string
+
+	// goty: Matches maps match expressions to whether they are statements.
+	Matches map[*ast.MatchExpr]bool
+
+	// goty: Terminating has the arms of match expressions that are terminating
+	// statements.
+	Terminating map[*ast.Arm]bool
 }
 
 func (info *Info) recordTypes() bool {

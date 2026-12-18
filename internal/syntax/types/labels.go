@@ -231,6 +231,11 @@ func (check *Checker) blockBranches(all *Scope, parent *block, lstmt *ast.Labele
 				recordVarDecl(s.Pos())
 			}
 
+		case *ast.ExprStmt: // goty:
+			for _, arm := range armStmts(s) {
+				stmtBranches(nil, arm)
+			}
+
 		case *ast.BlockStmt:
 			blockBranches(lstmt, s.List)
 

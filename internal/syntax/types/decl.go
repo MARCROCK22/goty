@@ -130,6 +130,10 @@ func (check *Checker) objDecl(obj Object) {
 
 	// white, meaning it must be type-checked
 
+	if check.variantDecl(obj) {
+		return // goty: the declaration of the enum includes the types of its variants
+	}
+
 	check.push(obj) // mark as grey
 	defer check.pop()
 
@@ -149,12 +153,20 @@ func (check *Checker) objDecl(obj Object) {
 	// check.decl.
 	switch obj := obj.(type) {
 	case *Const:
-		check.decl = d // new package-level const decl
+		check.decl = d        // new package-level const decl
+		if d.variant != nil { // goty:
+			check.variantConst(obj, d.variant)
+			return
+		}
 		check.constDecl(obj, d.vtyp, d.init, d.inherited)
 	case *Var:
 		check.decl = d // new package-level var decl
 		check.varDecl(obj, d.lhs, d.vtyp, d.init)
 	case *TypeName:
+		if d.enum != nil { // goty:
+			check.enumDecl(d.enum)
+			return
+		}
 		// invalid recursive types are detected via path
 		check.typeDecl(obj, d.tdecl)
 		check.collectMethods(obj) // methods can only be added to top-level types
@@ -379,6 +391,8 @@ func (check *Checker) walkDecl(d ast.Decl, f func(decl)) {
 		}
 	case *ast.FuncDecl:
 		f(funcDecl{d})
+	case *ast.EnumDecl: // goty:
+		f(enumDecl{d})
 	default:
 		check.errorf(d, InvalidSyntaxTree, "unknown ast.Decl node %T", d)
 	}
@@ -682,7 +696,7 @@ func (check *Checker) collectMethods(obj *TypeName) {
 		return
 	}
 	delete(check.methods, obj)
-	assert(!check.objMap[obj].tdecl.Assign.IsValid()) // don't use TypeName.IsAlias (requires fully set up object)
+	assert(!check.objMap[obj].isAlias()) // don't use TypeName.IsAlias (requires fully set up object)
 
 	// use an objset to check for name conflicts
 	var mset objset

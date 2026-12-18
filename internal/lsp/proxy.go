@@ -37,7 +37,6 @@ import (
 
 	"goty/internal/load"
 	"goty/internal/syntax/scanner"
-	"goty/internal/syntax/types"
 	"goty/internal/transpile"
 )
 
@@ -143,6 +142,9 @@ type document struct {
 
 	seen   []byte            // the text when it was last brought up to date
 	plain  []byte            // the last text found to have no syntax of goty
+	names  *transpile.Names  // those in text, when something last looked at it
+	named  []byte            // that text
+	known  *transpile.Names  // what enumNames knows of names
 	parsed *transpile.Source // of the text, if something needs it
 
 	// fromGopls has the parameters of gopls's last publishDiagnostics for the
@@ -170,6 +172,9 @@ type proxy struct {
 	trigger *document   // the reload trigger, while open in gopls: see reloadWorkspace
 	expand  bool        // gopls's expandWorkspaceToModule setting
 	types   *typeLoader // for the documents whose translation depends on types
+	enums   *enumNames
+
+	features clientFeatures // set by initialize
 
 	// publishing is held to send diagnostics of documents with syntax of goty,
 	// so that old ones do not get to the editor after new ones.
@@ -185,9 +190,13 @@ type proxy struct {
 	works        map[string][]string // by diagnosis title: how to label the next ones (see progress.go)
 	triggers     map[string]bool     // paths of the reload triggers: see reloadWorkspace
 	pending      map[string]*pending // by ID: see requests.go
+	// asked has where the answers to the requests of goty-lsp go, by ID, and
+	// asks is how many there were.
+	asked map[string]chan<- message
+	asks  int
 	// actions has the code actions of goty-lsp for the requests that gopls has
 	// not answered, by ID: see actions.go.
-	actions map[string]<-chan any
+	actions map[string]<-chan []any
 	// translations has those of the documents with syntax of goty, by virtual
 	// .go path. The map does not change: there is another one for each change.
 	translations map[string]*translation
@@ -206,9 +215,11 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 		works:    map[string][]string{},
 		triggers: map[string]bool{},
 		pending:  map[string]*pending{},
-		actions:  map[string]<-chan any{},
+		asked:    map[string]chan<- message{},
+		actions:  map[string]<-chan []any{},
 	}
 	p.types = newTypeLoader(p)
+	p.enums = &enumNames{p: p}
 	p.toServer = renamer{from: ".goty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -324,8 +335,9 @@ func (p *proxy) handleClient(m message, body []byte) (err error) {
 		}
 		if m.isRequest() {
 			var ok bool
-			if body, ok = p.mapRequest(m, body); !ok {
-				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
+			var answer any
+			if body, answer, ok = p.mapRequest(m, body); !ok {
+				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": answer})
 			}
 		}
 		p.expectWork(m.Method, "")
@@ -359,6 +371,9 @@ func (p *proxy) fromServer() error {
 			continue
 		}
 		if m.isResponse() {
+			if p.answered(m) {
+				continue
+			}
 			p.mu.Lock()
 			isInit := p.initializeID != "" && string(m.ID) == p.initializeID
 			p.mu.Unlock()
@@ -374,9 +389,14 @@ func (p *proxy) fromServer() error {
 					p.mu.Unlock()
 				}
 			}
-			body = markCanceled(m, p.mapResponse(m, body))
+			var later func() []byte
+			if body, later = p.mapResponse(m, body); later != nil {
+				go func() { p.client.write(p.toClient.rewrite(later())) }()
+				continue
+			}
+			body = markCanceled(m, body)
 			if actions := p.takeActions(m); actions != nil {
-				go func() { p.client.write(addAction(p.toClient.rewrite(body), <-actions)) }()
+				go func() { p.client.write(addActions(p.toClient.rewrite(body), <-actions)) }()
 				continue
 			}
 		} else if m.isRequest() {
@@ -403,9 +423,17 @@ func (p *proxy) initialize(m message) {
 			Window struct {
 				WorkDoneProgress bool `json:"workDoneProgress"`
 			} `json:"window"`
+			TextDocument struct {
+				Completion struct {
+					CompletionItem struct {
+						SnippetSupport bool `json:"snippetSupport"`
+					} `json:"completionItem"`
+				} `json:"completion"`
+			} `json:"textDocument"`
 		} `json:"capabilities"`
 		InitializationOptions struct {
 			VerboseWorkDoneProgress bool           `json:"verboseWorkDoneProgress"`
+			UsePlaceholders         bool           `json:"usePlaceholders"`
 			ExpandWorkspaceToModule *bool          `json:"expandWorkspaceToModule"`
 			Env                     map[string]any `json:"env"`
 			BuildFlags              []string       `json:"buildFlags"`
@@ -418,6 +446,10 @@ func (p *proxy) initialize(m message) {
 		p.types.env = append(p.types.env, k+"="+fmt.Sprint(v))
 	}
 	p.types.flags = opts.BuildFlags
+	p.features = clientFeatures{
+		snippets:     params.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport,
+		placeholders: opts.UsePlaceholders,
+	}
 	for _, f := range params.WorkspaceFolders {
 		if path := pathFromURI(f.URI); path != "" {
 			p.folders = append(p.folders, p.newFolder(path, f.URI, f.Name))
@@ -917,17 +949,23 @@ func (p *proxy) read(path string) *document {
 	return d
 }
 
-// gotySource returns the source of d, or nil if it has no syntax of goty.
+// gotySource returns the source of d, or nil if it has no syntax of goty. Then
+// the document has its names too.
 func (p *proxy) gotySource(d *document) *transpile.Source {
 	if d.plain != nil && bytes.Equal(d.plain, d.text) {
 		return nil
 	}
-	if src := p.parse(d); src.HasGoty() {
+	src := p.parse(d)
+	if d.names == nil || !bytes.Equal(d.named, d.text) {
+		d.names, d.named = src.Names(), d.text
+	}
+	if src.HasGoty() {
 		d.plain = nil
 		return src
 	}
-	d.plain = d.text
-	p.dropParsed(d)
+	if d.plain = d.text; !p.enums.used(d) {
+		p.dropParsed(d)
+	}
 	return nil
 }
 
@@ -998,12 +1036,17 @@ func (p *proxy) syncTyped(m *module) {
 // to the document, or nil if it is a copy.
 func (p *proxy) translate(d *document) ([]byte, *translation) {
 	src := p.gotySource(d)
+	p.enums.changed(d)
+	usesEnums := p.enums.used(d)
+	if src == nil && usesEnums {
+		src = p.parse(d)
+	}
 	if src == nil {
 		p.types.forget(d)
 		return d.text, nil
 	}
 	enc := p.encoding()
-	res, info, loadErr, err := p.lower(d, src)
+	res, info, loadErr, err := p.lower(d, src, usesEnums)
 	var tr *translation
 	var problems scanner.ErrorList
 	if err != nil {
@@ -1018,6 +1061,7 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 		tr = newTranslation(d.text, old.src, old.out.text, old.m)
 	} else {
 		tr = newTranslation(d.text, d.text, res.Go, res.Map)
+		tr.file, tr.added = src, res.Added
 		problems = res.Errors
 	}
 	tr.version = d.version
@@ -1027,22 +1071,24 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 	return tr.out.text, tr
 }
 
-// lower translates src, the source of d. If the translation depends on types,
-// info is what is known of them, if it is something, and loadErr what is wrong
-// with them.
-func (p *proxy) lower(d *document, src *transpile.Source) (res *transpile.Result, info *load.Info, loadErr, err error) {
+// lower translates src, the source of d. If the translation depends on types, as
+// it does if typed is set, info is what is known of them, if it is something, and
+// loadErr what is wrong with them.
+func (p *proxy) lower(d *document, src *transpile.Source, typed bool) (res *transpile.Result, info *load.Info, loadErr, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("%v\n%s", e, debug.Stack())
 		}
 	}()
-	res, err = src.Translate(transpile.Editor, nil)
-	if !errors.Is(err, transpile.ErrNeedTypes) {
-		p.types.forget(d)
-		return res, nil, nil, err
+	if !typed {
+		res, err = src.Translate(transpile.Editor, nil)
+		if !errors.Is(err, transpile.ErrNeedTypes) {
+			p.types.forget(d)
+			return res, nil, nil, err
+		}
 	}
 	info, loadErr = p.types.info(d)
-	known := &transpile.Types{Info: new(types.Info)} // nothing
+	known := &transpile.Types{Info: transpile.NewInfo()} // nothing
 	if info != nil {
 		known = &info.Types
 	}
@@ -1121,6 +1167,7 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 
 	if !p.isVirtual(d) {
 		p.types.edited(d.goPath, d.seen, nil)
+		p.enums.changed(d)
 		p.types.forget(d)
 		p.dropParsed(d)
 		d.seen = nil
