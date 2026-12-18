@@ -340,13 +340,13 @@ func names(a bool) {
 	{
 		url := 1
 		Square := 2
-		var u tmpType1
+		var u tmpType1_if_typed
 		if a {
 			u = parse("a")
 		} else {
 			u = nil
 		}
-		var s tmpType2
+		var s tmpType2_if_typed
 		if a {
 			s = newSquare()
 		} else {
@@ -562,6 +562,6 @@ func drops(a bool) {
 	_ = tmp4
 }
 
-type tmpType1 = *url.URL
+type tmpType1_if_typed = *url.URL
 
-type tmpType2 = *Square
+type tmpType2_if_typed = *Square

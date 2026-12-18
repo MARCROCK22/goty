@@ -18,12 +18,12 @@ func names() (T, error) {
 	}
 	fmt, T := tmp1, tmp2
 	if err := run(); err != nil {
-		return tmpType1{}, f.Errorf("%s: %w", T, err)
+		return tmpType1_try_names_typed{}, f.Errorf("%s: %w", T, err)
 	}
 	{
 		T := T
 		if err := run(); err != nil {
-			return tmpType1{}, err
+			return tmpType1_try_names_typed{}, err
 		}
 		_ = T
 	}
@@ -76,4 +76,4 @@ func declares() error {
 
 var _ = f.Sprint()
 
-type tmpType1 = T
+type tmpType1_try_names_typed = T

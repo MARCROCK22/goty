@@ -1,0 +1,46 @@
+# Two files of a package in which other declarations hide the name of a type that
+# the translation needs.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- user.go --
+package main
+
+type User struct{ Name string }
+
+func (u *User) String() string { return u.Name }
+
+func find(name string) (*User, error) { return &User{name}, nil }
+
+func Map[T, R any](xs []T, f func(T) R) (rs []R) {
+	for _, x := range xs {
+		rs = append(rs, f(x))
+	}
+	return
+}
+-- a.gty --
+package main
+
+import "fmt"
+
+func names(users []*User) []string {
+	User := "User "
+	return Map(users, u => User + u.Name)
+}
+
+func main() {
+	users := []*User{{"Ana"}, {"Bob"}}
+	fmt.Println(names(users), first(users))
+}
+-- b.gty --
+package main
+
+func first(users []*User) any {
+	User := len(users) > 0
+	u := if User { users[0] } else { nil }
+	return u
+}
+-- want/stdout --
+[User Ana User Bob] Ana
