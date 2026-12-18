@@ -1,0 +1,336 @@
+package lsp
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A gotySession is a session with the real gopls about documents with syntax of
+// goty. Positions are written as in the marker tests of gopls: "a|b" is the
+// place between a and b, where "ab" is in the text once.
+type gotySession struct {
+	*lspClient
+	dir     string
+	texts   map[string]string
+	version int
+}
+
+func (s *gotySession) uri(name string) string { return uriFromPath(filepath.Join(s.dir, name)) }
+
+// at returns the position in a file that mark tells.
+func (s *gotySession) at(name, mark string) position {
+	s.t.Helper()
+	before, after, ok := strings.Cut(mark, "|")
+	i := strings.Index(s.texts[name], before+after)
+	if !ok || i < 0 || strings.Count(s.texts[name], before+after) != 1 {
+		s.t.Fatalf("%q is not once in %s", mark, name)
+	}
+	return positionOf([]byte(s.texts[name]), i+len(before), utf16Enc)
+}
+
+func (s *gotySession) params(name, mark string) map[string]any {
+	return map[string]any{"textDocument": map[string]any{"uri": s.uri(name)}, "position": s.at(name, mark)}
+}
+
+// place describes a range by its text, with its line.
+func (s *gotySession) place(uri string, r textRange) string {
+	name, _ := filepath.Rel(s.dir, pathFromURI(uri))
+	text := []byte(s.texts[filepath.ToSlash(name)])
+	return fmt.Sprintf("%s:%d:%s", filepath.ToSlash(name), r.Start.Line+1, text[offset(text, r.Start, utf16Enc):offset(text, r.End, utf16Enc)])
+}
+
+// places returns the places in the result of a request for locations.
+func (s *gotySession) places(method string, params map[string]any) []string {
+	s.t.Helper()
+	var locs []location
+	if err := json.Unmarshal(s.call(method, params), &locs); err != nil {
+		s.t.Fatal(err)
+	}
+	var out []string
+	for _, l := range locs {
+		out = append(out, s.place(l.URI, l.Range))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// rename returns the edits of a rename, sorted, each one as "place=new text".
+func (s *gotySession) rename(name, mark, to string) []string {
+	s.t.Helper()
+	params := s.params(name, mark)
+	params["newName"] = to
+	var edit struct {
+		DocumentChanges []struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Edits []textEdit `json:"edits"`
+		} `json:"documentChanges"`
+	}
+	json.Unmarshal(s.call("textDocument/rename", params), &edit)
+	var out []string
+	for _, dc := range edit.DocumentChanges {
+		for _, e := range dc.Edits {
+			out = append(out, s.place(dc.TextDocument.URI, e.Range)+"="+e.NewText)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// tokens returns the semantic tokens of a document, by line, each one as
+// "line:text:type".
+func (s *gotySession) tokens(name string, doc any) map[string][]string {
+	s.t.Helper()
+	var res struct {
+		Data []int `json:"data"`
+	}
+	json.Unmarshal(s.call("textDocument/semanticTokens/full", map[string]any{"textDocument": doc}), &res)
+	out := make(map[string][]string)
+	var at position
+	for d := res.Data; len(d) >= 5; d = d[5:] {
+		if d[0] > 0 {
+			at.Character = 0
+		}
+		at.Line += d[0]
+		at.Character += d[1]
+		p := s.place(s.uri(name), textRange{at, position{at.Line, at.Character + d[2]}})
+		_, p, _ = strings.Cut(p, ":")
+		line, _, _ := strings.Cut(p, ":")
+		out[line] = append(out[line], p+":"+s.tokenTypes[d[3]])
+	}
+	return out
+}
+
+// complete returns the labels of the completion at a place.
+func (s *gotySession) complete(name, mark string) []string {
+	s.t.Helper()
+	var list struct {
+		Items []struct {
+			Label string `json:"label"`
+		} `json:"items"`
+	}
+	json.Unmarshal(s.call("textDocument/completion", s.params(name, mark)), &list)
+	var out []string
+	for _, i := range list.Items {
+		out = append(out, i.Label)
+	}
+	return out
+}
+
+func (s *gotySession) hover(name, mark string) string {
+	s.t.Helper()
+	var h struct {
+		Contents struct {
+			Value string `json:"value"`
+		} `json:"contents"`
+	}
+	json.Unmarshal(s.call("textDocument/hover", s.params(name, mark)), &h)
+	return h.Contents.Value
+}
+
+// waitHover waits until the hover at a place has want.
+func (s *gotySession) waitHover(name, mark, want string) {
+	s.t.Helper()
+	h := ""
+	for range 100 {
+		if h = s.hover(name, mark); strings.Contains(h, want) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	s.t.Errorf("hover at %s: %q, want %q", mark, h, want)
+}
+
+// open opens a file in the editor.
+func (s *gotySession) open(name string) {
+	lang := strings.TrimPrefix(filepath.Ext(name), ".")
+	s.version++
+	s.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
+		"uri": s.uri(name), "languageId": lang, "version": s.version, "text": s.texts[name],
+	}})
+}
+
+// edit replaces old, which is once in the file, with new, as an editor does:
+// with a change of just that.
+func (s *gotySession) edit(name, old, new string) {
+	s.t.Helper()
+	start := s.at(name, "|"+old)
+	end := s.at(name, old+"|")
+	s.texts[name] = strings.Replace(s.texts[name], old, new, 1)
+	s.version++
+	s.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": s.uri(name), "version": s.version},
+		"contentChanges": []contentChange{{Range: &textRange{start, end}, Text: new}},
+	})
+}
+
+// wait waits until the diagnostics of a file are want, each one as
+// "place: message".
+func (s *gotySession) wait(name string, want ...string) {
+	s.t.Helper()
+	var last []string
+	done := make(chan struct{})
+	defer close(done)
+	s.waitDiagnostics(s.uri(name), nil, func(d publishedDiagnostics) bool {
+		got := []string{}
+		for _, diag := range d.Diagnostics {
+			got = append(got, s.place(d.URI, diag.Range)+": "+diag.Message)
+		}
+		if !slices.Equal(last, got) {
+			s.t.Logf("%s, version %d: %q", name, d.Version, got)
+		}
+		last = got
+		return slices.Equal(got, want)
+	})
+}
+
+func startGotySession(t *testing.T, files map[string]string) (*gotySession, <-chan error) {
+	t.Helper()
+	gopls := goplsForTest(t)
+	dir := t.TempDir()
+	for name, text := range files {
+		writeFile(t, filepath.Join(dir, name), text)
+	}
+	c, served := startGotyLSP(t, gopls, dir)
+	return &gotySession{lspClient: c, dir: dir, texts: files}, served
+}
+
+// TestGoplsGoty checks what an editor gets for a file with syntax of goty.
+func TestGoplsGoty(t *testing.T) {
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"lib.goty": `package m
+
+import "fmt"
+
+// Pick returns a number.
+func Pick(ok bool, a, b int) int {
+	n := if ok { a } else { b + Twice(a) }
+	fmt.Println(n, if ok { "yes" } else { "no" })
+	return n
+}
+
+// Twice doubles x.
+func Twice(x int) int { return x * 2 }
+`,
+		"main.go": "package m\n\nfunc use() int { return Pick(true, 1, 2) + Twice(3) }\n",
+		"bad.goty": `package m
+
+func bad(ok bool) {
+	x := if ok { 1 } else { "one" }
+	var y int = if ok { "a" } else { 2 }
+	_, _ = x, y
+}
+`,
+	})
+	s.wait("bad.goty",
+		`bad.goty:4:if ok { 1 } else { "one" }: the branches of the if expression have different types: untyped int and untyped string`,
+		`bad.goty:5:"a": cannot use "a" (untyped string constant) as int value in variable declaration`)
+
+	s.open("main.go")
+	s.open("lib.goty")
+	s.wait("lib.goty")
+
+	if h := s.hover("lib.goty", "n| := if"); !strings.Contains(h, "var n int") {
+		t.Errorf("hover of n: %q", h)
+	}
+	if h := s.hover("lib.goty", "b + Twi|ce(a)"); !strings.Contains(h, "Twice doubles x.") {
+		t.Errorf("hover of Twice: %q", h)
+	}
+	if h := s.hover("lib.goty", "n := i|f ok"); h != "" {
+		t.Errorf("hover of if: %q", h)
+	}
+	if got := s.places("textDocument/definition", s.params("lib.goty", "b + Twi|ce(a)")); !slices.Equal(got, []string{"lib.goty:13:Twice"}) {
+		t.Errorf("definition: %q", got)
+	}
+	params := s.params("main.go", "+ Tw|ice(3)")
+	params["context"] = map[string]any{"includeDeclaration": true}
+	if got := s.places("textDocument/references", params); !slices.Equal(got, []string{"lib.goty:13:Twice", "lib.goty:7:Twice", "main.go:3:Twice"}) {
+		t.Errorf("references: %q", got)
+	}
+	for _, mark := range []string{"b + Twi|ce(a)", "func Twi|ce(x"} {
+		if got := s.rename("lib.goty", mark, "Double"); !slices.Equal(got, []string{"lib.goty:12:Twice=Double", "lib.goty:13:Twice=Double", "lib.goty:7:Twice=Double", "main.go:3:Twice=Double"}) {
+			t.Errorf("rename at %s: %q", mark, got)
+		}
+	}
+	if got := s.rename("lib.goty", "a|, b int", "c"); !slices.Equal(got, []string{"lib.goty:6:a=c", "lib.goty:7:a=c", "lib.goty:7:a=c"}) {
+		t.Errorf("rename of a: %q", got)
+	}
+	doc := map[string]any{"textDocument": map[string]any{"uri": s.uri("lib.goty")}}
+	var highlights []struct {
+		Range textRange `json:"range"`
+	}
+	json.Unmarshal(s.call("textDocument/documentHighlight", s.params("lib.goty", "{ a| }")), &highlights)
+	if len(highlights) != 3 {
+		t.Errorf("highlights: %+v", highlights)
+	}
+	var symbols []struct {
+		Name  string    `json:"name"`
+		Range textRange `json:"range"`
+	}
+	json.Unmarshal(s.call("textDocument/documentSymbol", doc), &symbols)
+	if len(symbols) != 2 || symbols[0].Range != (textRange{position{5, 0}, position{9, 1}}) || symbols[1].Range != (textRange{position{12, 0}, position{12, 38}}) {
+		t.Errorf("symbols: %+v", symbols)
+	}
+	if got, want := s.tokens("lib.goty", doc["textDocument"]), []string{"7:n:variable", "7:if:keyword", "7:ok:parameter", "7:a:parameter", "7:else:keyword", "7:b:parameter", "7:+:operator", "7:Twice:function", "7:a:parameter"}; !slices.Equal(got["7"], want) {
+		t.Errorf("semantic tokens of line 7: %q", got["7"])
+	}
+	var selections []struct {
+		Range textRange `json:"range"`
+	}
+	json.Unmarshal(s.call("textDocument/selectionRange", map[string]any{
+		"textDocument": doc["textDocument"], "positions": []any{s.at("lib.goty", "Twi|ce(a)"), s.at("lib.goty", "i|f ok { a")},
+	}), &selections)
+	if len(selections) != 2 || s.place(s.uri("lib.goty"), selections[0].Range) != "lib.goty:7:Twice" || s.place(s.uri("lib.goty"), selections[1].Range) != "lib.goty:7:if ok { a } else { b + Twice(a) }" {
+		t.Errorf("selections: %+v", selections)
+	}
+
+	// The code changes: a branch while somebody writes it, with completion.
+	s.edit("lib.goty", "b + Twice(a)", "fmt.")
+	items := s.complete("lib.goty", "else { fmt.|")
+	if !slices.Contains(items, "Sprintf") {
+		t.Errorf("completion after fmt.: %q", items)
+	}
+	s.edit("lib.goty", "{ fmt. }", "{ T }")
+	if items := s.complete("lib.goty", "else { T|"); !slices.Contains(items, "Twice") {
+		t.Errorf("completion of T: %q", items)
+	}
+	s.wait("lib.goty", `lib.goty:7:T: undefined: T`)
+	s.edit("lib.goty", "{ T }", "{")
+	s.wait("lib.goty", `lib.goty:9:: expected '}' after the expression of the branch, found 'return'`)
+	s.edit("lib.goty", "else {\n", "else { b * 2 }\n")
+	s.wait("lib.goty")
+
+	// The types come from another file, and from a package that nobody imported.
+	s.edit("main.go", "func use()", "var big int64 = 3\n\nfunc use()")
+	s.edit("lib.goty", "{ b * 2 }", "{ big }")
+	s.wait("lib.goty", `lib.goty:7:if ok { a } else { big }: the branches of the if expression have different types: int and int64`)
+	s.edit("main.go", "big int64", "big int")
+	s.wait("lib.goty")
+	if h := s.hover("lib.goty", "n| := if"); !strings.Contains(h, "var n int") {
+		t.Errorf("hover of n: %q", h)
+	}
+	s.edit("lib.goty", `import "fmt"`, `import (
+	"fmt"
+	"time"
+)`)
+	s.edit("lib.goty", "n := if ok { a } else { big }", "n := if ok { time.Second } else { 2 * time.Minute }")
+	s.edit("lib.goty", "return n\n", "return int(n.Seconds())\n")
+	s.wait("lib.goty")
+	s.waitHover("lib.goty", "n| := if", "var n time.Duration")
+
+	// A package that did not exist, whose types come from a .goty file.
+	writeFile(t, filepath.Join(s.dir, "sub", "sub.goty"), "package sub\n\ntype Size uint8\n\nfunc Of(big bool) Size { return if big { 2 } else { 1 } }\n")
+	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("sub/sub.goty"), "type": 1}}})
+	s.edit("lib.goty", "\"time\"\n", "\"time\"\n\n\t\"example.com/m/sub\"\n")
+	s.edit("lib.goty", "return int(n.Seconds())\n", "size := if ok { sub.Of(true) } else { 0 }\n\treturn int(n) + int(size)\n")
+	s.waitHover("lib.goty", "size| := if", "var size sub.Size")
+	s.wait("lib.goty")
+	s.stop(served)
+}

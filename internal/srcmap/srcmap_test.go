@@ -3,6 +3,7 @@ package srcmap
 import (
 	"bytes"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -278,5 +279,57 @@ func TestBuilder(t *testing.T) {
 		if got, _ := m.ToOut(src); got != out {
 			t.Errorf("ToOut(%d) = %d, want %d", src, got, out)
 		}
+	}
+}
+
+// TestRanges tests the ranges of the translation of TestBuilder.
+func TestRanges(t *testing.T) {
+	src := "x = f(if c { a } else { b })"
+	b := NewBuilder([]byte(src))
+	b.Generate("var t int; ", 6, 6)
+	b.Copy(6, 13)
+	b.Generate("t = ", 6, 6)
+	b.Copy(13, 24)
+	b.Generate("t = ", 6, 6)
+	b.Copy(24, 27)
+	b.Generate("; ", 27, 27)
+	b.Copy(0, 6)
+	b.Generate("t", 6, 27)
+	b.Copy(27, 28)
+	out, m := b.Result()
+	const whole = "var t int; if c { t = a } else { t = b }; x = f(t)"
+	if string(out) != whole {
+		t.Fatalf("out = %q", out)
+	}
+	for _, test := range []struct {
+		out, src string
+		exact    bool
+	}{
+		{"if c", "if c", true},
+		{"a } else {", "a } else {", true},
+		{"x = f", "x = f", true},
+		{"f(t)", "f(if c { a } else { b })", true},
+		{"(t", "(if c { a } else { b }", false},
+		{"t)", "if c { a } else { b })", false},
+	} {
+		i, j := strings.Index(whole, test.out), strings.Index(src, test.src)
+		a, b, exact := m.SrcRange(i, i+len(test.out))
+		if a != j || b != j+len(test.src) || exact != test.exact {
+			t.Errorf("SrcRange of %q = %q, %v; want %q, %v", test.out, src[a:b], exact, test.src, test.exact)
+		}
+		if !test.exact {
+			continue
+		}
+		if a, b, exact := m.OutRange(j, j+len(test.src)); a != i || b != i+len(test.out) || !exact {
+			t.Errorf("OutRange of %q = %q, %v; want %q", test.src, whole[a:b], exact, test.out)
+		}
+	}
+	for text, want := range map[string]bool{"var": true, "if c": false, " c": true, "t = a": false, "x = f": false, "= f": true, "t)": false, ")": false} {
+		if got := m.Inside(strings.Index(whole, text)); got != want {
+			t.Errorf("Inside before %q = %v, want %v", text, got, want)
+		}
+	}
+	if !m.Inside(len(whole)) {
+		t.Error("the end is not inside")
 	}
 }

@@ -42,8 +42,9 @@ type Config struct {
 	Stderr io.Writer // gets what the go command says it downloads
 	Fset   *token.FileSet
 
-	// Source returns the .goty file that path, the name of a .go file, stands
-	// for, or nil.
+	// IsGoty reports whether path, the name of a .go file, stands for a .goty
+	// file. Source returns it, or nil if it is not there anymore.
+	IsGoty func(path string) bool
 	Source func(path string) *transpile.Source
 	// ReadFile returns the contents of another file.
 	ReadFile func(path string) ([]byte, error)
@@ -94,18 +95,16 @@ type check struct {
 // Info is what the type checker finds in a package.
 type Info struct {
 	transpile.Types
-	Errors []Error // in order
+	Errors []Error // sorted by position
+
+	// TypeErrors has those of the type checker as it reports them.
+	TypeErrors []types.Error
 }
 
 // An Error is an error in the source.
 type Error struct {
 	Pos token.Position
 	Msg string
-
-	// For errors of the type checker: the code they are about, and the name of
-	// the kind of error.
-	Start, End token.Pos `json:"-"`
-	Code       string    `json:"-"`
 }
 
 // listed is a package in the output of go list.
@@ -164,7 +163,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 				f = filepath.Join(l.Dir, f)
 			}
 			p.GoFiles = append(p.GoFiles, f)
-			p.source = p.source || cfg.Source(f) != nil
+			p.source = p.source || cfg.IsGoty(f)
 		}
 		slices.Sort(p.GoFiles)
 		for _, id := range p.imports {
@@ -340,6 +339,17 @@ func (ps *Packages) Changed(path string) bool {
 	return len(changed) > 0
 }
 
+// TakeFiles gives ps the syntax trees of the files that old has read. It is for
+// a new list of the same packages; old is of no use anymore.
+func (ps *Packages) TakeFiles(old *Packages) {
+	for path, f := range old.parsed {
+		if ps.parsed[path] == nil {
+			ps.parsed[path] = f
+		}
+	}
+	old.parsed = nil
+}
+
 // Unknown returns the import paths in the files of p that are not among those
 // that List found, or have no types.
 func (ps *Packages) Unknown(p *Package) []string {
@@ -369,8 +379,10 @@ func (ps *Packages) Unknown(p *Package) []string {
 // parse returns the syntax tree of a file, and its syntax errors or the error
 // of reading it.
 func (ps *Packages) parse(path string) (*ast.File, error) {
-	if src := ps.cfg.Source(path); src != nil {
-		return src.AST, src.Err
+	if ps.cfg.IsGoty(path) {
+		if src := ps.cfg.Source(path); src != nil {
+			return src.AST, src.Err
+		}
 	}
 	ps.mu.Lock()
 	f := ps.parsed[path]
@@ -439,13 +451,14 @@ func (ps *Packages) check(p *Package, light bool) Info {
 			if !errors.As(err, &e) {
 				return
 			}
+			res.TypeErrors = append(res.TypeErrors, e)
 			pos := e.Fset.Position(e.Pos)
 			if more, ok := strings.CutPrefix(e.Msg, "\t"); ok && len(res.Errors) > 0 {
 				// It is part of the last error.
 				res.Errors[len(res.Errors)-1].Msg += fmt.Sprintf("\n\t%s: %s", pos, more)
 				return
 			}
-			res.Errors = append(res.Errors, Error{Pos: pos, Msg: e.Msg, Start: e.Start(), End: e.End(), Code: e.Code()})
+			res.Errors = append(res.Errors, Error{Pos: pos, Msg: e.Msg})
 		},
 	}
 	res.Pkg, _ = conf.Check(path, ps.cfg.Fset, files, res.Info)

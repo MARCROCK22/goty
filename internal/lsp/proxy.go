@@ -8,6 +8,11 @@
 // through with the names of virtual files rewritten: NAME.goty on the
 // editor's side, NAME.go on gopls's side. Real .go files pass through
 // untouched, so goty-lsp serves a whole Go and goty project with one gopls.
+//
+// The positions in a .goty file are those of its translation, unless it has
+// syntax of goty. Then goty-lsp changes them in the messages (mapping.go), and
+// reports the errors in the file itself (diagnostics.go). If the translation
+// depends on types, it type-checks the package too (types.go).
 package lsp
 
 import (
@@ -18,15 +23,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"goty/internal/load"
+	"goty/internal/syntax/scanner"
+	"goty/internal/syntax/types"
 	"goty/internal/transpile"
 )
 
@@ -115,8 +126,8 @@ func goplsEnded(err error, exited bool) error {
 
 // A document is a .goty file that gopls sees as a virtual .go file.
 //
-// Only the editor loop changes documents. The fields the renamers read from
-// the gopls loop (clientURI, realGo) change under proxy.mu.
+// Only who holds proxy.editing changes documents. The fields that the gopls
+// loop uses (clientURI, realGo, fromGopls) change under proxy.mu.
 type document struct {
 	goty, goPath string
 	clientURI    string // the URI the editor uses for the .goty file, while it has it open
@@ -129,6 +140,14 @@ type document struct {
 	inGopls  bool   // gopls has the virtual file open
 	goText   []byte // the virtual file's content, as gopls has it
 	diagShow bool   // the editor shows goty-lsp's conflict error on it
+
+	seen   []byte            // the text when it was last brought up to date
+	plain  []byte            // the last text found to have no syntax of goty
+	parsed *transpile.Source // of the text, if something needs it
+
+	// fromGopls has the parameters of gopls's last publishDiagnostics for the
+	// virtual file, if it has syntax of goty.
+	fromGopls json.RawMessage
 }
 
 // A folder is a workspace folder.
@@ -143,13 +162,20 @@ type proxy struct {
 	client, server *stream
 	log            io.Writer
 
-	// Only the editor loop uses these.
-	folders []folder  // workspace folders
-	trigger *document // the reload trigger, while open in gopls: see reloadWorkspace
-	expand  bool      // gopls's expandWorkspaceToModule setting
-	goEnv   []string  // gopls's env setting, as VAR=value
+	// editing is held to change what gopls sees: by the editor loop, while it
+	// handles a message, and by what the typeLoader does in the background. It
+	// guards the next fields.
+	editing sync.Mutex
+	folders []folder    // workspace folders
+	trigger *document   // the reload trigger, while open in gopls: see reloadWorkspace
+	expand  bool        // gopls's expandWorkspaceToModule setting
+	types   *typeLoader // for the documents whose translation depends on types
 
-	mu           sync.Mutex
+	// publishing is held to send diagnostics of documents with syntax of goty,
+	// so that old ones do not get to the editor after new ones.
+	publishing sync.Mutex
+
+	mu           sync.Mutex           // guards the rest; can be locked while holding the others
 	enc          encoding             // position encoding agreed with gopls
 	initializeID string               // JSON of the initialize request's ID
 	docs         map[string]*document // by .goty path; documents are never removed
@@ -158,6 +184,10 @@ type proxy struct {
 	verboseWork  bool                // gopls reports the diagnosis of each change as work
 	works        map[string][]string // by diagnosis title: how to label the next ones (see progress.go)
 	triggers     map[string]bool     // paths of the reload triggers: see reloadWorkspace
+	pending      map[string]*pending // by ID: see requests.go
+	// translations has those of the documents with syntax of goty, by virtual
+	// .go path. The map does not change: there is another one for each change.
+	translations map[string]*translation
 
 	toServer, toClient renamer
 	hasDocs            atomic.Bool // there are documents: names to rename
@@ -172,7 +202,9 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 		virtual:  map[string]*document{},
 		works:    map[string][]string{},
 		triggers: map[string]bool{},
+		pending:  map[string]*pending{},
 	}
+	p.types = newTypeLoader(p)
 	p.toServer = renamer{from: ".goty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -198,6 +230,13 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 	return p
 }
 
+// encoding returns the position encoding agreed with gopls.
+func (p *proxy) encoding() encoding {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.enc
+}
+
 func (p *proxy) exited() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -215,64 +254,78 @@ func (p *proxy) fromClient() error {
 		if err != nil {
 			return fmt.Errorf("invalid message from the editor: %w", err)
 		}
-		forward, rewrite := true, true
-		switch m.Method {
-		case "initialize":
-			p.initialize(m)
-		case "initialized":
-			// gopls loads the workspace when it gets initialized, before it
-			// has the virtual files, and reports that as the initial load;
-			// goty-lsp makes it load again once it has them (see
-			// reloadWorkspace), and that is the initial load the editor
-			// must see.
-			paths := p.scanFolders(p.folders)
-			p.expectLoad(len(paths) > 0)
-			if err := p.server.write(body); err != nil {
-				return err
-			}
-			forward = false
-			err = p.openWorkspace(paths)
-		case "textDocument/didOpen":
-			forward, err = p.didOpen(m.Params)
-			rewrite = false // the text of a .go file stays as it is
-		case "textDocument/didChange":
-			forward, err = p.didChange(m.Params)
-			rewrite = false
-		case "textDocument/didClose":
-			forward, err = p.didClose(m.Params)
-		case "textDocument/didSave":
-			forward, err = p.didSave(m.Params)
-		case "workspace/didChangeWatchedFiles":
-			err = p.didChangeWatchedFiles(m.Params)
-		case "workspace/didChangeWorkspaceFolders":
-			forward = false
-			err = p.changeFolders(body, m.Params)
-		case "textDocument/formatting":
-			var done bool
-			done, err = p.formatting(m)
-			forward = !done
-		case "exit":
-			p.mu.Lock()
-			p.didExit = true
-			p.mu.Unlock()
-			if err := p.server.write(body); err != nil {
-				return err
-			}
-			return errExit
-		}
-		if err != nil {
+		if err := p.handleClient(m, body); err != nil {
 			return err
 		}
-		if forward {
-			if rewrite {
-				body = p.toServer.rewrite(body)
-			}
-			p.expectWork(m.Method, "")
-			if err := p.server.write(body); err != nil {
-				return err
+	}
+}
+
+// handleClient handles a message of the editor.
+func (p *proxy) handleClient(m message, body []byte) (err error) {
+	p.editing.Lock()
+	defer p.editing.Unlock()
+	forward, rewrite := true, true
+	switch m.Method {
+	case "initialize":
+		p.initialize(m)
+	case "initialized":
+		// gopls loads the workspace when it gets initialized, before it
+		// has the virtual files, and reports that as the initial load;
+		// goty-lsp makes it load again once it has them (see
+		// reloadWorkspace), and that is the initial load the editor
+		// must see.
+		paths := p.scanFolders(p.folders)
+		p.expectLoad(len(paths) > 0)
+		if err := p.server.write(body); err != nil {
+			return err
+		}
+		forward = false
+		err = p.openWorkspace(paths)
+	case "textDocument/didOpen":
+		forward, err = p.didOpen(m.Params)
+		rewrite = false // the text of a .go file stays as it is
+	case "textDocument/didChange":
+		forward, err = p.didChange(m.Params)
+		rewrite = false
+	case "textDocument/didClose":
+		forward, err = p.didClose(m.Params)
+	case "textDocument/didSave":
+		forward, err = p.didSave(m.Params)
+	case "workspace/didChangeWatchedFiles":
+		err = p.didChangeWatchedFiles(m.Params)
+	case "workspace/didChangeWorkspaceFolders":
+		forward = false
+		err = p.changeFolders(body, m.Params)
+	case "textDocument/formatting":
+		var done bool
+		done, err = p.formatting(m)
+		forward = !done
+	case "exit":
+		p.mu.Lock()
+		p.didExit = true
+		p.mu.Unlock()
+		if err := p.server.write(body); err != nil {
+			return err
+		}
+		return errExit
+	}
+	if err != nil {
+		return err
+	}
+	if forward {
+		if rewrite {
+			body = p.toServer.rewrite(body)
+		}
+		if m.isRequest() {
+			var ok bool
+			if body, ok = p.mapRequest(m, body); !ok {
+				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 			}
 		}
+		p.expectWork(m.Method, "")
+		return p.server.write(body)
 	}
+	return nil
 }
 
 // fromServer handles the messages gopls sends.
@@ -292,10 +345,12 @@ func (p *proxy) fromServer() error {
 		case "client/registerCapability":
 			body = watchGoty(body)
 		case "textDocument/publishDiagnostics":
-			if p.isTrigger(m.Params) {
-				continue
+			if !p.isTrigger(m.Params) {
+				if err := p.passDiagnostics(m.Params, body); err != nil {
+					return err
+				}
 			}
-			body = p.filterClosed(body, m.Params)
+			continue
 		}
 		if m.isResponse() {
 			p.mu.Lock()
@@ -312,6 +367,13 @@ func (p *proxy) fromServer() error {
 					p.enc = parseEncoding(r.Capabilities.PositionEncoding)
 					p.mu.Unlock()
 				}
+			}
+			body = p.mapResponse(m, body)
+		} else if m.isRequest() {
+			if body, err = p.mapServerRequest(m, body); err != nil {
+				return err
+			} else if body == nil {
+				continue
 			}
 		}
 		if err := p.client.write(p.toClient.rewrite(body)); err != nil {
@@ -336,14 +398,16 @@ func (p *proxy) initialize(m message) {
 			VerboseWorkDoneProgress bool           `json:"verboseWorkDoneProgress"`
 			ExpandWorkspaceToModule *bool          `json:"expandWorkspaceToModule"`
 			Env                     map[string]any `json:"env"`
+			BuildFlags              []string       `json:"buildFlags"`
 		} `json:"initializationOptions"`
 	}
 	json.Unmarshal(m.Params, &params)
 	opts := params.InitializationOptions
 	p.expand = opts.ExpandWorkspaceToModule == nil || *opts.ExpandWorkspaceToModule
 	for k, v := range opts.Env {
-		p.goEnv = append(p.goEnv, k+"="+fmt.Sprint(v))
+		p.types.env = append(p.types.env, k+"="+fmt.Sprint(v))
 	}
+	p.types.flags = opts.BuildFlags
 	for _, f := range params.WorkspaceFolders {
 		if path := pathFromURI(f.URI); path != "" {
 			p.folders = append(p.folders, p.newFolder(path, f.URI, f.Name))
@@ -378,7 +442,7 @@ func (p *proxy) workspaceRoots(dir string) []string {
 	}
 	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), p.goEnv...)
+	cmd.Env = append(os.Environ(), p.types.env...)
 	out, err := cmd.Output()
 	if err != nil {
 		return []string{dir} // not in a module: gopls loads only the folder
@@ -507,8 +571,15 @@ func (p *proxy) scanDirs(dirs []string) []string {
 
 // openPaths opens in gopls the .goty files at paths.
 func (p *proxy) openPaths(paths []string) error {
+	var docs []*document
 	for _, path := range paths {
-		if err := p.reload(path); err != nil {
+		if d := p.read(path); d != nil {
+			docs = append(docs, d)
+		}
+	}
+	p.types.prepare(docs)
+	for _, d := range docs {
+		if _, err := p.sync(d, "", false); err != nil {
 			return err
 		}
 	}
@@ -588,7 +659,6 @@ func (p *proxy) closeTrigger() error {
 //     of the workspace. gopls diagnoses an orphaned file only if it is open,
 //     with a warning that says why (see orphanedFileDiagnostics in gopls).
 func (p *proxy) filterClosed(body []byte, params json.RawMessage) []byte {
-	const hint = 4 // DiagnosticSeverity.Hint
 	var v struct {
 		URI         string       `json:"uri"`
 		Diagnostics []diagnostic `json:"diagnostics"`
@@ -598,7 +668,7 @@ func (p *proxy) filterClosed(body []byte, params json.RawMessage) []byte {
 	}
 	hints, orphaned := false, false
 	for _, d := range v.Diagnostics {
-		hints = hints || d.Severity == hint
+		hints = hints || d.Severity == severityHint
 		orphaned = orphaned || isOrphanWarning(d)
 	}
 	if !hints && !orphaned {
@@ -624,7 +694,7 @@ func (p *proxy) filterClosed(body []byte, params json.RawMessage) []byte {
 	}
 	mparams["diagnostics"] = slices.DeleteFunc(diags, func(d any) bool {
 		diag, _ := d.(map[string]any)
-		return diag["severity"] == json.Number(fmt.Sprint(hint))
+		return diag["severity"] == json.Number(fmt.Sprint(severityHint))
 	})
 	out, err := json.Marshal(m)
 	if err != nil {
@@ -636,8 +706,7 @@ func (p *proxy) filterClosed(body []byte, params json.RawMessage) []byte {
 // isOrphanWarning reports whether d is the warning gopls gives an open file
 // it has in no package of the workspace.
 func isOrphanWarning(d diagnostic) bool {
-	const warning = 2 // DiagnosticSeverity.Warning
-	if d.Source != "go list" || d.Severity != warning {
+	if d.Source != "go list" || d.Severity != severityWarning {
 		return false
 	}
 	for _, prefix := range []string{"initialization failed: ", "No packages found for open file ", "This file is within module "} {
@@ -804,6 +873,17 @@ func (p *proxy) doc(path string) *document {
 // reload reads the .goty file at path again from disk and brings gopls up
 // to date with it.
 func (p *proxy) reload(path string) error {
+	d := p.read(path)
+	if d == nil {
+		return nil
+	}
+	_, err := p.sync(d, "", false)
+	return err
+}
+
+// read reads the .goty file at path again from disk and returns its document,
+// or nil if it is none.
+func (p *proxy) read(path string) *document {
 	p.mu.Lock()
 	d := p.docs[path]
 	p.mu.Unlock()
@@ -821,8 +901,163 @@ func (p *proxy) reload(path string) error {
 	if !d.open && d.onDisk {
 		d.text = text
 	}
-	_, err = p.sync(d, "", false)
-	return err
+	return d
+}
+
+// gotySource returns the source of d, or nil if it has no syntax of goty.
+func (p *proxy) gotySource(d *document) *transpile.Source {
+	if d.plain != nil && bytes.Equal(d.plain, d.text) {
+		return nil
+	}
+	if src := p.parse(d); src.HasGoty() {
+		d.plain = nil
+		return src
+	}
+	d.plain = d.text
+	p.dropParsed(d)
+	return nil
+}
+
+// parse returns the source of d.
+func (p *proxy) parse(d *document) *transpile.Source {
+	if d.parsed != nil && bytes.Equal(d.parsed.Src, d.text) {
+		return d.parsed
+	}
+	p.dropParsed(d)
+	d.parsed = transpile.Parse(p.types.fset, d.goty, d.text)
+	return d.parsed
+}
+
+func (p *proxy) dropParsed(d *document) {
+	if d.parsed != nil && d.parsed.File != nil {
+		p.types.fset.RemoveFile(d.parsed.File)
+	}
+	d.parsed = nil
+}
+
+// isVirtual reports whether d stands for a .go file for the go command: the file
+// exists, in the editor or on disk, and it is open in the editor or is part of
+// the workspace, and there is no real .go file with that name.
+func (p *proxy) isVirtual(d *document) bool {
+	return (d.open || d.onDisk && p.inWorkspace(d.goty)) && !d.realGo
+}
+
+// virtualFiles returns the documents that stand for .go files, by the names of
+// those.
+func (p *proxy) virtualFiles() map[string]*document {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	files := make(map[string]*document)
+	for path, d := range p.virtual {
+		if p.isVirtual(d) {
+			files[path] = d
+		}
+	}
+	return files
+}
+
+// source returns the document that stands for the .go file at path, for the
+// type checker, or nil.
+func (p *proxy) source(path string) *transpile.Source {
+	p.mu.Lock()
+	d := p.virtual[path]
+	p.mu.Unlock()
+	if d == nil || !p.isVirtual(d) {
+		return nil
+	}
+	return p.parse(d)
+}
+
+// syncTyped brings gopls up to date with the documents of m, after something
+// that their translation depends on changes.
+func (p *proxy) syncTyped(m *module) {
+	docs := slices.Collect(maps.Keys(m.docs))
+	slices.SortFunc(docs, func(a, b *document) int { return strings.Compare(a.goty, b.goty) })
+	for _, d := range docs {
+		if _, err := p.sync(d, "", false); err != nil {
+			fmt.Fprintf(p.log, "goty-lsp: %v\n", err)
+			return
+		}
+	}
+}
+
+// translate returns the translation of d: the text for gopls, and how it relates
+// to the document, or nil if it is a copy.
+func (p *proxy) translate(d *document) ([]byte, *translation) {
+	src := p.gotySource(d)
+	if src == nil {
+		p.types.forget(d)
+		return d.text, nil
+	}
+	enc := p.encoding()
+	res, info, loadErr, err := p.lower(d, src)
+	var tr *translation
+	var problems scanner.ErrorList
+	if err != nil {
+		// A bug. gopls keeps the last translation.
+		fmt.Fprintf(p.log, "goty-lsp: translating %s: %v\n", d.goty, err)
+		p.mu.Lock()
+		old := p.translations[d.goPath]
+		p.mu.Unlock()
+		if old == nil {
+			return d.text, nil
+		}
+		tr = newTranslation(d.text, old.src, old.out.text, old.m)
+	} else {
+		tr = newTranslation(d.text, d.text, res.Go, res.Map)
+		problems = res.Errors
+	}
+	tr.version = d.version
+	tr.typed = p.types.needs(d)
+	tr.broken = src.Err != nil
+	tr.own = p.ownDiagnostics(src, info, problems, loadErr, enc)
+	return tr.out.text, tr
+}
+
+// lower translates src, the source of d. If the translation depends on types,
+// info is what is known of them, if it is something, and loadErr what is wrong
+// with them.
+func (p *proxy) lower(d *document, src *transpile.Source) (res *transpile.Result, info *load.Info, loadErr, err error) {
+	defer func() {
+		if e := recover(); e != nil {
+			err = fmt.Errorf("%v\n%s", e, debug.Stack())
+		}
+	}()
+	res, err = src.Translate(transpile.Editor, nil)
+	if !errors.Is(err, transpile.ErrNeedTypes) {
+		p.types.forget(d)
+		return res, nil, nil, err
+	}
+	info, loadErr = p.types.info(d)
+	known := &transpile.Types{Info: new(types.Info)} // nothing
+	if info != nil {
+		known = &info.Types
+	}
+	res, err = src.Translate(transpile.Editor, known)
+	return res, info, loadErr, err
+}
+
+// setTranslation records the translation of d that gopls has, and reports
+// whether goty-lsp's own diagnostics change.
+func (p *proxy) setTranslation(d *document, tr *translation) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	old := p.translations[d.goPath]
+	if old == tr { // nil
+		return false
+	}
+	all := maps.Clone(p.translations)
+	if all == nil {
+		all = make(map[string]*translation)
+	}
+	if tr == nil {
+		delete(all, d.goPath)
+		d.fromGopls = nil
+	} else {
+		all[d.goPath] = tr
+	}
+	p.translations = all
+	return tr != nil && (old == nil && len(tr.own) > 0 || old != nil && !reflect.DeepEqual(old.own, tr.own))
 }
 
 // sync brings gopls and the editor up to date with the state of d.
@@ -864,31 +1099,30 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 		d.diagShow = show
 		var diags []diagnostic
 		if show {
-			diags = append(diags, diagnostic{
-				Severity: 1,
-				Source:   "goty",
-				Message:  fmt.Sprintf("both %s and %s exist; remove one of them", filepath.Base(d.goty), filepath.Base(d.goPath)),
-			})
+			diags = append(diags, conflict(d))
 		}
 		if err := p.publishDiagnostics(d, diags); err != nil {
 			return false, err
 		}
 	}
 
-	if !live || realGo || !d.open && !p.inWorkspace(d.goty) {
+	if !p.isVirtual(d) {
+		p.types.edited(d.goPath, d.seen, nil)
+		p.types.forget(d)
+		p.dropParsed(d)
+		d.seen = nil
 		if d.inGopls {
 			l := own()
 			return l != "", p.closeVirtual(d, l)
 		}
 		return false, nil
 	}
-	goText := d.goText
-	if res, err := transpile.Translate(d.goty, d.text, transpile.Editor); err != nil {
-		// gopls keeps the last translation.
-		fmt.Fprintf(p.log, "goty-lsp: %v\n", err)
-	} else {
-		goText = res.Go
+	p.types.edited(d.goPath, d.seen, d.text)
+	if d.seen = d.text; d.seen == nil {
+		d.seen = []byte{}
 	}
+	goText, tr := p.translate(d)
+	changed := p.setTranslation(d, tr)
 	uri := uriFromPath(d.goPath)
 	if !d.inGopls || reopen {
 		d.inGopls, d.goText = true, goText
@@ -898,12 +1132,14 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 		})
 	}
 	if label == "" && bytes.Equal(goText, d.goText) {
-		return false, nil // nothing for gopls
+		// There is nothing for gopls, which sends its diagnostics after each
+		// change.
+		if changed {
+			return false, p.publish(d)
+		}
+		return false, nil
 	}
-	p.mu.Lock()
-	enc := p.enc
-	p.mu.Unlock()
-	change := contentDiff(d.goText, goText, enc)
+	change := contentDiff(d.goText, goText, p.encoding())
 	d.goText = goText
 	l := own()
 	return l != "", p.notifyServer("textDocument/didChange", l, map[string]any{
@@ -914,6 +1150,7 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 
 func (p *proxy) closeVirtual(d *document, label string) error {
 	d.inGopls, d.goText = false, nil
+	p.setTranslation(d, nil)
 	if err := p.notifyServer("textDocument/didClose", label, map[string]any{
 		"textDocument": map[string]any{"uri": uriFromPath(d.goPath)},
 	}); err != nil {
@@ -936,13 +1173,6 @@ func (p *proxy) notifyServer(method, label string, params any) error {
 	return p.server.write(body)
 }
 
-type diagnostic struct {
-	Range    textRange `json:"range"`
-	Severity int       `json:"severity"`
-	Source   string    `json:"source"`
-	Message  string    `json:"message"`
-}
-
 // publishDiagnostics sends the editor goty-lsp's own diagnostics for a .goty
 // file that gopls does not see.
 func (p *proxy) publishDiagnostics(d *document, diags []diagnostic) error {
@@ -962,20 +1192,28 @@ func (p *proxy) publishDiagnostics(d *document, diags []diagnostic) error {
 // gotyDocument returns the URI in params.textDocument.uri if it names a
 // .goty file.
 func gotyDocument(params json.RawMessage) (uri string) {
+	uri = documentURI(params)
+	if !strings.HasSuffix(pathFromURI(uri), ".goty") {
+		return ""
+	}
+	return uri
+}
+
+// documentURI returns the URI in params.textDocument.uri.
+func documentURI(params json.RawMessage) string {
 	var v struct {
 		TextDocument struct {
 			URI string `json:"uri"`
 		} `json:"textDocument"`
 	}
-	if json.Unmarshal(params, &v) != nil || !strings.HasSuffix(pathFromURI(v.TextDocument.URI), ".goty") {
-		return ""
-	}
+	json.Unmarshal(params, &v)
 	return v.TextDocument.URI
 }
 
 func (p *proxy) didOpen(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
+		p.types.goNotification("textDocument/didOpen", pathFromURI(documentURI(params)), params)
 		return true, nil
 	}
 	var v struct {
@@ -1001,6 +1239,7 @@ func (p *proxy) didOpen(params json.RawMessage) (forward bool, err error) {
 func (p *proxy) didChange(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
+		p.types.goNotification("textDocument/didChange", pathFromURI(documentURI(params)), params)
 		return true, nil
 	}
 	var v struct {
@@ -1032,6 +1271,7 @@ func (p *proxy) didChange(params json.RawMessage) (forward bool, err error) {
 func (p *proxy) didClose(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
+		p.types.goNotification("textDocument/didClose", pathFromURI(documentURI(params)), params)
 		return true, nil
 	}
 	p.mu.Lock()
@@ -1091,7 +1331,7 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 	if err := json.Unmarshal(params, &v); err != nil {
 		return nil
 	}
-	const created, deleted = 1, 3
+	const created, changed, deleted = 1, 2, 3
 	var goFiles, dirs []string
 	for _, e := range v.Changes {
 		path := pathFromURI(e.URI)
@@ -1102,6 +1342,11 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 			}
 		case strings.HasSuffix(path, ".go"):
 			goFiles = append(goFiles, path)
+			if p.types.files[path] == nil || e.Type != changed {
+				p.types.changedOnDisk(path)
+			}
+		case slices.Contains([]string{"go.mod", "go.sum", "go.work", "go.work.sum", "modules.txt"}, filepath.Base(path)):
+			p.types.changedOnDisk(path)
 		case e.Type == created || e.Type == deleted:
 			// A directory may come or go with .goty files in it and no
 			// events for them.

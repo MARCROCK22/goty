@@ -178,6 +178,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		Flags:    append(t.inv.loadArgs(), "-overlay="+t.overlay),
 		Stderr:   t.stderr,
 		Fset:     t.fset,
+		IsGoty:   func(path string) bool { return t.parsed[path] != nil },
 		Source:   func(path string) *transpile.Source { return t.parsed[path] },
 		ReadFile: func(path string) ([]byte, error) { return os.ReadFile(t.set.user.source(path)) },
 	}, patterns, tests)

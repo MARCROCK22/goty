@@ -177,7 +177,19 @@ func (m *Map) ToSrc(off int) (src int, exact bool) {
 			break
 		}
 	}
-	return best.result(m.srcLen, len(m.segs) == 0)
+	best = best.orEnd(m.srcLen, len(m.segs) == 0)
+	return best.off, best.rank > 1
+}
+
+// Inside reports whether the bytes before and after an offset of the translation
+// are copied from the same place of the source. Before the first byte and after
+// the last one there is nothing to differ.
+func (m *Map) Inside(off int) bool {
+	if off <= 0 || off >= m.outLen {
+		return true
+	}
+	i := sort.Search(len(m.segs), func(i int) bool { return m.segs[i].Out+m.segs[i].OutLen > off })
+	return m.segs[i].Copied && m.segs[i].Out < off
 }
 
 // ToOut maps an offset in the source, 0 through the source length, to the
@@ -186,6 +198,11 @@ func (m *Map) ToSrc(off int) (src int, exact bool) {
 // generated text that stands for it, if any, or else of the next copied text,
 // and exact is false.
 func (m *Map) ToOut(off int) (out int, exact bool) {
+	c := m.toOut(off)
+	return c.off, c.rank > 1
+}
+
+func (m *Map) toOut(off int) candidate {
 	off = min(max(off, 0), m.srcLen)
 	// The segments that start after off.
 	end := sort.Search(len(m.bySrc), func(i int) bool { return m.segs[m.bySrc[i]].Src > off })
@@ -200,47 +217,53 @@ func (m *Map) ToOut(off int) (out int, exact bool) {
 	if !best.found {
 		for _, i := range m.bySrc[end:] {
 			if s := m.segs[i]; s.Copied {
-				return s.Out, false
+				return candidate{off: s.Out}
 			}
 		}
 	}
-	return best.result(m.outLen, len(m.segs) == 0)
+	return best.orEnd(m.outLen, len(m.segs) == 0)
 }
 
-// SrcRange maps a range of the translation to the source. It is exact if both
-// ends are in copied text. Otherwise the range covers the spans of the source
-// that the generated text at its ends stands for.
+// SrcRange maps a range of the translation to the source. It is exact if the
+// bytes at both ends are copied ones. Otherwise the range covers the spans of the
+// source that the generated text at its ends stands for. An empty range is an
+// offset: see ToSrc.
 func (m *Map) SrcRange(start, end int) (srcStart, srcEnd int, exact bool) {
-	return mapRange(start, end, m.ToSrc, func(off int) int {
+	return mapRange(start, end, m.ToSrc, func(off int) (int, int, bool) {
 		i := sort.Search(len(m.segs), func(i int) bool { return m.segs[i].Out+m.segs[i].OutLen > off })
 		if i == len(m.segs) {
-			return m.srcLen
+			return m.srcLen, m.srcLen, false
 		}
-		return m.segs[i].Src + m.segs[i].SrcLen
+		s := m.segs[i]
+		if s.Copied {
+			return s.Src + off - s.Out, s.Src + off - s.Out + 1, true
+		}
+		return s.Src, s.Src + s.SrcLen, false
 	})
 }
 
-// OutRange maps a range of the source to the translation. It is exact if both
-// ends are in copied text.
+// OutRange maps a range of the source to the translation. It is exact if the
+// bytes at both ends have a copy. An empty range is an offset: see ToOut.
 func (m *Map) OutRange(start, end int) (outStart, outEnd int, exact bool) {
-	return mapRange(start, end, m.ToOut, func(off int) int { out, _ := m.ToOut(off); return out })
+	return mapRange(start, end, m.ToOut, func(off int) (int, int, bool) {
+		c := m.toOut(off)
+		if c.rank == 3 {
+			return c.off, c.off + 1, true
+		}
+		return c.off, c.off, false
+	})
 }
 
-// mapRange maps a range with to, which maps an offset. spanEnd returns the end
-// of what a byte of generated text, or one that has no copy, stands for.
-func mapRange(start, end int, to func(int) (int, bool), spanEnd func(int) int) (a, b int, exact bool) {
-	a, exact = to(start)
+// mapRange maps a range. offset maps an offset, and byteAt the range of a byte.
+func mapRange(start, end int, offset func(int) (int, bool), byteAt func(int) (int, int, bool)) (a, b int, exact bool) {
 	if end <= start {
+		a, exact = offset(start)
 		return a, a, exact
 	}
 	// The end is after the last byte of the range, whatever comes next.
-	b, ok := to(end - 1)
-	if ok {
-		b++
-	} else {
-		b = spanEnd(end - 1)
-	}
-	return a, max(a, b), exact && ok
+	a, _, ok1 := byteAt(start)
+	_, b, ok2 := byteAt(end - 1)
+	return a, max(a, b), ok1 && ok2
 }
 
 // A candidate is the best way found to map an offset: the copied text that
@@ -271,15 +294,16 @@ func (c *candidate) add(s Segment, rel, n, to int) {
 	}
 }
 
-// result returns the offset found. If there is none, it is after the generated
-// text at the end of the file, whose length on the other side is end.
-func (c *candidate) result(end int, empty bool) (int, bool) {
+// orEnd returns c, or what stands for it if nothing was found: the offset is
+// after the generated text at the end of the file, whose length on the other
+// side is end.
+func (c candidate) orEnd(end int, empty bool) candidate {
 	switch {
 	case c.found:
-		return c.off, c.rank > 1
+		return c
 	case empty:
-		return 0, true
+		return candidate{rank: 2}
 	default:
-		return end, false
+		return candidate{off: end}
 	}
 }

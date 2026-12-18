@@ -611,7 +611,7 @@ func TestWorkspaceRoots(t *testing.T) {
 		{"work/a/deep", true, []string{"work/a", "far"}},
 		{"work", true, []string{"work", "far"}},
 	} {
-		p := &proxy{expand: tt.expand}
+		p := &proxy{expand: tt.expand, types: &typeLoader{}}
 		var want []string
 		for _, w := range tt.want {
 			want = append(want, dir(w))
