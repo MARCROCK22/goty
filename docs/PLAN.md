@@ -124,7 +124,7 @@ el CI de cuánto añade goty a `go build`/`go test`.
    dependencias), mapa de posiciones y URIs, `.goty` no abiertos dados a
    gopls como documentos virtuales, gopls fijado. Suite de paridad en Actions
    con los tests de gopls; benchmarks de latencia.
-3. [ ] **Extensión VS Code** (`editors/vscode`): lenguaje, gramática,
+3. [x] **Extensión VS Code** (PR #4) (`editors/vscode`): lenguaje, gramática,
    cliente, test con VS Code real bajo xvfb, `.vsix`. Depuración de `.goty`
    con Delve.
 4. [ ] **`goty fmt` para Go puro** (oráculo: igual que gofmt en GOROOT) y
