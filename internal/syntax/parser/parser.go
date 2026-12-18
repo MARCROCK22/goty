@@ -69,6 +69,7 @@ type parser struct {
 
 	imports []*ast.ImportSpec // list of imports
 	goty    bool              // goty: the source uses goty's syntax
+	newLine bool              // goty: the token before is the semicolon of a line break
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -239,6 +240,7 @@ func (p *parser) next() {
 	p.leadComment = nil
 	p.lineComment = nil
 	prev := p.pos
+	p.newLine = p.tok == token.SEMICOLON && p.lit == "\n" // goty:
 	p.next0()
 
 	if p.tok == token.COMMENT {
@@ -1497,7 +1499,9 @@ func (p *parser) parseOperand() ast.Expr {
 		return p.parseFuncTypeOrLit()
 
 	case token.IF: // goty:
-		return p.parseIfExpr()
+		if p.startsIfExpr() {
+			return p.parseIfExpr()
+		}
 	}
 
 	if typ := p.tryIdentOrType(); typ != nil { // do not consume trailing type parameters

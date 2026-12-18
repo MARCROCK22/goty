@@ -56,13 +56,15 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	}
 
 	x.expr = e
-	if !info.values[0].isValid() && !info.values[1].isValid() {
-		return // x is invalid
+	leaves := info.leaves(check, nil)
+	if len(leaves) == 0 {
+		x.invalidate()
+		return
 	}
 	x.mode_ = value
 	x.val = nil
 	// If an error was reported for one branch, this goes on with the other.
-	info.typ = check.commonType(info.leaves(check, nil))
+	info.typ = check.commonType(leaves)
 	x.typ_ = info.typ
 	if info.typ == nil {
 		x.typ_ = Typ[Invalid]

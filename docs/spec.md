@@ -108,7 +108,8 @@ Branch  = "{" Expression [ newline ] "}" .
   in it: for that, there is the `if` statement or a function literal.
 - The variables that the statement before `;` declares are visible in the
   condition after it, in both branches and in the rest of the chain.
-- An `if` at the beginning of a statement is an `if` statement. Anywhere else
+- An `if` at the beginning of a statement, or after a line break that Go takes
+  for a semicolon, is an `if` statement. Anywhere else
   where Go expects an expression, it is an if expression, even after `if`, `for`
   or `switch`: `for if fast { ready() } else { done() } { ... }`.
 - It is an operand, like a function literal: `1 + if c { a } else { b } * 2`

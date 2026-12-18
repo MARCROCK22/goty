@@ -296,7 +296,7 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		}
 		for _, before := range []string{"package p;", "package p; func _() {"} {
 			// format.Source takes declarations and statements too.
-			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", 0); f.Goty {
+			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", parser.AllErrors); f.Goty {
 				return
 			}
 		}

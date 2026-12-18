@@ -112,7 +112,13 @@ type Source struct {
 // a Build translation writes it into its //line directive, so that tools can
 // locate the file.
 func Parse(fset *token.FileSet, filename string, src []byte) *Source {
-	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+	// Without AllErrors, the parser gives up after ten errors, and returns no
+	// tree at all. Like it does then, this takes only the first error of a line.
+	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution|parser.AllErrors)
+	if list, ok := err.(scanner.ErrorList); ok {
+		list.RemoveMultiples()
+		err = list
+	}
 	s := &Source{Name: filename, Src: src, AST: f, Err: err}
 	if f != nil {
 		s.File = fset.File(f.FileStart)

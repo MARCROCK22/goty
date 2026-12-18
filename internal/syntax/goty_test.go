@@ -14,8 +14,9 @@ import (
 
 func TestParseIfExpr(t *testing.T) {
 	for _, tt := range []struct {
-		src string // an expression
-		err string // "" if it is valid
+		src  string // an expression
+		err  string // "" if it is valid
+		isGo bool   // it has no syntax of goty, even if it seems so
 	}{
 		{src: `if c { a } else { b }`},
 		{src: "if c {\n\ta\n} else {\n\tb\n}"},
@@ -32,6 +33,8 @@ func TestParseIfExpr(t *testing.T) {
 		{src: `func() { if c { f() } }`}, // a statement
 		{src: `[]int{if c { 1 } else { 2 }: 3}`},
 		{src: "if c { // why\n\ta // b\n} else { b }"},
+
+		{src: "func() { if x := f()\nif x { } }", err: "3:1: expected operand, found 'if'", isGo: true}, // not finished
 
 		// Line 1 is before the expression.
 		{src: `if c { a }`, err: "2:11: if expression must have an else"},
@@ -50,7 +53,7 @@ func TestParseIfExpr(t *testing.T) {
 		if got := errString(err); tt.err == "" && err != nil || !strings.HasPrefix(got, tt.err) {
 			t.Errorf("%s: error %q, want %q", tt.src, got, tt.err)
 		}
-		if goty := strings.Contains(strings.ReplaceAll(tt.src, "func() { if", ""), "if"); file.Goty != goty {
+		if goty := !tt.isGo && strings.Contains(strings.ReplaceAll(tt.src, "func() { if", ""), "if"); file.Goty != goty {
 			t.Errorf("%s: File.Goty is %v", tt.src, file.Goty)
 		}
 		ast.Inspect(file, func(n ast.Node) bool {

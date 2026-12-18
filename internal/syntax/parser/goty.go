@@ -9,6 +9,15 @@ import (
 
 // This file parses goty's own syntax.
 
+// startsIfExpr reports whether an "if" where Go wants an operand begins an if
+// expression. After the semicolon of a line break, as in the second line of
+//
+//	if x := f()
+//	if x > 0 {
+//
+// it is more likely that the first statement is not finished.
+func (p *parser) startsIfExpr() bool { return !p.newLine }
+
 // parseIfExpr parses an if expression:
 //
 //	"if" [ SimpleStmt ";" ] Expression Branch "else" ( IfExpr | Branch )

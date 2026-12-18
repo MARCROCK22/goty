@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"bytes"
+	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"goty/internal/srcmap"
+	"goty/internal/syntax/scanner"
 	"goty/internal/testutil"
 )
 
@@ -342,5 +344,16 @@ func TestTranslateEditorIsIdentity(t *testing.T) {
 	r.Go[0] = 'X'
 	if src[0] == 'X' {
 		t.Error("the Editor translation shares memory with the source")
+	}
+}
+
+// TestParseManyErrors checks that a file with many errors is still one with
+// goty's syntax: otherwise, go would report that syntax as an error.
+func TestParseManyErrors(t *testing.T) {
+	src := "package p\n\nfunc f() int { return if true { 1 } else { 2 } }\n" + strings.Repeat("\nfunc () {\n\tx := (\n}\n", 20)
+	f := Parse(token.NewFileSet(), "/p.goty", []byte(src))
+	var list scanner.ErrorList
+	if !errors.As(f.Err, &list) || len(list) < 20 || !f.HasGoty() {
+		t.Errorf("%d errors, %v; with goty's syntax: %v", len(list), f.Err, f.HasGoty())
 	}
 }
