@@ -1,0 +1,84 @@
+# Enums and match in tests, inside and outside the package.
+goty test -v ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- p.goty --
+package p
+
+enum Level { Low, High }
+
+enum Tree[T any] {
+	Leaf(value T)
+	Node(left, right Tree[T])
+}
+
+func (t Tree[T]) Walk(f func(T)) {
+	match t {
+		Leaf(v) => f(v)
+		Node(l, r) => {
+			l.Walk(f)
+			r.Walk(f)
+		}
+	}
+}
+-- in_test.goty --
+package p
+
+import "testing"
+
+enum step { One, Two }
+
+func TestIn(t *testing.T) {
+	var sum int
+	Tree.Node(Tree.Leaf(1), Tree.Leaf(2)).Walk((func(n int) { sum += n }))
+	if sum != 3 {
+		t.Error(sum)
+	}
+	t.Log(step.Two, Level.High, level(step.One))
+}
+-- plain_test.goty --
+package p
+
+func level(s step) Level {
+	if s == step.One {
+		return Level.Low
+	}
+	return Level.High
+}
+
+func (s step) next() step { return step.Two }
+-- out_test.goty --
+package p_test
+
+import (
+	"testing"
+
+	"example.com/m"
+)
+
+func TestOut(t *testing.T) {
+	for _, l := range []p.Level{p.Level.Low, p.Level.High} {
+		t.Log(match l { Low => "low", High => "high" })
+	}
+}
+-- plain_out_test.goty --
+package p_test
+
+import (
+	"fmt"
+
+	"example.com/m"
+)
+
+func Example() {
+	fmt.Println(p.Level.High)
+	// Output: High
+}
+-- match/stdout --
+^    in_test\.goty:13: Two High Low$
+^    out_test\.goty:11: low$
+^    out_test\.goty:11: high$
+^--- PASS: Example
+^ok

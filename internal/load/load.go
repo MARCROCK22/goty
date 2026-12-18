@@ -568,13 +568,7 @@ func (ps *Packages) Check(p *Package) *Info {
 // check type-checks p, without the bodies of its functions if light is set:
 // nothing in other packages depends on them.
 func (ps *Packages) check(p *Package, light bool) Info {
-	res := Info{Types: transpile.Types{Info: &types.Info{
-		Types:     make(map[ast.Expr]types.TypeAndValue),
-		Defs:      make(map[*ast.Ident]types.Object),
-		Uses:      make(map[*ast.Ident]types.Object),
-		Implicits: make(map[ast.Node]types.Object),
-		Scopes:    make(map[ast.Node]*types.Scope),
-	}}}
+	res := Info{Types: transpile.Types{Info: transpile.NewInfo()}}
 	if light {
 		res.Info = nil
 	}

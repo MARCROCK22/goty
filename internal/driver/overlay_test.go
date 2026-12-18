@@ -71,7 +71,7 @@ func TestFindGotyFilesSkipsWhatGoSkips(t *testing.T) {
 		"pkg/dir.goty/inside.txt": "",
 	})
 	files := make(map[string]bool)
-	if err := findGotyFiles(root, nil, files); err != nil {
+	if err := findFiles(root, nil, isGotyName, files); err != nil {
 		t.Fatal(err)
 	}
 	var got []string

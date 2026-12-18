@@ -1,0 +1,38 @@
+# With an error in a test file, go reports the first error of the package and does
+# not compile it, as with a syntax error in Go.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.goty --
+package m
+
+enum Level { Low, High }
+
+func a() string { return Level.Low }
+-- b.goty --
+package m
+
+func b() {
+	x := if true { 1 } else { 2 }
+}
+-- c.goty --
+package m
+
+var c string = Level.High
+-- m_test.goty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	y := if t.Failed() { 1 } else { 2 }
+}
+-- want/stderr --
+# example.com/m
+a.goty:5:26: cannot use Level.Low (constant 0 of int type Level) as string value in return statement
+-- want/stdout --
+FAIL	example.com/m [setup failed]
+FAIL

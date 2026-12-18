@@ -1,0 +1,54 @@
+# Enums in files with C code, and of packages that use cgo.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- clib/clib.goty --
+package clib
+
+/*
+enum { OPEN = 3, CLOSED = 5 };
+typedef struct { int x; } point;
+static int state(int n) { return n > 0 ? OPEN : CLOSED; }
+*/
+import "C"
+
+enum State uint8 {
+	Open   = C.OPEN
+	Closed = C.CLOSED
+}
+
+enum Shape {
+	Point(p C.point)
+	Nothing
+}
+
+func Of(n int) State { return State(C.state(C.int(n))) }
+
+func New(n int) Shape { return if n > 0 { Shape.Point(C.point{x: C.int(n)}) } else { Shape.Nothing } }
+
+func (s Shape) X() int {
+	return match s {
+		Point(p) if p.x == C.OPEN => -1
+		Point(p) => int(p.x)
+		Nothing => 0
+	}
+}
+-- main.goty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/clib"
+)
+
+func main() {
+	fmt.Println(clib.Of(1), clib.Of(0) == clib.State.Closed, uint8(clib.State.Closed))
+	fmt.Println(clib.New(3).X(), clib.New(4).X(), clib.New(0).X(), clib.New(0) == clib.Shape.Nothing)
+}
+-- want/stdout --
+Open true 5
+-1 4 0 true

@@ -21,28 +21,30 @@ func TestKindCache(t *testing.T) {
 	ownCache(t)
 	a, b, c := hashContent([]byte("a")), hashContent([]byte("b")), hashContent([]byte("c"))
 	dirs := []string{"/x", "/y"}
-	want := func(dirs []string, kinds ...fileKind) {
+	var unknown remembered
+	plain, typed := remembered{plainKind, "x\n\ny z"}, remembered{typedKind, ""}
+	want := func(dirs []string, files ...remembered) {
 		t.Helper()
 		cache := openKinds(dirs)
-		if got := []fileKind{cache.get(a), cache.get(b), cache.get(c)}; !reflect.DeepEqual(got, kinds) {
-			t.Errorf("the kinds are %v, want %v", got, kinds)
+		if got := []remembered{cache.get(a), cache.get(b), cache.get(c)}; !reflect.DeepEqual(got, files) {
+			t.Errorf("the files are %v, want %v", got, files)
 		}
 	}
-	want(dirs, unknownKind, unknownKind, unknownKind)
+	want(dirs, unknown, unknown, unknown)
 
 	cache := openKinds(dirs)
-	cache.put(a, plainKind)
-	cache.put(b, typedKind)
+	cache.put(a, plain)
+	cache.put(b, typed)
 	cache.save()
-	want(dirs, plainKind, typedKind, unknownKind)
-	want([]string{"/x"}, unknownKind, unknownKind, unknownKind)
+	want(dirs, plain, typed, unknown)
+	want([]string{"/x"}, unknown, unknown, unknown)
 
 	// It keeps what the last command had.
 	cache = openKinds(dirs)
-	cache.put(b, typedKind)
-	cache.put(c, plainKind)
+	cache.put(b, typed)
+	cache.put(c, plain)
 	cache.save()
-	want(dirs, unknownKind, typedKind, plainKind)
+	want(dirs, unknown, typed, plain)
 
 	data, err := os.ReadFile(cache.path)
 	if err != nil {
@@ -56,7 +58,7 @@ func TestKindCache(t *testing.T) {
 		if err := os.WriteFile(cache.path, broken, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if openKinds(dirs).get(b) != unknownKind {
+		if openKinds(dirs).get(b) != unknown {
 			t.Errorf("a file that is %s has kinds", name)
 		}
 	}

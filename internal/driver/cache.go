@@ -3,6 +3,7 @@ package driver
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"maps"
@@ -24,6 +25,12 @@ const (
 	typedKind            // its translation needs types
 )
 
+// A remembered file is one whose kind is known.
+type remembered struct {
+	kind  fileKind
+	names string // its transpile.Names
+}
+
 // kindCache has the kinds of the files in the last command on some modules. It
 // is in one small file, because reading one for each source would take as long
 // as parsing it.
@@ -31,9 +38,9 @@ type kindCache struct {
 	path string // of the file; "" if there is none
 	id   string // what it begins with
 
-	old map[contentHash]fileKind
+	old map[contentHash]remembered
 	mu  sync.Mutex
-	new map[contentHash]fileKind
+	new map[contentHash]remembered
 }
 
 // contentHash is the beginning of the SHA-256 of a source.
@@ -63,7 +70,7 @@ func programID(paths ...string) string {
 
 // openKinds returns the kinds for the files of the modules in dirs.
 func openKinds(dirs []string) *kindCache {
-	c := &kindCache{new: make(map[contentHash]fileKind)}
+	c := &kindCache{new: make(map[contentHash]remembered)}
 	dir := cacheDir()
 	goty, err := os.Executable()
 	if err != nil || dir == "" {
@@ -82,14 +89,24 @@ func openKinds(dirs []string) *kindCache {
 		return c
 	}
 	list, ok := bytes.CutPrefix(data, []byte(c.id))
-	const size = len(contentHash{}) + 1
-	if !ok || len(list)%size != 0 {
+	if !ok {
 		return c
 	}
-	c.old = make(map[contentHash]fileKind, len(list)/size)
-	for ; len(list) > 0; list = list[size:] {
-		c.old[contentHash(list)] = fileKind(list[size-1])
+	old := make(map[contentHash]remembered)
+	for len(list) > 0 {
+		const size = len(contentHash{}) + 1
+		if len(list) < size {
+			return c
+		}
+		length, n := binary.Uvarint(list[size:])
+		if n <= 0 || uint64(len(list)-size-n) < length {
+			return c
+		}
+		names := list[size+n:][:length]
+		old[contentHash(list)] = remembered{fileKind(list[size-1]), string(names)}
+		list = list[size+n+len(names):]
 	}
+	c.old = old
 	return c
 }
 
@@ -98,13 +115,13 @@ func hashContent(text []byte) contentHash {
 	return contentHash(sum[:])
 }
 
-func (c *kindCache) get(h contentHash) fileKind { return c.old[h] }
+func (c *kindCache) get(h contentHash) remembered { return c.old[h] }
 
-// put says that a file in this command has the kind k.
-func (c *kindCache) put(h contentHash, k fileKind) {
+// put says what a file in this command is.
+func (c *kindCache) put(h contentHash, r remembered) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.new[h] = k
+	c.new[h] = r
 }
 
 // save writes the kinds of the files in this command for the next one. Errors
@@ -118,8 +135,9 @@ func (c *kindCache) save() {
 		return
 	}
 	data := []byte(c.id)
-	for h, k := range c.new {
-		data = append(append(data, h[:]...), byte(k))
+	for h, r := range c.new {
+		data = append(append(data, h[:]...), byte(r.kind))
+		data = append(binary.AppendUvarint(data, uint64(len(r.names))), r.names...)
 	}
 	writeCache(c.path, data)
 }
