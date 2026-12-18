@@ -225,7 +225,7 @@ func toolCoverEnv(goBin string, args, goflags, env []string) ([]string, *overlay
 		return env, nil, err
 	}
 	inv := &invocation{userOverlay: goflagsValue(goflags, "overlay")}
-	ov, err := prepareOverlay(goBin, workDir, inv, env)
+	ov, err := prepareOverlay(goBin, workDir, inv, env, io.Discard)
 	if ov == nil || err != nil {
 		return env, nil, err
 	}

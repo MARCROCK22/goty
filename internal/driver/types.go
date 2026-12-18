@@ -1,0 +1,518 @@
+package driver
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"go/token"
+	"hash"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"goty/internal/load"
+	"goty/internal/srcmap"
+	"goty/internal/syntax/scanner"
+	"goty/internal/transpile"
+)
+
+// Files whose translation needs types, and errors in .goty files.
+//
+// goty translates most files on their own. When it cannot, it type-checks the
+// package of the file, which takes another run or two of the go command, so it
+// keeps the translation in a cache.
+//
+// goty never stops because a .goty file has an error: the file may have nothing
+// to do with the command. Instead, go gets a stub in its place, and its messages
+// tell whether the error matters: see transpile.Source.Stub.
+
+// wantsTypes reports whether go compiles packages for the command, so that it
+// needs the complete translation of every file. Other commands look at the
+// imports.
+func (inv *invocation) wantsTypes() bool {
+	switch inv.sub {
+	case "build", "install", "run", "test", "vet":
+		return true
+	case "list":
+		return inv.hasFlag("export") || inv.hasFlag("compiled")
+	}
+	return false
+}
+
+// wantsTests reports whether the command works with the test files too.
+func (inv *invocation) wantsTests() bool {
+	return inv.sub == "test" || inv.sub == "vet" || inv.sub == "list" && inv.hasFlag("test")
+}
+
+// hasFlag reports whether the arguments have the flag called name.
+func (inv *invocation) hasFlag(name string) bool {
+	for _, a := range inv.args {
+		if n, _, _, ok := splitFlag(a); ok && n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// loadFlags are the build flags that tell go which files and packages to use,
+// and those for which it compiles the dependencies in another way.
+var loadFlags = set("asan", "buildmode", "compiler", "installsuffix", "mod", "modcacherw", "modfile", "msan", "race", "tags", "trimpath")
+
+// loadArgs returns the flags among the arguments that matter to type-check the
+// packages.
+func (inv *invocation) loadArgs() []string {
+	var flags []string
+	for i := inv.chdirLen; i < len(inv.args); i++ {
+		a := inv.args[i]
+		if a == "--" || a == "-args" || a == "--args" {
+			break
+		}
+		name, value, hasValue, ok := splitFlag(a)
+		if !ok {
+			if inv.sub != "test" && inv.sub != "vet" {
+				break // the flags end here
+			}
+			continue
+		}
+		if !hasValue && (buildValueFlags[name] || commandValueFlags[inv.sub][strings.TrimPrefix(name, "test.")]) && i+1 < len(inv.args) {
+			i++
+			value, hasValue = inv.args[i], true
+		}
+		if !loadFlags[name] {
+			continue
+		}
+		if hasValue {
+			flags = append(flags, "-"+name+"="+value)
+		} else {
+			flags = append(flags, "-"+name)
+		}
+	}
+	return flags
+}
+
+// A typed is the translation of a file that needed types. If the file is not
+// part of any package, for example because of its build constraints, it is the
+// zero value.
+type typed struct {
+	Result *transpile.Result
+	Errors []load.Error // if it could not be translated
+}
+
+// typer translates files that need types.
+type typer struct {
+	goBin, workDir string
+	inv            *invocation
+	env            []string
+	set            *sources
+	stderr         io.Writer
+	overlay        string                       // an overlay JSON file with the contents of the .goty files as they are
+	parsed         map[string]*transpile.Source // by .go name
+	fset           *token.FileSet
+}
+
+// translate returns the translations of the files with the .go names paths.
+func (t *typer) translate(paths []string) (map[string]typed, error) {
+	results := make(map[string]typed)
+	cache := t.openCache()
+	var missing []string
+	for _, p := range paths {
+		if r, ok := cache.get(t.parsed[p]); ok {
+			results[p] = r
+		} else {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) == 0 {
+		return results, nil
+	}
+
+	// The packages of the files: those that the files named on the command line
+	// make up, or else the ones in their directories.
+	named := make(map[string]bool)
+	for _, f := range t.inv.fileArgs() {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(t.workDir, f)
+		}
+		named[goName(filepath.Clean(f))] = true
+	}
+	var dirs, files []string
+	tests := false
+	for _, p := range missing {
+		tests = tests || strings.HasSuffix(p, "_test.go")
+		if named[p] {
+			files = t.inv.sourceArgs()
+			continue
+		}
+		dir := filepath.Dir(p)
+		if rel, err := filepath.Rel(t.workDir, dir); err == nil {
+			dir = "." + string(filepath.Separator) + rel
+		}
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
+	for _, patterns := range [][]string{slices.Compact(dirs), files} {
+		if len(patterns) == 0 {
+			continue
+		}
+		if err := t.load(patterns, tests, missing, results, cache); err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
+}
+
+// load type-checks the packages that patterns name, and adds to results the
+// translations of those of paths that are in them.
+func (t *typer) load(patterns []string, tests bool, paths []string, results map[string]typed, cache *typeCache) error {
+	pkgs, err := load.List(load.Config{
+		Go:       t.goBin,
+		Dir:      t.workDir,
+		Env:      t.env,
+		Flags:    append(t.inv.loadArgs(), "-overlay="+t.overlay),
+		Stderr:   t.stderr,
+		Fset:     t.fset,
+		Source:   func(path string) *transpile.Source { return t.parsed[path] },
+		ReadFile: func(path string) ([]byte, error) { return os.ReadFile(t.set.user.source(path)) },
+	}, patterns, tests)
+	if err != nil {
+		return err
+	}
+	var targets []*load.Package
+	byPath := make(map[string]*load.Package)
+	for _, path := range paths {
+		if p := pkgs.Find(path); p != nil {
+			byPath[path] = p
+			targets = append(targets, p)
+		} else if _, ok := results[path]; !ok {
+			results[path] = typed{}
+			cache.put(t.parsed[path], typed{}, []string{filepath.Dir(path)})
+		}
+	}
+	if err := pkgs.LoadExports(targets); err != nil {
+		return err
+	}
+	for path, p := range byPath {
+		info := pkgs.Check(p)
+		src := t.parsed[path]
+		// If there are errors, go would find them too, but it would talk about
+		// the variables of the translation.
+		r := typed{Errors: info.Errors}
+		if len(r.Errors) == 0 {
+			r.Result, err = src.Translate(transpile.Build, &info.Types)
+			var list scanner.ErrorList
+			switch {
+			case err == nil:
+			case errors.Is(err, transpile.ErrTypes):
+				return errors.New("there is an expression without a type in " + displayPath(t.workDir, src.Name))
+			case errors.As(err, &list):
+				for _, e := range list {
+					r.Errors = append(r.Errors, load.Error{Pos: e.Pos, Msg: e.Msg})
+				}
+			default:
+				return err
+			}
+		}
+		results[path] = r
+		cache.put(src, r, pkgs.Inputs(p))
+	}
+	return nil
+}
+
+// sourceArgs returns the source files named on the command line, with the .go
+// names of the .goty files.
+func (inv *invocation) sourceArgs() []string {
+	var files []string
+	for i, a := range inv.args {
+		switch {
+		case slices.Contains(inv.gotyFiles, i):
+			files = append(files, goName(a))
+		case strings.HasSuffix(a, ".go") && !strings.HasPrefix(a, "-"):
+			if inv.sub == "run" && len(files) > 0 && i > 0 && !isSourceName(inv.args[i-1]) {
+				return files // arguments of the program
+			}
+			files = append(files, a)
+		case inv.sub == "run" && len(files) > 0:
+			return files
+		}
+	}
+	return files
+}
+
+func isSourceName(name string) bool {
+	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".goty")
+}
+
+// A typeCache keeps translations that need types on disk. An entry is valid
+// while the files that the types come from are the same.
+type typeCache struct {
+	dir  string // "" if there is no cache
+	base []byte // a hash of what all the entries depend on
+	dirs map[string]string
+}
+
+// cacheEntry is the content of a file of the cache: a typed, with its Result
+// in Go and Map.
+type cacheEntry struct {
+	Dirs   map[string]string // the hash of each directory with sources of the types
+	Go     string
+	Map    *srcmap.Map
+	Errors []load.Error
+}
+
+// openCache returns the cache for the files of a command. Without a directory
+// for it, or with files that are not on disk, it keeps nothing.
+func (t *typer) openCache() *typeCache {
+	c := &typeCache{dirs: make(map[string]string)}
+	base, err := os.UserCacheDir()
+	if err != nil || len(t.set.user) > 0 {
+		return c
+	}
+	h := sha256.New()
+	write := func(parts ...string) {
+		for _, p := range parts {
+			io.WriteString(h, strconv.Itoa(len(p))+":"+p)
+		}
+	}
+	// The programs.
+	goty, err := os.Executable()
+	if err != nil {
+		return c
+	}
+	for _, path := range []string{goty, t.goBin} {
+		info, err := os.Stat(path)
+		if err != nil {
+			return c
+		}
+		write(path, strconv.FormatInt(info.Size(), 10), info.ModTime().String())
+	}
+	// The settings.
+	env := slices.DeleteFunc(slices.Clone(t.env), func(kv string) bool {
+		return !strings.HasPrefix(kv, "GO") && !strings.HasPrefix(kv, "CGO_")
+	})
+	slices.Sort(env)
+	write(env...)
+	write("flags")
+	write(t.inv.loadArgs()...)
+	write("files")
+	write(t.inv.sourceArgs()...)
+	if path := goEnvPath(); path != "" {
+		data, _ := os.ReadFile(path)
+		write(string(data))
+	}
+	// The module files.
+	files := []string{os.Getenv("GOWORK"), goflagsValue(t.inv.loadArgs(), "modfile")}
+	for dir := t.workDir; ; dir = filepath.Dir(dir) {
+		files = append(files, filepath.Join(dir, "go.work"), filepath.Join(dir, "go.work.sum"))
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	for _, dir := range t.set.modules {
+		files = append(files, filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum"), filepath.Join(dir, "vendor", "modules.txt"))
+	}
+	for _, f := range files {
+		if data, err := os.ReadFile(f); err == nil {
+			write(f, string(data))
+		}
+	}
+	c.base = h.Sum(nil)
+	c.dir = filepath.Join(base, "goty", "translations")
+	return c
+}
+
+func (c *typeCache) path(src *transpile.Source) string {
+	h := sha256.New()
+	h.Write(c.base)
+	io.WriteString(h, src.Name+"\x00")
+	h.Write(src.Src)
+	return filepath.Join(c.dir, hex.EncodeToString(h.Sum(nil)))
+}
+
+// get returns the translation of src in the cache, if there is one that is
+// still valid.
+func (c *typeCache) get(src *transpile.Source) (typed, bool) {
+	if c.dir == "" {
+		return typed{}, false
+	}
+	path := c.path(src)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return typed{}, false
+	}
+	var e cacheEntry
+	if json.Unmarshal(data, &e) != nil {
+		return typed{}, false
+	}
+	for dir, hash := range e.Dirs {
+		if c.hashDir(dir) != hash {
+			return typed{}, false
+		}
+	}
+	now := time.Now()
+	if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) > time.Hour {
+		os.Chtimes(path, now, now) // see trim
+	}
+	r := typed{Errors: e.Errors}
+	if e.Map != nil {
+		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map}
+	}
+	return r, true
+}
+
+// put adds the translation of src, whose types come from the files in dirs.
+// Errors do not matter: the cache only saves time.
+func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
+	if c.dir == "" {
+		return
+	}
+	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors}
+	if r.Result != nil {
+		e.Go, e.Map = string(r.Result.Go), r.Result.Map
+	}
+	for _, dir := range dirs {
+		e.Dirs[dir] = c.hashDir(dir)
+	}
+	data, err := json.Marshal(e)
+	if err != nil || os.MkdirAll(c.dir, 0o777) != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(c.dir, "tmp-")
+	if err != nil {
+		return
+	}
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), c.path(src))
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	c.trim()
+}
+
+// hashDir returns a hash of the Go and goty files in dir.
+func (c *typeCache) hashDir(dir string) string {
+	if h, ok := c.dirs[dir]; ok {
+		return h
+	}
+	h := sha256.New()
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if name := e.Name(); isSourceName(name) {
+			io.WriteString(h, name+"\x00")
+			hashFile(h, filepath.Join(dir, name))
+		}
+	}
+	c.dirs[dir] = hex.EncodeToString(h.Sum(nil))
+	return c.dirs[dir]
+}
+
+func hashFile(h hash.Hash, path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		io.WriteString(h, "missing")
+		return
+	}
+	sum := sha256.Sum256(data)
+	h.Write(sum[:])
+}
+
+// cacheAge is how long an entry stays in the cache without being used, as in
+// go's build cache.
+const cacheAge = 5 * 24 * time.Hour
+
+// trim removes the entries that nobody uses, once a day.
+func (c *typeCache) trim() {
+	stamp := filepath.Join(c.dir, "trim")
+	now := time.Now()
+	if info, err := os.Stat(stamp); err == nil && now.Sub(info.ModTime()) < 24*time.Hour {
+		return
+	}
+	if os.WriteFile(stamp, nil, 0o666) != nil || os.Chtimes(stamp, now, now) != nil {
+		return
+	}
+	entries, _ := os.ReadDir(c.dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > cacheAge {
+			os.Remove(filepath.Join(c.dir, e.Name()))
+		}
+	}
+}
+
+// errorFilter writes the messages of goty's own errors where go reports the
+// errors of a stub: see transpile.Source.Stub.
+type errorFilter struct {
+	messages []string // by number
+}
+
+var (
+	errorMarker   = regexp.MustCompile(transpile.ErrorMarker + `(\d+)`)
+	errorPosition = regexp.MustCompile(`:\d+: `)
+)
+
+// replace returns text, whole lines, with the messages. If isJSON is set, the
+// text has lines of JSON.
+func (f *errorFilter) replace(text []byte, isJSON bool) []byte {
+	if !bytes.Contains(text, []byte(transpile.ErrorMarker)) {
+		return text
+	}
+	var out []byte
+	for line := range bytes.Lines(text) {
+		first := bytes.TrimLeft(line, " \t")[0]
+		out = f.replaceLine(out, line, isJSON && (first == '{' || first == '"'))
+	}
+	return out
+}
+
+// replaceLine appends line to out with the messages. quoted says whether they
+// are in JSON strings.
+func (f *errorFilter) replaceLine(out, line []byte, quoted bool) []byte {
+	for {
+		loc := errorMarker.FindSubmatchIndex(line)
+		if loc == nil {
+			return append(out, line...)
+		}
+		n, err := strconv.Atoi(string(line[loc[2]:loc[3]]))
+		if err != nil || n >= len(f.messages) {
+			out = append(out, line[:loc[1]]...)
+			line = line[loc[1]:]
+			continue
+		}
+		msg := f.messages[n]
+
+		// The error goes from the end of its position to the end of the line.
+		start, end := 0, len(bytes.TrimSuffix(line, []byte("\n")))
+		if quoted {
+			if data, err := json.Marshal(msg); err == nil {
+				msg = string(data[1 : len(data)-1])
+			}
+			for i := 0; i < loc[0]; i++ {
+				switch {
+				case line[i] == '"':
+					start = i + 1
+				case line[i] == '\\':
+					if i++; line[i] == 'n' || line[i] == 't' {
+						start = i + 1
+					}
+				}
+			}
+			if i := bytes.IndexAny(line[loc[1]:end], "\"\\"); i >= 0 {
+				end = loc[1] + i
+			}
+		}
+		if pos := errorPosition.FindIndex(line[start:loc[0]]); pos != nil {
+			start += pos[1]
+		} else if i := bytes.Index(line[start:loc[0]], []byte(": ")); i >= 0 {
+			start += i + 2
+		}
+		out = append(append(out, line[:start]...), msg...)
+		line = line[end:]
+	}
+}

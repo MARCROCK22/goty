@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,6 +18,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"goty/internal/load"
+	"goty/internal/srcmap"
+	"goty/internal/syntax/scanner"
 	"goty/internal/transpile"
 )
 
@@ -24,6 +29,10 @@ type overlay struct {
 	path  string // the overlay JSON file, for -overlay
 	dir   string // temporary directory holding path and the translated files
 	files []translated
+
+	// errors holds the messages of the errors in stubs, by their number: see
+	// transpile.Source.Stub.
+	errors []string
 }
 
 // translated is a .goty file of an overlay.
@@ -31,8 +40,9 @@ type translated struct {
 	goty   string // its path
 	source string // the file with its contents: see userOverlay.source
 	text   []byte // its contents
-	result *transpile.Result
-	path   string // the file with the translation
+	parsed *transpile.Source
+	result *transpile.Result // nil if the file does not have its translation yet
+	path   string            // the file with the translation
 }
 
 // overlayName is the name of the overlay JSON file in its directory.
@@ -57,18 +67,127 @@ type overlayJSON struct {
 // file in the main module or workspace modules, so that imported packages
 // written in goty build too. Files are looked up as the go command would with
 // the user's -overlay, if any: see userOverlay.
-func prepareOverlay(goBin, workDir string, inv *invocation, env []string) (*overlay, error) {
+//
+// stderr gets what go says that it downloads.
+func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr io.Writer) (*overlay, error) {
 	set, err := findSources(goBin, workDir, inv.fileArgs(), inv.userOverlay, env)
 	if err != nil || len(set.paths) == 0 {
 		return nil, err
 	}
-	return set.write(workDir, transpile.Translate)
+	fset := token.NewFileSet()
+	ov, err := set.write(workDir, func(f *translated) (err error) {
+		f.parsed = transpile.Parse(fset, f.source, f.text)
+		f.result, err = f.parsed.Translate(transpile.Build, nil)
+		var syntax scanner.ErrorList
+		if errors.Is(err, transpile.ErrNeedTypes) || errors.As(err, &syntax) {
+			return nil // see finish
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := ov.finish(&typer{goBin: goBin, workDir: workDir, inv: inv, env: env, set: set, stderr: stderr, fset: fset}); err != nil {
+		ov.remove()
+		return nil, err
+	}
+	return ov, nil
+}
+
+// finish writes the translations of the files that write could not translate
+// on their own: the ones that need types, and stubs for those with errors.
+func (ov *overlay) finish(t *typer) error {
+	var pending []*translated
+	var needTypes []string
+	for i := range ov.files {
+		f := &ov.files[i]
+		if f.result != nil {
+			continue
+		}
+		pending = append(pending, f)
+		if f.parsed.Err == nil && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.goty")) {
+			needTypes = append(needTypes, goName(f.goty))
+		}
+	}
+	if pending == nil {
+		return nil
+	}
+
+	var results map[string]typed
+	var loadErr error
+	if needTypes != nil {
+		t.overlay = ov.path
+		t.parsed = make(map[string]*transpile.Source, len(ov.files))
+		for _, f := range ov.files {
+			t.parsed[goName(f.goty)] = f.parsed
+		}
+		results, loadErr = t.translate(needTypes)
+	}
+	numbers := make(map[load.Error]int)
+	for _, f := range pending {
+		r := results[goName(f.goty)]
+		var syntax scanner.ErrorList
+		switch {
+		case errors.As(f.parsed.Err, &syntax):
+			for _, e := range syntax {
+				r.Errors = append(r.Errors, load.Error{Pos: e.Pos, Msg: "syntax error: " + e.Msg})
+			}
+		case loadErr != nil && slices.Contains(needTypes, goName(f.goty)):
+			r.Errors = []load.Error{{
+				Pos: token.Position{Filename: f.source, Line: 1, Column: 1},
+				Msg: "goty cannot find the types in the package: " + loadErr.Error(),
+			}}
+		}
+		f.result = r.Result
+		if r.Errors != nil {
+			stubErrors := make([]transpile.StubError, len(r.Errors))
+			for i, e := range r.Errors {
+				// Two files of a package can have the same errors, those of the
+				// package. go reports an error twice only if it has two numbers.
+				n, ok := numbers[e]
+				if !ok {
+					n = len(ov.errors)
+					numbers[e] = n
+					ov.errors = append(ov.errors, shortenPaths(t.workDir, e.Msg))
+				}
+				stubErrors[i] = transpile.StubError{Pos: e.Pos, Number: n}
+			}
+			f.result = f.parsed.Stub(stubErrors)
+		}
+		if f.result == nil {
+			// go will not compile the file. It stays as it is.
+			f.result = untranslated(f.source, f.text)
+			continue
+		}
+		if err := os.WriteFile(f.path, f.result.Go, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// shortenPaths writes the positions in the lines of msg after the first as go
+// does with those of the compiler: relative to dir, the one go runs in.
+func shortenPaths(dir, msg string) string {
+	lines := strings.Split(msg, "\n")
+	for i, line := range lines[1:] {
+		path, ok := strings.CutPrefix(line, "\t"+dir+string(filepath.Separator))
+		if !ok {
+			continue
+		}
+		if name, _, _ := strings.Cut(path, ":"); !strings.ContainsRune(name, filepath.Separator) {
+			path = "." + string(filepath.Separator) + path
+		}
+		lines[i+1] = "\t" + path
+	}
+	return strings.Join(lines, "\n")
 }
 
 // sources are the .goty files a command may need.
 type sources struct {
-	user  userOverlay
-	paths []string // sorted
+	user    userOverlay
+	paths   []string // sorted
+	modules []string // directories of the main modules
 }
 
 // findSources finds the .goty files for a go command that runs in workDir:
@@ -108,7 +227,8 @@ func findSources(goBin, workDir string, fileArgs []string, overlayFile string, e
 		files[path] = true
 	}
 
-	for _, root := range moduleDirs(goBin, workDir, env) {
+	modules := moduleDirs(goBin, workDir, env)
+	for _, root := range modules {
 		if err := findGotyFiles(root, user, files); err != nil {
 			return nil, err
 		}
@@ -116,12 +236,13 @@ func findSources(goBin, workDir string, fileArgs []string, overlayFile string, e
 	if len(files) > 0 && userErr != nil {
 		return nil, userErr
 	}
-	return &sources{user: user, paths: slices.Sorted(maps.Keys(files))}, nil
+	return &sources{user: user, paths: slices.Sorted(maps.Keys(files)), modules: modules}, nil
 }
 
-// write translates the files with translate and writes the translations and
-// the overlay JSON into a temporary directory.
-func (set *sources) write(workDir string, translate func(name string, src []byte, mode transpile.Mode) (*transpile.Result, error)) (*overlay, error) {
+// write translates the files and writes the translations and the overlay JSON
+// into a temporary directory. translate sets the result of a file; if it leaves
+// it nil, the contents of the file take the place of the translation.
+func (set *sources) write(workDir string, translate func(*translated) error) (*overlay, error) {
 	replace := make(map[string]string, len(set.user)+len(set.paths))
 	for from, to := range set.user {
 		replace[from] = to
@@ -172,8 +293,8 @@ func (set *sources) write(workDir string, translate func(name string, src []byte
 }
 
 // translateFile translates the .goty file gotyPath and writes the translation
-// to path.
-func (set *sources) translateFile(workDir, gotyPath, path string, translate func(name string, src []byte, mode transpile.Mode) (*transpile.Result, error)) (translated, error) {
+// to path: see write.
+func (set *sources) translateFile(workDir, gotyPath, path string, translate func(*translated) error) (translated, error) {
 	goPath := goName(gotyPath)
 	if backing, ok := set.user[goPath]; ok {
 		if backing != "" {
@@ -195,14 +316,30 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 	if err != nil {
 		return translated{}, err
 	}
-	res, err := translate(source, src, transpile.Build)
-	if err != nil {
+	f := translated{goty: gotyPath, source: source, text: src, path: path}
+	if err := translate(&f); err != nil {
 		return translated{}, err
 	}
-	if err := os.WriteFile(path, res.Go, 0o644); err != nil {
+	result := f.result
+	if result == nil {
+		result = untranslated(source, src)
+	}
+	if err := os.WriteFile(path, result.Go, 0o644); err != nil {
 		return translated{}, err
 	}
-	return translated{goty: gotyPath, source: source, text: src, result: res, path: path}, nil
+	return f, nil
+}
+
+// untranslated returns what stands for the translation of a .goty file where go
+// only looks at the package clause and the imports, which are Go.
+func untranslated(name string, src []byte) *transpile.Result {
+	header := transpile.LineDirective(name)
+	b := srcmap.NewBuilder(src)
+	skip := len(src) - len(bytes.TrimPrefix(src, []byte("\uFEFF"))) // go accepts it only at the start
+	b.Generate(header, 0, skip)
+	b.Copy(skip, len(src))
+	out, m := b.Result()
+	return &transpile.Result{Go: out, Map: m}
 }
 
 // userOverlay is the -overlay file given by the user: its Replace map, with

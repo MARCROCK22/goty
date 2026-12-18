@@ -79,7 +79,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				workDir = filepath.Join(workDir, inv.chdir)
 			}
 		}
-		ov, err := prepareOverlay(goBin, workDir, inv, env)
+		ov, err := prepareOverlay(goBin, workDir, inv, env, stderr)
 		if err != nil {
 			fmt.Fprintf(stderr, "goty: %v\n", err)
 			return 1
@@ -96,10 +96,17 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			// For run, the program inherits go's stderr: filtering it would
 			// put a pipe between the program and the terminal. Every other
 			// overlay command writes only toolchain messages to stderr.
-			if inv.sub != "run" {
-				f := newOverlayFilter(stderr, ov.dir)
+			// But if there are errors of goty's that go can report, the
+			// program may not even run.
+			if inv.sub != "run" || ov.errors != nil {
+				f := newOverlayFilter(stderr, ov, false)
 				defer f.Flush()
 				stderr = f
+			}
+			if ov.errors != nil && inv.hasFlag("json") {
+				f := newOverlayFilter(stdout, ov, true)
+				defer f.Flush()
+				stdout = f
 			}
 		}
 	}

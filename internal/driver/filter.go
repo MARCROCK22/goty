@@ -18,18 +18,24 @@ import (
 //
 // That file is goty's temporary translation, so the bracket is noise that a
 // .go file would not produce. overlayFilter deletes brackets that contain the
-// overlay directory and passes everything else through unchanged.
+// overlay directory. It also puts the messages of goty's own errors in their
+// place: see transpile.Source.Stub. It passes everything else through
+// unchanged.
 type overlayFilter struct {
 	w       io.Writer
 	bracket *regexp.Regexp
+	errors  errorFilter
+	json    bool   // the output is of a command with -json
 	pending []byte // an incomplete last line
 	err     error
 }
 
-func newOverlayFilter(w io.Writer, overlayDir string) *overlayFilter {
+func newOverlayFilter(w io.Writer, ov *overlay, json bool) *overlayFilter {
 	return &overlayFilter{
 		w:       w,
-		bracket: regexp.MustCompile(`\[` + regexp.QuoteMeta(overlayDir) + `[^\]\n]*\]`),
+		bracket: regexp.MustCompile(`\[` + regexp.QuoteMeta(ov.dir) + `[^\]\n]*\]`),
+		errors:  errorFilter{ov.errors},
+		json:    json,
 	}
 }
 
@@ -57,7 +63,7 @@ func (f *overlayFilter) Flush() error {
 }
 
 func (f *overlayFilter) write(b []byte) {
-	if _, err := f.w.Write(f.bracket.ReplaceAll(b, nil)); err != nil {
+	if _, err := f.w.Write(f.errors.replace(f.bracket.ReplaceAll(b, nil), f.json)); err != nil {
 		f.err = err
 	}
 }

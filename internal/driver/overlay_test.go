@@ -2,6 +2,7 @@ package driver
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -94,7 +95,7 @@ func TestPrepareOverlayTranslatesModuleFiles(t *testing.T) {
 		"lib/plain.go": "package lib\n",
 	})
 	inv := parse("build", []string{"./..."})
-	ov, err := prepareOverlay(goBin, filepath.Join(root, "lib"), inv, os.Environ())
+	ov, err := prepareOverlay(goBin, filepath.Join(root, "lib"), inv, os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestPrepareOverlayNothingToDo(t *testing.T) {
 		"go.mod":  "module example.com/m\n\ngo 1.21\n",
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	ov, err := prepareOverlay(goBin, root, parse("build", []string{"."}), os.Environ())
+	ov, err := prepareOverlay(goBin, root, parse("build", []string{"."}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +155,7 @@ func TestPrepareOverlayFileArgOutsideModule(t *testing.T) {
 	goBin := goBinary(t)
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"hello.goty": "package main\n\nfunc main() {}\n"})
-	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"hello.goty"}), os.Environ())
+	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"hello.goty"}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func TestPrepareOverlayErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeTree(t, dir, tt.files)
-			ov, err := prepareOverlay(goBin, dir, parse(tt.cmdline[0], tt.cmdline[1:]), os.Environ())
+			ov, err := prepareOverlay(goBin, dir, parse(tt.cmdline[0], tt.cmdline[1:]), os.Environ(), io.Discard)
 			if ov != nil {
 				ov.remove()
 			}
@@ -273,7 +274,7 @@ func TestPrepareOverlayMergesUserOverlay(t *testing.T) {
 		"b_alt.go.in": "package m\n\nvar Alt = true\n",
 		"ov.json":     `{"Replace": {"b.go": "b_alt.go.in", "gone.go": ""}}`,
 	})
-	ov, err := prepareOverlay(goBin, dir, parse("build", []string{"-overlay", "ov.json", "."}), os.Environ())
+	ov, err := prepareOverlay(goBin, dir, parse("build", []string{"-overlay", "ov.json", "."}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +335,7 @@ func TestPrepareOverlayGotyFilesFromUserOverlay(t *testing.T) {
 	}
 	writeTree(t, root, map[string]string{"ov.json": string(data)})
 
-	ov, err := prepareOverlay(goBin, root, parse("build", []string{"-overlay=ov.json", "./..."}), os.Environ())
+	ov, err := prepareOverlay(goBin, root, parse("build", []string{"-overlay=ov.json", "./..."}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +406,7 @@ func TestPrepareOverlayFileArgFromUserOverlay(t *testing.T) {
 		"hello.txt": "package main\n\nfunc main() {}\n",
 		"ov.json":   `{"Replace": {"hello.goty": "hello.txt"}}`,
 	})
-	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"-overlay=ov.json", "hello.goty"}), os.Environ())
+	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"-overlay=ov.json", "hello.goty"}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +431,7 @@ func TestPrepareOverlayBadUserOverlayWithoutGotyFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeTree(t, dir, files)
-			ov, err := prepareOverlay(goBin, dir, parse("build", []string{"-overlay=ov.json", "."}), os.Environ())
+			ov, err := prepareOverlay(goBin, dir, parse("build", []string{"-overlay=ov.json", "."}), os.Environ(), io.Discard)
 			if ov != nil {
 				ov.remove()
 				t.Error("got an overlay, want none")
