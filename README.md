@@ -1,9 +1,9 @@
 # goty
 
-goty es un reemplazo directo del comando `go` que además entiende archivos
-`.goty`. Fase 0: goty todavía no tiene sintaxis propia, así que un `.goty` es
-Go puro. El objetivo de esta fase es demostrar que **todo código Go funciona
-igual con goty** antes de añadir nada encima.
+goty is a drop-in replacement for the `go` command that also understands
+`.goty` files. Phase 0: goty has no syntax of its own yet, so a `.goty` file is
+pure Go. The goal of this phase is to show that **all Go code works the same
+with goty** before adding anything on top.
 
 ```sh
 go install ./cmd/goty
@@ -11,61 +11,61 @@ go install ./cmd/goty
 goty run main.goty
 goty build ./...
 goty test -cover ./...
-goty fmt ./...       # formatea los .go y los .goty
-goty mod tidy        # ve los imports de los .goty
-goty env GOPATH      # los comandos que no cargan paquetes pasan directo a go
+goty fmt ./...       # formats the .go and .goty files
+goty mod tidy        # sees the imports of the .goty files
+goty env GOPATH      # commands that load no packages go straight to go
 ```
 
-El plan de la fase 1 (sintaxis propia, extensión de VS Code) está en
-[`docs/PLAN.md`](docs/PLAN.md), y la especificación del lenguaje en
+The plan for phase 1 (goty's own syntax, a VS Code extension) is in
+[`docs/PLAN.md`](docs/PLAN.md), and the specification of the language in
 [`docs/spec.md`](docs/spec.md).
 
-## Cómo funciona
+## How it works
 
-Para los comandos que cargan paquetes (`build`, `install`, `list`, `run`,
-`test`, `vet`, `get`, `mod tidy`, `mod vendor`, `mod why`, `work sync` y
-`work vendor`), goty traduce cada `NOMBRE.goty` del módulo (o del workspace) y
-de la línea de comandos, y se lo pasa a `go` con `-overlay`: `go` ve un
-`NOMBRE.go` virtual al lado de cada `.goty`. Así `goty mod tidy` conserva los
-requisitos que solo usan los `.goty`. `fix`, `generate` y `clean` también
-aceptan `-overlay`, pero actuarían sobre los archivos virtuales: pasan a `go`
-sin tocar, como el resto. No se escribe nada en tu proyecto. La traducción
-empieza con una directiva `//line` para que los errores, los panics y los logs
-de los tests apunten al `.goty`. Si el `.goty` trae sus propias directivas
-`//line` o `/*line*/` con ruta relativa, se reescriben como absolutas respecto
-a la carpeta del `.goty`, que es como go las resuelve en un `.go`.
+For the commands that load packages (`build`, `install`, `list`, `run`,
+`test`, `vet`, `get`, `mod tidy`, `mod vendor`, `mod why`, `work sync` and
+`work vendor`), goty translates every `NAME.goty` in the module (or the
+workspace) and on the command line, and passes it to `go` with `-overlay`: `go`
+sees a virtual `NAME.go` next to each `.goty` file. That way `goty mod tidy`
+keeps the requirements that only `.goty` files use. `fix`, `generate` and
+`clean` accept `-overlay` too, but they would act on the virtual files: they go
+to `go` untouched, like everything else. Nothing is written into your project.
+The translation starts with a `//line` directive, so that errors, panics and
+test logs point at the `.goty` file. If the `.goty` file has `//line` or
+`/*line*/` directives of its own with a relative path, they are rewritten as
+absolute, relative to the directory of the `.goty` file, which is how go
+resolves them in a `.go` file.
 
-Si le pasas tu propio `-overlay`, goty lo combina con el suyo, y los `.goty`
-que vengan en él cuentan como si estuvieran en disco, igual que go trata
-cualquier archivo de un overlay: un `.goty` que solo existe en el overlay se
-traduce, uno que el overlay borra no, y un `.go` que el overlay borra deja
-sitio a la traducción del `.goty` del mismo nombre. Así funcionan también los
-archivos sin guardar que mandan los editores. Un `.goty` del overlay se
-traduce con el nombre de su archivo de respaldo, como go compila un `.go` del
-overlay: los errores nombran ese archivo, sus directivas `//line` relativas se
-resuelven respecto a su carpeta, y `go vet`, que vuelve a leer del disco los
-archivos de los paquetes con cgo, lo encuentra
-(`e2e/testdata/overlay_goty_cgo_vet.txtar`).
+If you pass an `-overlay` of your own, goty merges it with its own, and the
+`.goty` files in it count as if they were on disk, as go treats any file of an
+overlay: a `.goty` file that exists only in the overlay is translated, one that
+the overlay deletes is not, and a `.go` file that the overlay deletes makes room
+for the translation of the `.goty` file with the same name. The unsaved files
+that editors send work this way too. A `.goty` file from the overlay is
+translated under the name of its backing file, as go compiles a `.go` file from
+an overlay: errors name that file, its relative `//line` directives are resolved
+against its directory, and `go vet`, which reads the files of cgo packages again
+from disk, finds it (`e2e/testdata/overlay_goty_cgo_vet.txtar`).
 
-### Cobertura
+### Coverage
 
-`goty test -cover` (y `-coverprofile`, `-coverpkg`, `goty build -cover`...) mide
-los `.goty`, y el perfil los nombra. go instrumenta los paquetes con su
-herramienta `cover`, que lee los archivos del disco e ignora `-overlay`; goty
-le pasa `-toolexec` a `go` para ejecutarse en su lugar, e instrumenta él los
-paquetes con `.goty` con un fork de `cover` (`internal/cover`) que pone las
-posiciones del `.goty`. Los paquetes sin `.goty` los instrumenta la herramienta
-de go. `goty tool cover -func` y `-html` encuentran también los paquetes hechos
-solo de `.goty`.
+`goty test -cover` (and `-coverprofile`, `-coverpkg`, `goty build -cover`...)
+measures `.goty` files, and the profile names them. go instruments packages with
+its `cover` tool, which reads the files from disk and ignores `-overlay`; goty
+passes `-toolexec` to `go` to run in its place, and instruments the packages
+with `.goty` files itself, with a fork of `cover` (`internal/cover`) that writes
+the positions of the `.goty` file. go's own tool instruments the packages
+without `.goty` files. `goty tool cover -func` and `-html` also find the
+packages made only of `.goty` files.
 
 ## goty fmt
 
-`goty fmt [paquetes o archivos]` formatea los `.go` y los `.goty` como `go fmt`
-los `.go`: los reescribe y dice cuáles cambió. Con Go puro el resultado es, byte
-a byte, el de gofmt. Además de las opciones de `go fmt` acepta las de gofmt
-(`-l`, `-w`, `-d`, `-e`, `-s`, `-r`), archivos de cualquier carpeta y `-` para
-la entrada estándar; `goty help fmt` las explica. En un proyecto sin `.goty`, y
-sin esas opciones, ejecuta `go fmt` tal cual.
+`goty fmt [packages or files]` formats `.go` and `.goty` files as `go fmt` does
+`.go` files: it rewrites them and says which ones it changed. With pure Go, the
+result is that of gofmt, byte for byte. Besides the flags of `go fmt`, it takes
+those of gofmt (`-l`, `-w`, `-d`, `-e`, `-s`, `-r`), files from any directory,
+and `-` for standard input; `goty help fmt` explains them. In a project without
+`.goty` files, and without those flags, it runs `go fmt` as it is.
 
 ## Editor: goty-lsp
 
@@ -73,46 +73,45 @@ sin esas opciones, ejecuta `go fmt` tal cual.
 go install ./cmd/goty-lsp
 ```
 
-`goty-lsp` es un servidor de lenguaje (LSP) para `.go` y `.goty` que envuelve
-gopls: un solo gopls sirve todo el proyecto. goty-lsp abre en gopls cada
-`NOMBRE.goty` del workspace como un `NOMBRE.go` virtual con su traducción, lo
-mantiene al día mientras lo editas o cambia en disco, y cambia los nombres en
-los mensajes: el editor solo ve `.goty`, gopls solo ve `.go`. Los `.go` de
-verdad pasan sin tocar. Así funcionan en los `.goty` los diagnósticos, hover,
-ir a definición, referencias, rename, completado y el resto de gopls. El
-formato de los `.goty` lo da goty-lsp, el mismo de `goty fmt`.
+`goty-lsp` is a language server (LSP) for `.go` and `.goty` files that wraps
+gopls: a single gopls serves the whole project. goty-lsp opens each `NAME.goty`
+of the workspace in gopls as a virtual `NAME.go` with its translation, keeps it
+up to date as you edit it or it changes on disk, and changes the names in the
+messages: the editor only sees `.goty`, gopls only sees `.go`. Real `.go` files
+pass through untouched. Diagnostics, hover, go to definition, references,
+rename, completion and the rest of gopls work in `.goty` files this way.
+goty-lsp formats `.goty` files itself, like `goty fmt`.
 
-goty-lsp abre los `.goty` de las carpetas del workspace y, como gopls con su
-opción `expandWorkspaceToModule` (activa por defecto), los de los módulos
-principales de cada carpeta, aunque queden fuera de ella: el módulo que la
-contiene o los módulos de su `go.work`. Salta lo que go salta (`testdata`,
-`vendor`, carpetas que empiezan por `.` o `_`). Los `.goty` de fuera los abre
-solo mientras el editor los tenga abiertos. gopls carga el workspace al
-arrancar, antes de tener los archivos virtuales, así que goty-lsp le hace
-cargarlo otra vez con ellos: abre en gopls un archivo virtual
-`.goty-lsp/vendor/modules.txt` (gopls recarga todo cuando cambia un
-`vendor/modules.txt`), que no se escribe en disco y que goty-lsp cierra cuando
-ya no quedan `.goty`. Como gopls tiene abiertos todos los `.go` virtuales,
-goty-lsp quita de los `.goty` que el editor no tiene abiertos lo que gopls solo
-muestra en archivos abiertos: las pistas (hints) y los avisos de archivo fuera
-de todo paquete.
+goty-lsp opens the `.goty` files of the workspace folders and, like gopls with
+its `expandWorkspaceToModule` setting (on by default), those of the main modules
+of each folder, even outside of it: the module that contains it or the modules
+of its `go.work`. It skips what go skips (`testdata`, `vendor`, directories that
+start with `.` or `_`). It opens `.goty` files from elsewhere only while the
+editor has them open. gopls loads the workspace when it starts, before it has
+the virtual files, so goty-lsp makes it load again with them: it opens in gopls
+a virtual file `.goty-lsp/vendor/modules.txt` (gopls loads everything again when
+a `vendor/modules.txt` changes), which is never written to disk and which
+goty-lsp closes when there are no `.goty` files left. As gopls has all the
+virtual `.go` files open, goty-lsp removes from the `.goty` files that the editor
+does not have open what gopls only shows in open files: hints, and warnings
+about files outside of any package.
 
-goty-lsp usa gopls v0.25.0, la versión con la que se prueba. Lo busca en
-`GOTY_GOPLS` y en la carpeta de caché del usuario
-(`~/.cache/goty/gopls/v0.25.0/gopls` en Linux); si no está, lo instala ahí con
-`go install`. Los argumentos de `goty-lsp` pasan a gopls, y
-`GOTY_LSP_TRACE=ARCHIVO` guarda todos los mensajes en los dos sentidos. Si
-`NOMBRE.goty` y `NOMBRE.go` existen a la vez, goty-lsp marca el error en el
-`.goty` y deja el `.go` a gopls.
+goty-lsp uses gopls v0.25.0, the version it is tested with. It looks for it in
+`GOTY_GOPLS` and in the user's cache directory
+(`~/.cache/goty/gopls/v0.25.0/gopls` on Linux); if it is not there, it installs
+it there with `go install`. The arguments of `goty-lsp` go to gopls, and
+`GOTY_LSP_TRACE=FILE` saves all the messages in both directions. If `NAME.goty`
+and `NAME.go` both exist, goty-lsp marks the error in the `.goty` file and leaves
+the `.go` file to gopls.
 
-Cualquier editor con cliente LSP puede usar `goty-lsp` como servidor de los
-`.go` y los `.goty`.
+Any editor with an LSP client can use `goty-lsp` as the server for `.go` and
+`.goty` files.
 
 ## Editor: VS Code
 
-La extensión está en `editors/vscode`. No se publica en el Marketplace: el CI
-la empaqueta en cada cambio (artefacto `goty-vsix` del trabajo "VS Code
-extension"), o se empaqueta a mano:
+The extension is in `editors/vscode`. It is not published on the Marketplace: CI
+packages it on every change (artifact `goty-vsix` of the "VS Code extension"
+job), or you can package it by hand:
 
 ```sh
 go install ./cmd/goty ./cmd/goty-lsp
@@ -120,26 +119,27 @@ cd editors/vscode && npm ci && npm run compile && npm run package
 code --install-extension goty.vsix
 ```
 
-- Da el lenguaje `goty` a los `.goty` (con el resaltado de Go; cada sintaxis
-  nueva traerá el suyo) y arranca `goty-lsp` para los `.go`, los `.goty`,
-  `go.mod` y `go.work`. Los `.goty` se formatean al guardar y se indentan con
-  tabuladores, como hace vscode-go con los `.go`. Busca `goty-lsp` y `goty` en el PATH, en `GOBIN`, en
-  `GOPATH/bin` y en `~/go/bin`, o donde digan los ajustes `goty.lspPath` y
-  `goty.path`. Los ajustes de gopls van, como con vscode-go, en `"gopls"`.
-- En un workspace con `.goty`, apaga el servidor de lenguaje de vscode-go
-  (`"go.useLanguageServer": false` en los ajustes del workspace, o sea en
-  `.vscode/settings.json`) para que un solo gopls atienda todo; vscode-go
-  puede preguntar, como mucho una vez al mes, por qué se apagó.
-  `"goty.disableGoLanguageServer": false` lo evita, pero entonces hay dos
-  gopls y el de vscode-go marca como no definido lo que declaran los `.goty`.
-- Depuración, con vscode-go y Delve: una configuración de lanzamiento normal de
-  vscode-go (`"type": "go"`) compila con goty. La extensión pone primero en el
-  PATH de Delve una carpeta suya con un `go` que es goty (un enlace; una copia
-  en Windows), y goty, al buscar el `go` de verdad, se salta a sí mismo. Como
-  la traducción de cada `.goty` empieza con una directiva `//line`, el binario
-  apunta a los `.goty`: los breakpoints, los pasos y la pila están en ellos.
-  Hace falta un `.vscode/launch.json`, porque vscode-go solo arma una
-  configuración por su cuenta cuando el archivo activo es un `.go`:
+- It gives `.goty` files the language `goty` (with Go's highlighting; each new
+  syntax will bring its own) and starts `goty-lsp` for `.go` and `.goty` files,
+  `go.mod` and `go.work`. `.goty` files are formatted on save and indented with
+  tabs, as vscode-go does with `.go` files. It looks for `goty-lsp` and `goty` in
+  PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`, or where the settings
+  `goty.lspPath` and `goty.path` say. The settings of gopls go in `"gopls"`, as
+  with vscode-go.
+- In a workspace with `.goty` files, it turns off the language server of
+  vscode-go (`"go.useLanguageServer": false` in the workspace settings, that is,
+  in `.vscode/settings.json`) so that a single gopls serves everything;
+  vscode-go may ask, once a month at most, why it was turned off.
+  `"goty.disableGoLanguageServer": false` avoids that, but then there are two
+  gopls, and the one of vscode-go marks as undefined what `.goty` files declare.
+- Debugging, with vscode-go and Delve: a normal launch configuration of
+  vscode-go (`"type": "go"`) builds with goty. The extension puts first in
+  Delve's PATH a directory of its own with a `go` that is goty (a link; a copy on
+  Windows), and goty, when it looks for the real `go`, skips itself. As the
+  translation of each `.goty` file starts with a `//line` directive, the binary
+  points at the `.goty` files: breakpoints, steps and the stack are in them. It
+  takes a `.vscode/launch.json`, because vscode-go only makes a configuration on
+  its own when the active file is a `.go` file:
 
   ```json
   {
@@ -158,111 +158,106 @@ code --install-extension goty.vsix
 
 ## Tests
 
-| Suite | Qué comprueba | Cómo correrla |
+| Suite | What it checks | How to run it |
 |---|---|---|
-| `internal/syntax` | El parser y el formateador de goty (fork de `go/parser` y `go/printer`) dan, con código Go, el mismo árbol, los mismos errores y el mismo formato que go en todos los `.go` de `$GOROOT`; fuzzing diferencial contra go | `go test ./internal/syntax` |
-| `internal/srcmap` | El mapa de posiciones entre un `.goty` y su traducción; fuzzing de sus propiedades | `go test ./internal/srcmap` |
-| `internal/transpile` | La traducción es la identidad salvo las directivas `//line` relativas, y su mapa de posiciones es correcto; golden tests en `testdata/golden` (`-update` para regenerar); en los más de 11 000 `.go` de `$GOROOT` solo cambian esas directivas | `go test ./internal/transpile` |
-| `internal/gofmt`, `internal/diff` | `goty fmt` da con todos los `.go` de `$GOROOT` la misma salida que gofmt (formato, `-s`, diffs, lista, errores), y con una muestra de ellos las demás opciones; los tests del propio gofmt | `go test ./internal/gofmt ./internal/diff` |
-| `internal/cover` | El fork de `cover` instrumenta los paquetes de la stdlib y de `cmd` igual, byte a byte, que la herramienta de go, en los tres modos | `go test ./internal/cover` |
-| `internal/driver` | Lectura de argumentos igual que `go` (`-C`, `-overlay`, `-toolexec`, `-args`, archivos de `go run`), `GOFLAGS`, búsqueda de `.goty`, conflictos, filtro de stderr, qué archivos formatea `goty fmt` | `go test ./internal/driver` |
-| `e2e` | El binario completo sobre proyectos pequeños: un escenario por archivo `testdata/*.txtar`; y los mismos comandos de cobertura y de `fmt` con go en un módulo de `.go` y con goty en el mismo módulo con `.goty`, que deben dar lo mismo | `go test ./e2e` |
-| `internal/lsp` | goty-lsp: el proxy contra un gopls falso (archivos virtuales, renombrado de URIs, progreso, diagnósticos, carpetas), contra gopls de verdad (`TestGopls*`: diagnósticos, recarga del workspace) y la lectura de mensajes JSON-RPC, con fuzzing (`FuzzParseMessage`). `TestLatency` mide cuánto añade goty-lsp a gopls en un proyecto de Go puro | `go test ./internal/lsp` (los `TestGopls*` se saltan sin gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` lo instala) y `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
-| `internal/parity` | Paridad con gopls: corre los tests de marcadores y de integración de gopls v0.25.0 contra gopls y contra goty-lsp, con cada `.go` del proyecto de prueba convertido en `.goty`, y compara test por test; las diferencias conocidas, con su razón, en `internal/parity/known.txt` | `go run ./internal/parity` (unos 40 minutos en 4 núcleos; el CI lo reparte en 6 trabajos) |
-| `editors/vscode` | La extensión en un VS Code de verdad: lenguaje de los `.goty`, errores de un `.goty` cerrado, hover y definición de un `.go` a un `.goty`, comandos de gopls, formato, servidor de vscode-go apagado, y un breakpoint y un paso en un `.goty` con Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (descarga VS Code y vscode-go en `.vscode-test`; necesita `dlv`) |
-| `conformance` | goty contra go con código real: el corpus de tests del compilador (`$GOROOT/test`) y los tests de los paquetes de la stdlib con sus `.go` convertidos en `.goty`, de dos formas: copiados fuera de GOROOT (`TestStdPackagesAsGoty`) y en su sitio, con un `-overlay` que borra cada `NOMBRE.go` y añade `NOMBRE.goty` sin escribir en GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (muestra) o `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
+| `internal/syntax` | goty's parser and printer (forks of `go/parser` and `go/printer`) give, for Go code, the same tree, the same errors and the same format as go on every `.go` file in `$GOROOT`; differential fuzzing against go | `go test ./internal/syntax` |
+| `internal/srcmap` | The position map between a `.goty` file and its translation; fuzzing of its properties | `go test ./internal/srcmap` |
+| `internal/transpile` | The translation is the identity but for relative `//line` directives, and its position map is right; golden tests in `testdata/golden` (`-update` to write them again); in the more than 11,000 `.go` files of `$GOROOT` only those directives change | `go test ./internal/transpile` |
+| `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
+| `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
+| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.goty` files, conflicts, the stderr filter, which files `goty fmt` formats | `go test ./internal/driver` |
+| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.goty` files, which must do the same | `go test ./e2e` |
+| `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace), and reading JSON-RPC messages, with fuzzing (`FuzzParseMessage`). `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it) and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
+| `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.goty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
+| `editors/vscode` | The extension in a real VS Code: the language of `.goty` files, errors of a closed `.goty` file, hover and definition from a `.go` to a `.goty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.goty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
+| `conformance` | goty against go with real code: the compiler's test corpus (`$GOROOT/test`) and the tests of the standard library packages with their `.go` files turned into `.goty` files, in two ways: copied out of GOROOT (`TestStdPackagesAsGoty`) and in place, with an `-overlay` that deletes each `NAME.go` and adds `NAME.goty` without writing into GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (a sample) or `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
-`go test ./...` corre todo con la muestra de conformidad (alrededor de un
-minuto en 4 núcleos; la primera vez algo más, mientras se llena la caché de
-las suites). Con `-short` se saltan las suites lentas. Los fuzzers
-(`FuzzParserMatchesGoParser`, `FuzzApply`, `FuzzTranslate`) corren 5 minutos
-cada uno en el CI; en local, `go test -run '^$' -fuzz NOMBRE PAQUETE`.
+`go test ./...` runs everything with the conformance sample (about a minute on 4
+cores; somewhat more the first time, while the cache of the suites fills up).
+`-short` skips the slow suites. The fuzzers (`FuzzParserMatchesGoParser`,
+`FuzzApply`, `FuzzTranslate`) run for 5 minutes each in CI; locally,
+`go test -run '^$' -fuzz NAME PACKAGE`.
 
-`e2e` y `conformance` no usan tu caché de go sino una propia, en
-`goty-tests/` dentro de la carpeta de caché del usuario (`~/.cache/goty-tests`
-en Linux): `go run` guarda en la caché cada ejecutable que enlaza, y una
-corrida completa dejaría ahí varios GB. Los paquetes compilados se conservan
-entre corridas y los ejecutables se borran durante y al final de cada una; si
-la caché pasa de 1 GB al terminar una corrida, se vacía entera. Una
-corrida usa en cambio una caché temporal, más lenta, que se borra al terminar,
-si otra corrida de la misma suite está usando la compartida, y siempre en
-sistemas sin `flock` como Windows. La carpeta se puede borrar cuando quieras.
+`e2e` and `conformance` do not use your go cache but one of their own, in
+`goty-tests/` inside the user's cache directory (`~/.cache/goty-tests` on
+Linux): `go run` keeps in the cache every executable it links, and a full run
+would leave several GB there. Compiled packages are kept between runs, and
+executables are deleted during and at the end of each one; if the cache is over
+1 GB when a run ends, it is emptied. A run uses instead a temporary cache,
+slower, which is deleted at the end, if another run of the same suite is using
+the shared one, and always on systems without `flock` such as Windows. You can
+delete the directory at any time.
 
-Las diferencias conocidas con go se listan en
-`conformance/testdata/known_differences.txt`; la suite falla si una entrada
-deja de ser cierta, para que la lista no quede obsoleta. Algunos tests de la
-stdlib dependen de los tiempos de la máquina (`TestDeltaProfile` de
-`net/http/pprof` se salta solo si una ráfaga de 20 ms no deja rastro en el
-perfil de mutex); por eso, si go y goty difieren en `TestStdPackagesInGOROOT`,
-se corren los dos otra vez, goty primero, y la diferencia solo cuenta si se
-repite. goty solo cambia lo que go compila, así que una diferencia causada por
-goty se repite siempre.
+The known differences with go are listed in
+`conformance/testdata/known_differences.txt`; the suite fails if an entry is no
+longer true, so that the list does not go stale. Some tests of the standard
+library depend on the timing of the machine (`TestDeltaProfile` of
+`net/http/pprof` skips itself if a 20 ms burst leaves no trace in the mutex
+profile); so if go and goty differ in `TestStdPackagesInGOROOT`, both run again,
+goty first, and the difference only counts if it happens again. goty only
+changes what go compiles, so a difference caused by goty always happens again.
 
-## Limitaciones conocidas
+## Known limitations
 
-- `goty fmt` y la instrumentación de `-cover` son las de go1.27.4: en un
-  proyecto que use otra versión de go (la directiva `toolchain`), los `.goty` se
-  formatean e instrumentan con ellas, y los `.go` de paquetes sin `.goty`, con
-  las de la otra versión.
-- Con `-toolexec`, go ejecuta sus herramientas con tu comando, pero la
-  instrumentación de los paquetes con `.goty`, que hace goty mismo, no pasa por
-  él.
-- En el editor, los `.goty` se formatean siempre como gofmt: el ajuste
-  `gofumpt` de gopls solo vale para los `.go`.
-- `goty run` muestra, en errores de compilación con posición secundaria, la
-  posición en la traducción temporal entre corchetes. Los demás comandos la
-  quitan; `run` no puede filtrar stderr sin quitarle la terminal al programa
+- `goty fmt` and the instrumentation of `-cover` are those of go1.27.4: in a
+  project that uses another version of go (the `toolchain` directive), `.goty`
+  files are formatted and instrumented with them, and the `.go` files of packages
+  without `.goty` files with those of the other version.
+- With `-toolexec`, go runs its tools with your command, but the instrumentation
+  of packages with `.goty` files, which goty does itself, does not go through it.
+- In the editor, `.goty` files are always formatted like gofmt: the `gofumpt`
+  setting of gopls only applies to `.go` files.
+- `goty run` shows, in compile errors with a secondary position, the position in
+  the temporary translation in brackets. The other commands remove it; `run`
+  cannot filter stderr without taking the terminal away from the program
   (`e2e/testdata/known_limitation_run_secondary_position.txtar`).
-- Solo se traducen los `.goty` de los módulos principales (el módulo actual o
-  los de su `go.work`), no los de las dependencias: ni en la caché de módulos
-  (`-overlay` no puede reemplazar archivos bajo `GOMODCACHE`) ni en una
-  carpeta local de un `replace`. Las librerías deben publicar `.go`; para
-  trabajar con varios módulos propios, usa un `go.work`. Lo mismo vale en el
-  editor.
-- `go generate` no se ejecuta sobre directivas dentro de `.goty`.
-- `go list` muestra el nombre virtual `NOMBRE.go`.
-- En tiempo de ejecución (`runtime.Caller`, panics, logs de los tests), las
-  posiciones de un `.goty` que viene de un `-overlay` nombran su archivo de
-  respaldo; go, en un `.go` de un overlay, nombra la ruta virtual del `.go`.
-  En los errores de compilación los dos nombran el archivo de respaldo
-  (`e2e/testdata/overlay_goty_compile_error.txtar`).
-- En el editor, gopls no analiza cgo en archivos que no están en disco, y los
-  `.go` virtuales nunca lo están: en un `.goty` con `import "C"` faltan los
-  avisos del analizador `cgocall` (gopls hace lo mismo con un `.go` sin
-  guardar).
-- En el editor, el completado de rutas de import (`import "modulo/..."`) no
-  ofrece los paquetes hechos solo de `.goty`: gopls busca en disco carpetas
-  con archivos `.go`.
-- En el editor, los comandos de gopls que exigen tener todo guardado (vendor,
-  correr tests y benchmarks desde gopls, `go generate`, govulncheck y el
-  arreglo que cambia la directiva `go`) fallan con "All files must be saved
-  first" si el workspace tiene `.goty`: los `.go` virtuales no están en disco.
-  La lista de archivos sin guardar incluye el `.goty-lsp/vendor/modules.txt`
-  virtual. `go mod tidy` desde el editor sí funciona.
-- En el editor, gopls le pasa su overlay a `go list` y `go mod`, pero no a
-  `go get`: "Upgrade transitive dependencies" (`go get -u ./...`) no ve los
-  paquetes hechos solo de `.goty`. En la terminal, `goty get -u ./...` sí.
-- En el editor, organizar los imports no ve lo que importan los otros `.goty`
-  del paquete: gopls lee del disco los demás archivos del paquete, como con un
-  `.go` sin guardar.
-- En el editor, gopls tiene abiertos todos los `.go` virtuales, y trata
-  distinto a los archivos abiertos. goty-lsp quita las pistas y los avisos de
-  archivo huérfano de los `.goty` que el editor no tiene abiertos, pero quedan
-  diferencias con un proyecto de `.go`: los analizadores corren en todos los
-  paquetes con `.goty`, no solo en los que tienen un archivo abierto; un
-  módulo anidado en la carpeta con `.goty` tiene su propia vista de gopls
-  (sus paquetes se diagnostican y aparecen en `gopls.packages`), y también un
-  `.goty` de otro GOOS o GOARCH; los `.goty` de carpetas que excluye
-  `directoryFilters` se diagnostican; y un `.goty` suelto
-  (`//go:build ignore`) aparece en la búsqueda de símbolos del workspace.
-- goty-lsp lee `expandWorkspaceToModule` y `env` de las opciones de
-  inicialización; si cambian después en la configuración, no los sigue.
-- Al depurar desde VS Code, el programa depurado hereda el PATH de Delve: si
-  ejecuta `go`, ejecuta goty (que hace lo mismo que go con los `.go`).
-- Al arrancar, gopls carga el workspace una vez más que sin goty-lsp (ver
-  "Editor: goty-lsp"), y en ese momento un `.go` abierto puede mostrar un
-  instante errores de lo que declaran los `.goty` (`undefined: …`), hasta que
-  gopls los tiene.
-- `runtime.Caller` y las trazas dicen `NOMBRE.goty`; un programa que compruebe
-  que su propio archivo se llama `.go` se comporta distinto (son las entradas
-  de `known_differences.txt`).
+- Only the `.goty` files of the main modules are translated (the current module
+  or those of its `go.work`), not those of dependencies: neither in the module
+  cache (`-overlay` cannot replace files under `GOMODCACHE`) nor in the local
+  directory of a `replace`. Libraries must publish `.go` files; to work with
+  several modules of your own, use a `go.work`. The same goes for the editor.
+- `go generate` does not run on directives inside `.goty` files.
+- `go list` shows the virtual name `NAME.go`.
+- At run time (`runtime.Caller`, panics, test logs), the positions of a `.goty`
+  file that comes from an `-overlay` name its backing file; go, for a `.go` file
+  of an overlay, names the virtual path of the `.go` file. In compile errors both
+  name the backing file (`e2e/testdata/overlay_goty_compile_error.txtar`).
+- In the editor, gopls does not analyze cgo in files that are not on disk, and
+  the virtual `.go` files never are: in a `.goty` file with `import "C"`, the
+  warnings of the `cgocall` analyzer are missing (gopls does the same with an
+  unsaved `.go` file).
+- In the editor, completion of import paths (`import "module/..."`) does not
+  offer the packages made only of `.goty` files: gopls looks on disk for
+  directories with `.go` files.
+- In the editor, the gopls commands that need everything saved (vendor, running
+  tests and benchmarks from gopls, `go generate`, govulncheck and the fix that
+  changes the `go` directive) fail with "All files must be saved first" if the
+  workspace has `.goty` files: the virtual `.go` files are not on disk. The list
+  of unsaved files includes the virtual `.goty-lsp/vendor/modules.txt`.
+  `go mod tidy` from the editor does work.
+- In the editor, gopls passes its overlay to `go list` and `go mod`, but not to
+  `go get`: "Upgrade transitive dependencies" (`go get -u ./...`) does not see the
+  packages made only of `.goty` files. In the terminal, `goty get -u ./...` does.
+- In the editor, organizing imports does not see what the other `.goty` files of
+  the package import: gopls reads the other files of the package from disk, as
+  with an unsaved `.go` file.
+- In the editor, gopls has all the virtual `.go` files open, and treats open
+  files differently. goty-lsp removes the hints and the orphaned file warnings
+  from the `.goty` files that the editor does not have open, but some differences
+  with a project of `.go` files remain: analyzers run on all the packages with
+  `.goty` files, not only on those with an open file; a nested module in the
+  folder with `.goty` files has its own gopls view (its packages are diagnosed
+  and appear in `gopls.packages`), and so does a `.goty` file for another GOOS or
+  GOARCH; the `.goty` files of directories that `directoryFilters` excludes are
+  diagnosed; and a loose `.goty` file (`//go:build ignore`) appears in the
+  workspace symbol search.
+- goty-lsp reads `expandWorkspaceToModule` and `env` from the initialization
+  options; if they change in the configuration later, it does not follow them.
+- When debugging from VS Code, the debugged program inherits Delve's PATH: if it
+  runs `go`, it runs goty (which does the same as go with `.go` files).
+- When it starts, gopls loads the workspace once more than without goty-lsp (see
+  "Editor: goty-lsp"), and at that point an open `.go` file can show for a moment
+  errors about what `.goty` files declare (`undefined: …`), until gopls has them.
+- `runtime.Caller` and stack traces say `NAME.goty`; a program that checks that
+  its own file is called `.go` behaves differently (those are the entries of
+  `known_differences.txt`).
