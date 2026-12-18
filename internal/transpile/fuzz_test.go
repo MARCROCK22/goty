@@ -1,0 +1,122 @@
+package transpile_test
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"goty/internal/srcmap"
+	"goty/internal/syntax/scanner"
+	"goty/internal/transpile"
+)
+
+// FuzzTranslate checks the translations of any input:
+//   - the ones of Go files are copies of them, but for line directives;
+//   - the ones of valid goty files are valid Go;
+//   - there is always an Editor translation;
+//   - the maps copy bytes faithfully.
+func FuzzTranslate(f *testing.F) {
+	for _, s := range []string{
+		"package p\n//line parser.y:12\nvar x = 1\n",
+		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",
+		"//line :1\n/*line \nx.y:3*/",
+		"package p\nfunc f(x int, c bool) int { return g(x, if c { x } else if x > 0 { 1 } else { 2 }) }\nfunc g(x, y int) int { return x }\n",
+		"package p\nfunc f(c bool) { for i := 0; i < if c { 1 } else { 2 }; i++ { x := if c { i } else { i + 1 }; _ = x } }\n",
+		"package p\nfunc f(c bool) { x := if c { 1 } ; y := if c { } else { 2 }; z := if c { x. } else\n_ = if }\n",
+		"package p\nvar x = if true { nil } else { &T{} }\ntype T struct { a [if c { 1 } else { 2 }]int }\nconst c = if 1 { 2 } else { \"\" }\n",
+		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
+	} {
+		f.Add([]byte(s))
+	}
+	files, _ := filepath.Glob("testdata/lower/*.goty")
+	for _, name := range files {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(src)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		const name = "/proj/dir/a.goty"
+		fset := token.NewFileSet()
+		src := transpile.Parse(fset, name, data)
+		types := func() *transpile.Types {
+			types, _ := typecheck(src, fset)
+			return types
+		}
+
+		r, err := src.Translate(transpile.Build, nil)
+		if errors.Is(err, transpile.ErrNeedTypes) {
+			r, err = src.Translate(transpile.Build, types())
+		}
+		var list scanner.ErrorList
+		switch {
+		case err == nil:
+			checkMap(t, data, r, !src.HasGoty(), false)
+			if src.HasGoty() {
+				checkGo(t, r.Go)
+			}
+		case !src.HasGoty():
+			t.Fatalf("Build translation of a Go file: %v", err)
+		case !errors.Is(err, transpile.ErrTypes) && !errors.As(err, &list):
+			t.Fatalf("Build translation: %v", err)
+		}
+
+		r, err = src.Translate(transpile.Editor, nil)
+		if errors.Is(err, transpile.ErrNeedTypes) {
+			r, err = src.Translate(transpile.Editor, types())
+		}
+		if err != nil {
+			t.Fatalf("Editor translation: %v", err)
+		}
+		checkMap(t, data, r, !src.HasGoty(), src.Err != nil)
+		if src.Err == nil {
+			checkGo(t, r.Go)
+		}
+	})
+}
+
+// checkGo checks that the syntax of a translation is right.
+func checkGo(t *testing.T, code []byte) {
+	t.Helper()
+	if _, err := parser.ParseFile(token.NewFileSet(), "a.go", code, parser.SkipObjectResolution); err != nil {
+		t.Fatalf("the translation is not Go: %v\n%s", err, code)
+	}
+}
+
+// checkMap checks the map of a translation of src. If inOrder is set, the
+// translation must have all of the source once, in its order. In the translation
+// of a broken file, nodes can overlap.
+func checkMap(t *testing.T, src []byte, r *transpile.Result, inOrder, broken bool) {
+	t.Helper()
+	srcPos, outPos := 0, 0
+	var copies []srcmap.Segment
+	for _, s := range r.Map.Segments() {
+		if s.Out != outPos || inOrder && s.Src != srcPos {
+			t.Fatalf("segment %+v does not follow the previous one", s)
+		}
+		if s.Copied && !bytes.Equal(src[s.Src:s.Src+s.SrcLen], r.Go[s.Out:s.Out+s.OutLen]) {
+			t.Fatalf("copied segment %+v holds different bytes", s)
+		}
+		if s.Copied && !s.Again {
+			copies = append(copies, s)
+		}
+		srcPos += s.SrcLen
+		outPos += s.OutLen
+	}
+	if outPos != len(r.Go) || inOrder && srcPos != len(src) {
+		t.Fatalf("segments cover %d and %d bytes, want %d and %d", srcPos, outPos, len(src), len(r.Go))
+	}
+	slices.SortFunc(copies, func(a, b srcmap.Segment) int { return cmp.Compare(a.Src, b.Src) })
+	for i, s := range copies {
+		if !broken && i > 0 && copies[i-1].Src+copies[i-1].SrcLen > s.Src {
+			t.Fatalf("segments %+v and %+v copy the same", copies[i-1], s)
+		}
+	}
+}

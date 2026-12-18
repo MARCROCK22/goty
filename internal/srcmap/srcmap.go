@@ -207,6 +207,42 @@ func (m *Map) ToOut(off int) (out int, exact bool) {
 	return best.result(m.outLen, len(m.segs) == 0)
 }
 
+// SrcRange maps a range of the translation to the source. It is exact if both
+// ends are in copied text. Otherwise the range covers the spans of the source
+// that the generated text at its ends stands for.
+func (m *Map) SrcRange(start, end int) (srcStart, srcEnd int, exact bool) {
+	return mapRange(start, end, m.ToSrc, func(off int) int {
+		i := sort.Search(len(m.segs), func(i int) bool { return m.segs[i].Out+m.segs[i].OutLen > off })
+		if i == len(m.segs) {
+			return m.srcLen
+		}
+		return m.segs[i].Src + m.segs[i].SrcLen
+	})
+}
+
+// OutRange maps a range of the source to the translation. It is exact if both
+// ends are in copied text.
+func (m *Map) OutRange(start, end int) (outStart, outEnd int, exact bool) {
+	return mapRange(start, end, m.ToOut, func(off int) int { out, _ := m.ToOut(off); return out })
+}
+
+// mapRange maps a range with to, which maps an offset. spanEnd returns the end
+// of what a byte of generated text, or one that has no copy, stands for.
+func mapRange(start, end int, to func(int) (int, bool), spanEnd func(int) int) (a, b int, exact bool) {
+	a, exact = to(start)
+	if end <= start {
+		return a, a, exact
+	}
+	// The end is after the last byte of the range, whatever comes next.
+	b, ok := to(end - 1)
+	if ok {
+		b++
+	} else {
+		b = spanEnd(end - 1)
+	}
+	return a, max(a, b), exact && ok
+}
+
 // A candidate is the best way found to map an offset: the copied text that
 // holds the byte there; next, copied text that ends there, as in a position
 // just after an identifier, for completion; then the generated text it falls

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"go/token"
 	"slices"
 
 	"goty/internal/syntax/ast"
@@ -312,3 +313,10 @@ func (check *Checker) kindOfBranch(v *operand) string {
 	}
 	return check.sprintf("%s", v.typ())
 }
+
+// Code returns the name of the kind of error, as in the package errors.
+func (err Error) Code() string { return err.go116code.String() }
+
+// Start and End return the limits of the code that the error is about.
+func (err Error) Start() token.Pos { return err.go116start }
+func (err Error) End() token.Pos   { return err.go116end }

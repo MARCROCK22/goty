@@ -21,8 +21,17 @@ func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 
 func (l *lowerer) block(b *ast.BlockStmt) {
 	l.copy(b.Lbrace, b.Lbrace+1)
-	l.stmts(b.List, b.Lbrace+1, b.Rbrace)
-	l.copy(b.Rbrace, b.End())
+	l.blockEnd(b)
+}
+
+// blockEnd writes what is in a block after its "{".
+func (l *lowerer) blockEnd(b *ast.BlockStmt) {
+	end := b.Rbrace
+	if !end.IsValid() {
+		end = b.End()
+	}
+	l.stmts(b.List, b.Lbrace+1, end)
+	l.copy(end, b.End())
 }
 
 // stmt writes the code for s.
@@ -274,6 +283,10 @@ func (l *lowerer) declStmt(d *ast.GenDecl) {
 	if d.Tok != token.VAR {
 		l.fail(d) // what has to be a constant is not
 	}
+	if d.Tok == token.TYPE {
+		l.copy(d.Pos(), d.End())
+		return
+	}
 	if !d.Lparen.IsValid() {
 		l.varSpec(d.Specs[0].(*ast.ValueSpec), l.source(d.Pos(), d.Specs[0].Pos()))
 		return
@@ -465,8 +478,7 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		l.gen(" { break }; ", s.Cond.End())
 	}
 	l.gen(end, s.Body.Lbrace)
-	l.stmts(s.Body.List, s.Body.Lbrace+1, s.Body.Rbrace)
-	l.copy(s.Body.Rbrace, s.Body.End())
+	l.blockEnd(s.Body)
 }
 
 func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
@@ -530,8 +542,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 	c := l.operands(vars[0].Pos(), vars[len(vars)-1].End(), vars)
 	l.add(c)
 	l.gen(" = "+names+end, s.TokPos)
-	l.stmts(s.Body.List, s.Body.Lbrace+1, s.Body.Rbrace)
-	l.copy(s.Body.Rbrace, s.Body.End())
+	l.blockEnd(s.Body)
 }
 
 func (l *lowerer) switchStmt(s *ast.SwitchStmt) {

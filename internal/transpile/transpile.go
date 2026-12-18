@@ -59,6 +59,10 @@ const (
 type Result struct {
 	Go  []byte
 	Map *srcmap.Map // between offsets in the goty source and in Go
+
+	// Errors has, for an Editor translation, what makes a Build translation
+	// fail and is neither a syntax error nor one of the type checker.
+	Errors scanner.ErrorList
 }
 
 // EditorPrefix is the prefix of the names of the variables that an Editor
@@ -103,6 +107,9 @@ var ErrTypes = errTypes
 // its package, or nil: most files do not need it. Besides ErrNeedTypes and
 // ErrTypes, the error can be a scanner.ErrorList, with the syntax errors of the
 // file or what is wrong with something that the translation has to do.
+//
+// An Editor translation fails only with ErrNeedTypes, or if goty has a bug. It
+// takes files with errors, and t can lack the types of anything.
 func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	if mode == Build {
 		if strings.ContainsAny(f.Name, "\r\n") {
@@ -115,18 +122,28 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	if !f.HasGoty() {
 		return f.render(code{{kind: copied, start: f.skipFor(mode), end: len(f.Src)}}, mode), nil
 	}
-	if f.Err != nil {
+	if f.Err != nil && mode != Editor {
 		return nil, f.Err
 	}
-	pieces, err := f.lower(mode, t)
+	pieces, problems, err := f.lower(mode, t)
 	var le *lowerError
 	if errors.As(err, &le) {
-		return nil, scanner.ErrorList{{Pos: f.position(f.File.Offset(le.pos)), Msg: le.msg}}
+		return nil, f.errorList([]*lowerError{le})
 	}
 	if err != nil {
 		return nil, err
 	}
-	return f.render(pieces, mode), nil
+	r := f.render(pieces, mode)
+	r.Errors = f.errorList(problems)
+	return r, nil
+}
+
+func (f *Source) errorList(problems []*lowerError) scanner.ErrorList {
+	var list scanner.ErrorList
+	for _, p := range problems {
+		list = append(list, &scanner.Error{Pos: f.position(f.File.Offset(p.pos)), Msg: p.msg})
+	}
+	return list
 }
 
 // skipFor returns where a translation that copies the whole file starts.

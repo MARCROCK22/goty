@@ -25,35 +25,43 @@ type addedImport struct {
 //
 // The types of the branches of an if expression can come from anywhere, so
 // their names may have another meaning at pos, belong to a package that the
-// file does not import, or not be accessible at all.
-func (l *lowerer) typeText(t types.Type, pos token.Pos) string {
+// file does not import, or not be accessible at all. If the type has errors, the
+// text is empty.
+func (l *lowerer) typeText(t types.Type, pos token.Pos) (string, *lowerError) {
 	n := &typeNamer{l: l, pos: pos}
 	n.visit(t)
+	if n.problem == invalidType {
+		return "", nil
+	}
 	if n.problem != "" {
-		panic(&lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: %s; assign it to a variable declared with a type that you can name",
-			types.TypeString(t, types.RelativeTo(l.types.Pkg)), n.problem)})
+		return "", &lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: %s; assign it to a variable declared with a type that you can name",
+			types.TypeString(t, types.RelativeTo(l.types.Pkg)), n.problem)}
 	}
 	if !n.hidden {
-		return types.TypeString(t, n.qualifier)
+		return types.TypeString(t, n.qualifier), nil
 	}
 	// Another declaration hides a name at pos, but not at the top level of the
 	// file.
 	n = &typeNamer{l: l, pos: token.NoPos}
 	n.visit(t)
 	if n.hidden || n.problem != "" {
-		panic(&lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: other declarations hide a name in it; assign it to a variable declared with a type that you can name",
-			types.TypeString(t, types.RelativeTo(l.types.Pkg)))})
+		return "", &lowerError{pos, fmt.Sprintf("cannot name the type of this if expression, %s: other declarations hide a name in it; assign it to a variable declared with a type that you can name",
+			types.TypeString(t, types.RelativeTo(l.types.Pkg)))}
 	}
 	text := types.TypeString(t, n.qualifier)
 	for _, a := range l.aliases {
 		if name, ok := strings.CutSuffix(a, " = "+text); ok {
-			return strings.TrimPrefix(name, "type ")
+			return strings.TrimPrefix(name, "type "), nil
 		}
 	}
 	name := l.unusedName(l.prefix() + "Type")
 	l.aliases = append(l.aliases, "type "+name+" = "+text)
-	return name
+	return name, nil
 }
+
+// invalidType is the problem of a type that has errors, which the type checker
+// has reported.
+const invalidType = "invalid type"
 
 // A typeNamer looks at the names in a type.
 type typeNamer struct {
@@ -69,7 +77,11 @@ func (n *typeNamer) visit(t types.Type) {
 	}
 	switch t := t.(type) {
 	case *types.Basic:
-		if t.Kind() == types.UnsafePointer {
+		switch t.Kind() {
+		case types.Invalid:
+			n.problem = invalidType
+			return
+		case types.UnsafePointer:
 			n.qualifier(types.Unsafe)
 			return
 		}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"runtime/debug"
+	"slices"
 	"strconv"
 
 	"goty/internal/syntax/ast"
@@ -59,6 +61,9 @@ type lowerer struct {
 	// changes holds the nodes that have syntax of goty inside. The rest is
 	// copied.
 	changes map[ast.Node]bool
+	// inTypes holds the expressions of goty in types, where Go wants constants,
+	// so there is an error in the file. They are in the order of the source.
+	inTypes []*ast.IfExpr
 	// hoists holds, among them, the expressions and statements that have an
 	// expression that moves to a statement of its own, before the one where it
 	// is; but not those that only have it in the body of a function literal,
@@ -76,8 +81,9 @@ type lowerer struct {
 
 	fn       *function // around the code; nil outside functions
 	closures bool      // there is no statement around the code
-	constant ast.Node  // an expression with goty's syntax where Go wants a constant, if any
 	label    code      // the label to write before the next for, switch or select
+
+	problems []*lowerError // in an Editor translation, which goes on after them
 }
 
 // A function is what the code in the body of a function needs to know of it.
@@ -87,7 +93,12 @@ type function struct {
 }
 
 // lower returns the pieces of the translation.
-func (f *Source) lower(mode Mode, t *Types) (pieces code, err error) {
+//
+// An Editor translation takes files with errors, so that the editor helps while
+// somebody writes them: what is wrong is translated in some way that keeps the
+// rest in its place. problems has what would be wrong in a Build translation and
+// neither the parser nor the type checker report.
+func (f *Source) lower(mode Mode, t *Types) (pieces code, problems []*lowerError, err error) {
 	l := &lowerer{
 		Source:   f,
 		mode:     mode,
@@ -101,22 +112,24 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, err error) {
 		starts:   make(map[*ast.LabeledStmt]string),
 	}
 	defer func() {
-		switch e := recover().(type) {
-		case nil:
-		case error:
-			var le *lowerError
-			if e != errNeedTypes && e != errTypes && !errors.As(e, &le) {
-				panic(e)
-			}
-			pieces, err = nil, e
+		e := recover()
+		if e == nil {
+			return
+		}
+		var le *lowerError
+		switch known, _ := e.(error); {
+		case known == errNeedTypes, known == errTypes, errors.As(known, &le):
+			pieces, err = nil, known
+		case mode == Editor:
+			pieces, err = nil, fmt.Errorf("internal error: %v\n%s", e, debug.Stack())
 		default:
 			panic(e)
 		}
 	}()
 
 	l.inspect()
-	if l.constant != nil {
-		l.fail(l.constant)
+	if l.inTypes != nil {
+		l.fail(l.inTypes[0])
 	}
 	l.out = new(code)
 	pos := l.File.Pos(f.skipFor(mode))
@@ -145,7 +158,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, err error) {
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}
-	return pieces, nil
+	return pieces, l.problems, nil
 }
 
 // Writing code.
@@ -154,10 +167,24 @@ func (l *lowerer) offset(pos token.Pos) int { return l.File.Offset(pos) }
 
 // source returns the code from from to to as it is in the source.
 func (l *lowerer) source(from, to token.Pos) code {
-	if from >= to {
+	if from >= to || !from.IsValid() {
 		return nil
 	}
-	return code{{kind: copied, start: l.offset(from), end: l.offset(to)}}
+	var c code
+	all := l.inTypes
+	for i, e := range all { // in an Editor translation
+		if from <= e.Pos() && e.End() <= to {
+			c = append(c, l.source(from, e.Pos())...)
+			l.inTypes = slices.Concat(all[:i], all[i+1:])
+			c = append(c, l.closure(e)...)
+			l.inTypes = all
+			from = e.End()
+		}
+	}
+	if from >= to {
+		return c
+	}
+	return append(c, piece{kind: copied, start: l.offset(from), end: l.offset(to)})
 }
 
 // add writes code.
@@ -353,14 +380,29 @@ func (l *lowerer) mark(stack []ast.Node) {
 		l.hoists[stack[len(stack)-1]] = true
 	}
 	clause := false
+	inType := func() {
+		if e := stack[len(stack)-1].(*ast.IfExpr); len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos() {
+			l.inTypes = append(l.inTypes, e)
+		}
+	}
 	for i := len(stack) - 2; i >= 0; i-- {
 		child := stack[i+1]
 		switch n := stack[i].(type) {
 		case *ast.FuncLit:
 			return
-		case *ast.ArrayType:
-			if child == n.Len {
-				l.constant = child
+		case *ast.ArrayType, *ast.Field, *ast.TypeSpec:
+			inType()
+		case *ast.CompositeLit:
+			if child == n.Type {
+				inType()
+			}
+		case *ast.TypeAssertExpr:
+			if child == n.Type {
+				inType()
+			}
+		case *ast.ValueSpec:
+			if child == n.Type {
+				inType()
 			}
 		case *ast.BlockStmt:
 			if !clause { // otherwise, the one of a switch or select statement
@@ -403,10 +445,23 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 	if t == nil {
 		t = info.TypeOf(ast.Unparen(e))
 	}
-	if t == nil || t == types.Typ[types.Invalid] || t == types.Typ[types.UntypedNil] {
-		panic(errTypes)
+	text := ""
+	if t != nil && t != types.Typ[types.UntypedNil] {
+		var err *lowerError
+		if text, err = l.typeText(types.Default(t), e.Pos()); err != nil {
+			if l.mode != Editor {
+				panic(err)
+			}
+			l.problems = append(l.problems, err)
+		}
 	}
-	return gen(l.typeText(types.Default(t), e.Pos()), l.offset(e.Pos()))
+	if text == "" {
+		if l.mode != Editor {
+			panic(errTypes)
+		}
+		text = "any"
+	}
+	return gen(text, l.offset(e.Pos()))
 }
 
 // needTypes returns what the type checker knows of the package. If it has not
@@ -419,10 +474,13 @@ func (l *lowerer) needTypes() *types.Info {
 }
 
 // fail stops the translation because of e, something that is not valid for a
-// reason that the type checker reports.
+// reason that the parser or the type checker reports. An Editor translation goes
+// on.
 func (l *lowerer) fail(e ast.Node) {
 	l.needTypes()
-	panic(errTypes)
+	if l.mode != Editor {
+		panic(errTypes)
+	}
 }
 
 // Declarations.
@@ -431,11 +489,19 @@ func (l *lowerer) decl(d ast.Decl) {
 	l.temps = 0
 	switch d := d.(type) {
 	case *ast.FuncDecl:
+		if d.Body == nil {
+			l.copy(d.Pos(), d.End())
+			return
+		}
 		l.copy(d.Pos(), d.Body.Pos())
 		l.body(d.Type, d.Body)
 	case *ast.GenDecl:
 		if d.Tok != token.VAR {
 			l.fail(d) // what has to be a constant is not
+		}
+		if d.Tok == token.TYPE {
+			l.copy(d.Pos(), d.End())
+			return
 		}
 		l.closures = true
 		pos := d.Pos()

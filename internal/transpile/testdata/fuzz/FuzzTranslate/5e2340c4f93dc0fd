@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nvar A struct {A0[if 00{0}else {0}]}")

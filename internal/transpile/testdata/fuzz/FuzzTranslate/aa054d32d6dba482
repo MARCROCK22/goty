@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nfunc 0000000A){00%if 0{0}.}")

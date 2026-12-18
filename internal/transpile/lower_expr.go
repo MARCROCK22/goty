@@ -33,7 +33,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.logical(e)
 		}
 	case *ast.ArrayType, *ast.StructType, *ast.FuncType, *ast.InterfaceType, *ast.MapType, *ast.ChanType:
-		l.fail(e) // the length of an array has to be constant
+		return l.source(e.Pos(), e.End()) // see inTypes
 	}
 	return l.operands(e.Pos(), e.End(), operandsOf(e))
 }
@@ -272,16 +272,22 @@ func (l *lowerer) ifChain(e *ast.IfExpr, use func(ast.Expr, code), inBlock bool)
 		} else {
 			l.ifChain(x, use, false)
 		}
-	default:
+	default: // it is missing
 		l.fail(e)
 	}
 	l.gen(closing, e.End())
 }
 
 func (l *lowerer) branch(b *ast.Branch, use func(ast.Expr, code)) {
+	if off := l.offset(b.Lbrace); off >= len(l.Src) || l.Src[off] != '{' { // it is missing
+		l.gen("{", b.Lbrace)
+	}
 	l.copy(b.Lbrace, b.X.Pos())
 	l.store(b.X, use)
 	l.copy(b.X.End(), b.End())
+	if !b.Rbrace.IsValid() {
+		l.gen("}", b.End())
+	}
 }
 
 func (l *lowerer) headerHoists(init ast.Stmt, cond ast.Expr) bool {

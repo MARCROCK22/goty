@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -56,8 +57,15 @@ type Packages struct {
 	exports map[string]string // import path -> file with export data
 	sizes   types.Sizes
 
-	mu       sync.Mutex // guards imported
+	mu       sync.Mutex // guards the rest
 	imported map[string]*types.Package
+	parsed   map[string]*parsedFile // the .go files, by path
+}
+
+// A parsedFile is a .go file.
+type parsedFile struct {
+	ast *ast.File
+	err error
 }
 
 // A Package is a package, or a variant of one for a test.
@@ -74,7 +82,7 @@ type Package struct {
 	imports   []string // IDs
 	importMap map[string]string
 
-	full, light check
+	full, light *check
 }
 
 // A check is the result of type-checking a package.
@@ -93,6 +101,11 @@ type Info struct {
 type Error struct {
 	Pos token.Position
 	Msg string
+
+	// For errors of the type checker: the code they are about, and the name of
+	// the kind of error.
+	Start, End token.Pos `json:"-"`
+	Code       string    `json:"-"`
 }
 
 // listed is a package in the output of go list.
@@ -125,7 +138,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps := &Packages{cfg: cfg, byID: make(map[string]*Package), imported: make(map[string]*types.Package)}
+	ps := &Packages{cfg: cfg, byID: make(map[string]*Package), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile)}
 	var mainDirs []string
 	for _, l := range list {
 		if l.Module != nil && l.Module.Main {
@@ -136,7 +149,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 		return slices.ContainsFunc(mainDirs, func(root string) bool { return within(root, dir) })
 	}
 	for _, l := range list {
-		p := &Package{ID: l.ImportPath, Dir: l.Dir, standard: l.Standard, imports: l.Imports, importMap: l.ImportMap}
+		p := &Package{ID: l.ImportPath, Dir: l.Dir, standard: l.Standard, imports: l.Imports, importMap: l.ImportMap, full: new(check), light: new(check)}
 		if m := l.Module; m != nil {
 			p.goVersion = m.GoVersion
 			p.main = m.Main
@@ -307,6 +320,74 @@ func (ps *Packages) Inputs(p *Package) []string {
 	return slices.Compact(dirs)
 }
 
+// Changed forgets what depends on the contents of the source file path, which
+// has the name of a .go file, after they change. It reports whether the file is
+// in some package. There must not be a Check running.
+func (ps *Packages) Changed(path string) bool {
+	if f := ps.parsed[path]; f != nil {
+		if f.ast != nil {
+			ps.cfg.Fset.RemoveFile(ps.cfg.Fset.File(f.ast.FileStart))
+		}
+		delete(ps.parsed, path)
+	}
+	changed := make(map[*Package]bool)
+	for _, p := range ps.list { // dependencies come first
+		if slices.Contains(p.GoFiles, path) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
+			changed[p] = true
+			p.full, p.light = new(check), new(check)
+		}
+	}
+	return len(changed) > 0
+}
+
+// Unknown returns the import paths in the files of p that are not among those
+// that List found, or have no types.
+func (ps *Packages) Unknown(p *Package) []string {
+	var unknown []string
+	for _, path := range p.GoFiles {
+		f, _ := ps.parse(path)
+		if f == nil {
+			continue
+		}
+		for _, spec := range f.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || path == "unsafe" || path == "C" {
+				continue
+			}
+			id := path
+			if mapped := p.importMap[path]; mapped != "" {
+				id = mapped
+			}
+			if dep := ps.byID[id]; dep == nil || !dep.source && ps.exports[id] == "" {
+				unknown = append(unknown, path)
+			}
+		}
+	}
+	return unknown
+}
+
+// parse returns the syntax tree of a file, and its syntax errors or the error
+// of reading it.
+func (ps *Packages) parse(path string) (*ast.File, error) {
+	if src := ps.cfg.Source(path); src != nil {
+		return src.AST, src.Err
+	}
+	ps.mu.Lock()
+	f := ps.parsed[path]
+	ps.mu.Unlock()
+	if f == nil {
+		f = new(parsedFile)
+		var src []byte
+		if src, f.err = ps.cfg.ReadFile(path); f.err == nil {
+			f.ast, f.err = parser.ParseFile(ps.cfg.Fset, path, src, parser.SkipObjectResolution)
+		}
+		ps.mu.Lock()
+		ps.parsed[path] = f
+		ps.mu.Unlock()
+	}
+	return f.ast, f.err
+}
+
 // Check type-checks p.
 func (ps *Packages) Check(p *Package) *Info {
 	p.full.once.Do(func() { p.full.info = ps.check(p, false) })
@@ -331,27 +412,17 @@ func (ps *Packages) check(p *Package, light bool) Info {
 	errs := make([]error, len(p.GoFiles))
 	var wg sync.WaitGroup
 	for i, path := range p.GoFiles {
-		if src := ps.cfg.Source(path); src != nil {
-			files[i], errs[i] = src.AST, src.Err
-			continue
-		}
-		wg.Go(func() {
-			src, err := ps.cfg.ReadFile(path)
-			if err == nil {
-				files[i], err = parser.ParseFile(ps.cfg.Fset, path, src, parser.SkipObjectResolution)
-			}
-			errs[i] = err
-		})
+		wg.Go(func() { files[i], errs[i] = ps.parse(path) })
 	}
 	wg.Wait()
 	for i, err := range errs {
 		var list scanner.ErrorList
 		if errors.As(err, &list) {
 			for _, e := range list {
-				res.Errors = append(res.Errors, Error{e.Pos, "syntax error: " + e.Msg})
+				res.Errors = append(res.Errors, Error{Pos: e.Pos, Msg: "syntax error: " + e.Msg})
 			}
 		} else if err != nil {
-			res.Errors = append(res.Errors, Error{token.Position{Filename: p.GoFiles[i]}, err.Error()})
+			res.Errors = append(res.Errors, Error{Pos: token.Position{Filename: p.GoFiles[i]}, Msg: err.Error()})
 		}
 	}
 	files = slices.DeleteFunc(files, func(f *ast.File) bool { return f == nil })
@@ -374,7 +445,7 @@ func (ps *Packages) check(p *Package, light bool) Info {
 				res.Errors[len(res.Errors)-1].Msg += fmt.Sprintf("\n\t%s: %s", pos, more)
 				return
 			}
-			res.Errors = append(res.Errors, Error{pos, e.Msg})
+			res.Errors = append(res.Errors, Error{Pos: pos, Msg: e.Msg, Start: e.Start(), End: e.End(), Code: e.Code()})
 		},
 	}
 	res.Pkg, _ = conf.Check(path, ps.cfg.Fset, files, res.Info)
