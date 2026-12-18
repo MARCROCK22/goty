@@ -125,12 +125,16 @@ func (s *gotySession) complete(name, mark string) []string {
 
 func (s *gotySession) hover(name, mark string) string {
 	s.t.Helper()
+	return hoverText(s.call("textDocument/hover", s.params(name, mark)))
+}
+
+func hoverText(result json.RawMessage) string {
 	var h struct {
 		Contents struct {
 			Value string `json:"value"`
 		} `json:"contents"`
 	}
-	json.Unmarshal(s.call("textDocument/hover", s.params(name, mark)), &h)
+	json.Unmarshal(result, &h)
 	return h.Contents.Value
 }
 
@@ -139,7 +143,8 @@ func (s *gotySession) waitHover(name, mark, want string) {
 	s.t.Helper()
 	h := ""
 	for range 100 {
-		if h = s.hover(name, mark); strings.Contains(h, want) {
+		m := s.request("textDocument/hover", s.params(name, mark)) // can fail while gopls loads the packages
+		if h = hoverText(m.Result); strings.Contains(h, want) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -333,4 +338,155 @@ func bad(ok bool) {
 	s.waitHover("lib.goty", "size| := if", "var size sub.Size")
 	s.wait("lib.goty")
 	s.stop(served)
+}
+
+// actions returns the code actions for a range of a file, whose limits are
+// marks, by their title.
+func (s *gotySession) actions(name, from, to string, diags ...any) map[string]json.RawMessage {
+	s.t.Helper()
+	var list []json.RawMessage
+	json.Unmarshal(s.call("textDocument/codeAction", map[string]any{
+		"textDocument": map[string]any{"uri": s.uri(name)},
+		"range":        textRange{s.at(name, from), s.at(name, to)},
+		"context":      map[string]any{"diagnostics": append([]any{}, diags...)},
+	}), &list)
+	out := make(map[string]json.RawMessage)
+	for _, a := range list {
+		var action struct{ Title string }
+		json.Unmarshal(a, &action)
+		out[action.Title] = a
+	}
+	return out
+}
+
+// apply makes the edits of a code action in the files, which are open.
+func (s *gotySession) apply(action json.RawMessage) {
+	s.t.Helper()
+	if !strings.Contains(string(action), `"edit"`) {
+		action = s.call("codeAction/resolve", action)
+	}
+	var a struct {
+		Edit struct {
+			DocumentChanges []struct {
+				TextDocument struct {
+					URI string `json:"uri"`
+				} `json:"textDocument"`
+				Edits []textEdit `json:"edits"`
+			} `json:"documentChanges"`
+		} `json:"edit"`
+	}
+	if err := json.Unmarshal(action, &a); err != nil || len(a.Edit.DocumentChanges) == 0 {
+		s.t.Fatalf("no edits in %s", action)
+	}
+	for _, dc := range a.Edit.DocumentChanges {
+		name, _ := filepath.Rel(s.dir, pathFromURI(dc.TextDocument.URI))
+		name = filepath.ToSlash(name)
+		s.texts[name] = applyTextEdits(s.t, s.texts[name], dc.Edits, utf16Enc)
+		s.version++
+		s.notify("textDocument/didChange", map[string]any{
+			"textDocument":   map[string]any{"uri": s.uri(name), "version": s.version},
+			"contentChanges": []contentChange{{Text: s.texts[name]}},
+		})
+	}
+}
+
+// TestGoplsGotyActions checks the changes that gopls proposes for a file with
+// syntax of goty.
+func TestGoplsGotyActions(t *testing.T) {
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"x.goty": `package m
+
+func f(ok bool, s []int) int {
+	n := if ok { strings.Count("a", "b") } else { len(s) }
+	missing(n, "a")
+	return n + if ok { 1 } else { 2 }
+}
+`,
+		"x_test.goty": `package m
+
+import "testing"
+
+func TestF(t *testing.T) {
+	want := if testing.Short() { 1 } else { 2 }
+	if got := f(true, nil); got != want {
+		t.Errorf("f = %d", got, want)
+	}
+}
+`,
+	})
+	s.open("x.goty")
+	s.open("x_test.goty")
+	s.wait("x.goty", `x.goty:4:strings: undefined: strings`, `x.goty:5:missing: undefined: missing`)
+
+	// The import goes in its place.
+	imports := s.actions("x.goty", "|package m", "|package m")["Organize Imports"]
+	if imports == nil {
+		t.Fatal("no Organize Imports")
+	}
+	s.apply(imports)
+	if want := "package m\n\nimport \"strings\"\n\nfunc f("; !strings.HasPrefix(s.texts["x.goty"], want) {
+		t.Errorf("after Organize Imports: %s", s.texts["x.goty"])
+	}
+	s.wait("x.goty", `x.goty:7:missing: undefined: missing`)
+
+	// A quick fix for an error that goty-lsp has reported.
+	missing := textRange{s.at("x.goty", "|missing"), s.at("x.goty", "missing|")}
+	fix := s.actions("x.goty", "|missing", "missing|", map[string]any{
+		"source": "compiler", "severity": 1, "message": "undefined: missing", "range": missing,
+	})["Create function missing"]
+	if fix == nil {
+		t.Fatal("no Create function missing")
+	}
+	s.apply(fix)
+	if want := "\nfunc missing(n int, s string) {\n\tpanic(\"unimplemented\")\n}\n"; !strings.HasSuffix(s.texts["x.goty"], want) {
+		t.Errorf("after Create function: %s", s.texts["x.goty"])
+	}
+	s.wait("x.goty")
+	s.wait("x_test.goty", `x_test.goty:8:t.Errorf("f = %d", got, want): (*testing.common).Errorf call needs 1 arg but has 2 args`)
+
+	// What gopls would do to the statements of the translation has no place in
+	// an expression.
+	refused := 0
+	for title, action := range s.actions("x.goty", "{ |strings.Count", `"b")| }`) {
+		if strings.Contains(title, "Extract") {
+			if m := s.request("codeAction/resolve", action); !strings.Contains(string(m.Error), errAddedCode.Error()) {
+				t.Errorf("%s in a branch: %s %s", title, m.Result, m.Error)
+			}
+			refused++
+		}
+	}
+	if refused == 0 {
+		t.Error("gopls does not offer to extract a branch: the test needs another action")
+	}
+	for title := range s.actions("x.goty", "n :|= if", "n :|= if") {
+		if strings.Contains(title, "Extract") || strings.Contains(title, "Invert") {
+			t.Errorf("action %s in added code", title)
+		}
+	}
+	s.stop(served)
+}
+
+// TestGoplsGotyPlaces checks files with syntax of goty out of a module, and in
+// a module that the go command cannot load.
+func TestGoplsGotyPlaces(t *testing.T) {
+	s, served := startGotySession(t, map[string]string{
+		"main.goty":  "package main\n\nfunc main() { n := if size > 1 { size } else { 1 }; println(n, if size > 2 { 1 } else { \"a\" }) }\n",
+		"size.go":    "package main\n\nvar size uint = 3\n",
+		"mod/go.mod": "module example.com/mod\n\ngo 1.27\n\nrequire (\n",
+		"mod/x.goty": "package mod\n\nvar n = if true { 1 } else { 2 }\n",
+	})
+	s.open("main.goty")
+	s.wait("main.goty", `main.goty:3:if size > 2 { 1 } else { "a" }: the branches of the if expression have different types: untyped int and untyped string`)
+	s.waitHover("main.goty", "n| := if", "var n uint")
+
+	s.open("mod/x.goty")
+	s.waitDiagnostics(s.uri("mod/x.goty"), nil, func(d publishedDiagnostics) bool {
+		return len(d.Diagnostics) > 0 && strings.Contains(d.Diagnostics[0].Message, "goty cannot find the types in the package: ")
+	})
+	writeFile(t, filepath.Join(s.dir, "mod", "go.mod"), "module example.com/mod\n\ngo 1.27\n")
+	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("mod/go.mod"), "type": 2}}})
+	s.waitHover("mod/x.goty", "var n| = if", "var n int")
+	s.notify("shutdown", nil)
+	_ = served
 }

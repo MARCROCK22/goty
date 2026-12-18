@@ -105,6 +105,16 @@ func (c *lspClient) notify(method string, params any) {
 // error response.
 func (c *lspClient) call(method string, params any) json.RawMessage {
 	c.t.Helper()
+	m := c.request(method, params)
+	if len(m.Error) > 0 || len(m.Result) == 0 {
+		c.t.Fatalf("%s: error %s", method, m.Error)
+	}
+	return m.Result
+}
+
+// request sends a request and returns the response.
+func (c *lspClient) request(method string, params any) message {
+	c.t.Helper()
 	c.mu.Lock()
 	c.nextID++
 	id := c.nextID
@@ -116,14 +126,11 @@ func (c *lspClient) call(method string, params any) json.RawMessage {
 	}
 	select {
 	case m := <-ch:
-		if len(m.Error) > 0 || len(m.Result) == 0 {
-			c.t.Fatalf("%s: error %s", method, m.Error)
-		}
-		return m.Result
+		return m
 	case <-time.After(60 * time.Second):
 		c.t.Fatalf("%s: no answer", method)
 	}
-	return nil
+	return message{}
 }
 
 type publishedDiagnostics struct {
@@ -216,7 +223,10 @@ func (c *lspClient) initialize(dirs ...string) {
 			"textDocument": map[string]any{
 				"hover":              map[string]any{"contentFormat": []string{"markdown"}},
 				"publishDiagnostics": map[string]any{"versionSupport": true},
-				"documentSymbol":     map[string]any{"hierarchicalDocumentSymbolSupport": true},
+				"codeAction": map[string]any{
+					"dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
+				},
+				"documentSymbol": map[string]any{"hierarchicalDocumentSymbolSupport": true},
 				"semanticTokens": map[string]any{
 					"requests":       map[string]any{"range": true, "full": true},
 					"tokenTypes":     []string{"namespace", "type", "parameter", "variable", "function", "keyword", "string", "number", "operator", "comment"},
