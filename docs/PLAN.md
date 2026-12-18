@@ -164,7 +164,10 @@ golangci-lint), que no verán los `.goty`.
   995 tests que pasan con gopls, 959 pasan igual con goty-lsp; las 33
   diferencias restantes quedan en `internal/parity/known.txt` con su motivo
   (3 más, de carpetas añadidas dos veces, se arreglaron después de esa
-  corrida). Casi todas vienen de que los `.go` virtuales no están en disco
+  corrida). El CI encontró una más que depende del orden: en modo GOPATH,
+  gopls carga la vista de un archivo abierto antes de que goty-lsp abra los
+  demás, y registra un error mientras busca un go.mod (falla siempre con una
+  sola CPU; después las cargas ven todo). Casi todas vienen de que los `.go` virtuales no están en disco
   (comandos de gopls que exigen todo guardado; gopls trata distinto a los
   archivos abiertos) o de lo que goty no traduce por diseño (dependencias
   hechas de `.goty`). La paridad sacó también fallos reales que se

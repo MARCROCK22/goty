@@ -14,6 +14,14 @@ internal/test/marker Test/diagnostics/analyzers.txt # cgocall: gopls finds no cg
 # gopls completes import paths by walking the directories on disk for .go
 # files: a package made only of .goty files has none.
 internal/test/marker Test/signature/signature.txt # import path completion does not offer packages made only of .goty files
+# gopls makes a view for the first open file outside the workspace folders
+# and loads it right away; goty-lsp opens the virtual files one by one, so
+# when that load wins the race (always on one CPU) it sees only the first
+# file, and its imports of the others are briefly missing. In GOPATH mode
+# gopls then looks for a go.mod to place those errors, finds none, and logs
+# "unable to compute deps errors: stat : no such file or directory". The
+# next load sees every file and the diagnostics clear.
+internal/test/marker Test/resolvetarget/gopath.txt # GOPATH view loaded before every virtual file is open: gopls logs a deps error while looking for a go.mod
 
 # gopls refuses some commands while a file is unsaved, and the virtual .go
 # files are never on disk: vendor, run tests, generate, govulncheck and the
