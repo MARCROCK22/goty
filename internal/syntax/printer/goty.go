@@ -180,6 +180,8 @@ func startsSubject(x ast.Expr) bool {
 			x = e.X
 		case *ast.BasicLit, *ast.FuncLit, *ast.FuncType, *ast.Ident, *ast.IfExpr, *ast.InterfaceType, *ast.MapType, *ast.MatchExpr, *ast.StructType:
 			return true
+		case *ast.LambdaExpr:
+			return !e.Params.Opening.IsValid()
 		case *ast.ChanType:
 			return e.Dir != ast.RECV
 		case *ast.UnaryExpr:
@@ -235,6 +237,35 @@ func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 	}
 	p.print(blank)
 	p.exprList(a.Arrow, []ast.Expr{a.X}, 1, 0, token.NoPos, false)
+}
+
+// lambda prints a lambda. Its block is that of a function literal.
+func (p *printer) lambda(x *ast.LambdaExpr) {
+	if x.Params.Opening.IsValid() {
+		params := x.Params
+		if len(params.List) > 0 && params.List[0].Type == nil {
+			// The names are printed as types without names.
+			params = &ast.FieldList{Opening: params.Opening, Closing: params.Closing}
+			for _, f := range x.Params.List {
+				for _, name := range f.Names {
+					params.List = append(params.List, &ast.Field{Type: name})
+				}
+			}
+		}
+		p.parameters(params, funcParam)
+	} else {
+		p.expr(x.Params.List[0].Names[0])
+	}
+	p.print(blank)
+	p.setPos(x.Arrow)
+	p.print(arrow{})
+	if x.Body != nil {
+		header := p.nodeSize(&ast.LambdaExpr{Params: x.Params, Arrow: x.Arrow, X: ast.NewIdent("_")}, 100)
+		p.funcBody(header-len(" _"), blank, x.Body)
+		return
+	}
+	p.print(blank)
+	p.exprList(x.Arrow, []ast.Expr{x.X}, 1, 0, token.NoPos, false)
 }
 
 // arrow is the token "=>", for which go/token has no token.

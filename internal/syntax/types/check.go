@@ -161,6 +161,9 @@ type Checker struct {
 	objPathIdx map[Object]int        // map of object to object path index during type-checking (for cycle reporting)
 	cleaners   []cleaner             // list of types that may need a final cleanup at the end of type-checking
 
+	errors        int                           // goty: how many were reported
+	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
+
 	// goty: the expressions whose type depends on where they are.
 	openExprs    map[ast.Expr]*openExpr
 	openExprList []*openExpr

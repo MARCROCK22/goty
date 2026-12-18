@@ -332,6 +332,11 @@ type Info struct {
 	// goty: Matches maps match expressions to whether they are statements.
 	Matches map[*ast.MatchExpr]bool
 
+	// goty: Lambdas maps lambdas to the types of functions that they are
+	// assigned to, if there is one. It can have type parameters that get their
+	// types from the lambda.
+	Lambdas map[*ast.LambdaExpr]*Signature
+
 	// goty: Terminating has the arms of match expressions that are terminating
 	// statements.
 	Terminating map[*ast.Arm]bool

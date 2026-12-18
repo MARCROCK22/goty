@@ -32,6 +32,8 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 	}
 
 	p.goty = true
+	defer func(lev int) { p.armLev = lev }(p.armLev)
+	p.armLev = 0
 	x := &ast.IfExpr{If: p.expect(token.IF)}
 	x.Init, x.Cond = p.parseIfHeader()
 	x.Then = p.parseBranch()
@@ -305,8 +307,8 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 	x := &ast.MatchExpr{Match: p.pos}
 	p.next()
 
-	defer func(lev int) { p.exprLev = lev }(p.exprLev)
-	p.exprLev = -1 // the brace after the expression does not go on with it
+	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
+	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
 	x.X = p.parseRhs()
 	if p.tok != token.LBRACE {
 		p.errorExpected(p.pos, "'{' after the value to match")
@@ -337,8 +339,9 @@ func (p *parser) parseArm() *ast.Arm {
 		defer un(trace(p, "Arm"))
 	}
 
-	defer func(inRhs bool) { p.inRhs = inRhs }(p.inRhs)
+	defer func(inRhs bool, armLev int) { p.inRhs, p.armLev = inRhs, armLev }(p.inRhs, p.armLev)
 	p.inRhs = false
+	p.armLev = p.exprLev + 2
 	a := new(ast.Arm)
 	for {
 		if p.isArrow() || p.tok == token.IF || p.tok == token.SEMICOLON || p.tok == token.COMMA || p.tok == token.RBRACE {
@@ -369,25 +372,12 @@ func (p *parser) parseArm() *ast.Arm {
 		return a
 	}
 	a.Arrow = p.pos
+	p.armLev = 0
 	p.next()
 
-	switch p.tok {
-	case token.LBRACE:
-		a.Body = p.parseBlockStmt()
-	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
-		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
-		p.error(p.pos, "a statement in an arm of match must be in {}")
-		pos := p.pos
-		a.Body = &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{p.parseStmt()}}
-		return a // the statement has taken the separator
-	default:
-		x := p.parseExpr()
-		if s := p.parseRestOfStmt(x); s != nil {
-			p.error(x.Pos(), "a statement in an arm of match must be in {}")
-			a.Body = &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{s}}
-		} else {
-			a.X = x
-		}
+	var took bool
+	if a.X, a.Body, took = p.parseResult("an arm of match"); took {
+		return a
 	}
 	if p.tok == token.SEMICOLON || p.tok == token.COMMA {
 		p.next()
@@ -396,6 +386,39 @@ func (p *parser) parseArm() *ast.Arm {
 		p.endItem()
 	}
 	return a
+}
+
+// parseResult parses what is after the arrow of what, an arm of match or a
+// lambda: an expression or a block. A statement without braces is an error. The
+// statement can take the semicolon after it, which took reports.
+func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took bool) {
+	switch p.tok {
+	case token.LBRACE:
+		return nil, p.parseBlockStmt(), false
+	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
+		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
+		p.error(p.pos, "a statement in "+what+" must be in {}")
+		pos := p.pos
+		return nil, &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{p.parseStmt()}}, true
+	}
+	x = p.parseExpr()
+	if s := p.parseRestOfStmt(x); s != nil {
+		p.error(x.Pos(), "a statement in "+what+" must be in {}")
+		return nil, &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{s}}, false
+	}
+	return x, nil, false
+}
+
+// endsOperand reports whether tok is for what there is around an operand, if it
+// comes where a part of the operand is missing, as in "f(x => x.)". Somebody is
+// writing it, and the editor needs to know the rest. The parser of Go goes on
+// after the token.
+func endsOperand(tok token.Token) bool {
+	switch tok {
+	case token.COLON, token.COMMA, token.LBRACE, token.RBRACE, token.RBRACK, token.RPAREN, token.SEMICOLON, token.EOF:
+		return true
+	}
+	return false
 }
 
 // parseRestOfStmt parses what follows x if it is the beginning of a simple
@@ -441,6 +464,110 @@ func (p *parser) endItem() {
 		}
 		p.next()
 	}
+}
+
+// inPattern reports whether the parser is in a pattern or the guard of an arm of
+// match, where a "=>" ends them instead of being that of a lambda. Between
+// parentheses, brackets or braces, where the parser has another exprLev, there
+// can be lambdas. armLev is 0 where there is no pattern, and exprLev is at least
+// -1.
+func (p *parser) inPattern() bool { return p.armLev == p.exprLev+2 }
+
+// startsLambda reports whether the current token, a "(", begins the parameters
+// of a lambda: whether there is a "=>" after the ")" that closes it. It only
+// looks for that if what follows the "(" can be parameters.
+func (p *parser) startsLambda() bool {
+	if p.inPattern() {
+		return false
+	}
+	n, depth := 0, 1
+	for tok, lit := range p.ahead {
+		if depth == 0 {
+			return tok == token.ILLEGAL && lit == "=>"
+		}
+		n++
+		if n == 1 && tok != token.RPAREN && tok != token.IDENT || n == 2 && !afterParam[tok] {
+			return false
+		}
+		switch tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			depth++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			depth--
+		}
+	}
+	return false
+}
+
+// afterParam has the tokens that can come after the name of the first parameter
+// of a lambda.
+var afterParam = map[token.Token]bool{
+	token.ARROW:     true,
+	token.CHAN:      true,
+	token.COMMA:     true,
+	token.ELLIPSIS:  true,
+	token.FUNC:      true,
+	token.IDENT:     true,
+	token.INTERFACE: true,
+	token.LBRACK:    true,
+	token.LPAREN:    true,
+	token.MAP:       true,
+	token.MUL:       true,
+	token.RPAREN:    true,
+	token.STRUCT:    true,
+}
+
+// parseLambdaParams parses the parameters of a lambda between parentheses, which
+// can have no types.
+func (p *parser) parseLambdaParams() *ast.FieldList {
+	list := &ast.FieldList{Opening: p.pos}
+	p.next()
+	if p.tok != token.RPAREN {
+		list.List = p.parseParameterList(nil, nil, token.RPAREN, true)
+	}
+	list.Closing = p.expect(token.RPAREN)
+	for _, f := range list.List {
+		if f.Names != nil {
+			break // all have
+		}
+		// What looked like a type is a name.
+		name, ok := f.Type.(*ast.Ident)
+		if !ok {
+			p.error(f.Type.Pos(), "a parameter of a lambda must have a name")
+			name = &ast.Ident{NamePos: f.Type.Pos(), Name: "_"}
+		}
+		f.Names, f.Type = []*ast.Ident{name}, nil
+	}
+	return list
+}
+
+// parseLambda parses the rest of a lambda with the given parameters, from its
+// arrow:
+//
+//	Lambda = ( identifier | Parameters ) "=>" ( Expression | Block )
+func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
+	defer decNestLev(incNestLev(p))
+
+	if p.trace {
+		defer un(trace(p, "Lambda"))
+	}
+
+	p.goty = true
+	x := &ast.LambdaExpr{Params: params, Arrow: p.pos}
+	if !p.isArrow() { // after an error in the parameters
+		p.errorExpected(p.pos, "'=>'")
+		x.X = &ast.BadExpr{From: p.pos, To: p.pos}
+		return x
+	}
+	defer func(inRhs bool) { p.inRhs = inRhs }(p.inRhs)
+	p.inRhs = false // for the error of an assignment
+	p.next()
+	if p.tok == token.LBRACE {
+		p.exprLev++
+		defer func() { p.exprLev-- }()
+	}
+	x.X, x.Body, _ = p.parseResult("a lambda")
+	return x
 }
 
 // parseEnumDecl parses the declaration of an enum:
@@ -566,6 +693,19 @@ func (p *parser) parseLocalEnum() ast.Stmt {
 	p.error(p.pos, "enums can only be declared outside functions")
 	d := p.parseEnumDecl()
 	return &ast.BadStmt{From: d.Pos(), To: d.End()}
+}
+
+// lambda resolves the names in a lambda.
+func (r *resolver) lambda(x *ast.LambdaExpr) {
+	r.openScope(x.Pos())
+	defer r.closeScope()
+	r.resolveList(x.Params)
+	r.declareList(x.Params, ast.Var)
+	if x.Body != nil {
+		r.walkBody(x.Body)
+	} else {
+		ast.Walk(r, x.X)
+	}
 }
 
 // enumDecl resolves the names in the declaration of an enum.

@@ -683,6 +683,8 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 	x.expr = e
 	switch {
 	case !x.isValid():
+	case e.Sel.Name == "": // see Checker.selector
+		x.invalidate()
 	case v == nil:
 		if v := enum.Variant(upperFirst(e.Sel.Name)); v != nil {
 			check.errorf(e.Sel, MissingFieldOrMethod, "enum %s has no variant %s, but has %s", enum.obj.name, e.Sel.Name, v.Name())
@@ -888,14 +890,6 @@ func (check *Checker) decideVariant(x *operand, info *openExpr, T Type) {
 	x.mode_ = value
 	x.typ_ = info.typ
 	check.recordOpenExpr(x.expr, info.typ)
-}
-
-// skipVariant is called when x is assigned to a variable whose type has an
-// error.
-func (check *Checker) skipVariant(x *operand) {
-	if info := check.openExprOf(x.expr); info != nil && info.variant != nil && info.typ == nil {
-		info.done = true
-	}
 }
 
 // verifyVariant checks that the type arguments that the data of a variant give

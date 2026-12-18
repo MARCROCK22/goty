@@ -64,6 +64,9 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		WriteExpr(buf, x.X)
 		buf.WriteByte(')')
 
+	case *ast.LambdaExpr: // goty:
+		writeLambda(buf, x)
+
 	case *ast.IfExpr: // goty:
 		buf.WriteString("if ")
 		WriteExpr(buf, x.Cond)

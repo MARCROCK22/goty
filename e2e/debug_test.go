@@ -123,6 +123,40 @@ func main() {
 	}
 }
 
+// TestDebugLambda stops at the bodies of lambdas and steps out of them into the
+// function that calls them. The parameters are there.
+func TestDebugLambda(t *testing.T) {
+	out := debug(t, "break main.gty:14", "break main.gty:17", "continue", "continue", "args", "next 3", "continue", "next 2")(`package main
+
+func fold[T, A any](xs []T, a A, f func(A, T) A) A {
+	for _, x := range xs {
+		a = f(a, x)
+	}
+	return a
+}
+
+func main() {
+	words := []string{"ab", "c"}
+	total := fold(words, 0,
+		(n, word) =>
+			n + len(word))
+	long := fold(words, "", (best, word) =>
+		if len(word) > len(best) {
+			word
+		} else {
+			best
+		})
+	println(total, long)
+}
+`)
+	for _, want := range []string{"n = 2", `word = "c"`} {
+		if !strings.Contains(out, "\n"+want+"\n") {
+			t.Errorf("no %s among the parameters:\n%s", want, out)
+		}
+	}
+	checkSteps(t, out, `(?:main|fold)(?:\.func\d+|\[.*\])?`, "14 14 5 4 7 17 5 4")
+}
+
 // debug returns a function that debugs the program of a source file with Delve,
 // with some commands, and returns what it prints. "next 3" is next three times.
 // It needs dlv in the PATH.

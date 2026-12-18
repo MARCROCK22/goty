@@ -570,6 +570,9 @@ func clone[P *T, T any](p P) P {
 
 // isValidName reports whether s is a valid Go identifier.
 func isValidName(s string) bool {
+	if s == "" { // goty: see Checker.selector
+		return false
+	}
 	for i, ch := range s {
 		if !(unicode.IsLetter(ch) || ch == '_' || i > 0 && unicode.IsDigit(ch)) {
 			return false

@@ -446,6 +446,76 @@ var top = match f2(1) { 1 => hit(54, "a"), _ => hit(55, "b") }
 func f2(n int) int { return hit(56, n) }
 `
 
+// lambdaCoverage is like ifExprCoverage, with lambdas: the body of each one is a
+// block, whose code runs when the lambda is called.
+const lambdaCoverage = `package m
+
+enum Level { Low, High }
+
+func each[T, R any](xs []T, f func(T) R) (rs []R) {
+	for _, x := range xs {
+		rs = append(rs, f(x))
+	}
+	return hit(1, rs)
+}
+
+func do(f func()) { f() }
+
+func try(f func() (int, error)) (int, error) { return f() }
+
+var add = (a, b int) => hit(2, a+b)
+
+var ops = map[string]func(int) int{
+	"neg": x => hit(3, -x),
+	"abs": x => if x < 0 { hit(4, -x) } else { hit(5, x) },
+	"no":  x => hit(6, x),
+}
+
+func f(n int, ok bool) (int, error) {
+	xs := each([]int{1, 2, hit(7, 3)}, x => hit(8, x*n))
+	ys := each(xs, (x) => {
+		hit(9, 0)
+		if x > 3 {
+			return hit(10, 1)
+		}
+		return hit(11, 2)
+	})
+	do(() => { hit(12, 0) }); do(() => use(hit(13, len(ys))))
+	do(() => {})
+	zs := each(ys, y => (z int) => hit(14, y+z)); hit(15, 0)
+	if each(xs, x => hit(16, x) > 2)[0] {
+		hit(17, zs[0](1))
+	}
+	for _, g := range []func() int{() => hit(18, 1), () => hit(19, 2)} {
+		if g() == 1 && ok { continue }
+		hit(20, 0)
+	}
+	r := try(() => {
+		m := try(() => odd(hit(21, n)))? hit(22, "a")
+		return hit(23, m), nil
+	})?
+	defer () => { hit(24, 0) }()
+	go () => {}()
+	l := if ok { Level.Low } else { Level.High }
+	h := match l { Low => (x int) => hit(25, x), High => x => { return hit(26, x) } }
+	do(() => match l { Low => use(hit(27, 1)), High => { hit(28, 0) } })
+	hit(29, ops["neg"](1) + ops["abs"](n-2) + add(1, 2))
+	each(xs, _ => hit(30, 0)); if ok { return hit(31, h(r)), nil }
+	return func() int { return hit(32, 1) }() + h(hit(33, 1)), nil
+}
+
+func use(a int) {}
+
+func odd(n int) (int, error) {
+	if n%2 == 0 {
+		return 0, nil
+	}
+	return hit(34, n), nil
+}
+`
+
+func TestCoverageLambda(t *testing.T) { checkCoverage(t, lambdaCoverage, 34, "33") }
+
 func TestCoverageMatch(t *testing.T) { checkCoverage(t, matchCoverage, 57, "11", "15") }
 
 // TestCoverageIfExpr checks the coverage of code with if expressions, whose

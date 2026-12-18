@@ -416,14 +416,14 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 	// goty: each branch of an if expression is a block, as if it were a
 	// statement.
 	case *ast.IfExpr:
-		return f.visitExpr(n, "if")
+		return f.visitExpr(n, "if", nil)
 	case *ast.Branch:
 		f.addCounters(n.Lbrace, n.Lbrace+1, n.Rbrace+1, []ast.Stmt{&ast.ExprStmt{X: n.X}}, true)
 
 	// goty: and so is each arm of a match, as if it were a case of a switch.
 	// One with braces has a block already.
 	case *ast.MatchExpr:
-		return f.visitExpr(n, "match")
+		return f.visitExpr(n, "match", nil)
 	case *ast.Arm:
 		if n.X != nil {
 			f.addCounters(n.Arrow+2, n.X.Pos(), n.X.End(), []ast.Stmt{&ast.ExprStmt{X: n.X}}, false)
@@ -437,15 +437,26 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 			x = n.Context
 		}
 		f.addCounters(n.Question, n.Question+1, n.End(), []ast.Stmt{&ast.ExprStmt{X: x}}, true)
+
+	// goty: a lambda is a function literal. If its body is an expression, that
+	// is a block.
+	case *ast.LambdaExpr:
+		if f.fn.counterVar == "" {
+			return f.visitExpr(n, "func", n.Body)
+		}
+		if n.X != nil {
+			f.addCounters(n.Arrow+2, n.X.Pos(), n.X.End(), []ast.Stmt{&ast.ExprStmt{X: n.X}}, false)
+		}
 	}
 	return f
 }
 
 // visitExpr visits n, an expression with blocks. If it is outside functions, it
 // is a function, with a name that begins with kind, as function literals are.
+// body is its body, if it has one in braces.
 //
 // goty: it is not in cmd/cover.
-func (f *File) visitExpr(n ast.Expr, kind string) ast.Visitor {
+func (f *File) visitExpr(n ast.Expr, kind string, body *ast.BlockStmt) ast.Visitor {
 	if f.fn.counterVar != "" {
 		return f
 	}
@@ -456,7 +467,7 @@ func (f *File) visitExpr(n ast.Expr, kind string) ast.Visitor {
 		ast.Walk(f, n)
 	}
 	flit := true
-	f.postFunc(n, fname, flit, nil)
+	f.postFunc(n, fname, flit, body)
 	return nil
 }
 
@@ -552,8 +563,13 @@ func (f *File) postFunc(fn ast.Node, funcname string, flit bool, body *ast.Block
 	// applies before the edit corresponding to the prolog counter update.
 
 	if body == nil {
-		// goty: the function is an if or match expression.
-		f.insert(f.offset(fn.Pos()), regHook+" ; ")
+		// goty: the function is an if or match expression, or a lambda whose
+		// body is an expression.
+		pos := fn.Pos()
+		if l, ok := fn.(*ast.LambdaExpr); ok {
+			pos = l.X.Pos()
+		}
+		f.insert(f.offset(pos), regHook+" ; ")
 		f.fn.counterVar = ""
 		return
 	}
@@ -957,6 +973,12 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 	case *ast.FuncLit:
 		*f = funcLitFinder(n.Body.Lbrace)
 		return nil // Prune search.
+	case *ast.LambdaExpr:
+		// goty: it is a function literal too.
+		if *f = funcLitFinder(n.Arrow + 2); n.Body != nil {
+			*f = funcLitFinder(n.Body.Lbrace)
+		}
+		return nil
 	case *ast.Branch:
 		// goty: the block of a branch of an if expression is like the body of a
 		// function literal.

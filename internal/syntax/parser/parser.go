@@ -70,6 +70,7 @@ type parser struct {
 	imports []*ast.ImportSpec // list of imports
 	goty    bool              // goty: the source uses goty's syntax
 	newLine bool              // goty: the token before is the semicolon of a line break
+	armLev  int               // goty: see inPattern
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -1422,9 +1423,12 @@ func (p *parser) parseStmtList() (list []ast.Stmt) {
 		defer un(trace(p, "StatementList"))
 	}
 
+	armLev := p.armLev // goty:
+	p.armLev = 0
 	for p.tok != token.CASE && p.tok != token.DEFAULT && p.tok != token.RBRACE && p.tok != token.EOF {
 		list = append(list, p.parseStmt())
 	}
+	p.armLev = armLev
 
 	return
 }
@@ -1487,6 +1491,9 @@ func (p *parser) parseOperand() ast.Expr {
 			return p.parseMatchExpr()
 		}
 		x := p.parseIdent()
+		if p.isArrow() && !p.inPattern() { // goty:
+			return p.parseLambda(&ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{x}}}})
+		}
 		return x
 
 	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
@@ -1495,6 +1502,9 @@ func (p *parser) parseOperand() ast.Expr {
 		return x
 
 	case token.LPAREN:
+		if p.startsLambda() { // goty:
+			return p.parseLambda(p.parseLambdaParams())
+		}
 		lparen := p.pos
 		p.next()
 		p.exprLev++
@@ -1522,6 +1532,9 @@ func (p *parser) parseOperand() ast.Expr {
 	// we have an error
 	pos := p.pos
 	p.errorExpected(pos, "operand")
+	if p.goty && endsOperand(p.tok) { // goty:
+		return &ast.BadExpr{From: pos, To: pos}
+	}
 	p.advance(stmtStart)
 	return &ast.BadExpr{From: pos, To: p.pos}
 }
@@ -1758,6 +1771,10 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 				//                pass with the new parsing logic introduced for type
 				//                parameters. Remove this once error recovery has been
 				//                more generally reconsidered.
+				if p.goty && endsOperand(p.tok) { // goty:
+					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: pos}}
+					break
+				}
 				if p.tok != token.RBRACE {
 					p.next() // make progress
 				}

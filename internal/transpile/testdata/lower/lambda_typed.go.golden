@@ -1,0 +1,324 @@
+// Package p has lambdas.
+package p
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+)
+
+type User struct {
+	Name string
+	Age  int
+}
+
+type Op func(a, b int) int
+
+type Level int
+
+const (
+	LevelLow Level = iota
+	LevelHigh
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelLow:
+		return "Low"
+	case LevelHigh:
+		return "High"
+	}
+	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+
+type Option[T any] interface{ isOption(T) }
+
+type (
+	OptionSome[T any] struct{ Value T }
+	OptionNone[T any] struct{}
+)
+
+func (OptionSome[T]) isOption(T) {}
+func (OptionNone[T]) isOption(T) {}
+
+func Map[T, R any](xs []T, f func(T) R) []R { return nil }
+
+func Reduce[T, A any](xs []T, init A, f func(A, T) A) A { return init }
+
+func Do(f func()) {}
+
+func Try(f func() error) error { return f() }
+
+func Pair(f func() (int, error)) {}
+
+var (
+	double    = func(x int) int { return x * 2 }
+	add    Op = func(a, b int) int { return a + b }
+	ops       = map[string]Op{
+		// Sum.
+		"+": func(a, b int) int { return a + b }, // adds
+		"max": func(a, b int) int {
+			if a > b {
+				return a
+			} else {
+				return b
+			}
+		},
+		"if": func(a, b int) int {
+			return a
+		},
+	}
+)
+
+func calls(users []User) {
+	slices.SortFunc(users, func(a, b User) int { return cmp.Compare(a.Age, b.Age) })
+	slices.SortFunc(users, func(a, b User) int { return cmp.Compare(a.Age, b.Age) })
+	young := slices.DeleteFunc(slices.Clone(users), func(u User) bool { return u.Age < 18 })
+	names := Map(young, func(u User) string { return u.Name })
+	total := Reduce(names, 0, func(n int, name string) int { return n + len(name) })
+	byName := Reduce(users, map[string]User{}, func(m map[string]User, u User) map[string]User {
+		m[u.Name] = u
+		return m
+	})
+	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		// Say it.
+		fmt.Fprintln(w, "ok", total, byName)
+	})
+	Do(func() { fmt.Println("done") })
+	Do(func() {})
+	Do( /* a */ func() /* b */ { /* c */ fmt.Println("x") } /* d */)
+	Map(users /* a */, func(u User /* b */) /* c */ User { /* d */ return u } /* e */)
+	Map(users, func(u User) string { // the name
+		return u.Name
+	})
+	Map(users, func(u User) string { return u.Name })
+	Map(users, func(
+		u User, // a user
+	) int {
+		return u.Age
+	})
+	go func() { fmt.Println("go") }()
+	defer func() { recover() }()
+	x := (func(a, b int, c ...string) int { return len(c) + a + b })(1, 2, "c")
+	fmt.Println(x, Map(users, func(u User) func(n int) int { return func(n int) int { return n + u.Age } }))
+	for _, f := range []func() int{func() int { return 1 }, func() int { return x }} {
+		f()
+	}
+}
+
+func tries(url string) error {
+	if err := Try(func() error {
+		n, err := strconv.Atoi(url)
+		if err != nil {
+			return fmt.Errorf("%s: %w", "url "+url, err)
+		}
+		fmt.Println(n)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := Try(func() error {
+		if _, err := strconv.Atoi(url); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	Pair(func() (int, error) { return strconv.Atoi(url) })
+	Pair(func() (int, error) {
+		n, err := strconv.Atoi(url)
+		if err != nil {
+			return 0, err
+		}
+		return n, nil
+	})
+	Pair(func() (int, error) {
+		tmp1, err := io.ReadAll(nil)
+		if err != nil {
+			return 0, fmt.Errorf("reading: %w", err)
+		}
+		return len(Map(tmp1, func(b byte) bool { return b > 1 })), nil
+	})
+	return nil
+}
+
+func expressions(l Level, users []User) {
+	Map(users, func(u User) string {
+		if u.Age > 18 {
+			return "adult"
+		} else if u.Age > 12 {
+			return "teen"
+		} else {
+			return "kid"
+		}
+	})
+	Map(users, func(u User) string {
+		if u.Age > 18 {
+			return "adult"
+		} else {
+			return "kid"
+		}
+	})
+	Map(users, func(u User) int {
+		var tmp1 int
+		if u.Age > 18 {
+			tmp1 = 2
+		} else {
+			tmp1 = 3
+		}
+		return 1 + tmp1
+	})
+	Map([]Level{l}, func(l Level) string {
+		switch l {
+		case LevelLow:
+			return "low"
+		case LevelHigh:
+			return "high"
+		default:
+			panic(fmt.Sprintf("goty: match does not cover Level(%d)", l))
+		}
+	})
+	Do(func() {
+		switch l {
+		case LevelLow:
+			fmt.Println("low")
+		case LevelHigh:
+			return
+		default:
+			panic(fmt.Sprintf("goty: match does not cover Level(%d)", l))
+		}
+	})
+	var f func() int = func() int { panic("no") }
+	var g func(Level) int = func(l Level) int {
+		switch l {
+		case LevelLow:
+			return 1
+		default:
+			panic(l)
+		}
+	}
+	var h func(x int) int
+	if l == LevelLow {
+		h = func(x int) int { return x }
+	} else {
+		h = func(x int) int { return -x }
+	}
+	o := Map(users, func(u User) Option[int] {
+		if u.Age > 0 {
+			return OptionSome[int]{Value: u.Age}
+		} else {
+			return OptionNone[int]{}
+		}
+	})
+	tmp2 := f()
+	var tmp3 int
+	switch l {
+	case LevelLow:
+		tmp3 = g(l)
+	default:
+		tmp3 = h(Reduce(users, 0, func(n int, u User) int { return n + u.Age }))
+	}
+	k := tmp2 + tmp3
+	fmt.Println(o, k)
+}
+
+func types[T any](x T) {
+	var a func(x, y int, z, w string, e error) (int, error) = func(x, y int, z, w string, e error) (int, error) { return 1, e }
+	var b func(...int) = func(xs ...int) {}
+	var c func(T) []T = func(x T) []T { return []T{x} }
+	var d func(_, _ int) = func(_, _ int) {}
+	var e func(f func(http.Handler) http.Handler, s struct{ A int }) = func(f func(http.Handler) http.Handler, s struct{ A int }) { f(nil) }
+	var f func() (a, b int) = func() (int, int) { return 1, 2 }
+	type local struct{ x T }
+	g := Map([]local{{x}}, func(l local) T { return l.x })
+	_, _, _, _, _, _, _ = a, b, c, d, e, f, g
+}
+
+func shadow(users []User) {
+	User := 1
+	Map(users, func(u tmpType1) int {
+		User := 2
+		return User
+	})
+	fmt.Println(User)
+}
+
+func nested() {
+loop:
+	for {
+		f := func() {
+		loop1:
+			for {
+				switch double(1) {
+				case 1:
+					break loop1
+				default:
+				}
+			}
+		}
+		f()
+		break loop
+	}
+	var x []error
+	if double(1) > 1 {
+		x = Map([]int{1}, func(n int) error {
+			if n > 1 {
+				return errors.New("a")
+			}
+			return nil
+		})
+	} else {
+		x = nil
+	}
+	fmt.Println(x)
+}
+
+// branches has if and match expressions with lambdas, one of which gives its type
+// to the others.
+func branches(l Level, n int) {
+	var f func(x int) int
+	if n > 0 {
+		f = func(x int) int { return x }
+	} else {
+		f = func(x int) int { return -x }
+	}
+	var g func(i int) string
+	switch l {
+	case LevelLow:
+		g = func(x int) string { return strconv.Quote(strconv.Itoa(x)) }
+	case LevelHigh:
+		g = strconv.Itoa
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Level(%d)", l))
+	}
+	var tmp1 func(x int) int
+	if n > 1 {
+		tmp1 = f
+	} else {
+		tmp1 = func(x int) int { return x + 1 }
+	}
+	tmp2 := tmp1(2)
+	tmp3 := g(3)
+	var tmp4 func(x int) int
+	if n > 1 {
+		tmp4 = func(x int) int { return x }
+	} else {
+		tmp4 = nil
+	}
+	fmt.Println(tmp2, tmp3, tmp4 == nil)
+	var tmp5 func() int
+	if n > 0 {
+		tmp5 = func() int { return 1 }
+	} else {
+		tmp5 = nil
+	}
+	_ = tmp5
+}
+
+type tmpType1 = User

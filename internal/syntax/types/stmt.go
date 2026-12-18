@@ -421,7 +421,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	}
 
 	// process collected function literals before scope changes
-	defer check.processDelayed(len(check.delayed))
+	defer check.finishStmt(len(check.delayed), len(check.openExprList), check.errors) // goty: it was processDelayed
 
 	// reset context for statements of inner blocks
 	inner := ctxt &^ (fallthroughOk | finalSwitchCase | inTypeSwitch)
@@ -546,6 +546,10 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("defer", s.Call)
 
 	case *ast.ReturnStmt:
+		if r := check.lambdaResults[check.sig]; r != nil { // goty:
+			check.lambdaReturn(r, s)
+			return
+		}
 		res := check.sig.results
 		// Return with implicit results allowed for function with named results.
 		// (If one is named, all are named.)

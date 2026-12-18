@@ -534,6 +534,7 @@ func (check *Checker) arguments(call *ast.CallExpr, sig *Signature, targs []Type
 
 	// check argument count
 	if nargs != npars {
+		check.giveLambdas(call, sig, targs, args) // goty:
 		var at positioner = call
 		qualifier := "not enough"
 		if nargs > npars {
@@ -626,6 +627,7 @@ func (check *Checker) arguments(call *ast.CallExpr, sig *Signature, targs []Type
 
 	// infer missing type arguments of callee and function arguments
 	if len(tparams) > 0 {
+		check.inferLambdas(call, tparams, targs, sigParams, args) // goty:
 		err := check.newError(CannotInferTypeArgs)
 		targs = check.infer(call, tparams, targs, sigParams, args, false, err)
 		if targs == nil {
@@ -804,6 +806,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 		check.errorf(e.Sel, UncalledBuiltin, "invalid use of %s in selector expression", x)
 		goto Error
 	case invalid:
+		goto Error
+	}
+
+	if sel == "" { // goty: somebody is writing it, and the parser has said so
 		goto Error
 	}
 
@@ -1056,7 +1062,9 @@ func (check *Checker) use1(e ast.Expr, lhs bool) bool {
 			check.usedVars[v] = v_used // restore v.used
 		}
 	default:
+		open := len(check.openExprList)
 		check.rawExpr(nil, &x, e, nil, true)
+		check.finishLambdas(open, true) // goty: nothing will give them a type
 	}
 	return x.isValid()
 }

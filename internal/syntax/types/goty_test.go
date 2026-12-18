@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"strings"
@@ -429,7 +430,12 @@ func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
 
 type unsafeImporter struct{}
 
-func (unsafeImporter) Import(path string) (*types.Package, error) { return types.Unsafe, nil }
+func (unsafeImporter) Import(path string) (*types.Package, error) {
+	if path != "unsafe" {
+		return nil, errors.New("no package")
+	}
+	return types.Unsafe, nil
+}
 
 // nodeTypes returns the types of the expressions of type N in the file,
 // separated by spaces.

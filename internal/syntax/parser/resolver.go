@@ -321,6 +321,9 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 		// add to list of unresolved targets
 		if n.Tok != token.FALLTHROUGH && n.Label != nil {
 			depth := len(r.targetStack) - 1
+			if depth < 0 { // goty: in a block of a match outside functions, which is an error
+				break
+			}
 			r.targetStack[depth] = append(r.targetStack[depth], n.Label)
 		}
 
@@ -340,6 +343,9 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 		if n.Else != nil {
 			ast.Walk(r, n.Else)
 		}
+
+	case *ast.LambdaExpr: // goty:
+		r.lambda(n)
 
 	case *ast.IfExpr: // goty:
 		r.openScope(n.Pos())

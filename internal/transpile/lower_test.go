@@ -29,7 +29,7 @@ type stdImporter struct {
 }
 
 var stdExports = sync.OnceValues(func() (map[string]string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "errors", "fmt", "net/url", "os", "strings")
+	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "cmp", "errors", "fmt", "io", "net/http", "net/url", "os", "slices", "strconv", "strings")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {

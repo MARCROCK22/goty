@@ -149,6 +149,10 @@ func (p *proxy) variantSignature(m message) any {
 			if n.Body.Lbrace < at && at <= n.Body.Rbrace {
 				call = nil
 			}
+		case *ast.LambdaExpr:
+			if n.Body != nil && n.Body.Lbrace < at && at <= n.Body.Rbrace {
+				call = nil
+			}
 		}
 		return true
 	})

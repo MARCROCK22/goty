@@ -1,0 +1,165 @@
+// Package p has lambdas.
+package p
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+)
+
+type User struct {
+	Name string
+	Age  int
+}
+
+type Op func(a, b int) int
+
+enum Level { Low, High }
+
+enum Option[T any] { Some(value T), None }
+
+func Map[T, R any](xs []T, f func(T) R) []R { return nil }
+
+func Reduce[T, A any](xs []T, init A, f func(A, T) A) A { return init }
+
+func Do(f func()) {}
+
+func Try(f func() error) error { return f() }
+
+func Pair(f func() (int, error)) {}
+
+var (
+	double    = (x int) => x * 2
+	add    Op = (a, b) => a + b
+	ops       = map[string]Op{
+		// Sum.
+		"+": (a, b) => a + b, // adds
+		"max": (a, b) => if a > b { a } else { b },
+		"if": (a, b) => {
+			return a
+		},
+	}
+)
+
+func calls(users []User) {
+	slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))
+	slices.SortFunc(users, func(a, b User) int { return cmp.Compare(a.Age, b.Age) })
+	young := slices.DeleteFunc(slices.Clone(users), u => u.Age < 18)
+	names := Map(young, (u) => u.Name)
+	total := Reduce(names, 0, (n, name) => n + len(name))
+	byName := Reduce(users, map[string]User{}, (m, u) => {
+		m[u.Name] = u
+		return m
+	})
+	http.HandleFunc("/health", (w, r) => {
+		w.WriteHeader(http.StatusOK)
+		// Say it.
+		fmt.Fprintln(w, "ok", total, byName)
+	})
+	Do(() => fmt.Println("done"))
+	Do(() => {})
+	Do(/* a */ () /* b */ => /* c */ fmt.Println("x") /* d */)
+	Map(users, /* a */ (u /* b */) /* c */ => /* d */ u /* e */)
+	Map(users, u => // the name
+		u.Name)
+	Map(users, u =>
+		u.Name)
+	Map(users, (
+		u, // a user
+	) => u.Age)
+	go () => { fmt.Println("go") }()
+	defer () => { recover() }()
+	x := ((a, b int, c ...string) => len(c) + a + b)(1, 2, "c")
+	fmt.Println(x, Map(users, u => (n int) => n + u.Age))
+	for _, f := range []func() int{() => 1, () => x} {
+		f()
+	}
+}
+
+func tries(url string) error {
+	Try(() => {
+		n := strconv.Atoi(url)? "url " + url
+		fmt.Println(n)
+		return nil
+	})?
+	Try(() => {
+		strconv.Atoi(url)?
+		return nil
+	})?
+	Pair(() => strconv.Atoi(url))
+	Pair(() => { n := strconv.Atoi(url)?; return n, nil })
+	Pair(() => {
+		return len(Map(io.ReadAll(nil)? "reading", b => b > 1)), nil
+	})
+	return nil
+}
+
+func expressions(l Level, users []User) {
+	Map(users, u => if u.Age > 18 { "adult" } else if u.Age > 12 { "teen" } else { "kid" })
+	Map(users, u =>
+		if u.Age > 18 { "adult" } else { "kid" })
+	Map(users, u => 1 + if u.Age > 18 { 2 } else { 3 })
+	Map([]Level{l}, l => match l {
+		Low => "low"
+		High => "high"
+	})
+	Do(() => match l {
+		Low => fmt.Println("low")
+		High => { return }
+	})
+	var f func() int = () => panic("no")
+	var g func(Level) int = l => match l { Low => 1, _ => panic(l) }
+	h := if l == Level.Low { (x int) => x } else { (x int) => -x }
+	o := Map(users, u => if u.Age > 0 { Option.Some(u.Age) } else { Option.None })
+	k := f() + match l { Low => g(l), _ => h(Reduce(users, 0, (n, u) => n + u.Age)) }
+	fmt.Println(o, k)
+}
+
+func types[T any](x T) {
+	var a func(x, y int, z, w string, e error) (int, error) = (x, y, z, w, e) => { return 1, e }
+	var b func(...int) = xs => {}
+	var c func(T) []T = x => []T{x}
+	var d func(_, _ int) = (_, _) => {}
+	var e func(f func(http.Handler) http.Handler, s struct{ A int }) = (f, s) => { f(nil) }
+	var f func() (a, b int) = () => { return 1, 2 }
+	type local struct{ x T }
+	g := Map([]local{{x}}, l => l.x)
+	_, _, _, _, _, _, _ = a, b, c, d, e, f, g
+}
+
+func shadow(users []User) {
+	User := 1
+	Map(users, u => {
+		User := 2
+		return User
+	})
+	fmt.Println(User)
+}
+
+func nested() {
+loop:
+	for {
+		f := () => {
+			for {
+				match double(1) { 1 => { break }, _ => {} }
+			}
+		}
+		f()
+		break loop
+	}
+	x := if double(1) > 1 { Map([]int{1}, n => { if n > 1 { return errors.New("a") }; return nil }) } else { nil }
+	fmt.Println(x)
+}
+
+// branches has if and match expressions with lambdas, one of which gives its type
+// to the others.
+func branches(l Level, n int) {
+	f := if n > 0 { (x int) => x } else { x => -x }
+	g := match l { Low => x => { return strconv.Quote(strconv.Itoa(x)) }, High => strconv.Itoa }
+	fmt.Println((if n > 1 { f } else { x => x + 1 })(2), g(3), (if n > 1 { (x int) => x } else { nil }) == nil)
+	_ = if n > 0 { () => 1 } else { nil }
+}

@@ -37,6 +37,10 @@ func FuzzTranslate(f *testing.F) {
 		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
 		"package p\nenum L { A, B = 2; C }\nenum S[T any, _ any] { X(a, b T), Y(c []L)\n Z }\nfunc (s S[_, T]) M(T) T { match s { X(a, _) if a == nil => { break }; Y(c) => c, nil => 1; _ => {} }; return L.A }\nvar x = match L.A { A => S.Z, B if x => S.X(1, 2), v => v.A }\n",
 		"package p\nenum L { A, \nenum (M) { _, b(x) }\nenum N int {}\nfunc f() { for { match x { => 1; 2 => ; A() { break } } }; match L. { A }; enum P { A } }\nfunc (L) String()\n",
+		"package p\ntype O func(a, b int) int\nvar m = map[string]O{\"a\": (a, b) => a + b, \"b\": (_, b) => { return b }}\nfunc M[T, R any](xs []T, f func(T) R) []R { return M(xs, x => f(x)) }\nvar x = M([]int{1}, x => M([]string{}, y => len(y) + x)), () => {}\n",
+		"package p\nfunc f(g func(int) (int, error)) error { return f(n => { x := g(n)? \"a\"; defer () => { g(x) }(); L: for { break L }; return if x > 1 { x } else { g(x)? }, nil }) }\n",
+		"package p\nfunc f(c bool) { a := if c { (x int) => x } else { x => -x }; b := a => ; d := (x, => x.; e := match c { true => x => x, false => a, _ if c => () => panic(1) }(1); _ = (x => x)(1); f(u => u.) }\n",
+		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
 	} {
 		f.Add([]byte(s))
 	}

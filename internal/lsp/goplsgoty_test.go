@@ -125,6 +125,27 @@ func (s *gotySession) complete(name, mark string) []string {
 	return out
 }
 
+// signature returns the signature at a place and its active parameter, as
+// "signature: parameter", or "" if there is none.
+func (s *gotySession) signature(name, mark string) string {
+	s.t.Helper()
+	var res struct {
+		Signatures []struct {
+			Label      string `json:"label"`
+			Parameters []struct {
+				Label string `json:"label"`
+			} `json:"parameters"`
+		} `json:"signatures"`
+		Active int `json:"activeParameter"`
+	}
+	json.Unmarshal(s.call("textDocument/signatureHelp", s.params(name, mark)), &res)
+	if len(res.Signatures) == 0 {
+		return ""
+	}
+	sig := res.Signatures[0]
+	return sig.Label + ": " + sig.Parameters[res.Active].Label
+}
+
 func (s *gotySession) hover(name, mark string) string {
 	s.t.Helper()
 	return hoverText(s.call("textDocument/hover", s.params(name, mark)))

@@ -86,6 +86,20 @@ type Arm struct {
 	Body     *BlockStmt // the block; or nil
 }
 
+// A LambdaExpr node represents a short function literal:
+//
+//	Params => X
+//	Params => Body
+//
+// The parameters have names. All of them have a type or none has, so that the
+// Type of the fields is nil.
+type LambdaExpr struct {
+	Params *FieldList // without Opening and Closing if it is a name alone
+	Arrow  token.Pos  // position of "=>"
+	X      Expr       // the value; or nil if it is a block
+	Body   *BlockStmt // the block; or nil
+}
+
 func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
@@ -94,6 +108,8 @@ func (d *EnumDecl) Pos() token.Pos  { return d.Enum }
 func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
 func (x *MatchExpr) Pos() token.Pos { return x.Match }
 func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
+
+func (x *LambdaExpr) Pos() token.Pos { return x.Params.Pos() }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -150,10 +166,18 @@ func (a *Arm) End() token.Pos {
 	return a.X.End()
 }
 
-func (*IfExpr) exprNode()    {}
-func (*Branch) exprNode()    {}
-func (*TryExpr) exprNode()   {}
-func (*MatchExpr) exprNode() {}
+func (x *LambdaExpr) End() token.Pos {
+	if x.Body != nil {
+		return x.Body.End()
+	}
+	return x.X.End()
+}
+
+func (*IfExpr) exprNode()     {}
+func (*Branch) exprNode()     {}
+func (*TryExpr) exprNode()    {}
+func (*MatchExpr) exprNode()  {}
+func (*LambdaExpr) exprNode() {}
 
 func (*EnumDecl) declNode() {}
 
@@ -219,6 +243,14 @@ func walkGoty(v Visitor, node Node) bool {
 	case *MatchExpr:
 		Walk(v, n.X)
 		walkList(v, n.Arms)
+
+	case *LambdaExpr:
+		Walk(v, n.Params)
+		if n.Body != nil {
+			Walk(v, n.Body)
+		} else {
+			Walk(v, n.X)
+		}
 
 	case *Arm:
 		walkList(v, n.Patterns)

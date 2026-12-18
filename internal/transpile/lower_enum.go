@@ -445,7 +445,7 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 	l.copy(pos, d.Type.End())
 	if d.Body != nil {
 		l.copy(d.Type.End(), d.Body.Pos())
-		l.body(d.Type, d.Body)
+		l.body(newFunction(d.Type), d.Body)
 	}
 
 	if l.mode == Editor {
@@ -696,6 +696,8 @@ func (l *lowerer) isBare(stack []ast.Node) bool {
 		return true
 	case *ast.Arm:
 		return n.X == child
+	case *ast.LambdaExpr:
+		return true
 	case *ast.ValueSpec:
 		return n.Type != nil
 	case *ast.AssignStmt:

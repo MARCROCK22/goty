@@ -38,6 +38,8 @@ func m() *myErr { return nil }
 func a() ([2]int, error) { return [2]int{}, nil }
 func st() (T, error) { return T{}, nil }
 func use(...any) {}
+func run(func() (int, error)) error { return nil }
+func each[R any](func(int) (R, error)) R { panic(0) }
 
 var global int
 var globalErr error
@@ -76,6 +78,7 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		Uses:      make(map[*ast.Ident]types.Object),
 		Implicits: make(map[ast.Node]types.Object),
 		Scopes:    make(map[ast.Node]*types.Scope),
+		Lambdas:   make(map[*ast.LambdaExpr]*types.Signature),
 	}
 	var errs []error
 	conf := types.Config{Importer: stubs{fset}, Error: func(err error) { errs = append(errs, err) }}
@@ -264,6 +267,17 @@ func TestConvert(t *testing.T) {
 		{"a method with a pointer", `func f() error { var x T; defer x.pointer(); x, err := st(); if| err != nil { return err }; return nil }`, same},
 		{"a method with the value", `func f() error { var x T; defer x.value(); x, err := st(); if| err != nil { return err }; return nil }`,
 			`func f() error { var x T; defer x.value(); x = st()?; return nil }`},
+
+		// Lambdas.
+		{"in a lambda", `func f() { run(() => { x, err := v(); if| err != nil { return 0, err }; return x, nil }) }`,
+			`func f() { run(() => { x := v()?; return x, nil }) }`},
+		{"in a lambda that gives a type argument", `func f() { each(n => { x, err := v(n); if| err != nil { return "", err }; return fmt.Sprintf("%d", x), nil }) }`,
+			`func f() { each(n => { x := v(n)?; return fmt.Sprintf("%d", x), nil }) }`},
+		{"in a lambda without a type", `func f() { g := () => { x, err := v(); if| err != nil { return 0, err }; return x, error(nil) }; use(g) }`, same},
+		{"in a lambda without an error", `func f() { var g func() any = () => { err := e(); if| err != nil { return err }; return nil }; use(g) }`, same},
+		{"another function's, in a lambda", `func f() error { var err error; g := () => { err = e(); if| err != nil { return err }; return nil }; use(g); return err }`, same},
+		{"a lambda before", `func f() error { var err error; defer () => { use(err) }(); err = e(); if| err != nil { return err }; return nil }`, same},
+		{"a variable of a lambda", `func f() error { var x int; defer (() => use(x))(); x, err := v(); if| err != nil { return err }; return nil }`, same},
 
 		// Comments.
 		{"comment after the call", "func f() error {\n\terr := e() // c\n\tif| err != nil {\n\t\treturn err\n\t}\n\t// d\n\treturn nil\n}",
