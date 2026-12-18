@@ -172,12 +172,12 @@ code --install-extension goty.vsix
 ```
 
 - It gives `.goty` files the language `goty` (with highlighting) and starts
-  `goty-lsp` for `.go` and `.goty` files, `go.mod` and `go.work`. `.goty` files are formatted on save, also when
-  `editor.defaultFormatter` names another extension, and indented with tabs, as
-  vscode-go does with `.go` files. It looks for `goty-lsp` and `goty` in
-  PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`, or where the settings
-  `goty.lspPath` and `goty.path` say. The settings of gopls go in `"gopls"`, as
-  with vscode-go.
+  `goty-lsp` for `.go` and `.goty` files, `go.mod` and `go.work`. `.goty` files
+  are formatted on save, also when `editor.defaultFormatter` names another
+  extension, and indented with tabs, as vscode-go does with `.go` files. It
+  looks for `goty-lsp` and `goty` in PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`,
+  or where the settings `goty.lspPath` and `goty.path` say. The settings of
+  gopls go in `"gopls"`, as with vscode-go.
 - In a workspace with `.goty` files, it turns off the language server of
   vscode-go (`"go.useLanguageServer": false` in the workspace settings, that is,
   in `.vscode/settings.json`) so that a single gopls serves everything;
