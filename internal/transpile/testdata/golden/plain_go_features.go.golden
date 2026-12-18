@@ -1,4 +1,4 @@
-//line plain_go_features.goty:1:1
+//line plain_go_features.gty:1:1
 //go:build !plan9
 
 // Plain Go with constructs a future goty parser could mistake for its own

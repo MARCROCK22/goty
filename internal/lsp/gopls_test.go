@@ -243,16 +243,16 @@ func (c *lspClient) initialize(dirs ...string) {
 }
 
 // TestGopls runs goty-lsp with the real gopls on a module that mixes .go
-// and .goty files.
+// and .gty files.
 func TestGopls(t *testing.T) {
 	gopls := goplsForTest(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":     "module example.com/m\n\ngo 1.27\n",
-		"lib.goty":   "package m\n\n// Greet returns a greeting.\nfunc Greet(name string) string { return \"hola \" + name }\n",
-		"main.go":    "package m\n\nfunc use() string { return Greet(\"x\") }\n",
-		"bad.goty":   "package m\n\nvar _ int = \"s\"\n",
-		"sub/x.goty": "package sub\n\nconst X = 1\n",
+		"go.mod":    "module example.com/m\n\ngo 1.27\n",
+		"lib.gty":   "package m\n\n// Greet returns a greeting.\nfunc Greet(name string) string { return \"hola \" + name }\n",
+		"main.go":   "package m\n\nfunc use() string { return Greet(\"x\") }\n",
+		"bad.gty":   "package m\n\nvar _ int = \"s\"\n",
+		"sub/x.gty": "package sub\n\nconst X = 1\n",
 	}
 	for name, text := range files {
 		writeFile(t, filepath.Join(dir, name), text)
@@ -263,12 +263,12 @@ func TestGopls(t *testing.T) {
 		"uri": uri("main.go"), "languageId": "go", "version": 1, "text": files["main.go"],
 	}})
 
-	// gopls reports errors in a .goty file nobody opened, on the .goty
-	// file, and main.go sees what lib.goty declares.
+	// gopls reports errors in a .gty file nobody opened, on the .gty
+	// file, and main.go sees what lib.gty declares.
 	seen := map[string]publishedDiagnostics{}
-	bad := c.waitDiagnostics(uri("bad.goty"), seen, func(d publishedDiagnostics) bool { return len(d.Diagnostics) > 0 })
+	bad := c.waitDiagnostics(uri("bad.gty"), seen, func(d publishedDiagnostics) bool { return len(d.Diagnostics) > 0 })
 	if len(bad.Diagnostics) != 1 || !strings.Contains(bad.Diagnostics[0].Message, "cannot use \"s\"") || bad.Diagnostics[0].Range.Start.Line != 2 {
-		t.Errorf("bad.goty diagnostics: %+v", bad.Diagnostics)
+		t.Errorf("bad.gty diagnostics: %+v", bad.Diagnostics)
 	}
 	// gopls may first publish what it found before it had the virtual files
 	// (undefined: Greet), from the load it does when initialized; main.go is
@@ -297,13 +297,13 @@ func TestGopls(t *testing.T) {
 	}
 	var defs []location
 	json.Unmarshal(c.call("textDocument/definition", atGreet), &defs)
-	if len(defs) != 1 || defs[0].URI != uri("lib.goty") || defs[0].Range.Start != (position{3, 5}) {
+	if len(defs) != 1 || defs[0].URI != uri("lib.gty") || defs[0].Range.Start != (position{3, 5}) {
 		t.Errorf("definition: %+v", defs)
 	}
 
 	var refs []location
 	json.Unmarshal(c.call("textDocument/references", map[string]any{
-		"textDocument": map[string]any{"uri": uri("lib.goty")},
+		"textDocument": map[string]any{"uri": uri("lib.gty")},
 		"position":     map[string]any{"line": 3, "character": 6},
 		"context":      map[string]any{"includeDeclaration": true},
 	}), &refs)
@@ -311,7 +311,7 @@ func TestGopls(t *testing.T) {
 	for _, r := range refs {
 		got[fmt.Sprintf("%s:%d", filepath.Base(pathFromURI(r.URI)), r.Range.Start.Line)] = true
 	}
-	if len(refs) != 2 || !got["lib.goty:3"] || !got["main.go:2"] {
+	if len(refs) != 2 || !got["lib.gty:3"] || !got["main.go:2"] {
 		t.Errorf("references: %+v", refs)
 	}
 
@@ -340,18 +340,18 @@ func TestGopls(t *testing.T) {
 		}
 		renamed[dc.TextDocument.URI] = dc.TextDocument.Version
 	}
-	// lib.goty is not open in the editor: its edit has version 0, as for
+	// lib.gty is not open in the editor: its edit has version 0, as for
 	// files on disk.
-	if v, ok := renamed[uri("lib.goty")]; len(renamed) != 2 || !ok || v != 0 || renamed[uri("main.go")] != 1 {
+	if v, ok := renamed[uri("lib.gty")]; len(renamed) != 2 || !ok || v != 0 || renamed[uri("main.go")] != 1 {
 		t.Errorf("rename: %+v", edit.DocumentChanges)
 	}
 
-	// Editing lib.goty in the editor reaches gopls: main.go loses Greet.
+	// Editing lib.gty in the editor reaches gopls: main.go loses Greet.
 	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
-		"uri": uri("lib.goty"), "languageId": "goty", "version": 1, "text": files["lib.goty"],
+		"uri": uri("lib.gty"), "languageId": "goty", "version": 1, "text": files["lib.gty"],
 	}})
 	c.notify("textDocument/didChange", map[string]any{
-		"textDocument": map[string]any{"uri": uri("lib.goty"), "version": 2},
+		"textDocument": map[string]any{"uri": uri("lib.gty"), "version": 2},
 		"contentChanges": []any{map[string]any{
 			"range": map[string]any{"start": map[string]any{"line": 3, "character": 5}, "end": map[string]any{"line": 3, "character": 10}},
 			"text":  "Hola",
@@ -362,11 +362,11 @@ func TestGopls(t *testing.T) {
 	})
 	var hola []location
 	json.Unmarshal(c.call("textDocument/definition", map[string]any{
-		"textDocument": map[string]any{"uri": uri("lib.goty")},
+		"textDocument": map[string]any{"uri": uri("lib.gty")},
 		"position":     map[string]any{"line": 3, "character": 6},
 	}), &hola)
-	if len(hola) != 1 || hola[0].URI != uri("lib.goty") {
-		t.Errorf("definition in the edited lib.goty: %+v", hola)
+	if len(hola) != 1 || hola[0].URI != uri("lib.gty") {
+		t.Errorf("definition in the edited lib.gty: %+v", hola)
 	}
 
 	c.stop(served)
@@ -393,7 +393,7 @@ func (c *lspClient) stop(served <-chan error) {
 	}
 }
 
-// TestGoplsReload checks that gopls loads the packages made only of .goty
+// TestGoplsReload checks that gopls loads the packages made only of .gty
 // files, as it loads its workspace, even those only a full load of the
 // workspace finds: tests in a package of their own, a module nested in a
 // folder, a folder without a module and the module around a folder.
@@ -403,24 +403,24 @@ func TestGoplsReload(t *testing.T) {
 	mod, adhoc, sub := filepath.Join(base, "mod"), filepath.Join(base, "adhoc"), filepath.Join(base, "outer", "sub")
 	for name, text := range map[string]string{
 		"mod/go.mod":        "module example.com/r\n\ngo 1.27\n",
-		"mod/p/p.goty":      "package p\n\nconst P = 1\n",
-		"mod/p/p_test.goty": "package p_test\n\nimport \"example.com/r/p\"\n\nvar _ = p.Nonexistent\n",
+		"mod/p/p.gty":       "package p\n\nconst P = 1\n",
+		"mod/p/p_test.gty":  "package p_test\n\nimport \"example.com/r/p\"\n\nvar _ = p.Nonexistent\n",
 		"mod/nested/go.mod": "module example.com/nested\n\ngo 1.27\n",
-		"mod/nested/n.goty": "package nested\n\nvar _ int = \"n\"\n",
-		"adhoc/x.goty":      "package x\n\nvar _ = y\n",
+		"mod/nested/n.gty":  "package nested\n\nvar _ int = \"n\"\n",
+		"adhoc/x.gty":       "package x\n\nvar _ = y\n",
 		// A folder inside a module: gopls loads the whole module.
-		"outer/go.mod":     "module example.com/outer\n\ngo 1.27\n",
-		"outer/o.goty":     "package outer\n\nvar _ = z\n",
-		"outer/sub/s.goty": "package sub\n",
+		"outer/go.mod":    "module example.com/outer\n\ngo 1.27\n",
+		"outer/o.gty":     "package outer\n\nvar _ = z\n",
+		"outer/sub/s.gty": "package sub\n",
 	} {
 		writeFile(t, filepath.Join(base, name), text)
 	}
 	c, served := startGotyLSP(t, gopls, mod, adhoc, sub)
 	want := map[string]string{
-		uriFromPath(filepath.Join(mod, "p", "p_test.goty")): "undefined: p.Nonexistent",
-		uriFromPath(filepath.Join(mod, "nested", "n.goty")): "cannot use \"n\"",
-		uriFromPath(filepath.Join(adhoc, "x.goty")):         "undefined: y",
-		uriFromPath(filepath.Join(base, "outer", "o.goty")): "undefined: z",
+		uriFromPath(filepath.Join(mod, "p", "p_test.gty")): "undefined: p.Nonexistent",
+		uriFromPath(filepath.Join(mod, "nested", "n.gty")): "cannot use \"n\"",
+		uriFromPath(filepath.Join(adhoc, "x.gty")):         "undefined: y",
+		uriFromPath(filepath.Join(base, "outer", "o.gty")): "undefined: z",
 	}
 	seen := map[string]publishedDiagnostics{}
 	for uri, msg := range want {

@@ -19,7 +19,7 @@ func TestParseFmt(t *testing.T) {
 		err           string
 	}{
 		{args: "", want: fmtFlags{}},
-		{args: "./... x.goty", names: []string{"./...", "x.goty"}},
+		{args: "./... x.gty", names: []string{"./...", "x.gty"}},
 		{args: "-n a -x", want: fmtFlags{n: true}, names: []string{"a", "-x"}},
 		{args: "-x -mod=mod -modfile x.mod -modcacherw -overlay o.json .",
 			want:  fmtFlags{x: true, overlay: "o.json", list: []string{"-mod=mod", "-modfile=x.mod", "-modcacherw"}},
@@ -86,29 +86,29 @@ func TestRunFmtStdin(t *testing.T) {
 func TestRunFmtChdirAndConstraints(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"m/go.mod":              "module example.com/m\n",
-		"m/a.goty":              badFormat,
-		"m/b_plan9_arm.goty":    badFormat, // not built here
-		"m/c.go":                goodFormat,
-		"m/d_test.go":           badFormat,
-		"m/testdata/x.goty":     badFormat, // not in ./...
-		"m/sub/only_plan9.go":   "//go:build plan9\n\n" + badFormat,
-		"m/sub/e.goty":          "//go:build plan9\n\n" + badFormat,
-		"m/_skipped/f.goty":     badFormat,
-		"m/vendor/v/v.goty":     badFormat,
-		"outside/not_in_m.goty": badFormat,
+		"m/go.mod":             "module example.com/m\n",
+		"m/a.gty":              badFormat,
+		"m/b_plan9_arm.gty":    badFormat, // not built here
+		"m/c.go":               goodFormat,
+		"m/d_test.go":          badFormat,
+		"m/testdata/x.gty":     badFormat, // not in ./...
+		"m/sub/only_plan9.go":  "//go:build plan9\n\n" + badFormat,
+		"m/sub/e.gty":          "//go:build plan9\n\n" + badFormat,
+		"m/_skipped/f.gty":     badFormat,
+		"m/vendor/v/v.gty":     badFormat,
+		"outside/not_in_m.gty": badFormat,
 	})
 	out, errOut, code, handled := runFmtIn(t, dir, "", "-C", "m", "./...", "./sub")
-	want := strings.ReplaceAll("a.goty\nb_plan9_arm.goty\nd_test.go\nsub/e.goty\nsub/only_plan9.go\n", "/", string(filepath.Separator))
+	want := strings.ReplaceAll("a.gty\nb_plan9_arm.gty\nd_test.go\nsub/e.gty\nsub/only_plan9.go\n", "/", string(filepath.Separator))
 	if out != want || errOut != "" || code != 0 || !handled {
 		t.Errorf("got:\n%s%s\ncode %d, handled %v; want:\n%s", out, errOut, code, handled, want)
 	}
 	for name, want := range map[string]string{
-		"m/a.goty":          goodFormat,
-		"m/d_test.go":       goodFormat,
-		"m/testdata/x.goty": badFormat,
-		"m/sub/e.goty":      "//go:build plan9\n\n" + goodFormat,
-		"m/_skipped/f.goty": badFormat,
+		"m/a.gty":          goodFormat,
+		"m/d_test.go":      goodFormat,
+		"m/testdata/x.gty": badFormat,
+		"m/sub/e.gty":      "//go:build plan9\n\n" + goodFormat,
+		"m/_skipped/f.gty": badFormat,
 	} {
 		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v, want %q", name, got, err, want)
@@ -121,7 +121,7 @@ func TestRunFmtLeavesGoFmt(t *testing.T) {
 	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n", "a.go": badFormat})
 	for _, args := range [][]string{nil, {"./..."}, {"a.go"}, {"-n", "."}} {
 		if out, errOut, _, handled := runFmtIn(t, dir, "", args...); handled || out != "" || errOut != "" {
-			t.Errorf("fmt %q without .goty files: handled %v, %q, %q", args, handled, out, errOut)
+			t.Errorf("fmt %q without .gty files: handled %v, %q, %q", args, handled, out, errOut)
 		}
 	}
 	// A flag of gofmt, which go fmt does not have.

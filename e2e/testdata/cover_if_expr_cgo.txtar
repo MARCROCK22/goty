@@ -5,7 +5,7 @@ goty test -coverpkg=./... ./...
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 // static int add(int a, int b) { return a + b; }
@@ -15,7 +15,7 @@ func Add(a, b int) int {
 	n := if a > 0 { C.add(C.int(a), C.int(b)) } else { 0 }
 	return int(n)
 }
--- lib_test.goty --
+-- lib_test.gty --
 package lib
 
 import "testing"

@@ -6,7 +6,7 @@ exists gobin/hello$EXE
 module example.com/hello
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 func main() {}

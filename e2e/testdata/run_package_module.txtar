@@ -4,7 +4,7 @@ goty run .
 module example.com/app
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 func main() {
 	fmt.Println(greet.Hello("goty"))
 }
--- greet/greet.goty --
+-- greet/greet.gty --
 package greet
 
 // Hello returns a greeting for name.

@@ -1,10 +1,10 @@
-# //go:embed in a .goty file resolves paths relative to the package directory.
+# //go:embed in a .gty file resolves paths relative to the package directory.
 goty run .
 -- go.mod --
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import (

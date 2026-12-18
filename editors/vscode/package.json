@@ -1,7 +1,7 @@
 {
 	"name": "goty",
 	"displayName": "Goty",
-	"description": "Go with goty's syntax: .goty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
+	"description": "Go with goty's syntax: .gty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
 	"version": "0.0.1",
 	"publisher": "goty",
 	"repository": {
@@ -16,7 +16,7 @@
 		"Debuggers"
 	],
 	"activationEvents": [
-		"workspaceContains:**/*.goty",
+		"workspaceContains:**/*.gty",
 		"onLanguage:goty"
 	],
 	"main": "./out/extension.js",
@@ -29,7 +29,7 @@
 					"goty"
 				],
 				"extensions": [
-					".goty"
+					".gty"
 				],
 				"configuration": "./language-configuration.json"
 			}
@@ -82,7 +82,7 @@
 				"goty.disableGoLanguageServer": {
 					"type": "boolean",
 					"default": true,
-					"description": "In workspaces with .goty files, turn off vscode-go's language server (go.useLanguageServer) in the workspace settings, so that goty-lsp alone serves the .go and .goty files. It also formats the .go files if no other formatter is chosen."
+					"description": "In workspaces with .gty files, turn off vscode-go's language server (go.useLanguageServer) in the workspace settings, so that goty-lsp alone serves the .go and .gty files. It also formats the .go files if no other formatter is chosen."
 				},
 				"goty.trace.server": {
 					"type": "string",

@@ -147,7 +147,7 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 		t.Helper()
 		work := t.TempDir()
 		writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
-		writeFile(t, filepath.Join(work, "main.goty"), source)
+		writeFile(t, filepath.Join(work, "main.gty"), source)
 		writeFile(t, filepath.Join(work, "commands"), script.String())
 		build := exec.Command(gotyBin, "build", "-gcflags=all=-N -l", "-o", "app", ".")
 		build.Dir = work
@@ -170,7 +170,7 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 func checkSteps(t *testing.T, out, function, want string) {
 	t.Helper()
 	var lines []string
-	for _, m := range regexp.MustCompile(`(?m)^> .*main\.`+function+`\(\) \./main\.goty:(\d+)`).FindAllStringSubmatch(out, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^> .*main\.`+function+`\(\) \./main\.gty:(\d+)`).FindAllStringSubmatch(out, -1) {
 		lines = append(lines, m[1])
 	}
 	if !slices.Equal(lines, strings.Fields(want)) {

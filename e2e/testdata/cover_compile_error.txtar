@@ -1,4 +1,4 @@
-# With coverage, the compiler reports its errors on their line in the .goty
+# With coverage, the compiler reports its errors on their line in the .gty
 # file. The column is that of the instrumented copy, as in go.
 goty test -cover .
 exit 1
@@ -6,14 +6,14 @@ exit 1
 module example.com/m
 
 go 1.21
--- lib.goty --
+-- lib.gty --
 package lib
 
 func Double(n int) int {
 	if n > 1 { return "two" }
 	return n * 2
 }
--- lib_test.goty --
+-- lib_test.gty --
 package lib
 
 import "testing"
@@ -22,4 +22,4 @@ func TestDouble(t *testing.T) { Double(2) }
 -- match/stdout --
 ^FAIL\texample\.com/m \[build failed\]$
 -- match/stderr --
-^\./lib\.goty:4:\d+: cannot use "two" 
+^\./lib\.gty:4:\d+: cannot use "two" 

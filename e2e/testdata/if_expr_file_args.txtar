@@ -1,6 +1,6 @@
 # Files named on the command line are their package.
-goty run main.goty size.go arg
--- main.goty --
+goty run main.gty size.go arg
+-- main.gty --
 package main
 
 import "os"
@@ -13,7 +13,7 @@ func main() {
 package main
 
 const size uint8 = 7
--- broken.goty --
+-- broken.gty --
 package main
 
 var x = if {

@@ -10,18 +10,18 @@ import (
 func TestApply(t *testing.T) {
 	src := []byte("package p\n\nvar x = f()?\n")
 	edits := []Edit{
-		{Start: 0, End: 0, New: "//line a.goty:1\n"}, // header
-		{Start: 19, End: 23, New: "tmp"},             // "f()?" -> "tmp"
+		{Start: 0, End: 0, New: "//line a.gty:1\n"}, // header
+		{Start: 19, End: 23, New: "tmp"},            // "f()?" -> "tmp"
 	}
 	out, m, err := Apply(src, edits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "//line a.goty:1\npackage p\n\nvar x = tmp\n"
+	want := "//line a.gty:1\npackage p\n\nvar x = tmp\n"
 	if string(out) != want {
 		t.Fatalf("out = %q, want %q", out, want)
 	}
-	header := len("//line a.goty:1\n")
+	header := len("//line a.gty:1\n")
 	tests := []struct {
 		name      string
 		src       int

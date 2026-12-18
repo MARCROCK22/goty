@@ -4,15 +4,15 @@ goty run ./good
 module example.com/m
 
 go 1.27
--- good/main.goty --
+-- good/main.gty --
 package main
 
 func main() { println(if len("a") == 1 { "good" } else { "bad" }) }
--- syntax/syntax.goty --
+-- syntax/syntax.gty --
 package syntax
 
 var x = if true { 1 }
--- types/types.goty --
+-- types/types.gty --
 package types
 
 var x = if true { 1 } else { "a" }

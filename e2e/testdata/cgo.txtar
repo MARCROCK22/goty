@@ -1,4 +1,4 @@
-# cgo works in .goty files, including headers from the package directory.
+# cgo works in .gty files, including headers from the package directory.
 requires cgo
 goty run .
 -- go.mod --
@@ -7,7 +7,7 @@ module example.com/m
 go 1.21
 -- local.h --
 static int add(int a, int b) { return a + b; }
--- main.goty --
+-- main.gty --
 package main
 
 /*

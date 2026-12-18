@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- lib.goty --
+-- lib.gty --
 package lib
 
 func Abs(n int) int {

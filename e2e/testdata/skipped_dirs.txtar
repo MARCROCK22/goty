@@ -1,4 +1,4 @@
-# goty only translates .goty files of the main module. Nested modules,
+# goty only translates .gty files of the main module. Nested modules,
 # testdata, vendor and directories starting with "." or "_" are skipped, like
 # go skips them for ./... ; the conflicting pairs below would fail otherwise.
 goty build ./...
@@ -6,7 +6,7 @@ goty build ./...
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 func main() {}
@@ -14,19 +14,19 @@ func main() {}
 module example.com/tools
 
 go 1.21
--- tools/x.goty --
+-- tools/x.gty --
 package tools
 -- tools/x.go --
 package tools
--- testdata/y.goty --
+-- testdata/y.gty --
 package y
 -- testdata/y.go --
 package y
--- _scratch/z.goty --
+-- _scratch/z.gty --
 package z
 -- _scratch/z.go --
 package z
--- .cache/w.goty --
+-- .cache/w.gty --
 package w
 -- .cache/w.go --
 package w

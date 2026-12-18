@@ -93,11 +93,11 @@ type processAddr struct{}
 func (processAddr) Network() string { return "pipe" }
 func (processAddr) String() string  { return "process" }
 
-var workdirGoty = regexp.MustCompile(`(\$WORKDIR/[^\s()\[\]#"]*)\.goty\b`)
+var workdirGoty = regexp.MustCompile(`(\$WORKDIR/[^\s()\[\]#"]*)\.gty\b`)
 
-// ParityNormalize names .goty files .go in text from the server, such as
+// ParityNormalize names .gty files .go in text from the server, such as
 // hover's Markdown links, that a test compares with what it expects. In goty
-// mode, the harness names every .goty file .go; it maps the URIs it gets,
+// mode, the harness names every .gty file .go; it maps the URIs it gets,
 // but not free text.
 func ParityNormalize(s string) string {
 	if os.Getenv("GOTY_PARITY") != "goty" {

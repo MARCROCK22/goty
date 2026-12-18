@@ -4,7 +4,7 @@ goty fmt .
 module example.com/m
 
 go 1.27
--- shape.goty --
+-- shape.gty --
 package shape
 
 enum Level uint8{Debug=1;Info
@@ -35,8 +35,8 @@ println("bad")
 }
 }
 -- match/stdout --
-^shape\.goty$
--- after/shape.goty --
+^shape\.gty$
+-- after/shape.gty --
 package shape
 
 enum Level uint8 {

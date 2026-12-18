@@ -76,28 +76,28 @@ func area(s shapes.Shape) float64 { return s.Area() }
 `
 
 var enumFiles = map[string]string{
-	"go.mod":             "module example.com/m\n\ngo 1.27\n",
-	"shapes/shapes.goty": enumLib,
-	"use.goty":           enumUse,
-	"old.go":             enumGo,
+	"go.mod":            "module example.com/m\n\ngo 1.27\n",
+	"shapes/shapes.gty": enumLib,
+	"use.gty":           enumUse,
+	"old.go":            enumGo,
 }
 
 // TestGoplsEnum checks what an editor gets for enums, in the file that declares
 // them and in others.
 func TestGoplsEnum(t *testing.T) {
 	s, served := startGotySession(t, maps.Clone(enumFiles))
-	lib, use, old := "shapes/shapes.goty", "use.goty", "old.go"
+	lib, use, old := "shapes/shapes.gty", "use.gty", "old.go"
 	s.open(use)
 	s.open(lib)
 	s.open(old)
 	s.wait(use)
 	s.wait(lib)
 
-	level := []string{"shapes/shapes.goty:32:Level", "shapes/shapes.goty:7:Level", "use.goty:10:Level"}
-	warn := []string{"old.go:5:LevelWarn", "shapes/shapes.goty:11:Warn", "shapes/shapes.goty:35:Warn", "use.goty:10:Warn"}
-	circle := []string{"old.go:5:ShapeCircle", "shapes/shapes.goty:17:Circle", "shapes/shapes.goty:25:Circle", "use.goty:11:Circle"}
-	field := []string{"old.go:5:R", "shapes/shapes.goty:17:r"}
-	area := []string{"old.go:7:Area", "shapes/shapes.goty:23:Area", "use.goty:12:Area"}
+	level := []string{"shapes/shapes.gty:32:Level", "shapes/shapes.gty:7:Level", "use.gty:10:Level"}
+	warn := []string{"old.go:5:LevelWarn", "shapes/shapes.gty:11:Warn", "shapes/shapes.gty:35:Warn", "use.gty:10:Warn"}
+	circle := []string{"old.go:5:ShapeCircle", "shapes/shapes.gty:17:Circle", "shapes/shapes.gty:25:Circle", "use.gty:11:Circle"}
+	field := []string{"old.go:5:R", "shapes/shapes.gty:17:r"}
+	area := []string{"old.go:7:Area", "shapes/shapes.gty:23:Area", "use.gty:12:Area"}
 	const enumLevel = "```goty\nenum Level {\n\tDebug // nothing\n\t// Info is normal.\n\tInfo\n\tWarn\n}\n```\n\n---\n\nA Level says how bad something is."
 	const enumShape = "```goty\nenum Shape {\n\t// Circle has a radius.\n\tCircle(r float64)\n\tRect(w, h float64)\n\tEmpty\n}\n```\n\n---\n\nA Shape is a figure.\n\n\n```go\nfunc (Shape) Area() float64\n```"
 	for _, c := range []struct {
@@ -106,23 +106,23 @@ func TestGoplsEnum(t *testing.T) {
 		def        string
 		refs       []string
 	}{
-		{lib, "enum Le|vel", enumLevel, "shapes/shapes.goty:7:Level", level},
-		{use, "shapes.Le|vel", enumLevel, "shapes/shapes.goty:7:Level", level},
-		{lib, "\tWa|rn\n}", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.goty:11:Warn", warn},
-		{lib, "Info, |Warn =>", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.goty:11:Warn", warn},
-		{use, "Level.Warn|", "```goty\nshapes.Level.Warn = 2\n```", "shapes/shapes.goty:11:Warn", warn},
-		{old, "Level|Warn", "```go\nconst shapes.LevelWarn shapes.Level = 2\n```", "shapes/shapes.goty:11:Warn", warn},
-		{lib, "enum Sh|ape", enumShape, "shapes/shapes.goty:15:Shape", nil},
-		{lib, "\t|Circle(r float64)", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.goty:17:Circle", circle},
-		{lib, "\tCir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.goty:17:Circle", circle},
-		{use, "Shape.Cir|cle", "```goty\nshapes.Shape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.goty:17:Circle", circle},
-		{lib, "Circle(|r float64)", "```go\nfield R float64", "shapes/shapes.goty:17:r", field},
-		{lib, "Circle(r| float64)", "```go\nfield R float64", "shapes/shapes.goty:17:r", field},
-		{lib, "Circle(|r) =>", "```go\nvar r float64\n```", "shapes/shapes.goty:25:r", []string{"shapes/shapes.goty:25:r", "shapes/shapes.goty:25:r", "shapes/shapes.goty:25:r"}},
-		{lib, "Ar|ea() float64 {", "```go\nfunc (Shape) Area() float64\n```", "shapes/shapes.goty:23:Area", area},
-		{use, "s.Ar|ea", "```go\nfunc (shapes.Shape) Area() float64\n```", "shapes/shapes.goty:23:Area", area},
-		{old, "s.Ar|ea", "```go\nfunc (shapes.Shape) Area() float64\n```", "shapes/shapes.goty:23:Area", area},
-		{old, "shapes.Sha|pe)", "```go\ntype Shape interface {\n\tisShape()\n}\n```", "shapes/shapes.goty:15:Shape", nil},
+		{lib, "enum Le|vel", enumLevel, "shapes/shapes.gty:7:Level", level},
+		{use, "shapes.Le|vel", enumLevel, "shapes/shapes.gty:7:Level", level},
+		{lib, "\tWa|rn\n}", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
+		{lib, "Info, |Warn =>", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
+		{use, "Level.Warn|", "```goty\nshapes.Level.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
+		{old, "Level|Warn", "```go\nconst shapes.LevelWarn shapes.Level = 2\n```", "shapes/shapes.gty:11:Warn", warn},
+		{lib, "enum Sh|ape", enumShape, "shapes/shapes.gty:15:Shape", nil},
+		{lib, "\t|Circle(r float64)", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
+		{lib, "\tCir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
+		{use, "Shape.Cir|cle", "```goty\nshapes.Shape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
+		{lib, "Circle(|r float64)", "```go\nfield R float64", "shapes/shapes.gty:17:r", field},
+		{lib, "Circle(r| float64)", "```go\nfield R float64", "shapes/shapes.gty:17:r", field},
+		{lib, "Circle(|r) =>", "```go\nvar r float64\n```", "shapes/shapes.gty:25:r", []string{"shapes/shapes.gty:25:r", "shapes/shapes.gty:25:r", "shapes/shapes.gty:25:r"}},
+		{lib, "Ar|ea() float64 {", "```go\nfunc (Shape) Area() float64\n```", "shapes/shapes.gty:23:Area", area},
+		{use, "s.Ar|ea", "```go\nfunc (shapes.Shape) Area() float64\n```", "shapes/shapes.gty:23:Area", area},
+		{old, "s.Ar|ea", "```go\nfunc (shapes.Shape) Area() float64\n```", "shapes/shapes.gty:23:Area", area},
+		{old, "shapes.Sha|pe)", "```go\ntype Shape interface {\n\tisShape()\n}\n```", "shapes/shapes.gty:15:Shape", nil},
 	} {
 		if got := s.hover(c.name, c.mark); !strings.HasPrefix(got, c.hover) || strings.Contains(got, "gotyTmp") {
 			t.Errorf("hover at %s in %s: %q, want %q", c.mark, c.name, got, c.hover)
@@ -144,18 +144,18 @@ func TestGoplsEnum(t *testing.T) {
 	}{
 		{lib, "enum Le|vel", "Grade", []string{
 			"old.go:5:LevelWarn=GradeWarn",
-			"shapes/shapes.goty:32:Level=Grade", "shapes/shapes.goty:6:Level=Grade", "shapes/shapes.goty:7:Level=Grade", "use.goty:10:Level=Grade",
+			"shapes/shapes.gty:32:Level=Grade", "shapes/shapes.gty:6:Level=Grade", "shapes/shapes.gty:7:Level=Grade", "use.gty:10:Level=Grade",
 		}},
 		{old, "shapes.Sha|pe)", "Figure", []string{
 			"old.go:5:ShapeCircle=FigureCircle", "old.go:7:Shape=Figure",
-			"shapes/shapes.goty:14:Shape=Figure", "shapes/shapes.goty:15:Shape=Figure", "shapes/shapes.goty:23:Shape=Figure",
-			"use.goty:11:Shape=Figure", "use.goty:11:Shape=Figure", "use.goty:12:Shape=Figure",
+			"shapes/shapes.gty:14:Shape=Figure", "shapes/shapes.gty:15:Shape=Figure", "shapes/shapes.gty:23:Shape=Figure",
+			"use.gty:11:Shape=Figure", "use.gty:11:Shape=Figure", "use.gty:12:Shape=Figure",
 		}},
-		{lib, "\tWa|rn\n}", "Bad", []string{"old.go:5:LevelWarn=LevelBad", "shapes/shapes.goty:11:Warn=Bad", "shapes/shapes.goty:35:Warn=Bad", "use.goty:10:Warn=Bad"}},
-		{use, "Shape.Cir|cle", "Disk", []string{"old.go:5:ShapeCircle=ShapeDisk", "shapes/shapes.goty:17:Circle=Disk", "shapes/shapes.goty:25:Circle=Disk", "use.goty:11:Circle=Disk"}},
-		{old, "Level|Warn", "LevelBad", []string{"old.go:5:LevelWarn=LevelBad", "shapes/shapes.goty:11:Warn=Bad", "shapes/shapes.goty:35:Warn=Bad", "use.goty:10:Warn=Bad"}},
-		{lib, "Circle(|r float64)", "radius", []string{"old.go:5:R=Radius", "shapes/shapes.goty:17:r=radius"}},
-		{lib, "Ar|ea() float64 {", "Size", []string{"old.go:7:Area=Size", "shapes/shapes.goty:23:Area=Size", "use.goty:12:Area=Size"}},
+		{lib, "\tWa|rn\n}", "Bad", []string{"old.go:5:LevelWarn=LevelBad", "shapes/shapes.gty:11:Warn=Bad", "shapes/shapes.gty:35:Warn=Bad", "use.gty:10:Warn=Bad"}},
+		{use, "Shape.Cir|cle", "Disk", []string{"old.go:5:ShapeCircle=ShapeDisk", "shapes/shapes.gty:17:Circle=Disk", "shapes/shapes.gty:25:Circle=Disk", "use.gty:11:Circle=Disk"}},
+		{old, "Level|Warn", "LevelBad", []string{"old.go:5:LevelWarn=LevelBad", "shapes/shapes.gty:11:Warn=Bad", "shapes/shapes.gty:35:Warn=Bad", "use.gty:10:Warn=Bad"}},
+		{lib, "Circle(|r float64)", "radius", []string{"old.go:5:R=Radius", "shapes/shapes.gty:17:r=radius"}},
+		{lib, "Ar|ea() float64 {", "Size", []string{"old.go:7:Area=Size", "shapes/shapes.gty:23:Area=Size", "use.gty:12:Area=Size"}},
 	} {
 		if got := s.rename(c.name, c.mark, c.to); !slices.Equal(got, c.want) {
 			t.Errorf("rename at %s in %s: %q", c.mark, c.name, got)
@@ -204,9 +204,9 @@ func TestGoplsEnum(t *testing.T) {
 	}
 	if want := []string{
 		`Level "enum" 10 7-12`,
-		"\tDebug \"\" 22 shapes/shapes.goty:8:Debug", "\tInfo \"\" 22 shapes/shapes.goty:10:Info", "\tWarn \"\" 22 shapes/shapes.goty:11:Warn",
+		"\tDebug \"\" 22 shapes/shapes.gty:8:Debug", "\tInfo \"\" 22 shapes/shapes.gty:10:Info", "\tWarn \"\" 22 shapes/shapes.gty:11:Warn",
 		`Shape "enum" 10 15-20`,
-		"\tCircle \"(r float64)\" 22 shapes/shapes.goty:17:Circle", "\tRect \"(w, h float64)\" 22 shapes/shapes.goty:18:Rect", "\tEmpty \"\" 22 shapes/shapes.goty:19:Empty",
+		"\tCircle \"(r float64)\" 22 shapes/shapes.gty:17:Circle", "\tRect \"(w, h float64)\" 22 shapes/shapes.gty:18:Rect", "\tEmpty \"\" 22 shapes/shapes.gty:19:Empty",
 		`(Shape).Area "func() float64" 6 23-30`,
 		`Name "func(l Level) string" 12 32-37`,
 	}; !slices.Equal(got, want) {
@@ -262,10 +262,10 @@ func (s *gotySession) items(name, mark string) (own []string, all []string) {
 // while somebody writes them.
 func TestGoplsEnumCompletion(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
-		"go.mod":             enumFiles["go.mod"],
-		"shapes/shapes.goty": enumLib,
-		"use.goty":           enumUse,
-		"option.goty": `package main
+		"go.mod":            enumFiles["go.mod"],
+		"shapes/shapes.gty": enumLib,
+		"use.gty":           enumUse,
+		"option.gty": `package main
 
 enum Option[T any] {
 	// Some has a value.
@@ -286,7 +286,7 @@ var one = Option[int].None
 `,
 		"old.go": "package main\n\nfunc old() {\n\t\n}\n",
 	})
-	lib, use, option := "shapes/shapes.goty", "use.goty", "option.goty"
+	lib, use, option := "shapes/shapes.gty", "use.gty", "option.gty"
 	for _, name := range []string{use, lib, option, "old.go"} {
 		s.open(name)
 	}
@@ -373,9 +373,9 @@ var one = Option[int].None
 // match.
 func TestGoplsEnumActions(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
-		"go.mod":             enumFiles["go.mod"],
-		"shapes/shapes.goty": enumLib,
-		"x.goty": `package main
+		"go.mod":            enumFiles["go.mod"],
+		"shapes/shapes.gty": enumLib,
+		"x.gty": `package main
 
 import "example.com/m/shapes"
 
@@ -408,14 +408,14 @@ func big(n int) string {
 }
 `,
 	})
-	name := "x.goty"
+	name := "x.gty"
 	s.open(name)
 	s.wait(name,
-		"x.goty:7:match s: match is not exhaustive: missing Circle, Rect",
-		"x.goty:14:match s: match is not exhaustive: missing Circle (without a guard), Rect",
-		"x.goty:20:match l: match is not exhaustive: missing Debug, Warn",
-		"x.goty:23:match b: match is not exhaustive: missing false",
-		"x.goty:28:match n: match is not exhaustive: missing _")
+		"x.gty:7:match s: match is not exhaustive: missing Circle, Rect",
+		"x.gty:14:match s: match is not exhaustive: missing Circle (without a guard), Rect",
+		"x.gty:20:match l: match is not exhaustive: missing Debug, Warn",
+		"x.gty:23:match b: match is not exhaustive: missing false",
+		"x.gty:28:match n: match is not exhaustive: missing _")
 	const title = "Add the missing cases"
 	if actions := s.actions(name, "return s|\n", "return s|\n"); actions[title] != nil {
 		t.Errorf("there are cases to add: %s", actions[title])
@@ -485,64 +485,64 @@ func big(n int) string {
 func TestGoplsEnumChanges(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{
 		"go.mod": enumFiles["go.mod"],
-		"level.goty": `package main
+		"level.gty": `package main
 
 enum Level {
 	Debug
 	Info
 }
 `,
-		"main.goty": `package main
+		"main.gty": `package main
 
 func main() {
 	println(Level.Info, Grade.Debug)
 }
 `,
-		"plain.goty": "package main\n\nfunc plain() int { return 1 }\n",
-		"alias.go":   "package main\n\ntype Grade = Level\n\nvar all = []Level{LevelDebug, LevelInfo}\n",
+		"plain.gty": "package main\n\nfunc plain() int { return 1 }\n",
+		"alias.go":  "package main\n\ntype Grade = Level\n\nvar all = []Level{LevelDebug, LevelInfo}\n",
 	})
-	s.open("level.goty")
-	s.open("main.goty")
-	s.wait("main.goty")
-	s.waitHover("main.goty", "Level.In|fo", "Level.Info = 1")
-	s.waitHover("main.goty", "Grade.De|bug", "Level.Debug = 0")
+	s.open("level.gty")
+	s.open("main.gty")
+	s.wait("main.gty")
+	s.waitHover("main.gty", "Level.In|fo", "Level.Info = 1")
+	s.waitHover("main.gty", "Grade.De|bug", "Level.Debug = 0")
 
 	// A variant with another name, and back.
-	s.edit("level.goty", "Info", "Note")
-	s.wait("main.goty", "main.goty:4:Info: enum Level has no variant Info")
-	s.edit("level.goty", "Note", "Trace\n\tInfo")
-	s.wait("main.goty")
-	s.waitHover("main.goty", "Level.In|fo", "Level.Info = 2")
+	s.edit("level.gty", "Info", "Note")
+	s.wait("main.gty", "main.gty:4:Info: enum Level has no variant Info")
+	s.edit("level.gty", "Note", "Trace\n\tInfo")
+	s.wait("main.gty")
+	s.waitHover("main.gty", "Level.In|fo", "Level.Info = 2")
 
 	// While somebody writes the enum, some variants are not there.
-	s.edit("level.goty", "Trace\n", "Trace(\n")
-	s.wait("main.goty", "main.goty:4:Info: enum Level has no variant Info")
-	s.edit("level.goty", "Trace(\n", "Trace\n")
-	s.wait("main.goty")
+	s.edit("level.gty", "Trace\n", "Trace(\n")
+	s.wait("main.gty", "main.gty:4:Info: enum Level has no variant Info")
+	s.edit("level.gty", "Trace(\n", "Trace\n")
+	s.wait("main.gty")
 
 	// The enum becomes another type, and an enum again.
-	s.edit("level.goty", "enum Level {\n\tDebug\n\tTrace\n\tInfo\n}\n", "type Level struct{ Info int }\n\nconst LevelDebug, LevelInfo = 0, 0\n")
-	s.wait("main.goty", "main.goty:4:Level: operand for field selector Info must be value of type Level", "main.goty:4:Debug: Grade.Debug undefined (type Grade has no field or method Debug)")
-	s.edit("level.goty", "type Level struct{ Info int }\n\nconst LevelDebug, LevelInfo = 0, 0\n", "enum Level { Debug, Info(text string) }\n")
-	s.wait("main.goty", "main.goty:4:Level.Info: Level.Info needs its data: Level.Info(text)")
-	s.edit("main.goty", "Level.Info,", "Level.Info(\"x\"),")
-	s.wait("main.goty")
-	s.waitHover("main.goty", "Level.In|fo", "Level.Info(text string)")
+	s.edit("level.gty", "enum Level {\n\tDebug\n\tTrace\n\tInfo\n}\n", "type Level struct{ Info int }\n\nconst LevelDebug, LevelInfo = 0, 0\n")
+	s.wait("main.gty", "main.gty:4:Level: operand for field selector Info must be value of type Level", "main.gty:4:Debug: Grade.Debug undefined (type Grade has no field or method Debug)")
+	s.edit("level.gty", "type Level struct{ Info int }\n\nconst LevelDebug, LevelInfo = 0, 0\n", "enum Level { Debug, Info(text string) }\n")
+	s.wait("main.gty", "main.gty:4:Level.Info: Level.Info needs its data: Level.Info(text)")
+	s.edit("main.gty", "Level.Info,", "Level.Info(\"x\"),")
+	s.wait("main.gty")
+	s.waitHover("main.gty", "Level.In|fo", "Level.Info(text string)")
 
 	// The alias is in a .go file that somebody edits.
 	s.open("alias.go")
 	s.edit("alias.go", "type Grade = Level", "type Step = Level")
-	s.wait("main.goty", "main.goty:4:Grade: undefined: Grade")
-	s.edit("main.goty", "Grade.Debug", "Step.Debug")
-	s.wait("main.goty")
-	s.waitHover("main.goty", "Step.De|bug", "Level.Debug")
+	s.wait("main.gty", "main.gty:4:Grade: undefined: Grade")
+	s.edit("main.gty", "Grade.Debug", "Step.Debug")
+	s.wait("main.gty")
+	s.waitHover("main.gty", "Step.De|bug", "Level.Debug")
 
 	// The file with the enum goes away.
-	s.notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": s.uri("level.goty")}})
-	if err := os.Remove(filepath.Join(s.dir, "level.goty")); err != nil {
+	s.notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": s.uri("level.gty")}})
+	if err := os.Remove(filepath.Join(s.dir, "level.gty")); err != nil {
 		t.Fatal(err)
 	}
-	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.goty"), "type": 3}}})
-	s.wait("main.goty", "main.goty:4:Level: undefined: Level")
+	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.gty"), "type": 3}}})
+	s.wait("main.gty", "main.gty:4:Level: undefined: Level")
 	s.stop(served)
 }

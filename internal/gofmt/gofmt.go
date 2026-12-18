@@ -180,7 +180,7 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []byte, warning string, err error) {
 	file, err := format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
 	if strings.HasSuffix(filename, ".go") && (err != nil || file.AST.Goty) {
-		// goty's syntax is only for .goty files.
+		// goty's syntax is only for .gty files.
 		err = f.goErrors(filename, src)
 	}
 	if err != nil {

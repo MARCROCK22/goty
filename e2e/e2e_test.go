@@ -337,11 +337,11 @@ func normalizeOutput(s, work string) string {
 }
 
 // TestBuildThenRunBinary checks that a binary built by goty runs and that its
-// panics point at the .goty source.
+// panics point at the .gty source.
 func TestBuildThenRunBinary(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/app\n\ngo 1.21\n")
-	writeFile(t, filepath.Join(work, "main.goty"), "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif len(os.Args) > 1 {\n\t\tpanic(\"asked to panic\")\n\t}\n\tfmt.Println(\"built by goty\")\n}\n")
+	writeFile(t, filepath.Join(work, "main.gty"), "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif len(os.Args) > 1 {\n\t\tpanic(\"asked to panic\")\n\t}\n\tfmt.Println(\"built by goty\")\n}\n")
 	app := filepath.Join(work, "app"+exe)
 
 	cmd := exec.Command(gotyBin, "build", "-o", app, ".")
@@ -360,7 +360,7 @@ func TestBuildThenRunBinary(t *testing.T) {
 	if err == nil {
 		t.Fatal("binary did not panic")
 	}
-	want := filepath.ToSlash(filepath.Join(work, "main.goty")) + ":10"
+	want := filepath.ToSlash(filepath.Join(work, "main.gty")) + ":10"
 	if !strings.Contains(string(out), want) {
 		t.Errorf("panic trace does not mention %s:\n%s", want, out)
 	}
@@ -368,7 +368,7 @@ func TestBuildThenRunBinary(t *testing.T) {
 
 // TestGotyNamedGo checks goty installed on PATH as go, as the VS Code
 // extension sets it up for Delve: a go build that finds goty as go builds
-// the .goty files with the real go.
+// the .gty files with the real go.
 func TestGotyNamedGo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a symbolic link")
@@ -376,7 +376,7 @@ func TestGotyNamedGo(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/app\n\ngo 1.21\n")
 	writeFile(t, filepath.Join(work, "main.go"), "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(add(1, 2)) }\n")
-	writeFile(t, filepath.Join(work, "add.goty"), "package main\n\nfunc add(a, b int) int { return a + b }\n")
+	writeFile(t, filepath.Join(work, "add.gty"), "package main\n\nfunc add(a, b int) int { return a + b }\n")
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)

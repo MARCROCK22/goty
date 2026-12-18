@@ -6,13 +6,13 @@ exit 1
 module example.com/m
 
 go 1.21
--- main.goty --
+-- main.gty --
 package main
 
 import "example.com/m/lib"
 
 func main() { lib.N() }
--- lib/lib.goty --
+-- lib/lib.gty --
 package lib
 
 func N() int {
@@ -20,4 +20,4 @@ func N() int {
 }
 -- want/stderr --
 # example.com/m/lib
-lib/lib.goty:4:9: cannot use "not a number" (untyped string constant) as int value in return statement
+lib/lib.gty:4:9: cannot use "not a number" (untyped string constant) as int value in return statement

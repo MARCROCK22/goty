@@ -20,29 +20,29 @@ func TestErrorFilter(t *testing.T) {
 	f := &errorFilter{messages: []string{
 		"undefined: x",
 		"missing return",
-		"a redeclared in this block\n\t./a.goty:1:2: other declaration of a",
+		"a redeclared in this block\n\t./a.gty:1:2: other declaration of a",
 		`cannot use "a" as int value`,
 	}}
 	for _, test := range []struct {
 		name, in, want string
 		json           bool
 	}{
-		{"no marker", "# m\n./a.goty:1:2: syntax error: x\n", "# m\n./a.goty:1:2: syntax error: x\n", false},
-		{"compiler", "# m\n./a.goty:3:4: syntax error: unexpected name goty_error_0 at end of statement\n./a.goty:5:6: syntax error: unexpected name goty_error_1 at end of statement\n",
-			"# m\n./a.goty:3:4: undefined: x\n./a.goty:5:6: missing return\n", false},
-		{"go/parser", "a.goty:3:4: expected ';', found goty_error_1\n", "a.goty:3:4: missing return\n", false},
-		{"vet", "vet: ./a.goty:3:4: expected ';', found goty_error_1\n", "vet: ./a.goty:3:4: missing return\n", false},
-		{"several lines", "./a.goty:3:4: syntax error: unexpected name goty_error_2 at end of statement\n",
-			"./a.goty:3:4: a redeclared in this block\n\t./a.goty:1:2: other declaration of a\n", false},
-		{"unknown number", "./a.goty:3:4: unexpected goty_error_9\n", "./a.goty:3:4: unexpected goty_error_9\n", false},
-		{"no line break", "./a.goty:3:4: unexpected name goty_error_0", "./a.goty:3:4: undefined: x", false},
-		{"Windows path", `C:\m\a.goty:3:4: unexpected name goty_error_0 at` + "\n", `C:\m\a.goty:3:4: undefined: x` + "\n", false},
+		{"no marker", "# m\n./a.gty:1:2: syntax error: x\n", "# m\n./a.gty:1:2: syntax error: x\n", false},
+		{"compiler", "# m\n./a.gty:3:4: syntax error: unexpected name goty_error_0 at end of statement\n./a.gty:5:6: syntax error: unexpected name goty_error_1 at end of statement\n",
+			"# m\n./a.gty:3:4: undefined: x\n./a.gty:5:6: missing return\n", false},
+		{"go/parser", "a.gty:3:4: expected ';', found goty_error_1\n", "a.gty:3:4: missing return\n", false},
+		{"vet", "vet: ./a.gty:3:4: expected ';', found goty_error_1\n", "vet: ./a.gty:3:4: missing return\n", false},
+		{"several lines", "./a.gty:3:4: syntax error: unexpected name goty_error_2 at end of statement\n",
+			"./a.gty:3:4: a redeclared in this block\n\t./a.gty:1:2: other declaration of a\n", false},
+		{"unknown number", "./a.gty:3:4: unexpected goty_error_9\n", "./a.gty:3:4: unexpected goty_error_9\n", false},
+		{"no line break", "./a.gty:3:4: unexpected name goty_error_0", "./a.gty:3:4: undefined: x", false},
+		{"Windows path", `C:\m\a.gty:3:4: unexpected name goty_error_0 at` + "\n", `C:\m\a.gty:3:4: undefined: x` + "\n", false},
 		{"no position", "go: unexpected name goty_error_0\n", "go: undefined: x\n", false},
-		{"JSON", `{"Action":"output","Output":"./a.goty:3:4: syntax error: unexpected name goty_error_3 at end of statement\n"}` + "\n",
-			`{"Action":"output","Output":"./a.goty:3:4: cannot use \"a\" as int value\n"}` + "\n", true},
-		{"JSON with two", `"Err": "# m\n./a.goty:3:4: unexpected name goty_error_0 at\n./a.goty:5:6: unexpected name goty_error_2 at\n"` + "\n",
-			`"Err": "# m\n./a.goty:3:4: undefined: x\n./a.goty:5:6: a redeclared in this block\n\t./a.goty:1:2: other declaration of a\n"` + "\n", true},
-		{"not JSON", "./a.goty:3:4: unexpected name goty_error_3 at\n", "./a.goty:3:4: cannot use \"a\" as int value\n", true},
+		{"JSON", `{"Action":"output","Output":"./a.gty:3:4: syntax error: unexpected name goty_error_3 at end of statement\n"}` + "\n",
+			`{"Action":"output","Output":"./a.gty:3:4: cannot use \"a\" as int value\n"}` + "\n", true},
+		{"JSON with two", `"Err": "# m\n./a.gty:3:4: unexpected name goty_error_0 at\n./a.gty:5:6: unexpected name goty_error_2 at\n"` + "\n",
+			`"Err": "# m\n./a.gty:3:4: undefined: x\n./a.gty:5:6: a redeclared in this block\n\t./a.gty:1:2: other declaration of a\n"` + "\n", true},
+		{"not JSON", "./a.gty:3:4: unexpected name goty_error_3 at\n", "./a.gty:3:4: cannot use \"a\" as int value\n", true},
 	} {
 		if got := string(f.replace([]byte(test.in), test.json)); got != test.want {
 			t.Errorf("%s:\n\tgot  %q\n\twant %q", test.name, got, test.want)
@@ -52,8 +52,8 @@ func TestErrorFilter(t *testing.T) {
 
 func TestShortenPaths(t *testing.T) {
 	dir := filepath.FromSlash("/w/m")
-	in := "m\n\t" + filepath.FromSlash("/w/m/a.goty") + ":1:2: a\n\t" + filepath.FromSlash("/w/m/sub/b.goty") + ":1:2: b\n\t" + filepath.FromSlash("/w/c.goty") + ":1:2: c\n\thave (int)"
-	want := "m\n\t" + filepath.FromSlash("./a.goty") + ":1:2: a\n\t" + filepath.FromSlash("sub/b.goty") + ":1:2: b\n\t" + filepath.FromSlash("/w/c.goty") + ":1:2: c\n\thave (int)"
+	in := "m\n\t" + filepath.FromSlash("/w/m/a.gty") + ":1:2: a\n\t" + filepath.FromSlash("/w/m/sub/b.gty") + ":1:2: b\n\t" + filepath.FromSlash("/w/c.gty") + ":1:2: c\n\thave (int)"
+	want := "m\n\t" + filepath.FromSlash("./a.gty") + ":1:2: a\n\t" + filepath.FromSlash("sub/b.gty") + ":1:2: b\n\t" + filepath.FromSlash("/w/c.gty") + ":1:2: c\n\thave (int)"
 	if got := shortenPaths(dir, in); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
@@ -68,10 +68,10 @@ func TestLoadArgs(t *testing.T) {
 		{"build ./...", nil, nil, true, false},
 		{"build -tags x,y -race -o out -v ./a", []string{"-tags=x,y", "-race"}, nil, true, false},
 		{"build -C dir --tags=x .", []string{"-tags=x"}, nil, true, false},
-		{"run -trimpath a.goty b.go c.txt d.go -tags x", []string{"-trimpath"}, []string{"a.go", "b.go"}, true, false},
+		{"run -trimpath a.gty b.go c.txt d.go -tags x", []string{"-trimpath"}, []string{"a.go", "b.go"}, true, false},
 		{"test -run -race ./a -mod=mod", []string{"-mod=mod"}, nil, true, true},
 		{"test -test.run X -tags x", []string{"-tags=x"}, nil, true, true},
-		{"test a.goty a_test.goty -args -race", nil, []string{"a.go", "a_test.go"}, true, true},
+		{"test a.gty a_test.gty -args -race", nil, []string{"a.go", "a_test.go"}, true, true},
 		{"vet -tags x ./...", []string{"-tags=x"}, nil, true, true},
 		{"list ./...", nil, nil, false, false},
 		{"list -test ./...", nil, nil, false, true},
@@ -101,7 +101,7 @@ func TestTypeCache(t *testing.T) {
 		writeTree(t, dir, map[string]string{name: text})
 	}
 	write("go.mod", "module m\n")
-	write("a.goty", "package m\n")
+	write("a.gty", "package m\n")
 	write("sub/b.go", "package sub\n")
 	goBin, err := exec.LookPath("go")
 	if err != nil {
@@ -111,7 +111,7 @@ func TestTypeCache(t *testing.T) {
 		typer := &typer{goBin: goBin, workDir: dir, inv: parse("build", append(args, ".")), env: os.Environ(), set: &sources{modules: []string{dir}}}
 		return typer.openCache()
 	}
-	src := &transpile.Source{Name: filepath.Join(dir, "a.goty"), Src: []byte("package m\n")}
+	src := &transpile.Source{Name: filepath.Join(dir, "a.gty"), Src: []byte("package m\n")}
 	b := srcmap.NewBuilder(src.Src)
 	b.Copy(0, len(src.Src))
 	code, m := b.Result()
@@ -135,7 +135,7 @@ func TestTypeCache(t *testing.T) {
 		change func()
 	}{
 		{"a source", func() { write("sub/b.go", "package sub\n\nvar B int\n") }},
-		{"a new source", func() { write("sub/c.goty", "package sub\n") }},
+		{"a new source", func() { write("sub/c.gty", "package sub\n") }},
 		{"a header", func() { write("sub/c.h", "int f(void);\n") }},
 		{"go.mod", func() { write("go.mod", "module m\n\ngo 1.27\n") }},
 		{"the environment", func() { t.Setenv("CGO_CFLAGS", "-DX") }},

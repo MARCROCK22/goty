@@ -7,7 +7,7 @@ module example.com/m
 go 1.21
 -- a.go --
 package m
--- a.goty --
+-- a.gty --
 package m
 -- want/stderr --
-goty: both a.goty and a.go exist; remove one of them
+goty: both a.gty and a.go exist; remove one of them

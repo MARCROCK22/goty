@@ -5,15 +5,15 @@ exit 1
 module example.com/m
 
 go 1.21
--- a.goty --
+-- a.gty --
 package m
 
 func F() { return + }
--- b.goty --
+-- b.gty --
 package   m
 -- want/stdout --
-b.goty
+b.gty
 -- want/stderr --
-a.goty:3:21: expected operand, found '}'
--- after/b.goty --
+a.gty:3:21: expected operand, found '}'
+-- after/b.gty --
 package m

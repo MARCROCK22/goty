@@ -1,4 +1,4 @@
-# Errors in a .goty file that exists only in a -overlay name its backing file,
+# Errors in a .gty file that exists only in a -overlay name its backing file,
 # main.txt, as go's errors do for a .go file in an overlay.
 goty build -overlay ov.json .
 exit 1
@@ -16,7 +16,7 @@ func main() {
 	fmt.Println(y)
 }
 -- ov.json --
-{"Replace": {"main.goty": "main.txt"}}
+{"Replace": {"main.gty": "main.txt"}}
 -- want/stderr --
 # example.com/m
 ./main.txt:6:2: declared and not used: x

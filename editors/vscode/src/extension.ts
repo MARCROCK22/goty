@@ -21,7 +21,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				const goty = findTool('goty', vscode.workspace.getConfiguration('goty').get<string>('path'));
 				if (!goty) {
 					void vscode.window.showWarningMessage(
-						'Goty: goty not found, so Delve builds without the .goty files. Install it with go install, or set goty.path.',
+						'Goty: goty not found, so Delve builds without the .gty files. Install it with go install, or set goty.path.',
 					);
 					return undefined;
 				}
@@ -37,7 +37,7 @@ export async function deactivate(): Promise<void> {
 	await client?.stop();
 }
 
-// startClient runs goty-lsp for the .go and .goty files: one gopls serves both.
+// startClient runs goty-lsp for the .go and .gty files: one gopls serves both.
 async function startClient(): Promise<void> {
 	const lsp = findTool('goty-lsp', vscode.workspace.getConfiguration('goty').get<string>('lspPath'));
 	if (!lsp) {
@@ -82,7 +82,7 @@ async function waitForOtherGopls(): Promise<void> {
 		}
 		if (Date.now() > deadline) {
 			void vscode.window.showWarningMessage(
-				"Goty: another gopls client (vscode-go's?) is running; its .go diagnostics will repeat goty-lsp's, without the .goty files.",
+				"Goty: another gopls client (vscode-go's?) is running; its .go diagnostics will repeat goty-lsp's, without the .gty files.",
 			);
 			return;
 		}
@@ -91,7 +91,7 @@ async function waitForOtherGopls(): Promise<void> {
 }
 
 // turnOffGoLanguageServer turns off vscode-go's language server in this
-// workspace when it has .goty files: goty-lsp serves its .go files too, and
+// workspace when it has .gty files: goty-lsp serves its .go files too, and
 // two gopls would report everything twice. vscode-go formats .go files itself
 // then, and VS Code does not format them on save until one of the two is the
 // formatter, so it also chooses goty-lsp if nothing is chosen.
@@ -109,7 +109,7 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	if (!serves && !formats) {
 		return;
 	}
-	const goty = await vscode.workspace.findFiles('**/*.goty', '**/{node_modules,vendor,testdata}/**', 1);
+	const goty = await vscode.workspace.findFiles('**/*.gty', '**/{node_modules,vendor,testdata}/**', 1);
 	if (goty.length === 0) {
 		return;
 	}
@@ -119,7 +119,7 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	if (serves) {
 		await go.update('useLanguageServer', false, vscode.ConfigurationTarget.Workspace);
 		void vscode.window.showInformationMessage(
-			"Goty: turned off the Go extension's language server in this workspace (go.useLanguageServer); goty-lsp serves the .go and .goty files.",
+			"Goty: turned off the Go extension's language server in this workspace (go.useLanguageServer); goty-lsp serves the .go and .gty files.",
 		);
 	}
 }

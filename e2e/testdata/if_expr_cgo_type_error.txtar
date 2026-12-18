@@ -6,7 +6,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- bad.goty --
+-- bad.gty --
 package bad
 
 // static int one(void) { return 1; }
@@ -21,5 +21,5 @@ func f(ok bool) {
 -- want/stdout --
 -- want/stderr --
 # example.com/m
-./bad.goty:8:14: cannot use n (variable of int32 type C.int) as int value in variable declaration
-./bad.goty:9:7: the branches of the if expression have different types: int and C.int
+./bad.gty:8:14: cannot use n (variable of int32 type C.int) as int value in variable declaration
+./bad.gty:9:7: the branches of the if expression have different types: int and C.int

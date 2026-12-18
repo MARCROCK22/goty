@@ -1,4 +1,4 @@
-# Without .goty files or gofmt's flags, it is go fmt that runs.
+# Without .gty files or gofmt's flags, it is go fmt that runs.
 goty fmt -n .
 -- go.mod --
 module example.com/m

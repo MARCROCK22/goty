@@ -24,7 +24,7 @@ import (
 	"goty/internal/transpile"
 )
 
-// overlay is a translated set of .goty files ready to hand to the go command.
+// overlay is a translated set of .gty files ready to hand to the go command.
 type overlay struct {
 	path    string   // the overlay JSON file, for -overlay
 	dir     string   // temporary directory holding path and the translated files
@@ -36,7 +36,7 @@ type overlay struct {
 	errors []string
 }
 
-// translated is a .goty file of an overlay.
+// translated is a .gty file of an overlay.
 type translated struct {
 	goty   string // its path
 	source string // the file with its contents: see userOverlay.source
@@ -70,13 +70,13 @@ type overlayJSON struct {
 	Replace map[string]string
 }
 
-// prepareOverlay finds the .goty files the go command may need, translates
+// prepareOverlay finds the .gty files the go command may need, translates
 // them into a temporary directory and writes the overlay JSON that maps each
 // virtual .go path to its translation. It returns nil when there is nothing to
 // translate, in which case the go command must run unchanged.
 //
 // workDir is the directory the go command runs in (after -C). The files come
-// from two places: the .goty files named on the command line, and every .goty
+// from two places: the .gty files named on the command line, and every .gty
 // file in the main module or workspace modules, so that imported packages
 // written in goty build too. Files are looked up as the go command would with
 // the user's -overlay, if any: see userOverlay.
@@ -179,7 +179,7 @@ func (ov *overlay) finish(t *typer) error {
 			continue
 		}
 		pending = append(pending, f)
-		if f.kind == typedKind && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.goty")) {
+		if f.kind == typedKind && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.gty")) {
 			needTypes = append(needTypes, goName(f.goty))
 		}
 	}
@@ -220,7 +220,7 @@ func (ov *overlay) finish(t *typer) error {
 		if r.Errors != nil {
 			var stubErrors []transpile.StubError
 			for _, e := range r.Errors {
-				if !strings.HasSuffix(f.goty, "_test.goty") {
+				if !strings.HasSuffix(f.goty, "_test.gty") {
 					if reported[e] {
 						continue
 					}
@@ -260,22 +260,22 @@ func shortenPaths(dir, msg string) string {
 	return strings.Join(lines, "\n")
 }
 
-// sources are the .goty files a command may need.
+// sources are the .gty files a command may need.
 type sources struct {
 	user    userOverlay
 	paths   []string // sorted
 	modules []string // directories of the main modules
 }
 
-// findSources finds the .goty files for a go command that runs in workDir:
+// findSources finds the .gty files for a go command that runs in workDir:
 // see prepareOverlay. fileArgs are the ones named on the command line, and
 // overlayFile is the user's -overlay file, or "".
 func findSources(goBin, workDir string, fileArgs []string, overlayFile string, env []string) (*sources, error) {
 	user, userErr := readUserOverlay(workDir, overlayFile)
-	// With an unusable -overlay file, look for .goty files on disk only. If
+	// With an unusable -overlay file, look for .gty files on disk only. If
 	// there are none, go runs unchanged and reports the problem itself.
 
-	files := make(map[string]bool) // absolute paths of .goty files
+	files := make(map[string]bool) // absolute paths of .gty files
 	for _, arg := range fileArgs {
 		path := arg
 		if !filepath.IsAbs(path) {
@@ -376,7 +376,7 @@ func parallel(n int, f func(i int)) {
 	wg.Wait()
 }
 
-// translateFile translates the .goty file gotyPath and writes the translation
+// translateFile translates the .gty file gotyPath and writes the translation
 // to path: see write.
 func (set *sources) translateFile(workDir, gotyPath, path string, translate func(*translated) error) (translated, error) {
 	goPath := goName(gotyPath)
@@ -390,7 +390,7 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 		return translated{}, fmt.Errorf("both %s and %s exist; remove one of them",
 			displayPath(workDir, gotyPath), displayPath(workDir, goPath))
 	}
-	// A .goty file from the overlay is translated under the name of its
+	// A .gty file from the overlay is translated under the name of its
 	// backing file, as go compiles a .go file from an overlay: compiler errors
 	// and relative //line directives then refer to the backing file, and go
 	// vet, which reads the sources of cgo packages again from disk by those
@@ -414,7 +414,7 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 	return f, nil
 }
 
-// untranslated returns what stands for the translation of a .goty file where go
+// untranslated returns what stands for the translation of a .gty file where go
 // only looks at the package clause and the imports, which are Go.
 func untranslated(name string, src []byte) *transpile.Result {
 	header := transpile.LineDirective(name)
@@ -429,8 +429,8 @@ func untranslated(name string, src []byte) *transpile.Result {
 // userOverlay is the -overlay file given by the user: its Replace map, with
 // every path made absolute and clean. The go command builds as if each path it
 // replaces exists with the contents of its backing file, or does not exist if
-// the backing path is empty; goty looks for .goty files the same way, so that
-// a .goty file can come from an overlay, as editors send unsaved files. Such a
+// the backing path is empty; goty looks for .gty files the same way, so that
+// a .gty file can come from an overlay, as editors send unsaved files. Such a
 // file is translated under its backing file's name (see prepareOverlay).
 type userOverlay map[string]string
 
@@ -583,9 +583,9 @@ func skippedDir(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor"
 }
 
-// isGotyName reports whether a file with this name is a .goty file the go
+// isGotyName reports whether a file with this name is a .gty file the go
 // command would consider: not one whose name begins with "." or "_".
-func isGotyName(name string) bool { return strings.HasSuffix(name, ".goty") && !isIgnored(name) }
+func isGotyName(name string) bool { return strings.HasSuffix(name, ".gty") && !isIgnored(name) }
 
 func isGoName(name string) bool { return strings.HasSuffix(name, ".go") && !isIgnored(name) }
 

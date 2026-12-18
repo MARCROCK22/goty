@@ -13,11 +13,11 @@ import (
 	"goty/internal/testutil"
 )
 
-// coverModule is a module to measure coverage in. The files ending in .goty
+// coverModule is a module to measure coverage in. The files ending in .gty
 // are .go files for go.
 var coverModule = map[string]string{
 	"go.mod": "module example.com/m\n\ngo 1.22\n",
-	"lib/lib.goty": `// Package lib has statements of all kinds.
+	"lib/lib.gty": `// Package lib has statements of all kinds.
 package lib
 
 import "fmt"
@@ -65,12 +65,12 @@ loop:
 	"cov/README":  "where programs leave their counters\n",
 	"lib/empty.s": "",
 	// tool cover wants Go in every file of the profile.
-	"lib/template.y":      "package lib\n\n\n\n\n\n\n\n\nfunc FromTemplate(b bool) int {\n\tif b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
-	"lib/asm.goty":        "package lib\n\nfunc NotMeasured() // assembly would go here\n",
-	"lib/generated.goty":  "package lib\n\n//line template.y:10\nfunc FromTemplate(b bool) int {\n\tif b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
-	"lib/plain.go":        "package lib\n\nfunc Plain() int { return 1 }\n",
-	"lib/only_plan9.goty": "package lib\n\nfunc Plan9() int { return 1 }\n",
-	"lib/lib_test.goty": `package lib
+	"lib/template.y":     "package lib\n\n\n\n\n\n\n\n\nfunc FromTemplate(b bool) int {\n\tif b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+	"lib/asm.gty":        "package lib\n\nfunc NotMeasured() // assembly would go here\n",
+	"lib/generated.gty":  "package lib\n\n//line template.y:10\nfunc FromTemplate(b bool) int {\n\tif b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+	"lib/plain.go":       "package lib\n\nfunc Plain() int { return 1 }\n",
+	"lib/only_plan9.gty": "package lib\n\nfunc Plan9() int { return 1 }\n",
+	"lib/lib_test.gty": `package lib
 
 import "testing"
 
@@ -81,7 +81,7 @@ func TestAdd(t *testing.T) {
 	FromTemplate(true)
 }
 `,
-	"lib/x_test.goty": `package lib_test
+	"lib/x_test.gty": `package lib_test
 
 import (
 	"testing"
@@ -97,8 +97,8 @@ func TestGeneric(t *testing.T) {
 `,
 	"golib/golib.go":      "package golib\n\nfunc F(n int) int {\n\tif n > 0 {\n\t\treturn n\n\t}\n\treturn -n\n}\n",
 	"golib/golib_test.go": "package golib\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F(1) }\n",
-	"untested/u.goty":     "package untested\n\nfunc U() int { return 1 }\n",
-	"main.goty": `package main
+	"untested/u.gty":      "package untested\n\nfunc U() int { return 1 }\n",
+	"main.gty": `package main
 
 import (
 	"fmt"
@@ -117,12 +117,12 @@ func main() {
 	fmt.Println(golib.F(2), lib.Plain(), lib.FromTemplate(false))
 }
 `,
-	"main_test.goty": "package main\n\nimport \"testing\"\n\nfunc TestMain_(t *testing.T) { main() }\n",
+	"main_test.gty": "package main\n\nimport \"testing\"\n\nfunc TestMain_(t *testing.T) { main() }\n",
 }
 
 var cgoModule = map[string]string{
 	"go.mod": "module example.com/m\n\ngo 1.22\n",
-	"c.goty": `package c
+	"c.gty": `package c
 
 // static int add(int a, int b) { return a + b; }
 import "C"
@@ -134,7 +134,7 @@ func Add(a, b int) int {
 	return int(C.add(C.int(a), C.int(b)))
 }
 `,
-	"c_test.goty": "package c\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Error(\"wrong\")\n\t}\n}\n",
+	"c_test.gty": "package c\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Error(\"wrong\")\n\t}\n}\n",
 }
 
 var (
@@ -178,7 +178,7 @@ func TestCoverageMatchesGo(t *testing.T) {
 	})
 	t.Run("files", func(t *testing.T) {
 		compareWithGo(t, coverModule, cleanCover, []string{
-			"test -coverprofile=files.out lib/lib.goty lib/generated.goty lib/plain.go lib/lib_test.goty",
+			"test -coverprofile=files.out lib/lib.gty lib/generated.gty lib/plain.go lib/lib_test.gty",
 		}, "files.out")
 	})
 	t.Run("program", func(t *testing.T) {
@@ -456,7 +456,7 @@ func TestCoverageIfExpr(t *testing.T) {
 
 func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 40, "22", "25", "27", "32", "37") }
 
-// checkCoverage checks the coverage of source, a file m.goty with a function f
+// checkCoverage checks the coverage of source, a file m.gty with a function f
 // that has calls of hit, as many as it says. Those that are in no block, outside
 // functions or after the first block inside the same statement, are outside.
 func checkCoverage(t *testing.T, source string, wantCalls int, outside ...string) {
@@ -464,7 +464,7 @@ func checkCoverage(t *testing.T, source string, wantCalls int, outside ...string
 	work := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"m.goty": source,
+		"m.gty":  source,
 		"hit.go": "package m\n\nvar hits = map[int]int{}\n\nfunc hit[T any](n int, v T) T {\n\thits[n]++\n\treturn v\n}\n",
 		"m_test.go": `package m
 
@@ -515,7 +515,7 @@ func Test(t *testing.T) {
 		t.Fatal(err)
 	}
 	var blocks []*block
-	for _, m := range regexp.MustCompile(`(?m)^example\.com/m/m\.goty:(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$`).FindAllStringSubmatch(string(data), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^example\.com/m/m\.gty:(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$`).FindAllStringSubmatch(string(data), -1) {
 		n := make([]int, 4)
 		for i := range n {
 			n[i], _ = strconv.Atoi(m[i+1])
@@ -560,7 +560,7 @@ func Test(t *testing.T) {
 		t.Errorf("there are %d calls", calls)
 	}
 
-	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.goty:") || !strings.Contains(out, "use") {
+	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.gty:") || !strings.Contains(out, "use") {
 		t.Errorf("tool cover -func:\n%s", out)
 	}
 	run("tool", "cover", "-html=c.out", "-o", "c.html")
@@ -575,10 +575,10 @@ func TestCoverageCache(t *testing.T) {
 	writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
 	writeFile(t, filepath.Join(work, "m_test.go"), "package m\n\nimport \"testing\"\n\nfunc Test(t *testing.T) { f(true) }\n")
 	for _, tt := range []struct{ src, block string }{
-		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2 }\n}\n", "m.goty:4.31,4.34 1 0"},
-		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2    }\n}\n", "m.goty:4.31,4.37 1 0"},
+		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2 }\n}\n", "m.gty:4.31,4.34 1 0"},
+		{"package m\n\nfunc f(a bool) int {\n\treturn 1 + if a { 1 } else { 2    }\n}\n", "m.gty:4.31,4.37 1 0"},
 	} {
-		writeFile(t, filepath.Join(work, "m.goty"), tt.src)
+		writeFile(t, filepath.Join(work, "m.gty"), tt.src)
 		cmd := exec.Command(gotyBin, "test", "-coverprofile=c.out", ".")
 		cmd.Dir = work
 		cmd.Env = baseEnv()

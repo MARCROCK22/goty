@@ -1,8 +1,8 @@
 # A program's non-zero exit is reported the way go run reports it:
 # "exit status N" on stderr and exit code 1.
-goty run main.goty
+goty run main.gty
 exit 1
--- main.goty --
+-- main.gty --
 package main
 
 import "os"

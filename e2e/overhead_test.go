@@ -14,7 +14,7 @@ import (
 
 // TestOverhead measures what goty adds to go build and go test. It runs the
 // same commands with go on a module, with goty on the same module, and with
-// goty on a copy of the module where every file is a .goty file, and on another
+// goty on a copy of the module where every file is a .gty file, and on another
 // where the translation of each one depends on types too, taking turns, and
 // prints the median times. It runs only with GOTY_OVERHEAD=1;
 // GOTY_OVERHEAD_N sets the number of rounds.
@@ -34,8 +34,8 @@ func TestOverhead(t *testing.T) {
 	}{
 		{name: "go, .go", tool: "go", ext: ".go"},
 		{name: "goty, .go", tool: gotyBin, ext: ".go"},
-		{name: "goty, .goty", tool: gotyBin, ext: ".goty"},
-		{name: "goty, .goty with types", tool: gotyBin, ext: ".goty", typed: true},
+		{name: "goty, .gty", tool: gotyBin, ext: ".gty"},
+		{name: "goty, .gty with types", tool: gotyBin, ext: ".gty", typed: true},
 	}
 	for i := range runs {
 		runs[i].dir = t.TempDir()

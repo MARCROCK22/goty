@@ -403,7 +403,7 @@ func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
 	t.Helper()
 	fset := token.NewFileSet()
 	var errs []string
-	f, err := parser.ParseFile(fset, "p.goty", src, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, "p.gty", src, parser.SkipObjectResolution)
 	if err != nil {
 		return checkedFile{}, []string{err.Error()}
 	}

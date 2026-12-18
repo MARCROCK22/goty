@@ -1,4 +1,4 @@
-# A plain Go module without .goty files: goty must behave exactly like go.
+# A plain Go module without .gty files: goty must behave exactly like go.
 goty run .
 -- go.mod --
 module example.com/plain

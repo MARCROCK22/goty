@@ -5,7 +5,7 @@ goty run .
 module example.com/m
 
 go 1.27
--- main.goty --
+-- main.gty --
 package main
 
 /*

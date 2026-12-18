@@ -1,4 +1,4 @@
-//line bom.goty:1:1
+//line bom.gty:1:1
 package bom
 
 // A leading byte order mark is legal Go; the translation must drop it so

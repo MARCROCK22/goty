@@ -3,7 +3,7 @@ package driver
 import "strings"
 
 // overlayCommands are the go commands that load packages and accept the
-// -overlay flag. goty translates .goty files only for these; every other
+// -overlay flag. goty translates .gty files only for these; every other
 // command (env, version, mod edit, ...) is passed to go untouched. Two-word
 // commands are mod and work subcommands. fix, generate and clean accept
 // -overlay too, but would act on the virtual files: they stay untouched. For
@@ -68,11 +68,11 @@ type invocation struct {
 	userOverlay string   // value of a -overlay flag given by the user, or ""
 	toolexec    *string  // value of a -toolexec flag given by the user, or nil
 	cover       bool     // the flags turn coverage on
-	gotyFiles   []int    // indexes into args of the .goty file arguments
+	gotyFiles   []int    // indexes into args of the .gty file arguments
 }
 
 // parse splits the arguments that follow sub the way the go command reads
-// them, and records where the .goty file arguments are.
+// them, and records where the .gty file arguments are.
 //
 // The rules follow cmd/go:
 //   - -C must be the first flag.
@@ -81,7 +81,7 @@ type invocation struct {
 //   - test and vet accept flags after the package arguments; test passes
 //     everything after -args to the test binary untouched.
 //   - run takes the leading arguments ending in .go as source files and treats
-//     the rest as the program's own arguments; goty extends that to .goty.
+//     the rest as the program's own arguments; goty extends that to .gty.
 func parse(sub string, args []string) *invocation {
 	inv := &invocation{sub: sub}
 	extra := commandValueFlags[sub]
@@ -155,14 +155,14 @@ func parse(sub string, args []string) *invocation {
 		// a is a positional argument.
 		switch {
 		case sub == "run":
-			if runFiles && (strings.HasSuffix(a, ".go") || strings.HasSuffix(a, ".goty")) {
-				if strings.HasSuffix(a, ".goty") {
+			if runFiles && (strings.HasSuffix(a, ".go") || strings.HasSuffix(a, ".gty")) {
+				if strings.HasSuffix(a, ".gty") {
 					inv.gotyFiles = append(inv.gotyFiles, len(out))
 				}
 			} else {
 				runFiles = false
 			}
-		case strings.HasSuffix(a, ".goty"):
+		case strings.HasSuffix(a, ".gty"):
 			inv.gotyFiles = append(inv.gotyFiles, len(out))
 		}
 		out = append(out, a)
@@ -173,7 +173,7 @@ func parse(sub string, args []string) *invocation {
 
 // command returns the arguments for the go command: the subcommand, the -C
 // flag if any (it must stay first), -overlay=overlayPath, the -toolexec flag
-// if any, and the remaining arguments with each .goty file argument renamed to
+// if any, and the remaining arguments with each .gty file argument renamed to
 // its .go counterpart.
 func (inv *invocation) command(overlayPath string) []string {
 	cmd := make([]string, 0, len(inv.args)+4)
@@ -191,7 +191,7 @@ func (inv *invocation) command(overlayPath string) []string {
 	return append(cmd, rest...)
 }
 
-// fileArgs returns the .goty file arguments as written on the command line.
+// fileArgs returns the .gty file arguments as written on the command line.
 func (inv *invocation) fileArgs() []string {
 	files := make([]string, len(inv.gotyFiles))
 	for i, idx := range inv.gotyFiles {
@@ -200,11 +200,11 @@ func (inv *invocation) fileArgs() []string {
 	return files
 }
 
-// goName maps a .goty file name to the .go name the go command sees. Keeping
+// goName maps a .gty file name to the .go name the go command sees. Keeping
 // the base name intact preserves the _test, _GOOS and _GOARCH suffixes that
 // the go command reads from file names.
 func goName(gotyName string) string {
-	return strings.TrimSuffix(gotyName, ".goty") + ".go"
+	return strings.TrimSuffix(gotyName, ".gty") + ".go"
 }
 
 // splitFlag reports whether a looks like a flag to Go's flag package and, if

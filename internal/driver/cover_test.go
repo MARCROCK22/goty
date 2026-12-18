@@ -32,7 +32,7 @@ func TestRunToolBadArguments(t *testing.T) {
 // that coverWith writes: the source, and the translation without its //line
 // directive.
 func TestCoverSources(t *testing.T) {
-	goty := filepath.Join(t.TempDir(), "a.goty")
+	goty := filepath.Join(t.TempDir(), "a.gty")
 	virtual := goName(goty)
 	const src = "package a\n\nfunc f() {\n\tx? // why\n}\n"
 	x := strings.Index(src, "x?")
@@ -54,7 +54,7 @@ func TestCoverSources(t *testing.T) {
 	}}}
 	overlayData, err := json.Marshal(overlayJSON{Replace: map[string]string{
 		virtual: ov.files[0].path,
-		goName(filepath.Join(filepath.Dir(goty), "user.goty")): filepath.Join(filepath.Dir(goty), "elsewhere.go"),
+		goName(filepath.Join(filepath.Dir(goty), "user.gty")): filepath.Join(filepath.Dir(goty), "elsewhere.go"),
 	}})
 	if err != nil {
 		t.Fatal(err)

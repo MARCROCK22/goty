@@ -9,14 +9,14 @@ suite('goty', () => {
 		await ext.activate();
 	});
 
-	test('.goty files are in the goty language', async () => {
-		const doc = await vscode.workspace.openTextDocument(file('lib.goty'));
+	test('.gty files are in the goty language', async () => {
+		const doc = await vscode.workspace.openTextDocument(file('lib.gty'));
 		assert.strictEqual(doc.languageId, 'goty');
 	});
 
-	test('a .goty file nobody opened gets its errors', async () => {
-		const diags = await waitFor('diagnostics on bad/bad.goty', () => {
-			const d = vscode.languages.getDiagnostics(file('bad/bad.goty'));
+	test('a .gty file nobody opened gets its errors', async () => {
+		const diags = await waitFor('diagnostics on bad/bad.gty', () => {
+			const d = vscode.languages.getDiagnostics(file('bad/bad.gty'));
 			return d.length > 0 ? d : undefined;
 		});
 		assert.strictEqual(diags.length, 1, JSON.stringify(diags));
@@ -24,7 +24,7 @@ suite('goty', () => {
 		assert.strictEqual(diags[0].range.start.line, 2);
 	});
 
-	test('a .go file sees what a .goty file declares', async () => {
+	test('a .go file sees what a .gty file declares', async () => {
 		const use = await vscode.workspace.openTextDocument(file('use.go'));
 		await vscode.window.showTextDocument(use);
 		const atGreet = new vscode.Position(2, 28); // in Greet("x")
@@ -45,9 +45,9 @@ suite('goty', () => {
 			atGreet,
 		);
 		const targets = defs.map((d) => ('targetUri' in d ? d.targetUri : d.uri).fsPath);
-		assert.deepStrictEqual(targets, [file('lib.goty').fsPath]);
+		assert.deepStrictEqual(targets, [file('lib.gty').fsPath]);
 
-		// Without the .goty files, Greet would be undefined; a second gopls
+		// Without the .gty files, Greet would be undefined; a second gopls
 		// (vscode-go's) would say so.
 		let errors: string[] = [];
 		await waitFor('use.go without errors', () => {
@@ -59,9 +59,9 @@ suite('goty', () => {
 		}).catch((err) => assert.fail(`${err}; errors: ${errors.join('; ')}`));
 	});
 
-	test('.goty files are formatted as goty fmt does', async () => {
-		const doc = await vscode.workspace.openTextDocument(file('unformatted.goty'));
-		const edits = await waitFor('the edits that format unformatted.goty', async () => {
+	test('.gty files are formatted as goty fmt does', async () => {
+		const doc = await vscode.workspace.openTextDocument(file('unformatted.gty'));
+		const edits = await waitFor('the edits that format unformatted.gty', async () => {
 			const e = await vscode.commands.executeCommand<vscode.TextEdit[]>('vscode.executeFormatDocumentProvider', doc.uri, {
 				insertSpaces: false,
 				tabSize: 4,
@@ -110,11 +110,11 @@ suite('goty', () => {
 		}
 	}
 
-	test('saving a .goty file formats it, whatever formats the other files', async () => {
+	test('saving a .gty file formats it, whatever formats the other files', async () => {
 		const config = vscode.workspace.getConfiguration('editor');
 		await config.update('defaultFormatter', 'vscode.json-language-features', vscode.ConfigurationTarget.Global);
 		try {
-			await savesFormatted(file('unformatted.goty'), 'package m\n\nfunc unformatted() int { return 1 }\n\nvar _ = 1\n');
+			await savesFormatted(file('unformatted.gty'), 'package m\n\nfunc unformatted() int { return 1 }\n\nvar _ = 1\n');
 		} finally {
 			await config.update('defaultFormatter', undefined, vscode.ConfigurationTarget.Global);
 		}

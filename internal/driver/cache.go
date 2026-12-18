@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// A fileKind is what goty remembers of a .goty file from one command to the
+// A fileKind is what goty remembers of a .gty file from one command to the
 // next, so that it does not parse again every file of a project each time.
 type fileKind byte
 

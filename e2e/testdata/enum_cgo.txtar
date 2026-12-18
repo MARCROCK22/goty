@@ -5,7 +5,7 @@ goty run .
 module example.com/m
 
 go 1.27
--- clib/clib.goty --
+-- clib/clib.gty --
 package clib
 
 /*
@@ -36,7 +36,7 @@ func (s Shape) X() int {
 		Nothing => 0
 	}
 }
--- main.goty --
+-- main.gty --
 package main
 
 import (

@@ -1,6 +1,6 @@
-# .goty files in a -overlay given by the user count as if they were on disk,
-# like any file in a go overlay: main.goty exists only in the overlay, and
-# msg.goty takes the place of msg.go, which the overlay deletes.
+# .gty files in a -overlay given by the user count as if they were on disk,
+# like any file in a go overlay: main.gty exists only in the overlay, and
+# msg.gty takes the place of msg.go, which the overlay deletes.
 goty run -overlay ov.json .
 -- go.mod --
 module example.com/m
@@ -18,11 +18,11 @@ func main() {
 package main
 
 const message = "msg.go, deleted by the overlay"
--- msg.goty --
+-- msg.gty --
 package main
 
-const message = "msg.goty"
+const message = "msg.gty"
 -- ov.json --
-{"Replace": {"main.goty": "main.txt", "msg.go": ""}}
+{"Replace": {"main.gty": "main.txt", "msg.go": ""}}
 -- want/stdout --
-msg.goty
+msg.gty

@@ -54,21 +54,21 @@ func readOverlay(t *testing.T, ov *overlay) map[string]string {
 func TestFindGotyFilesSkipsWhatGoSkips(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"go.mod":                  "module example.com/m\n",
-		"main.goty":               "",
-		"pkg/a.goty":              "",
-		"pkg/deep/b_test.goty":    "",
-		"pkg/c.go":                "",
-		"pkg/notes.txt":           "",
-		"_hidden/x.goty":          "",
-		".git/y.goty":             "",
-		"testdata/z.goty":         "",
-		"vendor/v/w.goty":         "",
-		"nested/go.mod":           "module example.com/nested\n",
-		"nested/n.goty":           "",
-		"pkg/_ignored.goty":       "",
-		"pkg/.dotfile.goty":       "",
-		"pkg/dir.goty/inside.txt": "",
+		"go.mod":                 "module example.com/m\n",
+		"main.gty":               "",
+		"pkg/a.gty":              "",
+		"pkg/deep/b_test.gty":    "",
+		"pkg/c.go":               "",
+		"pkg/notes.txt":          "",
+		"_hidden/x.gty":          "",
+		".git/y.gty":             "",
+		"testdata/z.gty":         "",
+		"vendor/v/w.gty":         "",
+		"nested/go.mod":          "module example.com/nested\n",
+		"nested/n.gty":           "",
+		"pkg/_ignored.gty":       "",
+		"pkg/.dotfile.gty":       "",
+		"pkg/dir.gty/inside.txt": "",
 	})
 	files := make(map[string]bool)
 	if err := findFiles(root, nil, isGotyName, files); err != nil {
@@ -80,7 +80,7 @@ func TestFindGotyFilesSkipsWhatGoSkips(t *testing.T) {
 		got = append(got, filepath.ToSlash(rel))
 	}
 	sort.Strings(got)
-	want := []string{"main.goty", "pkg/a.goty", "pkg/deep/b_test.goty"}
+	want := []string{"main.gty", "pkg/a.gty", "pkg/deep/b_test.gty"}
 	if !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
 	}
@@ -91,8 +91,8 @@ func TestPrepareOverlayTranslatesModuleFiles(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.21\n",
-		"main.goty":    "package main\n\nfunc main() {}\n",
-		"lib/lib.goty": "\xEF\xBB\xBFpackage lib\n",
+		"main.gty":     "package main\n\nfunc main() {}\n",
+		"lib/lib.gty":  "\xEF\xBB\xBFpackage lib\n",
 		"lib/plain.go": "package lib\n",
 	})
 	inv := parse("build", []string{"./..."})
@@ -101,7 +101,7 @@ func TestPrepareOverlayTranslatesModuleFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ov == nil {
-		t.Fatal("got no overlay, want one for the two .goty files")
+		t.Fatal("got no overlay, want one for the two .gty files")
 	}
 	defer ov.remove()
 
@@ -110,7 +110,7 @@ func TestPrepareOverlayTranslatesModuleFiles(t *testing.T) {
 		t.Fatalf("overlay has %d entries, want 2: %v", len(replace), replace)
 	}
 	for _, name := range []string{"main", "lib/lib"} {
-		gotyPath := filepath.Join(root, filepath.FromSlash(name)+".goty")
+		gotyPath := filepath.Join(root, filepath.FromSlash(name)+".gty")
 		goPath := filepath.Join(root, filepath.FromSlash(name)+".go")
 		translated, ok := replace[goPath]
 		if !ok {
@@ -148,15 +148,15 @@ func TestPrepareOverlayNothingToDo(t *testing.T) {
 	}
 	if ov != nil {
 		ov.remove()
-		t.Fatal("got an overlay for a module without .goty files")
+		t.Fatal("got an overlay for a module without .gty files")
 	}
 }
 
 func TestPrepareOverlayFileArgOutsideModule(t *testing.T) {
 	goBin := goBinary(t)
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"hello.goty": "package main\n\nfunc main() {}\n"})
-	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"hello.goty"}), os.Environ(), io.Discard)
+	writeTree(t, dir, map[string]string{"hello.gty": "package main\n\nfunc main() {}\n"})
+	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"hello.gty"}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,32 +179,32 @@ func TestPrepareOverlayErrors(t *testing.T) {
 	}{
 		{
 			name:    "go and goty file with the same name",
-			files:   map[string]string{"go.mod": "module example.com/m\n", "a.goty": "package m\n", "a.go": "package m\n"},
+			files:   map[string]string{"go.mod": "module example.com/m\n", "a.gty": "package m\n", "a.go": "package m\n"},
 			cmdline: []string{"build", "."},
-			wantErr: "both a.goty and a.go exist",
+			wantErr: "both a.gty and a.go exist",
 		},
 		{
 			name:    "missing file argument",
 			files:   map[string]string{"x.txt": ""},
-			cmdline: []string{"run", "nope.goty"},
-			wantErr: "nope.goty: " + testutil.NotExist(),
+			cmdline: []string{"run", "nope.gty"},
+			wantErr: "nope.gty: " + testutil.NotExist(),
 		},
 		{
 			name:    "directory as file argument",
-			files:   map[string]string{"dir.goty/x.txt": ""},
-			cmdline: []string{"run", "dir.goty"},
-			wantErr: "dir.goty is not a regular file",
+			files:   map[string]string{"dir.gty/x.txt": ""},
+			cmdline: []string{"run", "dir.gty"},
+			wantErr: "dir.gty is not a regular file",
 		},
 		{
 			name: "user overlay replaces a translated path",
 			files: map[string]string{
 				"go.mod":   "module example.com/m\n",
-				"a.goty":   "package m\n",
+				"a.gty":    "package m\n",
 				"ov.json":  `{"Replace": {"a.go": "other.go"}}`,
 				"other.go": "package m\n",
 			},
 			cmdline: []string{"build", "-overlay=ov.json", "."},
-			wantErr: "-overlay file also replaces a.go, the translation of a.goty",
+			wantErr: "-overlay file also replaces a.go, the translation of a.gty",
 		},
 		{
 			name: "user overlay provides a goty file whose go name exists",
@@ -212,10 +212,10 @@ func TestPrepareOverlayErrors(t *testing.T) {
 				"go.mod":  "module example.com/m\n",
 				"a.go":    "package m\n",
 				"a.txt":   "package m\n",
-				"ov.json": `{"Replace": {"a.goty": "a.txt"}}`,
+				"ov.json": `{"Replace": {"a.gty": "a.txt"}}`,
 			},
 			cmdline: []string{"build", "-overlay=ov.json", "."},
-			wantErr: "both a.goty and a.go exist",
+			wantErr: "both a.gty and a.go exist",
 		},
 		{
 			name: "user overlay provides both a goty file and its go name",
@@ -223,29 +223,29 @@ func TestPrepareOverlayErrors(t *testing.T) {
 				"go.mod":  "module example.com/m\n",
 				"a.txt":   "package m\n",
 				"b.txt":   "package m\n",
-				"ov.json": `{"Replace": {"a.goty": "a.txt", "a.go": "b.txt"}}`,
+				"ov.json": `{"Replace": {"a.gty": "a.txt", "a.go": "b.txt"}}`,
 			},
 			cmdline: []string{"build", "-overlay=ov.json", "."},
-			wantErr: "-overlay file also replaces a.go, the translation of a.goty",
+			wantErr: "-overlay file also replaces a.go, the translation of a.gty",
 		},
 		{
 			name: "file argument deleted by the user overlay",
 			files: map[string]string{
-				"x.goty":  "package main\n",
-				"ov.json": `{"Replace": {"x.goty": ""}}`,
+				"x.gty":   "package main\n",
+				"ov.json": `{"Replace": {"x.gty": ""}}`,
 			},
-			cmdline: []string{"run", "-overlay=ov.json", "x.goty"},
-			wantErr: "stat x.goty: file does not exist",
+			cmdline: []string{"run", "-overlay=ov.json", "x.gty"},
+			wantErr: "stat x.gty: file does not exist",
 		},
 		{
 			name:    "unreadable user overlay",
-			files:   map[string]string{"go.mod": "module example.com/m\n", "a.goty": "package m\n"},
+			files:   map[string]string{"go.mod": "module example.com/m\n", "a.gty": "package m\n"},
 			cmdline: []string{"build", "-overlay=missing.json", "."},
 			wantErr: "reading -overlay file",
 		},
 		{
 			name:    "invalid user overlay",
-			files:   map[string]string{"go.mod": "module example.com/m\n", "a.goty": "package m\n", "ov.json": "{"},
+			files:   map[string]string{"go.mod": "module example.com/m\n", "a.gty": "package m\n", "ov.json": "{"},
 			cmdline: []string{"build", "-overlay=ov.json", "."},
 			wantErr: "parsing -overlay file ov.json",
 		},
@@ -270,7 +270,7 @@ func TestPrepareOverlayMergesUserOverlay(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n",
-		"a.goty":      "package m\n",
+		"a.gty":       "package m\n",
 		"b.go":        "package m\n",
 		"b_alt.go.in": "package m\n\nvar Alt = true\n",
 		"ov.json":     `{"Replace": {"b.go": "b_alt.go.in", "gone.go": ""}}`,
@@ -292,43 +292,43 @@ func TestPrepareOverlayMergesUserOverlay(t *testing.T) {
 	}
 }
 
-// TestPrepareOverlayGotyFilesFromUserOverlay checks that .goty files in the
+// TestPrepareOverlayGotyFilesFromUserOverlay checks that .gty files in the
 // user's -overlay count as if they were on disk, as every file in an overlay
-// does for the go command: a .goty path the overlay replaces exists with the
+// does for the go command: a .gty path the overlay replaces exists with the
 // backing file's contents, one it maps to "" does not exist, and a .go path it
-// maps to "" leaves room for the translation of the .goty file.
+// maps to "" leaves room for the translation of the .gty file.
 func TestPrepareOverlayGotyFilesFromUserOverlay(t *testing.T) {
 	goBin := goBinary(t)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"go.mod":            "module example.com/m\n\ngo 1.21\n",
-		"renamed.go":        "package m\n\nvar Renamed = 1\n",
-		"deleted.goty":      "package m\n",
-		"nested/go.mod":     "module example.com/nested\n",
-		"b/virtual.txt":     "package m\n\nvar Virtual = 1\n",
-		"b/renamed.txt":     "package m\n\nvar Renamed = 2\n",
-		"b/sub.txt":         "package sub\n",
-		"b/mod.txt":         "module example.com/viaoverlay\n",
-		"b/ignored.txt":     "package ignored\n",
-		"../outside/o.goty": "",
+		"go.mod":           "module example.com/m\n\ngo 1.21\n",
+		"renamed.go":       "package m\n\nvar Renamed = 1\n",
+		"deleted.gty":      "package m\n",
+		"nested/go.mod":    "module example.com/nested\n",
+		"b/virtual.txt":    "package m\n\nvar Virtual = 1\n",
+		"b/renamed.txt":    "package m\n\nvar Renamed = 2\n",
+		"b/sub.txt":        "package sub\n",
+		"b/mod.txt":        "module example.com/viaoverlay\n",
+		"b/ignored.txt":    "package ignored\n",
+		"../outside/o.gty": "",
 	})
 	replace := map[string]string{
-		"virtual.goty":        "b/virtual.txt",
-		"renamed.go":          "",
-		"renamed.goty":        "b/renamed.txt",
-		"deleted.goty":        "",
-		"newdir/sub/sub.goty": "b/sub.txt", // in a directory that exists only in the overlay
-		"testdata/t.goty":     "b/ignored.txt",
-		"vendor/v/v.goty":     "b/ignored.txt",
-		"_x/x.goty":           "b/ignored.txt",
-		".git/g.goty":         "b/ignored.txt",
-		"pkg/_y.goty":         "b/ignored.txt",
-		"pkg/.z.goty":         "b/ignored.txt",
-		"nested/n.goty":       "b/ignored.txt", // nested module on disk
-		"viaoverlay/go.mod":   "b/mod.txt",
-		"viaoverlay/m.goty":   "b/ignored.txt", // nested module through the overlay
-		"../outside/out.goty": "b/ignored.txt", // outside the main module
-		"notgoty/readme.txt":  "b/ignored.txt",
+		"virtual.gty":        "b/virtual.txt",
+		"renamed.go":         "",
+		"renamed.gty":        "b/renamed.txt",
+		"deleted.gty":        "",
+		"newdir/sub/sub.gty": "b/sub.txt", // in a directory that exists only in the overlay
+		"testdata/t.gty":     "b/ignored.txt",
+		"vendor/v/v.gty":     "b/ignored.txt",
+		"_x/x.gty":           "b/ignored.txt",
+		".git/g.gty":         "b/ignored.txt",
+		"pkg/_y.gty":         "b/ignored.txt",
+		"pkg/.z.gty":         "b/ignored.txt",
+		"nested/n.gty":       "b/ignored.txt", // nested module on disk
+		"viaoverlay/go.mod":  "b/mod.txt",
+		"viaoverlay/m.gty":   "b/ignored.txt", // nested module through the overlay
+		"../outside/out.gty": "b/ignored.txt", // outside the main module
+		"notgoty/readme.txt": "b/ignored.txt",
 	}
 	data, err := json.Marshal(overlayJSON{Replace: replace})
 	if err != nil {
@@ -362,9 +362,9 @@ func TestPrepareOverlayGotyFilesFromUserOverlay(t *testing.T) {
 		}
 	}
 
-	// A .goty file from the overlay is translated under the name of its
+	// A .gty file from the overlay is translated under the name of its
 	// backing file.
-	translated := map[string]string{ // .go path -> backing file of the .goty file
+	translated := map[string]string{ // .go path -> backing file of the .gty file
 		"virtual.go":        "b/virtual.txt",
 		"renamed.go":        "b/renamed.txt",
 		"newdir/sub/sub.go": "b/sub.txt",
@@ -405,9 +405,9 @@ func TestPrepareOverlayFileArgFromUserOverlay(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"hello.txt": "package main\n\nfunc main() {}\n",
-		"ov.json":   `{"Replace": {"hello.goty": "hello.txt"}}`,
+		"ov.json":   `{"Replace": {"hello.gty": "hello.txt"}}`,
 	})
-	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"-overlay=ov.json", "hello.goty"}), os.Environ(), io.Discard)
+	ov, err := prepareOverlay(goBin, dir, parse("run", []string{"-overlay=ov.json", "hello.gty"}), os.Environ(), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,9 +448,9 @@ func TestDisplayPath(t *testing.T) {
 	sep := string(filepath.Separator)
 	dir := sep + filepath.Join("work", "proj")
 	tests := map[string]string{
-		filepath.Join(dir, "a.goty"):           "a.goty",
-		filepath.Join(dir, "sub", "b.goty"):    filepath.Join("sub", "b.goty"),
-		sep + filepath.Join("other", "c.goty"): sep + filepath.Join("other", "c.goty"),
+		filepath.Join(dir, "a.gty"):           "a.gty",
+		filepath.Join(dir, "sub", "b.gty"):    filepath.Join("sub", "b.gty"),
+		sep + filepath.Join("other", "c.gty"): sep + filepath.Join("other", "c.gty"),
 	}
 	for in, want := range tests {
 		if got := displayPath(dir, in); got != want {

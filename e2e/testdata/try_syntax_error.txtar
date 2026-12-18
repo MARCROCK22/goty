@@ -5,7 +5,7 @@ exit 1
 module example.com/m
 
 go 1.27
--- bad.goty --
+-- bad.gty --
 package bad
 
 func f(x error) error {
@@ -14,4 +14,4 @@ func f(x error) error {
 }
 -- want/stderr --
 # example.com/m
-./bad.goty:4:3: syntax error: ? must come after a function call
+./bad.gty:4:3: syntax error: ? must come after a function call
