@@ -249,6 +249,11 @@ var replacements = []replacement{
 		"func (w *Workdir) uriToPath(uri protocol.DocumentURI) string { // goty: see goty_parity.go",
 	},
 	{
+		"internal/test/integration/env.go",
+		"\ta.state.logs = append(a.state.logs, m)\n",
+		"\ta.state.logs = append(a.state.logs, parityLog(m)) // goty\n",
+	},
+	{
 		"internal/test/marker/marker_test.go",
 		"\t\tgotMD = strings.ReplaceAll(gotMD, filepath.ToSlash(abs), \"$WORKDIR\")\n",
 		"\t\tgotMD = strings.ReplaceAll(gotMD, filepath.ToSlash(abs), \"$WORKDIR\")\n" +

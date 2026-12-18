@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"time"
 
+	"golang.org/x/tools/gopls/internal/protocol"
 	"golang.org/x/tools/internal/jsonrpc2"
 	"golang.org/x/tools/internal/jsonrpc2/servertest"
 )
@@ -104,4 +105,15 @@ func ParityNormalize(s string) string {
 		return s
 	}
 	return workdirGoty.ReplaceAllString(s, "${1}.go")
+}
+
+var fileGoty = regexp.MustCompile(`\.gty\b`)
+
+// parityLog does the same in what the server logs, where the tests look for the
+// names of their files.
+func parityLog(m *protocol.LogMessageParams) *protocol.LogMessageParams {
+	if os.Getenv("GOTY_PARITY") != "goty" {
+		return m
+	}
+	return &protocol.LogMessageParams{Type: m.Type, Message: fileGoty.ReplaceAllString(m.Message, ".go")}
 }
