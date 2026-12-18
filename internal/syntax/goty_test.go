@@ -164,11 +164,97 @@ func replaceTry(v reflect.Value) {
 	}
 }
 
+func TestParseMatch(t *testing.T) {
+	for _, tt := range []struct {
+		src  string // an expression
+		err  string // "" if it is valid
+		isGo bool   // it has no syntax of goty, even if it seems so
+	}{
+		{src: `match s { Circle(r) => r; Rect(w, h) => w * h }`},
+		{src: "match s {\n\tCircle(r) => r\n\tRect(w, h) => w * h\n}"},
+		{src: "match s {\n\tCircle(r) => r,\n\tRect(w, h) =>\n\t\tw * h,\n}"},
+		{src: `match n { 200, 201 => "ok"; c if c >= 500 => "bad"; _ => "?" }`},
+		{src: `match n { 1 => a, 2, 3 => b }`},
+		{src: `match s.kind().x[1] { -1 => a; shape.Circle(_) => b; Option[int].Some(x) if x > 0 => c }`},
+		{src: `match match a { 1 => 2; _ => 3 } { 2 => a; _ => b }`},
+		{src: `match if c { a } else { b } { 2 => a; _ => b }`},
+		{src: `match !c { true => a; false => b }`},
+		{src: `match (a, b)`, isGo: true},
+		{src: `match (a) { 1 => T{2}; _ => T{} }.x`},
+		{src: `match (*p) { 1 => a; _ => b }`},
+		{src: `match map[string]int{"a": 1}["a"] { 1 => a; _ => b }`},
+		{src: `match (T{1}) { T{2} => a; _ => b }`},
+		{src: `f(match a { 1 => 2; _ => 3 }, match b { _ => 1 }) + 1`},
+		{src: "func() { match a {\n1 => { return }\n2 => {}\n_ => f()\n} }"},
+		{src: `func() { if match a { 1 => true; _ => false } { } }`},
+		{src: `func() { if match(x) { } }`, isGo: true},
+		{src: `func() { match(x); { } }`, isGo: true},
+		{src: "func() { match(x)\n{ } }", isGo: true},
+		{src: `func() { for match := range match { match, match := match + 1, -match } }`, isGo: true},
+		{src: `func(match int, enum ...string) { type match[match any] struct { match *int "a"; enum } }`, isGo: true},
+		{src: `func() { var match T; match.x = match{1}; enum := 1; goto match; match: enum++ }`, isGo: true},
+		{src: `match s {}`},
+
+		// Line 1 is before the expression.
+		{src: `match s`, err: "2:8: expected '{' after the value to match, found newline"},
+		{src: `match s { 1 }`, err: "2:13: expected '=>', found '}'"},
+		{src: `match s { 1 = 2 }`, err: "2:13: expected '=>', found '='"},
+		{src: `match s { => 2 }`, err: "2:11: expected pattern, found '=>'"},
+		{src: `match s { 1 => 2 3 => 4 }`, err: "2:18: expected ';', newline or '}' after an arm of match, found 3"},
+		{src: `match s { 1 => }`, err: "2:16: expected operand, found '}'"},
+		{src: `match s { 1 => return 1; _ => 2 }`, err: "2:16: a statement in an arm of match must be in {}"},
+		{src: "match s {\n1 => x = 1\n_ => x++\n}", err: "3:6: a statement in an arm of match must be in {} (and 1 more errors)"},
+		{src: "match s {\n\t1 => 2\n\nfunc f() {}", err: "5:1: expected '}' after the arms of match, found 'func'"},
+		{src: `a => b`, err: "2:3: expected ';', found '=>'"},
+	} {
+		checkParse(t, tt.src, tt.err, !tt.isGo)
+	}
+}
+
+func TestParseEnum(t *testing.T) {
+	for _, tt := range []struct{ src, err string }{
+		{src: `enum Level { Debug, Info, Warn, Error }`},
+		{src: "enum Level {\n\tDebug\n\tInfo\n}"},
+		{src: "enum Level {\n\tDebug,\n\tInfo;\n}"},
+		{src: `enum Level { Debug = -4, Info = 0, Warn = 1 << 2 }`},
+		{src: `enum Opcode uint8 { Load; Store }`},
+		{src: `enum Opcode pkg.T { Load }`},
+		{src: `enum Shape { Circle(r float64); Rect(w, h float64); Empty }`},
+		{src: `enum Option[T any] { Some(value T); None }`},
+		{src: "// A\nenum Level { // B\n// C\nDebug // D\n}"},
+
+		{src: `enum {}`, err: "2:6: expected 'IDENT', found '{'"},
+		{src: `enum Level {}`, err: "2:12: an enum must have variants"},
+		{src: `enum Level`, err: "2:11: expected '{' before the variants, found newline"},
+		{src: `enum Level { Debug Info }`, err: "2:20: expected ',', newline or '}' after a variant, found Info"},
+		{src: `enum Level { Debug,, Info }`, err: "2:20: expected 'IDENT', found ','"},
+		{src: `enum Shape { Circle() }`, err: "2:20: a variant without data cannot have ()"},
+		{src: `enum Shape { Circle(float64) }`, err: "2:21: the data of a variant must have names"},
+		{src: `enum Shape { Circle(r ...float64) }`, err: "2:23: invalid use of ..."},
+		{src: `enum Shape { Circle(r float64) = 1 }`, err: "2:32: a variant with data cannot have a value"},
+		{src: "enum Shape {\n\tCircle(r float64)\n\nfunc f() {}", err: "5:1: expected '}' after the variants, found 'func'"},
+		{src: "func f() {\n\tenum Level { Debug }\n}", err: "3:2: enums can only be declared outside functions"},
+	} {
+		checkParseFile(t, tt.src, tt.err, true)
+	}
+}
+
 // checkParse parses an expression and checks the error it gives, if any,
 // whether the parser says that it has goty's syntax, and the positions.
 func checkParse(t *testing.T, src, wantErr string, goty bool) *ast.File {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "", "package p; var _ =\n"+src+"\n", parser.SkipObjectResolution)
+	return checkParseFile(t, " var _ =\n"+src, wantErr, goty)
+}
+
+// checkParseFile is like checkParse for what is after the package clause.
+func checkParseFile(t *testing.T, src, wantErr string, goty bool) *ast.File {
+	t.Helper()
+	if !strings.HasPrefix(src, " ") {
+		src = "\n" + src
+	}
+	src = "package p;" + src + "\n"
+	parser.ParseFile(token.NewFileSet(), "", src, parser.DeclarationErrors) // the resolver does not fail
+	file, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution|parser.ParseComments)
 	if got := errString(err); wantErr == "" && err != nil || !strings.HasPrefix(got, wantErr) {
 		t.Errorf("%s: error %q, want %q", src, got, wantErr)
 	}
@@ -231,6 +317,52 @@ func TestFormatTry(t *testing.T) {
 		{"for x := range f()? {\n}", ""},
 		{"return f()?, nil", ""},
 		{"x := T{\n\ta:   f()?,\n\tbcd: f()? \"a\", // why\n\te:   1,        // one\n}", ""},
+	} {
+		checkFormatted(t, tt.src, tt.want)
+	}
+}
+
+// TestFormatMatch is like TestFormatIfExpr.
+func TestFormatMatch(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"x := match s { Circle(r) => r; Rect(w, h) => w * h }", ""},
+		{"x:=match s{Circle( r )=>r,Rect(w,h)=>w*h}", "x := match s { Circle(r) => r; Rect(w, h) => w * h }"},
+		{"x := match s {\n\tCircle(r) => math.Pi * r * r\n\tRect(w, h) => w * h\n}", ""},
+		{"x := match s { Circle(r) => r,\nRect(w, h) =>\nw * h,\n}", "x := match s {\n\tCircle(r) => r\n\tRect(w, h) =>\n\t\tw * h\n}"},
+		{"x := match n {\n\n\t// Good.\n\t200, 201 => \"ok\" // why\n\n\tc if c>=500 => \"bad\" // because\n\t_ => \"?\"\n\t// end\n}",
+			"x := match n {\n\n\t// Good.\n\t200, 201 => \"ok\" // why\n\n\tc if c >= 500 => \"bad\" // because\n\t_ => \"?\"\n\t// end\n}"},
+		{"match (x) { 1 => { return }; 2, 3 => {}; _ => { f(); g()\n} }", "match x {\n\t1 => { return }\n\t2, 3 => {}\n\t_ => {\n\t\tf()\n\t\tg()\n\t}\n}"},
+		{"match (x) { 1 => { return }; _ => {} }", "match x { 1 => { return }; _ => {} }"},
+		{"match x {\n\t1 => {\n\t\treturn\n\t}\n\t_ => {\n\t}\n}", ""},
+		{"match (-x) {\n}", ""},
+		{"match ((-x)) {}", "match (-x) {}"},
+		{"match (T{1}) { _ => f() }", ""},
+		{"match (f(T{1})+1) { _ => f() }", "match (f(T{1}) + 1) { _ => f() }"},
+		{"match (f([]T{1})+1) { _ => f() }", "match f([]T{1}) + 1 { _ => f() }"},
+		{"if (match x { 1 => true; _ => false }) {\n}", ""},
+		{"f(match x { 1 => 1+2*3; _ => 0 }, b)", "f(match x { 1 => 1 + 2*3; _ => 0 }, b)"},
+		{"f(a, match x {\n\t1 => 2\n\t_ => 3\n}, b)", ""},
+		{"return match x {\n\t1,\n\t\t2 => \"a\"\n\t_ => \"b\"\n}, nil", ""},
+		{"x := match s {\n\tA => // why\n\t\t1\n\t_ => /* no */ 2\n}", ""},
+		{"x := match s { A => match t { B => 1; _ => 2 }; _ => if c { 3 } else { 4 } }", ""},
+	} {
+		checkFormatted(t, tt.src, tt.want)
+	}
+}
+
+// TestFormatEnum is like TestFormatIfExpr, for declarations.
+func TestFormatEnum(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"enum Level { Debug, Info, Warn, Error }", ""},
+		{"enum  Level{Debug;Info ; Warn}", "enum Level { Debug, Info, Warn }"},
+		{"enum Level { Debug,\nInfo }", "enum Level {\n\tDebug\n\tInfo\n}"},
+		{"enum Level uint8 {\n\tDebug = -4 // why\n\tInfo = 0\n\n\t// Doc.\n\tWarning = 4 // because\n}",
+			"enum Level uint8 {\n\tDebug = -4 // why\n\tInfo  = 0\n\n\t// Doc.\n\tWarning = 4 // because\n}"},
+		{"enum Level { A=1, B=2 }", "enum Level { A = 1, B = 2 }"},
+		{"enum Shape { Circle(r float64), Rect(w,h float64), Empty }", "enum Shape { Circle(r float64); Rect(w, h float64); Empty }"},
+		{"enum Option[T  any] {\n\tSome(value T) // with\n\tNone // without\n}", "enum Option[T any] {\n\tSome(value T) // with\n\tNone          // without\n}"},
+		{"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\nfunc f() {}",
+			"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\n\nfunc f() {}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

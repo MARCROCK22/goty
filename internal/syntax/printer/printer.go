@@ -986,6 +986,10 @@ func (p *printer) print(args ...any) {
 			}
 			p.lastTok = x
 
+		case arrow: // goty:
+			data = "=>"
+			p.lastTok = token.ASSIGN // it is like one
+
 		case string:
 			// incorrect AST - print error message
 			data = x
@@ -1061,6 +1065,8 @@ func getDoc(n ast.Node) *ast.CommentGroup {
 	case *ast.GenDecl:
 		return n.Doc
 	case *ast.FuncDecl:
+		return n.Doc
+	case *ast.EnumDecl: // goty:
 		return n.Doc
 	case *ast.File:
 		return n.Doc
