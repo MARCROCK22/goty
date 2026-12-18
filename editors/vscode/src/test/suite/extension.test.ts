@@ -81,6 +81,43 @@ suite('goty', () => {
 		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 	});
 
+	// savesFormatted adds a declaration without format to the file, saves it,
+	// and checks that its text is want.
+	async function savesFormatted(uri: vscode.Uri, want: string): Promise<void> {
+		const before = await vscode.workspace.fs.readFile(uri);
+		try {
+			const editor = await vscode.window.showTextDocument(uri);
+			const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+			await editor.edit((e) => e.insert(end, '\nvar  _ = 1\n'));
+			await waitFor(`${uri.path} saved with its format`, async () => {
+				await vscode.commands.executeCommand('workbench.action.files.save');
+				return editor.document.getText().replaceAll('\r\n', '\n') === want ? true : undefined;
+			}, 30_000);
+		} finally {
+			await vscode.workspace.fs.writeFile(uri, before);
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+		}
+	}
+
+	test('saving a .goty file formats it, whatever formats the other files', async () => {
+		const config = vscode.workspace.getConfiguration('editor');
+		await config.update('defaultFormatter', 'vscode.json-language-features', vscode.ConfigurationTarget.Global);
+		try {
+			await savesFormatted(file('unformatted.goty'), 'package m\n\nfunc unformatted() int { return 1 }\n\nvar _ = 1\n');
+		} finally {
+			await config.update('defaultFormatter', undefined, vscode.ConfigurationTarget.Global);
+		}
+	});
+
+	test('saving a .go file formats it', async function () {
+		if (!vscode.extensions.getExtension('golang.go')) {
+			this.skip(); // without it, VS Code does not format on save by default
+		}
+		const uri = file('use.go');
+		const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)).replaceAll('\r\n', '\n');
+		await savesFormatted(uri, text + '\nvar _ = 1\n');
+	});
+
 	test("gopls's commands run through goty-lsp", async () => {
 		const result = await vscode.commands.executeCommand<{ Packages: string[] }>('gopls.list_known_packages', {
 			URI: file('use.go').toString(),
@@ -88,11 +125,13 @@ suite('goty', () => {
 		assert.ok(result.Packages.includes('fmt'), JSON.stringify(result));
 	});
 
-	test("vscode-go's language server is off in the workspace", function () {
+	test("vscode-go's language server and formatter are off in the workspace", function () {
 		if (!vscode.extensions.getExtension('golang.go')) {
 			this.skip();
 		}
 		const v = vscode.workspace.getConfiguration('go').inspect<boolean>('useLanguageServer');
 		assert.strictEqual(v?.workspaceValue, false);
+		const f = vscode.workspace.getConfiguration('editor', { languageId: 'go' }).inspect<string>('defaultFormatter');
+		assert.strictEqual(f?.workspaceLanguageValue, 'goty.goty');
 	});
 });
