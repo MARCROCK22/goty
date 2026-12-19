@@ -708,7 +708,7 @@ func (m *matcher) arm(a *matchArm) {
 			l.arm = a.block
 		}
 		l.comments(a.arrow+2, a.Body.Pos())
-		if l.Src[l.offset(a.Body.Lbrace)] != '{' { // after a syntax error
+		if l.lacks(a.Body.Lbrace, '{') {
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
 			return
 		}

@@ -211,7 +211,7 @@ func (m *matcher) callBlock(a *matchArm) {
 					l.gen(", "+l.builtin("nil", v.End()), v.End())
 				}
 			}}}
-			if l.Src[l.offset(body.Lbrace)] != '{' { // after a syntax error
+			if l.lacks(body.Lbrace, '{') {
 				l.gen("{ ", body.Pos())
 				l.stmts(body.List, body.Lbrace, body.End())
 				l.gen(" }", body.End())

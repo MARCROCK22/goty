@@ -49,7 +49,7 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 		l.comments(e.Signature(), e.Arrow)
 		if e.Body != nil {
 			l.comments(e.Arrow+2, e.Body.Pos())
-			if l.Src[l.offset(e.Body.Lbrace)] != '{' { // after a syntax error
+			if l.lacks(e.Body.Lbrace, '{') {
 				l.inFunction(fn, e.Body, func() {
 					l.gen("{ ", e.Body.Pos())
 					l.stmts(e.Body.List, e.Body.Lbrace, e.Body.End())

@@ -64,7 +64,7 @@ func hasNames(e ast.Expr) bool {
 
 // inspectCall looks for arguments that call does not have.
 func (l *lowerer) inspectCall(call *ast.CallExpr) {
-	if l.types == nil || l.types.Info.Defaults[call] == nil || l.Src[l.offset(call.Rparen)] != ')' { // after a syntax error
+	if l.types == nil || l.types.Info.Defaults[call] == nil || l.lacks(call.Rparen, ')') {
 		return
 	}
 	l.defaults.calls = append(l.defaults.calls, call)
@@ -341,7 +341,7 @@ func (l *lowerer) keepDefaults(d *ast.FuncDecl) {
 		value := f.Default.Value
 		switch {
 		case l.mode == Editor:
-			if l.changes[value] || d.Body == nil || l.Src[l.offset(d.End())-1] != '}' { // an error
+			if l.changes[value] || d.Body == nil || l.lacks(d.End()-1, '}') { // an error
 				continue
 			}
 			// With its type, the editor knows better what can be there.
