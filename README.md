@@ -301,7 +301,10 @@ code --install-extension goty.vsix
 - In a workspace with `.gty` files, it turns off the language server of
   vscode-go (`"go.useLanguageServer": false` in the workspace settings, that is,
   in `.vscode/settings.json`) so that a single gopls serves everything;
-  vscode-go may ask, once a month at most, why it was turned off. If no
+  vscode-go may ask, once a month at most, why it was turned off. It also turns
+  off there what vscode-go runs when a `.go` file is saved (`"go.buildOnSave"`,
+  `"go.vetOnSave"` and `"go.lintOnSave"`, unless the workspace has a value): the
+  normal `go` does not see the `.gty` files. If no
   formatter of `.go` files is chosen, it also chooses goty-lsp there
   (`"editor.defaultFormatter"` in `"[go]"`): without its server, vscode-go
   formats them itself, and VS Code does not format on save when two extensions

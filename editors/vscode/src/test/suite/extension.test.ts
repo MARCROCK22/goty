@@ -259,6 +259,30 @@ suite('goty', () => {
 		await savesFormatted(uri, text + '\nvar _ = 1\n');
 	});
 
+	test('a goty-lsp that does not start gives a message, and the next one starts', async () => {
+		const shown: string[] = [];
+		const { showErrorMessage } = vscode.window;
+		vscode.window.showErrorMessage = async (message: string) => {
+			shown.push(message);
+			return undefined;
+		};
+		const config = vscode.workspace.getConfiguration('goty');
+		try {
+			await config.update('lspPath', file('lib.gty').fsPath, vscode.ConfigurationTarget.Workspace);
+			await vscode.commands.executeCommand('goty.restartLanguageServer');
+			assert.ok(shown.some((m) => /^Goty: .*lib\.gty does not start \(.+\)/.test(m)), JSON.stringify(shown));
+		} finally {
+			vscode.window.showErrorMessage = showErrorMessage;
+			await config.update('lspPath', undefined, vscode.ConfigurationTarget.Workspace);
+		}
+		await vscode.commands.executeCommand('goty.restartLanguageServer');
+		await waitFor('a hover on Greet', async () => {
+			const at = new vscode.Position(2, 28);
+			const h = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', file('use.go'), at);
+			return h.length > 0 ? h : undefined;
+		});
+	});
+
 	test("gopls's commands run through goty-lsp", async () => {
 		const result = await vscode.commands.executeCommand<{ Packages: string[] }>('gopls.list_known_packages', {
 			URI: file('use.go').toString(),
@@ -274,5 +298,31 @@ suite('goty', () => {
 		assert.strictEqual(v?.workspaceValue, false);
 		const f = vscode.workspace.getConfiguration('editor', { languageId: 'go' }).inspect<string>('defaultFormatter');
 		assert.strictEqual(f?.workspaceLanguageValue, 'goty.goty');
+		for (const name of ['buildOnSave', 'vetOnSave', 'lintOnSave']) {
+			assert.strictEqual(vscode.workspace.getConfiguration('go').inspect<string>(name)?.workspaceValue, 'off', name);
+		}
+	});
+
+	// vscode-go builds with the go command, for which Greet is undefined.
+	test('saving a .go file that uses a .gty file gives no errors', async function () {
+		if (!vscode.extensions.getExtension('golang.go')) {
+			this.skip();
+		}
+		const editor = await vscode.window.showTextDocument(file('use.go'));
+		const { document } = editor;
+		const seen = new Set<string>();
+		const changes = vscode.languages.onDidChangeDiagnostics(() => {
+			for (const d of vscode.languages.getDiagnostics(document.uri)) {
+				seen.add(`${d.source}: ${d.message}`);
+			}
+		});
+		try {
+			await editor.edit((e) => e.insert(document.lineAt(document.lineCount - 1).range.end, '\n// saved\n'));
+			assert.ok(await document.save());
+			await new Promise((resolve) => setTimeout(resolve, 5000)); // for what should not come
+		} finally {
+			changes.dispose();
+		}
+		assert.deepStrictEqual([...seen], []);
 	});
 });
