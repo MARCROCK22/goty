@@ -57,6 +57,11 @@ const (
 	AllErrors            = SpuriousErrors             // report all errors (not just the first 10 on different lines)
 )
 
+// LineErrors is for AllErrors: only the first error on each line, as what comes
+// after it there is likely to be wrong because of it. Without this, the first one
+// is lost if another one on its line is about something before it.
+const LineErrors Mode = 1 << 7 // goty:
+
 // ParseFile parses the source code of a single Go source file and returns
 // the corresponding [ast.File] node. The source code may be provided via
 // the filename of the source file, or via the src parameter.

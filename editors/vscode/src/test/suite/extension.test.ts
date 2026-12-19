@@ -42,9 +42,14 @@ suite('goty', () => {
 			['pair = (a, b user) (', 'x', 'variable.parameter.go'],
 			['pair = (a, b user) (x int, err ', 'error', 'storage.type.error.go'],
 			['return ', 'match', 'keyword.control.match.gty'],
-			['match f { point(at ', 'user', 'entity.name.type.go'],
+			['match f { Point(at ', 'user', 'entity.name.type.go'],
 			['=> at, (', 'other', 'variable.parameter.go'],
 			['=> at, (other ', 'figure', 'entity.name.type.go'],
+			['match m { Step(Point(', 'by', 'variable.parameter.go'],
+			['match m { Step(Point(by ', 'user', 'entity.name.type.go'],
+			['=> by, Step(', 'Blank', 'variable.other.go'],
+			['=> by, Step(Blank, ', 'n', 'variable.parameter.go'],
+			['=> by, Step(Blank, n ', 'int', 'storage.type.numeric.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

@@ -71,21 +71,44 @@ func mayReturn(e *ast.LambdaExpr) bool {
 // hasUntypedVars reports whether the pattern of a may have variables without
 // types.
 func hasUntypedVars(a *ast.Arm) bool {
-	if len(a.Patterns) != 1 {
+	return len(a.Patterns) == 1 && (mayBeVar(a.Patterns[0]) || hasUntypedData(a.Patterns[0]))
+}
+
+func hasUntypedData(p ast.Expr) bool {
+	call, ok := p.(*ast.CallExpr)
+	if !ok {
 		return false
 	}
-	isVar := func(x ast.Expr) bool {
-		id, ok := x.(*ast.Ident)
-		return ok && id.Name != "_"
+	typed := false // by the variable after them
+	for _, arg := range slices.Backward(call.Args) {
+		switch arg := arg.(type) {
+		case *ast.PatternVar:
+			typed = true
+		case *ast.Ident:
+			if !typed && mayBeVar(arg) {
+				return true
+			}
+		default:
+			if hasUntypedData(arg) {
+				return true
+			}
+			typed = false
+		}
 	}
-	if call, ok := a.Patterns[0].(*ast.CallExpr); ok {
-		return slices.ContainsFunc(call.Args, isVar)
-	}
-	if !isVar(a.Patterns[0]) {
+	return false
+}
+
+// mayBeVar reports whether p, a pattern, can be a variable without its type.
+func mayBeVar(p ast.Expr) bool {
+	id, ok := p.(*ast.Ident)
+	if !ok || token.IsExported(id.Name) {
 		return false
 	}
-	name := a.Patterns[0].(*ast.Ident).Name
-	return !token.IsExported(name) && name != "nil" && name != "true" && name != "false"
+	switch id.Name {
+	case "_", "nil", "true", "false":
+		return false
+	}
+	return true
 }
 
 // untypedVar returns the variable that s declares without a type, if it is one
@@ -248,7 +271,9 @@ func (f *Source) missingTypes(t *Types) []addition {
 			add(l.missingSignature(n))
 		case *ast.Arm:
 			if hasUntypedVars(n) {
-				add(l.missingVars(n))
+				for _, a := range l.missingVars(n) {
+					add(a)
+				}
 			}
 		case *ast.ValueSpec:
 			if id := untypedVar(n); id != nil {
@@ -364,47 +389,61 @@ func (l *lowerer) missingParams(e *ast.LambdaExpr) addition {
 	return a
 }
 
-// missingVars returns the types of the variables in the pattern of a, which has
-// none, or nil if the code cannot say one of them.
-func (l *lowerer) missingVars(a *ast.Arm) addition {
-	known := l.types.Info.Patterns[a.Patterns[0]]
-	if known == nil {
+// missingVars returns the types of the variables in the pattern of a that have
+// none, those of each variant together.
+func (l *lowerer) missingVars(a *ast.Arm) []addition {
+	p := a.Patterns[0]
+	known := l.types.Info.Patterns[p]
+	if id, ok := p.(*ast.Ident); ok && known != nil && known.Kind == types.VarPattern {
+		if text := l.missingVar(id); text != "" {
+			return []addition{{{at: l.offset(id.Pos()), text: "("}, {at: l.offset(id.End()), text: " " + text + ")"}}}
+		}
+	}
+	return l.missingData(p, known, a.Pos())
+}
+
+// missingData is missingVars for p, a pattern that can be a variant with data, in
+// the arm at pos.
+func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) []addition {
+	data := l.data(p, known)
+	if data == nil || len(data) != len(p.(*ast.CallExpr).Args) {
 		return nil
 	}
-	if id, ok := a.Patterns[0].(*ast.Ident); ok {
-		if known.Kind != types.VarPattern {
-			return nil
+	var all []addition
+	texts := make([]string, len(data)) // those that are missing
+	typed, complete := false, true
+	for i, d := range slices.Backward(data) {
+		_, hasType := d.Expr.(*ast.PatternVar)
+		switch {
+		case hasType:
+			typed = true
+		case d.is(types.AnyPattern):
+		case d.is(types.VarPattern):
+			if typed {
+				continue // the one after it has its type
+			}
+			if d.typ != nil {
+				texts[i] = l.sourceType(d.typ, pos)
+			}
+			complete = complete && texts[i] != ""
+		default:
+			typed = false
+			all = append(all, l.missingData(d.Expr, d.known, pos)...)
 		}
-		text := l.missingVar(id)
-		if text == "" {
-			return nil
-		}
-		return addition{{at: l.offset(id.Pos()), text: "("}, {at: l.offset(id.End()), text: " " + text + ")"}}
 	}
-	call := a.Patterns[0].(*ast.CallExpr)
-	if known.Kind != types.VariantPattern || known.Struct == nil {
-		return nil
-	}
-	data, _ := known.Struct.Underlying().(*types.Struct)
-	if data == nil || data.NumFields() != len(call.Args) {
-		return nil
-	}
-	texts := make([]string, len(call.Args))
-	for i, arg := range call.Args {
-		if _, ok := arg.(*ast.Ident); !ok {
-			return nil
-		}
-		if texts[i] = l.sourceType(data.Field(i).Type(), a.Pos()); texts[i] == "" {
-			return nil
-		}
+	if !complete {
+		return all // a type would be also that of a variable before it
 	}
 	var add addition
-	for i, arg := range call.Args {
-		if i == len(texts)-1 || texts[i] != texts[i+1] {
-			add = append(add, insertion{at: l.offset(arg.End()), text: " " + texts[i]})
+	for i, text := range texts {
+		if text != "" && (i == len(texts)-1 || text != texts[i+1]) {
+			add = append(add, insertion{at: l.offset(data[i].End()), text: " " + text})
 		}
 	}
-	return add
+	if add != nil {
+		all = append(all, add)
+	}
+	return all
 }
 
 // missingArgs returns the type arguments of the enum in sel, a variant with the

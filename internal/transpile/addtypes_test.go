@@ -135,12 +135,19 @@ func TestAddTypes(t *testing.T) {
 		{"data of different types", `func _() { match Pair[int, string].Nothing { Of(x, y) => println(x, y), Left(_) => {}, Nothing => {} } }`,
 			`func _() { match Pair[int, string].Nothing { Of(x int, y string) => println(x, y), Left(_) => {}, Nothing => {} } }`},
 		{"data of the same type", `func _(p Pair[int, int]) { match p { Of(x, _) if x > 0 => {}, Of(_, y) => println(y), _ => {} } }`,
-			`func _(p Pair[int, int]) { match p { Of(x, _ int) if x > 0 => {}, Of(_, y int) => println(y), _ => {} } }`},
+			`func _(p Pair[int, int]) { match p { Of(x int, _) if x > 0 => {}, Of(_, y int) => println(y), _ => {} } }`},
+		{"data with some types", `func _(p Pair[int, int]) { match p { Of(x, _ int) if x > 0 => {}, Of(x int, y) if x > 0 => println(y), Of(x, y int) => println(x, y), _ => {} } }`,
+			`func _(p Pair[int, int]) { match p { Of(x, _ int) if x > 0 => {}, Of(x int, y int) if x > 0 => println(y), Of(x, y int) => println(x, y), _ => {} } }`},
+		{"data of the same type in order", `func _(p Pair[int, int]) { match p { Of(x, y) => println(x, y), _ => {} } }`, `func _(p Pair[int, int]) { match p { Of(x, y int) => println(x, y), _ => {} } }`},
+		{"nested patterns", `func _(o Option[Pair[int, Option[User]]]) { match o { Some(Of(1, Some(u))) => println(u.Name), Some(Of(n, None)) => println(n), Some(Of(n, u)) => println(n, u), Some(Left(limit)), Some(Left(2)) => {}, Some(Left(a)) => println(a), Some(p) => println(p), None => {} } }; const limit = 3`,
+			`func _(o Option[Pair[int, Option[User]]]) { match o { Some(Of(1, Some(u User))) => println(u.Name), Some(Of(n int, None)) => println(n), Some(Of(n int, u Option[User])) => println(n, u), Some(Left(limit)), Some(Left(2)) => {}, Some(Left(a int)) => println(a), Some(p Pair[int, Option[User]]) => println(p), None => {} } }; const limit = 3`},
+		{"nested pattern with a hidden type", `func _(p Pair[User, Option[int]]) { type User int; match p { Of(u, Some(n)) => println(u.Name, n), Of(u, n) => println(u.Name, n), _ => {} } }`,
+			`func _(p Pair[User, Option[int]]) { type User int; match p { Of(u, Some(n int)) => println(u.Name, n), Of(u, n) => println(u.Name, n), _ => {} } }`},
 		{"blank data", `func _(p Pair[int, int]) { match p { Of(_, _) => {}, _ => {} } }`, `func _(p Pair[int, int]) { match p { Of(_, _) => {}, _ => {} } }`},
 		{"value", `func _(n *int) { match n { nil => {}, p if *p > 1 => {}, p => println(*p) } }`, `func _(n *int) { match n { nil => {}, (p *int) if *p > 1 => {}, (p *int) => println(*p) } }`},
 		{"pointer data", `func _(o Option[*User]) { match o { Some(u) => println(u.Name), None => {} } }`, `func _(o Option[*User]) { match o { Some(u *User) => println(u.Name), None => {} } }`},
 		{"data with a hidden type", `func _(o Option[User]) { type User int; match o { Some(u) => println(u.Name), None => {} } }`, `func _(o Option[User]) { type User int; match o { Some(u) => println(u.Name), None => {} } }`},
-		{"variable with the name of its type", `func _(o Option[User]) { match o { Some(User) => println(User.Name), None => {} } }`, `func _(o Option[User]) { match o { Some(User User) => println(User.Name), None => {} } }`},
+		{"variable with the name of its type", `type user User; func _(o Option[user]) { match o { Some(user) => println(user.Name), None => {} } }`, `type user User; func _(o Option[user]) { match o { Some(user user) => println(user.Name), None => {} } }`},
 		{"wrong data", `func _(s Shape) { match s { Circle(a, b) => {}, Square(x) => {}, Empty => {} } }`, `func _(s Shape) { match s { Circle(a, b) => {}, Square(x) => {}, Empty => {} } }`},
 
 		{"variable", `func _() { x := if ok { 1 } else { 2.5 }; _ = x }`, `func _() { var x float64 = if ok { 1 } else { 2.5 }; _ = x }`},
@@ -285,6 +292,36 @@ func TestAddTypesRandom(t *testing.T) {
 	}
 }
 
+// untypedData returns how many variants in the pattern p have some data that may
+// be variables without types.
+func untypedData(p ast.Expr) int {
+	call, ok := p.(*ast.CallExpr)
+	if !ok {
+		return 0
+	}
+	n := 0
+	found := false
+	for i, arg := range call.Args {
+		n += untypedData(arg)
+		if id, ok := arg.(*ast.Ident); ok && id.Name != "_" && !token.IsExported(id.Name) {
+			typed := false
+			for _, next := range call.Args[i+1:] {
+				if _, typed = next.(*ast.PatternVar); typed {
+					break
+				}
+				if _, ok := next.(*ast.Ident); !ok {
+					break
+				}
+			}
+			found = found || !typed
+		}
+	}
+	if found {
+		n++
+	}
+	return n
+}
+
 // untyped returns how many lambdas, patterns, variables and variants of generic
 // enums have no types in src.
 func untyped(src []byte) int {
@@ -304,14 +341,7 @@ func untyped(src []byte) int {
 				n++
 			}
 		case *ast.Arm:
-			if call, ok := node.Patterns[0].(*ast.CallExpr); ok {
-				for _, arg := range call.Args {
-					if id, ok := arg.(*ast.Ident); ok && id.Name != "_" {
-						n++
-						break
-					}
-				}
-			}
+			n += untypedData(node.Patterns[0])
 		case *ast.ValueSpec:
 			if node.Type == nil && branching(node.Values[0]) {
 				n++

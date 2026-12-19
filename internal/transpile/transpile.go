@@ -125,7 +125,7 @@ type Source struct {
 func Parse(fset *token.FileSet, filename string, src []byte) *Source {
 	// Without AllErrors, the parser gives up after ten errors, and returns no
 	// tree at all. Like it does then, this takes only the first error of a line.
-	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution|parser.AllErrors)
+	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution|parser.AllErrors|parser.LineErrors)
 	if list, ok := err.(scanner.ErrorList); ok {
 		list.RemoveMultiples()
 		err = list

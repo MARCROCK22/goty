@@ -69,10 +69,8 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 
 	case *ast.PatternVar: // goty:
 		buf.WriteString(x.Name.Name)
-		if x.Type != nil {
-			buf.WriteByte(' ')
-			WriteExpr(buf, x.Type)
-		}
+		buf.WriteByte(' ')
+		WriteExpr(buf, x.Type)
 
 	case *ast.IfExpr: // goty:
 		buf.WriteString("if ")

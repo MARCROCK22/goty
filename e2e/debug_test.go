@@ -169,6 +169,54 @@ func main() {
 	}
 }
 
+// TestDebugNestedPatterns steps through matches whose patterns have others, in both
+// translations: a switch in another, and if statements.
+func TestDebugNestedPatterns(t *testing.T) {
+	out := debug(t, "break main.area", "continue", "next 3", "locals", "next 10", "continue", "next 11")(`package main
+
+enum Shape {
+	Circle(r int)
+	Rect(w, h int)
+	Empty
+}
+
+enum Option {
+	Some(value Shape)
+	None
+}
+
+func area(o Option) int {
+	size := match o {
+		Some(Circle(r)) =>
+			3 * r * r
+		Some(Rect(w, h)) if w == h => w * w
+		Some(Rect(w, h)) =>
+			w * h
+		Some(Empty) => 0
+		None => -1
+	}
+	match o {
+		Some(Circle(1)) => println("one")
+		Some(Circle(r)) => {
+			r++
+			println(r)
+		}
+		_ => println("other")
+	}
+	return size
+}
+
+func main() {
+	area(Option.Some(Shape.Circle(2)))
+	area(Option.Some(Shape.Rect(2, 3)))
+}
+`)
+	checkSteps(t, out, "area", "14 15 16 17 16 15 24 25 26 27 28 29 32 "+"14 15 16 18 19 20 16 15 24 25 26 30")
+	if !regexp.MustCompile(`(?m)^r = 2$`).MatchString(out) {
+		t.Errorf("no r among the variables:\n%s", out)
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {

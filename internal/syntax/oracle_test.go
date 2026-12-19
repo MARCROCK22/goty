@@ -286,6 +286,7 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nvar f = (a, b *T, c ...int) (x int, err error) => { return }\n\nvar g = () []T => (x func(int) int) func() => { x => x }\n",
 		"package p\n\nvar x = match s { A(a, _ *T) if a != b => 1; b.E[int].B(c []T) => 2; (d func() int) => d(), (e) => 3\n}\n",
 		"package p\n\nenum E[T any] { A(a, b T) // c\nB }\n\nvar x = match s { (a * b) => 1 }\n\nvar y = match s { c, T(a * b) => 1; (a * b) + c => 2 }\n",
+		"package p\n\nvar x = match s { A(B(a, b *T), 1, C) if a != b => 1; b.E[int].B(c.D(_, x []T)) => 2; A(B(x*y)), A((z)) => 3; A((b T)) => 4\n}\n",
 	} {
 		f.Add([]byte(seed))
 	}

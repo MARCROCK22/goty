@@ -334,18 +334,19 @@ func addBlock(b *ast.BlockStmt, names map[string]bool) {
 // patternVars returns the names in the patterns of a that can be variables.
 func patternVars(a *ast.Arm) []*ast.Ident {
 	var list []*ast.Ident
-	add := func(e ast.Expr) {
-		if id := ast.PatternName(e); id != nil && id.Name != "_" {
+	var add func(ast.Expr)
+	add = func(p ast.Expr) {
+		if id := ast.PatternName(p); id != nil && id.Name != "_" {
 			list = append(list, id)
 		}
-	}
-	for _, p := range a.Patterns {
-		add(p)
 		if call, ok := p.(*ast.CallExpr); ok {
 			for _, arg := range call.Args {
 				add(arg)
 			}
 		}
+	}
+	for _, p := range a.Patterns {
+		add(p)
 	}
 	return list
 }

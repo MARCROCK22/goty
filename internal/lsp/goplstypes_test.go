@@ -192,7 +192,7 @@ func main() {
 		"enum Level int { Low, High }",
 		"var text string = match e {",
 		"Join(name string, at lib.Time) if at > 1 => name,",
-		"Join(name string, _ lib.Time)            => name,",
+		"Join(name string, _)                     => name,",
 		"Leave(names []string)                    => strings.Join(names, \",\"),",
 		"End                                      => \"\",",
 		"var n int = if text == \"\" { 1 } else { 2 }",
