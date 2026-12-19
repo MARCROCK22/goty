@@ -401,3 +401,28 @@ func main() {
 		t.Errorf("no age among the variables:\n%s", out)
 	}
 }
+
+// TestDebugNilCall does it with a "??" after a call that returns an error.
+func TestDebugNilCall(t *testing.T) {
+	out := debug(t, "break main.show", "continue", "next 3", "locals", "continue", "next 5")(`package main
+
+import "strconv"
+
+func show(text string) int {
+	n := strconv.Atoi(text) ??
+		-1
+	println(n)
+	return strconv.Atoi(text) ??
+		n
+}
+
+func main() {
+	show("5")
+	show("x")
+}
+`)
+	checkSteps(t, out, "show", "5 6 8 9 "+"5 6 7 8 9 10")
+	if !regexp.MustCompile(`(?m)^n = 5$`).MatchString(out) {
+		t.Errorf("no n among the variables:\n%s", out)
+	}
+}

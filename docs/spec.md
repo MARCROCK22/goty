@@ -398,11 +398,13 @@ is or with a context in front of it, and nothing uses `err` later.
 ## `?.` and `??`: values that can be missing
 
 ```go
-city := user?.Address?.City       // "" if user or its address is nil
-name := user?.Name ?? "nobody"    // if user is nil
-port := config.Port ?? 8080       // Port is a *int, and port an int
-count := stock["milk"] ?? -1      // if the map does not have the key
-defer file?.Close()               // nothing if file is nil
+city := user?.Address?.City         // "" if user or its address is nil
+name := user?.Name ?? "nobody"      // if user is nil
+port := config.Port ?? 8080         // Port is a *int, and port an int
+count := stock["milk"] ?? -1        // if the map does not have the key
+number := strconv.Atoi(text) ?? 0   // if there is an error
+home := os.LookupEnv("HOME") ?? "/" // if there is no such variable
+defer file?.Close()                 // nothing if file is nil
 ```
 
 `x?.name` is `x.name`, but if `x` is nil, instead of a panic there is a zero value.
@@ -451,10 +453,18 @@ Expression  = /* those of Go */ | Expression "??" Expression .
     or the user has no port;
   - the index of a map, `m[k]`, also after a `?.`, which is missing if the map does not have
     the key. If its values can be nil, also if it is nil;
+  - a call with two results, a value and an `error` or a boolean, also after a `?.`. The
+    value is missing if the error is not nil, or the boolean is false, whatever the value
+    is: `strconv.Atoi(text) ?? 0` is 0 for a number that is too big, and not the biggest
+    one. If it can be nil, also if it is nil without an error. With a `?` for the error
+    before, as in `f()? ?? x`, it is what the call returns without it;
   - any other value that can be nil, which is missing if it is.
 
   Zero values are not missing: `user?.Name ?? "nobody"` is `""` if there is a user without a
   name. For that there is `cmp.Or`. If the left can never be missing, it is an error.
+- A `??` loses the error of the call: nothing returns it or shows it. To return it there is
+  `?`, and to look at it, an `if`. A call with more results, or with others, cannot be the
+  left of a `??`.
 - The right is evaluated only if the left is missing. It can have calls with a `?`, which
   return from the function.
 - The type of `a ?? b` is that of `a`, if `b` can be assigned to it. Otherwise, if `a` is a
@@ -474,6 +484,7 @@ city := user?.Address?.City
 defer file()?.Close()
 port := config.Port ?? 8080
 count := stock["milk"] ?? -1
+number := strconv.Atoi(text) ?? 0
 if user?.Admin { ... }
 ```
 ```go
@@ -498,6 +509,12 @@ if tmp1, ok := stock["milk"]; ok {
 } else {
 	count = -1
 }
+var number int
+if tmp1, err := strconv.Atoi(text); err == nil {
+	number = tmp1
+} else {
+	number = 0
+}
 if user != nil && user.Admin { ... }
 ```
 
@@ -514,7 +531,8 @@ types, so goty type-checks every package with a `?.` or a `??`.
 | `cannot use ? on f() (value of type T): its last result is not error, and it is never nil` | The same, for a call. |
 | `cannot use ?. on nil`, `the left of ?? is nil` | |
 | `cannot assign to x?.f: there is no variable if what is before the ?. is nil` | |
-| `the left of ?? is never missing: ...` | With numbers and strings, it says that for a zero value there is `cmp.Or`. |
+| `the left of ?? is never missing: ...` | With numbers and strings, it says that for a zero value there is `cmp.Or`. After a `?`, that this one returns the error already. |
+| `the left of ?? can be one value, or one and an error or a bool, but not f() (value of type (T, U))` | |
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
@@ -528,7 +546,8 @@ shows whether the tests have needed it. A `?.` is not, as the operands of `&&` a
 ### Debugger and editor
 
 A step goes to the lines of the operand that run, and not to those that a nil skips. The
-editor knows the fields and methods after a `?.` as after a `.`.
+editor knows the fields and methods after a `?.` as after a `.`. The hover of a `??` says when
+the value is the one on its right, and whether an error is lost.
 
 ## Default values of parameters
 

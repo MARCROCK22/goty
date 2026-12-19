@@ -40,6 +40,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [profile](nil/profile/main.gty): JSON, where almost everything can be nil.
 - [settings](nil/settings/main.gty): values by default, from several places.
 - [list](nil/list/main.gty): a linked list, and the calls that a nil skips.
+- [environment](nil/environment/main.gty): calls that return an error or a bool, when a
+  value by default is enough.
 - [contacts](nil/contacts/main.gty): together with the `?` for errors.
 
 ## Default values of parameters

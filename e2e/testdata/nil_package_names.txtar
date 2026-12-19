@@ -1,0 +1,86 @@
+# The names in the code that goty adds are not those of the package that it needs there: in
+# the default value of a parameter, or in the type of a lambda.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- names.go --
+package main
+
+type (
+	ok   string
+	tmp1 string
+)
+
+const err = 8
+-- types.gty --
+package main
+
+type err2 int
+
+func show(v any = err) any { return v }
+
+func with(v int = err) int { return v }
+
+func get() (any, error) { return failing() }
+
+func failing() (int, error) { return 0, problem{} }
+
+type problem struct{}
+
+func (problem) Error() string { return "problem" }
+
+func find(there bool) (func(ok) ok, bool) { return s => s + "!", there }
+
+func apply(f func(tmp1) tmp1) tmp1 { return f("a") }
+
+func second(f func(err2) err2) int { return int(f(1)) }
+-- main.gty --
+package main
+
+import "fmt"
+
+type T struct{ n int }
+
+func (t *T) both() (int, bool, error) { return t.n, t.n > 1, nil }
+
+func (t *T) get() (int, error) { return t.n, nil }
+
+func chains(t *T) (int, error) {
+	n := (t?.get())?
+	return n + ((t?.both())? ?? 8), nil
+}
+
+func run() error {
+	n := failing() ?? with()
+	fmt.Println(n, (get() ?? show()) == any(8), failing() ?? second(x => x + 1))
+	fmt.Println((find(false) ?? s => s + "?")("a"), (find(true) ?? s => s + "?")("a"))
+	fmt.Println(map[string]int{}["a"] ?? len(apply(s => s + "bc")))
+	failing()? $"with {show()}"
+	return nil
+}
+
+func redeclared(false *int) (sum int) {
+	for i := 0; i < 3; i += false ?? 1 {
+		sum += i
+	}
+	return sum
+}
+
+func main() {
+	fmt.Println(run())
+	fmt.Println(chains(nil))
+	fmt.Println(chains(&T{1}))
+	fmt.Println(chains(&T{2}))
+	fmt.Println(redeclared(nil))
+}
+-- want/stdout --
+8 true 2
+a? a!
+3
+with 8: problem
+8 <nil>
+9 <nil>
+4 <nil>
+3

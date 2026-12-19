@@ -300,10 +300,21 @@ func (l *lowerer) capture(write func()) code {
 func (l *lowerer) newName() string {
 	for {
 		l.temps++
-		if name := l.prefix() + strconv.Itoa(l.temps); !l.names[name] {
+		if name := l.prefix() + strconv.Itoa(l.temps); !l.names[name] && !l.isGlobal(name) {
 			return name
 		}
 	}
+}
+
+// isGlobal reports whether the package, or an import of the file, has that name. The
+// translation can have it where the source has not: in a type that it infers, or in the
+// default value of a parameter.
+func (l *lowerer) isGlobal(name string) bool {
+	if l.types == nil || l.types.Pkg == nil {
+		return false
+	}
+	file := l.types.Info.Scopes[l.AST]
+	return l.types.Pkg.Scope().Lookup(name) != nil || file != nil && file.Lookup(name) != nil
 }
 
 // prefix returns the prefix of the names the translation adds.
@@ -318,7 +329,7 @@ func (l *lowerer) prefix() string {
 // has.
 func (l *lowerer) unusedName(prefix string) string {
 	for i := 1; ; i++ {
-		if name := prefix + strconv.Itoa(i); !l.names[name] {
+		if name := prefix + strconv.Itoa(i); !l.names[name] && !l.isGlobal(name) {
 			l.names[name] = true
 			return name
 		}
@@ -776,7 +787,7 @@ func (l *lowerer) problem(err *lowerError) {
 
 func (l *lowerer) decl(d ast.Decl) {
 	l.temps = 0
-	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err")
+	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err") || l.isGlobal("err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:
 		l.closures = true

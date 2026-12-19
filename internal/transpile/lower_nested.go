@@ -665,9 +665,10 @@ func (m *matcher) declare(vars []patternVar, arrow token.Pos) code {
 	return slices.Concat(names, gen(" := ", l.offset(arrow)), values)
 }
 
-// okName returns the name for a variable that says whether a value is a variant.
+// okName returns the name for a variable that says whether a value is a variant, or
+// whether there is one.
 func (l *lowerer) okName() string {
-	if l.mode == Editor || l.names["ok"] {
+	if l.mode == Editor || l.names["ok"] || l.isGlobal("ok") {
 		return l.newName()
 	}
 	return "ok"

@@ -52,6 +52,17 @@ func find() (*User, error)         { return nil, nil }
 func number() int                  { return 0 }
 func identity[T any](x T) T { return x }
 func count() (int, bool)           { return 0, false }
+func atoi(string) (int, error)     { return 0, nil }
+func half(int) (float64, error)    { return 0, nil }
+func lookup(string) (string, bool) { return "", false }
+func flagged() (string, Flagged)   { return "", false }
+func failed() (error, bool)        { return nil, false }
+func generic[T any](x T) (T, error) { return x, nil }
+func cut(string) (string, string, bool) { return "", "", false }
+func wrapped() (int, *Address)     { return 0, nil }
+func three() (int, bool, error)    { return 0, false, nil }
+
+type Flagged bool
 
 var (
 	a, b *User
@@ -290,6 +301,29 @@ func TestCoalesceType(t *testing.T) {
 		{`i = mp["a"] ?? 1`, "int"},
 		{`_ = vs["a"] ?? p`, "*int"},
 
+		// A call with an error or a bool.
+		{`_ = atoi(s) ?? 1`, "int"},
+		{`_ = (atoi(s)) ?? 1`, "int"},
+		{`_ = lookup(s) ?? "a"`, "string"},
+		{`_ = flagged() ?? s`, "string"},
+		{`_ = find() ?? a`, "*User"},
+		{`_ = find() ?? nil`, "*User"},
+		{`_ = find() ?? v`, "User"},
+		{`_ = find() ?? x => x`, ""},
+		{`_ = count() ?? 1`, "int"},
+		{`_ = failed() ?? nil`, "error"},
+		{`_ = generic(s) ?? "a"`, "string"},
+		{`_ = generic(() => 1) ?? () => 2`, "func() int"},
+		{`_ = atoi(s) ?? atoi(s) ?? 1`, "int int"},
+		{`_ = atoi(s) ?? m["a"] ?? p ?? 1`, "int int int"},
+		{`_ = atoi(s) ?? 1 >= 18`, "int"},
+		{`_ = atoi(s) ?? if c { 1 } else { 2 }`, "int"},
+		{`_ = a?.Find("a") ?? v`, "User"},
+		{`_ = a?.Find(lookup(s) ?? "b") ?? b`, "*User string"},
+		{`_ = find() ?? a?.Self`, "*User"},
+		{`_ = (find() ?? a)?.Name ?? "a"`, "string *User"},
+		{`var y float64 = half(1) ?? 1; _ = y`, "float64"},
+
 		{`takesAny(p ?? 1, m["a"] ?? 1)`, "int int"},
 		{`var y float64 = mf["a"] ?? 1; _ = y`, "float64"},
 		{`var y error = ad ?? e; _ = y`, "error"},
@@ -325,8 +359,19 @@ func TestCoalesceErrors(t *testing.T) {
 		{`_ = (m["a"] + 1) ?? 2`, `1:5: the left of ?? is never missing: (m["a"] + 1) (value of type int) (for a zero value, there is cmp.Or)`},
 		{`_ = nil ?? a`, `1:5: the left of ?? is nil`},
 		{`_ = x.(*User) ?? a`, `1:5: the left of ?? cannot be a type assertion, which panics if the value has another type: x.(*User) (comma, ok expression of type *User)`},
-		{`_ = find() ?? a`, `1:5: multiple-value find() (value of type (*User, error)) in single-value context`},
 		{`_ = takesAny() ?? a`, `1:5: takesAny() (no value) used as value`},
+		{`_ = cut(s) ?? "a"`, `1:5: the left of ?? can be one value, or one and an error or a bool, but not cut(s) (value of type (string, string, bool))`},
+		{`_ = a?.Two() ?? 1`, `1:5: the left of ?? can be one value, or one and an error or a bool, but not a?.Two() (value of type (int, string))`},
+		{`_ = wrapped() ?? 1`, `1:5: the left of ?? can be one value, or one and an error or a bool, but not wrapped() (value of type (int, *Address))`},
+		{`_ = three() ?? 1`, `1:5: the left of ?? can be one value, or one and an error or a bool, but not three() (value of type (int, bool, error))`},
+		{`_ = atoi(s) ?? "a"`, `1:5: the sides of ?? have different types: int and untyped string`},
+		{`_ = atoi(s) ?? nil`, `1:5: the sides of ?? have different types: int and nil`},
+		{`_ = atoi(s) ?? nope`, `1:16: undefined: nope`},
+		{`_ = atoi(nope) ?? 1`, `1:10: undefined: nope`},
+		{`_ = atoi(s) + 1 ?? 2`, `1:5: multiple-value atoi(s) (value of type (int, error)) in single-value context`},
+		{`_ = a ?? find()`, `1:10: multiple-value find() (value of type (*User, error)) in single-value context`},
+		{`atoi(s) ?? 1`, `1:1: atoi(s) ?? 1 (value of type int) is not used`},
+		{`_ = three()? ?? 1`, `1:12: cannot use ? in a function whose last result is not error`},
 		{`_ = User ?? a`, `1:5: User (type) is not an expression`},
 		{`_ = a ?? User`, `1:10: User (type) is not an expression`},
 		{`_ = a ?? takesAny()`, `1:10: takesAny() (no value) used as value`},

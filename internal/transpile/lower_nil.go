@@ -32,6 +32,17 @@ import (
 //	} else {
 //		port = 8080
 //	}
+//
+// If the left is a call that returns an error, or a bool, too:
+//
+//	n := strconv.Atoi(text) ?? 0
+//
+//	var n int
+//	if tmp1, err := strconv.Atoi(text); err == nil {
+//		n = tmp1
+//	} else {
+//		n = 0
+//	}
 
 // chainOf returns the "?." that skip the rest of e, from the inside out, if e is
 // an operand with some, and its code is not being written: see chain.
@@ -458,6 +469,10 @@ func (l *lowerer) hasEffects(e ast.Expr) bool {
 func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	info := l.needTypes()
 	left, typ := info.TypeOf(e.X), info.TypeOf(e)
+	value, last := types.Fallible(left)
+	if value != nil {
+		left = value
+	}
 	other := to
 	if typ != nil {
 		other = l.converted(to, typ)
@@ -477,11 +492,17 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	index, _ := x.(*ast.IndexExpr)
 	inMap := index != nil && info.TypeOf(index.X) != nil && types.IsMap(info.TypeOf(index.X))
 	switch {
+	case value != nil:
+		use(l.fallible(e, x, points, value, last))
 	case left == nil || points == nil && !inMap && !types.HasNil(left):
 		l.fail(e)
 		name := l.newName() // in an Editor translation
 		c := l.expr(e.X)
-		l.gen("if "+name+" := ", e.X.Pos())
+		others := ""
+		if t, ok := left.(*types.Tuple); ok {
+			others = strings.Repeat(", _", max(0, t.Len()-1))
+		}
+		l.gen("if "+name+others+" := ", e.X.Pos())
 		l.add(l.inHeader(e.X, c))
 		l.gen("; 0 == 0 { ", e.X.End())
 		use(l.ref(name, e.X))
@@ -489,10 +510,8 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 		use(l.notNil(e.X, e.OpPos, true))
 	case points == nil:
 		c := l.expr(x)
-		name, ok := l.newName(), "ok"
-		if l.mode == Editor || l.names[ok] {
-			ok = l.newName()
-		}
+		name := l.newName()
+		ok := l.okName()
 		l.gen("if "+name+", "+ok+" := ", e.X.Pos())
 		l.add(l.inHeader(x, c))
 		l.gen("; "+ok+" { ", e.OpPos)
@@ -507,6 +526,60 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	l.comments(e.OpPos+token.Pos(len("??")), e.Y.Pos())
 	l.store(e.Y, other)
 	l.gen(" }", e.End())
+}
+
+// fallible writes the beginning of the if statement for e, x ?? y, up to its brace, where
+// x is a call that returns a value and last, an error or a bool that says whether it is
+// there: see types.Fallible. If points is not empty, they are the "?." of x. It returns
+// the code for the value in the if statement.
+func (l *lowerer) fallible(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExpr, value, last types.Type) code {
+	// succeeds returns the condition for when the call says that the value is there.
+	succeeds := func(name string) string {
+		if isError(last) {
+			return name + " == " + l.builtin("nil", e.OpPos)
+		}
+		return name
+	}
+	lastName := func() string {
+		if isError(last) {
+			return l.errorName()
+		}
+		return l.okName()
+	}
+
+	name, ok := l.newName(), ""
+	if points == nil {
+		c := l.expr(x)
+		ok = lastName()
+		l.gen("if "+name+", "+ok+" := ", e.X.Pos())
+		l.add(l.inHeader(x, c))
+		l.gen("; "+succeeds(ok), e.OpPos)
+	} else {
+		// If a nil skips the call, there is no error, but no value either.
+		ok = l.newName()
+		typ := l.builtin("bool", x.Pos())
+		if !isError(last) {
+			typ = l.chainType(last, x)
+		}
+		l.gen("var "+name+" "+l.chainType(value, x)+"; var "+ok+" "+typ+"; ", x.Pos())
+		l.chain(x, points, func() {
+			if !isError(last) {
+				l.setChain(name+", "+ok, x)
+				return
+			}
+			c := l.expr(x)
+			result, err := l.newName(), l.errorName()
+			l.gen("if "+result+", "+err+" := ", x.Pos())
+			l.add(l.inHeader(x, c))
+			l.gen("; "+succeeds(err)+" { "+name+", "+ok+" = "+result+", "+l.builtin("true", x.End())+" }", x.End())
+		})
+		l.gen("; if "+ok, e.OpPos)
+	}
+	if types.HasNil(value) {
+		l.gen(" && "+name+" != "+l.builtin("nil", e.OpPos), e.OpPos)
+	}
+	l.gen(" { ", e.OpPos)
+	return l.ref(name, e.X)
 }
 
 // foundChain writes the beginning of the if statement for e, x ?? y, up to its

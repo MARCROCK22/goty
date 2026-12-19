@@ -58,6 +58,68 @@ func (p *proxy) enumHover(m message) *enumHover {
 	return nil
 }
 
+// coalesceHover returns the answer to a hover request about a "??", which says when the
+// value is the one on its right, or nil if it is about something else. The code does not
+// say by itself that it loses the error of a call.
+func (p *proxy) coalesceHover(m message) any {
+	d, info, at := p.typesAt(m.Params)
+	if info == nil {
+		return nil
+	}
+	src := p.parse(d)
+	var found *ast.CoalesceExpr
+	ast.Inspect(src.AST, func(n ast.Node) bool {
+		if n == nil || found != nil || n.Pos() > at || n.End() < at {
+			return false
+		}
+		if e, ok := n.(*ast.CoalesceExpr); ok && e.OpPos <= at && at < e.OpPos+token.Pos(len("??")) {
+			found = e
+		}
+		return true
+	})
+	if found == nil {
+		return nil
+	}
+	left, typ := info.Info.TypeOf(found.X), info.Info.TypeOf(found)
+	if left == nil || typ == nil || typ == types.Typ[types.Invalid] {
+		return nil
+	}
+
+	var reasons []string
+	x := ast.Unparen(found.X)
+	if info.Info.Chains[x] != nil {
+		reasons = append(reasons, "there is a nil before a `?.`")
+	}
+	if value, last := types.Fallible(left); value != nil {
+		if types.HasNil(last) {
+			reasons = append(reasons, "the call returns an error, which is lost (a `?` returns it)")
+		} else {
+			reasons = append(reasons, "the last result of the call is false")
+		}
+		left = value
+	} else if index, ok := x.(*ast.IndexExpr); ok && info.Info.TypeOf(index.X) != nil && types.IsMap(info.Info.TypeOf(index.X)) {
+		reasons = append(reasons, "the map does not have the key")
+	}
+	if types.HasNil(left) {
+		reasons = append(reasons, "the value is nil")
+	}
+	text := newIndexedText(src.Src)
+	place := func(pos token.Pos) position { return text.position(src.File.Offset(pos), p.encoding()) }
+	name := types.TypeString(typ, func(pkg *types.Package) string {
+		if pkg == info.Pkg {
+			return ""
+		}
+		return pkg.Name()
+	})
+	return map[string]any{
+		"contents": map[string]any{
+			"kind":  "markdown",
+			"value": "```goty\n?? " + name + "\n```\n\nThe value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + ".",
+		},
+		"range": textRange{place(found.OpPos), place(found.OpPos + token.Pos(len("??")))},
+	}
+}
+
 // typesAt returns the open document that a request with a position is about, the
 // types of its package, and the position in the source. The types are nil if
 // goty-lsp does not know them, because the translation of the document does not

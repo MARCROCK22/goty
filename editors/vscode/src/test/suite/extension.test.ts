@@ -224,12 +224,16 @@ suite('goty', () => {
 		}
 	});
 
-	// savesFormatted adds a declaration without format to the file, saves it,
-	// and checks that its text is want.
-	async function savesFormatted(uri: vscode.Uri, want: string, declaration = 'var  _ = 1'): Promise<void> {
-		const before = await vscode.workspace.fs.readFile(uri);
+	// savesFormatted adds a declaration without format to a copy of the file, saves
+	// it, and checks that its text is want. The copy is in a directory of its own:
+	// when something other than the editor writes the file that the editor saves,
+	// VS Code sometimes refuses to save it, or does not end.
+	let copies = 0;
+	async function savesFormatted(original: vscode.Uri, want: string, declaration = 'var  _ = 1'): Promise<void> {
+		const uri = vscode.Uri.joinPath(original, '..', `copy${++copies}`, path.basename(original.path));
+		await vscode.workspace.fs.copy(original, uri);
+		const editor = await vscode.window.showTextDocument(uri);
 		try {
-			const editor = await vscode.window.showTextDocument(uri);
 			const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
 			await editor.edit((e) => e.insert(end, `\n${declaration}\n`));
 			await waitFor(`${uri.path} saved with its format`, async () => {
@@ -237,18 +241,6 @@ suite('goty', () => {
 				return editor.document.getText().replaceAll('\r\n', '\n') === want ? true : undefined;
 			}, 30_000);
 		} finally {
-			// On Windows, a process that reads the file at this time makes it fail.
-			await waitFor(`${uri.path} restored`, async () => {
-				try {
-					await vscode.workspace.fs.writeFile(uri, before);
-					return true;
-				} catch (e) {
-					if (String(e).includes('EBUSY')) {
-						return undefined;
-					}
-					throw e;
-				}
-			}, 30_000);
 			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 		}
 	}

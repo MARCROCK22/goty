@@ -520,7 +520,7 @@ func (m *matcher) covered() bool {
 func (m *matcher) panic(pos token.Pos) {
 	l := m.l
 	if l.mode == Editor || m.typ == nil {
-		l.gen(`panic("goty: match")`, pos)
+		l.gen(l.builtin("panic", pos)+`("goty: match")`, pos)
 		return
 	}
 	verb := "%d" // it does not call the String method, which can be what has the match
@@ -536,7 +536,7 @@ func (m *matcher) panic(pos token.Pos) {
 		return p.Name()
 	})
 	fmtName := l.importName("fmt", "fmt", m.e.Pos())
-	l.gen("panic("+fmtName+`.Sprintf("goty: match does not cover `+name+"("+verb+`)", `, pos)
+	l.gen(l.builtin("panic", pos)+"("+fmtName+`.Sprintf("goty: match does not cover `+name+"("+verb+`)", `, pos)
 	l.add(m.v.repeat())
 	l.gen("))", pos)
 }

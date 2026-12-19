@@ -808,7 +808,7 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 	}
 	l.gen(open, s.Body.Lbrace)
 	if postHoists {
-		l.gen("if "+first+" { "+first+" = false } else { ", s.Post.Pos())
+		l.gen("if "+first+" { "+first+" = "+l.builtin("false", s.Post.Pos())+" } else { ", s.Post.Pos())
 		l.stmt(s.Post)
 		l.gen(" }; ", s.Post.End())
 	}

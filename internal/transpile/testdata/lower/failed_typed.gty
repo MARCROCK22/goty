@@ -1,0 +1,86 @@
+package p
+
+import (
+	"errors"
+	"os"
+	"strconv"
+)
+
+type User struct {
+	Name string
+	Next *User
+}
+
+type Flag bool
+
+func (u *User) Age() (int, error)          { return 0, nil }
+func (u *User) Friend(i int) (*User, error) { return u, nil }
+func (u *User) Tag(name string) (string, bool) { return name, true }
+func (u *User) Mark() (int, Flag)          { return 1, true }
+func (u *User) Both() (int, bool, error)   { return 1, true, nil }
+
+func find(name string) (*User, error) { return nil, errors.New(name) }
+func last() (err error, ok bool)      { return nil, false }
+func get[T any](x T) (T, error)       { return x, nil }
+
+var (
+	port  = strconv.Atoi(os.Getenv("PORT")) ?? 8080
+	home  = os.LookupEnv("HOME") ?? "/"
+	first *User
+	age   = first?.Age() ?? 18
+	tag   = first?.Tag("a") ?? "none"
+)
+
+func calls(text string, users map[string]*User) (int, error) {
+	n := strconv.Atoi(text) ?? 0
+	n = (strconv.Atoi(text)) ?? n
+	n += strconv.Atoi(text) ?? strconv.Atoi("1" + text) ?? -1
+	shell, _ := os.LookupEnv("SHELL") ?? "sh", 1
+	u := find(text) ?? &User{Name: text}
+	user := find(text) ?? User{}
+	u = find(text) ?? nil // an error is nil too
+	u = users[text] ?? find(text) ?? u
+	user = get(User{Name: "a"}) /* why */ ?? *u
+	err := last() ?? errors.New("a")
+	mark := u.Mark() ?? 2
+	mark = u.Both()? ?? 3
+	takes(text, strconv.Atoi(text) ?? 1.0, os.ReadFile(text) ?? nil)
+	_, _, _, _, _ = u, user, err, mark, shell
+	if strconv.Atoi(text) ?? 0 > 1 && get(true) ?? false {
+		return strconv.Atoi(text) ?? find(text)?.Age()?, nil
+	}
+	for i := range strconv.Atoi(text) ?? 3 {
+		n /= strconv.Atoi(text) ?? i
+	}
+	return strconv.Atoi(text) ?? if n > 0 { n } else { 1 }, nil
+}
+
+func chains(u *User) (int, error) {
+	n := u?.Age() ?? 1
+	n = u?.Next?.Age() ?? 1
+	s := u?.Tag(strconv.Itoa(n)) ?? "none"
+	s = u?.Next.Tag(s) ?? s
+	m := u?.Mark() ?? 2
+	f := u?.Friend(strconv.Atoi(s) ?? 1) ?? u
+	f = u?.Friend(1)?.Next ?? f
+	f = u?.Friend(1)??.Friend(2) ?? f
+	m = u?.Both()? ?? (f?.Both()? "both") ?? 1
+	_, _ = f, m
+	return find("a")?.Age() ?? 4, nil
+}
+
+func contexts(text string) error {
+	find(text)? $"finding {strconv.Atoi(text) ?? 0}"
+	find(text)? "for " + (find("b") ?? User{}).Name
+	return nil
+}
+
+// The names err and ok have another meaning here.
+func taken(text string) int {
+	err, ok := 1, 2
+	return (strconv.Atoi(text) ?? err) + len(os.LookupEnv(text) ?? text) + ok
+}
+
+func lambda() func(string) int { return s => strconv.Atoi(s) ?? 0 }
+
+func takes(string, int, []byte) {}

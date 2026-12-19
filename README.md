@@ -50,12 +50,14 @@ goty's own syntax, so far:
 
 - **`?.` and `??` for what can be missing**: `user?.Address?.City` is `""` if `user` or its
   address is nil, instead of a panic, and `a ?? b` is `b` if there is nothing in `a`: a nil,
-  or a key that is not in a map.
+  a key that is not in a map, or a call that returns an error, or a false after its value.
 
   ```go
 	name := user?.Name ?? "nobody"
 	port := config.Port ?? 8080 // Port is a *int, and port an int
 	count := stock["milk"] ?? -1
+	number := strconv.Atoi(text) ?? 0
+	home := os.LookupEnv("HOME") ?? "/"
   ```
 
 - **Default values of parameters**, constants or `nil`, for the last arguments of a call:
@@ -116,7 +118,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [49 small programs](examples/README.md) that show each feature, in
+There are [50 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

@@ -240,7 +240,7 @@ defer file?.Close()
 - **`a ?? b`** is `a`, or `b` if there is nothing in `a`: the value of a chain with `?.` that
   a nil has cut, a nil, or the value of a key that a map does not have. Only then is `b`
   evaluated. `""` and `0` are values: for those there is `cmp.Or`. It is an error if `a` can
-  never be missing, so `??` does not hide the error of a call.
+  never be missing. (Since milestone 23, `a` can also be a call with an error or a bool.)
 - If `a` is a pointer, and `b` a value of what it points to, the result is that value. The
   place where a `??` goes does not decide its type, unlike that of an `if` expression: with
   `fmt.Println(name ?? "none")` and a `*string`, it would be the address.
@@ -312,6 +312,7 @@ that does the same.
 20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
 21. [x] **Converting them on save** (issue #57, PR #58).
 22. [x] **Files that end in `.goty` too** (issue #59, PR #60).
+23. [x] **`??` after a call with an error or a bool** (issue #61, PR #62).
 
 ## Out of the plan
 
@@ -704,3 +705,10 @@ that does the same.
   differ in that are an error, as `a.gty` and `a.go` are, because they would be one for go.
   In an editor, the one that ends in `.gty` is the one that gopls sees, and the other has the
   error. On Linux, all the programs of the end-to-end tests run with both extensions.
+- 2026-12-19: milestone 23. The plan said that `??` would not hide the error of a call, so
+  `strconv.Atoi(text) ?? 0` was an error. The user asked why, and there was not a good reason:
+  who writes `?? 0` says what to do, and Go has `n, _ := strconv.Atoi(text)`, which hides it
+  more, and is not 0 for a number that is too big. So the left of a `??` can be a call that
+  returns a value and an error, or a bool as `os.LookupEnv`. The hover says that the error is
+  lost. The operands with a `?.` needed care: if a nil skips the call there is no error, and
+  no value either.

@@ -380,6 +380,9 @@ func (d *Nd) two(x int) (int, int)    { return d.v, x }
 func (d *Nd) do(xs ...any)            { say("do", d.v); say(xs...) }
 func (d *Nd) try(id, v int) (int, error) { return f1(id, d.v + v) }
 func (d *Nd) fail(id, v int) error    { return f0(id, d.v + v) }
+func (d *Nd) has(id, v int) (int, bool) { return has(id, d.v + v) }
+func (d *Nd) both(id, v int) (int, bool, error) { return both(id, d.v + v) }
+func (d *Nd) optErr(id, v int) (*int, error) { return optErr(id, d.v + v) }
 
 func (d *Nd) String() string {
 	if d == nil {
@@ -410,6 +413,13 @@ func nd(id, v int) *Nd {
 func fd(id, v int) (*Nd, error) { return nd(id + 1, v), f0(id, v) }
 
 func opt(id, v int) *int { return if t(id, v) & 1 == 0 { nil } else { &v } }
+
+// has, both and optErr say in other ways whether there is a value.
+func has(id, v int) (int, bool) { return v, t(id, v) & 1 == 0 }
+
+func both(id, v int) (int, bool, error) { return v, v & 1 == 0, f0(id, v) }
+
+func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 
 `
 
@@ -947,6 +957,14 @@ func (g *generator) missing(d int) string {
 		1, func() string { return fmt.Sprintf("m[%s]", g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("opt(%d, %s)", g.call(), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("opt(%d, %s) ?? %s", g.call(), g.int(d-1), g.missing(d-1)) },
+		3, func() string {
+			return fmt.Sprintf("%s(%d, %s)", []string{"f1", "has", "optErr"}[g.IntN(3)], g.call(), g.int(d-1))
+		},
+		2, func() string {
+			return g.chain(d, fmt.Sprintf("%s(%d, %%)", []string{"try", "has", "optErr"}[g.IntN(3)], g.call()))
+		},
+		g.ifTry(1), func() string { return fmt.Sprintf("both(%d, %s)?", g.call(), g.int(d-1)) },
+		g.ifTry(1), func() string { return g.chain(d, fmt.Sprintf("both(%d, %%)?", g.call())) },
 		g.ifTry(1), func() string { return g.chain(d, fmt.Sprintf("try(%d, %%)?", g.call())) },
 		g.ifTry(1), func() string {
 			return "(" + g.chain(d, fmt.Sprintf("try(%d, %%)? ", g.call())) + g.string(d-1) + ")"

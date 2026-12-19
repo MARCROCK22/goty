@@ -1,0 +1,32 @@
+# What the left of a "??" cannot be, among the calls.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"os"
+	"strconv"
+	"strings"
+)
+
+func f(text string) int {
+	name := strings.Cut(text, "=") ?? text
+	port := strconv.Atoi(text) ?? "80"
+	upper := strings.ToUpper(text) ?? "A"
+	os.Open(text) ?? nil
+	_, _, _ = name, port, upper
+	return strconv.Atoi(text)? ?? 1
+}
+-- want/stderr --
+# example.com/m
+./m.gty:10:10: the left of ?? can be one value, or one and an error or a bool, but not strings.Cut(text, "=") (value of type (before string, after string, found bool))
+./m.gty:11:10: the sides of ?? have different types: int and untyped string
+./m.gty:12:11: the left of ?? is never missing: strings.ToUpper(text) (value of type string) (for a zero value, there is cmp.Or)
+./m.gty:13:2: os.Open(text) ?? nil (value of type *os.File) is not used
+./m.gty:15:9: the left of ?? is never missing: strconv.Atoi(text)? (value of type int) (the ? returns the error: without it, there is the right of ?? for an error)
+./m.gty:15:27: cannot use ? in a function whose last result is not error
