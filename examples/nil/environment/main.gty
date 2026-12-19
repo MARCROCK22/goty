@@ -1,0 +1,67 @@
+// Environment reads settings as text. A ?? takes the place of the error of a call, or of a
+// last result that is false, when it does not matter what went wrong.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Settings struct {
+	Host    string
+	Port    int
+	Timeout time.Duration
+	Debug   bool
+}
+
+// load never fails: what is missing or wrong has its value by default.
+func load() Settings {
+	return Settings{
+		Host:    os.LookupEnv("APP_HOST") ?? "localhost", // an empty one is there
+		Port:    strconv.Atoi(os.Getenv("APP_PORT")) ?? 8080,
+		Timeout: time.ParseDuration(os.Getenv("APP_TIMEOUT")) ?? 30*time.Second,
+		Debug:   strconv.ParseBool(os.Getenv("APP_DEBUG")) ?? false,
+	}
+}
+
+// strict returns the error, if there is a port and it is wrong. With a ? there is no need
+// of a ??, which could hide it.
+func strict() (int, error) {
+	text := os.LookupEnv("APP_PORT") ?? "8080"
+	return strconv.Atoi(text)? $"APP_PORT is {text:q}", nil
+}
+
+// first returns the first number among some words.
+func first(words ...string) int {
+	return strconv.Atoi(words[0]) ?? if len(words) > 1 { first(words[1:]...) } else { -1 }
+}
+
+func main() {
+	fmt.Printf("%+v\n", load())
+
+	os.Setenv("APP_HOST", "")
+	os.Setenv("APP_PORT", "9000")
+	os.Setenv("APP_TIMEOUT", "1m30s")
+	os.Setenv("APP_DEBUG", "yes") // it is not one of those that ParseBool knows
+	fmt.Printf("%+v\n", load())
+
+	os.Setenv("APP_PORT", "many")
+	fmt.Println(load().Port)
+	fmt.Println(strict())
+
+	fmt.Println(first("a", "12", "7"), first("a", "b"))
+
+	// The first file that can be read.
+	text := os.ReadFile("settings.txt") ?? os.ReadFile("settings.default.txt") ?? []byte("none")
+	fmt.Println(string(text))
+}
+
+// Output:
+// {Host:localhost Port:8080 Timeout:30s Debug:false}
+// {Host: Port:9000 Timeout:1m30s Debug:false}
+// 8080
+// 0 APP_PORT is "many": strconv.Atoi: parsing "many": invalid syntax
+// 12 -1
+// none

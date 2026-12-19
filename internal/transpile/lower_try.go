@@ -92,6 +92,8 @@ func takesSeveral(stack []ast.Node) bool {
 		return len(n.Rhs) == 1 && n.Rhs[0] == stack[i+1]
 	case *ast.CallExpr:
 		return len(n.Args) == 1 && n.Args[0] == stack[i+1]
+	case *ast.CoalesceExpr: // see fallible
+		return n.X == stack[i+1]
 	case *ast.ReturnStmt:
 		return len(n.Results) == 1
 	case *ast.LambdaExpr:

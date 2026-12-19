@@ -60,10 +60,9 @@ func main() {
 	show(&b, root)
 	fmt.Print(b.String())
 
-	path, ok := find(root, "cat.png")
-	fmt.Println(path, ok)
-	path, ok = find(root, "dog.png")
-	fmt.Println($"{path:q} {ok}")
+	for _, name := range []string{"cat.png", "dog.png"} {
+		fmt.Println(find(root, name) ?? $"there is no {name}")
+	}
 
 	fmt.Println(root.size(), root.size(0), root.size(1))
 	fmt.Println(factorial(5))
@@ -76,7 +75,7 @@ func main() {
 //     photos
 //       cat.png
 //   luis
-// /home/ana/photos/cat.png true
-// "" false
+// /home/ana/photos/cat.png
+// there is no dog.png
 // 539 1 5
 // 120

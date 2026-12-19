@@ -36,6 +36,11 @@ func (b Book) Friend(name string) (string, error) {
 	return b[c?.Best]?.Phone ?? b.Phone(c?.Best)? $"friend of {name:q}", nil
 }
 
+// Name returns a name to show. A ?? after the call, without the ?, is for the error too.
+func (b Book) Name(name string) string {
+	return (b.Find(name) ?? &Contact{Name: "nobody"}).Name
+}
+
 func main() {
 	phone := "555-1234"
 	book := Book{
@@ -44,25 +49,25 @@ func main() {
 		"eva": {Name: "Eva"},
 	}
 	for _, name := range []string{"ana", "bob", "eva", "joe", ""} {
-		fmt.Printf("%q\n", name)
+		fmt.Println($"{name:q} is {book.Name(name)}")
 		fmt.Println(book.Phone(name))
 		fmt.Println(book.Friend(name))
 	}
 }
 
 // Output:
-// "ana"
+// "ana" is Ana
 // 555-1234 <nil>
 // no phone <nil>
-// "bob"
+// "bob" is Bob
 // no phone <nil>
 // 555-1234 <nil>
-// "eva"
+// "eva" is Eva
 // no phone <nil>
 //  friend of "eva": no name to look for
-// "joe"
+// "joe" is nobody
 // no phone <nil>
 //  friend of "joe": no name to look for
-// ""
+// "" is nobody
 //  no name to look for
 //  friend of "": no name to look for

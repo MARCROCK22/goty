@@ -41,6 +41,8 @@ func TestGoplsSame(t *testing.T) {
 		{"try with message", "func zzopen() (int, error) { return 1, nil }\n", "zzv := zzopen()? \"opening\"\n\t_ = zzv"},
 		{"nil", "type zzUser struct{ Age *int; Next *zzUser }\n\nvar zzu *zzUser\n", "zzv := zzu?.Next?.Age ?? 3\n\t_ = zzv"},
 		{"coalesce", "type zzUser struct{ Age *int }\n", "zzv := zzUser{}.Age ?? 0\n\t_ = zzv"},
+		{"coalesce of a call", "func zzopen() (int, error) { return 1, nil }\n", "zzv := zzopen() ?? 0\n\t_ = zzv"},
+		{"coalesce without a value", "func zzopen() (int, error) { return 1, nil }\n", "zzv := zzopen() ?? \n\t_ = zzv"},
 		{"string", "func zzname(a int) string { return $\"a {a} b\" }\n", "zzv := $\"n {n}\"\n\t_ = zzv"},
 		{"string without values", "var zzs = $\"a\"\n", "zzv := $\"n\"\n\t_ = zzv"},
 		{"string in a call", "func zzname(a int) { show($\"a {a} b\") }\n", "show($\"xd: {n}\\n\")"},

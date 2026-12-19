@@ -1,0 +1,129 @@
+# The left of a "??" can be a call that says with an error, or a bool, whether there is
+# a value.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- store.go --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type store struct {
+	items map[string]int
+	next  *store
+}
+
+var errClosed = errors.New("closed")
+
+func (s *store) get(name string) (int, bool) {
+	fmt.Print("[get ", name, "] ")
+	n, ok := s.items[name]
+	return n, ok
+}
+
+func (s *store) load(name string) (int, error) {
+	fmt.Print("[load ", name, "] ")
+	if n, ok := s.items[name]; ok {
+		return n, nil
+	}
+	return -1, errClosed // the value is not the one of ??
+}
+
+func (s *store) both(name string) (int, bool, error) {
+	if s.items == nil {
+		return 0, false, errClosed
+	}
+	n, ok := s.items[name]
+	return n, ok, nil
+}
+
+// child can return a nil without an error.
+func (s *store) child(name string) (*store, error) {
+	if name == "" {
+		return s, errClosed
+	}
+	return s.next, nil
+}
+
+type found bool
+
+func search(name string) (string, found) { return name + "!", name != "" }
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+var (
+	port = strconv.Atoi(os.Getenv("NO_PORT")) ?? 8080
+	none *store
+	size = none?.load("a") ?? 7
+)
+
+func number(text string) int { return strconv.Atoi(text) ?? -1 }
+
+func fallback(n int) int {
+	fmt.Print("[fallback] ")
+	return n
+}
+
+func sum(s *store, names ...string) (int, error) {
+	total := 0
+	for _, name := range names {
+		total += s.both(name)? ?? 100
+	}
+	return total, nil
+}
+
+func main() {
+	fmt.Println(port, size, number("12"), number("x"), number("99999999999999999999"))
+
+	s := &store{items: map[string]int{"a": 1, "zero": 0}}
+	fmt.Println(s.get("a") ?? fallback(5), s.get("b") ?? fallback(5))
+	fmt.Println(s.load("zero") ?? 5, s.load("b") ?? s.get("c") ?? s.load("a") ?? 5)
+
+	// A nil skips the call, and there is no value.
+	for _, s := range []*store{s, nil, &store{}} {
+		n := s?.get("a") ?? 2
+		m := s?.load("a") ?? 3
+		k := s?.next?.load("a") ?? 4
+		fmt.Println(n, m, k)
+	}
+
+	// A nil without an error is not a value either, and the one that comes with an
+	// error is not used.
+	child := s.child("a") ?? &store{items: map[string]int{"child": 1}}
+	fmt.Println(len(child.items), s.child("") ?? none == nil, (s.child("a") ?? *s).items["a"])
+
+	fmt.Println(search("a") ?? "nothing", search("") ?? "nothing")
+	fmt.Println(sum(s, "a", "b"))
+	fmt.Println(sum(&store{}, "a"))
+
+	if strconv.ParseBool("true") ?? false && !(strconv.ParseBool("?") ?? false) {
+		fmt.Println($"{strconv.Atoi("7") ?? 0:03d} {number("8")}")
+	}
+	level := match strconv.Atoi("2") ?? 0 { 0 => "none", n if n > 1 => "high", _ => "low" }
+	err, ok := "err", "ok"
+	fmt.Println(level, strconv.Atoi(err) ?? len(err), os.LookupEnv("NO_PORT") ?? ok)
+}
+-- want/stdout --
+8080 7 12 -1 -1
+[get a] [get b] [fallback] 1 5
+[load zero] [load b] [get c] [load a] 0 1
+[get a] [load a] 1 1 4
+2 3 4
+[get a] [load a] 2 3 4
+1 true 1
+a! nothing
+101 <nil>
+0 closed
+007 8
+high 3 ok

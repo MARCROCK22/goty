@@ -45,6 +45,26 @@ func Best(a, b *User) *User { return a ?? b?.Friend ?? &User{Name: "none"} }
 
 func find(name string) *User { return &User{Name: name} }
 `,
+		"calls.gty": `package m
+
+import (
+	"os"
+	"strconv"
+)
+
+func (u *User) Parent(n int) (*User, error) { return u, nil }
+
+// Calls has those that say whether there is a value.
+func Calls(user *User, text string, file *os.File) string {
+	age := strconv.Atoi(text) ?? 1
+	shell := os.LookupEnv(text) ?? "sh"
+	parent := user?.Parent(1) ?? user
+	takes(os.Open(text) ?? file)
+	return shell + parent.Name + strconv.Itoa(age)
+}
+
+func takes(*os.File) {}
+`,
 		"main.go": "package m\n\nfunc use(a *User) string { return Title(Best(a, nil), nil) }\n",
 		"bad/bad.gty": `package bad
 
@@ -60,7 +80,29 @@ func bad(u *User, n int) {
 	var e string = u?.Name ?? u
 }
 `,
+		"bad/calls.gty": `package bad
+
+import (
+	"strconv"
+	"strings"
+)
+
+func calls(text string) {
+	f := strings.Cut(text, " ") ?? "x"
+	var g string = strconv.Atoi(text) ?? 1
+	strconv.Atoi(text) ?? 1
+	h := strconv.Atoi(text) ?? ""
+	_, _, _ = f, g, h
+	i := strconv.Atoi(text) ?? 1
+}
+`,
 	})
+	s.wait("bad/calls.gty",
+		`bad/calls.gty:9:strings.Cut(text, " "): the left of ?? can be one value, or one and an error or a bool, but not strings.Cut(text, " ") (value of type (before string, after string, found bool))`,
+		`bad/calls.gty:10:strconv.Atoi(text) ?? 1: cannot use strconv.Atoi(text) ?? 1 (value of type int) as string value in variable declaration`,
+		`bad/calls.gty:11:strconv.Atoi(text) ?? 1: strconv.Atoi(text) ?? 1 (value of type int) is not used`,
+		`bad/calls.gty:12:strconv.Atoi(text) ?? "": the sides of ?? have different types: int and untyped string`,
+		`bad/calls.gty:14:i: declared and not used: i`)
 	s.wait("bad/bad.gty",
 		`bad/bad.gty:6:a: declared and not used: a`,
 		`bad/bad.gty:7:b: declared and not used: b`,
@@ -99,9 +141,16 @@ func bad(u *User, n int) {
 			t.Errorf("hover at %s: %q, want %q", mark, h, want)
 		}
 	}
-	for _, mark := range []string{"user|?.Admin", "Age |?? 18", "a |?? b"} {
-		if h := s.hover("lib.gty", mark); strings.Contains(h, "gotyTmp") {
-			t.Errorf("hover at %s: %q", mark, h)
+	if h := s.hover("lib.gty", "user|?.Admin"); strings.Contains(h, "gotyTmp") {
+		t.Errorf("hover at a ?.: %q", h)
+	}
+	for mark, want := range map[string]string{
+		"Age |?? 18":        "```goty\n?? int\n```\n\nThe value on the left, or the one on the right if there is a nil before a `?.`, or if the value is nil.",
+		"a ?|? b":           "```goty\n?? *User\n```\n\nThe value on the left, or the one on the right if the value is nil.",
+		"names[friend] |??": "```goty\n?? string\n```\n\nThe value on the left, or the one on the right if the map does not have the key.",
+	} {
+		if h := s.hover("lib.gty", mark); h != want {
+			t.Errorf("hover at %s:\n%q, want\n%q", mark, h, want)
 		}
 	}
 	if got := s.places("textDocument/definition", s.params("lib.gty", "Friend?.Na|me ")); !slices.Equal(got, []string{"lib.gty:7:Name"}) {
@@ -160,5 +209,40 @@ func bad(u *User, n int) {
 		s.edit("lib.gty", "\t"+code+"\n\tif age < 18 {\n", "\tif age < 18 {\n")
 	}
 	s.wait("lib.gty")
+
+	s.open("calls.gty")
+	s.wait("calls.gty")
+	for mark, want := range map[string]string{
+		"Atoi(text) |?? 1":        "```goty\n?? int\n```\n\nThe value on the left, or the one on the right if the call returns an error, which is lost (a `?` returns it).",
+		"LookupEnv(text) |??":     "```goty\n?? string\n```\n\nThe value on the left, or the one on the right if the last result of the call is false.",
+		"user?.Parent(1) |?? ":    "```goty\n?? *User\n```\n\nThe value on the left, or the one on the right if there is a nil before a `?.`, or if the call returns an error, which is lost (a `?` returns it), or if the value is nil.",
+		"os.Open(text) |?? file)": "```goty\n?? *os.File\n```\n\nThe value on the left, or the one on the right if the call returns an error, which is lost (a `?` returns it), or if the value is nil.",
+		"a|ge := ":                "```go\nvar age int\n```",
+		"strconv.At|oi(text) ??":  "func strconv.Atoi(s string) (int, error)",
+		"user?.Par|ent(1)":        "func (u *User) Parent(n int) (*User, error)",
+		"par|ent := ":             "var parent *User",
+	} {
+		if h := s.hover("calls.gty", mark); !strings.Contains(h, want) {
+			t.Errorf("hover at %s:\n%q, want\n%q", mark, h, want)
+		}
+	}
+	const last = "\ttakes(os.Open"
+	for _, c := range []struct{ code, want string }{
+		{"age = strconv.|", "Atoi"},
+		{"age = strconv.| ?? 2", "Atoi"},
+		{"age = strconv.Atoi(text) ?? a|", "age"},
+		{"age = strconv.Atoi(text) ?? user.|", "Age"},
+		{"age = strconv.Atoi(user.|) ?? 2", "Name"},
+		{"shell = os.LookupEnv(shell) ?? strconv.|", "Itoa"},
+		{"shell = (user?.Parent(1) ?? user).|", "Name"},
+	} {
+		line, rest, _ := strings.Cut(c.code, "|")
+		s.edit("calls.gty", last, "\t"+line+rest+"\n"+last)
+		if items := s.complete("calls.gty", "\t"+line+"|"+rest+"\n"+last); !slices.Contains(items, c.want) {
+			t.Errorf("completion in %s: %q", c.code, items)
+		}
+		s.edit("calls.gty", "\t"+line+rest+"\n"+last, last)
+	}
+	s.wait("calls.gty")
 	s.stop(served)
 }

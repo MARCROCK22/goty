@@ -63,12 +63,13 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	check.rawExpr(nil, x, e.X, nil, false)
 	inMap := x.mode() == mapindex
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
+	canFail := check.fallible(x)
 	check.singleValue(x)
 	check.settle(x)
 	if x.isValid() && !isValid(x.typ()) {
 		x.invalidate() // an error was reported, or will be
 	}
-	if x.isValid() && !check.canBeMissing(x, e, inMap) {
+	if x.isValid() && !canFail && !check.canBeMissing(x, e, inMap) {
 		x.invalidate()
 	}
 
@@ -110,6 +111,38 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	x.mode_ = value
 }
 
+// fallible leaves in x, the left of a "??", the value of a call that says whether it has
+// one, and reports whether x was such a call: see Fallible.
+func (check *Checker) fallible(x *operand) bool {
+	if !x.isValid() {
+		return false
+	}
+	t, ok := x.typ().(*Tuple)
+	if !ok {
+		return false
+	}
+	value, _ := Fallible(t)
+	if value == nil {
+		check.errorf(x, TooManyValues, "the left of ?? can be one value, or one and an error or a bool, but not %s", x)
+		x.invalidate()
+		return false
+	}
+	x.typ_ = value
+	return true
+}
+
+// Fallible returns the types of the two results of a call that says with the last one, an
+// error or a bool, whether the first one is there, if t is the type of both. Otherwise it
+// returns nil.
+func Fallible(t Type) (value, last Type) {
+	if t, ok := t.(*Tuple); ok && t.Len() == 2 {
+		if last := t.vars[1].typ; isError(last) || isBoolean(last) {
+			return t.vars[0].typ, last
+		}
+	}
+	return nil, nil
+}
+
 // canBeMissing reports whether x, the left of e, can be missing, so that there
 // is a reason for the right. If not, it reports the error.
 func (check *Checker) canBeMissing(x *operand, e *ast.CoalesceExpr, inMap bool) bool {
@@ -118,12 +151,15 @@ func (check *Checker) canBeMissing(x *operand, e *ast.CoalesceExpr, inMap bool) 
 		check.errorf(x, InvalidCall, "the left of ?? cannot be a type assertion, which panics if the value has another type: %s", x)
 		return false
 	}
+	_, propagated := left.(*ast.TryExpr)
 	switch {
 	case x.isNil():
 		check.error(x, UntypedNilUse, "the left of ?? is nil")
 		check.nilOpenExpr(x)
 	case inMap, check.chains[left], hasNil(x.typ()):
 		return true
+	case propagated:
+		check.errorf(x, InvalidCall, "the left of ?? is never missing: %s (the ? returns the error: without it, there is the right of ?? for an error)", x)
 	case allBasic(x.typ(), IsConstType):
 		check.errorf(x, InvalidCall, "the left of ?? is never missing: %s (for a zero value, there is cmp.Or)", x)
 	default:

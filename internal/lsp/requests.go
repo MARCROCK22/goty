@@ -66,6 +66,9 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	q := &pending{method: m.Method, exact: true}
 	switch m.Method {
 	case "textDocument/hover":
+		if answer := p.coalesceHover(m); answer != nil {
+			return nil, answer, false
+		}
 		q.hover = p.enumHover(m)
 	case "textDocument/completion":
 		q.completions = p.enumCompletions(m)

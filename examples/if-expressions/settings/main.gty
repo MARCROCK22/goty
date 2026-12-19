@@ -1,5 +1,6 @@
 // Settings reads the settings of a server, with a value for those that are missing
-// or wrong. The variables of an if expression are visible in all its branches.
+// or wrong. The variables of an if expression are visible in all its branches. Where only
+// one of them would be the value, there is ??.
 package main
 
 import (
@@ -17,7 +18,7 @@ type Settings struct {
 
 func load(env map[string]string) Settings {
 	return Settings{
-		Host: if host, ok := env["HOST"]; ok { host } else { "localhost" },
+		Host: env["HOST"] ?? "localhost",
 		Port: if port, err := strconv.Atoi(env["PORT"]); err != nil {
 			8080
 		} else if port < 1024 {
@@ -25,7 +26,7 @@ func load(env map[string]string) Settings {
 		} else {
 			port
 		},
-		Timeout: if d, err := time.ParseDuration(env["TIMEOUT"]); err == nil { d } else { 30 * time.Second },
+		Timeout: time.ParseDuration(env["TIMEOUT"]) ?? 30*time.Second,
 		Debug:   env["DEBUG"] != "",
 	}
 }
