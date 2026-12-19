@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -191,6 +193,111 @@ func bad() {
 		}
 		s.edit("main.gty", "\t"+line+rest+"\n\tnumbers := ", "\tnumbers := ")
 	}
+	s.wait("main.gty")
+	for _, c := range []struct{ code, label, want string }{
+		{"helper(1, |)", "limit", "helper(1, limit)"},
+		{"helper(1,|)", "limit", "helper(1,limit)"},
+		{"helper(1, li|)", "limit", "helper(1, limit)"},
+		{"helper(1, |)", "helper", "helper(1, helper())"},
+		{"helper(hel|)", "helper", "helper(helper())"},
+		{"hel|", "helper", "helper()"},
+	} {
+		line, rest, _ := strings.Cut(c.code, "|")
+		s.edit("main.gty", "\tnumbers := ", "\t"+line+rest+"\n\tnumbers := ")
+		if !s.accept("main.gty", "\t"+line+"|"+rest+"\n\tnumbers", c.label) || !strings.Contains(s.texts["main.gty"], "\t"+c.want+"\n\tnumbers") {
+			t.Fatalf("completion of %s in %s:\n%s", c.label, c.code, s.texts["main.gty"])
+		}
+		s.edit("main.gty", "\t"+c.want+"\n\tnumbers := ", "\tnumbers := ")
+	}
+
+	// Names in default values and around them.
+	for _, c := range []struct{ name, mark, want string }{
+		{"main.gty", "= lim|it)", "main.gty:8:limit"},
+		{"server/server.gty", "= Defa|ultPort", "server/server.gty:7:DefaultPort"},
+		{"main.gty", "Conn|ect(", "server/server.gty:13:Connect"},
+		{"plain.gty", "hel|per(7)", "main.gty:10:helper"},
+	} {
+		if got := s.places("textDocument/definition", s.params(c.name, c.mark)); !slices.Equal(got, []string{c.want}) {
+			t.Errorf("definition of %s in %s: %q, want %q", c.mark, c.name, got, c.want)
+		}
+	}
+	params := s.params("main.gty", "const lim|it")
+	params["context"] = map[string]any{"includeDeclaration": false}
+	if got, want := s.places("textDocument/references", params), []string{"main.gty:10:limit"}; !slices.Equal(got, want) {
+		t.Errorf("references to limit: %q, want %q", got, want)
+	}
+	params = s.params("server/server.gty", "const Defa|ultPort")
+	params["context"] = map[string]any{"includeDeclaration": false}
+	if got, want := s.places("textDocument/references", params), []string{"server/server.gty:13:DefaultPort"}; !slices.Equal(got, want) {
+		t.Errorf("references to DefaultPort: %q, want %q", got, want)
+	}
+	for _, c := range []struct {
+		name, mark, to string
+		want           []string
+	}{
+		{"main.gty", "const lim|it", "top", []string{"main.gty:10:limit=top", "main.gty:8:limit=top"}},
+		{"main.gty", "= lim|it)", "top", []string{"main.gty:10:limit=top", "main.gty:8:limit=top"}},
+		{"main.gty", "func hel|per", "sum", []string{"main.gty:10:helper=sum", "main.gty:15:helper=sum", "main.gty:15:helper=sum", "main.gty:17:helper=sum", "old.go:5:helper=sum", "plain.gty:6:helper=sum"}},
+		{"main.gty", "(a int, |b int", "c", []string{"main.gty:10:b=c", "main.gty:10:b=c"}},
+		{"server/server.gty", "host string, po|rt", "p", []string{"server/server.gty:13:port=p", "server/server.gty:14:port=p"}},
+	} {
+		if got := s.rename(c.name, c.mark, c.to); !slices.Equal(got, c.want) {
+			t.Errorf("rename at %s: %q, want %q", c.mark, got, c.want)
+		}
+	}
+
+	// What the translation adds is not in the source.
+	var symbols []struct {
+		Name string `json:"name"`
+	}
+	doc := map[string]any{"uri": s.uri("server/server.gty")}
+	json.Unmarshal(s.call("textDocument/documentSymbol", map[string]any{"textDocument": doc}), &symbols)
+	var names []string
+	for _, symbol := range symbols {
+		names = append(names, symbol.Name)
+	}
+	if want := []string{"DefaultPort", "Server", "Connect", "(*Server).Log", "Make"}; !slices.Equal(names, want) {
+		t.Errorf("symbols: %q, want %q", names, want)
+	}
+	var hints []struct {
+		Label []struct {
+			Value string `json:"value"`
+		} `json:"label"`
+		Position position `json:"position"`
+	}
+	json.Unmarshal(s.call("textDocument/inlayHint", map[string]any{
+		"textDocument": map[string]any{"uri": s.uri("main.gty")},
+		"range":        textRange{Start: position{0, 0}, End: position{19, 0}},
+	}), &hints)
+	var labels []string
+	for _, h := range hints {
+		labels = append(labels, fmt.Sprintf("%d:%s", h.Position.Line+1, h.Label[0].Value))
+	}
+	if want := []string{"13:host:", "14:message:", "14:sep:", "14:message:", "15:a:", "15:a:", "15:b:", "15:s:", "16:v:", "17:a:"}; !slices.Equal(labels, want) {
+		t.Errorf("inlay hints: %q, want %q", labels, want)
+	}
+	tokens := s.tokens("server/server.gty", doc)
+	if got, want := tokens["13"], []string{
+		"13:func:keyword", "13:Connect:function", "13:host:parameter", "13:string:type", "13:port:parameter", "13:int:type", "13:DefaultPort:variable",
+		"13:wait:parameter", "13:time:namespace", "13:Duration:type", "13:2:number", "13:*:operator", "13:time:namespace", "13:Second:variable", "13:*:operator", "13:Server:type",
+	}; !slices.Equal(got, want) {
+		t.Errorf("semantic tokens: %q, want %q", got, want)
+	}
+
+	// A change of the default values in another file.
+	s.edit("main.gty", "b int = limit)", "b int)")
+	s.wait("main.gty",
+		"main.gty:15:: not enough arguments in call to helper\n\thave (number)\n\twant (int, int)",
+		"main.gty:17:: not enough arguments in call to helper\n\thave (number)\n\twant (int, int)")
+	s.wait("plain.gty", "plain.gty:6:: not enough arguments in call to helper\n\thave (number)\n\twant (int, int)")
+	s.edit("main.gty", "b int)", "b int = 1)")
+	s.wait("main.gty")
+	s.wait("plain.gty")
+	s.waitHover("plain.gty", "hel|per(7)", "func helper(a int, b int = 1) int")
+	s.edit("server/server.gty", "port int = DefaultPort,", "port int,")
+	s.wait("server/server.gty")
+	s.wait("main.gty", "main.gty:13:: not enough arguments in call to server.Connect\n\thave (string)\n\twant (string, int, time.Duration)")
+	s.edit("server/server.gty", "port int,", "port int = 1,")
 	s.wait("main.gty")
 	s.stop(served)
 }

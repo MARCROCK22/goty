@@ -72,6 +72,15 @@ func (p *proxy) functionAt(m message, all map[string]*translation) *functionName
 	return f
 }
 
+// isDefault reports whether at, a position in gopls's text, is where the arguments
+// begin that the translation adds to a call.
+func (t *translation) isDefault(at position, enc encoding) bool {
+	out := t.out.offset(at, enc)
+	return slices.ContainsFunc(t.marks, func(m transpile.Mark) bool {
+		return m.Out == out && m.Src < len(t.src) && t.src[m.Src] == ')'
+	})
+}
+
 // nameOf returns the name of the function or method that e, what a call calls,
 // denotes, or nil if it has none.
 func nameOf(e ast.Expr) *ast.Ident {

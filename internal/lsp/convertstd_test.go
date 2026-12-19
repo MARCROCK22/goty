@@ -38,6 +38,9 @@ func TestConvertStd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(filepath.ToSlash(goroot), "/golang.org/toolchain@") {
+		t.Skip("go does not accept an overlay of a GOROOT that is in the module cache")
+	}
 	src := filepath.Join(goroot, "src")
 	patterns, want, wantStrings := sampleConverted, 100, 10
 	if os.Getenv("GOTY_CONFORMANCE") == "full" {

@@ -248,7 +248,7 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 	case "textDocument/inlayHint":
 		list = slices.DeleteFunc(list, func(h any) bool {
 			pos, ok := positionIn(object(object(h)["position"]))
-			return ok && q.tr != nil && q.tr.isFormatArgument(pos, enc)
+			return ok && q.tr != nil && (q.tr.isFormatArgument(pos, enc) || q.tr.isDefault(pos, enc))
 		})
 		return w.list(list, q.tr), nil
 
