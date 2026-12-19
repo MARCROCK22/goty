@@ -292,7 +292,7 @@ func declaredIn(e ast.Expr) map[string]bool {
 func patternVars(a *ast.Arm) []*ast.Ident {
 	var list []*ast.Ident
 	add := func(e ast.Expr) {
-		if id, ok := e.(*ast.Ident); ok && id.Name != "_" {
+		if id := ast.PatternName(e); id != nil && id.Name != "_" {
 			list = append(list, id)
 		}
 	}
@@ -334,8 +334,14 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 	if len(s.Lhs) == len(s.Rhs) {
 		switch s.Tok {
 		case token.DEFINE:
-			if id, ok := s.Lhs[0].(*ast.Ident); ok && len(s.Lhs) == 1 && l.declareVar(id, nil, s.Rhs[0]) {
-				return
+			if id, ok := s.Lhs[0].(*ast.Ident); ok && len(s.Lhs) == 1 {
+				if l.declareVar(id, nil, s.Rhs[0]) {
+					return
+				}
+				if e := l.canonicalVar([]*ast.Ident{id}, s.Rhs); e != nil {
+					l.addVar(gen("var ", l.offset(s.Pos())), id, e)
+					return
+				}
 			}
 		case token.SHL_ASSIGN, token.SHR_ASSIGN:
 			// The type of the value has nothing to do with the variable.
@@ -396,11 +402,12 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 	if x == nil || !l.hoists[x] || id.Name == "_" || mentions(x, id.Name) {
 		return false
 	}
-	if typ == nil {
+	known := typ != nil
+	if !known {
 		typ = l.typeOf(x)
-		if l.textMentions(typ, id.Name) {
-			return false
-		}
+	}
+	if (!known || l.canonical) && l.textMentions(typ, id.Name) {
+		return false
 	}
 	l.gen("var ", id.Pos())
 	name := l.source(id.Pos(), id.End())
@@ -502,6 +509,10 @@ func (l *lowerer) varSpec(s *ast.ValueSpec, keyword code) {
 				return
 			}
 		}
+	}
+	if e := l.canonicalVar(s.Names, s.Values); e != nil {
+		l.addVar(keyword, s.Names[0], e)
+		return
 	}
 	c := l.operands(s.Pos(), s.End(), s.Values)
 	l.add(keyword)

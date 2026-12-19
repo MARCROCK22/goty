@@ -28,6 +28,71 @@
 					"name": "keyword.control.match.gty"
 				},
 				{
+					"comment": "The parameters of a lambda, or the variables of a pattern, with types: (a, b T), with a => after them, or after a result or a guard",
+					"begin": "\\((?=\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s+[\\p{L}_*\\[(<](?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)\\s*(?:if\\b.*|(?:[\\p{L}\\p{Nd}_.*\\s]|<-|\\[[^\\[\\]]*\\]|\\g<parens>)*)=>)",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.round.go"
+						}
+					},
+					"end": "\\)",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.round.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "source.go#function_param_types"
+						}
+					]
+				},
+				{
+					"comment": "The result of a lambda",
+					"match": "(?<=\\))\\s+((?!if\\b)(?:\\*|\\[[^\\[\\]]*\\])*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)?(?:\\[[^\\[\\]]*\\])*)(?=\\s*=>)",
+					"captures": {
+						"1": {
+							"patterns": [
+								{
+									"include": "source.go#type-declarations"
+								},
+								{
+									"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
+									"name": "entity.name.type.go"
+								}
+							]
+						}
+					}
+				},
+				{
+					"comment": "The results of a lambda",
+					"begin": "(?<=\\)\\s)\\((?=(?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)\\s*=>)",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.round.go"
+						}
+					},
+					"end": "\\)",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.round.go"
+						}
+					},
+					"patterns": [
+						{
+							"match": "(?!func\\b|map\\b|chan\\b|struct\\b|interface\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s+[\\p{L}_*\\[(<])",
+							"name": "variable.parameter.go"
+						},
+						{
+							"include": "source.go#type-declarations"
+						},
+						{
+							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
+							"name": "entity.name.type.go"
+						}
+					]
+				},
+				{
 					"comment": "Between a pattern and the arm of a match",
 					"match": "=>",
 					"name": "keyword.operator.arrow.gty"

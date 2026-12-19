@@ -10,6 +10,7 @@ import (
 	"goty/internal/syntax/ast"
 	"goty/internal/syntax/format"
 	"goty/internal/syntax/parser"
+	"goty/internal/syntax/types"
 )
 
 // These tests check the parser and the printer on goty's own syntax.
@@ -216,6 +217,11 @@ func TestParseMatch(t *testing.T) {
 		{src: "match s {\n1 => x = 1\n_ => x++\n}", err: "3:6: a statement in an arm of match must be in {} (and 1 more errors)"},
 		{src: "match s {\n\t1 => 2\n\nfunc f() {}", err: "5:1: expected '}' after the arms of match, found 'func'"},
 		{src: `match s { x.y => 1 } => 2`, err: "2:22: expected ';', found '=>'"},
+		{src: `match s { Circle(r float64, x) => 1 }`, err: "2:30: missing type of x"},
+		{src: `match s { (a, b int) => 1 }`, err: "2:15: a value can have only one variable in a pattern"},
+		{src: `match s { Circle(r []) => 1 }`, err: "2:21: expected operand, found ']'"},
+		{src: `match s { r float64 => 1 }`, err: "2:13: expected '=>', found float64"},
+		{src: `match s { a.B(r float64) + 1 => 1 }`, err: "2:26: expected '=>', found '+'"},
 	} {
 		checkParse(t, tt.src, tt.err, !tt.isGo)
 	}
@@ -240,6 +246,24 @@ func TestParseLambda(t *testing.T) {
 			want: `LAMBDA(a *T, b []T, c func(x int) int, d map[a]b, e <-chan T, f chan T, g pkg.T[int]) { a }`},
 		{src: `(a struct{ x int }, b interface{ f() }) => a`, want: `LAMBDA(a struct{ x int }, b interface{ f() }) { a }`},
 		{src: `(_, _) => 1`, want: `LAMBDA(_, _) { 1 }`},
+
+		// Results.
+		{src: `(a int) int => a`, want: `LAMBDA(a int) int { a }`},
+		{src: `() int => 1`, want: `LAMBDA() int { 1 }`},
+		{src: `(a, b int) (int, error) => { return a, nil }`, want: `LAMBDA(a, b int) (int, error) { return a, nil }`},
+		{src: `(a int) (b int, err error) => a`, want: `LAMBDA(a int) (b int, err error) { a }`},
+		{src: `(a int) *T => a`, want: `LAMBDA(a int) *T { a }`},
+		{src: `(a int) []T => a`, want: `LAMBDA(a int) []T { a }`},
+		{src: `(a int) [2]a.T[b, c] => a`, want: `LAMBDA(a int) [2]a.T[b, c] { a }`},
+		{src: `(a int) map[T]chan<- T => a`, want: `LAMBDA(a int) map[T]chan<- T { a }`},
+		{src: `(a int) <-chan T => a`, want: `LAMBDA(a int) <-chan T { a }`},
+		{src: `(a int) struct{ b int } => a`, want: `LAMBDA(a int) struct{ b int } { a }`},
+		{src: `(a int) interface{ b() } => a`, want: `LAMBDA(a int) interface{ b() } { a }`},
+		{src: `(a int) func(int) => a`, want: `LAMBDA(a int) func(int) { a }`},
+		{src: `(a int) func(int) *T => (b int) (*T) => c`, want: `LAMBDA(a int) func(int) *T { LAMBDA(b int) (*T) { c } }`},
+		{src: `f((a int) int => a, () int => { return 1 }())`, want: `f(LAMBDA(a int) int { a }, LAMBDA() int { return 1 }())`},
+		{src: `match a { b => (c int) int => d, e => f }`, want: `match a { b => LAMBDA(c int) int { d }, e => f }`},
+		{src: `func() { if f((a int) T => T{a}) { } }`, want: `func() { if f(LAMBDA(a int) T { T{a} }) { } }`},
 		{src: `() => {}`, want: `LAMBDA() {}`},
 		{src: `(a) => { return a }`, want: `LAMBDA(a) { return a }`},
 		{src: "a => {\n\tf()\n\treturn T{a}\n}", want: `LAMBDA(a) { f() return T{a} }`},
@@ -288,12 +312,15 @@ func TestParseLambda(t *testing.T) {
 		{src: `func() { a = b => c; d := e => f }`, want: `func() { a = LAMBDA(b) { c }; d := LAMBDA(e) { f } }`},
 		{src: `func() { return a => b, c }`, want: `func() { return LAMBDA(a) { b }, c }`},
 		{src: `func() { a <- b => c }`, want: `func() { a <- LAMBDA(b) { c } }`},
+		{src: `func() { (a) <- b => c; (a[1]) <- b => c; (a[1])[2] <- b => c }`, want: `func() { (a) <- LAMBDA(b) { c }; (a[1]) <- LAMBDA(b) { c }; (a[1])[2] <- LAMBDA(b) { c } }`},
 
 		// What is not a lambda.
 		{src: `(a)`, isGo: true},
 		{src: `(a)(b)`, isGo: true},
 		{src: `(a * b) + (c[1]) + (d(e))`, isGo: true},
 		{src: `(func(a int))(b)`, isGo: true},
+		{src: `(a(b))(c)[d].e`, isGo: true},
+		{src: `(a[b]) * c`, isGo: true},
 
 		// Line 1 is before the expression.
 		{src: `=> a`, err: "2:1: expected operand, found '=>'"},
@@ -305,7 +332,14 @@ func TestParseLambda(t *testing.T) {
 		{src: `(a, []b) => c`, err: "2:5: a parameter of a lambda must have a name"},
 		{src: `(a, b.c) => c`, err: "2:5: a parameter of a lambda must have a name"},
 		{src: `(a, b c, d) => c`, err: "2:11: missing parameter type"},
-		{src: `(a int) int => a`, err: "2:4: expected ')', found int"},
+		{src: `(a, b) int => a`, err: "2:3: the parameters of a lambda must have types if its results have"},
+		{src: `(a) *T => a`, err: "2:3: the parameters of a lambda must have types if its results have"},
+		{src: `(a int) () => a`, err: "2:9: a lambda without results cannot have ()"},
+		{src: `(a int) (b, c int, d) => a`, err: "2:21: missing parameter type"},
+		{src: `(a int) (...int) => a`, err: "2:10: invalid use of ..."},
+		{src: `(a int) 1 => a`, err: "2:4: expected ')', found int"},
+		{src: `(a int) b c => a`, err: "2:4: expected ')', found int"},
+		{src: `a int => a`, err: "2:3: expected ';', found int"},
 		{src: `f(a => )`, err: "2:8: expected operand, found ')'"},
 		{src: `f(a => a.)`, err: "2:10: expected selector or type assertion, found ')'"},
 		{src: `f(a => a.b +, c)`, err: "2:13: expected operand, found ','"},
@@ -325,6 +359,65 @@ func TestParseLambda(t *testing.T) {
 	}
 }
 
+// TestParsePatternVars tests which patterns have variables with their types.
+func TestParsePatternVars(t *testing.T) {
+	for _, tt := range []struct {
+		src  string // a pattern, and a guard if there is one
+		vars string // the variables, or "" if it has none with a type
+	}{
+		{"Circle(r float64)", "r float64"},
+		{"Rect(w, h float64)", "w, h float64"},
+		{"Rect(w, _ float64) if w > 0", "w, _ float64"},
+		{"a.Shape[int].Of(a A, b []B, c map[K]V, d func(int) int, e chan<- T, f [2]T, g a.T[int])", "a A, b []B, c map[K]V, d func(int) int, e chan<- T, f [2]T, g a.T[int]"},
+		{"Some(p *User)", "p *User"},
+		{"Some(p *User) if p != nil", "p *User"},
+		{"Of(a, b *User, c int)", "a, b *User, c int"},
+		{"Some(\n\tx int, // x\n)", "x int"},
+		{"(n int)", "n int"},
+		{"(n *User) if n != nil", "n *User"},
+		{"(n []a.T)", "n []a.T"},
+		{"(n struct{ a int })", "n struct{a int}"},
+
+		{"Circle(r)", ""},
+		{"Circle(r, _)", ""},
+		{"Circle()", ""},
+		{"(n)", ""},
+		{"n", ""},
+		{"n if f(a *b)", ""},
+		// Products of constants.
+		{"(a * b) + 1", ""},
+		{"(a * b) * c", ""},
+		{"(a * 2)", ""},
+		{"(2 * a)", ""},
+		{"(a*b + 1)", ""},
+		{"a * b", ""},
+		{"min(a * b, c)", ""},
+		{"T(a * b) + 1", ""},
+		{"T((a * b))", ""},
+		{"c, (a * b)", ""},
+		{"(a * b), c", ""},
+		{"T(a[1])", ""},
+		{"t[int](5)", ""},
+		{"(t[int](5))", ""},
+		{"T(a(b))", ""},
+	} {
+		file := checkParse(t, "match s { "+tt.src+" => 1 }", "", true)
+		if file == nil {
+			continue
+		}
+		var got []string
+		ast.Inspect(file, func(n ast.Node) bool {
+			if v, ok := n.(*ast.PatternVar); ok {
+				got = append(got, types.ExprString(v))
+			}
+			return true
+		})
+		if got := strings.Join(got, ", "); got != tt.vars {
+			t.Errorf("%s: variables %q, want %q", tt.src, got, tt.vars)
+		}
+	}
+}
+
 // lambdaString returns the code for the expression src, whose file is file, on
 // one line and with the lambdas as LAMBDA(params) { body }.
 func lambdaString(file *ast.File, src string) string {
@@ -336,7 +429,7 @@ func lambdaString(file *ast.File, src string) string {
 		if !ok {
 			return true
 		}
-		from, to := int(l.Params.Pos())-start, int(l.Params.End())-start
+		from, to := int(l.Params.Pos())-start, int(l.Signature())-start
 		params := src[from:to]
 		if !l.Params.Opening.IsValid() {
 			params = "(" + params + ")"
@@ -506,6 +599,9 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match s {\n\tA(a) => f(a)? \"a\" + b,\n\tB    => 1,\n}", ""},
 		// What is in it needs several lines.
 		{"match s { A => { if c { f() } }, B => 1 }", "match s {\n\tA => {\n\t\tif c {\n\t\t\tf()\n\t\t}\n\t},\n\tB => 1,\n}"},
+		{"x := match s { Circle( r float64 )=>r, Rect(w,h   float64)=>w, Some(p * User) => 1, Of( a A,b *B,) => 2, ( n  int ) if n>1 => 3, (p *T) => 4 }",
+			"x := match s { Circle(r float64) => r, Rect(w, h float64) => w, Some(p *User) => 1, Of(a A, b *B) => 2, (n int) if n > 1 => 3, (p *T) => 4 }"},
+		{"x := match s {\n\tCircle(r float64) => r,\n\tOf(\n\t\ta A, // a\n\t\tb B,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match f(x => { for { } }) { A => 1 }", "x := match f(x => {\n\tfor {\n\t}\n}) {\n\tA => 1,\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
@@ -521,6 +617,12 @@ func TestFormatLambda(t *testing.T) {
 		{"f := (x) => (x)", ""},
 		{"f := (a,b int,c ...string)=>a", "f := (a, b int, c ...string) => a"},
 		{"f := ( a  *T ) => a", "f := (a *T) => a"},
+		{"f := (a int)int=>a", "f := (a int) int => a"},
+		{"f := ()( (int) )=>1", "f := () int => 1"},
+		{"f := (a int)  ( int,error )=>{\nreturn a, nil }", "f := (a int) (int, error) => {\n\treturn a, nil\n}"},
+		{"f := (a int) (n int) => { return }", ""},
+		{"f := (a int) func(int) *T => (b int) *T => c", ""},
+		{"f(\n\t(a int) int => a, // a\n\tx => x,           // x\n)", ""},
 		{"f := x=>y=>x+y", "f := x => y => x + y"},
 		{"f := T{f: x=>x, g: ()=>{}}", "f := T{f: x => x, g: () => {}}"},
 		{"http.HandleFunc(\"/\", (w, r)=>{\nw.Write(nil)\n})", "http.HandleFunc(\"/\", (w, r) => {\n\tw.Write(nil)\n})"},
@@ -561,6 +663,44 @@ func TestFormatEnum(t *testing.T) {
 			"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\n\nfunc f() {}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
+	}
+}
+
+// TestSetEnumTypes checks to which enums a type is added.
+func TestSetEnumTypes(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{ // with want "", it does not change
+		{"enum Level { Debug, Info }", "enum Level int { Debug, Info }"},
+		{"enum Level { Debug = 1 << iota, Info = 1 << iota }", "enum Level int { Debug = 1 << iota, Info = 1 << iota }"},
+		{"// Level is.\nenum Level /* a */ { // all\n\t// First.\n\tDebug // b\n}", "// Level is.\nenum Level int /* a */ { // all\n\t// First.\n\tDebug // b\n}"},
+		{"enum A { X }\n\nenum B { Y }\n\nvar x = A.X", "enum A int { X }\n\nenum B int { Y }\n\nvar x = A.X"},
+		{"package p\n\nenum Level { Debug }\n", "package p\n\nenum Level int { Debug }\n"},
+		{"enum Level uint8 { Debug }", ""},
+		{"enum Level string { Debug = \"debug\" }", ""},
+		{"enum Shape { Circle(r float64); Empty }", ""},
+		{"enum E[T any] { A }", ""},
+		{"enum Level { Debug }\n\ntype int string", ""},
+		{"enum Level { Debug }\n\nenum int string { A = \"a\" }", ""},
+		{"enum Level { Debug }\n\nvar x, int = 1, 2", ""},
+		{"enum Level { Debug }\n\nfunc int() {}", ""},
+		{"package p\n\nimport int \"strings\"\n\nenum Level { Debug }\n", ""},
+		{"enum Level { int }\n\nfunc (l Level) int() {}", "enum Level int { int }\n\nfunc (l Level) int() {}"},
+	} {
+		want := tt.want
+		if want == "" {
+			want = tt.src
+		}
+		for _, src := range []string{tt.src, want} {
+			f, err := format.Parse("", []byte(src), true, false)
+			if err != nil {
+				t.Errorf("%s\n%v", src, err)
+				break
+			}
+			f.SetEnumTypes()
+			if got, err := f.Bytes(); err != nil || string(got) != want {
+				t.Errorf("types in\n%s\n%v\ngot:\n%s\nwant:\n%s", src, err, got, want)
+				break
+			}
+		}
 	}
 }
 

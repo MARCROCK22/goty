@@ -18,6 +18,9 @@ import (
 // that type is known. Where there is none, the types of the results are those of
 // the values it returns.
 //
+// One that says the types of its parameters and those of its results is as a
+// function literal.
+//
 // In a call of a generic function, the other arguments give the type parameters
 // that the parameters of the lambda need, and then what it returns gives others:
 // see inferLambdas.
@@ -34,13 +37,19 @@ type lambda struct {
 	panics   bool // its body is a call of panic, which has no value
 }
 
-// lambdaExpr type-checks the parameters of a lambda. The rest comes later.
+// lambdaExpr type-checks the parameters of a lambda, and its results if it says
+// their types. The rest comes later.
 func (check *Checker) lambdaExpr(x *operand, e *ast.LambdaExpr) {
 	l := &lambda{expr: e, env: check.environment}
 	l.typed = len(e.Params.List) == 0 || e.Params.List[0].Type != nil
 	check.openScope(e, "lambda")
 	check.scope.isFunc = true
 	l.scope = check.scope
+	if l.typed && e.Results != nil {
+		check.typedLambda(x, l)
+		check.closeScope()
+		return
+	}
 	if l.typed {
 		l.names, l.params, l.variadic = check.collectParams(ParamVar, e.Params)
 	} else {
@@ -53,6 +62,34 @@ func (check *Checker) lambdaExpr(x *operand, e *ast.LambdaExpr) {
 	}
 	check.closeScope()
 	check.addOpenExpr(x, &openExpr{expr: e, lambda: l})
+}
+
+// typedLambda type-checks a lambda that says all its types, in its scope: see
+// funcLit.
+func (check *Checker) typedLambda(x *operand, l *lambda) {
+	sig := &Signature{scope: l.scope}
+	names, params, variadic := check.collectParams(ParamVar, l.expr.Params)
+	resultNames, results, _ := check.collectParams(ResultVar, l.expr.Results)
+	start := l.bodyPos()
+	check.declareParams(names, params, start)
+	check.declareParams(resultNames, results, start)
+	sig.params, sig.results, sig.variadic = NewTuple(params...), NewTuple(results...), variadic
+	l.panics = l.expr.X != nil && check.isPanicCall(l.expr.X)
+	if !check.conf.IgnoreFuncBodies {
+		check.later(func() {
+			check.funcBody(l.env.decl, "<lambda>", sig, l.block(true), l.env.iota)
+		}).describef(l.expr, "lambda")
+	}
+	x.mode_ = value
+	x.typ_ = sig
+}
+
+// bodyPos returns where the body of the lambda starts.
+func (l *lambda) bodyPos() token.Pos {
+	if l.expr.X != nil {
+		return l.expr.X.Pos()
+	}
+	return l.expr.Body.Pos()
 }
 
 // decideLambda gives x, a lambda, its final type, that of a function that can be
@@ -95,15 +132,8 @@ func (check *Checker) lambdaType(l *lambda, T Type, tparams []*TypeParam) *Signa
 	defer func(env environment) { check.environment = env }(check.environment)
 	check.environment = l.env
 	check.scope = l.scope
-	body := l.expr.X
-	start := token.NoPos
-	if body != nil {
-		start = body.Pos()
-	} else {
-		start = l.expr.Body.Pos()
-	}
-	check.declareParams(l.names, l.params, start)
-	l.panics = body != nil && check.isPanicCall(body)
+	check.declareParams(l.names, l.params, l.bodyPos())
+	l.panics = l.expr.X != nil && check.isPanicCall(l.expr.X)
 	check.scope = l.env.scope
 
 	sig := &Signature{scope: l.scope, params: NewTuple(l.params...), variadic: l.variadic}
@@ -691,7 +721,31 @@ func writeLambda(buf *bytes.Buffer, x *ast.LambdaExpr) {
 	if x.Params.Opening.IsValid() {
 		buf.WriteByte('(')
 	}
-	for i, f := range x.Params.List {
+	writeFields(buf, x.Params)
+	if x.Params.Opening.IsValid() {
+		buf.WriteByte(')')
+	}
+	if r := x.Results; r != nil {
+		buf.WriteByte(' ')
+		if one := len(r.List) == 1 && r.List[0].Names == nil; one {
+			WriteExpr(buf, r.List[0].Type)
+		} else {
+			buf.WriteByte('(')
+			writeFields(buf, r)
+			buf.WriteByte(')')
+		}
+	}
+	buf.WriteString(" => ")
+	if x.X != nil {
+		WriteExpr(buf, x.X)
+	} else {
+		buf.WriteString("{…}")
+	}
+}
+
+// writeFields writes the parameters or results of a lambda to buf.
+func writeFields(buf *bytes.Buffer, list *ast.FieldList) {
+	for i, f := range list.List {
 		if i > 0 {
 			buf.WriteString(", ")
 		}
@@ -702,17 +756,10 @@ func writeLambda(buf *bytes.Buffer, x *ast.LambdaExpr) {
 			buf.WriteString(name.Name)
 		}
 		if f.Type != nil {
-			buf.WriteByte(' ')
+			if f.Names != nil {
+				buf.WriteByte(' ')
+			}
 			WriteExpr(buf, f.Type)
 		}
-	}
-	if x.Params.Opening.IsValid() {
-		buf.WriteByte(')')
-	}
-	buf.WriteString(" => ")
-	if x.X != nil {
-		WriteExpr(buf, x.X)
-	} else {
-		buf.WriteString("{…}")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -539,9 +538,7 @@ func main() {
 
 	// The file with the enum goes away.
 	s.notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": s.uri("level.gty")}})
-	if err := os.Remove(filepath.Join(s.dir, "level.gty")); err != nil {
-		t.Fatal(err)
-	}
+	remove(t, filepath.Join(s.dir, "level.gty"))
 	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.gty"), "type": 3}}})
 	s.wait("main.gty", "main.gty:4:Level: undefined: Level")
 	s.stop(served)

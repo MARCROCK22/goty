@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"goty/internal/diff"
+	"goty/internal/syntax/ast"
 	"goty/internal/syntax/format"
 )
 
@@ -45,13 +46,26 @@ func (p *proxy) formatting(m message) (bool, error) {
 	if d != nil {
 		typed = p.inferredTypes(d, src)
 	}
-	res, err := format.Source(typed)
+	res, err := formatted(typed)
 	if err != nil {
 		return true, p.respondError(m.ID, err)
 	}
 	return true, p.client.writeJSON(map[string]any{
 		"jsonrpc": "2.0", "id": m.ID, "result": lineEdits(string(src), string(res), enc),
 	})
+}
+
+// formatted returns src as `goty fmt` writes it.
+func formatted(src []byte) ([]byte, error) {
+	f, err := format.Parse("", src, true, false)
+	if err != nil {
+		return nil, err
+	}
+	f.SetEnumTypes()
+	if f.Complete() {
+		ast.SortImports(f.Fset, f.AST)
+	}
+	return f.Bytes()
 }
 
 // inferredTypes returns text, that of d, with the types that goty infers and it does

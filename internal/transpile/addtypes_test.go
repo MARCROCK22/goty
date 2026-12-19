@@ -3,7 +3,9 @@ package transpile_test
 import (
 	"bytes"
 	"fmt"
+	goast "go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"math/rand/v2"
 	"os"
@@ -40,6 +42,7 @@ const addTypesHeader = `package p
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	str "strings"
 )
 
@@ -69,6 +72,7 @@ var (
 	_     = str.ToUpper
 	_     = http.StatusOK
 	_     = slices.Max[[]int]
+	_     = strconv.Itoa
 )
 
 func Map[T, R any](xs []T, f func(T) R) []R { return nil }
@@ -80,27 +84,27 @@ func hidden() (f func(func(x struct{ a int }))) { return nil }
 
 func TestAddTypes(t *testing.T) {
 	for _, test := range []struct{ name, in, want string }{
-		{"one parameter", `var _ = Map(users, u => u.Name)`, `var _ = Map(users, (u User) => u.Name)`},
-		{"one in parentheses", `var _ = Map(users, (u) => u.Name)`, `var _ = Map(users, (u User) => u.Name)`},
-		{"two", `var _ = Reduce(users, 0, (n, u) => n + u.Age)`, `var _ = Reduce(users, 0, (n int, u User) => n + u.Age)`},
-		{"two of a type", `func _() { slices.SortFunc(users, (a, b) => a.Age - b.Age) }`, `func _() { slices.SortFunc(users, (a, b User) => a.Age - b.Age) }`},
+		{"one parameter", `var _ = Map(users, u => u.Name)`, `var _ = Map(users, (u User) string => u.Name)`},
+		{"one in parentheses", `var _ = Map(users, (u) => u.Name)`, `var _ = Map(users, (u User) string => u.Name)`},
+		{"two", `var _ = Reduce(users, 0, (n, u) => n + u.Age)`, `var _ = Reduce(users, 0, (n int, u User) int => n + u.Age)`},
+		{"two of a type", `func _() { slices.SortFunc(users, (a, b) => a.Age - b.Age) }`, `func _() { slices.SortFunc(users, (a, b User) int => a.Age - b.Age) }`},
 		{"blank", `var _ http.HandlerFunc = (w, _) => { w.WriteHeader(200) }`, `var _ http.HandlerFunc = (w http.ResponseWriter, _ *http.Request) => { w.WriteHeader(200) }`},
 		{"variadic", `func _() { each((i, rest) => {}) }`, `func _() { each((i int, rest ...string) => {}) }`},
-		{"comments", "var _ Op = /* a */ x /* b */ => /* c */ x", "var _ Op = /* a */ (x int) /* b */ => /* c */ x"},
+		{"comments", "var _ Op = /* a */ x /* b */ => /* c */ x", "var _ Op = /* a */ (x int) int /* b */ => /* c */ x"},
 		{"lines", "var _ func(a, b int) = (\n\ta, // a\n\tb, // b\n) => {}", "var _ func(a, b int) = (\n\ta, // a\n\tb int, // b\n) => {}"},
-		{"nested", `var _ func(int) func(string) int = x => y => x + len(y)`, `var _ func(int) func(string) int = (x int) => (y string) => x + len(y)`},
-		{"in a lambda", `var _ = Map(users, u => Map([]byte(u.Name), b => b > 'a'))`, `var _ = Map(users, (u User) => Map([]byte(u.Name), (b byte) => b > 'a'))`},
-		{"with types", `var _ = (x int) => x`, `var _ = (x int) => x`},
+		{"nested", `var _ func(int) func(string) int = x => y => x + len(y)`, `var _ func(int) func(string) int = (x int) func(string) int => (y string) int => x + len(y)`},
+		{"in a lambda", `var _ = Map(users, u => Map([]byte(u.Name), b => b > 'a'))`, `var _ = Map(users, (u User) []bool => Map([]byte(u.Name), (b byte) bool => b > 'a'))`},
+		{"with the types of the parameters", `var _ = (x int) => x`, `var _ = (x int) int => x`},
 		{"no parameters", `var _ func() = () => {}`, `var _ func() = () => {}`},
-		{"type parameter", `func F[E any](xs []E) []*E { return Map(xs, x => &x) }`, `func F[E any](xs []E) []*E { return Map(xs, (x E) => &x) }`},
-		{"local type", `func _() { type T struct{}; _ = Map([]T{}, x => 1) }`, `func _() { type T struct{}; _ = Map([]T{}, (x T) => 1) }`},
+		{"type parameter", `func F[E any](xs []E) []*E { return Map(xs, x => &x) }`, `func F[E any](xs []E) []*E { return Map(xs, (x E) *E => &x) }`},
+		{"local type", `func _() { type T struct{}; _ = Map([]T{}, x => 1) }`, `func _() { type T struct{}; _ = Map([]T{}, (x T) int => 1) }`},
 		{"hidden type", `func _() { us := users; type User int; _ = Map(us, x => 1) }`, `func _() { us := users; type User int; _ = Map(us, x => 1) }`},
-		{"parameter with the name of its type", `var _ = Map(users, User => User.Age)`, `var _ = Map(users, (User User) => User.Age)`},
+		{"parameter with the name of its type", `var _ = Map(users, User => User.Age)`, `var _ = Map(users, (User User) int => User.Age)`},
 		{"struct", `var _ func(struct{ A int }) = x => {}`, `var _ func(struct{ A int }) = (x struct{A int}) => {}`},
 		{"type of several lines", `var _ func(int, struct{ A, B int }) = (i, x) => {}; var _ func(interface{ A(); B() }) = x => {}`,
 			`var _ func(int, struct{ A, B int }) = (i, x) => {}; var _ func(interface{ A(); B() }) = x => {}`},
 		{"package not imported", `var _ = Map([]*http.Request{}, r => Map([]any{r.URL}, _ => 1)); var _ = Map(http.Request{}.TLS.PeerCertificates, c => 1)`,
-			`var _ = Map([]*http.Request{}, (r *http.Request) => Map([]any{r.URL}, (_ any) => 1)); var _ = Map(http.Request{}.TLS.PeerCertificates, c => 1)`},
+			`var _ = Map([]*http.Request{}, (r *http.Request) []int => Map([]any{r.URL}, (_ any) int => 1)); var _ = Map(http.Request{}.TLS.PeerCertificates, c => 1)`},
 
 		{"variant", `var _ = Option.Some(1)`, `var _ = Option[int].Some(1)`},
 		{"variant without data", `var _ Option[User] = Option.None`, `var _ Option[User] = Option[User].None`},
@@ -112,17 +116,54 @@ func TestAddTypes(t *testing.T) {
 		{"alias with the same arguments", `var _ = Flip.Of(1, 2)`, `var _ = Flip[int, int].Of(1, 2)`},
 		{"alias of an instance", `var _ = Ints.Some(1)`, `var _ = Ints.Some(1)`},
 		{"not generic", `var _ = Shape.Circle(1)`, `var _ = Shape.Circle(1)`},
-		{"pattern", `func (o Option[T]) Or(x T) T { return match o { Some(v) => v, None => x } }`, `func (o Option[T]) Or(x T) T { return match o { Some(v) => v, None => x } }`},
+		{"pattern", `func (o Option[T]) Or(x T) T { return match o { Some(v) => v, None => x } }`, `func (o Option[T]) Or(x T) T { return match o { Some(v T) => v, None => x } }`},
 		{"method", `func (o Option[T]) Not() Option[T] { return Option.None }`, `func (o Option[T]) Not() Option[T] { return Option[T].None }`},
-		{"type argument", `var _ = Map(users, u => Option.Some(u))`, `var _ = Map(users, (u User) => Option[User].Some(u))`},
+		{"type argument", `var _ = Map(users, u => Option.Some(u))`, `var _ = Map(users, (u User) Option[User] => Option[User].Some(u))`},
+
+		{"several results", `var _ func(string) (int, error) = s => strconv.Atoi(s); func _() { _ = (x int) => { if x > 0 { return x, "a", nil }; return 0, "", http.ErrBodyNotAllowed } }`,
+			`var _ func(string) (int, error) = (s string) (int, error) => strconv.Atoi(s); func _() { _ = (x int) (int, string, error) => { if x > 0 { return x, "a", nil }; return 0, "", http.ErrBodyNotAllowed } }`},
+		{"result without parameters", `var _ = () => 1.5`, `var _ = () float64 => 1.5`},
+		{"result of the type it is assigned to", `var _ func() any = () => 1; var _ func(x int) (n int, _ error) = (x int) => { return x, nil }`,
+			`var _ func() any = () any => 1; var _ func(x int) (n int, _ error) = (x int) (int, error) => { return x, nil }`},
+		{"no result", `var _ func(int) = x => println(x); var _ func(int) = x => strconv.Itoa(x); var _ = () => { func() int { return 1 }() }`,
+			`var _ func(int) = (x int) => println(x); var _ func(int) = (x int) => strconv.Itoa(x); var _ = () => { func() int { return 1 }() }`},
+		{"panic", `var _ func(int) int = x => panic(x); var _ func(int) = x => panic(x)`, `var _ func(int) int = (x int) int => panic(x); var _ func(int) = (x int) => panic(x)`},
+		{"result without a name", `var _ = () => http.Request{}.TLS; var _ = () => struct{ a, b int }{}`, `var _ = () => http.Request{}.TLS; var _ = () => struct{ a, b int }{}`},
+		{"with results", `var _ = (x int) any => x; var _ = () (n int) => 1`, `var _ = (x int) any => x; var _ = () (n int) => 1`},
+
+		{"data", `func (s Shape) R() float64 { return match s { Circle(r) => r, _ => 0 } }`, `func (s Shape) R() float64 { return match s { Circle(r float64) => r, _ => 0 } }`},
+		{"data of different types", `func _() { match Pair[int, string].Nothing { Of(x, y) => println(x, y), Left(_) => {}, Nothing => {} } }`,
+			`func _() { match Pair[int, string].Nothing { Of(x int, y string) => println(x, y), Left(_) => {}, Nothing => {} } }`},
+		{"data of the same type", `func _(p Pair[int, int]) { match p { Of(x, _) if x > 0 => {}, Of(_, y) => println(y), _ => {} } }`,
+			`func _(p Pair[int, int]) { match p { Of(x, _ int) if x > 0 => {}, Of(_, y int) => println(y), _ => {} } }`},
+		{"blank data", `func _(p Pair[int, int]) { match p { Of(_, _) => {}, _ => {} } }`, `func _(p Pair[int, int]) { match p { Of(_, _) => {}, _ => {} } }`},
+		{"value", `func _(n *int) { match n { nil => {}, p if *p > 1 => {}, p => println(*p) } }`, `func _(n *int) { match n { nil => {}, (p *int) if *p > 1 => {}, (p *int) => println(*p) } }`},
+		{"pointer data", `func _(o Option[*User]) { match o { Some(u) => println(u.Name), None => {} } }`, `func _(o Option[*User]) { match o { Some(u *User) => println(u.Name), None => {} } }`},
+		{"data with a hidden type", `func _(o Option[User]) { type User int; match o { Some(u) => println(u.Name), None => {} } }`, `func _(o Option[User]) { type User int; match o { Some(u) => println(u.Name), None => {} } }`},
+		{"variable with the name of its type", `func _(o Option[User]) { match o { Some(User) => println(User.Name), None => {} } }`, `func _(o Option[User]) { match o { Some(User User) => println(User.Name), None => {} } }`},
+		{"wrong data", `func _(s Shape) { match s { Circle(a, b) => {}, Square(x) => {}, Empty => {} } }`, `func _(s Shape) { match s { Circle(a, b) => {}, Square(x) => {}, Empty => {} } }`},
+
+		{"variable", `func _() { x := if ok { 1 } else { 2.5 }; _ = x }`, `func _() { var x float64 = if ok { 1 } else { 2.5 }; _ = x }`},
+		{"variable with a match", `func _(s Shape) { r := match s { Circle(r) => r, _ => 0 }; _ = r }`, `func _(s Shape) { var r float64 = match s { Circle(r float64) => r, _ => 0 }; _ = r }`},
+		{"variable in parentheses", `func _() { x := (if ok { "a" } else { "b" }); _ = x }`, `func _() { var x string = (if ok { "a" } else { "b" }); _ = x }`},
+		{"variable in a case", `func _() { switch { case ok: x:=if ok { 1 } else { 2 }; _ = x }; select { default: x /* a */ := /* b */ if ok { 1 } else { 2 }; _ = x } }`,
+			`func _() { switch { case ok: var x int =if ok { 1 } else { 2 }; _ = x }; select { default: var x int /* a */ = /* b */ if ok { 1 } else { 2 }; _ = x } }`},
+		{"variable that its value mentions", `func _(x int) { { x := if x > 0 { x } else { 2 }; _ = x }; { User := if ok { User{} } else { users[0] }; _ = User } }`,
+			`func _(x int) { { var x int = if x > 0 { x } else { 2 }; _ = x }; { var User User = if ok { User{} } else { users[0] }; _ = User } }`},
+		{"var", `var x = if ok { 1 } else { 2 }; var ( y = match x { 1 => "a", _ => "b" }; z, w = if ok { 1 } else { 2 }, 3 ); func _() { var x = if ok { 1 } else { 2 }; _ = x }`,
+			`var x int = if ok { 1 } else { 2 }; var ( y string = match x { 1 => "a", _ => "b" }; z, w = if ok { 1 } else { 2 }, 3 ); func _() { var x int = if ok { 1 } else { 2 }; _ = x }`},
+		{"var of functions", `var f = if ok { (x int) => x } else { x => -x }`, `var f func(x int) int = if ok { (x int) int => x } else { (x int) int => -x }`},
+		{"no variable", `func _() { x, y := if ok { 1 } else { 2 }, 3; x = if ok { 1 } else { 2 }; if z := if ok { 1 } else { 2 }; z > 1 {}; _, _ = x, y; v := 1 + if ok { 1 } else { 2 }; _ = v }`,
+			`func _() { x, y := if ok { 1 } else { 2 }, 3; x = if ok { 1 } else { 2 }; if z := if ok { 1 } else { 2 }; z > 1 {}; _, _ = x, y; v := 1 + if ok { 1 } else { 2 }; _ = v }`},
+		{"variable without a name for its type", `func _() { x := if ok { http.Request{}.TLS } else { nil }; _ = x }`, `func _() { x := if ok { http.Request{}.TLS } else { nil }; _ = x }`},
 
 		// The types of the branches of an expression depend on one another.
-		{"branches", `var _ Op = if ok { x => x } else { x => -x }`, `var _ Op = if ok { (x int) => x } else { (x int) => -x }`},
-		{"first branch", `var _ = if ok { (x int) => x } else { x => -x }`, `var _ = if ok { (x int) => x } else { (x int) => -x }`},
-		{"result of the first branch", `var _ = if ok { (x int) => 0.5 } else { x => 1 }`, `var _ = if ok { (x int) => 0.5 } else { x => 1 }`},
+		{"branches", `var _ Op = if ok { x => x } else { x => -x }`, `var _ Op = if ok { (x int) int => x } else { (x int) int => -x }`},
+		{"first branch", `var _ = if ok { (x int) => x } else { x => -x }`, `var _ = if ok { (x int) int => x } else { (x int) int => -x }`},
+		{"result of the first branch", `var _ = if ok { (x int) => 0.5 } else { x => 1 }`, `var _ = if ok { (x int) float64 => 0.5 } else { (x int) float64 => 1 }`},
 		{"type of another branch", `var op Op; var _ any = if ok { x => x } else { op }`, `var op Op; var _ any = if ok { x => x } else { op }`},
 		{"one of several", `var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, u => u.Age), Option.None }`,
-			`var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, (u User) => u.Age), Option.None }`},
+			`var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, (u User) int => u.Age), Option.None }`},
 
 		{"errors", `var _ = Map(users, u => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`,
 			`var _ = Map(users, (u User) => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`},
@@ -167,11 +208,7 @@ func checkAddTypes(t *testing.T, src []byte) []byte {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, numbered(string(src)))
 		}
-		out, err := format.Source(res.Go)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
+		return withoutVarTypes(t, res.Go)
 	}
 	typed, checks := addTypes(src)
 	t.Logf("type-checked %d times", checks)
@@ -191,6 +228,49 @@ func checkAddTypes(t *testing.T, src []byte) []byte {
 	return typed
 }
 
+// withoutVarTypes formats src, Go code, without the types of the variables that
+// are declared with the value of a name or of a call of a function literal, and
+// with all of them declared with "var": x := tmp1 is the same as var x int = tmp1.
+func withoutVarTypes(t *testing.T, src []byte) string {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := func(e goast.Expr) bool {
+		switch e := e.(type) {
+		case *goast.Ident:
+			return true
+		case *goast.CallExpr:
+			_, ok := e.Fun.(*goast.FuncLit)
+			return ok
+		}
+		return false
+	}
+	goast.Inspect(f, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.ValueSpec:
+			if len(n.Names) == 1 && len(n.Values) == 1 && added(n.Values[0]) {
+				n.Type = nil
+			}
+		case *goast.BlockStmt:
+			for i, s := range n.List {
+				if s, ok := s.(*goast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) == 1 && added(s.Rhs[0]) {
+					spec := &goast.ValueSpec{Names: []*goast.Ident{s.Lhs[0].(*goast.Ident)}, Values: s.Rhs}
+					n.List[i] = &goast.DeclStmt{Decl: &goast.GenDecl{TokPos: s.Pos(), Tok: token.VAR, Specs: []goast.Spec{spec}}}
+				}
+			}
+		}
+		return true
+	})
+	var out bytes.Buffer
+	if err := format.Node(&out, fset, f); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
 // TestAddTypesRandom adds types to random programs: see TestSemantics.
 func TestAddTypesRandom(t *testing.T) {
 	for i := range *seeds {
@@ -205,15 +285,39 @@ func TestAddTypesRandom(t *testing.T) {
 	}
 }
 
-// untyped returns how many lambdas and variants of generic enums have no types in
-// src, but for the lambdas without parameters.
+// untyped returns how many lambdas, patterns, variables and variants of generic
+// enums have no types in src.
 func untyped(src []byte) int {
 	n := 0
 	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", src)
+	branching := func(e ast.Expr) bool {
+		switch ast.Unparen(e).(type) {
+		case *ast.IfExpr, *ast.MatchExpr:
+			return true
+		}
+		return false
+	}
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.LambdaExpr:
-			if len(node.Params.List) > 0 && node.Params.List[0].Type == nil {
+			if node.Results == nil {
+				n++
+			}
+		case *ast.Arm:
+			if call, ok := node.Patterns[0].(*ast.CallExpr); ok {
+				for _, arg := range call.Args {
+					if id, ok := arg.(*ast.Ident); ok && id.Name != "_" {
+						n++
+						break
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			if node.Type == nil && branching(node.Values[0]) {
+				n++
+			}
+		case *ast.AssignStmt:
+			if node.Tok == token.DEFINE && len(node.Rhs) == 1 && branching(node.Rhs[0]) {
 				n++
 			}
 		case *ast.SelectorExpr:

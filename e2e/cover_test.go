@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -528,9 +529,17 @@ func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 40, "22", "25
 
 // checkCoverage checks the coverage of source, a file m.gty with a function f
 // that has calls of hit, as many as it says. Those that are in no block, outside
-// functions or after the first block inside the same statement, are outside.
+// functions or after the first block inside the same statement, are outside. It
+// checks it too with the types that goty fmt writes.
 func checkCoverage(t *testing.T, source string, wantCalls int, outside ...string) {
-	t.Helper()
+	for _, formatted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("formatted=%v", formatted), func(t *testing.T) {
+			testCoverage(t, source, formatted, wantCalls, outside)
+		})
+	}
+}
+
+func testCoverage(t *testing.T, source string, formatted bool, wantCalls int, outside []string) {
 	work := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
@@ -567,6 +576,14 @@ func Test(t *testing.T) {
 			t.Fatalf("goty %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 		return string(out)
+	}
+	if formatted {
+		run("fmt", "./...")
+		text, err := os.ReadFile(filepath.Join(work, "m.gty"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source = string(text)
 	}
 	hits := make(map[string]string)
 	for _, m := range regexp.MustCompile(`(?m)^hits (\d+) (\d+)$`).FindAllStringSubmatch(run("test", "-v", "-covermode=count", "-coverprofile=c.out", "."), -1) {

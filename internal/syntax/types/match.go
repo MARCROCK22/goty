@@ -143,6 +143,12 @@ func (m *matcher) pattern(p ast.Expr) {
 			return
 		}
 
+	case *ast.ParenExpr:
+		if v, ok := p.X.(*ast.PatternVar); ok {
+			m.typedVariable(p, v)
+			return
+		}
+
 	case *ast.CallExpr:
 		switch fun := p.Fun.(type) {
 		case *ast.Ident:
@@ -170,6 +176,16 @@ func (m *matcher) pattern(p ast.Expr) {
 				m.qualified(fun)
 				m.noVariant(fun.Sel)
 				m.variables(p.Args, nil)
+				return
+			}
+		}
+		if len(p.Args) > 0 {
+			if _, ok := p.Args[0].(*ast.PatternVar); ok {
+				if m.valid {
+					check.errorf(p, InvalidPattern, "%s is not a variant of an enum, so it cannot have variables", p.Fun)
+				}
+				m.variables(p.Args, nil)
+				m.broken = true
 				return
 			}
 		}
@@ -267,12 +283,25 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 // variant, in fields. It can be nil after an error.
 func (m *matcher) variables(args []ast.Expr, fields []*Var) {
 	check := m.check
-	for i, arg := range args {
-		var typ Type = Typ[Invalid]
+	typs := make([]Type, len(args))
+	for i := range args {
+		typs[i] = Typ[Invalid]
 		if fields != nil {
-			typ = fields[i].typ
+			typs[i] = fields[i].typ
 		}
-		id, _ := arg.(*ast.Ident)
+	}
+	// As in a function, a variable can have the name of a type.
+	for i, start := 0, 0; i < len(args); i++ {
+		if v, ok := args[i].(*ast.PatternVar); ok && v.Type != nil {
+			m.types(v.Type, args[start:i+1], typs[start:i+1])
+			start = i + 1
+		}
+	}
+	for i, arg := range args {
+		id := ast.PatternName(arg)
+		if _, ok := arg.(*ast.ParenExpr); ok {
+			id = nil
+		}
 		switch {
 		case id == nil:
 			if _, ok := arg.(*ast.BadExpr); !ok {
@@ -281,7 +310,30 @@ func (m *matcher) variables(args []ast.Expr, fields []*Var) {
 		case id.Name == "_":
 			check.recordDef(id, nil)
 		default:
-			m.declare(id, typ)
+			v := m.declare(id, typs[i])
+			if fields == nil {
+				check.usedVars[v] = true // avoid follow-on errors
+			}
+		}
+	}
+}
+
+// types checks the type that the pattern says for vars, which must be the ones
+// in typs. They have it even if it is not, so that there is only one error.
+func (m *matcher) types(e ast.Expr, vars []ast.Expr, typs []Type) {
+	check := m.check
+	T := check.varType(e)
+	if !isValid(T) {
+		return
+	}
+	wrong := false
+	for i, typ := range typs {
+		if isValid(typ) && !Identical(T, typ) && !wrong {
+			check.errorf(e, MismatchedTypes, "%s has type %s, not %s", ast.PatternName(vars[i]), typ, T)
+			wrong = true
+		}
+		if wrong || !isValid(typ) {
+			typs[i] = T
 		}
 	}
 }
@@ -289,15 +341,37 @@ func (m *matcher) variables(args []ast.Expr, fields []*Var) {
 // variable checks the pattern p, a variable for the value.
 func (m *matcher) variable(p *ast.Ident) {
 	m.check.recordPattern(p, &Pattern{Kind: VarPattern})
-	var typ Type = Typ[Invalid]
-	if m.valid {
-		typ = m.x.typ()
-	}
-	m.declare(p, typ)
+	m.declare(p, m.typ())
 	m.coverAll(p.Pos())
 }
 
-func (m *matcher) declare(id *ast.Ident, typ Type) {
+// typedVariable checks the pattern p, the variable v for the value with its
+// type.
+func (m *matcher) typedVariable(p ast.Expr, v *ast.PatternVar) {
+	check := m.check
+	typs := []Type{m.typ()}
+	if v.Type != nil {
+		m.types(v.Type, []ast.Expr{v}, typs)
+	}
+	if v.Name.Name == "_" {
+		check.recordDef(v.Name, nil)
+		check.recordPattern(p, &Pattern{Kind: AnyPattern})
+	} else {
+		check.recordPattern(p, &Pattern{Kind: VarPattern})
+		m.declare(v.Name, typs[0])
+	}
+	m.coverAll(p.Pos())
+}
+
+// typ returns the type of the value.
+func (m *matcher) typ() Type {
+	if !m.valid {
+		return Typ[Invalid]
+	}
+	return m.x.typ()
+}
+
+func (m *matcher) declare(id *ast.Ident, typ Type) *Var {
 	check := m.check
 	if len(m.arm.Patterns) > 1 {
 		check.errorf(id, InvalidPattern, "a pattern with variables must be the only one of its arm: %s", id.Name)
@@ -306,7 +380,8 @@ func (m *matcher) declare(id *ast.Ident, typ Type) {
 	if !isValid(typ) {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
-	check.declare(check.scope, id, v, id.End())
+	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+	return v
 }
 
 // value checks the pattern p, a constant or nil.

@@ -74,6 +74,9 @@ func TestRunFmtStdin(t *testing.T) {
 	if out, errOut, code, handled := runFmtIn(t, dir, badFormat, "-"); out != goodFormat || errOut != "" || code != 0 || !handled {
 		t.Errorf("fmt -: %q, %q, %d, %v", out, errOut, code, handled)
 	}
+	if out, errOut, code, _ := runFmtIn(t, dir, "enum L { A, B }\nvar f = x => x", "-"); out != "enum L int { A, B }\n\nvar f = x => x" || errOut != "" || code != 0 {
+		t.Errorf("fmt - without types: %q, %q, %d", out, errOut, code)
+	}
 	if out, errOut, code, _ := runFmtIn(t, dir, badFormat, "-l", "-"); out != "<standard input>\n" || errOut != "" || code != 0 {
 		t.Errorf("fmt -l -: %q, %q, %d", out, errOut, code)
 	}
@@ -134,7 +137,7 @@ func TestRunFmtLeavesGoFmt(t *testing.T) {
 func TestRunFmtTypes(t *testing.T) {
 	const (
 		lambda  = "package a\n\nvar F func(int) int = x => x\n"
-		typed   = "package a\n\nvar F func(int) int = (x int) => x\n"
+		typed   = "package a\n\nvar F func(int) int = (x int) int => x\n"
 		enum    = "package b\n\nenum Option[T any] { Some(value T); None }\n"
 		variant = "package a\n\nimport \"example.com/b\"\n\nvar O = b.Option.Some(1)\n"
 	)
@@ -157,6 +160,8 @@ func TestRunFmtTypes(t *testing.T) {
 		"out/both/both.go":          "package a\n",
 		"out/both/both.gty":         strings.Replace(lambda, "var ", "var  ", 1),
 		"none/lambda.gty":           lambda,
+		"none/level.gty":            "package a\n\nenum Level { Low, High }\n\nvar l = match Level.Low { Low => F, h => func(int) int { return int(h) } }\n",
+		"out/plan9/level.gty":       "//go:build plan9\n\npackage a\n\nenum Level { Low, High }\n\nvar x int = \"\"\n",
 	}
 	writeTree(t, dir, tree)
 	var files []string
@@ -176,10 +181,12 @@ func TestRunFmtTypes(t *testing.T) {
 		"work/a/testdata/x.gty":     strings.Replace(typed, "F", "G", 1),
 		"work/a/testdata/_skip.gty": lambda,
 		"out/lambda.gty":            typed,
-		"out/missing/missing.gty":   strings.Replace(tree["out/missing/missing.gty"], "int = x", "int = (x int)", 1),
+		"out/missing/missing.gty":   strings.Replace(tree["out/missing/missing.gty"], "int = x", "int = (x int) int", 1),
 		"out/plan9/plan9.gty":       tree["out/plan9/plan9.gty"],
 		"out/both/both.gty":         lambda,
 		"none/lambda.gty":           typed,
+		"none/level.gty":            "package a\n\nenum Level int { Low, High }\n\nvar l func(int) int = match Level.Low { Low => F, (h Level) => func(int) int { return int(h) } }\n",
+		"out/plan9/level.gty":       strings.Replace(tree["out/plan9/level.gty"], "Level", "Level int", 1),
 	} {
 		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v, want %q", name, got, err, want)

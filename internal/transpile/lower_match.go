@@ -74,7 +74,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 				arm.all = true
 			} else if known.Kind == types.VarPattern {
 				arm.all = true
-				arm.variable = p.(*ast.Ident)
+				arm.variable = ast.PatternName(p)
 			}
 			arm.patterns = append(arm.patterns, known)
 		}
@@ -223,7 +223,7 @@ func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) {
 		m.l.add(m.l.structName(known.Variant, known.Struct, patternName(p), p))
 		return
 	}
-	m.l.add(m.l.expr(p)) // nil
+	m.l.add(m.expr(p)) // nil
 }
 
 // patternName returns the name of the variant in the pattern p.
@@ -270,7 +270,36 @@ func (m *matcher) value(p ast.Expr, known *types.Pattern) code {
 	if known != nil && known.Variant != nil {
 		return m.l.constant(known.Variant, patternName(p), p)
 	}
-	return m.l.expr(p)
+	return m.expr(p)
+}
+
+// expr returns the code for the pattern p as an expression. If p has the types
+// of its variables, there is an error in it, and it goes without them: see
+// useTypes.
+func (m *matcher) expr(p ast.Expr) code {
+	l := m.l
+	var vars []ast.Expr
+	if call, ok := p.(*ast.CallExpr); ok {
+		vars = call.Args
+	} else if paren, ok := p.(*ast.ParenExpr); ok {
+		vars = []ast.Expr{paren.X}
+	}
+	if len(vars) == 0 {
+		return l.expr(p)
+	}
+	if _, ok := vars[0].(*ast.PatternVar); !ok {
+		return l.expr(p)
+	}
+	var c code
+	from := p.Pos()
+	for _, v := range vars {
+		v := v.(*ast.PatternVar)
+		if v.Type != nil {
+			c = append(c, l.source(from, v.Name.End())...)
+			from = v.End()
+		}
+	}
+	return append(c, l.source(from, p.End())...)
 }
 
 // simpleGuards reports whether conditions can write the arms.
@@ -378,6 +407,7 @@ func (m *matcher) body(groups [][]*matchArm, head func(*matchArm)) {
 			head(a)
 			l.gen(": ", a.arrow)
 		}
+		m.useTypes(g...)
 		if len(g) == 1 {
 			m.bind(a)
 			m.arm(a)
@@ -484,11 +514,114 @@ func (m *matcher) bindings(a *matchArm) []binding {
 	var list []binding
 	params := a.patterns[0].Variant.Params()
 	for i, arg := range call.Args {
-		if id, ok := arg.(*ast.Ident); ok && id.Name != "_" && i < len(params) {
+		if id := ast.PatternName(arg); id != nil && id.Name != "_" && i < len(params) {
 			list = append(list, binding{id, exported(params[i])})
 		}
 	}
 	return list
+}
+
+// useTypes writes, before the code for the arms, a use of the types that their
+// patterns say, for which that code has no place. Those that are necessary are
+// the ones of a package that nothing else in the file uses, since it would be an
+// error to import it. The editor needs them all, to know what is in them.
+func (m *matcher) useTypes(arms ...*matchArm) {
+	l := m.l
+	if l.canonical {
+		return
+	}
+	for _, a := range arms {
+		for _, t := range patternTypes(a.Arm) {
+			if l.mode == Editor || l.onlyInPatterns(t) {
+				l.gen("var _ ", t.Pos())
+				l.copy(t.Pos(), t.End())
+				l.gen("; ", t.End())
+			}
+		}
+	}
+}
+
+// patternTypes returns the types that the patterns of a say.
+func patternTypes(a *ast.Arm) []ast.Expr {
+	var list []ast.Expr
+	add := func(e ast.Expr) {
+		if v, ok := e.(*ast.PatternVar); ok && v.Type != nil {
+			list = append(list, v.Type)
+		}
+	}
+	for _, p := range a.Patterns {
+		switch p := p.(type) {
+		case *ast.CallExpr:
+			for _, arg := range p.Args {
+				add(arg)
+			}
+		case *ast.ParenExpr:
+			add(p.X)
+		}
+	}
+	return list
+}
+
+// onlyInPatterns reports whether t, a type that a pattern says, has something
+// of a package that the file only uses in those.
+func (l *lowerer) onlyInPatterns(t ast.Expr) bool {
+	if l.elsewhere == nil {
+		l.elsewhere = make(map[types.Object]bool)
+		inPatterns := make(map[ast.Expr]bool)
+		ast.Inspect(l.AST, func(n ast.Node) bool {
+			if a, ok := n.(*ast.Arm); ok {
+				for _, t := range patternTypes(a) {
+					inPatterns[t] = true
+				}
+			}
+			e, _ := n.(ast.Expr)
+			if inPatterns[e] {
+				return false
+			}
+			imp, more := l.importOf(e)
+			if imp != nil {
+				l.elsewhere[imp] = true
+			}
+			return more
+		})
+	}
+	only := false
+	ast.Inspect(t, func(n ast.Node) bool {
+		e, _ := n.(ast.Expr)
+		imp, more := l.importOf(e)
+		only = only || imp != nil && !l.elsewhere[imp]
+		return more && !only
+	})
+	return only
+}
+
+// importOf returns the import that e needs to mean what it does, if it is
+// something of a package, or nil. more reports whether there can be others in e.
+func (l *lowerer) importOf(e ast.Expr) (imp types.Object, more bool) {
+	info := l.types.Info
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		if id, ok := sel.X.(*ast.Ident); ok {
+			if pkg, ok := info.Uses[id].(*types.PkgName); ok {
+				return pkg, false
+			}
+		}
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return nil, true
+	}
+	obj := info.Uses[id]
+	if obj == nil || obj.Pkg() == nil || obj.Pkg() == l.types.Pkg || obj.Pkg().Scope().Lookup(obj.Name()) != obj {
+		return nil, true
+	}
+	for _, spec := range l.AST.Imports {
+		if spec.Name != nil && spec.Name.Name == "." {
+			if name, ok := info.Defs[spec.Name].(*types.PkgName); ok && name.Imported() == obj.Pkg() {
+				return name, true
+			}
+		}
+	}
+	return nil, true
 }
 
 // declaration returns the code that declares the variables of the arm, whose
@@ -578,7 +711,7 @@ func (m *matcher) redeclares(a *matchArm) bool {
 	for _, b := range m.bindings(a) {
 		names[b.id.Name] = true
 	}
-	if p, ok := a.Patterns[0].(*ast.Ident); ok {
+	if p := ast.PatternName(a.Patterns[0]); p != nil {
 		names[p.Name] = true // the variable, which can be that of the switch statement
 	}
 	for _, s := range a.Body.List {
@@ -799,6 +932,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		l.gen(" }", a.End())
 	}
 
+	m.useTypes(a)
 	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
 	switch {
 	case last && len(m.bindings(a)) == 0:

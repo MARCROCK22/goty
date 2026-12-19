@@ -227,8 +227,16 @@ func isPatternPlace(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, start
 			return false
 		}
 		for _, p := range arm.Patterns {
-			if call, ok := p.(*ast.CallExpr); ok && at > call.Fun.End() && at <= call.End() {
-				return false // the name of a variable
+			// The name of a variable, or its type.
+			switch p := p.(type) {
+			case *ast.CallExpr:
+				if at > p.Fun.End() && at <= p.End() {
+					return false
+				}
+			case *ast.ParenExpr:
+				if at > p.Pos() && at <= p.End() {
+					return false
+				}
 			}
 		}
 		if end.IsValid() {

@@ -569,6 +569,10 @@ func (p *parser) parseTypeName(ident *ast.Ident) ast.Expr {
 	if p.tok == token.PERIOD {
 		// ident is a package name
 		p.next()
+		if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
+			p.errorExpected(p.pos, "'IDENT'")
+			return &ast.SelectorExpr{X: ident, Sel: &ast.Ident{NamePos: p.pos}}
+		}
 		sel := p.parseIdent()
 		return &ast.SelectorExpr{X: ident, Sel: sel}
 	}

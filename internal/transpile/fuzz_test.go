@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
-	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
@@ -90,6 +89,9 @@ func addSeeds(f *testing.F) {
 		"package p\nenum E[T [len(x)]int] { A(y T), B }\nenum F[T any] { C(y [len(x)]T), D }\nvar x = [...]any{E.A(1), E[int].B, F.C(1), F.D}\ntype T struct { f [match F[int].D { C(y) => { return }, _ => 1 }]int }\n",
 		"package p\nenum L { A = match 0 {}, B = if true { 1 } else { 2 }, C = f()?, D = match f() { 1, 2 => 1, _ if f()? => { return } } }\nenum M { X(a [match 0 { _ => 1 }]int, b [if true { 1 } else { f()? }]int), Y(c func(x [f()?]int)) }\nfunc f() (int, error)\n",
 		"package p\nenum O[T any] { S(f func(T) T), N }\nvar a O[int] = O.S(x => x)\nvar b = O.S((x, y int, z ...string) => { if true { return nil }; return z })\nconst c = [1]int{() => 1}\ntype T struct { f func(int) = x => x }\n",
+		"package p\nimport b \"bytes\"\nenum S[T any] { A(x, y T), B(p *L, r b.Buffer), C }\nenum L { X, Y = 2 }\nfunc f(s S[int], g func(int) (int, error)) (string, error) { x := match s { A(x, _ int) if x > 0 => (n int) int => n + x, S.B(p *L, r b.Buffer) => { g(1)?; return r.String(), nil }, (s S[int]) => (_ int) int => 1 }; return match x(1) { 1 => \"\", (n int) if n > 1 => \"a\", _ => \"b\" }, nil }\n",
+		"package p\nenum S { A(x int, y string), B }\nfunc f(s S) { g := (x int, y ...string) (n int, err error) => { n = 1; return }; h := () (func(int) int) => (x int) int => x; x := match s { A(x string, y int) => x, A(x b.) => 1, B(x) => 2, A(x *, y) => 3, A( => 4, (s) => 5, (s int, t string) => 6, (a * b) => 7, c, (a * b) => 8 }; i := (x) int => x; j := (x int) lib. => 1; k := (x int) () => 2; l := (x int) [ => 3 }\n",
+		"package p\nenum O[T any] { S(v T), N }\nvar a = match O.S(1) { S(v) if v > 1 => v, O[int].S(v int) => -v, N => 0 }\nvar b, c = if true { 1 } else { 2 }, 3\nfunc f() { for i := if true { 1 } else { 2 }; ; { var x = match i { 1 => nil, _ => &i }; y := if x == nil { y => y } else { (y float64) => 1 }; switch z := match x { p => p }; z { case nil: w := if true { \"a\" } else { \"b\" }; _ = w } } }\n",
 	} {
 		f.Add([]byte(s))
 	}
@@ -118,15 +120,15 @@ func FuzzAddTypes(f *testing.F) {
 			t.Errorf("adding types again to\n%s\ngives\n%s", typed, again)
 		}
 		plain := func(src []byte) string {
-			res, _, err := translate("/src/p.gty", src, transpile.Plain)
-			if err != nil {
+			// Without the type checker's, if it needs none, it is not the same.
+			fset := token.NewFileSet()
+			f := transpile.Parse(fset, "/src/p.gty", src)
+			types, errs := typecheck(f, fset)
+			res, err := f.Translate(transpile.Plain, types)
+			if err != nil || errs != nil {
 				return "error"
 			}
-			out, err := format.Source(res.Go)
-			if err != nil {
-				t.Fatalf("%v\n%s", err, res.Go)
-			}
-			return string(out)
+			return withoutVarTypes(t, res.Go)
 		}
 		if got, want := plain(typed), plain(data); got != want {
 			t.Errorf("the translation with types is\n%s\nand without them\n%s", got, want)

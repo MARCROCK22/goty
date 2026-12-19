@@ -1,0 +1,21 @@
+package m
+
+type user struct{ name string }
+
+enum event int { join, leave }
+
+enum figure {
+	point(at user)
+	blank
+}
+
+var key = (u user) string => u.name
+
+var pair = (a, b user) (x int, err error) => { return len(a.name + b.name), nil }
+
+func color(f figure) user {
+	return match f {
+		point(at user) if at.name != "" => at,
+		(other figure) => color(other),
+	}
+}

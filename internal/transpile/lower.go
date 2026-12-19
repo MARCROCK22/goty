@@ -87,7 +87,10 @@ type lowerer struct {
 	imports  []addedImport
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
 	aliases  []string                // declarations to add at the end of the file
-	added    []string                // the names of functions and methods that are not in the source
+	// elsewhere has the imports that the file uses in other places than the types
+	// in patterns; nil if it is not known yet.
+	elsewhere map[types.Object]bool
+	added     []string // the names of functions and methods that are not in the source
 
 	fn       *function // around the code; nil outside functions
 	closures bool      // there is no statement around the code
@@ -658,8 +661,12 @@ func (l *lowerer) decl(d ast.Decl) {
 		for _, s := range d.Specs {
 			s := s.(*ast.ValueSpec)
 			l.knowTypes(s)
-			c := l.operands(pos, s.End(), s.Values)
-			l.add(c)
+			if e := l.canonicalVar(s.Names, s.Values); e != nil {
+				l.copy(pos, s.Pos())
+				l.addVar(nil, s.Names[0], e)
+			} else {
+				l.add(l.operands(pos, s.End(), s.Values))
+			}
 			pos = s.End()
 		}
 		l.copy(pos, d.End())
@@ -667,6 +674,26 @@ func (l *lowerer) decl(d ast.Decl) {
 	default:
 		panic(fmt.Sprintf("transpile: unexpected %T", d))
 	}
+}
+
+// canonicalVar returns the value of the variable that a statement declares, if
+// it is an if or match expression, or nil. It is for a canonical translation:
+// the statement can say the type of the variable or not.
+func (l *lowerer) canonicalVar(names []*ast.Ident, values []ast.Expr) ast.Expr {
+	if !l.canonical || len(names) != 1 || len(values) != 1 || branching(values[0]) == nil {
+		return nil
+	}
+	return values[0]
+}
+
+// addVar writes the declaration of the variable id with the value of e, without
+// its type, after keyword.
+func (l *lowerer) addVar(keyword code, id *ast.Ident, e ast.Expr) {
+	c := l.expr(e)
+	l.add(keyword)
+	l.copy(id.Pos(), id.End())
+	l.gen(" = ", id.End())
+	l.add(c)
 }
 
 // knowTypes records the type that s, the declaration of variables, gives to

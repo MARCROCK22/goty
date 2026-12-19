@@ -883,6 +883,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.LambdaExpr: // goty:
 		p.lambda(x)
 
+	case *ast.PatternVar: // goty:
+		p.patternVar(x)
+
 	case *ast.MatchExpr: // goty:
 		p.matchExpr(x)
 

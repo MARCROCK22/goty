@@ -44,18 +44,20 @@ goty's own syntax, so far:
   missing:
 
   ```go
-  enum Shape { Circle(r float64); Empty }
+	enum Shape { Circle(r float64); Empty }
 
-  area := match shape {
-  	Circle(r) => math.Pi * r * r,
-  	Empty     => 0,
-  }
+	var area float64 = match shape {
+		Circle(r float64) => math.Pi * r * r,
+		Empty             => 0,
+	}
   ```
 
-- **Lambdas**: `slices.SortFunc(users, (a, b User) => cmp.Compare(a.Age, b.Age))`,
-  `(x int) => x + 1` or `() => { ... }`. The types can come from the place where
-  they are, as in `(a, b) => cmp.Compare(a.Age, b.Age)`, and then `goty fmt` writes
-  them.
+- **Lambdas**: `slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))`,
+  `(x int) int => x + 1` or `() => { ... }`.
+
+The types can come from the place where the code is, as in
+`(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
+then `goty fmt` writes them.
 
 The plan is in [`docs/PLAN.md`](docs/PLAN.md). The specification of the language,
 with how each thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
@@ -129,8 +131,10 @@ help fmt` explains them. In a project without `.gty` files, and without those
 flags, it runs `go fmt` as it is.
 
 In `.gty` files it also writes the types that goty infers and the code does not say:
-`u => u.Name` becomes `(u User) => u.Name`, and `Option.Some(1)` becomes
-`Option[int].Some(1)`. They are optional in the language, but they help who reads the
+`u => u.Name` becomes `(u User) string => u.Name`, `Circle(r) => r * r` in a `match`
+becomes `Circle(r float64) => r * r`, `x := match ...` becomes `var x T = match ...`,
+`Option.Some(1)` becomes `Option[int].Some(1)`, and `enum Level { ... }` becomes
+`enum Level int { ... }`. They are optional in the language, but they help who reads the
 code. It never changes what the code does, and it does not write a type that the file
 cannot say, such as one of a package that it does not import: see
 [the specification](docs/spec.md#types-that-goty-fmt-writes). For this it has to load

@@ -92,7 +92,7 @@ func calls(users []User) {
 	Do(func() { fmt.Println("done") })
 	Do(func() {})
 	Do( /* a */ func() /* b */ { /* c */ fmt.Println("x") } /* d */)
-	Map(users /* a */, func(u User /* b */) /* c */ User { /* d */ return u } /* e */)
+	Map(users /* a */, func(u User /* b */) User /* c */ { /* d */ return u } /* e */)
 	Map(users, func(u User) string { // the name
 		return u.Name
 	})
