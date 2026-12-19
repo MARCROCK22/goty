@@ -304,7 +304,7 @@ that does the same.
 
 ### Milestones of phase 3
 
-16. [ ] **`?.` and `??`** (issue #42).
+16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [ ] **Default parameters** (issue #43).
 18. [ ] **Named arguments** (issue #44).
 19. [ ] **`goty export -o`** (issue #46).
@@ -615,3 +615,20 @@ that does the same.
   copies from Go has changed since go1.27.4. The bug of Go on Windows that limits a test
   (go.dev/issue/81238) is not fixed yet.
 - 2026-12-19: phase 3 begins: `?.`, `??` and default parameters.
+- 2026-12-19: milestone 16, `?.` and `??`. The types tell a `f()?.name` that returns an
+  error, which was valid already, from the one that looks for a nil, so nothing that
+  compiled changes. A review by somebody who had not written it found ten things. The most
+  serious: a `??` whose value goes to an interface could have the wrong type in it, since
+  its other branch was an untyped constant, and `x /= p ?? 0` was an error of the compiler,
+  for which it was a division by the constant zero. `go vet` also complained of a
+  condition that looked twice at the same nil. Now the random programs have those conditions,
+  and the fuzz test found one more mistake, in the editor, with `x /= y ?? ""`.
+- 2026-12-19: the user added two more things to phase 3: to give a project of Go with some
+  goty to who does not have goty (`goty export -o`), and to convert `Printf` and the like
+  to strings with values.
+- 2026-12-19: milestone 17, default values of parameters. A call without an argument is not
+  syntax of goty, so a file with nothing else of it has to be type-checked to know it. goty
+  only does that if a function with a default value has the name of the call and takes that
+  number of arguments, in the package, in what it imports, or in the modules that go.mod
+  has. In the editor, the first argument that goty adds is in parentheses: gopls
+  completes nothing next to a literal, and there is where the user goes on writing.
