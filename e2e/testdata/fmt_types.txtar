@@ -229,10 +229,10 @@ func apply[T, R any](x T, f func(T) (R, error)) (R, error) { return f(x) }
 
 func all(s Shape, n int, texts ...string) (string, error) {
 	var area float64 = match s {
-		Circle(r float64) if r > 1                  => r * r,
-		Rect(w, h float64)                          => w * h,
-		Owned(by *User, _ []Shape) if by.Name == "" => 1,
-		(o Shape) => match o { Circle(r float64) => r, _ => 0 },
+		Circle(r float64) if r > 1          => r * r,
+		Rect(w, h float64)                  => w * h,
+		Owned(by *User, _) if by.Name == "" => 1,
+		(o Shape)                           => match o { Circle(r float64) => r, _ => 0 },
 	}
 	var sign int = if n < 0 { -1 } else { 1 }
 	var name, level = match n { 0 => "zero", (m int) => strconv.Itoa(m) }, Level.Info

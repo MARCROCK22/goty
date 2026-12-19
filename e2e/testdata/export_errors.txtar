@@ -30,4 +30,4 @@ good/a.go
 -- want/stderr --
 bad/a.gty:3:44: cannot use "" (untyped string constant) as int value in return statement
 bad/b.gty:3:15: undefined: y
-syntax/a.gty:3:12: syntax error: expected ';', found 'EOF'
+syntax/a.gty:3:12: syntax error: expected '}', found 'EOF'
