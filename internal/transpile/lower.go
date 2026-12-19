@@ -74,7 +74,9 @@ type lowerer struct {
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
 	known    map[ast.Expr]code           // types of if and match expressions written in the source
-	several  map[*ast.TryExpr]bool       // those that can have several values
+	several  map[ast.Expr]bool           // calls with a "?" that can have several values
+	opened   map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
+	points   map[*ast.TryExpr]code       // what is before each "?." in them
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
@@ -128,7 +130,9 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[ast.Expr]code),
-		several:  make(map[*ast.TryExpr]bool),
+		several:  make(map[ast.Expr]bool),
+		opened:   make(map[ast.Expr]bool),
+		points:   make(map[*ast.TryExpr]code),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
@@ -411,6 +415,12 @@ func (l *lowerer) inspect() {
 			l.mark(stack)
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
+			if n.Chain != nil && l.isNilSafe(n) {
+				l.several[n.Chain] = takesSeveral(stack[:1+slices.Index(stack, ast.Node(n.Chain))])
+			}
+			l.mark(stack)
+		case *ast.CoalesceExpr:
+			l.needTypes()
 			l.mark(stack)
 		case *ast.CallExpr, *ast.SelectorExpr:
 			if e := n.(ast.Expr); l.isVariant(e) {
@@ -618,8 +628,15 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 // typeAt returns the type of an expression, as code for the place pos.
 func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 	what := "cannot name the type of this if expression"
-	if _, ok := branching(e).(*ast.MatchExpr); ok {
+	switch branching(e).(type) {
+	case *ast.MatchExpr:
 		what = "cannot name the type of this match expression"
+	case *ast.CoalesceExpr:
+		what = "cannot name the type of this ??"
+	case nil:
+		if l.chainOf(ast.Unparen(e)) != nil {
+			what = "cannot name the type of this operand with ?."
+		}
 	}
 	info := l.needTypes()
 	t := info.TypeOf(e)
@@ -728,7 +745,7 @@ func (l *lowerer) decl(d ast.Decl) {
 // it is an if or match expression, or nil. It is for a canonical translation:
 // the statement can say the type of the variable or not.
 func (l *lowerer) canonicalVar(names []*ast.Ident, values []ast.Expr) ast.Expr {
-	if !l.canonical || len(names) != 1 || len(values) != 1 || branching(values[0]) == nil {
+	if !l.canonical || len(names) != 1 || len(values) != 1 || conditional(values[0]) == nil {
 		return nil
 	}
 	return values[0]
@@ -751,7 +768,7 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 		return
 	}
 	for _, v := range s.Values {
-		if e := branching(v); e != nil {
+		if e := conditional(v); e != nil {
 			l.known[e] = l.source(s.Type.Pos(), s.Type.End())
 		}
 	}

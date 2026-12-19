@@ -32,10 +32,25 @@ type Branch struct {
 // function around it:
 //
 //	X? Context
+//
+// Before a selector, as in X?.Sel, it can be instead a value that can be nil, and
+// Chain is what is not evaluated then: the selector and what follows it in the
+// operand. The types tell them apart.
 type TryExpr struct {
-	X        Expr      // the call
+	X        Expr      // the call, or the value that can be nil
 	Question token.Pos // position of "?"
 	Context  Expr      // what to say before the error; or nil
+	Chain    Expr      // the operand around, which begins with the TryExpr, if a selector follows it; or nil
+}
+
+// A CoalesceExpr node represents a value with another one for when it is
+// missing:
+//
+//	X ?? Y
+type CoalesceExpr struct {
+	X     Expr
+	OpPos token.Pos // position of "??"
+	Y     Expr
 }
 
 // An EnumDecl node represents the declaration of an enum:
@@ -164,6 +179,8 @@ func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 
+func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
+
 func (d *EnumDecl) Pos() token.Pos  { return d.Enum }
 func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
 func (x *MatchExpr) Pos() token.Pos { return x.Match }
@@ -186,6 +203,7 @@ func (x *TryExpr) End() token.Pos {
 	}
 	return x.Question + 1
 }
+func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (d *EnumDecl) End() token.Pos {
 	switch n := len(d.Variants); {
 	case d.Rbrace.IsValid():
@@ -245,6 +263,8 @@ func (*PatternVar) exprNode() {}
 func (*LambdaExpr) exprNode() {}
 func (*StringExpr) exprNode() {}
 
+func (*CoalesceExpr) exprNode() {}
+
 func (*EnumDecl) declNode() {}
 
 // HasData reports whether some variant of the enum has data.
@@ -302,6 +322,10 @@ func walkGoty(v Visitor, node Node) bool {
 		if n.Context != nil {
 			Walk(v, n.Context)
 		}
+
+	case *CoalesceExpr:
+		Walk(v, n.X)
+		Walk(v, n.Y)
 
 	case *EnumDecl:
 		if n.Doc != nil {

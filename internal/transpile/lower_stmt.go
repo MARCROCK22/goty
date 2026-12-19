@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // stmts writes the code from from to to, which holds the statements of list.
@@ -76,12 +77,18 @@ func (l *lowerer) stmt(s ast.Stmt) {
 			}
 			l.fail(s)
 		case *ast.TryExpr:
-			if l.hoists[x] {
+			if l.hoists[x] && l.chainOf(x) == nil {
 				l.tryStmt(x)
 				return
 			}
 		}
-		l.add(l.simpleStmt(s))
+		if !l.chainStmt(s) {
+			l.add(l.simpleStmt(s))
+		}
+	case *ast.DeferStmt, *ast.GoStmt:
+		if !l.chainStmt(s) {
+			l.add(l.simpleStmt(s))
+		}
 	case *ast.ForStmt:
 		l.forStmt(s)
 	case *ast.IfStmt:
@@ -153,11 +160,15 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 				return nil
 			}
 		case *ast.TryExpr:
-			if l.hoists[x] {
+			if l.hoists[x] && l.chainOf(x) == nil {
 				l.tryStmt(x)
 				l.gen("; ", s.End())
 				return nil
 			}
+		}
+		if l.hoists[s.X] && l.chainStmt(s) {
+			l.gen("; ", s.End())
+			return nil
 		}
 		list = append(list, s.X)
 	case *ast.GoStmt:
@@ -191,7 +202,12 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	if last < 0 {
 		return false
 	}
+	_, returns := s.(*ast.ReturnStmt)
+	to := sink{returns: returns, typ: l.operandType(s, last)}
 	e := branching(list[last])
+	if e == nil && returns && l.storesChain(ast.Unparen(list[last]), to) {
+		e = ast.Unparen(list[last])
+	}
 	if e == nil {
 		return false
 	}
@@ -210,7 +226,6 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 
 	var head code
 	pos := s.Pos()
-	_, returns := s.(*ast.ReturnStmt)
 	isReturn := returns && l.mode == Build
 	if isReturn {
 		pos = list[0].Pos()
@@ -222,7 +237,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	}
 	head = append(head, l.source(pos, list[last].Pos())...)
 	tail := l.source(list[last].End(), s.End())
-	l.branches(e, sink{returns: returns, use: func(v ast.Expr, c code) {
+	to.use = func(v ast.Expr, c code) {
 		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && l.same(a.Lhs[0], v) {
 			// x = if c { x } else { y }. go vet would not like x = x.
 			if _, ok := a.Lhs[0].(*ast.Ident); ok {
@@ -242,8 +257,35 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		l.add(c)
 		l.add(tail)
 		head, tail = head.repeat(), tail.repeat()
-	}})
+	}
+	l.store(e, to)
 	return true
+}
+
+// operandType returns the type of the place where the operand i of s goes: see
+// distribute. It is nil if it is not known.
+func (l *lowerer) operandType(s ast.Stmt, i int) types.Type {
+	if l.types == nil {
+		return nil
+	}
+	info := l.types.Info
+	switch s := s.(type) {
+	case *ast.AssignStmt:
+		if i -= len(s.Lhs); i >= 0 {
+			return info.TypeOf(s.Lhs[i])
+		}
+	case *ast.ReturnStmt:
+		if list := l.resultTypes(); len(list) == len(s.Results) {
+			return list[i]
+		}
+	case *ast.SendStmt:
+		if t := info.TypeOf(s.Chan); t != nil && i == 1 {
+			if ch, ok := t.Underlying().(*types.Chan); ok {
+				return ch.Elem()
+			}
+		}
+	}
+	return nil
 }
 
 // returned returns the code to write after "return " for the value v, whose code
@@ -277,6 +319,8 @@ func declaredIn(e ast.Expr) map[string]bool {
 				add(e.Then)
 			}
 			add(e.Else)
+		case *ast.CoalesceExpr:
+			add(e.Y)
 		case *ast.MatchExpr:
 			for _, a := range e.Arms {
 				for _, id := range patternVars(a) {
@@ -371,7 +415,7 @@ func isShort(e ast.Expr) bool {
 
 func (l *lowerer) assign(s *ast.AssignStmt) {
 	if len(s.Rhs) == 1 && l.hoists[s.Rhs[0]] {
-		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.assignTry(s, e) {
+		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
 			return
 		}
 	}
@@ -401,8 +445,8 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 	l.add(l.simpleStmt(s))
 }
 
-// dropsBranches reports whether s assigns to the blank identifier an if or match
-// expression with a branch that can need the type that the others have, such as
+// dropsBranches reports whether s assigns to the blank identifier an expression
+// with branches of which one can need the type that the others have, such as
 // nil or a constant too large for an int.
 func (l *lowerer) dropsBranches(s *ast.AssignStmt) bool {
 	var needsType func(e ast.Expr) bool
@@ -442,7 +486,16 @@ func (l *lowerer) dropsBranches(s *ast.AssignStmt) bool {
 // typ is the code for its type if the source has it. declareVar reports whether
 // it has written the declaration.
 func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
+	to := sink{zeroed: true}
+	if l.types != nil {
+		if obj := l.types.Info.Defs[id]; obj != nil {
+			to.typ = obj.Type()
+		}
+	}
 	x := branching(e)
+	if x == nil && l.storesChain(ast.Unparen(e), to) {
+		x = ast.Unparen(e)
+	}
 	if x == nil || !l.hoists[x] || id.Name == "_" || mentions(x, id.Name) {
 		return false
 	}
@@ -461,7 +514,7 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 	l.gen("; ", id.End())
 	defer func(saved []string) { l.hiding = saved }(l.hiding)
 	l.hiding = append(l.hiding[:len(l.hiding):len(l.hiding)], id.Name)
-	l.branches(x, sink{use: func(v ast.Expr, c code) {
+	to.use = func(v ast.Expr, c code) {
 		if l.mode == Build {
 			// For a debugger, the assignment is where the value is.
 			l.gen(id.Name, v.Pos())
@@ -470,7 +523,8 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 		}
 		l.gen(" = ", v.Pos())
 		l.add(c)
-	}})
+	}
+	l.store(x, to)
 	return true
 }
 

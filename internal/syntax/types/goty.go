@@ -415,13 +415,41 @@ func (check *Checker) kindOfBranch(v *operand) string {
 		return "nil"
 	case !isValid(v.typ()) && info != nil && info.variant != nil:
 		return info.variant.enum.obj.name
+	case !isValid(v.typ()) && info != nil && info.lambda != nil:
+		return "a lambda"
 	}
 	return check.sprintf("%s", v.typ())
 }
 
 // tryExpr type-checks a call with a "?". Its value has the results of the call
-// without the last one, the error.
+// without the last one, the error. Before a selector, it can be instead any value
+// that can be nil: see nilSafe.
 func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
+	if e.Chain == nil {
+		check.canReturnError(e)
+	}
+	kind := check.rawExpr(nil, x, e.X, nil, false)
+	if e.Chain != nil {
+		if _, ok := ast.Unparen(e.X).(*ast.CallExpr); !ok || x.isValid() && !isPropagated(x, kind) {
+			check.nilSafe(x, e)
+			return
+		}
+		check.canReturnError(e)
+	}
+	if x.isValid() {
+		check.tryResults(x, kind)
+	}
+
+	if e.Context != nil {
+		var y operand
+		check.expr(nil, &y, e.Context)
+		check.assignment(&y, Typ[String], "the context of ?")
+	}
+}
+
+// canReturnError reports an error if the function around e, a call with a "?",
+// cannot return the one of the call.
+func (check *Checker) canReturnError(e *ast.TryExpr) {
 	at := atPos(e.Question)
 	if check.sig == nil {
 		check.error(at, InvalidCall, "cannot use ? outside a function")
@@ -431,17 +459,6 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		}
 	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
 		check.error(at, InvalidCall, "cannot use ? in a function whose last result is not error")
-	}
-
-	kind := check.rawExpr(nil, x, e.X, nil, false)
-	if x.isValid() {
-		check.tryResults(x, kind)
-	}
-
-	if e.Context != nil {
-		var y operand
-		check.expr(nil, &y, e.Context)
-		check.assignment(&y, Typ[String], "the context of ?")
 	}
 }
 

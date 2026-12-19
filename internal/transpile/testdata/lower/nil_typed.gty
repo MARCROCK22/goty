@@ -1,0 +1,112 @@
+package p
+
+import "errors"
+
+type User struct {
+	Name    string
+	Age     *int
+	Admin   bool
+	Address *Address
+	Tags    map[string]int
+	Any     any
+}
+
+type Address struct {
+	City string
+	Zip  [5]byte
+}
+
+func (u *User) Hello(to string) string    { return "hello " + to }
+func (u *User) Move(a *Address)           {}
+func (u *User) Two() (int, string)        { return 1, "" }
+func (u *User) Friend() (*User, error)    { return u, nil }
+func (u *User) Close() error              { return nil }
+func find(name string) (*User, error)     { return nil, errors.New(name) }
+func next() *User                         { return nil }
+func ask() string                         { return "" }
+
+var global *User
+
+var (
+	g1 = global?.Name
+	g2 = global?.Address?.City ?? "nowhere"
+	g3, g4 = global?.Two()
+)
+
+func chains(user *User, users map[string]*User) {
+	city := user?.Address?.City
+	var age *int = user?.Age
+	var x any = user?.Age
+	n := len(user?.Name) + 1
+	s := next()?.Hello(ask())
+	s = user?.Hello(ask())
+	s = global?.Name + user?.Address?.City
+	_ = (user?.Address).City
+	_, _, _, _, _ = city, age, x, n, s
+	a, b := user?.Two()
+	a, b = user?.Two()
+	_ = users["a"]?.Tags[b] + a
+	user = user?.Any.(*User)
+	zip := user?.Address.Zip[1:]
+	_ = zip
+}
+
+func stmts(user *User) {
+	user?.Move(user?.Address)
+	user?.Hello("a")
+	defer user?.Close()
+	go next()?.Close()
+	for ; user?.Admin; user?.Move(nil) {
+	}
+	if user?.Move(nil); user?.Admin && !user?.Admin || user?.Address?.City == "" {
+	}
+	switch x := user?.Any.(type) {
+	case nil:
+		_ = x
+	}
+	for k := range user?.Tags {
+		_ = k
+	}
+}
+
+func errs(user *User) (string, error) {
+	f := find("a")??.Address
+	user?.Close()?
+	friend := user?.Friend()? "friend"
+	next()?.Friend()??.Move(f)
+	if friend?.Admin {
+		return friend?.Name, nil
+	}
+	return find("b")??.Name ?? "b", nil
+}
+
+func name(user *User) string { return user?.Name }
+
+func closer(user *User) func() string {
+	return () => user?.Hello("a")
+}
+
+func coalesce(user, other *User, m map[string]int, small *int8) (any, error) {
+	name := user?.Name ?? "nobody"
+	name = user?.Address?.City ?? ask()
+	age := user?.Age ?? 18
+	adult := user?.Age ?? 18 >= 18
+	count := m["a"] ?? -1
+	tag := user?.Tags["a"] ?? count
+	user = user ?? other ?? next()
+	user = next() ?? other
+	var x any = small ?? 1
+	x = small ?? 1
+	x = user ?? nil
+	x = x ?? "a"
+	_ = user ?? nil
+	_, _, _ = adult, tag, age
+	takes(ask(), small ?? 1, name)
+	if user?.Admin ?? true {
+	}
+	var err error
+	err = errors.Join(err) ?? errors.New("a")
+	return small ?? if count > 0 { 1 } else { 2 }, err
+}
+
+func takes(string, int8, string) {}

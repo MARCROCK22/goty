@@ -180,7 +180,7 @@ func (l *lowerer) armReturn(s *ast.ReturnStmt) {
 func (m *matcher) callBlock(a *matchArm) {
 	l, body := m.l, a.Body
 	// A "?" in the reference translation is a panic.
-	tries := l.mode != reference && hasTry(body)
+	tries := l.mode != reference && l.hasTry(body)
 	typ := l.typeAt(m.e, body.Pos())
 	results := []types.Type{types.Typ[types.Invalid]}
 	if t := l.types.Info.TypeOf(m.e); t != nil {
@@ -204,7 +204,7 @@ func (m *matcher) callBlock(a *matchArm) {
 		l.add(typ)
 		l.gen(" ", body.Pos())
 		l.inFunction(fn, body, func() {
-			l.arm = &armBlock{inPlace: true, to: sink{returns: true, use: func(v ast.Expr, c code) {
+			l.arm = &armBlock{inPlace: true, to: sink{returns: true, typ: results[0], use: func(v ast.Expr, c code) {
 				l.gen("return ", v.Pos())
 				l.add(l.returned(v, c))
 				if tries {
@@ -236,14 +236,14 @@ func (m *matcher) callBlock(a *matchArm) {
 
 // hasTry reports whether there is a call with a "?" in the block of an arm that
 // returns from the function around the block.
-func hasTry(body *ast.BlockStmt) bool {
+func (l *lowerer) hasTry(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
-		switch n.(type) {
+		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.TryExpr:
-			found = true
+			found = found || !l.isNilSafe(n)
 		}
 		return !found
 	})

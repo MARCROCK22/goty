@@ -634,6 +634,8 @@ func canBeContext(e ast.Expr) bool {
 			return true
 		case *ast.BinaryExpr:
 			e = x.X
+		case *ast.CoalesceExpr:
+			e = x.X
 		case *ast.CallExpr:
 			e = x.Fun
 		case *ast.IndexExpr:

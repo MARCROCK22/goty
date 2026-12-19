@@ -114,7 +114,7 @@ func mayBeVar(p ast.Expr) bool {
 // untypedVar returns the variable that s declares without a type, if it is one
 // with the value of an if or match expression, or nil.
 func untypedVar(s *ast.ValueSpec) *ast.Ident {
-	if s.Type != nil || len(s.Names) != 1 || len(s.Values) != 1 || branching(s.Values[0]) == nil || s.Names[0].Name == "_" {
+	if s.Type != nil || len(s.Names) != 1 || len(s.Values) != 1 || conditional(s.Values[0]) == nil || s.Names[0].Name == "_" {
 		return nil
 	}
 	return s.Names[0]
@@ -134,7 +134,7 @@ func definitions(n ast.Node) []*ast.AssignStmt {
 	}
 	var found []*ast.AssignStmt
 	for _, s := range list {
-		if s, ok := s.(*ast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) == 1 && len(s.Rhs) == 1 && branching(s.Rhs[0]) != nil {
+		if s, ok := s.(*ast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) == 1 && len(s.Rhs) == 1 && conditional(s.Rhs[0]) != nil {
 			if _, ok := s.Lhs[0].(*ast.Ident); ok {
 				found = append(found, s)
 			}

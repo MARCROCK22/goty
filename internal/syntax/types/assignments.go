@@ -260,6 +260,10 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	case variable, mapindex:
 		// ok
 	default:
+		if check.chains[ast.Unparen(x.expr)] { // goty:
+			check.errorf(&x, UnassignableOperand, "cannot assign to %s: there is no variable if what is before the ?. is nil", x.expr)
+			return Typ[Invalid]
+		}
 		if sel, ok := x.expr.(*ast.SelectorExpr); ok && check.variantOf(sel) == nil { // goty: or a variant
 			var op operand
 			check.expr(nil, &op, sel.X)

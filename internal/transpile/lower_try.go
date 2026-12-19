@@ -233,7 +233,7 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	pkg := l.importName("fmt", "fmt", e.Pos())
-	l.store(e.Context, sink{returns: true, use: func(v ast.Expr, c code) {
+	l.store(e.Context, sink{returns: true, typ: types.Typ[types.String], use: func(v ast.Expr, c code) {
 		if format, ok := errorFormat(v); ok {
 			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
 			return

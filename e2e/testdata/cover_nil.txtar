@@ -1,0 +1,83 @@
+# The right of a "??" is a block of the profile, as the branch of an if. A "?." is not
+# one, and the "?" for an error is, also if a "?." follows it.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "errors"
+
+type User struct {
+	Name   string
+	Age    *int
+	Friend *User
+	Admin  bool
+}
+
+var guest *User
+
+var first = guest?.Name ?? "nobody"
+
+func Name(u *User) string {
+	name := u?.Friend?.Name ?? "no friend"
+	if u?.Admin {
+		return name + "!"
+	}
+	return name
+}
+
+func Age(u *User, m map[string]int) int {
+	return u?.Age ?? m["age"] ?? 18
+}
+
+func Read(u *User) (string, error) {
+	return find(u)??.Name ?? "none", nil
+}
+
+func find(u *User) (*User, error) {
+	if u == nil {
+		return nil, errors.New("no user")
+	}
+	return u.Friend, nil
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if got := Name(nil); got != "no friend" {
+		t.Error(got)
+	}
+	if got := Age(nil, map[string]int{"age": 20}); got != 20 {
+		t.Error(got)
+	}
+	if got, err := Read(&User{Friend: &User{Name: "a"}}); got != "a" || err != nil {
+		t.Error(got, err)
+	}
+	if first != "nobody" {
+		t.Error(first)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 66\.7% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:14.28,14.36 1 1
+example.com/m/m.gty:17.2,17.29 1 1
+example.com/m/m.gty:17.29,17.40 1 1
+example.com/m/m.gty:18.2,18.14 1 1
+example.com/m/m.gty:19.3,20.1 1 0
+example.com/m/m.gty:21.2,21.13 1 1
+example.com/m/m.gty:25.2,25.19 1 1
+example.com/m/m.gty:25.19,25.31 1 1
+example.com/m/m.gty:25.31,25.33 1 0
+example.com/m/m.gty:29.2,29.16 1 1
+example.com/m/m.gty:29.16,29.17 1 0
+example.com/m/m.gty:29.27,29.33 1 0
+example.com/m/m.gty:33.2,33.14 1 1
+example.com/m/m.gty:34.3,35.1 1 0
+example.com/m/m.gty:36.2,36.22 1 1

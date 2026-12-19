@@ -162,9 +162,51 @@ func (p *parser) atDecl() bool {
 // has no token.
 func (p *parser) isQuestion() bool { return p.tok == token.ILLEGAL && p.lit == "?" }
 
+// isCoalesce reports whether the current token is a "??", for which go/token
+// has no token.
+func (p *parser) isCoalesce() bool { return p.tok == token.ILLEGAL && p.lit == "??" }
+
+// coalescePrec is the lowest precedence of the operators that bind more than
+// "??", which does more than the comparisons.
+const coalescePrec = 4
+
+// parseCoalesce parses what follows x, the left operand of a "??":
+//
+//	"??" Expression
+//
+// In a ?? b ?? c, the right operand of the first one is b ?? c.
+func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
+	pos := p.pos
+	p.next()
+	return &ast.CoalesceExpr{X: x, OpPos: pos, Y: p.parseBinaryExpr(nil, coalescePrec)}
+}
+
+// endChains says to the TryExprs in x that have a selector after them that they
+// skip up to the end of x.
+func endChains(chains []*ast.TryExpr, x ast.Expr) {
+	if t, ok := x.(*ast.TypeAssertExpr); ok && t.Type == nil {
+		x = t.X // the .(type) is of the switch
+	}
+	for _, t := range chains {
+		if x != t { // after a syntax error
+			t.Chain = x
+		}
+	}
+}
+
+// checkAssertion reports an error if t, which a type assertion follows, is not
+// for the error of a call.
+func (p *parser) checkAssertion(t *ast.TryExpr) {
+	if _, ok := ast.Unparen(t.X).(*ast.CallExpr); !ok {
+		p.error(t.Question, "?. must come before a name, not before a type assertion")
+	}
+}
+
 // parseTry parses what follows x, a call:
 //
 //	"?" [ Expression ]
+//
+// Before a selector, x can be any operand.
 //
 // The expression is the context. It begins with a name, a literal, "func" or
 // "if", so that anything else after the "?" goes on with the expression that
@@ -178,13 +220,15 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 		defer un(trace(p, "Try"))
 	}
 
+	t := &ast.TryExpr{X: x, Question: p.pos}
+	p.next()
 	switch ast.Unparen(x).(type) {
 	case *ast.CallExpr, *ast.BadExpr:
 	default:
-		p.error(p.pos, "? must come after a function call")
+		if p.tok != token.PERIOD {
+			p.error(t.Question, "? must come after a function call, or before a selector")
+		}
 	}
-	t := &ast.TryExpr{X: x, Question: p.pos}
-	p.next()
 	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
