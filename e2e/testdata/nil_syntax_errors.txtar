@@ -1,0 +1,52 @@
+# The syntax errors about "?." and "??" are at their place.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.gty --
+package bad
+
+func a(x any) {
+	a := x?.(int)
+}
+
+func b(x *T) {
+	b := x?
+}
+
+func d(x *T) {
+	d := x ??
+}
+
+func e(x bool) {
+	e := x ? 1 : 2
+	return e
+}
+
+func f(x *T) {
+	f := x?.
+	if x == nil {
+		return
+	}
+	g := x?.[1]
+}
+
+func h(x *T) *T { return x ?? }
+
+func c(x *T) {
+	c := ?? x
+	return c
+}
+-- want/stderr --
+# example.com/m
+./bad.gty:4:8: syntax error: ?. must come before a name, not before a type assertion
+./bad.gty:8:8: syntax error: ? must come after a function call, or before a selector
+./bad.gty:13:1: syntax error: expected operand, found '}'
+./bad.gty:16:9: syntax error: ? must come after a function call, or before a selector
+./bad.gty:22:2: syntax error: expected selector or type assertion, found 'if'
+./bad.gty:25:10: syntax error: expected selector or type assertion, found '['
+./bad.gty:28:31: syntax error: expected operand, found '}'
+./bad.gty:31:7: syntax error: expected operand, found '??'
+./bad.gty:32:2: syntax error: expected ';', found 'return'

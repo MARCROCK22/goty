@@ -1,0 +1,41 @@
+# goty fmt formats the operands with "?.", and the "??".
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+type User struct {
+	Name string
+	Boss *User
+}
+
+func Boss( u *User , names map[string]string ) string {
+	if u ?.Boss ?. Name!="" { return names [ u.Name ]??"none" }
+	return u?.Boss?.
+		Boss?.Name??
+	u?.Name   ??"nobody"
+}
+-- want/stdout --
+diff lib.gty.orig lib.gty
+--- lib.gty.orig
++++ lib.gty
+@@ -5,9 +5,11 @@
+ 	Boss *User
+ }
+ 
+-func Boss( u *User , names map[string]string ) string {
+-	if u ?.Boss ?. Name!="" { return names [ u.Name ]??"none" }
++func Boss(u *User, names map[string]string) string {
++	if u?.Boss?.Name != "" {
++		return names[u.Name] ?? "none"
++	}
+ 	return u?.Boss?.
+-		Boss?.Name??
+-	u?.Name   ??"nobody"
++		Boss?.Name ??
++		u?.Name ?? "nobody"
+ }

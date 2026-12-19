@@ -1,0 +1,40 @@
+# The value of an operand with a "?." is not a variable, and that of a "??" has the type
+# of one of its sides.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.gty --
+package bad
+
+type User struct {
+	Name string
+	Boss *User
+}
+
+func (u *User) Both() (string, int) { return u.Name, 1 }
+
+func f(u *User, m map[string]int, v any) {
+	u?.Name = "a"
+	_ = &u?.Name
+	_, _ = u?.Name
+	println(u?.Both())
+	var s string = m["a"] ?? 1
+	println(s, nil ?? u, nil?.Name)
+	_ = v.(*User) ?? u
+	const c = u?.Name ?? "a"
+	_ = u ?? (x => x)
+}
+-- want/stderr --
+# example.com/m
+./bad.gty:11:2: cannot assign to u?.Name: there is no variable if what is before the ?. is nil
+./bad.gty:12:7: invalid operation: cannot take address of u?.Name (value of type string)
+./bad.gty:13:9: assignment mismatch: 2 variables but 1 value
+./bad.gty:15:17: cannot use m["a"] ?? 1 (value of type int) as string value in variable declaration
+./bad.gty:16:13: the left of ?? is nil
+./bad.gty:16:23: cannot use ?. on nil
+./bad.gty:17:6: the left of ?? cannot be a type assertion, which panics if the value has another type: v.(*User) (comma, ok expression of type *User)
+./bad.gty:18:12: u?.Name ?? "a" (value of type string) is not constant
+./bad.gty:19:6: the sides of ?? have different types: *User and a lambda

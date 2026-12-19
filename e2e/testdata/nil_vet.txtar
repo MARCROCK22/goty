@@ -1,0 +1,39 @@
+# go vet finds the problems of the source, at their place, and none in the code
+# that goty adds.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+import (
+	"fmt"
+	"sync"
+)
+
+type User struct {
+	Name string
+	Age  *int
+	Boss *User
+	mu   sync.Mutex
+}
+
+func (u *User) Log(format string, args ...any) { fmt.Printf(format, args...) }
+
+func Show(u *User, names map[string]string) string {
+	name := u?.Boss?.Name ?? names[u?.Name ?? "nobody"] ?? fmt.Sprintf("%d", "none")
+	u?.Boss?.Log("%s is %d\n", name, names["x"] ?? "old")
+	u?.Log("%d\n", name)
+	if u?.Name == "" {
+		name := u ?? &User{}
+		name?.mu.Lock()
+	}
+	return name
+}
+-- want/stderr --
+lib.gty:18:70: fmt.Sprintf format %d has arg "none" of wrong type string
+lib.gty:19:22: (*example.com/m.User).Log format %d has arg tmp5 of wrong type string
+lib.gty:20:10: (*example.com/m.User).Log format %d has arg name of wrong type string

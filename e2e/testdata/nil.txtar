@@ -1,0 +1,153 @@
+# A "?." skips the rest of its operand if what is before it is nil, and a "??" gives
+# a value for when there is none: a nil, or a key that is not in a map.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- types.go --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Address struct {
+	City string
+	Tags map[string]string
+}
+
+type User struct {
+	Name    string
+	Age     *int
+	Address *Address
+	Admin   bool
+	OnEvent func(string) int
+	Next    fmt.Stringer
+}
+
+func (u *User) Friend() *User {
+	fmt.Print("[friend of ", u.Name, "] ")
+	return friends[u.Name]
+}
+
+func (u *User) String() string { return "user " + u.Name }
+
+func (u User) Pair() (string, int) { return u.Name, len(u.Name) }
+
+var friends = map[string]*User{}
+
+func say(s string) string {
+	fmt.Print("[", s, "] ")
+	return s
+}
+
+func load(name string) (*User, error) {
+	if name == "" {
+		return nil, errors.New("no name")
+	}
+	return friends[name], nil
+}
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+var (
+	zero   = 0
+	ana    = &User{Name: "Ana", Age: &zero, Address: &Address{City: "Lima", Tags: map[string]string{"zip": ""}}, Admin: true}
+	nobody *User
+	cities = []string{ana?.Address?.City ?? "nowhere", nobody?.Address?.City ?? "nowhere"}
+	length = func(s string) int { return len(s) }
+)
+
+func describe(u *User) string {
+	if u?.Admin {
+		return u.Name + " is an admin"
+	} else if !(u?.Admin) && u?.Address != nil {
+		return u.Name + " has an address"
+	}
+	return u?.Name ?? "nobody"
+}
+
+func city(u *User) string { return u?.Address?.City }
+
+func cityOfFriend(name string) (string, error) {
+	return load(name)??.Friend()?.Address?.City ?? "none", nil
+}
+
+func first[T any](fallback T, list ...*T) T {
+	for _, p := range list {
+		if p != nil {
+			return p ?? fallback
+		}
+	}
+	return list[0] ?? fallback
+}
+
+func sum(list ...*int) (total int) {
+	for _, n := range list {
+		total += n ?? 100
+	}
+	return
+}
+
+// order has calls in the operands: those after a nil do not run.
+func order(u *User) {
+	defer u?.Friend()?.String()
+	names := map[string]int{"Ana": 1}
+	fmt.Println(u?.Pair())
+	fmt.Println(say("a"), names[u?.Name ?? say("b")] ?? len(say("ccc")), u?.Next?.String() ?? say("d"))
+	name, n := u?.Pair()
+	fmt.Println(name == "", n, (u?.OnEvent ?? length)("four"))
+}
+
+func main() {
+	friends["Ana"] = &User{Name: "Bob", Next: ana, OnEvent: s => -len(s)}
+	bob := friends["Ana"]
+	fmt.Println(cities)
+	for _, u := range []*User{ana, bob, nobody, &User{Name: "Eva", Address: &Address{}}} {
+		age := u?.Age ?? -1
+		zip := u?.Address?.Tags["zip"] ?? "no zip"
+		fmt.Println(describe(u), city(u) == "", age, zip == "", zip)
+		order(u)
+	}
+	for _, name := range []string{"Ana", "Eva", ""} {
+		fmt.Println(cityOfFriend(name))
+	}
+	one, two := 1, 2
+	fmt.Println(first(3, nil, &two, &one), first(3, nil), sum(&one, nil, &two))
+
+	// The value of a "??" that stays in a variable, and what it changes.
+	(nobody ?? bob).Name = "Bill"
+	var w fmt.Stringer = nobody ?? ana
+	home := os.Getenv("HOME_OF_NOBODY") + (map[int]string{1: "one"}[1] ?? "-")
+	fmt.Println(bob.Name, w, home, $"{nobody?.Name ?? "?"}{bob?.Name ?? "?"}")
+}
+-- want/stdout --
+[Lima nowhere]
+Ana is an admin false 0 true 
+[friend of Ana] Ana 3
+[a] [d] a 1 d
+false 3 4
+Bob true -1 false no zip
+[friend of Bob] Bob 3
+[a] [ccc] a 3 user Ana
+false 3 -4
+nobody true -1 false no zip
+ 0
+[a] [b] [ccc] [d] a 3 d
+true 0 4
+Eva has an address true -1 false no zip
+[friend of Eva] Eva 3
+[a] [ccc] [d] a 3 d
+false 3 4
+[friend of Bob] none <nil>
+none <nil>
+ no name
+2 3 103
+Bill user Ana one ?Bill
