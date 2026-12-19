@@ -1,7 +1,7 @@
-# goty's plan, phase 1
+# goty's plan
 
-Agreed with the user on 2026-12-18. This file is the source of truth of the
-plan: each milestone is ticked here when it is finished, with its PR. The open
+Phase 1 was agreed with the user on 2026-12-18, and [phase 2](#phase-2) on
+2026-12-19. This file is the source of truth of the plan: each milestone is ticked here when it is finished, with its PR. The open
 ones have a GitHub issue each.
 
 ## Decisions
@@ -154,11 +154,66 @@ much goty adds to `go build`/`go test`.
     downloads): the license, the name of the module, the programs for each system and
     the `.vsix`, and an installation guide.
 
+## Phase 2
+
+Asked for by the user on 2026-12-19: nested patterns, strings with values inside, with
+their highlighting, and a directory with many examples of each feature. The user left the
+details to goty's rules, so what is here was decided while working, and it can change
+before the version that has it. The way of working and [when a feature is
+done](#when-it-is-done) are those of phase 1, and each feature also has its
+highlighting: the TextMate grammar of the extension, and what goty-lsp says of it.
+
+### Nested patterns
+
+```go
+match event {
+	Some(Key("q")), None      => quit(),
+	Some(Click(Point(x, y)))  => draw(x, y),
+	Some(_)                   => {},
+}
+```
+
+- The data of a variant are patterns: `_`, a variable, a constant, `nil`, or a variant
+  with its own data, at any depth. What a name means is the same everywhere: a variant,
+  a constant, or else a variable if it begins with a lower case letter.
+- Each variable can have its type or not: `Pair(None, x int)`. It was all of them or none.
+- `match` is still exhaustive, and the error says which values are missing:
+  `missing Some(Circle), Some(Rect)`.
+- The translation is what a person would write: a switch in a case of another, or `if`
+  statements one in another when an arm can leave the value for the next ones. A match
+  without nested patterns has the same translation as before.
+
+### Strings with values inside
+
+```go
+fmt.Println($"hello {name}, you are {age:3d} years old")
+```
+
+- `$"..."` and ``$`...` ``: no Go program can have a `$`, so nothing that is Go changes.
+  `f"..."` would not do, because `f` can be the name of something.
+- `{x}` is `%v`, and `{x:.2f}` has the format of `fmt` after the `%`. `{{` and `}}` are
+  the braces themselves.
+- The value is a `string`, and the translation a call of `fmt.Sprintf`, so `go vet`
+  checks the formats.
+
+### Examples
+
+`examples/`, a module with a directory for each feature and several programs in it, small
+but real. Each one has the output that it must have, and CI runs them all, so that they
+always work with the goty of the same commit.
+
+### Milestones of phase 2
+
+13. [ ] **Nested patterns in `match`** (issue #32).
+14. [ ] **Strings with values inside** (issue #33).
+15. [ ] **Examples of each feature** (issue #34).
+
 ## Out of the plan
 
-`?.`, string interpolation, default parameters, nested patterns in `match`, and
-external tools that read the disk (staticcheck, golangci-lint), which will not
-see the `.gty` files.
+- `?.` and default parameters: the user will decide whether goty needs them after
+  phase 2.
+- External tools that read the disk (staticcheck, golangci-lint), which will not see the
+  `.gty` files.
 
 ## Known risks
 
@@ -408,3 +463,4 @@ see the `.gty` files.
   that is the value of a variable of a package. goty stopped with a panic, and now it
   says that it is an error. The tag stays where it is, because the Go proxy has it, and
   the user chose to publish v0.1.1, with the correction, and not v0.1.0.
+- 2026-12-19: phase 2 begins: nested patterns, strings with values inside, and examples.
