@@ -1,0 +1,144 @@
+// Package names has calls whose arguments have names.
+package names
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+enum Shape { Circle(r float64); Rect(w, h float64); Line(from, to int, label string) }
+
+enum Pair[A, B any] { Both(left A, right B) }
+
+type Conn struct{ next *Conn }
+
+func Dial(host string, port int = 80, timeout time.Duration = 5*time.Second, retry bool = true) *Conn {
+	return &Conn{}
+}
+
+func (c *Conn) Send(msg string, sep string = "\n", times int = 1) (int, error) { return 0, nil }
+
+func (c *Conn) Close(now bool = false) error { return nil }
+
+func next(n *int) int { *n++; return *n }
+
+func draw(x int, y int, scale float64 = 1, tags ...string) int { return x - y }
+
+func sort[E any](xs []E, less func(E, E) bool, stable bool = false) []E { return xs }
+
+func inOrder() {
+	Dial(host: "a")
+	Dial("a", port: 1)
+	Dial("a", timeout: 1)
+	Dial("a", retry: false)
+	Dial("a", port: 1, retry: false) // no timeout
+	Dial("a" /* the host */, timeout: /* much */ 1 /* more */)
+	Dial(
+		"a",
+		timeout: 1, // the timeout
+		retry:   false,
+	)
+	Dial(
+		host: "a",
+		retry: false, // no
+	)
+	draw(1, y: 2)
+	draw(1, 2, scale: 3)
+	draw(1, 2, 3, "a", "b")
+	fmt.Println(strings.Repeat(s: "a", count: 2), strings.Repeat("a", count: 2))
+}
+
+func reordered() {
+	Dial(port: 1, host: "a")
+	Dial(timeout: 1, host: "a" + "b")
+	Dial(retry: false, port: 1, host: "a")
+	Dial("a", retry: false, port: 1)
+	Dial(
+		// the port
+		port: 1, // the port too
+
+		/* the host */
+		host: "a", // the host too
+		// that is all
+	)
+	Dial( // why
+		"a", // a
+		retry: false, // no
+		port:  1)
+	Dial(port: 1, /* b */ host: "a" /* c */)
+	Dial(port: 1,
+		host: "a")
+	draw(scale: 2, y: 1, x: 2)
+}
+
+func effects(n *int) (int, error) {
+	draw(y: next(n), x: next(n))
+	draw(y: next(n), x: 1)
+	draw(y: 1, x: next(n))
+	draw(y: next(n), x: *n, scale: float64(next(n)))
+	x := draw(y: next(n), x: next(n)) + draw(next(n), y: next(n))
+	if draw(y: next(n), x: next(n)) > 0 && draw(y: next(n), x: next(n)) > 1 {
+		x++
+	}
+	for draw(y: next(n), x: next(n)) > 0 {
+		x--
+	}
+	defer draw(y: next(n), x: next(n))
+	go draw(y: next(n), x: next(n))
+	Dial("a").Send(times: next(n), msg: fmt.Sprint(x))
+	s, err := Dial("b").Send(times: next(n), msg: fmt.Sprint(x))
+	m := Dial("c").Send(times: next(n), msg: fmt.Sprint(x))?
+	draw(y: if m > 0 { next(n) } else { 1 }, x: match s { 0 => next(n), _ => 2 })
+	draw(y: next(n), x: draw(y: next(n), x: next(n)))
+	fmt.Println($"{draw(y: next(n), x: next(n))} {draw(y: 1, x: 2):03d}")
+	switch draw(y: next(n), x: next(n)) {
+	case draw(y: 1, x: 2):
+		return draw(y: next(n), x: next(n)), err
+	}
+	return Dial("d").Send(times: next(n), msg: fmt.Sprint(x))
+}
+
+func chains(c *Conn, n *int) error {
+	c?.Send(times: 2, msg: "a")
+	c?.Send(times: next(n), msg: fmt.Sprint(*n))
+	c.next?.Send(times: next(n), msg: fmt.Sprint(*n))?
+	defer c?.Close(now: true)
+	err := c?.Close(now: true) ?? c.Close(now: next(n) > 0)
+	return err
+}
+
+func lambdas(xs []int) {
+	sort(xs, less: (a, b) => a < b)
+	sort(less: (a, b) => a < b, xs: xs)
+	sort(stable: true, xs: xs, less: (a, b) => draw(y: a, x: b) > 0)
+	f := (a, b int) => draw(y: next(&a), x: next(&b))
+	f(1, 2)
+}
+
+func data(n *int) []Shape {
+	s := Shape.Rect(h: 1, w: 2)
+	_ = Shape.Circle(r: 1)
+	_ = Pair.Both(right: 1, left: "a")
+	_ = Pair[string, int].Both("b", right: draw(y: 1, x: 2))
+	_ = match s {
+		Rect(w, h) => w * h,
+		_ => 0,
+	}
+	return []Shape{
+		Shape.Rect(h: float64(next(n)), w: float64(next(n))),
+		Shape.Line(
+			1, // from
+			label: "a", // the label
+			to: draw(y: next(n), x: next(n)),
+		),
+	}
+}
+
+var (
+	count   int
+	first   = draw(y: next(&count), x: next(&count))
+	a, b    = Dial("a").Send(times: next(&count), msg: fmt.Sprint(count))
+	second  = Dial(port: 1, host: "a")
+	nothing = func() { draw(y: next(&count), x: next(&count)) }
+)

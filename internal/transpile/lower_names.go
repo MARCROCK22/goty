@@ -236,21 +236,22 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 		return append(c, l.source(call.Rparen, call.End())...)
 	}
 
+	newLine := false // the code ends in a line break
+	space := func(line bool, at token.Pos) {
+		switch {
+		case newLine:
+		case line:
+			c = append(c, gen("\n", l.offset(at))...)
+		default:
+			c = append(c, gen(" ", l.offset(at))...)
+		}
+		newLine = line || newLine
+	}
 	write := func(comments []comment) {
 		for _, s := range comments {
 			c = append(c, l.source(s.from, s.to)...)
-			if s.line {
-				c = append(c, gen("\n", l.offset(s.to))...)
-			} else {
-				c = append(c, gen(" ", l.offset(s.to))...)
-			}
-		}
-	}
-	space := func(lines bool, at token.Pos) {
-		if lines {
-			c = append(c, gen("\n", l.offset(at))...)
-		} else {
-			c = append(c, gen(" ", l.offset(at))...)
+			newLine = false
+			space(s.line, s.to)
 		}
 	}
 	n := len(call.Args)
@@ -288,6 +289,7 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 		}
 		if i > 0 {
 			c = append(c, gen(", ", l.offset(at))...)
+			newLine = false
 			write(previous)
 			previous = nil
 		}
@@ -302,14 +304,21 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 			written++
 		}
 		c = append(c, text(arg)...)
+		newLine = false
 	}
-	if lines[n] {
-		c = append(c, gen(", ", l.offset(call.Rparen))...)
-	} else {
+	if lines[n] || slices.ContainsFunc(previous, func(s comment) bool { return s.line }) {
+		c = append(c, gen(",", l.offset(call.Rparen))...)
+	}
+	if previous != nil {
 		space(false, call.Rparen)
 	}
 	write(previous)
-	space(lines[n], call.Rparen)
+	if lines[n] {
+		space(true, call.Rparen)
+	}
+	if last != nil {
+		c = append(c, gen("\t", l.offset(call.Rparen))...) // for gofmt, the column of the ")" is another thing
+	}
 	write(last)
 	if l.lacks(call.Rparen, ')') {
 		return c
