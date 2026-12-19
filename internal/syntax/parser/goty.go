@@ -1198,7 +1198,10 @@ func (p *parser) parseString() *ast.StringExpr {
 		}
 		end = p.pos + token.Pos(len(p.lit))
 	}
-	x.Text = string(p.src[p.file.Offset(x.Dollar):p.file.Offset(end)])
+	if p.text == "" {
+		p.text = string(p.src) // once, as a string can have many others in it
+	}
+	x.Text = p.text[p.file.Offset(x.Dollar):p.file.Offset(end)]
 	p.next()
 	return x
 }

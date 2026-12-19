@@ -1,0 +1,32 @@
+# A value between back quotes can have line breaks where any expression can, and around
+# it.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+func Text(n int) string {
+	return $`{
+		n +
+		1
+	} {[]int{
+		n,
+	}
+	} {if n > 1 {
+		"many"
+	} else {
+		"one"
+	}
+	:q}`
+}
+
+func main() {
+	fmt.Println(Text(1))
+}
+-- want/stdout --
+2 [1] "one"

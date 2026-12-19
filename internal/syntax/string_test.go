@@ -2,10 +2,13 @@ package syntax_test
 
 import (
 	"fmt"
+	goparser "go/parser"
+	"go/token"
 	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
@@ -37,6 +40,7 @@ func TestParseString(t *testing.T) {
 		{src: "$`a \\ \"{x}\"\n%d {y:x}\n`", want: `x|y:x`},
 		{src: "$`{\n\tx\n}{f(\n1,\n2)\n:d}{func() int {\n\treturn 1\n}()}`", want: `x|f(1, 2):d|(func() int literal)()`},
 		{src: "$`{$\"a{x}\"}\n`", want: `$"a{x}"|x`},
+		{src: "$`{a +\nb}{a.\nb\n\n}{f()?\n}{f()?\n:d}{[]int{1}\r\n\t}{$`{a\n}`\n}`", want: "a + b|a.b|f()?|f()?:d|[]int{…}|$`{a\n}`|a"},
 		{src: "[]string{$\"{x}\",\n$\"b\",\n}[0] + $\"{y}\" + \"c\"", want: `x|y`},
 		{src: "f()? $\"b {x}\"", want: `x`},
 		{src: "match $\"{x}\" { $\"a\" => $\"b{y}\"\n_ => 1 }", want: `x|y`},
@@ -56,6 +60,12 @@ func TestParseString(t *testing.T) {
 		{src: "$\"a {$\"b {x\n}\"}\"", err: "2:5: this { in a string has no }"},
 		{src: `$"a {x:d"`, err: "2:5: this { in a string has no }"},
 		{src: "$\"a {x:d\n}\"", err: "2:5: this { in a string has no }"},
+		{src: "$`{f\n(g())}`", err: "2:5: expected '}' after a value in a string, found newline"},
+		{src: "$`{a\n+ b}`", err: "2:5: expected '}' after a value in a string, found newline"},
+		{src: "$`{a\n.b}`", err: "2:5: expected '}' after a value in a string, found newline"},
+		{src: "$`{f()?\n\"b\"}`", err: "2:8: expected '}' after a value in a string, found newline"},
+		{src: "$`{$\"a\"\n\"b\"}`", err: "2:8: expected '}' after a value in a string, found newline"},
+		{src: "$`{if a { b }\nelse { c }}`", err: "2:14: the else of an if expression must be on the line of the } before it"},
 		{src: `$"a } b"`, err: "2:5: a } in a string with values is written }}"},
 		{src: `$"{x}}"`, err: "2:6: a } in a string with values is written }}"},
 		{src: `$"{}"`, err: "2:3: expected a value in the braces of a string: a brace is written {{"},
@@ -160,10 +170,42 @@ func TestFormatString(t *testing.T) {
 		{"f()?   $\"a {b}\"", "f()? $\"a {b}\""},
 		{"x := match ($\"{a}\") { $\"a\" => 1, _ => 2 }", "x := match $\"{a}\" { $\"a\" => 1, _ => 2 }"},
 		{"x := $\"{a}\" // why\ny := $\"b\"", ""},
+		{"x := $`a\r\n{b\r\n}{\"c\rd\"}{`e\r`}{$\"f\r{'\r'}\"}`", "x := $`a\n{b\n}{\"c\rd\"}{`e`}{$\"f\r{'\r'}\"}`"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}
 	if got := fmt.Sprint(types.ExprString(checkParse(t, `a + $"b {c }"`, "", true).Decls[0].(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Values[0])); got != `a + $"b {c }"` {
 		t.Errorf("ExprString: %s", got)
+	}
+}
+
+// TestStringLineBreaks checks that a value between back quotes can have a line break in
+// the same places as an argument in Go, which is what it is in the translation.
+func TestStringLineBreaks(t *testing.T) {
+	var good, bad int
+	for _, value := range []string{
+		"f ( g ( ) )", "a + b * - c", "a . b . c ( )", "a && ! b || c == d", "m [ \"x\" ] [ 1 : 2 ]", "[ ] int { 1 , 2 , }",
+		"map [ string ] T { \"a\" : { x : 1 } }", "func ( x int ) int { return x } ( 1 )", "func ( ) { if a { b ( ) } ; c ++ } ( )", "x . ( T )",
+		"& T { }", "* p", "<- c", "f [ int , string ] ( a , b ... )", "'a' + 1.5", "( a )", "struct { x int } { 1 }", "`a` + \"b\"",
+	} {
+		words := strings.Split(value, " ")
+		for i := 1; i < len(words); i++ {
+			broken := strings.Join(words[:i], " ") + "\n" + strings.Join(words[i:], " ")
+			_, want := goparser.ParseFile(token.NewFileSet(), "", "package p\nvar x = y("+broken+")", 0)
+			for _, src := range []string{"$`{" + broken + "}`", "$`a{ " + broken + "\n:d} {b\n}`"} {
+				_, got := parser.ParseFile(token.NewFileSet(), "", "package p\nvar x = "+src, 0)
+				if (got == nil) != (want == nil) {
+					t.Errorf("%s: %v; as an argument in Go: %v", src, got, want)
+				}
+			}
+			if want == nil {
+				good++
+			} else {
+				bad++
+			}
+		}
+	}
+	if good < 50 || bad < 50 {
+		t.Errorf("%d line breaks are right, and %d wrong", good, bad)
 	}
 }

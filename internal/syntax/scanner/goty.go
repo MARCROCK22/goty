@@ -139,6 +139,7 @@ func (s *Scanner) inValue(tok token.Token) {
 // is what there is for the rest of the string.
 func (s *Scanner) breaksValue() (lit string, breaks bool) {
 	if s.value.raw {
+		s.insertSemi = s.insertSemi && !s.endsValue()
 		if s.skipWhitespace(); s.ch >= 0 {
 			return "", false
 		}
@@ -157,6 +158,26 @@ func (s *Scanner) breaksValue() (lit string, breaks bool) {
 	}
 	s.value = s.value.around
 	return lit, true
+}
+
+// endsValue reports whether there is only white space before the end of the value
+// that the scanner is in, which has no semicolon before it. Other line breaks
+// in a value have the semicolon that they would have in Go, which has them where
+// the translation puts the value.
+func (s *Scanner) endsValue() bool {
+	if s.value.depth > 0 {
+		return false
+	}
+	for i := s.offset; i < len(s.src); i++ {
+		switch s.src[i] {
+		case ' ', '\t', '\r', '\n':
+		case '}', ':':
+			return true
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // closesString reports whether there is another quote on the line after the

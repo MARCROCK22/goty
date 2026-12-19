@@ -1,0 +1,22 @@
+# A value between back quotes can have line breaks where Go can. Where it cannot, they
+# do not join two lines: f would not be called.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+func f(int) int { return 1 }
+func g() int { return 2 }
+
+func main() {
+	c := true
+	println($`{f
+(g())} {if c { 3 } else { 4 }}`)
+}
+-- want/stderr --
+# example.com/m
+./main.gty:8:14: syntax error: expected '}' after a value in a string, found newline

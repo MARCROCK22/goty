@@ -1034,7 +1034,7 @@ scanAgain:
 	}
 	if s.value != nil { // goty:
 		s.inValue(tok)
-		insertSemi = insertSemi && s.value.depth > 0 // there is only an expression
+		insertSemi = insertSemi && (s.value.depth > 0 || s.value.raw) // see breaksValue
 	}
 	if s.mode&dontInsertSemis == 0 {
 		s.insertSemi = insertSemi

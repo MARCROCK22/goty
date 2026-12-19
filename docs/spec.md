@@ -1113,8 +1113,9 @@ Format     = { "+" | "-" | "#" | " " | "0" } [ decimals ] [ "." [ decimals ] ] [
 - The text is that of a string literal of Go, with its escapes, or that of one between
   back quotes, which can have several lines. In both, a brace is written `{{` or `}}`.
   There is nothing between the `$` and the quote.
-- A value is any expression, with strings in it too: `$"{m["a"]}"`. It ends in its line,
-  unless the string is between back quotes, and it cannot have comments.
+- A value is any expression, with strings in it too: `$"{m["a"]}"`. It cannot have
+  comments, and it ends in its line, unless the string is between back quotes: there it
+  can have line breaks where any expression of Go can, and also around it.
 - The format is what would follow the `%` in package `fmt`: `{x:.2f}`, `{name:-10s}`,
   `{v:+v}`. Without a letter it is `v`, as in `{x:8.3}`; and without a format, `%v`.
   It begins in the first `:` of the value that is not in parentheses, brackets or
@@ -1137,7 +1138,8 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
 - The formats mean the same as in package `fmt`, with the methods `String`, `Error` and
   `Format` of the values. In particular, one that is not for its value is not an error of
   compilation: it gives `%!d(string=hi)`. `go vet`, which `go test` runs, and the editor
-  do say it. The column in the message of `go vet` can be another one in the string.
+  do say it. The position in the message of `go vet` can be another one in the string,
+  or have the line where a string of several begins.
 
 A string with values is not a format: in `t.Errorf($"got {x}")`, a `%` in `x` would be a
 verb, and `go vet` says so. It is `t.Error($"got {x}")`.
