@@ -28,8 +28,8 @@
 					"name": "keyword.control.match.gty"
 				},
 				{
-					"comment": "The parameters of a lambda, or the variables of a pattern, with types: (a, b T), with a => after them, or after a result or a guard",
-					"begin": "\\((?=\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s+[\\p{L}_*\\[(<](?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)\\s*(?:if\\b.*|(?:[\\p{L}\\p{Nd}_.*\\s]|<-|\\[[^\\[\\]]*\\]|\\g<parens>)*)=>)",
+					"comment": "The parameters of a lambda, or the variable of a pattern, with types: (a, b T), with a => after them, or after a result or a guard",
+					"begin": "(?<![\\p{L}\\p{Nd}_])\\((?=\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s+[\\p{L}_*\\[(<](?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)\\s*(?:if\\b.*|(?:[\\p{L}\\p{Nd}_.*\\s]|<-|\\[[^\\[\\]]*\\]|\\g<parens>)*)=>)",
 					"beginCaptures": {
 						"0": {
 							"name": "punctuation.definition.begin.bracket.round.go"
@@ -44,6 +44,30 @@
 					"patterns": [
 						{
 							"include": "source.go#function_param_types"
+						}
+					]
+				},
+				{
+					"comment": "Variables with their type in the data of a variant of a pattern, also in another: a, b T",
+					"begin": "(?<=\\(|,|, )((?:[\\p{Ll}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*(?!(?:case|chan|else|func|go|if|interface|map|match|range|return|struct)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+(?=(?:\\*|\\[[^\\[\\]]*\\]|<-(?=chan\\b))*[\\p{L}_](?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)[)\\s]*(?:=>|(?:,|if\\b).*=>))",
+					"beginCaptures": {
+						"1": {
+							"patterns": [
+								{
+									"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
+									"name": "variable.parameter.go"
+								},
+								{
+									"match": ",",
+									"name": "punctuation.other.comma.go"
+								}
+							]
+						}
+					},
+					"end": "(?=[,)]|=>)",
+					"patterns": [
+						{
+							"include": "#types"
 						}
 					]
 				},
@@ -105,6 +129,59 @@
 					"comment": "The operator that returns the error of a call",
 					"match": "\\?",
 					"name": "keyword.operator.try.gty"
+				}
+			]
+		}
+	},
+	"repository": {
+		"types": {
+			"patterns": [
+				{
+					"comment": "The parameters of a function type, or its results",
+					"begin": "\\(",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.round.go"
+						}
+					},
+					"end": "\\)",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.round.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#types"
+						}
+					]
+				},
+				{
+					"comment": "The arguments of a generic type, the key of a map, or the length of an array",
+					"begin": "\\[",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.square.go"
+						}
+					},
+					"end": "\\]",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.square.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#types"
+						}
+					]
+				},
+				{
+					"include": "source.go#type-declarations"
+				},
+				{
+					"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
+					"name": "entity.name.type.go"
 				}
 			]
 		}

@@ -2,11 +2,11 @@ package m
 
 type user struct{ name string }
 
-enum event int { join, leave }
+enum event int { Join, Leave }
 
 enum figure {
-	point(at user)
-	blank
+	Point(at user)
+	Blank
 }
 
 var key = (u user) string => u.name
@@ -15,7 +15,20 @@ var pair = (a, b user) (x int, err error) => { return len(a.name + b.name), nil 
 
 func color(f figure) user {
 	return match f {
-		point(at user) if at.name != "" => at,
-		(other figure) => color(other),
+		Point(at user) if at.name != "" => at,
+		(other figure)                  => color(other),
+	}
+}
+
+enum move {
+	Step(of figure, count int)
+	Stop
+}
+
+func last(m move) user {
+	return match m {
+		Step(Point(by user), 1) if by.name != "" => by,
+		Step(Blank, n int)                       => user{string(rune(n))},
+		_                                        => user{},
 	}
 }
