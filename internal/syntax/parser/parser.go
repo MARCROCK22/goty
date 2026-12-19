@@ -67,11 +67,13 @@ type parser struct {
 	exprLev int  // < 0: in control clause, >= 0: in expression
 	inRhs   bool // if set, the parser is parsing a rhs expression
 
-	imports []*ast.ImportSpec // list of imports
-	src     []byte            // goty:
-	goty    bool              // goty: the source uses goty's syntax
-	newLine bool              // goty: the token before is the semicolon of a line break
-	armLev  int               // goty: see inPattern
+	imports  []*ast.ImportSpec // list of imports
+	src      []byte            // goty:
+	goty     bool              // goty: the source uses goty's syntax
+	newLine  bool              // goty: the token before is the semicolon of a line break
+	armLev   int               // goty: see inPattern
+	valueLev int               // goty: see atValueEnd
+	valueEnd bool              // goty: see atValueEnd
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -166,8 +168,16 @@ func (p *parser) next0() {
 		}
 	}
 
+	if p.valueEnd { // goty:
+		return
+	}
 	for {
+		level := p.scanner.ValueLevel() // goty:
 		p.pos, p.tok, p.lit = p.scanner.Scan()
+		if p.valueLev > 0 && level == p.valueLev && goesOnWithString(p.tok, p.lit) { // goty:
+			p.tok, p.valueEnd = token.EOF, true
+			break
+		}
 		if p.tok == token.COMMENT {
 			if p.top && strings.HasPrefix(p.lit, "//go:build") {
 				if x, err := constraint.Parse(p.lit); err == nil {
@@ -330,7 +340,7 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 			msg += ", found '" + p.lit + "'"
 		case p.isString(): // goty:
 			msg += ", found a string"
-		case p.isStringRest(): // goty:
+		case p.valueEnd: // goty:
 			msg += ", found " + p.foundInString()
 		default:
 			msg += ", found '" + p.tok.String() + "'"
@@ -582,7 +592,7 @@ func (p *parser) parseTypeName(ident *ast.Ident) ast.Expr {
 	if p.tok == token.PERIOD {
 		// ident is a package name
 		p.next()
-		if p.goty && (endsOperand(p.tok) || p.isArrow() || p.isStringRest()) { // goty:
+		if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
 			p.errorExpected(p.pos, "'IDENT'")
 			return &ast.SelectorExpr{X: ident, Sel: &ast.Ident{NamePos: p.pos}}
 		}

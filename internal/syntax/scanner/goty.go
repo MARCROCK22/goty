@@ -24,7 +24,17 @@ type value struct {
 	raw    bool   // the string is between back quotes
 	depth  int    // how many parentheses, brackets and braces are open in it
 	braces int    // how many of them are braces
+	level  int    // 1 for a value that is not in another
 	around *value // the one where the string is, or nil
+}
+
+// ValueLevel returns how many values in strings the scanner is in, one in
+// another.
+func (s *Scanner) ValueLevel() int {
+	if s.value == nil {
+		return 0
+	}
+	return s.value.level
 }
 
 // OpensValue reports whether the last token that Scan returned is a piece of a
@@ -57,7 +67,7 @@ func (s *Scanner) scanText(start int, raw bool) (lit string, insertSemi bool) {
 		case ch == '\\' && !raw:
 			s.scanEscape(quote)
 		case ch == '{' && s.ch != '{':
-			s.value = &value{open: offs, raw: raw, around: s.value}
+			s.value = &value{open: offs, raw: raw, level: s.ValueLevel() + 1, around: s.value}
 			s.opensValue = true
 			return string(s.src[start:s.offset]), false
 		case ch == '}' && s.ch != '}':

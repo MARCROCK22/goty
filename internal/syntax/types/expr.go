@@ -280,7 +280,8 @@ func (check *Checker) updateExprType(x ast.Expr, typ Type, final bool) {
 		*ast.FuncType,
 		*ast.InterfaceType,
 		*ast.MapType,
-		*ast.ChanType:
+		*ast.ChanType,
+		*ast.StringExpr: // goty: the last one
 		// These expression are never untyped - nothing to do.
 		// The respective sub-expressions got their final types
 		// upon assignment or use.
@@ -1160,6 +1161,9 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 		}
 		x.expr = e
 		return statement
+
+	case *ast.StringExpr: // goty:
+		check.stringExpr(x, e)
 
 	case *ast.CallExpr:
 		return check.callExpr(x, e)

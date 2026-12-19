@@ -1,6 +1,9 @@
 package ast
 
-import "go/token"
+import (
+	"go/token"
+	"strings"
+)
 
 // This file holds the nodes of goty's own syntax. The parser sets File.Goty in
 // files that use it.
@@ -135,6 +138,27 @@ type StringValue struct {
 
 // IsRaw reports whether the string is between back quotes.
 func (x *StringExpr) IsRaw() bool { return len(x.Text) > 1 && x.Text[1] == '`' }
+
+// Verb returns the verb that gives the value its format in those of package fmt,
+// such as %.2f. It reports false if the format is not valid.
+func (v *StringValue) Verb() (verb string, ok bool) {
+	if !v.Colon.IsValid() {
+		return "%v", true
+	}
+	verb = "%" + v.Format
+	rest := strings.TrimLeft(v.Format, "+-# 0")
+	rest = strings.TrimLeft(rest, "0123456789")
+	if after, found := strings.CutPrefix(rest, "."); found {
+		rest = strings.TrimLeft(after, "0123456789")
+	}
+	switch {
+	case v.Format == "" || len(rest) > 1:
+		return "", false
+	case rest == "":
+		return verb + "v", true
+	}
+	return verb, 'a' <= rest[0] && rest[0] <= 'z' || 'A' <= rest[0] && rest[0] <= 'Z'
+}
 
 func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }

@@ -1072,7 +1072,7 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 		return d.text, nil
 	} else {
 		tr = newTranslation(d.text, d.text, res.Go, res.Map)
-		tr.file, tr.added = src, res.Added
+		tr.file, tr.added, tr.marks = src, res.Added, res.Marks
 		problems = res.Errors
 	}
 	tr.version = d.version

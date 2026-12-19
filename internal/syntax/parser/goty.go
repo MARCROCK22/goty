@@ -670,20 +670,27 @@ func (l *lookahead) skip() bool {
 // A lookahead goes over the tokens from the current one on, without changing
 // where the parser is.
 type lookahead struct {
-	p   *parser
-	s   scanner.Scanner
-	tok token.Token
-	lit string
+	p        *parser
+	s        scanner.Scanner
+	tok      token.Token
+	lit      string
+	valueEnd bool // as in the parser
 }
 
-func (p *parser) look() *lookahead { return &lookahead{p, p.scanner, p.tok, p.lit} }
+func (p *parser) look() *lookahead {
+	return &lookahead{p, p.scanner, p.tok, p.lit, p.valueEnd}
+}
 
 // next goes to the next token that is not a comment.
 func (l *lookahead) next() {
 	// Scanning ahead adds errors that the parser will get again.
 	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
-	for {
-		if _, l.tok, l.lit = l.s.Scan(); l.tok != token.COMMENT {
+	for !l.valueEnd {
+		level := l.s.ValueLevel()
+		if _, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
+			l.tok, l.valueEnd = token.EOF, true
+		}
+		if l.tok != token.COMMENT {
 			return
 		}
 	}
@@ -1142,11 +1149,15 @@ func goesOnWithString(tok token.Token, lit string) bool {
 	return tok == token.ILLEGAL && (lit == "" || lit[0] == '}' || lit[0] == ':' || lit[0] == '"')
 }
 
-// isString and isStringRest are those functions for the current token.
-func (p *parser) isString() bool     { return beginsString(p.tok, p.lit) }
-func (p *parser) isStringRest() bool { return goesOnWithString(p.tok, p.lit) }
+func (p *parser) isString() bool { return beginsString(p.tok, p.lit) }
 
-// foundInString says what the current token is, after a value in a string.
+// While the parser is in a value of a string, the token after it, which goes on
+// with the string, is like the end of the file: p.tok is token.EOF, and stays
+// so. Whatever is wrong in the value, the rest of the string is in its place.
+// Then p.valueEnd is set. p.valueLev is the level of the value in the scanner, or
+// 0 outside strings.
+
+// foundInString says what the token after a value in a string is.
 func (p *parser) foundInString() string {
 	if p.lit == "" {
 		return "the end of the line"
@@ -1169,19 +1180,8 @@ func (p *parser) parseString() *ast.StringExpr {
 	end := p.pos + token.Pos(len(p.lit))
 	for p.scanner.OpensValue() {
 		v := &ast.StringValue{Lbrace: end - 1}
-		p.next()
-		if p.isStringRest() {
-			if p.lit != "" {
-				p.error(v.Lbrace, "expected a value in the braces of a string: a brace is written {{")
-			}
-			v.X = &ast.BadExpr{From: p.pos, To: p.pos}
-		} else {
-			v.X = p.parseStringValue()
-		}
+		v.X = p.parseStringValue(v.Lbrace)
 		x.Values = append(x.Values, v)
-		if !p.isStringRest() { // the end of the file
-			break
-		}
 		switch {
 		case strings.HasPrefix(p.lit, "}"):
 			v.Rbrace = p.pos
@@ -1197,42 +1197,39 @@ func (p *parser) parseString() *ast.StringExpr {
 		end = p.pos + token.Pos(len(p.lit))
 	}
 	x.Text = string(p.src[p.file.Offset(x.Dollar):p.file.Offset(end)])
-	if p.tok != token.EOF {
-		p.next()
-	}
+	p.next()
 	return x
 }
 
-// parseStringValue parses the expression in the braces of a string, and goes to
+// parseStringValue parses the expression after the brace of a string, and goes to
 // the token after it, which goes on with the string.
-func (p *parser) parseStringValue() ast.Expr {
-	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
-	p.exprLev, p.armLev = 0, 0
-	x := p.parseRhs()
-	if !p.isStringRest() {
+func (p *parser) parseStringValue(lbrace token.Pos) (x ast.Expr) {
+	defer func(exprLev, armLev, valueLev int) {
+		p.exprLev, p.armLev, p.valueLev = exprLev, armLev, valueLev
+	}(p.exprLev, p.armLev, p.valueLev)
+	p.exprLev, p.armLev, p.valueLev = 0, 0, p.scanner.ValueLevel()
+	p.next()
+	if p.valueEnd {
+		if p.lit != "" {
+			p.error(lbrace, "expected a value in the braces of a string: a brace is written {{")
+		}
+		x = &ast.BadExpr{From: p.pos, To: p.pos}
+	} else if x = p.parseRhs(); !p.valueEnd {
 		p.errorExpected(p.pos, "'}' after a value in a string")
 	}
-	for open := 0; p.tok != token.EOF && (open > 0 || !p.isStringRest()); p.next() {
-		switch opens := p.scanner.OpensValue(); {
-		case p.isString() && opens:
-			open++
-		case p.isStringRest() && !opens:
-			open--
-		}
+	for !p.valueEnd && p.tok != token.EOF {
+		p.next()
 	}
+	p.tok, p.valueEnd = token.ILLEGAL, false
 	return x
 }
 
 // checkFormat checks the format of a value in a string.
 func (p *parser) checkFormat(v *ast.StringValue) {
-	f := strings.TrimLeft(v.Format, "+-# 0")
-	digits := func() { f = strings.TrimLeft(f, "0123456789") }
-	digits()
-	if strings.HasPrefix(f, ".") {
-		f = f[1:]
-		digits()
-	}
-	if v.Format == "" || len(f) > 1 || len(f) == 1 && !('a' <= f[0] && f[0] <= 'z' || 'A' <= f[0] && f[0] <= 'Z') {
+	verb, ok := v.Verb()
+	if !ok {
 		p.error(v.Colon+1, "the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d")
+	} else if strings.HasSuffix(verb, "w") {
+		p.error(v.Colon+1, "a value in a string cannot have the format w: only fmt.Errorf has it")
 	}
 }

@@ -895,7 +895,7 @@ scanAgain:
 			tok = token.STRING
 			lit = s.scanRawString()
 		case ':':
-			if s.value != nil && s.value.depth == 0 { // goty:
+			if s.value != nil && s.value.depth == 0 && s.ch != '=' { // goty:
 				tok = token.ILLEGAL
 				lit, insertSemi = s.endValue(s.file.Offset(pos), true)
 				break

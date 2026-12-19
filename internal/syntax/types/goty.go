@@ -488,6 +488,19 @@ func isCallOrTry(e ast.Expr) bool {
 	return false
 }
 
+// stringExpr type-checks a string with values inside. It is never a constant,
+// and each value is like an argument of a function that takes any of them.
+func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
+	for _, v := range e.Values {
+		var y operand
+		check.expr(nil, &y, v.X)
+		check.assignment(&y, universeAny.Type(), "a value in a string")
+	}
+	x.mode_ = value
+	x.typ_ = Typ[String]
+	check.hasCallOrRecv = true // what makes the string is a call
+}
+
 func isError(t Type) bool { return Identical(t, universeError) }
 
 // UseCgo makes the type checker look for what C.x means in the declarations

@@ -90,6 +90,10 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			if _, exact := q.tr.toOut(textRange{pos, pos}, enc); !exact {
 				return nil, addCompletions(nil, q.completions), false
 			}
+			inText, inValue := q.tr.inString(pos, enc)
+			if inText || inValue && m.Method == "textDocument/signatureHelp" {
+				return nil, nil, false
+			}
 		}
 		region, hasRegion := rangeIn(object(params["range"]))
 		if hasRegion {
@@ -213,6 +217,21 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			obj["data"] = w.semanticTokens(data, q.tr)
 		}
 		return result, nil
+
+	case "textDocument/documentHighlight":
+		// In a call with a format, gopls shows the whole argument of a verb.
+		list = slices.DeleteFunc(list, func(h any) bool {
+			r, ok := rangeIn(object(object(h)["range"]))
+			return ok && q.tr != nil && q.tr.isStringValue(r, enc)
+		})
+		return w.list(list, q.tr), nil
+
+	case "textDocument/inlayHint":
+		list = slices.DeleteFunc(list, func(h any) bool {
+			pos, ok := positionIn(object(object(h)["position"]))
+			return ok && q.tr != nil && q.tr.isFormatArgument(pos, enc)
+		})
+		return w.list(list, q.tr), nil
 
 	case "textDocument/selectionRange":
 		if q.tr != nil && len(list) == len(q.positions) {

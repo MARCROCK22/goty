@@ -40,7 +40,9 @@ func newMapTest(t *testing.T, src string) *mapTest {
 	if bytes.Equal(res.Go, []byte(src)) {
 		t.Fatal("the translation is a copy")
 	}
-	return &mapTest{t, newTranslation([]byte(src), []byte(src), res.Go, res.Map)}
+	tr := newTranslation([]byte(src), []byte(src), res.Go, res.Map)
+	tr.file, tr.marks = parsed, res.Marks
+	return &mapTest{t, tr}
 }
 
 func (mt *mapTest) rangeOf(text []byte, s string) textRange {
