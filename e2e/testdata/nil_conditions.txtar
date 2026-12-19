@@ -1,0 +1,114 @@
+# go vet, which goty test runs, finds nothing in conditions with several "?." on the
+# same variable, nor in assignments of a variable to itself.
+goty test .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+type Flag bool
+
+type User struct {
+	Name          string
+	Admin, Active bool
+	Verbose       Flag
+	Next          *User
+	Any           any
+}
+
+func (u *User) IsActive() bool { return u.Active }
+
+func Both(u *User) bool {
+	if u?.Admin && u?.Active {
+		return true
+	}
+	return false
+}
+
+func Checked(u *User) (n int) {
+	if u != nil && u?.Admin && (u?.Active) {
+		n++
+	}
+	if u?.Admin && u != nil && u.Active {
+		n++
+	}
+	if x := u?.Next; x != nil && x?.Active {
+		n++
+	}
+	for u?.Admin && u?.Active && n < 10 {
+		n++
+	}
+	switch {
+	case u?.Any:
+		n += 100
+	case u?.Admin && u?.Active:
+		n += 200
+	}
+	return n
+}
+
+// Changed changes u in the middle of a condition.
+func Changed(u *User) string {
+	leave := () => { u = nil; return true }
+	if u?.Admin && leave() && u?.Active {
+		return "active"
+	}
+	return "left"
+}
+
+func Verbose(u *User, quiet Flag) int {
+	if (u?.Verbose ?? true) && quiet {
+		return 1
+	}
+	if quiet && u?.Next?.Verbose || quiet {
+		return 2
+	}
+	return 0
+}
+
+func Same(u *User, p *int) (string, int) {
+	u.Name = u?.Name ?? "x"
+	*p = p ?? 5
+	n := 100
+	n /= p ?? 0
+	n %= p ?? 0
+	return u.Name, n
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	ana := &User{Name: "Ana", Admin: true, Active: true, Verbose: true}
+	ana.Next = ana
+	bob := &User{Name: "Bob", Admin: true, Any: true}
+	if !Both(ana) || Both(bob) || Both(nil) {
+		t.Error("Both")
+	}
+	if a, b, c := Checked(ana), Checked(bob), Checked(nil); a != 210 || b != 100 || c != 0 {
+		t.Error(a, b, c)
+	}
+	if got := Changed(ana); got != "left" {
+		t.Error(got)
+	}
+	if a, b, c := Verbose(nil, true), Verbose(ana, false), Verbose(bob, true); a != 1 || b != 0 || c != 2 {
+		t.Error(a, b, c)
+	}
+	seven := 7
+	if name, n := Same(ana, &seven); name != "Ana" || n != 0 {
+		t.Error(name, n)
+	}
+	defer () => {
+		if err, ok := recover().(error); !ok || err.Error() != "runtime error: integer divide by zero" {
+			t.Error(err)
+		}
+	}()
+	var none *int
+	n := 1
+	n /= none ?? 0
+}
+-- match/stdout --
+^ok  \texample\.com/m\t

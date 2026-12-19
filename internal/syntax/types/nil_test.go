@@ -50,6 +50,7 @@ func user() *User                  { return nil }
 func users() (*User, *User)        { return nil, nil }
 func find() (*User, error)         { return nil, nil }
 func number() int                  { return 0 }
+func identity[T any](x T) T { return x }
 func count() (int, bool)           { return 0, false }
 
 var (
@@ -277,6 +278,7 @@ func TestCoalesceType(t *testing.T) {
 		{`_ = p ?? if c { i } else { 2 }`, "int"},
 		{`_ = p ?? 2.0`, "int"},
 		{`_ = pu ?? v`, "User"},
+		{`f := func(int) int { return 1 }; pf := &f; _ = pf ?? identity`, "func(int) int"},
 
 		// A map.
 		{`_ = m["a"] ?? 1`, "int"},
@@ -330,6 +332,10 @@ func TestCoalesceErrors(t *testing.T) {
 		{`_ = a ?? takesAny()`, `1:10: takesAny() (no value) used as value`},
 		{`_ = nope ?? nope2`, `1:5: undefined: nope; 1:13: undefined: nope2`},
 		{`_ = s ?? x => x`, `1:5: the left of ?? is never missing: s (variable of type string) (for a zero value, there is cmp.Or)`},
+
+		{`var y int = p ?? nope; _ = y`, `1:18: undefined: nope`},
+		{`y := a?.Age ?? nope; y.z()`, `1:16: undefined: nope`},
+		{`s = m["a"] ?? nope`, `1:15: undefined: nope; 1:5: cannot use m["a"] ?? nope (value of type int) as string value in assignment`},
 
 		{`_ = p ?? "a"`, `1:5: the sides of ?? have different types: *int and untyped string`},
 		{`_ = p ?? i8`, `1:5: the sides of ?? have different types: *int and int8`},

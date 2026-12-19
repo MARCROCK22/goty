@@ -2,9 +2,11 @@ package transpile
 
 import (
 	"bytes"
+	"go/constant"
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -216,6 +218,14 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 			return false // it would be there twice
 		}
 	}
+	if a, ok := s.(*ast.AssignStmt); ok {
+		switch a.Tok {
+		case token.QUO_ASSIGN, token.REM_ASSIGN, token.SHL_ASSIGN, token.SHR_ASSIGN:
+			if l.mayBeZero(e) {
+				return false // as a constant, it would be an error: x /= 0
+			}
+		}
+	}
 	for name := range declaredIn(e) {
 		for i, x := range list {
 			if i != last && hasIdent(x, name) {
@@ -238,7 +248,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	head = append(head, l.source(pos, list[last].Pos())...)
 	tail := l.source(list[last].End(), s.End())
 	to.use = func(v ast.Expr, c code) {
-		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && l.same(a.Lhs[0], v) {
+		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && (l.same(a.Lhs[0], v) || strings.TrimRight(l.text(head), " \t=") == l.text(c)) {
 			// x = if c { x } else { y }. go vet would not like x = x.
 			if _, ok := a.Lhs[0].(*ast.Ident); ok {
 				l.gen("_ = ", v.Pos())
@@ -260,6 +270,28 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	}
 	l.store(e, to)
 	return true
+}
+
+// mayBeZero reports whether the value of some branch of e, for which see
+// branching, can be a constant that is zero or negative.
+func (l *lowerer) mayBeZero(e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Branch:
+		return l.mayBeZero(e.X)
+	case *ast.CoalesceExpr:
+		return l.mayBeZero(e.Y)
+	case *ast.IfExpr:
+		return e.Then == nil || l.mayBeZero(e.Then) || l.mayBeZero(e.Else)
+	case *ast.MatchExpr:
+		return slices.ContainsFunc(e.Arms, func(a *ast.Arm) bool { return a.X == nil || l.mayBeZero(a.X) })
+	case *ast.BasicLit:
+		v := constant.MakeFromLiteral(e.Value, e.Kind, 0)
+		return v.Kind() == constant.Unknown || constant.Sign(v) <= 0
+	case nil, *ast.BadExpr:
+		return true
+	}
+	v := l.needTypes().Types[e].Value
+	return v != nil && (v.Kind() == constant.Unknown || constant.Sign(v) <= 0)
 }
 
 // operandType returns the type of the place where the operand i of s goes: see
@@ -398,6 +430,19 @@ func patternVars(a *ast.Arm) []*ast.Ident {
 // same reports whether x and y are written in the same way.
 func (l *lowerer) same(x, y ast.Expr) bool {
 	return bytes.Equal(l.Src[l.offset(x.Pos()):l.offset(x.End())], l.Src[l.offset(y.Pos()):l.offset(y.End())])
+}
+
+// text returns c as text.
+func (l *lowerer) text(c code) string {
+	var b strings.Builder
+	for _, p := range c {
+		if p.kind == copied || p.kind == again {
+			b.Write(l.Src[p.start:p.end])
+		} else {
+			b.WriteString(p.text)
+		}
+	}
+	return b.String()
 }
 
 // isShort reports whether e is a name or a literal.
@@ -732,7 +777,7 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 	first := ""
 	if postHoists {
 		first = l.newName()
-		l.gen(first+" := true; ", s.For)
+		l.gen(first+" := "+l.builtin("true", s.For)+"; ", s.For)
 	}
 	var init, post code
 	if s.Init != nil {
@@ -914,6 +959,12 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 	// test returns the code of the test that a case does with e.
 	test := func(e ast.Expr) code {
 		if s.Tag == nil {
+			if l.types != nil && l.hoists[e] {
+				if t := l.types.Info.TypeOf(e); t != nil && types.IsInterface(t) && !isTypeParam(t) {
+					// Go compares any other value with true.
+					return append(gen(l.builtin("true", e.Pos())+" == ", l.offset(e.Pos())), l.inHeader(e, l.expr(e))...)
+				}
+			}
 			return l.inHeader(e, l.cond(e))
 		}
 		v := l.inHeader(e, l.expr(e))

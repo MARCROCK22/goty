@@ -1,0 +1,38 @@
+# The translation of "?." and "??" needs nil: something else with that name is an
+# error where it hides it. True has another way to be written.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+type User struct {
+	Name string
+	OK   bool
+	Next *User
+}
+
+func fine(u *User, a bool) string {
+	true := false
+	_ = true
+	if a || u?.Next?.OK {
+		return u?.Name ?? "none"
+	}
+	{
+		nil := 1
+		_ = nil
+	}
+	return u?.Name
+}
+
+func bad(u *User) string {
+	nil := &User{Name: "mine"}
+	_ = nil
+	return u?.Name ?? "none"
+}
+-- want/stderr --
+# example.com/m
+./m.gty:25:10: the translation needs the predeclared nil, which has another meaning here: rename what hides it

@@ -75,7 +75,11 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	var y operand
 	var T *target
 	if x.isValid() {
-		T = newTarget(x.typ(), "the right of ??")
+		typ := x.typ()
+		if p, _ := typ.Underlying().(*Pointer); p != nil {
+			typ = p.base // there are no functions of type typ
+		}
+		T = newTarget(typ, "the right of ??")
 	}
 	check.expr(T, &y, e.Y)
 	check.hasCallOrRecv = true // it is never a constant
@@ -99,6 +103,9 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 		}
 		check.assignment(&y, typ, "the right of ??")
 		x.typ_ = typ
+	} else if p, _ := x.typ().Underlying().(*Pointer); p != nil {
+		x.invalidate() // the right says if it is the pointer, and there is an error in it
+		return
 	}
 	x.mode_ = value
 }

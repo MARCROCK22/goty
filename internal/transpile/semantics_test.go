@@ -770,6 +770,29 @@ func (g *generator) chain(d int, selectors ...string) string {
 	return b.String()
 }
 
+// conditions returns an && operation that looks several times at whether d is nil,
+// and something in it can change d.
+func (g *generator) conditions(d int) string {
+	var b strings.Builder
+	for i := range 2 + g.IntN(3) {
+		if i > 0 {
+			b.WriteString(" && ")
+		}
+		b.WriteString(pick[string](g,
+			4, "d?.ok",
+			2, "d != nil",
+			1, "(d?.ok)",
+			1, "!d?.ok",
+			1, "d?.next?.ok",
+			1, "(d?.ok && d?.ok)",
+			1, "(d?.ok || d != nil)",
+			1, "func() bool { d = d?.next; return true }()",
+			1, func() string { return g.boolUnary(d - 1) },
+		))
+	}
+	return "(" + b.String() + ")"
+}
+
 // missing returns the left operand of a "??" whose value is an int.
 func (g *generator) missing(d int) string {
 	return pick[string](g,
@@ -885,6 +908,7 @@ func (g *generator) bool(d int) string {
 		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
 		1, func() string { return b() + " == " + b() },
 		3, func() string { return g.chain(d, "ok") },
+		3, func() string { return g.conditions(d) },
 		1, func() string { return g.chain(d, "ok") + " ?? " + b() },
 		1, func() string { return g.missing(d) + " ?? " + g.leaf() + " == " + g.leaf() },
 		1, func() string { return g.text(d) + []string{" == ", " < "}[g.IntN(2)] + g.text(d) },

@@ -513,6 +513,7 @@ types, so goty type-checks every package with a `?.` or a `??`.
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
+| `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it. The same can happen with `bool`, and with the `?` after a call. |
 
 ### Coverage
 
