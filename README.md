@@ -86,7 +86,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [37 small programs](examples/README.md) that show each feature, in
+There are [38 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -363,7 +363,7 @@ changes what go compiles, so a difference caused by goty always happens again.
 
 ## Known limitations
 
-- `goty fmt` and the instrumentation of `-cover` are those of go1.27.4: in a
+- `goty fmt` and the instrumentation of `-cover` are those of go1.27.5: in a
   project that uses another version of go (the `toolchain` directive), `.gty`
   files are formatted and instrumented with them, and the `.go` files of packages
   without `.gty` files with those of the other version.

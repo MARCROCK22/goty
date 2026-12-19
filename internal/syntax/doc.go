@@ -1,6 +1,6 @@
 // Package syntax holds goty's parser, printer and type checker: forks of
 // go/scanner, go/ast, go/parser, go/printer, go/format and go/types from
-// Go 1.27.4 (see LICENSE), in the subdirectories of the same names, and of
+// Go 1.27.5 (see LICENSE), in the subdirectories of the same names, and of
 // go/internal/gcimporter in importer. go/token is used as is.
 //
 // goty source is Go plus goty's own syntax, so the parser must build exactly

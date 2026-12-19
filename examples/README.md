@@ -50,7 +50,9 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 
 - [values](match/values/main.gty): constants, conditions, runes and booleans.
 - [calculator](match/calculator/main.gty): evaluating and writing expressions.
-- [events](match/events/main.gty): as a statement, in a loop.
+- [loops](match/loops/main.gty): `continue`, `break` and `return` in the arms of a match that
+  is in a loop.
+- [events](match/events/main.gty): as a statement, for the events of an editor.
 - [blocks](match/blocks/main.gty): arms that need several statements for their value.
 - [nested](match/nested/main.gty): enums in the data of other enums, and patterns for all
   the levels at once.

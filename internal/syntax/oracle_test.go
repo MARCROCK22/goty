@@ -6,9 +6,7 @@ import (
 	stdformat "go/format"
 	stdparser "go/parser"
 	"go/token"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -22,29 +20,12 @@ import (
 	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
-// goFiles returns every .go file under GOROOT/src and GOROOT/test, including
-// testdata and the compiler tests that are meant not to compile. In -short
-// mode it returns every 20th file.
+// goFiles returns the .go files of Go, or every 20th one in -short mode.
 func goFiles(t *testing.T) []string {
 	t.Helper()
-	goroot, err := testutil.GOROOT()
+	files, err := testutil.GoFiles()
 	if err != nil {
 		t.Fatal(err)
-	}
-	var files []string
-	for _, dir := range []string{"src", "test"} {
-		err := filepath.WalkDir(filepath.Join(goroot, dir), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() && strings.HasSuffix(path, ".go") {
-				files = append(files, path)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	if testing.Short() {
 		var sample []string
@@ -52,9 +33,6 @@ func goFiles(t *testing.T) []string {
 			sample = append(sample, files[i])
 		}
 		files = sample
-	}
-	if len(files) == 0 {
-		t.Fatal("no .go files found in GOROOT")
 	}
 	return files
 }
