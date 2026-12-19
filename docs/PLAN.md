@@ -278,11 +278,35 @@ Shape.Rect(w: 2, h: 3)
 - The arguments are evaluated in the order in which they are written.
 - For Go, it is a call like any other.
 
+### Go projects with some goty
+
+A Go project can have `.gty` files already: in the packages that it has, next to its `.go`
+files, or in others, with imports in both directions. `goty build`, `goty test` and the
+others take both. What is missing is a way to give it to somebody who does not have goty
+without filling it with generated files:
+
+```
+goty export -o dist
+```
+
+- `dist/` is a copy of the module that go builds on its own: its `.go` files, the
+  translations of the `.gty` files, `go.mod` and the other files that the packages use.
+- The project does not change, and `dist/` is not a part of it for go or goty.
+- Doing it again brings `dist/` up to date. It never touches what it did not write.
+
+### Converting what has a format
+
+The action that converts `fmt.Sprintf` to `$"..."`, also for `Printf`, `Fprintf`, `Errorf`
+without `%w`, and those of `log` and `testing`, where there is a function without a format
+that does the same.
+
 ### Milestones of phase 3
 
 16. [ ] **`?.` and `??`** (issue #42).
 17. [ ] **Default parameters** (issue #43).
 18. [ ] **Named arguments** (issue #44).
+19. [ ] **`goty export -o`** (issue #46).
+20. [ ] **Converting `Printf` and the like** (issue #47).
 
 ## Out of the plan
 
