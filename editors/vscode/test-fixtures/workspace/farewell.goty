@@ -1,0 +1,4 @@
+package m
+
+// Farewell says goodbye, in a file with the other extension.
+func Farewell(name string) string { return $"adios {name}" }

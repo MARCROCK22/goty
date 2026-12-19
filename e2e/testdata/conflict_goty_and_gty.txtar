@@ -1,0 +1,13 @@
+# The extensions .gty and .goty mean the same, so these two files would be one.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.goty --
+package m
+-- a.gty --
+package m
+-- want/stderr --
+goty: both a.goty and a.gty exist; remove one of them

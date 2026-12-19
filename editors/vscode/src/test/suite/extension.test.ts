@@ -11,9 +11,11 @@ suite('goty', () => {
 		await ext.activate();
 	});
 
-	test('.gty files are in the goty language', async () => {
-		const doc = await vscode.workspace.openTextDocument(file('lib.gty'));
-		assert.strictEqual(doc.languageId, 'goty');
+	test('.gty and .goty files are in the goty language', async () => {
+		for (const name of ['lib.gty', 'farewell.goty']) {
+			const doc = await vscode.workspace.openTextDocument(file(name));
+			assert.strictEqual(doc.languageId, 'goty', name);
+		}
 	});
 
 	test('the syntax of goty has its colors', async () => {
@@ -146,15 +148,18 @@ suite('goty', () => {
 			.join('\n');
 		assert.match(text, /Greet returns a greeting/);
 
-		const defs = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
-			'vscode.executeDefinitionProvider',
-			use.uri,
-			atGreet,
-		);
-		const targets = defs.map((d) => ('targetUri' in d ? d.targetUri : d.uri).fsPath);
-		assert.deepStrictEqual(targets, [file('lib.gty').fsPath]);
+		const atFarewell = new vscode.Position(4, 30); // in Farewell("x")
+		for (const [at, name] of [[atGreet, 'lib.gty'], [atFarewell, 'farewell.goty']] as const) {
+			const defs = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+				'vscode.executeDefinitionProvider',
+				use.uri,
+				at,
+			);
+			const targets = defs.map((d) => ('targetUri' in d ? d.targetUri : d.uri).fsPath);
+			assert.deepStrictEqual(targets, [file(name).fsPath]);
+		}
 
-		// Without the .gty files, Greet would be undefined; a second gopls
+		// Without the files of goty, Greet would be undefined; a second gopls
 		// (vscode-go's) would say so.
 		let errors: string[] = [];
 		await waitFor('use.go without errors', () => {

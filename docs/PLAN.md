@@ -311,6 +311,7 @@ that does the same.
 19. [x] **`goty export -o`** (issue #46, PR #52).
 20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
 21. [x] **Converting them on save** (issue #57, PR #58).
+22. [x] **Files that end in `.goty` too** (issue #59, PR #60).
 
 ## Out of the plan
 
@@ -698,3 +699,8 @@ that does the same.
   one that organizes the imports. It is not in `goty fmt`, which changes how the code looks
   and not which functions it calls. The test that converts the standard library begins with
   this action in each file.
+- 2026-12-19: milestone 22. The files of goty can end in `.goty` again, and in `.gty`, as the
+  user asked: both mean the same, in all the commands and in the editor. Two files that only
+  differ in that are an error, as `a.gty` and `a.go` are, because they would be one for go.
+  In an editor, the one that ends in `.gty` is the one that gopls sees, and the other has the
+  error. On Linux, all the programs of the end-to-end tests run with both extensions.

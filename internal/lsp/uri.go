@@ -47,15 +47,15 @@ func uriFromPath(path string) string {
 }
 
 // A renamer rewrites the file names in a JSON message: every file URI or
-// absolute path that ends in extension from and names a renamed file gets
-// the name of its counterpart. The message is rewritten as bytes, without
-// decoding it, and only where a candidate name appears.
+// absolute path that ends in one of the extensions in from and names a renamed
+// file gets the name of its counterpart. The message is rewritten as bytes,
+// without decoding it, and only where a candidate name appears.
 type renamer struct {
-	from string
+	from []string
 	// active reports whether anything can be renamed: if it is set and
 	// reports false, rewrite leaves messages alone.
 	active func() bool
-	// rename returns the counterpart of a path ending in from: its new
+	// rename returns the counterpart of a path ending in one of them: its new
 	// path, and the URI to write for it; ok is false if path is not
 	// renamed.
 	rename func(path string) (newPath, newURI string, ok bool)
@@ -67,7 +67,14 @@ func (r renamer) rewrite(msg []byte) []byte {
 	if r.active != nil && !r.active() {
 		return msg
 	}
-	ext := []byte(r.from)
+	for _, ext := range r.from {
+		msg = r.rewriteExt(msg, []byte(ext))
+	}
+	return msg
+}
+
+// rewriteExt rewrites the names that end in ext.
+func (r renamer) rewriteExt(msg, ext []byte) []byte {
 	var out []byte // nil until the first change
 	last := 0
 	for i := 0; ; {
@@ -92,7 +99,7 @@ func (r renamer) rewrite(msg []byte) []byte {
 		// renamer knows wins.
 		replacement, ok := "", false
 		for {
-			if replacement, ok = r.replace(string(msg[start:end])); ok {
+			if replacement, ok = r.replace(string(msg[start:end]), string(ext)); ok {
 				break
 			}
 			k := bytes.IndexByte(msg[start:end-len(ext)], '=')
@@ -140,12 +147,12 @@ func afterEscapes(msg []byte, start, end int) int {
 	return start
 }
 
-// replace returns what replaces token, a file name or URI in JSON, if the
-// renamer renames it.
-func (r renamer) replace(token string) (string, bool) {
+// replace returns what replaces token, a file name or URI in JSON that ends in ext,
+// if the renamer renames it.
+func (r renamer) replace(token, ext string) (string, bool) {
 	if strings.HasPrefix(token, "file://") {
 		path := pathFromURI(token)
-		if path == "" || !strings.HasSuffix(path, r.from) {
+		if path == "" || !strings.HasSuffix(path, ext) {
 			return "", false
 		}
 		_, newURI, ok := r.rename(path)

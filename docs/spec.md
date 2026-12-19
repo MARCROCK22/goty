@@ -11,6 +11,11 @@ file that contains only Go compiles as if it were called `.go`. goty's own
 syntax only takes constructs that are syntax errors in Go, so it never changes
 the meaning of Go code.
 
+The files of goty can end in `.goty` too, which means the same: this document, the
+commands and the editor say `.gty` for both. A project can have files with one and with the
+other, but not two that only differ in that, because they would be the same file for go:
+`both NAME.goty and NAME.gty exist; remove one of them`.
+
 ## Translation
 
 Each `NAME.gty` is translated to a virtual `NAME.go` in the same directory;
@@ -1772,7 +1777,8 @@ commands, and `goty export`, say that it is there.
 
 goty knows its files by their first line, which has to have their name. It never
 writes over another file: if there is one, it is the error of every command, `both
-NAME.gty and NAME.go exist; remove one of them`.
+NAME.gty and NAME.go exist; remove one of them`. If `NAME.gty` is called `NAME.goty` now,
+or the other way around, goty still knows the file, which is not up to date.
 
 In the editor, gopls works with the `.gty` files too, and not with what `goty export`
 wrote from them. Those files can be open, but the editor only shows their text.

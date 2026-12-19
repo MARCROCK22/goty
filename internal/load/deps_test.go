@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -137,7 +138,7 @@ func newFinder(tr *tree) (*EnumFinder, map[string]*transpile.Names) {
 	f.Overlay = ""
 	names := make(map[string]*transpile.Names)
 	for path, src := range tr.goty {
-		names[gotyPath(path)] = src.Names()
+		names[gotyfile.Names(path)[0]] = src.Names()
 	}
 	return f, names
 }

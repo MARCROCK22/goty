@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
@@ -87,7 +88,8 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos, what, advice string) (st
 // the file, because the other files of the package can need one too.
 func (l *lowerer) aliasName() string {
 	var file strings.Builder
-	for _, r := range strings.TrimSuffix(filepath.Base(l.Name), ".gty") {
+	base, _ := gotyfile.Cut(filepath.Base(l.Name))
+	for _, r := range base {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
 			file.WriteRune(r)
 		} else {

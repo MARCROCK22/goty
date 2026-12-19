@@ -166,20 +166,32 @@ func TestScenarios(t *testing.T) {
 	}
 	for _, path := range paths {
 		name := strings.TrimSuffix(filepath.Base(path), ".txtar")
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sc, err := parseScenario(data)
-			if err != nil {
-				t.Fatalf("%s: %v", path, err)
-			}
-			runScenario(t, sc)
-		})
+		run := func(name string, change func(data []byte) []byte) {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sc, err := parseScenario(change(data))
+				if err != nil {
+					t.Fatalf("%s: %v", path, err)
+				}
+				runScenario(t, sc)
+			})
+		}
+		run(name, func(data []byte) []byte { return data })
+		// Again with the other extension of the files of goty. Once is enough: it has
+		// nothing to do with the platform.
+		if runtime.GOOS == "linux" && !strings.HasPrefix(name, "help_") && !strings.HasPrefix(name, "conflict_goty") {
+			run(name+".goty", func(data []byte) []byte { return gtyName.ReplaceAll(data, []byte("$1.goty")) })
+		}
 	}
 }
+
+// gtyName matches the end of the names of files, and not what the messages say of
+// "a .gty file".
+var gtyName = regexp.MustCompile(`([\w*]\\?)\.gty\b`)
 
 func runScenario(t *testing.T, sc *scenario) {
 	for _, req := range sc.requires {

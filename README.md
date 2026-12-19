@@ -4,7 +4,8 @@
 
 goty is Go with some more syntax, and a drop-in replacement for the `go` command
 that understands it. All Go code is goty code and means the same; what is new
-goes in `.gty` files, which live next to `.go` files in the same packages:
+goes in `.gty` files (or `.goty`, which is the same), which live next to `.go` files in
+the same packages:
 
 ```go
 // main.gty

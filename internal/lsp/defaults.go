@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -137,8 +138,7 @@ func (d *goDecl) defaults(all map[string]*translation, enc encoding) []defaultVa
 		}
 	} else if transpile.IsExport(path, d.text.text) {
 		// Of another module, where go compiles what goty export has written.
-		file := strings.TrimSuffix(path, ".go") + ".gty"
-		if text, err := os.ReadFile(file); err == nil {
+		if file, text, err := gotyfile.Read(path, os.ReadFile); err == nil {
 			src = transpile.Parse(token.NewFileSet(), file, text)
 			found = functions(src, name)
 		}

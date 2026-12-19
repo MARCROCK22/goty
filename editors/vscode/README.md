@@ -2,7 +2,7 @@
 
 Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
 
-- The language `goty` for `.gty` files.
+- The language `goty` for `.gty` files, and `.goty` ones, which are the same.
 - `goty-lsp` (gopls, wrapped) for the `.go` and `.gty` files of the project,
   with a single gopls: diagnostics, hover, go to definition, references, rename,
   completion and the rest of gopls also in `.gty` files, which are formatted
