@@ -409,8 +409,10 @@ func g(s string, n int, x X, f float64, m map[string]int, list []any) string { r
 	if got, want := convertString(t, "package p\n\nimport \"fmt\"\n"+body), "package p\n\nfunc f(n int) string { return $\"{n}\" }\n"; got != want {
 		t.Errorf("the import: got\n%s\nwant\n%s", got, want)
 	}
-	if got := convertString(t, convertHeader+"func f(n int) { |fmt.Sprintf(\"%d\", n) }"); got != "" {
-		t.Errorf("a statement: got\n%s", got)
+	for _, stmt := range []string{"|fmt.Sprintf(\"%d\", n)", "((|fmt.Sprintf(\"%d\", n)))"} {
+		if got := convertString(t, convertHeader+"func f(n int) { "+stmt+" }"); got != "" {
+			t.Errorf("a statement: got\n%s", got)
+		}
 	}
 }
 

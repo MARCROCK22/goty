@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/testutil"
@@ -100,5 +101,23 @@ func f(ok bool) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q\n%s", got, want, stub.Go)
+	}
+}
+
+// TestStubImport checks that go finds the error of an import in a stub in its place.
+func TestStubImport(t *testing.T) {
+	for _, test := range []struct{ imports, want string }{
+		{"import $\"os\"", ":2:8: illegal character U+0024 '$'"},
+		{"import \"fmt\"; import x $`os\n`", ":2:24: illegal character U+0024 '$'"},
+		{"import (\n\t$\"os\"\n)", ":3:2: illegal character U+0024 '$'"},
+		{"import if", ":2:8: missing import path"},
+	} {
+		for _, rest := range []string{"", "\nvar x = if true { 1 } else { 2 }\n"} {
+			src := transpile.Parse(token.NewFileSet(), aGoty, []byte("package p\n"+test.imports+rest))
+			_, err := parser.ParseFile(token.NewFileSet(), "", src.Stub(nil).Go, parser.ImportsOnly)
+			if err == nil || !strings.HasPrefix(err.Error(), aGoty+test.want) {
+				t.Errorf("%s: got %v, want %s", test.imports, err, test.want)
+			}
+		}
 	}
 }

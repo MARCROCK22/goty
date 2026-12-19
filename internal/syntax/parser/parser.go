@@ -69,6 +69,7 @@ type parser struct {
 
 	imports  []*ast.ImportSpec // list of imports
 	src      []byte            // goty:
+	text     string            // goty: src, if there are strings with values in it
 	goty     bool              // goty: the source uses goty's syntax
 	newLine  bool              // goty: the token before is the semicolon of a line break
 	armLev   int               // goty: see inPattern

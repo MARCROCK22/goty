@@ -38,7 +38,11 @@ func findSprintf(file *ast.File, start, end token.Pos) *sprintfCall {
 		if !ok || start < call.Pos() || call.End() < end || len(call.Args) < 2 || call.Ellipsis.IsValid() {
 			return true
 		}
-		switch stack[len(stack)-1].(type) {
+		around := len(stack) - 1
+		for around > 0 && isParen(stack[around]) {
+			around--
+		}
+		switch stack[around].(type) {
 		case *ast.ExprStmt, *ast.GoStmt, *ast.DeferStmt:
 			return true // a string is not a statement
 		}
@@ -50,6 +54,11 @@ func findSprintf(file *ast.File, start, end token.Pos) *sprintfCall {
 		return true
 	})
 	return found
+}
+
+func isParen(n ast.Node) bool {
+	_, ok := n.(*ast.ParenExpr)
+	return ok
 }
 
 // convert returns the edits that put a string with values inside in the place of

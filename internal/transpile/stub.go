@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"bytes"
 	"go/token"
 	"strconv"
 	"strings"
@@ -28,6 +29,14 @@ func (f *Source) Stub(errors []StubError) *Result {
 	b := srcmap.NewBuilder(f.Src)
 	b.Generate(LineDirective(f.Name), 0, f.skip())
 	off := f.File.Offset(f.importsEnd())
+	if f.lacksImportPath() {
+		// go reports it by itself, and has to find what is there.
+		if i := bytes.IndexByte(f.Src[off:], '\n'); i >= 0 {
+			off += i
+		} else {
+			off = len(f.Src)
+		}
+	}
 	b.Copy(f.skip(), off)
 	var s strings.Builder
 	s.WriteString("\nfunc _() {\n")
@@ -41,4 +50,11 @@ func (f *Source) Stub(errors []StubError) *Result {
 	b.Generate(s.String(), off, len(f.Src))
 	out, m := b.Result()
 	return &Result{Go: out, Map: m}
+}
+
+// lacksImportPath reports whether there is something else in the place of the path
+// of the last import.
+func (f *Source) lacksImportPath() bool {
+	n := len(f.AST.Imports)
+	return n > 0 && f.AST.Imports[n-1].Path.Value == ""
 }

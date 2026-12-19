@@ -3,6 +3,7 @@ package printer
 import (
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
@@ -371,4 +372,38 @@ func (p *printer) variant(v *ast.Variant, sep whiteSpace) {
 		p.print(token.ASSIGN, blank)
 		p.expr(v.Value)
 	}
+}
+
+// withoutCR returns the text of x without the carriage returns that mean nothing
+// in it, as gofmt does with a literal between back quotes. An interpreted literal
+// in a value has them in its own value.
+func withoutCR(x *ast.StringExpr) string {
+	if !x.IsRaw() || !strings.Contains(x.Text, "\r") {
+		return x.Text
+	}
+	var b strings.Builder
+	for i := range len(x.Text) {
+		if x.Text[i] != '\r' || inInterpreted(x, x.Dollar+token.Pos(i)) {
+			b.WriteByte(x.Text[i])
+		}
+	}
+	return b.String()
+}
+
+// inInterpreted reports whether the innermost literal around pos, in x, is not
+// between back quotes.
+func inInterpreted(x *ast.StringExpr, pos token.Pos) (is bool) {
+	ast.Inspect(x, func(n ast.Node) bool {
+		if n == nil || pos < n.Pos() || n.End() <= pos {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.BasicLit:
+			is = n.Value[0] != '`'
+		case *ast.StringExpr:
+			is = !n.IsRaw()
+		}
+		return true
+	})
+	return is
 }
