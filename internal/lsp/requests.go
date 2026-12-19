@@ -279,10 +279,19 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			w.object(obj, q.tr) // the default range
 		}
 		kept := make([]any, 0, len(items))
+		labels := make(map[string]bool)
 		for _, item := range items {
 			label, _ := object(item)["label"].(string)
+			labels[label] = true
+		}
+		for _, item := range items {
 			w.inexact = false
+			old, _ := object(item)["label"].(string)
 			item := w.completionItem(item, q.tr)
+			label, _ := object(item)["label"].(string)
+			if label != old && labels[label] {
+				continue // what it names has that name in the translation too
+			}
 			name, _, _ := strings.Cut(label, "(")
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)

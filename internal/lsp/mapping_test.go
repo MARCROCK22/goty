@@ -325,3 +325,22 @@ func FuzzMapResult(f *testing.F) {
 		}
 	})
 }
+
+func TestPackageNames(t *testing.T) {
+	for path, want := range map[string]string{
+		"fmt": "fmt", "net/http": "http", "example.com/m/other": "other", "example.com/m/v2": "m", "math/rand/v2": "rand",
+		"gopkg.in/yaml.v3": "yaml", "github.com/x/go-thing": "thing", "example.com/view": "view", "v2": "v2",
+	} {
+		if got := packageName(path); got != want {
+			t.Errorf("packageName(%q) = %q, want %q", path, got, want)
+		}
+	}
+	for code, want := range map[string]bool{
+		"fmt.Print()": true, "x = fmt.Sprint(1)": true, "${1:fmt.Print}": true, "xfmt.Print()": false, "x.fmt.Print()": false,
+		"fmt": false, "éfmt.X + fmt.Y": true, "_fmt.X": false, "": false,
+	} {
+		if got := namesPackage(code, "fmt"); got != want {
+			t.Errorf("namesPackage(%q) = %v", code, got)
+		}
+	}
+}

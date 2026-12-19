@@ -217,6 +217,101 @@ func TestGoplsImportsAndCode(t *testing.T) {
 	s.stop(served)
 }
 
+// TestGoplsNamesOfPackages checks that nobody sees the name that a package has
+// only in the translation, as fmt has for the strings with values inside.
+func TestGoplsNamesOfPackages(t *testing.T) {
+	const other = `package other
+
+import "fmt"
+
+// A Shower shows something.
+type Shower interface{ Show(s fmt.State, verb rune) }
+
+// State returns s.
+func State(s fmt.State, all ...fmt.Stringer) fmt.State { return s }
+
+// Walk calls f.
+func Walk(f func(s fmt.State) error) {}
+`
+	s, served := startGotySession(t, map[string]string{
+		"go.mod":         "module example.com/m\n\ngo 1.27\n",
+		"other/other.go": other,
+	})
+	for i, test := range []struct{ imports, with, use, name string }{
+		{"import (\n\t\"fmt\"\n\n\t\"example.com/m/other\"\n)\n", "", "fmt.Sprint", "fmt."},
+		{"import (\n\t\"fmt\"\n\n\t\"example.com/m/other\"\n)\n", "", "0", "fmt."}, // it does not use it
+		{"import (\n\tf \"fmt\"\n\n\t\"example.com/m/other\"\n)\n", "", "f.Sprint", "f."},
+		{"import (\n\t. \"fmt\"\n\n\t\"example.com/m/other\"\n)\n", "", "Sprint", ""},
+		{"import \"example.com/m/other\"\n", "import (\n\t\"fmt\"\n\n\t\"example.com/m/other\"\n)\n", "0", "fmt."},
+	} {
+		name := fmt.Sprintf("p%d/x.gty", i)
+		with := cmp.Or(test.with, test.imports)
+		text := "package p\n\n" + test.imports + `
+func name(n int) string { return $"n: {n}" }
+
+type T struct{ n int }
+
+var st = other.State(nil)
+
+func use(n int) {
+	CODE
+}
+
+var _ = ` + test.use + "\n"
+		open := func(code string) string {
+			s.texts[name] = strings.Replace(text, "CODE", code, 1)
+			s.open(name)
+			return s.texts[name]
+		}
+		change := func(code string) {
+			s.texts[name] = strings.Replace(text, "CODE", code, 1)
+			s.change(name, nil)
+		}
+		open("_ = st")
+		if got, want := s.hover(name, "s|t = other"), "var st "+test.name+"State"; !strings.Contains(got, want) {
+			t.Errorf("%s: hover: %q, want %s", test.imports, got, want)
+		}
+		if got, want := s.signature(name, "State(|nil"), fmt.Sprintf("State(s %[1]sState, all ...%[1]sStringer) %[1]sState: s %[1]sState", test.name); got != want {
+			t.Errorf("%s: signature: %q, want %q", test.imports, got, want)
+		}
+
+		// Completions that write code of the package.
+		for _, c := range []struct{ code, label, want string }{
+			{"n.prin", "print!", `%sPrintf("n: %%v\n", n)`},
+			{"other.Walk()", "func(...) {}", `other.Walk(func(s %sState) error {$0\})`}, // a snippet
+		} {
+			change(c.code)
+			at := strings.TrimSuffix("\t"+c.code, ")") + "|"
+			if strings.HasSuffix(c.code, ")") {
+				at += ")"
+			}
+			if !s.accept(name, at, c.label) {
+				t.Errorf("%s: no completion %s: %q", test.imports, c.label, s.complete(name, at))
+				continue
+			}
+			want := strings.Replace(strings.Replace(text, test.imports, with, 1), "CODE", strings.ReplaceAll(fmt.Sprintf(c.want, test.name), "$0", ""), 1)
+			if got := s.texts[name]; got != want {
+				t.Errorf("%s: %s:\ngot\n%s\nwant\n%s", test.imports, c.label, got, want)
+			}
+		}
+
+		// And an action.
+		change("var _ other.Shower = T{}")
+		action := s.sourceActions(name, "Shower = |T{}", "Declare missing methods of other.Shower")
+		if action == nil {
+			t.Errorf("%s: no action", test.imports)
+			continue
+		}
+		s.apply(action)
+		want := strings.Replace(strings.Replace(text, test.imports, with, 1), "CODE", "var _ other.Shower = T{}", 1)
+		want = strings.Replace(want, "type T struct{ n int }\n", "type T struct{ n int }\n\n// Show implements [other.Shower].\nfunc (t T) Show(s "+test.name+"State, verb rune) {\n\tpanic(\"unimplemented\")\n}\n", 1)
+		if got := s.texts[name]; got != want {
+			t.Errorf("%s: the methods:\ngot\n%s\nwant\n%s", test.imports, got, want)
+		}
+	}
+	s.stop(served)
+}
+
 // TestGoplsImportsNoModule tests what somebody sees who writes the name of a
 // package in the first file of a directory, on Windows.
 func TestGoplsImportsNoModule(t *testing.T) {

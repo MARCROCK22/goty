@@ -278,6 +278,7 @@ var addedName = regexp.MustCompile(`\b` + transpile.EditorPrefix + `(Type|Pkg)?\
 // describe returns msg, a message for the user, with the source in the place of
 // the variables that the translation adds.
 func (t *translation) describe(msg string) string {
+	msg = t.sourceNames(msg)
 	if !strings.Contains(msg, transpile.EditorPrefix) {
 		return msg
 	}
@@ -387,6 +388,10 @@ func (w *mapper) refusal() error {
 // about something that is not in the document.
 func (w *mapper) value(v any, tr *translation) (any, bool) {
 	switch v := v.(type) {
+	case string:
+		if w.toText {
+			return tr.sourceNames(v), true
+		}
 	case []any:
 		return w.list(v, tr), true
 	case map[string]any:
@@ -548,6 +553,7 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 			a, b, _ := tr.m.SrcRange(tr.out.offset(r.Start, w.enc), tr.out.offset(r.End, w.enc))
 			w.enum = tr.renamedEnum(a, b, text)
 		}
+		m["newText"] = tr.sourceNames(text)
 		switch {
 		case w.names && !exact && len(old) > 0:
 			return false // the translation will have the new name
@@ -566,7 +572,7 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 // canEdit reports whether an edit that replaces old, which is at start in the
 // translation, with text can replace same in the source.
 func (w *mapper) canEdit(old, same []byte, start int, text string, tr *translation) bool {
-	if !bytes.Equal(old, same) || addedName.MatchString(text) {
+	if !bytes.Equal(old, same) || addedName.MatchString(tr.sourceNames(text)) {
 		return false
 	}
 	// What goes next to added code can be a statement, in a place where goty has
