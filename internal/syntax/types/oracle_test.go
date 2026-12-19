@@ -136,7 +136,11 @@ func check(path string, files []string, e exports, importMap map[string]string, 
 				}
 			}
 			if sel, ok := n.(*goast.SelectorExpr); ok {
-				fact += fmt.Sprintf(" %v", wantInfo.Selections[sel])
+				// fmt recovers from the fault of printing a nil Selection, but on some
+				// CPUs a fault corrupts the heap on Windows: go.dev/issue/81238.
+				if s := wantInfo.Selections[sel]; s != nil {
+					fact += fmt.Sprintf(" %v", s)
+				}
 			}
 			if n != nil {
 				fact += fmt.Sprintf(" %v", wantInfo.Implicits[n])
@@ -162,7 +166,9 @@ func check(path string, files []string, e exports, importMap map[string]string, 
 				}
 			}
 			if sel, ok := n.(*ast.SelectorExpr); ok {
-				fact += fmt.Sprintf(" %v", gotInfo.Selections[sel])
+				if s := gotInfo.Selections[sel]; s != nil {
+					fact += fmt.Sprintf(" %v", s)
+				}
 			}
 			if n != nil {
 				fact += fmt.Sprintf(" %v", gotInfo.Implicits[n])
