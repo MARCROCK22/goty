@@ -1,0 +1,59 @@
+# The profile has the positions of the source, whatever the order of the arguments.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func sub(a, b int, c int = 0) int { return a - b - c }
+
+func next(n *int) int { *n++; return *n }
+
+func Sum(n int) int {
+	if n == 0 { return sub(b: next(&n), a: next(&n)) }
+	if sub(b: next(&n), a: next(&n)) > 5 {
+		return 0
+	}
+	total := sub(
+		b: next(&n),
+		a: func() int {
+			if n > 100 {
+				return 1
+			}
+			return next(&n)
+		}(),
+	)
+	return total
+}
+
+var start = sub(b: next(new(int)), a: next(new(int)))
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if got := Sum(0); got != 1 {
+		t.Error(got)
+	}
+	if got := Sum(1); got != 1 {
+		t.Error(got)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:3.37,3.55 1 1
+example.com/m/m.gty:5.25,5.42 2 1
+example.com/m/m.gty:8.2,8.12 1 1
+example.com/m/m.gty:8.14,8.52 1 1
+example.com/m/m.gty:9.2,9.39 1 1
+example.com/m/m.gty:10.3,11.1 1 0
+example.com/m/m.gty:12.2,14.17 1 1
+example.com/m/m.gty:15.4,15.15 1 1
+example.com/m/m.gty:16.5,17.1 1 0
+example.com/m/m.gty:18.4,18.19 1 1
+example.com/m/m.gty:21.2,21.14 1 1

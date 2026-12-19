@@ -1,0 +1,56 @@
+# goty fmt gives the arguments with names the form of the fields of a composite literal.
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package a
+
+func f(a int = 1, long int = 2, c func() = nil) {}
+
+func calls() {
+	f(a:1,long  : 1+2)
+	f(
+		1,
+		long: 2, // the long one
+		c: nil, // c
+	)
+	f(
+	a: 1, // a
+	long:2,
+
+	c:   func()   { f( ) },
+	)
+}
+-- want/stdout --
+diff a.gty.orig a.gty
+--- a.gty.orig
++++ a.gty
+@@ -3,16 +3,16 @@
+ func f(a int = 1, long int = 2, c func() = nil) {}
+ 
+ func calls() {
+-	f(a:1,long  : 1+2)
++	f(a: 1, long: 1+2)
+ 	f(
+ 		1,
+-		long: 2, // the long one
+-		c: nil, // c
+-	)
+-	f(
+-	a: 1, // a
+-	long:2,
+-
+-	c:   func()   { f( ) },
++		long: 2,   // the long one
++		c:    nil, // c
++	)
++	f(
++		a:    1, // a
++		long: 2,
++
++		c: func() { f() },
+ 	)
+ }

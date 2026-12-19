@@ -1,0 +1,28 @@
+# The syntax errors about names of arguments.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package a
+
+func f(a int = 1, b ...int) {}
+
+func calls(xs []int) {
+	f(a: 1, 2)
+	f(a: )
+	f(b: xs...)
+	f(x.a: 1)
+	f(a: 1 b: 2)
+	f(a = 1)
+}
+-- want/stderr --
+# example.com/m
+./a.gty:6:10: syntax error: an argument without a name cannot come after one with a name
+./a.gty:7:7: syntax error: missing the value of the argument
+./a.gty:8:9: syntax error: an argument with ... cannot have a name
+./a.gty:9:4: syntax error: what comes before the : of an argument must be the name of a parameter
+./a.gty:10:9: syntax error: missing ',' in argument list
+./a.gty:11:6: syntax error: expected '==', found '='

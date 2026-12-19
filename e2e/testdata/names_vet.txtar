@@ -1,0 +1,44 @@
+# go vet finds the problems of the source, at their place, also if the arguments are in
+# another order.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+import (
+	"fmt"
+	"sync"
+)
+
+type T struct {
+	sync.Mutex
+	n int
+}
+
+func logf(format string = "%d", args ...any) { fmt.Printf(format, args...) }
+
+func show(format string, n int, t T) {}
+
+func say(n int, why string) { logf("%d "+why, n) }
+
+func Use(t T) {
+	logf(format: "%s")
+	show(
+		n: 1,
+		t: t,
+		format: "%d",
+	)
+	say(why: fmt.Sprintf("%d", "a"), n: 1)
+	return
+	say(why: "a", n: 1)
+}
+-- match/stderr --
+^lib\.gty:20:16: example\.com/m\.logf format %s reads arg #1, but call has 0 args$
+^lib\.gty:23:6: call of show copies lock value: example\.com/m\.T$
+^lib\.gty:26:24: fmt\.Sprintf format %d has arg "a" of wrong type string$
+^lib\.gty:28:2: unreachable code$
+^(lib\.gty.*\n){6}\z
