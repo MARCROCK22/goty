@@ -2,6 +2,7 @@ package parser
 
 import (
 	"go/token"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -184,7 +185,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 	}
 	t := &ast.TryExpr{X: x, Question: p.pos}
 	p.next()
-	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF {
+	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")
@@ -234,9 +235,9 @@ func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
 	}
-	for tok := range p.ahead {
+	for tok, lit := range p.ahead {
 		switch {
-		case tok.IsLiteral() || startsSubject[tok]:
+		case tok.IsLiteral() || startsSubject[tok] || beginsString(tok, lit):
 			return true
 		case p.exprLev < 0:
 			return false
@@ -286,8 +287,15 @@ func (p *parser) armsFollow() bool {
 				return false
 			}
 		case token.ILLEGAL:
-			if lit == "=>" && len(open) <= 1 {
-				return len(open) == 1 && open[0] == token.LBRACE
+			switch n := len(open); {
+			case lit == "=>" && n == 0:
+				return false
+			case lit == "=>" && n == 1 && open[0] != token.ILLEGAL:
+				return open[0] == token.LBRACE
+			case beginsString(tok, lit) && lit[len(lit)-1] == '{':
+				open = append(open, tok)
+			case n > 0 && open[n-1] == tok && goesOnWithString(tok, lit) && (lit == "" || lit[len(lit)-1] != '{'):
+				open = open[:n-1]
 			}
 		}
 	}
@@ -1119,5 +1127,112 @@ func (r *resolver) enumDecl(d *ast.EnumDecl) {
 		if v.Value != nil {
 			ast.Walk(r, v.Value)
 		}
+	}
+}
+
+// beginsString reports whether a token is the beginning of a string with values
+// inside, or all of it. See package scanner.
+func beginsString(tok token.Token, lit string) bool {
+	return tok == token.ILLEGAL && len(lit) > 1 && lit[0] == '$'
+}
+
+// goesOnWithString reports whether a token is what a string with values inside
+// has after one of them.
+func goesOnWithString(tok token.Token, lit string) bool {
+	return tok == token.ILLEGAL && (lit == "" || lit[0] == '}' || lit[0] == ':' || lit[0] == '"')
+}
+
+// isString and isStringRest are those functions for the current token.
+func (p *parser) isString() bool     { return beginsString(p.tok, p.lit) }
+func (p *parser) isStringRest() bool { return goesOnWithString(p.tok, p.lit) }
+
+// foundInString says what the current token is, after a value in a string.
+func (p *parser) foundInString() string {
+	if p.lit == "" {
+		return "the end of the line"
+	}
+	return "'" + p.lit[:1] + "'"
+}
+
+// parseString parses a string with values inside:
+//
+//	String = "$" ( '"' { text | Value } '"' | "`" { text | Value } "`" )
+//	Value  = "{" Expression [ ":" format ] "}"
+func (p *parser) parseString() *ast.StringExpr {
+	defer decNestLev(incNestLev(p))
+
+	if p.trace {
+		defer un(trace(p, "String"))
+	}
+
+	x := &ast.StringExpr{Dollar: p.pos}
+	end := p.pos + token.Pos(len(p.lit))
+	for p.scanner.OpensValue() {
+		v := &ast.StringValue{Lbrace: end - 1}
+		p.next()
+		if p.isStringRest() {
+			if p.lit != "" {
+				p.error(v.Lbrace, "expected a value in the braces of a string: a brace is written {{")
+			}
+			v.X = &ast.BadExpr{From: p.pos, To: p.pos}
+		} else {
+			v.X = p.parseStringValue()
+		}
+		x.Values = append(x.Values, v)
+		if !p.isStringRest() { // the end of the file
+			break
+		}
+		switch {
+		case strings.HasPrefix(p.lit, "}"):
+			v.Rbrace = p.pos
+		case strings.HasPrefix(p.lit, ":"):
+			v.Colon = p.pos
+			v.Format = p.lit[1:]
+			if i := strings.IndexByte(p.lit, '}'); i > 0 {
+				v.Format = p.lit[1:i]
+				v.Rbrace = p.pos + token.Pos(i)
+				p.checkFormat(v)
+			}
+		}
+		end = p.pos + token.Pos(len(p.lit))
+	}
+	x.Text = string(p.src[p.file.Offset(x.Dollar):p.file.Offset(end)])
+	if p.tok != token.EOF {
+		p.next()
+	}
+	return x
+}
+
+// parseStringValue parses the expression in the braces of a string, and goes to
+// the token after it, which goes on with the string.
+func (p *parser) parseStringValue() ast.Expr {
+	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
+	p.exprLev, p.armLev = 0, 0
+	x := p.parseRhs()
+	if !p.isStringRest() {
+		p.errorExpected(p.pos, "'}' after a value in a string")
+	}
+	for open := 0; p.tok != token.EOF && (open > 0 || !p.isStringRest()); p.next() {
+		switch opens := p.scanner.OpensValue(); {
+		case p.isString() && opens:
+			open++
+		case p.isStringRest() && !opens:
+			open--
+		}
+	}
+	return x
+}
+
+// checkFormat checks the format of a value in a string.
+func (p *parser) checkFormat(v *ast.StringValue) {
+	f := strings.TrimLeft(v.Format, "+-# 0")
+	digits := func() { f = strings.TrimLeft(f, "0123456789") }
+	digits()
+	if strings.HasPrefix(f, ".") {
+		f = f[1:]
+		digits()
+	}
+	if v.Format == "" || len(f) > 1 || len(f) == 1 && !('a' <= f[0] && f[0] <= 'z' || 'A' <= f[0] && f[0] <= 'Z') {
+		p.error(v.Colon+1, "the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d")
 	}
 }

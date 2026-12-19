@@ -90,6 +90,9 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		WriteExpr(buf, x.X)
 		buf.WriteString(" {…}")
 
+	case *ast.StringExpr: // goty:
+		buf.WriteString(x.Text)
+
 	case *ast.TryExpr: // goty:
 		WriteExpr(buf, x.X)
 		buf.WriteByte('?')

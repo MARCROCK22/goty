@@ -113,6 +113,29 @@ type LambdaExpr struct {
 	Body    *BlockStmt // the block; or nil
 }
 
+// A StringExpr node represents a string with values inside:
+//
+//	$"text {X:Format} text"
+//
+// or the same between back quotes.
+type StringExpr struct {
+	Dollar token.Pos // position of "$"
+	Values []*StringValue
+	Text   string // all of it, as it is in the source
+}
+
+// A StringValue is a value in the braces of a [StringExpr]. It is not a node.
+type StringValue struct {
+	Lbrace token.Pos // position of "{"
+	X      Expr      // the value; *BadExpr if it is missing
+	Colon  token.Pos // position of ":"; or token.NoPos if it has no format
+	Format string    // what is after the colon, as after the "%" of package fmt
+	Rbrace token.Pos // position of "}", if any (may be missing due to syntax error)
+}
+
+// IsRaw reports whether the string is between back quotes.
+func (x *StringExpr) IsRaw() bool { return len(x.Text) > 1 && x.Text[1] == '`' }
+
 func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
@@ -124,6 +147,7 @@ func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
 
 func (x *PatternVar) Pos() token.Pos { return x.Name.Pos() }
 func (x *LambdaExpr) Pos() token.Pos { return x.Params.Pos() }
+func (x *StringExpr) Pos() token.Pos { return x.Dollar }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -180,6 +204,7 @@ func (a *Arm) End() token.Pos {
 	return a.X.End()
 }
 
+func (x *StringExpr) End() token.Pos { return x.Dollar + token.Pos(len(x.Text)) }
 func (x *PatternVar) End() token.Pos { return x.Type.End() }
 func (x *LambdaExpr) End() token.Pos {
 	if x.Body != nil {
@@ -194,6 +219,7 @@ func (*TryExpr) exprNode()    {}
 func (*MatchExpr) exprNode()  {}
 func (*PatternVar) exprNode() {}
 func (*LambdaExpr) exprNode() {}
+func (*StringExpr) exprNode() {}
 
 func (*EnumDecl) declNode() {}
 
@@ -288,6 +314,11 @@ func walkGoty(v Visitor, node Node) bool {
 	case *PatternVar:
 		Walk(v, n.Name)
 		Walk(v, n.Type)
+
+	case *StringExpr:
+		for _, value := range n.Values {
+			Walk(v, value.X)
+		}
 
 	case *LambdaExpr:
 		Walk(v, n.Params)

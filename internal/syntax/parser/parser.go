@@ -68,6 +68,7 @@ type parser struct {
 	inRhs   bool // if set, the parser is parsing a rhs expression
 
 	imports []*ast.ImportSpec // list of imports
+	src     []byte            // goty:
 	goty    bool              // goty: the source uses goty's syntax
 	newLine bool              // goty: the token before is the semicolon of a line break
 	armLev  int               // goty: see inPattern
@@ -79,7 +80,13 @@ type parser struct {
 
 func (p *parser) init(file *token.File, src []byte, mode Mode) {
 	p.file = file
-	eh := func(pos token.Position, msg string) { p.errors.Add(pos, msg) }
+	p.src = src // goty:
+	eh := func(pos token.Position, msg string) {
+		if n := len(p.errors); mode&LineErrors != 0 && n > 0 && p.errors[n-1].Pos.Line == pos.Line { // goty:
+			return
+		}
+		p.errors.Add(pos, msg)
+	}
 	p.scanner.Init(p.file, src, eh, scanner.ScanComments)
 
 	p.top = true
@@ -174,7 +181,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isArrow() { // goty:
+		if p.isQuestion() || p.isArrow() || p.isString() { // goty:
 			p.goty = true
 		}
 		break
@@ -321,6 +328,10 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 			msg += ", found " + p.lit
 		case p.isQuestion() || p.isArrow(): // goty:
 			msg += ", found '" + p.lit + "'"
+		case p.isString(): // goty:
+			msg += ", found a string"
+		case p.isStringRest(): // goty:
+			msg += ", found " + p.foundInString()
 		default:
 			msg += ", found '" + p.tok.String() + "'"
 		}
@@ -571,7 +582,7 @@ func (p *parser) parseTypeName(ident *ast.Ident) ast.Expr {
 	if p.tok == token.PERIOD {
 		// ident is a package name
 		p.next()
-		if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
+		if p.goty && (endsOperand(p.tok) || p.isArrow() || p.isStringRest()) { // goty:
 			p.errorExpected(p.pos, "'IDENT'")
 			return &ast.SelectorExpr{X: ident, Sel: &ast.Ident{NamePos: p.pos}}
 		}
@@ -1506,6 +1517,11 @@ func (p *parser) parseOperand() ast.Expr {
 		x := &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit}
 		p.next()
 		return x
+
+	case token.ILLEGAL: // goty:
+		if p.isString() {
+			return p.parseString()
+		}
 
 	case token.LPAREN:
 		if p.startsLambda() { // goty:

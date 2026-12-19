@@ -889,6 +889,13 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.MatchExpr: // goty:
 		p.matchExpr(x)
 
+	case *ast.StringExpr: // goty: it stays as it is, also the values in it
+		text := x.Text
+		if x.IsRaw() {
+			text = strings.ReplaceAll(text, "\r", "")
+		}
+		p.print(text)
+
 	case *ast.TryExpr: // goty:
 		p.expr1(x.X, token.HighestPrec, depth)
 		p.setPos(x.Question)
