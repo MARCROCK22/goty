@@ -446,7 +446,8 @@ func (t *typeLoader) read(path string) ([]byte, error) {
 
 // A goFile is a .go file that the editor has open.
 type goFile struct {
-	text []byte
+	text    []byte
+	version int32
 	// pending are the parameters of the notifications about the file since
 	// text. Most of the time nobody needs the text.
 	pending []json.RawMessage
@@ -457,7 +458,8 @@ func (f *goFile) contents(enc encoding) ([]byte, error) {
 	for len(f.pending) > 0 {
 		var v struct {
 			TextDocument struct {
-				Text *string `json:"text"`
+				Text    *string `json:"text"`
+				Version int32   `json:"version"`
 			} `json:"textDocument"`
 			ContentChanges []contentChange `json:"contentChanges"`
 		}
@@ -471,20 +473,21 @@ func (f *goFile) contents(enc encoding) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		f.text = text
+		f.text, f.version = text, v.TextDocument.Version
 		f.pending = f.pending[1:]
 	}
 	return f.text, nil
 }
 
 // goNotification handles a notification of the editor about the file that it
-// has open at path, if it is a .go file.
-func (t *typeLoader) goNotification(method, path string, params json.RawMessage) {
+// has open at path, if it is a .go file. hidden tells whether there is a virtual
+// file in its place: then nothing depends on the file.
+func (t *typeLoader) goNotification(method, path string, params json.RawMessage, hidden bool) {
 	if !strings.HasSuffix(path, ".go") {
 		return
 	}
 	var old []byte
-	if len(t.modules) > 0 {
+	if len(t.modules) > 0 && !hidden {
 		old, _ = t.read(path)
 	}
 	f := t.files[path]
@@ -501,6 +504,9 @@ func (t *typeLoader) goNotification(method, path string, params json.RawMessage)
 		}
 	case "textDocument/didClose":
 		delete(t.files, path)
+	}
+	if hidden {
+		return
 	}
 	t.p.enums.goChanged(path)
 	if len(t.modules) > 0 {

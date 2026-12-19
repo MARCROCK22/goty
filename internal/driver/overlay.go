@@ -48,6 +48,9 @@ type translated struct {
 	broken bool                     // result is not the translation, but something for go to find the errors, or that it will not compile
 	path   string                   // the file with the translation
 
+	// exported tells whether there is a file of goty export next to it.
+	exported bool
+
 	// added is how many bytes the one in path has that result does not, all in
 	// the package clause: see writeForVet.
 	added int
@@ -389,13 +392,14 @@ func parallel(n int, f func(i int)) {
 // to path: see write.
 func (set *sources) translateFile(workDir, gotyPath, path string, translate func(*translated) error) (translated, error) {
 	goPath := goName(gotyPath)
+	exported := set.exported(goPath)
 	if backing, ok := set.user[goPath]; ok {
-		if backing != "" {
+		if backing != "" && !exported {
 			return translated{}, fmt.Errorf("-overlay file also replaces %s, the translation of %s",
 				displayPath(workDir, goPath), displayPath(workDir, gotyPath))
 		}
 		// The overlay deletes goPath; the translation takes its place.
-	} else if _, err := os.Lstat(goPath); err == nil {
+	} else if _, err := os.Lstat(goPath); err == nil && !exported {
 		return translated{}, fmt.Errorf("both %s and %s exist; remove one of them",
 			displayPath(workDir, gotyPath), displayPath(workDir, goPath))
 	}
@@ -409,7 +413,7 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 	if err != nil {
 		return translated{}, err
 	}
-	f := translated{goty: gotyPath, source: source, text: src, path: path}
+	f := translated{goty: gotyPath, source: source, text: src, path: path, exported: exported}
 	if err := translate(&f); err != nil {
 		return translated{}, err
 	}
@@ -421,6 +425,18 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 		return translated{}, err
 	}
 	return f, nil
+}
+
+// exported reports whether the .go file goPath is there and goty export has
+// written it: goty then uses the .gty file.
+func (set *sources) exported(goPath string) bool {
+	if set.user[goPath] == "" {
+		if _, deleted := set.user[goPath]; deleted {
+			return false
+		}
+	}
+	text, err := os.ReadFile(set.user.source(goPath))
+	return err == nil && transpile.IsExport(goPath, text)
 }
 
 // untranslated returns what stands for the translation of a .gty file where go

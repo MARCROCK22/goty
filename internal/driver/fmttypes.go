@@ -143,7 +143,10 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 		return
 	}
 	// Next to a .go file with its name, a .gty file is an error for other commands.
-	set.paths = slices.DeleteFunc(set.paths, func(path string) bool { return set.user.exists(goName(path), os.Lstat) })
+	set.paths = slices.DeleteFunc(set.paths, func(path string) bool {
+		goPath := goName(path)
+		return set.user.exists(goPath, os.Lstat) && !set.exported(goPath)
+	})
 	if generic := set.genericEnums(); len(generic) > 0 {
 		for _, file := range rest {
 			if file.src.LacksTypes(generic) {

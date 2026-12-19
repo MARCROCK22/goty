@@ -8,7 +8,8 @@
 // the go command then sees a virtual NAME.go file next to each NAME.gty,
 // and nothing is written into the user's project. goty also instruments the
 // .gty files for -cover, which go does not do with an overlay (see
-// coverWith), and formats them in goty fmt (see runFmt).
+// coverWith), and formats them in goty fmt (see runFmt). goty export is the
+// command that does write the translations (see runExport).
 package driver
 
 import (
@@ -19,9 +20,11 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"syscall"
 )
+
+// usages has what goty help prints for the commands that are goty's own.
+var usages = map[string]string{"fmt": fmtUsage, "export": exportUsage}
 
 // Main runs goty with the given arguments (without the program name) and
 // returns the process exit code.
@@ -29,8 +32,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == toolexecCommand {
 		return runTool(args[1:], stdin, stdout, stderr)
 	}
-	if slices.Equal(args, []string{"help", "fmt"}) {
-		fmt.Fprint(stdout, fmtUsage)
+	if len(args) == 2 && args[0] == "help" && usages[args[1]] != "" {
+		fmt.Fprint(stdout, usages[args[1]])
 		return 0
 	}
 	goBin, err := goCommand()
@@ -46,6 +49,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return code
 		}
 		return runGo(goBin, args, env, stdin, stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "export" {
+		return runExport(goBin, args[1:], goflags, env, stdout, stderr)
 	}
 	if len(args) > 1 && args[0] == "tool" && args[1] == "cover" {
 		toolEnv, ov, err := toolCoverEnv(goBin, args[2:], goflags, env)
@@ -63,6 +69,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	goArgs := args
+	after := func(code int) int { return code }
 	if sub, rest := overlayCommand(args); sub != "" {
 		inv := parse(sub, rest)
 		if inv.userOverlay == "" {
@@ -100,6 +107,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				}
 			}
 			goArgs = inv.command(ov.path)
+			if sub == "vet" {
+				stderr := stderr
+				after = func(code int) int { return ov.checkExports(goBin, workDir, inv, goflags, env, stderr, code) }
+			}
 			// For run, the program inherits go's stderr: filtering it would
 			// put a pipe between the program and the terminal. Every other
 			// overlay command writes only toolchain messages to stderr.
@@ -117,7 +128,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	return runGo(goBin, goArgs, env, stdin, stdout, stderr)
+	return after(runGo(goBin, goArgs, env, stdin, stdout, stderr))
 }
 
 // runGo runs the go command and returns its exit code.

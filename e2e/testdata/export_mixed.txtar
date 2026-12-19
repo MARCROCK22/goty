@@ -1,0 +1,6 @@
+goty export ./... a.gty
+exit 1
+-- a.gty --
+package m
+-- want/stderr --
+goty: goty export takes packages or .gty files, not both: a.gty

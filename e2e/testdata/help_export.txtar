@@ -1,0 +1,18 @@
+goty help export
+-- want/stdout --
+usage: goty export [-check] [build flags] [packages or files]
+
+goty export writes next to each .gty file of the packages, X.gty, its
+translation to Go, X.go, for those who do not have goty: the users of a library,
+or go itself. It prints the names of the files that it changes. The files for
+tests, and those for other platforms, have theirs too.
+
+It only writes the files of the packages without errors, and it never writes over
+a .go file that does not come from it. goty does not use those files, so there is
+no need to run it before other commands.
+
+With -check, it writes nothing: it prints what is not up to date, and exits with
+1 if there is something. goty vet says it too.
+
+The flags are -C, -overlay and the build flags that tell which files and
+packages to use, such as -tags, -mod and -modfile.

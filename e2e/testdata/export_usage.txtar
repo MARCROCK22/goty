@@ -1,0 +1,6 @@
+goty export -x ./...
+exit 2
+-- want/stderr --
+flag provided but not defined: -x
+usage: goty export [-check] [build flags] [packages or files]
+Run 'goty help export' for details.

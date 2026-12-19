@@ -240,52 +240,10 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 		gotyFiles[goName(path)] = path
 	}
 
-	args := append([]string{"list", "-e", "-overlay=" + ov.path, "-f", fmtListTemplate}, f.list...)
-	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
-	cmd.Dir = workDir
-	cmd.Env = env
-	cmd.Stderr = stderr
-	out, err := cmd.Output()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		failed = true // go list has said why
-	} else if err != nil {
+	pkgs, failed, err := listPackages(goBin, workDir, ov.path, f.list, names, env, stderr)
+	if err != nil {
 		return nil, false, false, err
 	}
-
-	type goPackage struct {
-		dir              string
-		dependency       bool
-		errType, errText string
-		files            []string
-	}
-	var pkgs []*goPackage
-	for line := range strings.Lines(string(out)) {
-		line = strings.TrimSuffix(line, "\n")
-		if line == "" {
-			continue
-		}
-		value, err := strconv.Unquote(line[1:])
-		if err != nil {
-			return nil, false, false, fmt.Errorf("unexpected output of go list: %q", line)
-		}
-		if line[0] == 'P' {
-			pkgs = append(pkgs, &goPackage{dir: value})
-			continue
-		}
-		p := pkgs[len(pkgs)-1]
-		switch line[0] {
-		case 'M':
-			p.dependency = true
-		case 'T':
-			p.errType = value
-		case 'E':
-			p.errText = value
-		case 'F':
-			p.files = append(p.files, filepath.Join(p.dir, value))
-		}
-	}
-
 	saidDependency := false
 	for _, p := range pkgs {
 		if p.dependency {
@@ -295,13 +253,11 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 			}
 			continue
 		}
-		// go fmt formats the files even if go would build none of them.
-		if p.errText != "" && p.errType != "*load.NoGoError" && !(p.errType == "*load.EmbedError" && len(p.files) > 0) {
+		if p.errText != "" {
 			fmt.Fprintln(stderr, p.errText)
 			failed = true
 			continue
 		}
-		slices.Sort(p.files)
 		for _, path := range p.files {
 			if goty, ok := gotyFiles[path]; ok {
 				path = goty
@@ -310,6 +266,70 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 		}
 	}
 	return files, failed, true, nil
+}
+
+// A goPackage is a package as go fmt looks at it.
+type goPackage struct {
+	dir        string
+	dependency bool     // of a module that is not a main one
+	errText    string   // what is wrong with it, if go fmt cares
+	files      []string // sorted absolute paths, with the .go name for .gty files
+}
+
+// listPackages returns the packages that the patterns names say, for a go
+// command that runs in workDir with flags. overlay is an overlay JSON file. failed
+// is set if go list has said what is wrong with the patterns.
+func listPackages(goBin, workDir, overlay string, flags, names, env []string, stderr io.Writer) (pkgs []*goPackage, failed bool, err error) {
+	args := append([]string{"list", "-e", "-overlay=" + overlay, "-f", fmtListTemplate}, flags...)
+	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
+	cmd.Dir = workDir
+	cmd.Env = env
+	cmd.Stderr = stderr
+	out, err := cmd.Output()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		failed = true
+	} else if err != nil {
+		return nil, false, err
+	}
+
+	errType := ""
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSuffix(line, "\n")
+		if line == "" {
+			continue
+		}
+		value, err := strconv.Unquote(line[1:])
+		if err != nil {
+			return nil, false, fmt.Errorf("unexpected output of go list: %q", line)
+		}
+		if line[0] == 'P' {
+			pkgs = append(pkgs, &goPackage{dir: value})
+			errType = ""
+			continue
+		}
+		p := pkgs[len(pkgs)-1]
+		switch line[0] {
+		case 'M':
+			p.dependency = true
+		case 'T':
+			errType = value
+		case 'E':
+			// go fmt formats the files even if go would build none of them.
+			if errType != "*load.NoGoError" {
+				p.errText = value
+			}
+		case 'F':
+			p.files = append(p.files, filepath.Join(p.dir, value))
+			if errType == "*load.EmbedError" {
+				p.errText = ""
+			}
+		}
+	}
+	for _, p := range pkgs {
+		slices.Sort(p.files)
+	}
+	return pkgs, failed, nil
 }
 
 // shortPath returns path relative to dir if that is shorter, as the go

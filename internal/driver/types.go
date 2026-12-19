@@ -116,6 +116,7 @@ type typer struct {
 	overlay        string                 // an overlay JSON file with the contents of the .gty files as they are
 	files          map[string]*translated // by .go name
 	fset           *token.FileSet
+	export         bool // the translations are those of goty export, with its errors for the files that fail
 }
 
 // translate returns the translations of the files with the .go names paths.
@@ -221,7 +222,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		// the variables of the translation.
 		r := typed{Errors: info.Errors}
 		if len(r.Errors) == 0 {
-			r.Result, err = src.Translate(transpile.Build, &info.Types)
+			r.Result, err = t.translation(src, &info.Types)
 			var list scanner.ErrorList
 			switch {
 			case err == nil:
@@ -239,6 +240,18 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		cache.put(src, r, pkgs.Inputs(p))
 	}
 	return nil
+}
+
+// translation returns the translation of src for the command.
+func (t *typer) translation(src *transpile.Source, types *transpile.Types) (*transpile.Result, error) {
+	if !t.export {
+		return src.Translate(transpile.Build, types)
+	}
+	text, err := src.Export(types)
+	if err != nil {
+		return nil, err
+	}
+	return &transpile.Result{Go: text, Map: new(srcmap.Map)}, nil
 }
 
 // sourceArgs returns the source files named on the command line, with the .go
@@ -306,7 +319,7 @@ func (t *typer) openCache() *typeCache {
 	if programs == "" {
 		return c
 	}
-	write(programs)
+	write(programs, strconv.FormatBool(t.export))
 	// The settings.
 	env := slices.DeleteFunc(slices.Clone(t.env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -411,8 +424,15 @@ func (c *typeCache) hashDir(dir string) string {
 func hashDir(dir string) string {
 	h := sha256.New()
 	entries, _ := os.ReadDir(dir)
+	names := make(map[string]bool)
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
 	for _, e := range entries {
 		if name := e.Name(); isSourceName(name) || cExts[filepath.Ext(name)] {
+			if strings.HasSuffix(name, ".go") && names[gotyName(name)] {
+				continue // of goty export: nothing else can be there
+			}
 			io.WriteString(h, name+"\x00")
 			hashFile(h, filepath.Join(dir, name))
 		}

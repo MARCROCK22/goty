@@ -1,0 +1,33 @@
+# The packages with errors are not exported, and the others are.
+goty export ./...
+exit 1
+absent bad/*.go
+absent syntax/*.go
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- bad/a.gty --
+package bad
+
+func f() int { return if true { 1 } else { "" } }
+-- bad/b.gty --
+package bad
+
+var x = () => y
+-- bad/c.gty --
+package bad
+-- syntax/a.gty --
+package syntax
+
+func f() {
+-- good/a.gty --
+package good
+
+func f(c bool) int { return if c { 1 } else { 2 } }
+-- want/stdout --
+good/a.go
+-- want/stderr --
+bad/a.gty:3:44: cannot use "" (untyped string constant) as int value in return statement
+bad/b.gty:3:15: undefined: y
+syntax/a.gty:3:12: syntax error: expected ';', found 'EOF'

@@ -341,5 +341,12 @@ see the `.gty` files.
   two constants, and now it is a variable `a` with a pointer type. That can only be
   told apart by looking at the rest of the arm, and nobody writes the product of two
   constants in parentheses as the only pattern of an arm.
-- Pending for the next milestones: the `x.go`/`x.gty` conflict in `goty fmt`
-  changes with `goty export`.
+- 2026-12-18: milestone 10, first part: `goty export`. It writes all the `.gty` files of
+  the packages, also those without goty's syntax, as go does not read them, and those
+  of other platforms. The translation of these can need types that only their platform
+  has (`syscall.Handle`), so goty looks for one that their build constraints let in
+  and loads the package for it. `goty vet` type-checks again to compare, and only in
+  packages with exported files.
+- The editor can have open the `.go` file that `goty export` wrote, while gopls has the
+  virtual file with the same name. goty-lsp keeps the messages about it from gopls,
+  which would mix them.

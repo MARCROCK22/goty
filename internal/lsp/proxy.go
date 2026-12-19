@@ -135,7 +135,7 @@ type document struct {
 	text         []byte // the goty source
 	version      int32  // the editor's version while open; otherwise 0, as for files on disk
 
-	realGo   bool   // a real .go file with the virtual file's name exists
+	realGo   bool   // a .go file with the virtual file's name exists, and goty export did not write it
 	inGopls  bool   // gopls has the virtual file open
 	goText   []byte // the virtual file's content, as gopls has it
 	diagShow bool   // the editor shows goty-lsp's conflict error on it
@@ -334,6 +334,9 @@ func (p *proxy) handleClient(m message, body []byte) (err error) {
 			body = p.toServer.rewrite(body)
 		}
 		if m.isRequest() {
+			if p.isHidden(pathFromURI(documentURI(m.Params))) {
+				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil}) // see goNotification
+			}
 			var ok bool
 			var answer any
 			if body, answer, ok = p.mapRequest(m, body); !ok {
@@ -1124,7 +1127,8 @@ func (p *proxy) setTranslation(d *document, tr *translation) bool {
 // gopls has the virtual file open while the .gty file exists, in the
 // editor or on disk, and it is open in the editor or is part of the
 // workspace, unless a real .go file has the virtual file's name. In that
-// case the editor shows an error on the .gty file instead.
+// case the editor shows an error on the .gty file instead. What goty export
+// wrote is not a real file: gopls has the virtual file in its place.
 //
 // If label is not "", sync handles an editor notification: it sends gopls
 // a notification even if nothing changed, and labels the diagnosis after it
@@ -1138,8 +1142,7 @@ func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err 
 		label = ""
 		return l
 	}
-	_, statErr := os.Lstat(d.goPath)
-	realGo := statErr == nil
+	realGo := existsApart(d.goPath)
 	if realGo != d.realGo {
 		if realGo && d.inGopls {
 			// Close the virtual file before messages about the real
@@ -1216,7 +1219,46 @@ func (p *proxy) closeVirtual(d *document, label string) error {
 	}); err != nil {
 		return err
 	}
+	if f := p.types.files[d.goPath]; f != nil {
+		// The editor has the file that was there too: see goNotification.
+		if text, err := f.contents(p.encoding()); err == nil {
+			if err := p.notifyServer("textDocument/didOpen", "", map[string]any{
+				"textDocument": map[string]any{"uri": uriFromPath(d.goPath), "languageId": "go", "version": f.version, "text": string(text)},
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return p.closeTrigger()
+}
+
+// existsApart reports whether there is a .go file at path that goty export did
+// not write.
+func existsApart(path string) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return false
+	}
+	text, err := os.ReadFile(path)
+	return err != nil || !transpile.IsExport(path, text)
+}
+
+// goNotification handles a notification of the editor about a file that is not a
+// .gty file. It reports whether gopls has to know of it: if the file is what goty
+// export wrote, gopls has the virtual file with its name.
+func (p *proxy) goNotification(method string, params json.RawMessage) (forward bool) {
+	path := pathFromURI(documentURI(params))
+	hidden := p.isHidden(path)
+	p.types.goNotification(method, path, params, hidden)
+	return !hidden
+}
+
+// isHidden reports whether gopls has a virtual file in the place of the file at
+// path, which the editor can have too.
+func (p *proxy) isHidden(path string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := p.virtual[path]
+	return d != nil && d.inGopls
 }
 
 // notifyServer sends gopls a notification. Unless label is set, the
@@ -1273,8 +1315,7 @@ func documentURI(params json.RawMessage) string {
 func (p *proxy) didOpen(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
-		p.types.goNotification("textDocument/didOpen", pathFromURI(documentURI(params)), params)
-		return true, nil
+		return p.goNotification("textDocument/didOpen", params), nil
 	}
 	var v struct {
 		TextDocument struct {
@@ -1299,8 +1340,7 @@ func (p *proxy) didOpen(params json.RawMessage) (forward bool, err error) {
 func (p *proxy) didChange(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
-		p.types.goNotification("textDocument/didChange", pathFromURI(documentURI(params)), params)
-		return true, nil
+		return p.goNotification("textDocument/didChange", params), nil
 	}
 	var v struct {
 		TextDocument struct {
@@ -1331,8 +1371,7 @@ func (p *proxy) didChange(params json.RawMessage) (forward bool, err error) {
 func (p *proxy) didClose(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
-		p.types.goNotification("textDocument/didClose", pathFromURI(documentURI(params)), params)
-		return true, nil
+		return p.goNotification("textDocument/didClose", params), nil
 	}
 	p.mu.Lock()
 	d := p.docs[pathFromURI(uri)]
@@ -1365,7 +1404,7 @@ func (p *proxy) didClose(params json.RawMessage) (forward bool, err error) {
 func (p *proxy) didSave(params json.RawMessage) (forward bool, err error) {
 	uri := gotyDocument(params)
 	if uri == "" {
-		return true, nil
+		return !p.isHidden(pathFromURI(documentURI(params))), nil
 	}
 	p.mu.Lock()
 	d := p.docs[pathFromURI(uri)]
