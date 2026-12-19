@@ -175,6 +175,18 @@ func (a *alignment) add(size int) {
 	}
 }
 
+// paramDefault prints the default value of a parameter, after its type. Its operators
+// have the spaces that they would have in the arguments of a call.
+func (p *printer) paramDefault(d *ast.Default) {
+	p.print(blank)
+	p.setPos(d.Assign)
+	p.print(token.ASSIGN, blank)
+	p.expr0(d.Value, depthInParams)
+}
+
+// depthInParams is the depth of the expressions in a list of several: see exprList.
+const depthInParams = 2
+
 // coalesceExpr prints a ?? b. There are always spaces around the operator, as
 // around the comparisons, which are the next ones that bind less: see binaryExpr.
 func (p *printer) coalesceExpr(x *ast.CoalesceExpr, prec1, depth int) {

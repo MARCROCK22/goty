@@ -53,6 +53,14 @@ type CoalesceExpr struct {
 	Y     Expr
 }
 
+// A Default is the value of a parameter in the calls that do not say it:
+//
+//	Name Type = Value
+type Default struct {
+	Assign token.Pos // position of "="
+	Value  Expr
+}
+
 // An EnumDecl node represents the declaration of an enum:
 //
 //	enum Name[TypeParams] Type { Variants }

@@ -118,6 +118,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 
 	case *Func:
 		check.addDeclDep(obj)
+		check.callee = callee{e, obj} // goty:
 		x.mode_ = value
 
 	case *Builtin:

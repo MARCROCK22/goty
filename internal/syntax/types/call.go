@@ -190,6 +190,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 		check.exprOrType(x, call.Fun, true)
 	}
 	// x.typ may be generic
+	fn := check.calleeOf(call) // goty:
 
 	switch x.mode() {
 	case invalid:
@@ -313,6 +314,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 
 	// evaluate arguments
 	args, atargs := check.genericExprList(call.Args)
+	args = check.addDefaults(call, fn, sig, args) // goty:
 	sig = check.arguments(call, sig, targs, xlist, args, atargs)
 
 	if wasGeneric && sig.TypeParams().Len() == 0 {
@@ -776,6 +778,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 					x.typ_ = x.typ().(*Pointer).base
 				}
 			case *Func:
+				check.callee = callee{e, exp} // goty:
 				x.mode_ = funcMode
 				x.typ_ = exp.typ
 				if pkg.cgo && strings.HasPrefix(exp.name, "_Cmacro_") {
@@ -935,6 +938,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 			}
 		} else {
 			// method value
+			check.callee = callee{e, obj} // goty:
 
 			// TODO(gri) If we needed to take into account the receiver's
 			// addressability, should we report the type &(x.typ) instead?

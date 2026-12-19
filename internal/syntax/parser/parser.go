@@ -75,6 +75,7 @@ type parser struct {
 	armLev   int               // goty: see inPattern
 	valueLev int               // goty: see isString
 	valueEnd bool              // goty: see isString
+	defaults bool              // goty: the next parameters can have default values
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -916,6 +917,10 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 	// Type parameters are the only parameter list closed by ']'.
 	tparams := closing == token.RBRACK
 
+	withDefaults := p.defaults        // goty:
+	p.defaults = false                // goty:
+	var defaults map[int]*ast.Default // goty: by index in list
+
 	pos0 := p.pos
 	if name0 != nil {
 		pos0 = name0.Pos()
@@ -945,6 +950,13 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		}
 		name0 = nil // 1st name was consumed if present
 		typ0 = nil  // 1st typ was consumed if present
+		// goty:
+		if p.tok == token.ASSIGN && !tparams {
+			if defaults == nil {
+				defaults = make(map[int]*ast.Default)
+			}
+			defaults[len(list)] = p.parseDefault(withDefaults, par.name != nil && par.typ != nil)
+		}
 		if par.name != nil || par.typ != nil {
 			list = append(list, par)
 			if par.name != nil && par.typ != nil {
@@ -1077,13 +1089,15 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 	// collect all names with the same types into a single ast.Field.
 	var names []*ast.Ident
 	var typ ast.Expr
+	var def *ast.Default // goty:
 	addParams := func() {
 		assert(typ != nil, "nil type in named parameter list")
-		field := &ast.Field{Names: names, Type: typ}
+		field := &ast.Field{Names: names, Type: typ, Default: def}
 		params = append(params, field)
 		names = nil
+		def = nil // goty:
 	}
-	for _, par := range list {
+	for i, par := range list {
 		if par.typ != typ {
 			if len(names) > 0 {
 				addParams()
@@ -1091,6 +1105,9 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 			typ = par.typ
 		}
 		names = append(names, par.name)
+		if def = defaults[i]; def != nil && len(names) > 1 { // goty:
+			p.error(def.Assign, "a default value is for one parameter, which needs its own type")
+		}
 	}
 	if len(names) > 0 {
 		addParams()
@@ -2893,7 +2910,9 @@ func (p *parser) parseFuncDecl() *ast.FuncDecl {
 	if p.tok == token.LBRACK {
 		tparams = p.parseTypeParameters()
 	}
+	p.defaults = true // goty:
 	params := p.parseParameters(false)
+	p.defaults = false // goty:
 	results := p.parseParameters(true)
 
 	var body *ast.BlockStmt

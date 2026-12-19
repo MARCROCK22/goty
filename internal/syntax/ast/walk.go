@@ -54,6 +54,9 @@ func Walk(v Visitor, node Node) {
 		if n.Type != nil {
 			Walk(v, n.Type)
 		}
+		if n.Default != nil { // goty:
+			Walk(v, n.Default.Value)
+		}
 		if n.Tag != nil {
 			Walk(v, n.Tag)
 		}

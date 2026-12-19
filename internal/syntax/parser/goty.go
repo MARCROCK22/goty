@@ -977,6 +977,28 @@ func (p *parser) parseLambdaParams() *ast.FieldList {
 	return list
 }
 
+// parseDefault parses the default value of a parameter:
+//
+//	ParameterDecl = /* those of Go */ | identifier Type "=" Expression
+//
+// allowed tells whether the parameters can have some, and typed whether this one
+// has a name and a type.
+func (p *parser) parseDefault(allowed, typed bool) *ast.Default {
+	p.goty = true
+	d := &ast.Default{Assign: p.pos}
+	switch {
+	case !allowed:
+		p.error(p.pos, "only the parameters of a declared function or method can have default values")
+	case !typed:
+		p.error(p.pos, "a default value must come after the name and the type of its parameter")
+	}
+	p.next()
+	p.exprLev++
+	d.Value = p.parseExpr()
+	p.exprLev--
+	return d
+}
+
 // parseLambda parses the rest of a lambda with the given parameters:
 //
 //	Lambda = ( identifier | Parameters [ Result ] ) "=>" ( Expression | Block )
