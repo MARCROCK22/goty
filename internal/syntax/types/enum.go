@@ -158,6 +158,9 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	enum := &Enum{decl: d, obj: obj}
 	obj.enum = enum
 	check.declarePkgObj(d.Name, obj, &declInfo{file: file, version: check.version, enum: enum})
+	if check.objMap[obj] == nil {
+		return // no type can have this name, and an error was reported
+	}
 
 	names := make(map[string]*Variant)
 	for i, vd := range d.Variants {
@@ -193,12 +196,13 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	}
 }
 
-// rhs returns the type that the declaration of a type gives it, or nil.
+// rhs returns the type that the declaration of a type gives it, or nil. An enum
+// with data has none, even if its declaration has one by mistake.
 func (d *declInfo) rhs() ast.Expr {
 	switch {
 	case d.tdecl != nil:
 		return d.tdecl.Type
-	case d.variant == nil:
+	case d.variant == nil && !d.enum.HasData():
 		return d.enum.decl.Type
 	}
 	return nil

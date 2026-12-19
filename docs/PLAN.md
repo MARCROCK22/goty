@@ -509,3 +509,9 @@ always work with the goty of the same commit.
 - 2026-12-19: the user chose to publish v0.2.0, which is phase 2, and to have `?.` and
   default parameters after it. The draft of the release v0.1.0, which nobody could see, is
   removed, and its tag is not.
+- 2026-12-19: v0.2.0 is published. After its tag, the fuzz test in `main` found that goty
+  stopped with a panic, and not with an error, when something used the type of a variant of
+  an enum with data whose type is the enum itself (`enum A A { X(n int) }`). Trying other
+  wrong declarations found the same for an enum called `init`, or `main` in package `main`.
+  v0.1.1 does it too, so it was not a reason to stop v0.2.0: both are programs that are
+  wrong, and goty-lsp goes on after a panic. The correction is for the next version.
