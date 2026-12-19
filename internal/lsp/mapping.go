@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"goty/internal/srcmap"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Positions in .gty files with syntax of goty.

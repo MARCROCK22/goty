@@ -643,7 +643,11 @@ func TestWorkspaceRoots(t *testing.T) {
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOWORK", "")
 	t.Setenv("GOTOOLCHAIN", "local")
-	dir := func(name string) string { return filepath.Join(base, filepath.FromSlash(name)) }
+	// The folder keeps the name that the editor gives, which can have a symbolic link.
+	bases := []string{base}
+	if link := filepath.Join(t.TempDir(), "link"); os.Symlink(base, link) == nil && runtime.GOOS != "windows" {
+		bases = append(bases, link)
+	}
 	for _, tt := range []struct {
 		folder string
 		expand bool
@@ -657,13 +661,16 @@ func TestWorkspaceRoots(t *testing.T) {
 		{"work/a/deep", true, []string{"work/a", "far"}},
 		{"work", true, []string{"work", "far"}},
 	} {
-		p := &proxy{expand: tt.expand, types: &typeLoader{}}
-		var want []string
-		for _, w := range tt.want {
-			want = append(want, dir(w))
-		}
-		if got := p.workspaceRoots(dir(tt.folder)); !slices.Equal(got, want) {
-			t.Errorf("workspaceRoots(%s), expand=%v = %v, want %v", tt.folder, tt.expand, got, want)
+		for _, base := range bases {
+			p := &proxy{expand: tt.expand, types: &typeLoader{}, commands: newCommands()}
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, filepath.Join(base, filepath.FromSlash(w)))
+			}
+			folder := filepath.Join(base, filepath.FromSlash(tt.folder))
+			if got := p.workspaceRoots(folder); !slices.Equal(got, want) {
+				t.Errorf("workspaceRoots(%s), expand=%v = %v, want %v", folder, tt.expand, got, want)
+			}
 		}
 	}
 }

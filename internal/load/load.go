@@ -11,6 +11,7 @@ package load
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,12 +29,12 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/importer"
-	"goty/internal/syntax/parser"
-	"goty/internal/syntax/scanner"
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/importer"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A Config says how to load packages.
@@ -45,6 +46,7 @@ type Config struct {
 	Overlay string    // the file for -overlay, where it finds the .go names of .gty files
 	Stderr  io.Writer // gets what the go command says it downloads
 	Fset    *token.FileSet
+	Context context.Context // kills the go command when it is done; it can be nil
 
 	// IsGoty reports whether path, the name of a .go file, stands for a .gty
 	// file. Source returns it, or nil if it is not there anymore. LoadSource is
@@ -219,6 +221,20 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	return ps, nil
 }
 
+// EnvIn returns env for a go command that runs in dir. If dir has a symbolic link in
+// it, go has to find its name in PWD to use it in the names of the files, as the
+// shell and gopls do. Otherwise it uses the name of the directory without links.
+func EnvIn(env []string, dir string) []string {
+	if dir == "" || runtime.GOOS == "windows" { // where go does not look at PWD
+		return env
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return env
+	}
+	return append(slices.Clip(env), "PWD="+dir)
+}
+
 // goList runs go list.
 func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]listed, error) {
 	args = append([]string{"list", "-e"}, args...)
@@ -227,9 +243,13 @@ func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]l
 		args = append(args, "-overlay="+overlay)
 	}
 	args = append(append(args, "--"), patterns...)
-	cmd := exec.Command(cfg.Go, args...)
+	ctx := cfg.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, cfg.Go, args...)
 	cmd.Dir = cfg.Dir
-	cmd.Env = cfg.Env
+	cmd.Env = EnvIn(cfg.Env, cfg.Dir)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

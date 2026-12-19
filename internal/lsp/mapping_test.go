@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A mapTest is a translation to map messages with. In the messages, its ranges

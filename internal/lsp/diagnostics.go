@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"goty/internal/load"
-	"goty/internal/syntax/scanner"
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Diagnostics of documents with syntax of goty.

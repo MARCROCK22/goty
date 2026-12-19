@@ -20,9 +20,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			new GoDebugConfigurationProvider(async () => {
 				const goty = findTool('goty', vscode.workspace.getConfiguration('goty').get<string>('path'));
 				if (!goty) {
-					void vscode.window.showWarningMessage(
-						'Goty: goty not found, so Delve builds without the .gty files. Install it with go install, or set goty.path.',
-					);
+					void warnNotFound('Goty: goty not found, so Delve builds without the .gty files. Install it, or set goty.path.', 'goty.path');
 					return undefined;
 				}
 				return goShim(path.join(context.globalStorageUri.fsPath, 'bin'), goty);
@@ -37,17 +35,24 @@ export async function deactivate(): Promise<void> {
 	await client?.stop();
 }
 
+// warnNotFound says that one of goty's programs is not there, and offers how to
+// install it and the setting with its path.
+async function warnNotFound(message: string, setting: string): Promise<void> {
+	const install = 'How to Install', settings = 'Open Settings';
+	switch (await vscode.window.showErrorMessage(message, install, settings)) {
+		case install:
+			await vscode.env.openExternal(vscode.Uri.parse('https://github.com/MARCROCK22/goty/blob/main/docs/install.md'));
+			break;
+		case settings:
+			await vscode.commands.executeCommand('workbench.action.openSettings', setting);
+	}
+}
+
 // startClient runs goty-lsp for the .go and .gty files: one gopls serves both.
 async function startClient(): Promise<void> {
 	const lsp = findTool('goty-lsp', vscode.workspace.getConfiguration('goty').get<string>('lspPath'));
 	if (!lsp) {
-		const choice = await vscode.window.showErrorMessage(
-			'Goty: goty-lsp not found. Install it with go install, or set goty.lspPath.',
-			'Open Settings',
-		);
-		if (choice) {
-			await vscode.commands.executeCommand('workbench.action.openSettings', 'goty.lspPath');
-		}
+		await warnNotFound('Goty: goty-lsp not found. Install it, or set goty.lspPath.', 'goty.lspPath');
 		return;
 	}
 	await waitForOtherGopls();

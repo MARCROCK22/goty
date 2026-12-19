@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 )
 
 // Changing the imports of a file, as gopls does it with those of a Go file. What

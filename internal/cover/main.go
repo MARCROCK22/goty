@@ -29,8 +29,8 @@ import (
 	"os"
 	"strings"
 
-	"goty/internal/cover/coverage"
-	"goty/internal/cover/coverage/encodemeta"
+	"github.com/MARCROCK22/goty/internal/cover/coverage"
+	"github.com/MARCROCK22/goty/internal/cover/coverage/encodemeta"
 )
 
 // A Source is a source file to instrument.

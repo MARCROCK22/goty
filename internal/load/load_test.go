@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A tree is a directory with .go files, some of which stand for .gty files: the

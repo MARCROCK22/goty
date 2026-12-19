@@ -13,8 +13,8 @@ package types
 import (
 	"errors"
 	"fmt"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/token"
-	. "goty/internal/syntax/types/errors"
 )
 
 // A genericType implements access to its type parameters.

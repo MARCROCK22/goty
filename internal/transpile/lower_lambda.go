@@ -4,8 +4,8 @@ import (
 	"go/token"
 	"strings"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Lambdas. They become function literals:

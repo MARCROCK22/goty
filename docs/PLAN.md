@@ -150,6 +150,8 @@ much goty adds to `go build`/`go test`.
     enums of published libraries.
 11. [x] **Blocks in the arms of a `match` with a value** (PR #28), which the user asked
     for after trying it.
+12. [x] **Release v0.1.0** (PR #30): the license, the name of the module, the programs
+    for each system and the `.vsix`, and an installation guide.
 
 ## Out of the plan
 
@@ -376,3 +378,27 @@ see the `.gty` files.
   `(n) * () => { ... }()`, a product, was read as a lambda that returns a `*()`. And the
   label of a loop went to the first loop written after it, which can now be one in a
   block in the header of the loop with the label.
+- 2026-12-18: milestone 12, agreed with the user: a first version to install, with the
+  license BSD-3-Clause, the one of Go. The module was called `goty`, which `go install`
+  cannot find, and now it is `github.com/MARCROCK22/goty`. The release is a draft until
+  the user publishes it. There are programs for macOS, so the tests run there too.
+- 2026-12-18: the Windows job failed again in `TestSemantics` with `found pointer to free
+  object`. The runner had a CPU with AMX, and the ones that passed did not, which confirms
+  what PR #22 suspected: go.dev/issue/81238, a bug of Go when a program recovers from a
+  fault. Its random programs called a method of a nil interface some 30 times for each
+  seed, and on Windows they do not do it any more.
+- 2026-12-18: the first run on macOS found an error with the projects that are opened
+  through a symbolic link, because the temporary directory there is in one. go uses the
+  name of the directory in `PWD`, and goty ran `go list` without it, so go answered with
+  other names for the same files. In an editor, goty-lsp did not find the types of the
+  project, and `goty export -C link/p main.gty` failed. goty now gives `PWD` to go, like
+  gopls does.
+- 2026-12-19: the fuzz test found that `goty fmt` changed `f()? func() string(g)()`, as
+  go/printer puts a function type that is called in parentheses, and what comes after a
+  `?` in parentheses is the arguments of another call. The context of a `?` cannot begin
+  with a function type any more: it has to be a string, so only a conversion like that
+  one, which nobody writes, could have it there.
+- 2026-12-19: a test failed on Windows because it could not remove its directory after
+  goty-lsp ended: there was still a `go list` of goty-lsp in it, if the editor exits
+  right after an edit. It also left its overlay in the temporary directory, for ever.
+  goty-lsp now waits for its go commands at the end, and kills them after one second.

@@ -11,8 +11,8 @@
 package types
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/constant"
-	"goty/internal/syntax/ast"
 )
 
 func (check *Checker) record(x *operand) {

@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 )
 
@@ -77,17 +78,10 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			// precedence over GOFLAGS, so one in GOFLAGS is merged into it.
 			inv.userOverlay = goflagsValue(goflags, "overlay")
 		}
-		workDir, err := os.Getwd()
+		workDir, err := workingDir(inv.chdir)
 		if err != nil {
 			fmt.Fprintf(stderr, "goty: %v\n", err)
 			return 1
-		}
-		if inv.chdir != "" {
-			if filepath.IsAbs(inv.chdir) {
-				workDir = inv.chdir
-			} else {
-				workDir = filepath.Join(workDir, inv.chdir)
-			}
 		}
 		ov, err := prepareOverlay(goBin, workDir, inv, env, stderr)
 		if err != nil {
@@ -180,4 +174,35 @@ func runGo(goBin string, args, env []string, stdin io.Reader, stdout, stderr io.
 	}
 	fmt.Fprintf(stderr, "goty: %v\n", err)
 	return 1
+}
+
+// workingDir returns the name that the go command gives to the directory that it
+// runs in, with -C chdir if it is not empty. With it, the name has no symbolic links,
+// unless it is the one in PWD.
+func workingDir(chdir string) (string, error) {
+	dir, err := os.Getwd()
+	if err != nil || chdir == "" {
+		return dir, err
+	}
+	if !filepath.IsAbs(chdir) {
+		chdir = dir + string(filepath.Separator) + chdir // not clean: link/.. is not the same as .
+	}
+	if runtime.GOOS != "windows" {
+		if pwd := os.Getenv("PWD"); filepath.IsAbs(pwd) && sameDir(pwd, chdir) {
+			return pwd, nil
+		}
+		if real, err := filepath.EvalSymlinks(chdir); err == nil {
+			return real, nil
+		}
+	}
+	return filepath.Clean(chdir), nil // if it does not exist, go says so
+}
+
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }

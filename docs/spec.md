@@ -290,6 +290,8 @@ Context     = Expression .
   is in, as after the call itself: `open()?.Name()`, `count()? + 1`, `list()?[0]`.
   To go on after a context, put the call in parentheses:
   `(open()? "opening").Name()`.
+- The `func` of a context is that of a function literal: a conversion to a function
+  type, `f()? func() string(g)()`, is an error.
 - A line break after a `?` ends the statement, as after a `)`.
 
 `goty fmt` writes the `?` next to the call and one space before the context.
@@ -352,6 +354,7 @@ Besides those of Go for the call and the context:
 | Error | When |
 |---|---|
 | `? must come after a function call` | |
+| `the context of ? cannot begin with a function type` | |
 | `cannot use ? outside a function` | In the variable of a package. |
 | `cannot use ? in a function whose last result is not error` | |
 | `cannot use ? on a call whose last result is not error: ...` | |

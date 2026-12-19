@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Enums. Without data, an enum becomes an integer type with constants:

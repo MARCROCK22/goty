@@ -22,8 +22,13 @@ func main() {
 ```
 
 ```sh
-go install ./cmd/goty
+go install github.com/MARCROCK22/goty/cmd/goty@latest
+```
 
+It needs Go 1.27. [The installation guide](docs/install.md) goes step by step, with the
+extension for VS Code and the programs already built.
+
+```sh
 goty run main.gty
 goty build ./...
 goty test -cover ./...
@@ -175,7 +180,7 @@ with `shapes.Shape.Circle(2)` and `match`.
 ## Editor: goty-lsp
 
 ```sh
-go install ./cmd/goty-lsp
+go install github.com/MARCROCK22/goty/cmd/goty-lsp@latest
 ```
 
 `goty-lsp` is a language server (LSP) for `.go` and `.gty` files that wraps
@@ -234,9 +239,11 @@ Any editor with an LSP client can use `goty-lsp` as the server for `.go` and
 
 ## Editor: VS Code
 
-The extension is in `editors/vscode`. It is not published on the Marketplace: CI
-packages it on every change (artifact `goty-vsix` of the "VS Code extension"
-job), or you can package it by hand:
+The extension is in `editors/vscode`. It is not published on the Marketplace: each
+[release](https://github.com/MARCROCK22/goty/releases) has it as a `.vsix` file
+([how to install it](docs/install.md#2-vs-code)), CI packages it on every change
+(artifact `goty-vsix` of the "VS Code extension" job), or you can package it by hand,
+in this repository:
 
 ```sh
 go install ./cmd/goty ./cmd/goty-lsp
@@ -310,8 +317,9 @@ cores; somewhat more the first time, while the cache of the suites fills up).
 `FuzzDiff`) run for 5 minutes each in CI; locally,
 `go test -run '^$' -fuzz NAME PACKAGE`.
 
-CI runs `go test ./...` and the tests of the extension on Linux and on Windows,
-and the rest on Linux. On Windows, the temporary directory must not have a short
+CI runs `go test ./...` on Linux, on Windows and on macOS, the tests of the extension
+on the first two, and the rest on Linux. It also builds the files of a release on every
+change, and tries them on each system (`.github/release`). On Windows, the temporary directory must not have a short
 name (`RUNNER~1`) in its path, because gopls does not work in such a folder.
 
 `e2e` and `conformance` do not use your go cache but one of their own, in
@@ -420,3 +428,16 @@ changes what go compiles, so a difference caused by goty always happens again.
 - `runtime.Caller` and stack traces say `NAME.gty`; a program that checks that
   its own file is called `.go` behaves differently (those are the entries of
   `known_differences.txt`).
+
+## Releases
+
+A tag `vX.Y.Z` with the version of `editors/vscode/package.json` makes the workflow
+`release` build the files and draft a release with them and the notes in
+`docs/releases/vX.Y.Z.md`. It is public when somebody publishes the draft; the tag is
+enough for `go install`.
+
+## License
+
+[BSD-3-Clause](LICENSE). goty has code of Go, in `internal/syntax`, `internal/cover`,
+`internal/gofmt` and `internal/diff`, which is under
+[the license of Go](internal/syntax/LICENSE), another BSD-3-Clause.

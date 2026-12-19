@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/srcmap"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 func TestRunToolBadArguments(t *testing.T) {

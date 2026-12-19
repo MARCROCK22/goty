@@ -16,10 +16,10 @@ import (
 	"testing"
 	"unicode"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/format"
-	"goty/internal/syntax/parser"
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/format"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // goFiles returns every .go file under GOROOT/src and GOROOT/test, including

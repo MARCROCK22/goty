@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/srcmap"
-	"goty/internal/syntax/scanner"
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 func TestFileIdentity(t *testing.T) {

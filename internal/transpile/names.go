@@ -11,8 +11,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 )
 
 // Names are the names in a file that tell whether its translation depends on

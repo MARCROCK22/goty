@@ -1,0 +1,132 @@
+name: release
+
+# A tag vX.Y.Z drafts the release X.Y.Z with its files: somebody has to publish
+# it. In a pull request, the files are built and tried, and are an artifact.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  build:
+    name: release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version in the programs comes from the tags
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tag is the version of the extension
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./editors/vscode/package.json").version')"
+      - name: goty and goty-lsp
+        run: .github/release/build.sh dist
+      - name: VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci
+          npm run compile
+          npm run package
+          cp goty.vsix "../../dist/goty_$(node -p 'require("./package.json").version').vsix"
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+
+  go-install:
+    name: go install
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: go install github.com/MARCROCK22/goty/cmd/...
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOPROXY: direct # the commits of pull requests do not go to the proxy
+          GONOSUMDB: github.com/MARCROCK22/goty
+        run: |
+          cd "$RUNNER_TEMP"
+          export GOBIN=$RUNNER_TEMP/bin
+          go install "github.com/MARCROCK22/goty/cmd/goty@$COMMIT" "github.com/MARCROCK22/goty/cmd/goty-lsp@$COMMIT"
+          "$GITHUB_WORKSPACE/.github/release/try.sh" "$GOBIN"
+
+  try:
+    name: try it (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux_amd64, os: ubuntu-latest }
+          - { target: linux_arm64, os: ubuntu-24.04-arm }
+          - { target: darwin_amd64, os: macos-15-intel }
+          - { target: darwin_arm64, os: macos-latest }
+          - { target: windows_amd64, os: windows-latest }
+          - { target: windows_arm64, os: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - name: Unpack and try
+        run: |
+          mkdir bin
+          case ${{ matrix.target }} in
+          windows_*) powershell -Command "Expand-Archive dist/goty_*_${{ matrix.target }}.zip bin" ;;
+          *) tar -C bin -xzf dist/goty_*_${{ matrix.target }}.tar.gz ;;
+          esac
+          .github/release/try.sh bin
+
+  draft:
+    name: draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, go-install, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "goty $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" dist/*

@@ -27,7 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"goty/internal/lsp"
+	"github.com/MARCROCK22/goty/internal/lsp"
 )
 
 //go:embed patch/*.txt

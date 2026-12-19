@@ -19,11 +19,11 @@ import (
 	"sync"
 	"testing"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/importer"
-	"goty/internal/syntax/parser"
-	"goty/internal/syntax/types"
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/importer"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // The tests of this file compare the fork with go/types: on Go code it must

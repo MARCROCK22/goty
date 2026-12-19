@@ -10,10 +10,10 @@
 package types
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
 	"go/token"
-	"goty/internal/syntax/ast"
-	. "goty/internal/syntax/types/errors"
 )
 
 // builtin type-checks a call to the built-in specified by id and

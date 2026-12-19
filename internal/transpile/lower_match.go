@@ -4,8 +4,8 @@ import (
 	"go/token"
 	"slices"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Match expressions. They become a switch statement:

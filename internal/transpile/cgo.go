@@ -3,7 +3,7 @@ package transpile
 import (
 	"go/token"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // Types of C.

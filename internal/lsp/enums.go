@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Documents that use the enums of others.
@@ -169,8 +169,13 @@ func (e *enumNames) updated() {
 	docs, lookups := e.update()
 	e.schedule(docs, nil)
 	for _, l := range lookups {
+		done := e.p.commands.start()
+		if done == nil {
+			return
+		}
 		go func() {
 			l.finder.Resolve(l.paths)
+			done()
 			e.p.editing.Lock()
 			defer e.p.editing.Unlock()
 			if l.answer(); !e.p.exited() {

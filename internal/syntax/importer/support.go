@@ -8,8 +8,8 @@ package importer
 
 import (
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/importer/pkgbits"
 	"go/token"
-	"goty/internal/syntax/importer/pkgbits"
 	"sync"
 )
 

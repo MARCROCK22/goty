@@ -9,8 +9,8 @@ package parser
 import (
 	"bytes"
 	"errors"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/token"
-	"goty/internal/syntax/ast"
 	"io"
 	"io/fs"
 	"os"

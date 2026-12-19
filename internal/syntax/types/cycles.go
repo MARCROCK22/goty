@@ -10,7 +10,7 @@ package types
 import (
 	"slices"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // directCycles searches for direct cycles among package level type declarations.

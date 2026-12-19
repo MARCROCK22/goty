@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // stmts writes the code from from to to, which holds the statements of list.

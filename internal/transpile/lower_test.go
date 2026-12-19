@@ -15,10 +15,10 @@ import (
 	"sync"
 	"testing"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/importer"
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/importer"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // stdImporter imports the packages of the standard library that the tests use.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // A gotySession is a session with the real gopls about documents with syntax of

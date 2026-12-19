@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 func TestExport(t *testing.T) {

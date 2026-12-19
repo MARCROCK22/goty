@@ -47,7 +47,7 @@ import (
 	"testing"
 	"time"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 var (

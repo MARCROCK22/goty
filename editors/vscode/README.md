@@ -12,8 +12,9 @@ Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
   `match`), and the variants of enums in completion.
 - Debugging of `.gty` files with the debugger of vscode-go (Delve).
 
-It needs `goty` and `goty-lsp` (`go install ./cmd/goty ./cmd/goty-lsp` in goty's
-repository); goty-lsp installs gopls v0.25.0 the first time. To debug, it needs
+It needs `goty` and `goty-lsp`
+([how to install them](https://github.com/MARCROCK22/goty/blob/main/docs/install.md));
+goty-lsp installs gopls v0.25.0 the first time. To debug, it needs
 the Go extension (vscode-go) and `dlv`.
 
 The details, the settings and the limitations are in the section "Editor: VS

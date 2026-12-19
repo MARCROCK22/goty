@@ -12,9 +12,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast" // goty: instead of go/ast, like the next one
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 	"go/token"
-	"goty/internal/syntax/ast" // goty: instead of go/ast, like the next one
-	"goty/internal/syntax/parser"
 	"io"
 	"os"
 	"os/exec"

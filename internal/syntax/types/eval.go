@@ -6,9 +6,9 @@ package types
 
 import (
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 	"go/token"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
 )
 
 // Eval returns the type and, if constant, the value for the

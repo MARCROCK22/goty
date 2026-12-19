@@ -17,7 +17,7 @@ import (
 	"os"
 	"os/signal"
 
-	"goty/internal/lsp"
+	"github.com/MARCROCK22/goty/internal/lsp"
 )
 
 func main() {

@@ -9,8 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"goty/internal/syntax/ast"
-	. "goty/internal/syntax/types/errors"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 )
 
 // This file type-checks the declarations of enums and the uses of their

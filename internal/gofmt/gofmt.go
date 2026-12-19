@@ -23,10 +23,10 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/diff"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/format"
-	"goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/diff"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/format"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // Options are gofmt's flags.

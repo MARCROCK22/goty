@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/cover"
-	"goty/internal/srcmap"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/cover"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Coverage of .gty files.

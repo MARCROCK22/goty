@@ -15,7 +15,7 @@ package main
 import (
 	"os"
 
-	"goty/internal/driver"
+	"github.com/MARCROCK22/goty/internal/driver"
 )
 
 func main() {

@@ -3,8 +3,8 @@ package parser
 import (
 	"go/token"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // This file parses goty's own syntax.
@@ -168,6 +168,10 @@ func (p *parser) isQuestion() bool { return p.tok == token.ILLEGAL && p.lit == "
 // The expression is the context. It begins with a name, a literal, "func" or
 // "if", so that anything else after the "?" goes on with the expression that
 // the call is in, as after any operand: f()?.x, f()? + 1, f()?[i].
+//
+// What begins with "func" is a function literal. The conversion func() string(x)
+// cannot be there, because go/printer writes it as (func() string)(x), which would go
+// on with the call.
 func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 	if p.trace {
 		defer un(trace(p, "Try"))
@@ -182,8 +186,31 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 	p.next()
 	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF {
 		t.Context = p.parseExpr()
+		if beginsWithFuncType(t.Context) {
+			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")
+		}
 	}
 	return t
+}
+
+// beginsWithFuncType reports whether the first token of x is the one of a function
+// type that is not in a function literal.
+func beginsWithFuncType(x ast.Expr) bool {
+	begins := false
+	ast.Inspect(x, func(n ast.Node) bool {
+		if n == nil || n.Pos() != x.Pos() {
+			return false
+		}
+		switch n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.FuncType:
+			begins = true
+			return false
+		}
+		return true
+	})
+	return begins
 }
 
 // isArrow reports whether the current token is a "=>", for which go/token has

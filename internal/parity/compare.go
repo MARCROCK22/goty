@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"goty/internal/lsp"
+	"github.com/MARCROCK22/goty/internal/lsp"
 )
 
 // A testID names a test, or a subtest, of a package.

@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"goty/internal/srcmap"
-	"goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // A piece is a stretch of a translation: text of the source, or text the

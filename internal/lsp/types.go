@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A typeLoader type-checks the packages of the documents whose translation
@@ -258,7 +258,7 @@ func (t *typeLoader) schedule(m *module, reload bool) {
 
 // config returns how to run the go command in dir.
 func (t *typeLoader) config(dir string) load.Config {
-	return load.Config{Go: "go", Dir: dir, Env: slices.Concat(os.Environ(), t.env, []string{"PWD=" + dir}), Flags: t.flags}
+	return load.Config{Go: "go", Dir: dir, Env: slices.Concat(os.Environ(), t.env), Flags: t.flags, Context: t.p.commands.ctx}
 }
 
 // load finds the packages of the documents of m, in the background.
@@ -269,6 +269,10 @@ func (t *typeLoader) load(m *module) {
 	}
 	m.reload = false
 	if len(m.docs) == 0 {
+		return
+	}
+	done := t.p.commands.start()
+	if done == nil {
 		return
 	}
 	m.loading = make(chan struct{})
@@ -321,7 +325,6 @@ func (t *typeLoader) load(m *module) {
 	}
 	cfg.ReadFile, cfg.ListFile = t.read, os.ReadFile
 	go func() {
-		defer remove()
 		var pkgs *load.Packages
 		if err == nil {
 			pkgs, err = load.List(cfg, patterns, tests)
@@ -335,6 +338,8 @@ func (t *typeLoader) load(m *module) {
 			}
 			err = pkgs.Load(targets)
 		}
+		remove()
+		done()
 
 		t.p.editing.Lock()
 		defer t.p.editing.Unlock()

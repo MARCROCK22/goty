@@ -7,9 +7,9 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"goty/internal/diff"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/format"
+	"github.com/MARCROCK22/goty/internal/diff"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/format"
 )
 
 // A textEdit is an LSP TextEdit.

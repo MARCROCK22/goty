@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Requests and responses about documents with syntax of goty: see mapping.go.

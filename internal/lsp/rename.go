@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // Renaming an enum.

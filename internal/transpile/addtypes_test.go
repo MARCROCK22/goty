@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/syntax/ast"
-	gotyformat "goty/internal/syntax/format"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	gotyformat "github.com/MARCROCK22/goty/internal/syntax/format"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // addTypes returns src, a package of one file, with the types that goty infers,

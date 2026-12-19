@@ -10,9 +10,9 @@
 package types
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
-	"goty/internal/syntax/ast"
-	. "goty/internal/syntax/types/errors"
 )
 
 // rangeStmt type-checks a range statement of form

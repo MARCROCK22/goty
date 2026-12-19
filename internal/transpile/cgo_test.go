@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 var aGoty, bGo = testutil.AbsPath("/w/a.gty"), testutil.AbsPath("/w/b.go")

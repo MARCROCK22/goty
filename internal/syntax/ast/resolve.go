@@ -8,8 +8,8 @@ package ast
 
 import (
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"go/token"
-	"goty/internal/syntax/scanner"
 	"strconv"
 )
 

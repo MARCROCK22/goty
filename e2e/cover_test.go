@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // coverModule is a module to measure coverage in. The files ending in .gty

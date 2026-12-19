@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // enumNames are the names that say whether the translation of a file depends on

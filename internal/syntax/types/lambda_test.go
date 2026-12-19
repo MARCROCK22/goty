@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // lambdaLib has the functions that the tests of lambdas use.

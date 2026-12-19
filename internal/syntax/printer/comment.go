@@ -5,8 +5,8 @@
 package printer
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/doc/comment"
-	"goty/internal/syntax/ast"
 	"strings"
 )
 

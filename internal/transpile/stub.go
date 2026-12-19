@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/srcmap"
 )
 
 // ErrorMarker begins the names that a stub uses for errors. A number follows.

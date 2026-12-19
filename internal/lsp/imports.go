@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/diff"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/diff"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // The changes to the imports of a file.

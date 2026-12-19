@@ -11,10 +11,10 @@ package format
 
 import (
 	"bytes"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/printer"
 	"go/token"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
-	"goty/internal/syntax/printer"
 	"strings"
 )
 

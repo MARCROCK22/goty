@@ -21,10 +21,10 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/load"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/scanner"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 const (
@@ -99,7 +99,7 @@ func runExport(goBin string, args, goflags, env []string, stdout, stderr io.Writ
 		}
 		return 2
 	}
-	workDir, err := filepath.Abs(f.chdir)
+	workDir, err := workingDir(f.chdir)
 	if err != nil {
 		fmt.Fprintf(stderr, "goty: %v\n", err)
 		return 1

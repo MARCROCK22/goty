@@ -2,8 +2,9 @@
 	"name": "goty",
 	"displayName": "Goty",
 	"description": "Go with goty's syntax: .gty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
-	"version": "0.0.1",
+	"version": "0.1.0",
 	"publisher": "goty",
+	"license": "BSD-3-Clause",
 	"icon": "icons/goty.png",
 	"repository": {
 		"type": "git",
@@ -105,7 +106,7 @@
 	"scripts": {
 		"compile": "tsc -p .",
 		"test": "node ./out/test/runTest.js",
-		"package": "vsce package --skip-license -o goty.vsix"
+		"package": "vsce package -o goty.vsix"
 	},
 	"dependencies": {
 		"vscode-languageclient": "12.0.0"

@@ -66,6 +66,22 @@ jobs:
           TEMP: ${{ runner.temp }}
         run: go test -count=1 ./...
 
+  test-macos:
+    name: go test ./... (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - name: go test -count=1 ./...
+        env:
+          GOTY_REQUIRE_GOPLS: "1"
+        run: go test -count=1 -timeout 30m ./...
+
   fuzz:
     name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest
