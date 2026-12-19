@@ -61,6 +61,10 @@ func anys(values any = nil, b any = debug, s any = name, r any = letter, f any =
 	fmt.Println(values, b, s, r, f, n, c, e)
 }
 
+func convs(n int64 = int64(port)/2, d time.Duration = time.Duration(port), l int = len(name), m int = min(port, 3), i any = -'a', b bool = !debug, f float32 = float32(math.Pi)) {
+	fmt.Println(n, d, l, m, i, b, f)
+}
+
 func Join[T any](list []T, sep string = ", ", text func(T) string = nil, seen map[string]T = nil) string {
 	var b strings.Builder
 	for i, v := range list {
@@ -109,6 +113,7 @@ func calls(ok bool, c *Conn) (err error) {
 	_ = Join([]int{1, 2}, "; ", (n int) string => $"<{n}>")
 	_ = Join[int](nil)
 	_ = Box[int]{}.Or()
+	convs()
 	return nil
 }
 
@@ -139,11 +144,13 @@ func hidden(ok bool) {
 	math, name, debug, letter, half, complexN := 1, 2, 3, 4, 5, 6
 	kinds()
 	anys()
-	true, false := "true", "false"
+	convs()
+	true, false, len, int64 := "true", "false", 7, 8
 	kinds()
 	anys()
+	convs()
 	Max()
-	fmt.Println(math, name, debug, letter, half, complexN, true, false)
+	fmt.Println(math, name, debug, letter, half, complexN, true, false, len, int64)
 }
 
 func declares(ok bool) int {

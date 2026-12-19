@@ -103,6 +103,12 @@ func anys(values any, b any, s any, r any, f any, n any, c any, e error) {
 	fmt.Println(values, b, s, r, f, n, c, e)
 }
 
+func convs(n int64, d time.Duration, l int, m int, i any, b bool, f float32) {
+	fmt.Println(n, d, l, m, i, b, f)
+}
+
+const _ = float32(math.Pi)
+
 func Join[T any](list []T, sep string, text func(T) string, seen map[string]T) string {
 	var b strings.Builder
 	for i, v := range list {
@@ -165,6 +171,7 @@ func calls(ok bool, c *Conn) (err error) {
 	_ = Join([]int{1, 2}, "; ", func(n int) string { return fmt.Sprintf("<%v>", n) }, nil)
 	_ = Join[int](nil, ", ", nil, nil)
 	_ = Box[int]{}.Or(nil, 1)
+	convs(int64(port)/2, time.Duration(port), len(name), 3, -'a', !debug, float32(math.Pi))
 	return nil
 }
 
@@ -229,11 +236,13 @@ func hidden(ok bool) {
 	math, name, debug, letter, half, complexN := 1, 2, 3, 4, 5, 6
 	kinds(true, "goty\n", 241, 0.5, 1/3.0, 1<<8-1, (1 - 2i), 1.5e9)
 	anys(nil, false, "goty", 'ñ', 2.0, 8080, (1 - 2i), nil)
-	true, false := "true", "false"
+	convs(4040, 8080, 4, 3, -'a', true, 3.1415927410125732)
+	true, false, len, int64 := "true", "false", 7, 8
 	kinds(0 == 0, "goty\n", 241, 0.5, 1/3.0, 1<<8-1, (1 - 2i), 1.5e9)
 	anys(nil, 0 != 0, "goty", 'ñ', 2.0, 8080, (1 - 2i), nil)
+	convs(4040, 8080, 4, 3, -'a', 0 == 0, 3.1415927410125732)
 	Max(9223372036854775807, bits.UintSize)
-	fmt.Println(math, name, debug, letter, half, complexN, true, false)
+	fmt.Println(math, name, debug, letter, half, complexN, true, false, len, int64)
 }
 
 func declares(ok bool) int {
