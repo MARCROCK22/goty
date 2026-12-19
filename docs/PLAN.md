@@ -47,7 +47,9 @@ conditions, `a && f()?`, ...).
   (`200, 201 => ...`), `_`, bindings with a guard (`c if c >= 500 => ...`,
   `Click(x, y) if x < 0 => ...`). Exhaustive on enums: if a case is missing and
   there is no `_`, goty gives an error. Used as a statement, the arms can be
-  blocks `{ ... }` (with `return` too). If at run time there is a value that no
+  blocks `{ ... }` (with `return` too). Used as a value they can be too, and then a
+  block is like the body of a function: its `return` statements, which have to be
+  there, give the value of the arm. If at run time there is a value that no
   case covers (`Level(7)`, a nil enum with data), panic with
   `goty: match does not cover ...`.
 - **Lambdas** `(a, b) => expr`, `x => expr`, `(a) => { ...; return y }`, with
@@ -146,6 +148,8 @@ much goty adds to `go build`/`go test`.
    when the editor formats.
 10. [x] **`goty export`** (PR #26): the `.go` files to publish a library, and the
     enums of published libraries.
+11. [x] **Blocks in the arms of a `match` with a value** (PR #28), which the user asked
+    for after trying it.
 
 ## Out of the plan
 
@@ -360,3 +364,15 @@ see the `.gty` files.
   an alias), without downloading anything, and remembers it until the module files
   change. The files that import a module that is not there yet are type-checked, which
   downloads it.
+- 2026-12-18: milestone 11, asked for by the user: an arm of a `match` that has a value
+  can be a block, whose `return` gives the value. So `return` in a block is for the arm
+  if the match has a value, and for the function around if it is a statement, where it
+  was like that already. A `?` is for the function around in both, so that
+  `A => f()?` and `A => { return f()? }` do the same. A function literal does all of
+  that in the translation but the `?`, and it hides what the code does from who reads
+  or debugs the Go, so it is only there when `break` is not enough. For gopls it is
+  always a function literal: it says what type a `return` needs, which completion uses.
+- 2026-12-18: the test with random programs found two errors with the new blocks.
+  `(n) * () => { ... }()`, a product, was read as a lambda that returns a `*()`. And the
+  label of a loop went to the first loop written after it, which can now be one in a
+  block in the header of the loop with the label.
