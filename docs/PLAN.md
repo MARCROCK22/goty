@@ -293,6 +293,8 @@ goty export -o dist
   translations of the `.gty` files, `go.mod` and the other files that the packages use.
 - The project does not change, and `dist/` is not a part of it for go or goty.
 - Doing it again brings `dist/` up to date. It never touches what it did not write.
+- The documentation says what a `.go` file can use of each feature, and what it cannot: the
+  syntax is only for `.gty` files. A test checks it.
 
 ### Converting what has a format
 
