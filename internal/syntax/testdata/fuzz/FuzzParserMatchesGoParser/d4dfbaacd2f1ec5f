@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nfunc A()A{0%0()%\"\"%00%A000(0()?,//00\n)}")

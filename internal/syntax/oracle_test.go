@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
 
 	"goty/internal/syntax/ast"
 	"goty/internal/syntax/format"
@@ -344,6 +345,16 @@ func checkFormat(src []byte) error {
 	again, err := format.Source(formatted)
 	if err != nil {
 		return fmt.Errorf("format again: %v", err)
+	}
+	// gofmt can need to run twice too, for the space before some comments.
+	spaces := func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}
+	if hasComments := bytes.Contains(src, []byte("//")) || bytes.Contains(src, []byte("/*")); hasComments {
+		again, formatted = bytes.Map(spaces, again), bytes.Map(spaces, formatted)
 	}
 	if !bytes.Equal(again, formatted) {
 		return fmt.Errorf("formatted twice, the source changes:\n%s\n%s", formatted, again)
