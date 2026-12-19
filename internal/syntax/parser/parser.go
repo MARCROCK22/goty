@@ -301,6 +301,8 @@ func (p *parser) error(pos token.Pos, msg string) {
 		if n > 10 {
 			panic(bailout{})
 		}
+	} else if n := len(p.errors); p.mode&LineErrors != 0 && n > 0 && p.errors[n-1].Pos.Line == epos.Line { // goty:
+		return
 	}
 
 	p.errors.Add(epos, msg)

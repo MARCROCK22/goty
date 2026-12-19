@@ -544,6 +544,8 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match oi { Some(3) => 1; Some(limit) => 2; _ => 3 }`, `1:30: duplicate pattern Some(limit) in match expression; 1:16: 	previous pattern`},
 		{`i = match oi { Some("a") => 1; _ => 3 }`, `1:21: cannot convert "a" (untyped string constant) to type int`},
 		{`i = match oi { Some(s) => 1; _ => 3 }`, `1:21: declared and not used: s`},
+		{`i = match l { (Debug), ((Info)) => 1; _ => 3 }`, `1:15: a variant in a pattern cannot be in parentheses; 1:24: a variant in a pattern cannot be in parentheses`},
+		{`i = match osh { Some((Circle(r))) => int(r); (Some(x)) => 1; _ => 3 }`, `1:22: a variant in a pattern cannot be in parentheses; 1:46: a variant in a pattern cannot be in parentheses`},
 		{`i = match oi { Some(i + 1) => 1; _ => 3 }`, `1:21: i + 1 is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == i + 1`},
 		{`i = match oi { Some(Nope) => 1; _ => 3 }`, `1:21: undefined: Nope`},
 		{`i = match osh { Some(Nope) => 1; _ => 3 }`, `1:22: enum Shape has no variant Nope`},

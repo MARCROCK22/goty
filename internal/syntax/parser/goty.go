@@ -484,8 +484,15 @@ func (p *parser) parsePatternData(products bool) []ast.Expr {
 	defer func() { p.exprLev-- }()
 	var list []ast.Expr
 	for p.tok != token.RPAREN && p.tok != token.EOF {
-		variable, variant := p.look(), p.look()
+		variable, variant, inner := p.look(), p.look(), p.look()
 		switch {
+		case inner.parens() == typed:
+			lparen := p.pos
+			p.next()
+			vars := p.parsePatternData(true)
+			p.error(lparen, "a pattern in another cannot be in parentheses")
+			p.expectClosing(token.RPAREN, "pattern")
+			list = append(list, vars...)
 		case variable.variable(products) != notTyped:
 			v := &ast.PatternVar{Name: p.parseIdent()}
 			v.Type = p.parseType()
@@ -495,7 +502,7 @@ func (p *parser) parsePatternData(products bool) []ast.Expr {
 		default:
 			list = append(list, p.parseExpr())
 		}
-		if !p.atComma("pattern", token.RPAREN) {
+		if p.isArrow() || !p.atComma("pattern", token.RPAREN) {
 			break
 		}
 		p.next()
@@ -524,8 +531,7 @@ func (p *parser) hasPatternVars(first bool) bool {
 	l := p.look()
 	var vars patternVars
 	if l.tok == token.LPAREN {
-		l.next()
-		vars = l.data(true)
+		vars = l.parens()
 	} else {
 		vars = l.variant()
 	}
@@ -564,11 +570,21 @@ func (l *lookahead) variant() patternVars {
 // with types in them.
 func (l *lookahead) data(products bool) (vars patternVars) {
 	for l.tok != token.RPAREN {
+		if l.isArrow() {
+			if vars != typed {
+				return notTyped
+			}
+			return typed // somebody is writing it
+		}
 		start := *l
 		v := l.variable(products)
 		if v == notTyped {
 			*l = start
-			if v = l.variant(); !l.endsDatum() {
+			if v = l.parens(); v != typed {
+				*l = start
+				v = l.variant()
+			}
+			if !l.endsDatum() {
 				v = notTyped
 				*l = start
 				if !l.skip() {
@@ -586,6 +602,17 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 	}
 	l.next()
 	return vars
+}
+
+// parens goes to the token after the data in parentheses that begin at the
+// current one, which are an error, and reports whether there are variables with
+// types in them.
+func (l *lookahead) parens() patternVars {
+	if l.tok != token.LPAREN {
+		return notTyped
+	}
+	l.next()
+	return l.data(true)
 }
 
 // variable goes to the token after the variable with its type that begins at the
@@ -609,8 +636,10 @@ func (l *lookahead) variable(products bool) patternVars {
 }
 
 // endsDatum reports whether the current token is after one of the data of a
-// variant in a pattern.
-func (l *lookahead) endsDatum() bool { return l.tok == token.COMMA || l.tok == token.RPAREN }
+// variant in a pattern. The arrow is while somebody writes it.
+func (l *lookahead) endsDatum() bool {
+	return l.tok == token.COMMA || l.tok == token.RPAREN || l.isArrow()
+}
 
 // skip goes to the comma or the ")" after the expression that begins at the
 // current token. It reports whether there is one.

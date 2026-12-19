@@ -628,6 +628,13 @@ match event {
 		log.Println(k)
 	},
 }
+
+text := match reply {
+	Ok(Some(user)) => user.Name,
+	Ok(None)       => "nobody",
+	Failed(404, _) => "not found",
+	Failed(_, err) => err.Error(),
+}
 ```
 
 A match expression compares a value with the patterns of its arms, from the first
@@ -639,9 +646,9 @@ to the last, and evaluates the arm of the first one that has the value.
 Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" Expression "{" Arm { Separator Arm } [ Separator ] "}" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | identifier | "(" Name Type ")" | Variant [ "(" Variables ")" ] | Expression .
+Pattern   = "_" | identifier | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Expression .
 Variant   = [ EnumName "." ] identifier .
-Variables = Name { "," Name } | Name { "," Name } Type { "," Name { "," Name } Type } .
+Data      = Pattern | Name Type .
 Name      = identifier | "_" .
 ```
 
@@ -666,30 +673,47 @@ Name      = identifier | "_" .
 | `x`, a name that begins with a lower case letter and that is neither a constant nor `nil` | any value, which is the variable `x` in the arm |
 | `Warn`, `Level.Warn` | that variant of the enum that the value is. The name of the enum is not necessary. |
 | `(x T)` | the same, with the type of the variable. It can have any name here. |
-| `Circle(r)`, `Rect(w, _)` | that variant, whose data are variables in the arm, all of them in order; `_` for one that is not necessary |
-| `Circle(r float64)`, `Rect(w, _ float64)` | the same, with the types of the variables, as the parameters of a function have them |
+| `Circle(r)`, `Rect(1, _)`, `Some(Circle(r))` | that variant, if each one of its data has its pattern. All of them are there, in order. |
+| `Circle(r float64)`, `Rect(w, h float64)` | the same, with the types of the variables, as the parameters of a function have them |
 | `Circle`, for a variant with data | that variant, whatever its data are |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `nil` | `nil`, if the value can be it |
 
+- The data of a variant are patterns like any other, so a name in them follows the same
+  rules: `Key(quit)` compares with `quit` if it is a constant, and has a variable if
+  there is nothing with that name or it is not a constant; `Some(Empty)` has the
+  variant `Empty` of the enum that the data is.
 - An arm with several patterns has the values of all of them, and no variables.
-- The types of the variables are optional: either all the variables of a pattern have
-  one, or none has. They are there for who reads the code, and they change nothing:
-  the type must be the one that the variable has without it, and not another one to
-  which the value could be assigned. [`goty fmt` writes them](#types-that-goty-fmt-writes).
-- `(a * b)` and `T(a * b)`, when they are the only pattern of the arm, are a variable
-  `a` whose type is a pointer, `*b`. To compare with the product of two constants,
-  write it without parentheses, `a * b`, or with the conversion around, `T((a * b))`.
+- The types of the variables are optional. They are there for who reads the code, and
+  they change nothing: the type must be the one that the variable has without it, and
+  not another one to which the value could be assigned. A type is for the variables
+  just before it that have none, as in parameters: in `Rect(w, h float64)` it is that
+  of both, and in `Line(1, w, h float64)`, that of `w` and `h`. `goty fmt`
+  [writes them](#types-that-goty-fmt-writes).
+- `(a * b)` and `Some(a * b)`, when they are the only pattern of the arm, have a
+  variable `a` whose type is a pointer, `*b`. To compare with the product of two
+  constants, write it without parentheses, `a * b`, or with others, `Some((a * b))`.
+- A variant in a pattern cannot be in parentheses, nor can a pattern with the type of a
+  variable in the data of another.
 - After an `if`, the guard is a condition on the values of the pattern: if it is
   false, the next arms have their chance.
 - The variables of a pattern must be used, as any variable of Go.
-- Each constant and each variant can be only once without a guard, and nothing can
-  go after an arm that has all the values.
+- A pattern is an error if one before it without a guard has all its values: the same
+  constant or variant again, `Some(Circle)` after `Some(_)`, or anything after an arm
+  that has all the values. That several patterns together have them is not an error,
+  because an enum can have [other values](#enums-without-data) when the program runs.
 
 A match must have an arm for every value: for each variant if it is an enum, for
 `true` and `false` if it is a boolean, and one for any other value (`_` or a
-variable) in the rest. An arm with a guard does not count. So a new variant is an
-error in each match that does not expect it.
+variable) in the rest. The same goes for the data of each variant: after
+`Some(Circle(_))`, what is missing is each one of the other variants in `Some`, and
+after `Key("a")`, `Key(_)`. An arm with a guard does not count. So a new variant is an
+error in each match that does not expect it, also where it is the data of another
+enum.
+
+goty looks at the combinations of the data of the variants. If they are too many (it
+gives up after 100,000 steps, which no match that somebody writes by hand takes), the
+match needs an arm with `_`.
 
 If the value is not one of the variants, as `Level(7)` or a `nil` `Shape` can be,
 the match panics:
@@ -698,6 +722,9 @@ the match panics:
 panic: goty: match does not cover Level(7)
 panic: goty: match does not cover Shape(<nil>)
 ```
+
+So it does if what is not a variant is in the data of one, and the patterns look at it.
+Then the message has the whole value: `Option[Shape](p.OptionSome[p.Shape]{Value:p.Shape(nil)})`.
 
 ### Type and value
 
@@ -763,6 +790,43 @@ default:
 - A match on an enum without data, or on another value, is a `switch` on the value;
   with guards, a `switch` without a value that has a condition in each `case`. On an
   enum with data, it is a type switch.
+- A pattern with others in its data is a `switch` in a `case` of another one:
+
+```go
+area := match option {
+	Some(Circle(r))  => 3 * r * r,
+	Some(Rect(w, h)) => w * h,
+	Some(Empty)      => 0,
+	None             => -1,
+}
+```
+```go
+var area float64
+switch tmp1 := option.(type) {
+case OptionSome[Shape]:
+	switch tmp2 := tmp1.Value.(type) {
+	case ShapeCircle:
+		r := tmp2.R
+		area = 3 * r * r
+	case ShapeRect:
+		w, h := tmp2.W, tmp2.H
+		area = w * h
+	case ShapeEmpty:
+		area = 0
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Option[Shape](%#v)", option))
+	}
+case OptionNone[Shape]:
+	area = -1
+default:
+	panic(fmt.Sprintf("goty: match does not cover Option[Shape](%#v)", option))
+}
+```
+
+- If the data do not fit in a `switch`, because an arm can leave the value for the next
+  ones, as `Some(Circle(1))` does before `Some(x)`, the arms of that `case` are `if`
+  statements, one after the other, in the order of the source. And if an arm has
+  patterns for several cases, as `Some(Empty), None` does, so is the whole match.
 - If a guard does not fit in the cases, because it has statements of its own or
   because a later arm has several variants, the arms become `if` statements, one
   after the other, in a `switch` that a `break` leaves.
@@ -810,7 +874,8 @@ Besides those of Go for what is in it:
 
 | Error | When |
 |---|---|
-| `match is not exhaustive: missing Warn, Circle (without a guard)` | |
+| `match is not exhaustive: missing Warn, Some(Rect), Circle (without a guard)` | |
+| `match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _` | |
 | `expected '=>', found ...` | |
 | `a statement in an arm of match must be in {}` | |
 | `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, or blocks that return nothing. |
@@ -819,15 +884,15 @@ Besides those of Go for what is in it:
 | `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
-| `a pattern can only give names to the data of a variant: to compare them, use a guard` | `Circle(2)` |
 | `a pattern with variables must be the only one of its arm: x` | |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
-| `missing type of x` | `Circle(r float64, x)` |
 | `a value can have only one variable in a pattern` | `(a, b int)` |
+| `a variant in a pattern cannot be in parentheses` | `(Some(x))` |
+| `a pattern in another cannot be in parentheses` | `Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
 | `non-boolean guard in match expression` | |
-| `duplicate pattern V in match expression` | |
+| `duplicate pattern Some(Circle) in match expression` | A pattern before it has all its values. |
 | `no value gets to this arm of match` | It is after one that has all the values. |
 
 ### Coverage
@@ -842,9 +907,10 @@ A step goes from the value to the arm that runs, through the guards that it trie
 The variables of the pattern are among the local variables. A block with a value that
 is a function literal in the translation is a function for the debugger too.
 
-In the editor, completion offers in the patterns the variants that have no arm, and
-the code action "Add the missing cases" adds an arm for each value that is missing:
-an empty block in a statement, or a call of `panic("unimplemented")`.
+In the editor, completion offers in the patterns the variants that have no arm, also in
+the data of another one, and the code action "Add the missing cases" adds an arm for
+each value that is missing, such as `Some(Rect(_, _))`: an empty block in a statement,
+or a call of `panic("unimplemented")`.
 
 ## Lambdas
 
@@ -1033,7 +1099,8 @@ place for them, and so does the editor when it formats a `.gty` file:
 | and its results | `u => u.Name` | `(u User) string => u.Name` |
 | | `(a, b User) => a.Age - b.Age` | `(a, b User) int => a.Age - b.Age` |
 | Variables of a pattern | `Circle(r) => r * r` | `Circle(r float64) => r * r` |
-| | `Rect(w, _) => w` | `Rect(w, _ float64) => w` |
+| | `Rect(w, h) => w * h` | `Rect(w, h float64) => w * h` |
+| | `Some(Rect(w, _)) => w` | `Some(Rect(w float64, _)) => w` |
 | | `n if n > 2 => n` | `(n int) if n > 2 => n` |
 | Variable with the value of an `if` or a `match` | `x := if c { 1 } else { 2 }` | `var x int = if c { 1 } else { 2 }` |
 | | `var s = match l { ... }` | `var s string = match l { ... }` |

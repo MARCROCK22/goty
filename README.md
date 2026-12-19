@@ -64,6 +64,17 @@ goty's own syntax, so far:
 	}
   ```
 
+  The data of a variant can have patterns too, with as many levels as necessary, and
+  `match` still knows what is missing:
+
+  ```go
+	match event {
+		Key("q", _), Quit              => os.Exit(0),
+		Click(Some(Circle(r float64))) => fmt.Println("a circle of", r),
+		Click(_), Key(_, _)            => {},
+	}
+  ```
+
 - **Lambdas**: `slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))`,
   `(x int) int => x + 1` or `() => { ... }`.
 

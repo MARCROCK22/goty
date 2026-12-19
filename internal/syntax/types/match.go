@@ -193,6 +193,17 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			m.types(v.Type, []ast.Expr{v}, typs)
 			return m.variable(p, v.Name, typs[0], x.valid)
 		}
+		inner := ast.Unparen(p)
+		if call, ok := inner.(*ast.CallExpr); ok {
+			inner = call.Fun
+		}
+		if name, ok := inner.(*ast.Ident); ok && x.variant(name.Name) != nil && check.lookup(name.Name) == nil {
+			check.error(p, InvalidPattern, "a variant in a pattern cannot be in parentheses")
+			if call, ok := ast.Unparen(p).(*ast.CallExpr); ok {
+				m.data(call.Args, nil, nil)
+			}
+			return nil
+		}
 
 	case *ast.CallExpr:
 		switch fun := p.Fun.(type) {
