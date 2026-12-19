@@ -494,7 +494,7 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 	for _, v := range e.Values {
 		var y operand
 		check.expr(nil, &y, v.X)
-		check.assignment(&y, universeAny.Type(), "a value in a string")
+		check.assignment(&y, universeAny.Type(), "a string")
 	}
 	x.mode_ = value
 	x.typ_ = Typ[String]
