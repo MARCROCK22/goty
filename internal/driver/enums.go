@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -12,9 +13,10 @@ import (
 )
 
 // enumNames are the names that say whether the translation of a file depends on
-// the enums of others, when nothing else in it does.
+// the enums of others, or on their default values of parameters, when nothing
+// else in it does.
 type enumNames struct {
-	enums   map[string]bool // that denote them
+	enums   map[string]bool // see transpile.Enums
 	missing map[string]bool // packages that nobody knows if they have some
 }
 
@@ -26,7 +28,7 @@ func (e *enumNames) usedIn(n *transpile.Names) bool { return load.UsesEnums(n, e
 // line.
 func (set *sources) findEnums(finder *load.EnumFinder, files map[string]*transpile.Names, args []string) *enumNames {
 	names, missing := set.findNames(finder, files)
-	if !slices.ContainsFunc(names, func(n *transpile.Names) bool { return len(n.Enums) > 0 }) {
+	if !slices.ContainsFunc(names, (*transpile.Names).Matter) {
 		return &enumNames{missing: missing}
 	}
 	return &enumNames{transpile.Enums(append(names, set.goAliases(args)...)), missing}
@@ -97,7 +99,7 @@ func (set *sources) filesIn(dir string) []string {
 type packageCache struct {
 	path   string // "" if there is no cache
 	finder *load.EnumFinder
-	known  int
+	data   []byte // what is there
 }
 
 // openPackages gives finder the packages in the cache.
@@ -109,21 +111,21 @@ func (set *sources) openPackages(finder *load.EnumFinder) *packageCache {
 	}
 	c.path = filepath.Join(cacheDir(), "packages-"+hex.EncodeToString(h.Sum(nil)))
 	if data, err := os.ReadFile(c.path); err == nil {
-		json.Unmarshal(data, &finder.Packages)
-		if c.known = len(finder.Packages); c.known > 0 {
+		if json.Unmarshal(data, &finder.Packages) == nil {
+			c.data = data
 			touch(c.path)
 		}
 	}
 	return c
 }
 
-// save writes the packages if there are more. Errors do not matter: the cache
+// save writes the packages if they are others. Errors do not matter: the cache
 // only saves time.
 func (c *packageCache) save() {
-	if c.path == "" || len(c.finder.Packages) == c.known {
+	if c.path == "" || len(c.finder.Packages) == 0 {
 		return
 	}
-	if data, err := json.Marshal(c.finder.Packages); err == nil {
+	if data, err := json.Marshal(c.finder.Packages); err == nil && !bytes.Equal(data, c.data) {
 		writeCache(c.path, data)
 	}
 }

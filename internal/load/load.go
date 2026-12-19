@@ -237,6 +237,36 @@ func EnvIn(env []string, dir string) []string {
 
 // goList runs go list.
 func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]listed, error) {
+	return runList[listed](cfg, args, overlay, patterns)
+}
+
+// listedModule is a module in the output of go list -m.
+type listedModule struct {
+	Path, Version, Dir string
+	Main               bool
+	Error              *struct{ Err string }
+	Replace            *listedModule
+}
+
+// listModules returns the modules with the given paths that the main ones use.
+func (cfg *Config) listModules(paths []string) ([]listedModule, error) {
+	return runList[listedModule](cfg, []string{"-m", "-json"}, "", paths)
+}
+
+// goEnv returns the value of a variable of the go command, or "".
+func (cfg *Config) goEnv(name string) string {
+	cmd := exec.Command(cfg.Go, "env", name)
+	cmd.Dir = cfg.Dir
+	cmd.Env = EnvIn(cfg.Env, cfg.Dir)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// runList runs go list, with -e and the flags args, and returns what it prints.
+func runList[T any](cfg *Config, args []string, overlay string, patterns []string) ([]T, error) {
 	args = append([]string{"list", "-e"}, args...)
 	args = append(args, cfg.Flags...)
 	if overlay != "" {
@@ -262,9 +292,9 @@ func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]l
 		}
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	var list []listed
+	var list []T
 	for dec := json.NewDecoder(&stdout); ; {
-		var l listed
+		var l T
 		if err := dec.Decode(&l); err == io.EOF {
 			return list, nil
 		} else if err != nil {
