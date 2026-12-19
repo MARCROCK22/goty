@@ -42,7 +42,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	}
 	l.markAt(s.Pos())
 	if name := l.labels[s]; name != "" {
-		l.label = gen(name+": ", l.offset(s.Pos()))
+		l.pending[s.Pos()] = gen(name+": ", l.offset(s.Pos()))
 	}
 	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) {
 		// A goto statement cannot jump over the variables that the code adds,
@@ -91,6 +91,10 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	case *ast.RangeStmt:
 		l.rangeStmt(s)
 	case *ast.ReturnStmt:
+		if l.arm != nil {
+			l.armReturn(s)
+			return
+		}
 		if l.fn.results != len(s.Results) || !l.distribute(s, s.Results) {
 			l.add(l.simpleStmt(s))
 		}
@@ -280,12 +284,51 @@ func declaredIn(e ast.Expr) map[string]bool {
 				}
 				if a.X != nil {
 					add(a.X)
+				} else {
+					addBlock(a.Body, names)
 				}
 			}
 		}
 	}
 	add(e)
 	return names
+}
+
+// addBlock adds to names those that the statements in b declare.
+func addBlock(b *ast.BlockStmt, names map[string]bool) {
+	add := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok {
+			names[id.Name] = true
+		}
+	}
+	ast.Inspect(b, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE {
+				for _, v := range n.Lhs {
+					add(v)
+				}
+			}
+		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				add(n.Key)
+				add(n.Value)
+			}
+		case *ast.ValueSpec:
+			for _, id := range n.Names {
+				add(id)
+			}
+		case *ast.TypeSpec:
+			add(n.Name)
+		case *ast.Arm:
+			for _, id := range patternVars(n) {
+				add(id)
+			}
+		}
+		return true
+	})
 }
 
 // patternVars returns the names in the patterns of a that can be variables.
@@ -371,7 +414,7 @@ func (l *lowerer) dropsBranches(s *ast.AssignStmt) bool {
 			}
 			return needsType(e.Then.X) || needsType(other)
 		case *ast.MatchExpr:
-			return slices.ContainsFunc(e.Arms, func(arm *ast.Arm) bool { return needsType(arm.X) })
+			return slices.ContainsFunc(e.Arms, func(arm *ast.Arm) bool { return arm.Body != nil || needsType(arm.X) })
 		case *ast.BasicLit:
 			return e.Kind != token.STRING && len(e.Value) > len("1000000000")
 		case *ast.CallExpr, *ast.CompositeLit, *ast.FuncLit, *ast.TryExpr:
@@ -554,7 +597,7 @@ func (l *lowerer) labeled(s *ast.LabeledStmt) {
 		l.stmt(s.Stmt)
 		return
 	}
-	l.label = label
+	l.pending[s.Stmt.Pos()] = label
 	l.stmt(s.Stmt)
 }
 
@@ -586,8 +629,8 @@ func (l *lowerer) jumpsTo(s *ast.LabeledStmt) bool {
 
 // keyword writes the keyword of a statement, at pos, after its label.
 func (l *lowerer) keyword(pos token.Pos, tok token.Token) {
-	l.add(l.label)
-	l.label = nil
+	l.add(l.pending[pos])
+	delete(l.pending, pos)
 	l.copy(pos, pos+token.Pos(len(tok.String())))
 }
 

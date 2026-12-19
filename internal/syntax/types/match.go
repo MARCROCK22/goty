@@ -528,9 +528,9 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 	valid := true
 	check.match(e, func(arm *ast.Arm) {
 		if arm.Body != nil {
-			check.error(inNode(arm.Body, arm.Body.Lbrace), InvalidMatchArm, "an arm of match cannot be a block if the match is used as a value")
-			check.stmt(0, arm.Body)
-			valid = false
+			list, ok := check.armBlock(T, arm.Body)
+			values = append(values, list...)
+			valid = valid && ok
 			return
 		}
 		v := new(operand)
@@ -545,12 +545,70 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 		values = append(values, v)
 	})
 	if values == nil && valid && len(e.Arms) > 0 {
-		check.error(e, InvalidMatchArm, "the match expression has no value: all its arms are calls of panic")
+		check.error(e, InvalidMatchArm, "the match expression has no value: none of its arms has one")
 	}
 	check.branches(x, e, values)
 	if x.isValid() {
 		check.recordMatch(e, false)
 	}
+}
+
+// An armBlock is the block of an arm of a match expression that is used as a
+// value. It is like the body of a function, but for the calls with a "?" in it:
+// a return statement gives the arm its value.
+type armBlock struct {
+	target *target
+	values []*operand  // of the return statements
+	open   []*openExpr // the expressions in them, whose type depends on where the match expression is
+	failed bool        // an error was reported
+}
+
+// armBlock type-checks the block of an arm, and returns the values that it can
+// give. ok is false if an error was reported.
+func (check *Checker) armBlock(T *target, body *ast.BlockStmt) (values []*operand, ok bool) {
+	b := &armBlock{target: T}
+	around, hasLabel := check.arm, check.hasLabel
+	defer func() { check.arm, check.hasLabel = around, hasLabel }()
+	check.arm, check.hasLabel = b, false
+
+	check.stmt(0, body)
+	if check.hasLabel {
+		check.labels(body)
+	}
+	if body.Rbrace.IsValid() && !check.isTerminating(body, "") {
+		check.error(atPos(body.Rbrace), MissingReturn, "missing return")
+		b.failed = true
+	}
+	if check.sig == nil && around == nil {
+		check.armScopes = append(check.armScopes, check.scope)
+	}
+	check.openExprList = append(check.openExprList, b.open...)
+	return b.values, !b.failed
+}
+
+// armReturn type-checks a return statement in the block of an arm. The statement
+// around the match expression is the one that can give a type to the value.
+func (check *Checker) armReturn(s *ast.ReturnStmt) {
+	b := check.arm
+	if len(s.Results) != 1 {
+		check.use(s.Results...)
+		at := positioner(s)
+		if len(s.Results) > 0 {
+			at = s.Results[0]
+		}
+		check.errorf(at, WrongResultCount, "a return statement in an arm of match has one value, that of the arm, and not %d", len(s.Results))
+		b.failed = true
+		return
+	}
+	first := len(check.openExprList)
+	v := new(operand)
+	check.rawExpr(b.target, v, s.Results[0], nil, false)
+	check.exclude(v, 1<<novalue|1<<builtin|1<<typexpr)
+	check.singleValue(v)
+	b.failed = b.failed || !v.isValid()
+	b.values = append(b.values, v)
+	b.open = append(b.open, check.openExprList[first:]...)
+	check.openExprList = check.openExprList[:first]
 }
 
 // isPanicCall reports whether e is a call of the predeclared function panic.

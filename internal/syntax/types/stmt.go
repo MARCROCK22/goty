@@ -420,6 +420,11 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		}(check.scope)
 	}
 
+	if s, ok := s.(*ast.ReturnStmt); ok && check.arm != nil { // goty:
+		check.armReturn(s)
+		return
+	}
+
 	// process collected function literals before scope changes
 	defer check.finishStmt(len(check.delayed), len(check.openExprList), check.errors) // goty: it was processDelayed
 
@@ -546,10 +551,6 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("defer", s.Call)
 
 	case *ast.ReturnStmt:
-		if check.sig == nil { // goty: in a match expression outside functions, whose arms cannot be blocks
-			check.use(s.Results...)
-			return
-		}
 		if r := check.lambdaResults[check.sig]; r != nil { // goty:
 			check.lambdaReturn(r, s)
 			return

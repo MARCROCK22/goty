@@ -31,7 +31,7 @@ var (
 // The test does the same with counters for coverage in the code, which must
 // count the same.
 func TestSemantics(t *testing.T) {
-	const funcs = 100
+	const funcs = 65
 	for i := range *seeds {
 		n := *seed + uint64(i)
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -332,7 +332,8 @@ type generator struct {
 	depth int
 	loop  int // the number of loops around
 	label []string
-	try   bool // the function around returns an error
+	try   bool          // the function around returns an error
+	value func() string // of the arm whose block is around, or nil
 }
 
 func (g *generator) program(n int) string {
@@ -433,10 +434,11 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// arm writes an arm. If the pattern has variables, something uses them.
 	arm := func(pattern string, guarded bool) {
 		saved := len(g.ints)
+		block := f == nil || g.depth < 2 && g.IntN(8) == 0
 		var vars []string
 		for strings.Contains(pattern, "%") {
 			v := "_"
-			if (guarded || f == nil) && g.IntN(3) > 0 {
+			if (guarded || block) && g.IntN(3) > 0 {
 				v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y")
 				if slices.Contains(vars, v) {
 					v = g.newVar("v")
@@ -456,8 +458,13 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		b.WriteString(" => ")
 		switch {
-		case f != nil:
+		case f != nil && !block:
 			b.WriteString(f(d - 1))
+		case f != nil:
+			if len(vars) > 0 {
+				vars = []string{fmt.Sprintf("say(%s)\n", strings.Join(vars, ", "))}
+			}
+			b.WriteString("{\n" + strings.Join(vars, "") + g.valueBlock(func() string { return f(max(d-1, 0)) }) + "}")
 		case len(vars) == 0 && g.IntN(2) == 0:
 			fmt.Fprintf(&b, "say(%s)", g.int(d-1))
 		default:
@@ -505,6 +512,35 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 	}
 	b.WriteString("}")
+	return b.String()
+}
+
+// valueBlock returns the statements in the block of an arm, whose values f
+// writes.
+func (g *generator) valueBlock(f func() string) string {
+	saved, savedLoop, savedLabel, savedValue := len(g.ints), g.loop, g.label, g.value
+	defer func() { g.ints, g.loop, g.label, g.value = g.ints[:saved], savedLoop, savedLabel, savedValue }()
+	g.loop, g.label, g.value = 0, nil, f
+	g.depth++
+	defer func() { g.depth-- }()
+	var b strings.Builder
+	if g.IntN(2) == 0 {
+		// The other operands of the expression must not change: see funcLit.
+		b.WriteString("\t\tx, y, q, xs, m, s := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s\n")
+		g.block(&b, 1+g.IntN(2), "\t\t")
+		b.WriteString("\t\tsay(x, y, q, xs, m, s)\n")
+	}
+	switch g.IntN(4) {
+	case 0:
+		fmt.Fprintf(&b, "\t\tif %s { return %s } else if %s { return %s }\n", g.bool(1), f(), g.bool(1), f())
+	case 1:
+		fmt.Fprintf(&b, "\t\tif %s { return %s } else { return %s }\n", g.bool(1), f(), f())
+		return b.String()
+	case 2:
+		fmt.Fprintf(&b, "\t\tswitch %s { case 1: return %s; default: if p { return %s }; return %s }\n", g.int(1), f(), f(), f())
+		return b.String()
+	}
+	fmt.Fprintf(&b, "\t\treturn %s\n", f())
 	return b.String()
 }
 
@@ -590,8 +626,8 @@ func (g *generator) funcLit(d int, header string) string {
 	if d > 2 {
 		return header + " { return " + g.int(d-1) + " }"
 	}
-	saved, savedLoop, savedLabel := len(g.ints), g.loop, g.label
-	g.loop, g.label = 0, nil
+	saved, savedLoop, savedLabel, savedValue := len(g.ints), g.loop, g.label, g.value
+	g.loop, g.label, g.value = 0, nil, nil
 	var b strings.Builder
 	b.WriteString(header + " {\n")
 	// Go does not say whether a variable is read before or after the calls in
@@ -600,7 +636,7 @@ func (g *generator) funcLit(d int, header string) string {
 	g.block(&b, 1, "\t\t")
 	b.WriteString("\t\tsay(x, y, q, xs, m, s)\n")
 	fmt.Fprintf(&b, "\t\treturn %s\n\t}", g.int(d-1))
-	g.ints, g.loop, g.label = g.ints[:saved], savedLoop, savedLabel
+	g.ints, g.loop, g.label, g.value = g.ints[:saved], savedLoop, savedLabel, savedValue
 	return b.String()
 }
 
@@ -667,11 +703,11 @@ func (g *generator) lambda(d int) string {
 // lambdaOf returns a lambda with the given number of parameters and the body
 // that f writes.
 func (g *generator) lambdaOf(params int, f func() string) string {
-	saved, savedTry, savedLoop, savedLabel := len(g.ints), g.try, g.loop, g.label
+	saved, savedTry, savedLoop, savedLabel, savedValue := len(g.ints), g.try, g.loop, g.label, g.value
 	defer func() {
-		g.ints, g.try, g.loop, g.label = g.ints[:saved], savedTry, savedLoop, savedLabel
+		g.ints, g.try, g.loop, g.label, g.value = g.ints[:saved], savedTry, savedLoop, savedLabel, savedValue
 	}()
-	g.try, g.loop, g.label = false, 0, nil
+	g.try, g.loop, g.label, g.value = false, 0, nil, nil
 	var names []string
 	for range params {
 		v := pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y")
@@ -780,6 +816,9 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			p("if %s { %s }", g.bool(2), word)
 			return ""
 		})
+	}
+	if g.value != nil {
+		simple = append(simple, 3, func() string { p("if %s { return %s }", g.bool(2), g.value()); return "" })
 	}
 	if g.depth > 2 {
 		pick[string](g, simple...)

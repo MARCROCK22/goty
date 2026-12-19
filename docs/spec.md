@@ -604,6 +604,17 @@ kind := match code {
 	_             => "other",
 }
 
+area := match shape {
+	Circle(r) => 3.14 * r * r,
+	Rect(w, h) => {
+		if w < 0 || h < 0 {
+			return 0
+		}
+		return w * h
+	},
+	Empty => 0,
+}
+
 match event {
 	Click(x, y) if x < 0 || y < 0 => {},
 	Click(x, y)                   => draw(x, y),
@@ -689,13 +700,37 @@ panic: goty: match does not cover Shape(<nil>)
 
 - The value is evaluated once, before the patterns. Then, only the guards that are
   reached and the arm of the value are.
-- Used as a value, each arm has one expression, and the type follows the rules of
-  the [if expression](#type-and-value), with arms in the place of branches. An arm
+- Used as a value, each arm has one expression, or a [block](#blocks-with-a-value)
+  that returns its value. The type follows the rules of the
+  [if expression](#type-and-value), with arms in the place of branches, and with the
+  values of all the `return` statements of a block as the values of its arm. An arm
   can be a call of `panic`, which has no value.
 - As a statement, an arm is an expression that can be a statement, such as a call,
   or a block in braces, which can have any statement. `return`, `continue` and
   labels work as in a `switch`; a `break` without a label is for the statement around
   the match if it is a loop, and not for the match.
+
+### Blocks with a value
+
+In a match used as a value, the block of an arm is like the body of a function that
+has one result:
+
+- `return v` gives the arm its value. It does not leave the function around the
+  match: `A => e` and `A => { return e }` are the same.
+- It must end in a `return` statement, or in another one after which nothing runs,
+  such as a call of `panic` or an `if` whose branches both end so. The rule is that of
+  Go for functions with results.
+- A `break`, `continue` or `goto` in the block cannot leave it, and its labels are its
+  own.
+- A deferred call runs at the end of the block, and `recover` is as in a function of
+  its own.
+
+Only `?` leaves the block: it returns the error from the function around, as in any
+other arm, after the deferred calls of the block.
+
+In a match that is a statement, a block has no value, and `return` is for the
+function around. In a lambda, `x => match x { A => { return 1 }, _ => 2 }` uses the
+match as its value if the lambda has a result.
 
 ### Translation
 
@@ -731,6 +766,40 @@ default:
 - As with an if expression, a match whose value is all that a statement needs
   (`return match ...`, `x = match ...`) goes around it, and in any other place its
   value is in a variable.
+- The statements of a block with a value go where the arm is, and its `return`
+  statements store the value; those that are not the last thing in the block have a
+  `break` after that:
+
+```go
+area := match s {
+	Rect(w, h) => {
+		if w < 0 {
+			return 0
+		}
+		return w * h
+	},
+	_ => 1,
+}
+```
+```go
+var area float64
+switch tmp1 := s.(type) {
+case ShapeRect:
+	w, h := tmp1.W, tmp1.H
+	if w < 0 {
+		area = 0
+		break
+	}
+	area = w * h
+default:
+	area = 1
+}
+```
+
+- If that is not enough, the block is the body of a function literal, called there:
+  if it has labels, `goto`, `defer` or `recover`, or a `return` in a loop or in another
+  statement that a `break` would leave. If there is a `?` in it, the function literal
+  has an error as its second result, which the function around returns.
 
 ### Errors
 
@@ -741,8 +810,9 @@ Besides those of Go for what is in it:
 | `match is not exhaustive: missing Warn, Circle (without a guard)` | |
 | `expected '=>', found ...` | |
 | `a statement in an arm of match must be in {}` | |
-| `an arm of match cannot be a block if the match is used as a value` | |
-| `the match expression has no value: all its arms are calls of panic` | |
+| `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, or blocks that return nothing. |
+| `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
+| `missing return` | The block of an arm whose match has a value can get to its end. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
 | `a pattern can only give names to the data of a variant: to compare them, use a guard` | `Circle(2)` |
@@ -759,12 +829,14 @@ Besides those of Go for what is in it:
 ### Coverage
 
 With `-cover`, each arm with an expression is a block with one statement, from the
-`=>` to its end. The body of an arm with a block is measured as any block.
+`=>` to its end. The body of an arm with a block is measured as any block, and so is
+one with a value, also if it is a function literal in the translation.
 
 ### Debugger and editor
 
 A step goes from the value to the arm that runs, through the guards that it tries.
-The variables of the pattern are among the local variables.
+The variables of the pattern are among the local variables. A block with a value that
+is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, and
 the code action "Add the missing cases" adds an arm for each value that is missing:

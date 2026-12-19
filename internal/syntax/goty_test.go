@@ -172,6 +172,8 @@ func TestParseMatch(t *testing.T) {
 		isGo bool   // it has no syntax of goty, even if it seems so
 	}{
 		{src: `match s { Circle(r) => r; Rect(w, h) => w * h }`},
+		{src: `match s { Circle(r) => { return r }; Rect(w, h) => { if w > h { return w }; return h } }`},
+		{src: `1 + match s { Circle(r) => { return r }, _ => 0 }`},
 		{src: "match s {\n\tCircle(r) => r\n\tRect(w, h) => w * h\n}"},
 		{src: "match s {\n\tCircle(r) => r,\n\tRect(w, h) =>\n\t\tw * h,\n}"},
 		{src: `match n { 200, 201 => "ok"; c if c >= 500 => "bad"; _ => "?" }`},
@@ -313,6 +315,9 @@ func TestParseLambda(t *testing.T) {
 		{src: `func() { return a => b, c }`, want: `func() { return LAMBDA(a) { b }, c }`},
 		{src: `func() { a <- b => c }`, want: `func() { a <- LAMBDA(b) { c } }`},
 		{src: `func() { (a) <- b => c; (a[1]) <- b => c; (a[1])[2] <- b => c }`, want: `func() { (a) <- LAMBDA(b) { c }; (a[1]) <- LAMBDA(b) { c }; (a[1])[2] <- LAMBDA(b) { c } }`},
+		{src: `(a) * () => { return b }()`, want: `(a) * LAMBDA() { return b }()`},
+		{src: `(a) * (b, c) => { return b }(1, 2)`, want: `(a) * LAMBDA(b, c) { return b }(1, 2)`},
+		{src: `(a int) *(T) => b`, want: `LAMBDA(a int) *(T) { b }`},
 
 		// What is not a lambda.
 		{src: `(a)`, isGo: true},

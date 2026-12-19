@@ -447,6 +447,66 @@ var top = match f2(1) { 1 => hit(54, "a"), _ => hit(55, "b") }
 func f2(n int) int { return hit(56, n) }
 `
 
+// blockCoverage is like ifExprCoverage, with the blocks of match expressions that
+// have a value, in place and in function literals.
+const blockCoverage = `package m
+
+enum Level { Low, Mid, High }
+
+func f(n int, ok bool) (r int, err error) {
+	l := hit(1, Level(n%3))
+	x := match l {
+		Low => { return hit(2, 1) }
+		Mid => {
+			hit(3, 0)
+			if ok {
+				return hit(4, 2)
+			}
+			hit(5, 0)
+			return hit(6, 3)
+		}
+		High => { if ok { return hit(7, 4) } else { hit(8, 0) }; return hit(9, 5) }
+	}
+	hit(10, 0)
+	y := hit(11, 1) + match x {
+		1 => {
+			for i := range 3 {
+				hit(12, 0)
+				if i == 1 { return hit(13, i) }
+			}
+			return hit(14, 0)
+		}
+		2 => { defer hit(15, 0); odd(hit(16, n+x))? hit(17, "a"); hit(18, 0); return hit(19, 2) }
+		3 => { hit(20, 0); return odd(hit(21, n+x))? hit(22, "b") }
+		_ => match ok { true => { hit(23, 0); return hit(24, 3) }, _ => hit(25, 4) }
+	}
+	for i := 0; i < (match l { Low => { hit(26, 0); return 1 }, _ => { return hit(27, 2) } }); i++ {
+		hit(28, 0)
+	}
+	if (match l { Low => { return hit(29, true) }, _ => { if ok { return hit(30, false) }; return hit(31, true) } }) {
+		hit(32, 0)
+	}
+	each := (a int) => match a { 1 => { return hit(33, 1) }, _ => { hit(34, 0); return 2 } }
+	hit(35, each(1) + each(2) + each(3))
+	return match l { Low => { if ok { return hit(36, 1) }; return hit(37, 2) }, _ => { return hit(38, y) } }, nil
+}
+
+var top = match use() { 1 => { hit(39, 0); return 1 }, _ => { return hit(40, 2) } }
+
+func use() int { return 1 }
+
+type none struct{}
+
+func (none) Error() string { return "none" }
+
+func odd(n int) (int, error) {
+	if n%2 == 0 {
+		return 0, none{}
+	}
+	return hit(41, n), nil
+}
+`
+
 // lambdaCoverage is like ifExprCoverage, with lambdas: the body of each one is a
 // block, whose code runs when the lambda is called.
 const lambdaCoverage = `package m
@@ -516,6 +576,8 @@ func odd(n int) (int, error) {
 `
 
 func TestCoverageLambda(t *testing.T) { checkCoverage(t, lambdaCoverage, 34, "33") }
+
+func TestCoverageMatchBlocks(t *testing.T) { checkCoverage(t, blockCoverage, 41) }
 
 func TestCoverageMatch(t *testing.T) { checkCoverage(t, matchCoverage, 57, "11", "15") }
 

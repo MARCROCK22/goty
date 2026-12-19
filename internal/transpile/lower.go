@@ -79,10 +79,12 @@ type lowerer struct {
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
 	labels   map[ast.Stmt]string         // the names of the labels to add to statements
+	pending  map[token.Pos]code          // the labels to write before the keywords at those places
 	methods  map[*ast.FuncDecl]*types.EnumMethod
-	uses     []ast.Expr        // the variants of enums, in the order of the source
-	bare     map[ast.Expr]bool // those that get their type from where they are
-	hiding   []string          // the names of the variables that the statement being written declares
+	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
+	uses     []ast.Expr              // the variants of enums, in the order of the source
+	bare     map[ast.Expr]bool       // those that get their type from where they are
+	hiding   []string                // the names of the variables that the statement being written declares
 	imports  []addedImport
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
 	aliases  []string                // declarations to add at the end of the file
@@ -92,11 +94,11 @@ type lowerer struct {
 	added     []string // the names of functions and methods that are not in the source
 
 	fn       *function // around the code; nil outside functions
+	arm      *armBlock // around the code in the function, or nil
 	closures bool      // there is no statement around the code
 	errName  string    // the name for errors in the declaration; empty if it has none yet
 	errTaken bool      // it cannot be err
 	errs     int       // the number of other names for errors made in the declaration
-	label    code      // the label to write before the next for, switch or select
 
 	problems []*lowerError // in an Editor translation, which goes on after them
 }
@@ -130,7 +132,9 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
 		labels:   make(map[ast.Stmt]string),
+		pending:  make(map[token.Pos]code),
 		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
+		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
 	}
 	defer func() {
@@ -299,9 +303,13 @@ func (l *lowerer) inspect() {
 	var labels []func()                                       // to call at the end
 	ast.Inspect(l.AST, func(n ast.Node) bool {
 		if n == nil {
-			switch stack[len(stack)-1].(type) {
+			switch n := stack[len(stack)-1].(type) {
 			case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
 				funcs = funcs[:len(funcs)-1]
+			case *ast.BlockStmt:
+				if l.blocks[n] {
+					funcs = funcs[:len(funcs)-1]
+				}
 			}
 			stack = stack[:len(stack)-1]
 			return true
@@ -362,7 +370,7 @@ func (l *lowerer) inspect() {
 			// A label stays at the loop it is for. If there are also goto
 			// statements to it, they need one before what moves out of the
 			// loop statement.
-			fn, body := funcs[len(funcs)-1], innermostBody(stack)
+			fn, body := funcs[len(funcs)-1], l.innermostBody(stack)
 			labels = append(labels, func() {
 				name := n.Label.Name
 				if body != nil && l.hoists[n.Stmt] && fn.gotos[name] && fn.others[name] {
@@ -375,9 +383,26 @@ func (l *lowerer) inspect() {
 			l.changes[n] = true
 		case *ast.Arm:
 			declare(patternVars(n)...)
+		case *ast.BlockStmt:
+			if l.blocks[n] {
+				funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
+			}
+		case *ast.ReturnStmt:
+			if body := l.innermostBody(stack); body != nil && l.blocks[body] {
+				for _, n := range stack {
+					l.changes[n] = true
+				}
+			}
 		case *ast.MatchExpr:
 			l.needTypes()
 			l.mark(stack)
+			if !l.isMatchStmt(n) {
+				for _, a := range n.Arms {
+					if a.Body != nil {
+						l.blocks[a.Body] = true
+					}
+				}
+			}
 		case *ast.IfExpr:
 			l.mark(stack)
 		case *ast.TryExpr:
@@ -431,6 +456,10 @@ func (l *lowerer) labelBreak(stack []ast.Node) {
 		switch n := stack[i].(type) {
 		case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
 			return
+		case *ast.BlockStmt:
+			if l.blocks[n] {
+				return // an error
+			}
 		case *ast.MatchExpr:
 			inMatch = true
 		case *ast.ForStmt, *ast.RangeStmt, *ast.SelectStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt:
@@ -454,10 +483,15 @@ func (l *lowerer) labelBreak(stack []ast.Node) {
 	}
 }
 
-// innermostBody returns the body of the innermost function in stack.
-func innermostBody(stack []ast.Node) *ast.BlockStmt {
+// innermostBody returns the body of the innermost function in stack, or the block
+// of an arm, if it is like one.
+func (l *lowerer) innermostBody(stack []ast.Node) *ast.BlockStmt {
 	for i := len(stack) - 1; i >= 0; i-- {
 		switch n := stack[i].(type) {
+		case *ast.BlockStmt:
+			if l.blocks[n] {
+				return n
+			}
 		case *ast.FuncDecl:
 			return n.Body
 		case *ast.FuncLit:
@@ -480,6 +514,10 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 			return true
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
+		case *ast.BlockStmt:
+			if l.blocks[n] && n != body {
+				return false
+			}
 		case *ast.BranchStmt:
 			if n.Tok == token.GOTO && n.Label.Name == label {
 				l.gotos[n] = name
@@ -561,14 +599,19 @@ func (l *lowerer) mark(stack []ast.Node) {
 // typeOf returns the type of an expression, as code to declare a variable with
 // it at the place of the expression.
 func (l *lowerer) typeOf(e ast.Expr) code {
-	what := "cannot name the type of this if expression"
 	if x := branching(e); x != nil {
 		if c, ok := l.known[x]; ok {
 			return c.repeat()
 		}
-		if _, ok := x.(*ast.MatchExpr); ok {
-			what = "cannot name the type of this match expression"
-		}
+	}
+	return l.typeAt(e, e.Pos())
+}
+
+// typeAt returns the type of an expression, as code for the place pos.
+func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
+	what := "cannot name the type of this if expression"
+	if _, ok := branching(e).(*ast.MatchExpr); ok {
+		what = "cannot name the type of this match expression"
 	}
 	info := l.needTypes()
 	t := info.TypeOf(e)
@@ -578,7 +621,7 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 	text := ""
 	if t != nil && t != types.Typ[types.UntypedNil] {
 		var err *lowerError
-		text, err = l.typeText(types.Default(t), e.Pos(), what, "assign it to a variable declared with a type that you can name")
+		text, err = l.typeText(types.Default(t), pos, what, "assign it to a variable declared with a type that you can name")
 		if err != nil {
 			l.problem(err)
 		}
@@ -587,7 +630,7 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 		l.failed()
 		text = "any"
 	}
-	return gen(text, l.offset(e.Pos()))
+	return gen(text, l.offset(pos))
 }
 
 // needTypes returns what the type checker knows of the package. If it has not
@@ -719,9 +762,9 @@ func newFunction(typ *ast.FuncType) *function {
 // inFunction calls write to write the code of the function fn. body is its
 // body, or nil if it is an expression.
 func (l *lowerer) inFunction(fn *function, body *ast.BlockStmt, write func()) {
-	savedFn, savedClosures, savedLabel := l.fn, l.closures, l.label
-	defer func() { l.fn, l.closures, l.label = savedFn, savedClosures, savedLabel }()
-	l.fn, l.closures, l.label = fn, false, nil
+	savedFn, savedArm, savedClosures := l.fn, l.arm, l.closures
+	defer func() { l.fn, l.arm, l.closures = savedFn, savedArm, savedClosures }()
+	l.fn, l.arm, l.closures = fn, nil, false
 	if body != nil {
 		ast.Inspect(body, func(n ast.Node) bool {
 			switch n := n.(type) {

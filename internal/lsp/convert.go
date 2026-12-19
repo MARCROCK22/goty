@@ -120,7 +120,7 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 	info := t.Info
 	err, ok := info.ObjectOf(c.err().(*ast.Ident)).(*types.Var)
 	if !ok || !isErrorType(err.Type()) || err.Parent() == t.Pkg.Scope() || err.Parent() == types.Universe ||
-		!c.callReturnsError(info) || !c.returnsZeros(info) || !c.canDrop(info, err) {
+		!c.callReturnsError(info) || c.inValue(info) || !c.returnsZeros(info) || !c.canDrop(info, err) {
 		return nil
 	}
 	context, ok := c.context(info, file, src, err)
@@ -194,6 +194,22 @@ func (c *errorCheck) callReturnsError(info *types.Info) bool {
 	default:
 		return len(c.assign.Lhs) == 1 && isErrorType(t)
 	}
+}
+
+// inValue reports whether the code is in the block of an arm whose match has a
+// value: its return statements do not leave the function, as a "?" does.
+func (c *errorCheck) inValue(info *types.Info) bool {
+	for _, n := range slices.Backward(c.stack) {
+		switch n := n.(type) {
+		case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.MatchExpr:
+			if stmt, ok := info.Matches[n]; ok && !stmt {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // function returns the innermost function around the code, with its results, if

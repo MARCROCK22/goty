@@ -45,11 +45,17 @@ goty's own syntax, so far:
   missing:
 
   ```go
-	enum Shape { Circle(r float64); Empty }
+	enum Shape { Circle(r float64); Rect(w, h float64); Empty }
 
 	var area float64 = match shape {
 		Circle(r float64) => math.Pi * r * r,
-		Empty             => 0,
+		Rect(w, h float64) => {
+			if w < 0 || h < 0 {
+				return 0 // the value of the arm
+			}
+			return w * h
+		},
+		Empty => 0,
 	}
   ```
 

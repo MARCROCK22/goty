@@ -570,7 +570,11 @@ func (l *lookahead) typ() bool {
 		l.next()
 		return l.typ()
 	case token.LPAREN:
-		return l.group()
+		if l.next(); !l.typ() || l.tok != token.RPAREN {
+			return false
+		}
+		l.next()
+		return true
 	case token.LBRACK:
 		return l.group() && l.typ()
 	case token.MAP:
@@ -593,7 +597,7 @@ func (l *lookahead) typ() bool {
 		}
 		switch l.tok {
 		case token.IDENT, token.MUL, token.LPAREN, token.LBRACK, token.MAP, token.ARROW, token.CHAN, token.FUNC, token.STRUCT, token.INTERFACE:
-			return l.typ()
+			return l.results()
 		}
 		return true
 	case token.STRUCT, token.INTERFACE:
@@ -601,6 +605,14 @@ func (l *lookahead) typ() bool {
 		return l.tok == token.LBRACE && l.group()
 	}
 	return false
+}
+
+// results is typ for the results of a function, which can be several.
+func (l *lookahead) results() bool {
+	if l.tok == token.LPAREN {
+		return l.group()
+	}
+	return l.typ()
 }
 
 // parseResult parses what is after the arrow of what, an arm of match or a
@@ -707,7 +719,7 @@ func (p *parser) startsLambda() bool {
 		return false
 	}
 	l = p.look()
-	return l.group() && (l.isArrow() || l.typ() && l.isArrow())
+	return l.group() && (l.isArrow() || l.results() && l.isArrow())
 }
 
 // afterParam has the tokens that can come after the name of the first parameter

@@ -79,6 +79,7 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		Implicits: make(map[ast.Node]types.Object),
 		Scopes:    make(map[ast.Node]*types.Scope),
 		Lambdas:   make(map[*ast.LambdaExpr]*types.Signature),
+		Matches:   make(map[*ast.MatchExpr]bool),
 	}
 	var errs []error
 	conf := types.Config{Importer: stubs{fset}, Error: func(err error) { errs = append(errs, err) }}
@@ -281,6 +282,15 @@ func TestConvert(t *testing.T) {
 		{"another function's, in a lambda", `func f() error { var err error; g := () => { err = e(); if| err != nil { return err }; return nil }; use(g); return err }`, same},
 		{"a lambda before", `func f() error { var err error; defer () => { use(err) }(); err = e(); if| err != nil { return err }; return nil }`, same},
 		{"a variable of a lambda", `func f() error { var x int; defer (() => use(x))(); x, err := v(); if| err != nil { return err }; return nil }`, same},
+
+		// The blocks of match.
+		{"in a match", `func f(n int) error { match n { 1 => { err := e(); if| err != nil { return err }; use() }, _ => {} }; return nil }`,
+			`func f(n int) error { match n { 1 => { e()?; use() }, _ => {} }; return nil }`},
+		{"in a match with a value", `func f(n int) error { return match n { 1 => { err := e(); if| err != nil { return err }; return nil }, _ => nil } }`, same},
+		{"in a match in one with a value", `func f(n int) error { return match n { 1 => { match n { _ => { err := e(); if| err != nil { return err } } }; return nil }, _ => nil } }`, same},
+		{"in a match with a value in another", `func f(n int) error { match n { 1 => { x := match n { _ => { err := e(); if| err != nil { return err }; return nil } }; use(x) }, _ => {} }; return nil }`, same},
+		{"in a closure in a match with a value", `func f(n int) error { return match n { 1 => { return func() error { err := e(); if| err != nil { return err }; return nil }() }, _ => nil } }`,
+			`func f(n int) error { return match n { 1 => { return func() error { e()?; return nil }() }, _ => nil } }`},
 
 		// Comments.
 		{"comment after the call", "func f() error {\n\terr := e() // c\n\tif| err != nil {\n\t\treturn err\n\t}\n\t// d\n\treturn nil\n}",
