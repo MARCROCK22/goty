@@ -54,3 +54,12 @@ func find(a *account) *account { return a?.owner ?? a }
 const depth = 3
 
 func visit(a *account, max int = depth, mark rune = '-', by *user = nil) bool { return a == nil }
+
+func visitAll(list []*account) {
+	for i, a := range list {
+		visit(a, mark: '+', max: i+depth)
+		sortBy(list, less: (x, y *account) bool => x.owner == y, first: last(m: move.Step(count: 2, of: figure.Blank)))
+	}
+}
+
+func sortBy(list []*account, less func(x, y *account) bool, first user) {}
