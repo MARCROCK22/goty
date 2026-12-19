@@ -285,13 +285,20 @@ func (l *lowerer) mayBeZero(e ast.Expr) bool {
 	case *ast.MatchExpr:
 		return slices.ContainsFunc(e.Arms, func(a *ast.Arm) bool { return a.X == nil || l.mayBeZero(a.X) })
 	case *ast.BasicLit:
-		v := constant.MakeFromLiteral(e.Value, e.Kind, 0)
-		return v.Kind() == constant.Unknown || constant.Sign(v) <= 0
+		return !isPositive(constant.MakeFromLiteral(e.Value, e.Kind, 0))
 	case nil, *ast.BadExpr:
 		return true
 	}
 	v := l.needTypes().Types[e].Value
-	return v != nil && (v.Kind() == constant.Unknown || constant.Sign(v) <= 0)
+	return v != nil && !isPositive(v)
+}
+
+func isPositive(v constant.Value) bool {
+	switch v.Kind() {
+	case constant.Int, constant.Float, constant.Complex:
+		return constant.Sign(v) > 0
+	}
+	return false // an error
 }
 
 // operandType returns the type of the place where the operand i of s goes: see
