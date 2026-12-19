@@ -35,7 +35,7 @@ func TestExportedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := regexp.MustCompile(`^(enum|hidden_types|if_expr|lambda|match|try)`)
+	named := regexp.MustCompile(`^(default|enum|hidden_types|if_expr|lambda|match|nil|try)`)
 	var exported atomic.Int32
 	t.Cleanup(func() {
 		if n := exported.Load(); n < 10 && !t.Failed() {

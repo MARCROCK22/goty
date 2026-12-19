@@ -1,0 +1,48 @@
+# goty fmt puts spaces around the "=" of default values, and changes neither the calls
+# nor the values.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package m
+
+import "time"
+
+func connect(host string,port int=80,  wait time.Duration  =  2*time.Second, options   *int=nil, names ...string)   {
+	connect( "a" )
+	connect("a",1 , )
+}
+
+func long(
+	a int=1, // the first
+	bcd string= "b", // the second
+	ef  uint8 ='c',
+) {}
+
+type T struct{}
+
+func (t T) Do(n  int=1+2 *3, f func(int)int=nil) { t.Do(); t.Do(1,x=>x) }
+-- want/stdout --
+a.gty
+-- after/a.gty --
+package m
+
+import "time"
+
+func connect(host string, port int = 80, wait time.Duration = 2*time.Second, options *int = nil, names ...string) {
+	connect("a")
+	connect("a", 1)
+}
+
+func long(
+	a int = 1, // the first
+	bcd string = "b", // the second
+	ef uint8 = 'c',
+) {
+}
+
+type T struct{}
+
+func (t T) Do(n int = 1+2*3, f func(int) int = nil) { t.Do(); t.Do(1, (x int) int => x) }

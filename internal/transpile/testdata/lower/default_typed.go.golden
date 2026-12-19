@@ -140,11 +140,13 @@ func calls(ok bool, c *Conn) (err error) {
 	Dial( /* host */ "a" /* no port */, port, 30*time.Second)
 	Dial(
 		"a", // the host
-		port, 30*time.Second)
+		port, 30*time.Second,
+	)
 	Dial(
 		"a",
 		1, /* no timeout */
-		30*time.Second)
+		30*time.Second,
+	)
 	Max(math.MaxInt64, bits.UintSize)
 	Max(math.MaxInt64, bits.UintSize)
 	_ = (Max)(math.MaxInt64, bits.UintSize)

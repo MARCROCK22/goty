@@ -1,0 +1,66 @@
+# The errors of the calls talk about what is in the source, with all the parameters.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- calls/calls.gty --
+package calls
+
+import "example.com/m/lib"
+
+type Connecter interface{ Connect(host string, port int) }
+
+func two() (string, int) { return "a", 1 }
+
+func connect(host string, port int = 80, wait ...int) {}
+
+func calls(c Connecter, s lib.Server) {
+	connect()
+	connect("a", "b")
+	connect(1)
+	c.Connect("a")
+	lib.Server.Connect("a")
+	s.Connect()
+	s.Connect("a", 1, 2, 3)
+	lib.Server.Connect(s, "a")
+	var _ func(string) = connect
+	_ = connect("a")
+	lib.Set("a")
+}
+-- lib/lib.gty --
+package lib
+
+type Server struct{}
+
+func (s Server) Connect(host string, port int = 80, wait int = 1) {}
+-- lib/set.go --
+package lib
+
+func Set(key, value string) {}
+-- want/stderr --
+# example.com/m/calls
+calls/calls.gty:12:10: not enough arguments in call to connect
+	have ()
+	want (string, int, ...int)
+calls/calls.gty:13:15: cannot use "b" (untyped string constant) as int value in argument to connect
+calls/calls.gty:14:10: cannot use 1 (untyped int constant) as string value in argument to connect
+calls/calls.gty:15:15: not enough arguments in call to c.Connect
+	have (string)
+	want (string, int)
+calls/calls.gty:16:24: not enough arguments in call to lib.Server.Connect
+	have (string)
+	want (lib.Server, string, int, int)
+calls/calls.gty:17:12: not enough arguments in call to s.Connect
+	have ()
+	want (string, int, int)
+calls/calls.gty:18:23: too many arguments in call to s.Connect
+	have (string, number, number, number)
+	want (string, int, int)
+calls/calls.gty:19:27: not enough arguments in call to lib.Server.Connect
+	have (lib.Server, string)
+	want (lib.Server, string, int, int)
+calls/calls.gty:20:23: cannot use connect (value of type func(host string, port int, wait ...int)) as func(string) value in variable declaration
+calls/calls.gty:21:6: connect("a") (no value) used as value
+calls/calls.gty:21:6: too many errors

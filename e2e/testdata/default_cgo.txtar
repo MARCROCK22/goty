@@ -1,0 +1,38 @@
+# Default values work in the packages that use cgo, also in calls of its functions.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+/*
+enum color { RED = 3 };
+#define LIMIT 7
+static int add(int a, int b) { return a + b; }
+*/
+import "C"
+
+import "fmt"
+
+const ten C.int = 10
+
+func add(a C.int, b C.int = ten, c C.int = C.LIMIT, d C.int = C.RED) C.int {
+	return C.add(C.add(a, b), C.add(c, d))
+}
+
+func main() {
+	fmt.Println(add(1), add(1, 2), add(1, 2, 3), add(1, 2, 3, 4))
+	plain()
+}
+-- plain.gty --
+package main
+
+import "fmt"
+
+func plain() { fmt.Println(add(5)) }
+-- want/stdout --
+21 13 9 10
+25

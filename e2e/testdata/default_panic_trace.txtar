@@ -1,0 +1,29 @@
+# The lines and the names in the trace of a panic are those of the source.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+func main() {
+	fail(
+		"a",
+	)
+}
+
+func fail(why string, n int = 2,
+	more string = "more") {
+	if n == 0 { panic(why + more) }
+	fail(why,
+		n-1)
+}
+-- match/stderr --
+^panic: amore$
+^main\.fail\(
+^\t\$WORK/main\.gty:11
+^\t\$WORK/main\.gty:12
+^main\.main\(
+^\t\$WORK/main\.gty:4

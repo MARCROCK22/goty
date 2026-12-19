@@ -1,0 +1,20 @@
+# A default value is a constant or nil: it cannot have the names of the function.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- names.gty --
+package names
+
+func e(n int = n, m int = e) {}
+
+func f(s []int = []int{1}, i int = nil, unknown int = none) {}
+-- want/stderr --
+# example.com/m
+./names.gty:3:16: undefined: n
+./names.gty:3:27: the default value of a parameter must be a constant or nil: e
+./names.gty:5:18: the default value of a parameter must be a constant or nil: []int{…}
+./names.gty:5:36: cannot use nil as int value in default value
+./names.gty:5:55: undefined: none

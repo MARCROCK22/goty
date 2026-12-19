@@ -1,0 +1,47 @@
+# go vet finds the problems of the source, at their place, and none in the values that
+# goty adds to the calls.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+import (
+	"fmt"
+	"log/slog"
+	"time"
+)
+
+const format = "%d\n"
+
+// Logf needs an argument with the format that it has by itself.
+func Logf(f string = format, args ...any) { fmt.Printf(f, args...) }
+
+func Wait(d time.Duration = 2 * time.Second, why string = "%d") { time.Sleep(d) }
+
+func Log(message string, level slog.Level = slog.LevelInfo, key string = "a") {
+	slog.Log(nil, level, message, key, 1)
+	slog.Info(message, key)
+}
+
+func Use(stop bool) {
+	Logf()
+	Logf("%s", 1)
+	Logf("%d", 1)
+	Wait()
+	Log("a")
+	Log("a", slog.LevelError)
+	if stop {
+		return
+		Wait(1)
+	}
+}
+-- match/stderr --
+^lib\.gty:18:2: call to slog\.Info missing a final value$
+^lib\.gty:22:7: example\.com/m\.Logf format %d reads arg #1, but call has 0 args$
+^lib\.gty:23:8: example\.com/m\.Logf format %s has arg 1 of wrong type int$
+^lib\.gty:30:3: unreachable code$
+^(lib\.gty.*\n){4}\z

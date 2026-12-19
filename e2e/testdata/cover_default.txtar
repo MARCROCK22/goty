@@ -1,0 +1,55 @@
+# The profile has the positions of the source, with or without the values that goty adds
+# to the calls.
+goty test -coverprofile=c.out ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib/lib.gty --
+package lib
+
+const Two = 2
+
+func Times(s string, n int = Two, sep string = ", ") string {
+	if n == 0 {
+		return ""
+	}
+	return s + sep + Times(s, n-1)
+}
+-- m.gty --
+package m
+
+import "example.com/m/lib"
+
+func Text(short bool) string {
+	if short { return lib.Times("a") }; if lib.Times("b") == "" { return lib.Times("c", 1) }
+	text := lib.Times("d", 1, "-"); return text + lib.Times(
+		"e",
+	)
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func check(t *testing.T, got string, want string = "a, a, ") {
+	t.Helper()
+	if got != want { t.Errorf("got %q, want %q", got, want) }
+}
+
+func Test(t *testing.T) {
+	check(t, Text(true))
+	check(t, Text(false), "d-e, e, ")
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 83\.3% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:6.2,6.11 1 1
+example.com/m/m.gty:6.13,6.36 1 1
+example.com/m/m.gty:6.38,6.62 1 1
+example.com/m/m.gty:6.64,6.90 1 0
+example.com/m/m.gty:7.2,9.3 2 1
+example.com/m/lib/lib.gty:6.2,6.12 1 0
+example.com/m/lib/lib.gty:7.3,8.1 1 0
+example.com/m/lib/lib.gty:9.2,9.32 1 0

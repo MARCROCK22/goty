@@ -72,7 +72,9 @@ func (l *lowerer) inspectCall(call *ast.CallExpr) {
 		if d.Expr != nil {
 			ast.Inspect(d.Expr, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok {
-					l.names[id.Name] = true // it can be of another file
+					if _, isPkg := d.Lookup(id.Name).(*types.PkgName); !isPkg {
+						l.names[id.Name] = true // it can be of another file
+					}
 				}
 				return true
 			})
@@ -109,8 +111,17 @@ func (l *lowerer) copied(from, to token.Pos) code {
 // goes before its closing parenthesis.
 func (l *lowerer) defaultArgs(call *ast.CallExpr) code {
 	var args strings.Builder
-	if n := len(call.Args); n > 0 && !l.hasComma(call.Args[n-1].End(), call.Rparen) {
-		args.WriteString(", ")
+	end := ""
+	if l.mode == Build {
+		end = "," // after it, what follows can have its position: see positioner
+	}
+	if n := len(call.Args); n > 0 {
+		last := call.Args[n-1].End()
+		if !l.hasComma(last, call.Rparen) {
+			args.WriteString(", ")
+		} else if l.mode == Plain && strings.Contains(string(l.Src[l.offset(last):l.offset(call.Rparen)]), "\n") {
+			end = ",\n" // the arguments have their own lines
+		}
 	}
 	for i, d := range l.types.Info.Defaults[call] {
 		if i > 0 {
@@ -118,7 +129,7 @@ func (l *lowerer) defaultArgs(call *ast.CallExpr) code {
 		}
 		args.WriteString(l.defaultValue(d, call.Rparen))
 	}
-	return gen(args.String(), l.offset(call.Rparen))
+	return gen(args.String()+end, l.offset(call.Rparen))
 }
 
 // hasComma reports whether there is a comma from from to to, which has nothing
