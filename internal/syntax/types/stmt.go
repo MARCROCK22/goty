@@ -555,6 +555,11 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			check.lambdaReturn(r, s)
 			return
 		}
+		if check.sig == nil { // goty: in a match in the header of an if expression of a variable
+			check.error(s, WrongResultCount, "cannot use return outside a function")
+			check.use(s.Results...)
+			return
+		}
 		res := check.sig.results
 		// Return with implicit results allowed for function with named results.
 		// (If one is named, all are named.)

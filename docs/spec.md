@@ -816,6 +816,7 @@ Besides those of Go for what is in it:
 | `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, or blocks that return nothing. |
 | `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
 | `missing return` | The block of an arm whose match has a value can get to its end. |
+| `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
 | `a pattern can only give names to the data of a variant: to compare them, use a guard` | `Circle(2)` |

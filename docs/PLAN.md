@@ -402,3 +402,7 @@ see the `.gty` files.
   goty-lsp ended: there was still a `go list` of goty-lsp in it, if the editor exits
   right after an edit. It also left its overlay in the temporary directory, for ever.
   goty-lsp now waits for its go commands at the end, and kills them after one second.
+- 2026-12-19: after the tag `v0.1.0`, the fuzz test in `main` found a `return` that has no
+  function around: in a `match` that is a statement, in the header of an `if` expression
+  that is the value of a variable of a package. goty stopped with a panic, and now it
+  says that it is an error. The tag stays where it is, because the Go proxy has it.

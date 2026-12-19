@@ -592,6 +592,9 @@ func TestMatchOutsideFunctions(t *testing.T) {
 		{`var x = match 1 { 1 => { if true { return } }, _ => 3 }`, `1:36: a return statement in an arm of match has one value, that of the arm, and not 0; 1:45: missing return`},
 		{`var x = match 1 { 1 => { a := 1; return match 2 { 2 => { b := 2; return 3 }, _ => 4 } }, _ => 3 }`, `1:26: declared and not used: a; 1:58: declared and not used: b`},
 		{`var x = match 1 { 1 => { return f()? }, _ => 3 }; func f() (int, error) { return 1, nil }`, `1:36: cannot use ? outside a function`},
+		{`var x = if match 1 { _ => { return } }; true { 1 } else { 2 }`, `1:29: cannot use return outside a function`},
+		{`var x = match 1 { _ => if match 1 { _ => { for { return nope } } }; true { 1 } else { 2 } }`, `1:50: cannot use return outside a function; 1:57: undefined: nope`},
+		{`var x = if match 1 { _ => { func() { return }(); _ = match 1 { _ => { return 3 } } } }; true { 1 } else { 2 }`, ``},
 	} {
 		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {
