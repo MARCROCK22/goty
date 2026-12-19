@@ -1,6 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { LanguageClient, LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
+import { LanguageClient, LanguageClientOptions, RevealOutputChannelOn, ServerOptions } from 'vscode-languageclient/node';
 import { GoDebugConfigurationProvider, goShim } from './debug';
 import { findTool } from './tools';
 
@@ -64,6 +64,11 @@ async function startClient(): Promise<void> {
 		// goty-lsp also reads some of them from here.
 		initializationOptions: () => JSON.parse(JSON.stringify(vscode.workspace.getConfiguration('gopls'))),
 		outputChannelName: 'Goty',
+		// As vscode-go: a request that fails goes to the output, without a
+		// notification. gopls refuses many while somebody is writing, such as
+		// to format a file with syntax errors when it is saved, and the editor
+		// shows those errors already.
+		revealOutputChannelOn: RevealOutputChannelOn.Never,
 	};
 	client = new LanguageClient('goty', 'Goty', serverOptions, clientOptions);
 	await client.start();
