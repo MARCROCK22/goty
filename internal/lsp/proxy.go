@@ -102,6 +102,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, opts Options) error
 	if err := cmd.Wait(); err != nil && result == nil && !p.exited() {
 		result = fmt.Errorf("gopls: %w", err)
 	}
+	p.commands.end()
 	return result
 }
 
@@ -174,6 +175,8 @@ type proxy struct {
 	types   *typeLoader // for the documents whose translation depends on types
 	enums   *enumNames
 
+	commands *commands
+
 	features clientFeatures // set by initialize
 
 	// publishing is held to send diagnostics of documents with syntax of goty,
@@ -217,6 +220,7 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 		pending:  map[string]*pending{},
 		asked:    map[string]chan<- message{},
 		actions:  map[string]<-chan []any{},
+		commands: newCommands(),
 	}
 	p.types = newTypeLoader(p)
 	p.enums = &enumNames{p: p}
@@ -485,7 +489,7 @@ func (p *proxy) workspaceRoots(dir string) []string {
 	if !p.expand {
 		return []string{dir}
 	}
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}")
+	cmd := exec.CommandContext(p.commands.ctx, "go", "list", "-m", "-f", "{{.Dir}}")
 	cmd.Dir = dir
 	cmd.Env = load.EnvIn(append(os.Environ(), p.types.env...), dir)
 	out, err := cmd.Output()

@@ -398,3 +398,7 @@ see the `.gty` files.
   `?` in parentheses is the arguments of another call. The context of a `?` cannot begin
   with a function type any more: it has to be a string, so only a conversion like that
   one, which nobody writes, could have it there.
+- 2026-12-19: a test failed on Windows because it could not remove its directory after
+  goty-lsp ended: there was still a `go list` of goty-lsp in it, if the editor exits
+  right after an edit. It also left its overlay in the temporary directory, for ever.
+  goty-lsp now waits for its go commands at the end, and kills them after one second.

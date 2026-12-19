@@ -11,6 +11,7 @@ package load
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,7 @@ type Config struct {
 	Overlay string    // the file for -overlay, where it finds the .go names of .gty files
 	Stderr  io.Writer // gets what the go command says it downloads
 	Fset    *token.FileSet
+	Context context.Context // kills the go command when it is done; it can be nil
 
 	// IsGoty reports whether path, the name of a .go file, stands for a .gty
 	// file. Source returns it, or nil if it is not there anymore. LoadSource is
@@ -241,7 +243,11 @@ func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]l
 		args = append(args, "-overlay="+overlay)
 	}
 	args = append(append(args, "--"), patterns...)
-	cmd := exec.Command(cfg.Go, args...)
+	ctx := cfg.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, cfg.Go, args...)
 	cmd.Dir = cfg.Dir
 	cmd.Env = EnvIn(cfg.Env, cfg.Dir)
 	var stdout, stderr bytes.Buffer

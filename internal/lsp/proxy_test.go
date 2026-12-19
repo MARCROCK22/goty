@@ -662,7 +662,7 @@ func TestWorkspaceRoots(t *testing.T) {
 		{"work", true, []string{"work", "far"}},
 	} {
 		for _, base := range bases {
-			p := &proxy{expand: tt.expand, types: &typeLoader{}}
+			p := &proxy{expand: tt.expand, types: &typeLoader{}, commands: newCommands()}
 			var want []string
 			for _, w := range tt.want {
 				want = append(want, filepath.Join(base, filepath.FromSlash(w)))
