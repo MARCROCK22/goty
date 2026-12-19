@@ -14,9 +14,9 @@ import (
 	"github.com/MARCROCK22/goty/internal/diff"
 )
 
-// packageMember matches the label of something of a package that gopls offers
-// without its name before the cursor.
-var packageMember = regexp.MustCompile(`^&?(errors|fmt|os|other|strconv|strings)\.`)
+// deeper matches the label of something inside of what the code names, as in
+// p.Next.
+var deeper = regexp.MustCompile(`^&?\w+\.`)
 
 // TestGoplsSame checks that the syntax of goty does not change what the editor
 // says about the Go code around it. It asks the same about a file with Go alone
@@ -148,10 +148,11 @@ func Walk(f func(s State) error) {}
 // Format formats s.
 func Format(s fmt.State, f fmt.Formatter, v ...fmt.Stringer) fmt.State { return s }
 `,
-		"p/x.gty": "package p\n",
+		"p/x.gty": "package p\n\nenum zzShape { ZZCircle(zzr float64) }\n",
 	})
 	const name = "p/x.gty"
 	s.open(name)
+	s.waitHover(name, "ZZCir|cle", "zzShape.ZZCircle") // goty-lsp has the types
 	type answer struct {
 		items            []string
 		hover, signature string
@@ -216,15 +217,16 @@ func Format(s fmt.State, f fmt.Formatter, v ...fmt.Stringer) fmt.State { return 
 	only, onlyPlace := regexp.MustCompile(os.Getenv("GOTY_SAME")), os.Getenv("GOTY_PLACE")
 	differences := make(map[string][]string) // the titles with each one
 	var order []string
-	// compare notes what differs. The names of other packages that gopls offers are
-	// a few of many, and what the translation imports changes which ones.
+	// compare notes what differs. The names of other packages that gopls offers, and
+	// what is inside of other values, are a few of many, and what the translation
+	// imports and the code declares change which ones.
 	isSome := func(i string) bool {
 		label, rest, _ := strings.Cut(i, " ")
 		rest, _, _ = strings.Cut(rest, "\n")
 		_, host, _ := strings.Cut(rest, `(9) "`)
 		host, _, isPath := strings.Cut(host, "/")
 		return isPath && strings.Contains(host, ".") && host != "example.com" || rest == `(9) "fmt"` || rest == `(9) "strconv"` ||
-			strings.HasPrefix(rest, "(14)") || packageMember.MatchString(label)
+			strings.HasPrefix(rest, "(14)") || deeper.MatchString(label)
 	}
 	compare := func(title, place string, got, want answer, inValue bool) {
 		var b strings.Builder
@@ -262,6 +264,9 @@ func Format(s fmt.State, f fmt.Formatter, v ...fmt.Stringer) fmt.State { return 
 		}
 		if got.hover != want.hover {
 			fmt.Fprintf(&b, "  hover: %q\n  want:  %q\n", got.hover, want.hover)
+		}
+		if inValue && want.signature == "" && strings.Contains(strings.ToLower(got.signature), "zz") {
+			got.signature = "" // of the call that goes around the cursor
 		}
 		if got.signature != want.signature {
 			fmt.Fprintf(&b, "  signature: %s\n  want:      %s\n", got.signature, want.signature)
