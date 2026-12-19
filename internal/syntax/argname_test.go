@@ -87,6 +87,20 @@ func TestParseArgName(t *testing.T) {
 	}
 }
 
+// TestFormatArgNameNested checks that the time that it takes to format calls in others
+// does not double with each one.
+func TestFormatArgNameNested(t *testing.T) {
+	const depth = 60
+	src := strings.Repeat("f(\na: ", depth) + "1" + strings.Repeat(",\nbc: 2,\n)", depth) + "\n"
+	got, err := format.Source([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("\t", depth) + "a:  1,\n"; !strings.Contains(string(got), want) {
+		t.Errorf("formatted as\n%s", got)
+	}
+}
+
 // TestFormatArgName is like TestFormatIfExpr.
 func TestFormatArgName(t *testing.T) {
 	for _, tt := range []struct{ src, want string }{

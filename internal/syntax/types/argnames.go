@@ -40,6 +40,24 @@ func (check *Checker) noArgNames(call *ast.CallExpr, why string) {
 	}
 }
 
+// declared returns the function or method that is declared as fn: the one of the
+// source, if fn is a method of an enum with data, whose type is an interface. It
+// returns nil if fn is a method of an interface.
+func declared(fn *Func) *Func {
+	recv := fn.Signature().recv
+	if recv == nil || !IsInterface(recv.typ) {
+		return fn
+	}
+	if enum := EnumOf(recv.typ); enum != nil {
+		for _, m := range enum.methods {
+			if m.fun.name == fn.name {
+				return m.fun
+			}
+		}
+	}
+	return nil
+}
+
 // nameArgs returns the arguments of a call that has names, whose operands are args
 // and have the type arguments atargs, in the order of the parameters of sig, with the
 // default values of those that are missing. fn is the function that it calls, or nil
@@ -47,7 +65,10 @@ func (check *Checker) noArgNames(call *ast.CallExpr, why string) {
 //
 // If it reports an error, ok is false.
 func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, args []*operand, atargs [][]Type) (_ []*operand, _ [][]Type, ok bool) {
-	if fn == nil || fn.Signature().recv != nil && IsInterface(fn.Signature().recv.typ) {
+	if fn != nil {
+		fn = declared(fn)
+	}
+	if fn == nil {
 		check.noArgNames(call, check.sprintf("%s is not a declared function or method", call.Fun))
 		return args, atargs, false
 	}

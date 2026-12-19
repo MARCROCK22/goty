@@ -185,39 +185,40 @@ func order(a bool, f func(int) int, ch chan int, p *[]int) {
 		tmp8 = f(3)
 	}
 	_ = (*p)[tmp7:tmp8:f(4)]
-	tmp9 := f(1)
-	tmp10 := f(2)
-	var tmp11 int
+	tmp9 := min(f(1), 2)
+	tmp10 := len(*p)
+	tmp11 := f(2)
+	var tmp12 int
 	if a {
-		tmp11 = 1
+		tmp12 = 1
 	} else {
-		tmp11 = 2
+		tmp12 = 2
 	}
-	_ = [...]int{min(tmp9, 2), len(*p), int(tmp10), tmp11}
-	var tmp12 bool = f(1) > 1 && f(2) > 2
-	var tmp13 bool
+	_ = [...]int{tmp9, tmp10, int(tmp11), tmp12}
+	var tmp13 bool = f(1) > 1 && f(2) > 2
+	var tmp14 bool
 	if a {
-		tmp13 = true
+		tmp14 = true
 	} else {
-		tmp13 = false
+		tmp14 = false
 	}
-	_ = tmp12 == tmp13
-	tmp14 := f(1)
-	tmp15 := f(2)
-	var tmp16 int
-	if a {
-		tmp16 = 1
-	} else {
-		tmp16 = 2
-	}
-	(*p)[tmp14] = tmp15 + tmp16
+	_ = tmp13 == tmp14
+	tmp15 := f(1)
+	tmp16 := f(2)
 	var tmp17 int
 	if a {
 		tmp17 = 1
 	} else {
-		tmp17 = f(1)
+		tmp17 = 2
 	}
-	(*p)[tmp17], (*p)[f(2)] = f(3), f(4)
+	(*p)[tmp15] = tmp16 + tmp17
+	var tmp18 int
+	if a {
+		tmp18 = 1
+	} else {
+		tmp18 = f(1)
+	}
+	(*p)[tmp18], (*p)[f(2)] = f(3), f(4)
 }
 
 func statements(a bool, f func() int, ch chan int, x any) {

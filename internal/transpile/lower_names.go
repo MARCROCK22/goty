@@ -59,6 +59,12 @@ func (l *lowerer) inspectNames(stack []ast.Node, call *ast.CallExpr) {
 		} else {
 			e.prev = call.Lparen + 1
 		}
+		if i < len(call.Args)-1 || l.trailing(call) != nil {
+			e.missing = call.Args[i] // what follows would be part of it
+		}
+		if l.mode == Plain {
+			e.comments = l.allComments(name.Name.End(), name.Colon)
+		}
 		l.defaults.edits = append(l.defaults.edits, e)
 	}
 }
@@ -272,8 +278,7 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 			after[i-1] = previous
 		}
 		if name := call.ArgName(i); name != nil {
-			_, more, _ := l.commentsIn(name.End(), arg.Pos(), true)
-			before[i] = append(before[i], more...)
+			before[i] = slices.Concat(before[i], l.allComments(name.Name.End(), name.Colon), l.allComments(name.End(), arg.Pos()))
 		}
 		pos = arg.End()
 	}
@@ -330,6 +335,12 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 type comment struct {
 	span
 	line bool // goes on to the end of the line
+}
+
+// allComments returns the comments from from to to, where there is nothing else.
+func (l *lowerer) allComments(from, to token.Pos) []comment {
+	before, after, _ := l.commentsIn(from, to, true)
+	return append(before, after...)
 }
 
 // commentsIn returns the comments from from to to, where there is nothing else but a

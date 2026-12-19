@@ -156,10 +156,10 @@ func (t *translation) inString(pos position, enc encoding) (inText, inValue bool
 }
 
 // missingValue returns where the translation has the value to write at the offset
-// off of the source, if it is between the braces of a string that have nothing, or
-// at the end of a call that uses default values.
+// off of the source, if it is between the braces of a string that have nothing, after
+// the name of an argument, or at the end of a call that uses default values.
 func (t *translation) missingValue(off int) (out int, ok bool) {
-	if t.file == nil || off == 0 || off >= len(t.src) || t.src[off-1] != '{' && t.src[off] != ')' {
+	if t.file == nil || off == 0 || off >= len(t.src) || t.src[off-1] != '{' && t.src[off] != ')' && t.src[off] != ',' {
 		return 0, false
 	}
 	at := t.file.File.Pos(off)
@@ -168,7 +168,7 @@ func (t *translation) missingValue(off int) (out int, ok bool) {
 		case *ast.StringExpr:
 			ok = ok || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool { return v.X.Pos() == at && v.X.End() == at })
 		case *ast.CallExpr:
-			ok = ok || n.Rparen == at
+			ok = ok || n.Rparen == at || n.Names != nil && slices.ContainsFunc(n.Args, func(arg ast.Expr) bool { return arg.Pos() == at && arg.End() == at })
 		}
 		return !ok
 	})

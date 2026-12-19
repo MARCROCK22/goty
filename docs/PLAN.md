@@ -306,7 +306,7 @@ that does the same.
 
 16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [x] **Default parameters** (issue #43, PR #48).
-18. [ ] **Named arguments** (issue #44).
+18. [x] **Named arguments** (issue #44, PR #50).
 19. [ ] **`goty export -o`** (issue #46).
 20. [ ] **Converting `Printf` and the like** (issue #47).
 
@@ -651,3 +651,10 @@ that does the same.
   to `n`, which is what follows in the translation. A check of the examples did not look in
   their directories, so `goty fmt` had never been compared with them; only the new ones were
   wrong.
+- 2026-12-19: the review of milestone 18 found seven mistakes. The important one was older:
+  `len`, `cap`, `max` and the like were not taken for calls, so `f(b: pop(&q), a: len(q))`
+  read the length before the `pop`, and so did `len(q) + pop(&q)?`; now the random programs
+  ask how much has run. The methods of an enum with data did not accept names, because its
+  type is an interface, nor did the editor know their default values. `goty fmt` took twice
+  the time for each call with names in another. The rest were places of the editor with a
+  missing value, and comments next to the `:` that `goty export` lost.
