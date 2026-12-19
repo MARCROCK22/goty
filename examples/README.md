@@ -41,6 +41,13 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [list](nil/list/main.gty): a linked list, and the calls that a nil skips.
 - [contacts](nil/contacts/main.gty): together with the `?` for errors.
 
+## Default values of parameters
+
+- [connect](defaults/connect/main.gty): the settings that a call does not need to say.
+- [tree](defaults/tree/main.gty): what only the calls of a function to itself need.
+- [report](defaults/report/main.gty): the functions of
+  [another package](defaults/report/text/text.gty).
+
 ## Enums
 
 - [levels](enums/levels/main.gty): integers with names.

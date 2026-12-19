@@ -1,0 +1,80 @@
+// Connect has functions with default values for their last parameters: a call says only
+// what is different from the usual.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// DefaultPort is the port of the servers.
+const DefaultPort = 5432
+
+enum Mode int { Plain, Secure }
+
+type Pool struct{ Max int }
+
+type Conn struct {
+	Host string
+	Port int
+	Wait time.Duration
+	Mode Mode
+	Pool *Pool
+}
+
+// Connect opens a connection. The values are constants or nil, such as the variants of an
+// enum without data.
+func Connect(
+	host string,
+	port int = DefaultPort,
+	wait time.Duration = 5*time.Second,
+	mode Mode = Mode.Secure,
+	pool *Pool = nil,
+) *Conn {
+	return &Conn{host, port, wait, mode, pool}
+}
+
+func (c *Conn) String() string {
+	return $"{c.Host}:{c.Port} {c.Mode}, waits {c.Wait}, up to {c.Pool?.Max ?? 1} at once"
+}
+
+// Query has a final "...", which takes what comes after the limit.
+func (c *Conn) Query(text string, limit int = 100, args ...any) string {
+	return $"{text} limit {limit} {args}"
+}
+
+// retry has a function as its last parameter.
+func retry(times int, wait time.Duration = time.Millisecond, stop func(n int) bool = nil) int {
+	for n := range times {
+		if stop != nil && stop(n) {
+			return n
+		}
+		time.Sleep(wait)
+	}
+	return times
+}
+
+func main() {
+	fmt.Println(Connect("localhost"))
+	fmt.Println(Connect("localhost", 6000))
+	fmt.Println(Connect("db.example.com", DefaultPort, time.Minute, Mode.Plain, &Pool{8}))
+
+	c := Connect("localhost")
+	fmt.Println(c.Query("select name from users"))
+	fmt.Println(c.Query("select name from users where age > ?", 10, 18))
+
+	fmt.Println(retry(3), retry(3, 0, (n int) bool => n == 1))
+
+	// The type of a function does not have its default values: a variable needs them all.
+	var connect func(string, int, time.Duration, Mode, *Pool) *Conn = Connect
+	fmt.Println(connect("example.org", 1, 0, Mode.Plain, nil))
+}
+
+// Output:
+// localhost:5432 Secure, waits 5s, up to 1 at once
+// localhost:6000 Secure, waits 5s, up to 1 at once
+// db.example.com:5432 Plain, waits 1m0s, up to 8 at once
+// select name from users limit 100 []
+// select name from users where age > ? limit 10 [18]
+// 3 1
+// example.org:1 Plain, waits 0s, up to 1 at once

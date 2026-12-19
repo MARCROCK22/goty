@@ -1,0 +1,33 @@
+// Report uses functions of another package, with default values that are there: the names
+// in them do not have to be exported.
+package main
+
+import (
+	"fmt"
+
+	"github.com/MARCROCK22/goty/examples/defaults/report/text"
+)
+
+func main() {
+	names := []string{"Ana", "Luis", "Eva", "Juan", "Sara"}
+	fmt.Println(text.Join(names))
+	fmt.Println(text.Join(names, "; "))
+	fmt.Println(text.Join(names[:2], "", " or "))
+
+	for i, name := range names[:3] {
+		fmt.Println(text.Pad(name) + text.Pad("", 2*i, '*'))
+	}
+
+	fmt.Println(text.First(names))
+	fmt.Println(text.First([]int{1, 2, 3, 4, 5, 6}, 2, (n int) bool => n%2 == 0))
+}
+
+// Output:
+// Ana, Luis, Eva, Juan and Sara
+// Ana; Luis; Eva; Juan and Sara
+// Ana or Luis
+// Ana.........
+// Luis........**
+// Eva.........****
+// [Ana Luis Eva]
+// [2 4]

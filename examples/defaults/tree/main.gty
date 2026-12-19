@@ -1,0 +1,82 @@
+// Tree has functions that call themselves: the first call does not say the values that only
+// the others need, such as the depth.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Node struct {
+	Name     string
+	Size     int
+	Children []*Node
+}
+
+// show writes a node and those below it, each one further to the right.
+func show(b *strings.Builder, n *Node, depth int = 0) {
+	fmt.Fprintf(b, "%s%s\n", strings.Repeat("  ", depth), n.Name)
+	for _, child := range n.Children {
+		show(b, child, depth+1)
+	}
+}
+
+// find returns the path to the first node called name.
+func find(n *Node, name string, path string = "") (string, bool) {
+	path += "/" + n.Name
+	if n.Name == name {
+		return path, true
+	}
+	for _, child := range n.Children {
+		if found, ok := find(child, name, path); ok {
+			return found, true
+		}
+	}
+	return "", false
+}
+
+// size adds the sizes to a depth. With a negative one, it goes to the end.
+func (n *Node) size(depth int = -1) int {
+	total := n.Size
+	if depth != 0 {
+		for _, child := range n.Children {
+			total += child.size(depth - 1)
+		}
+	}
+	return total
+}
+
+// factorial keeps the result so far in its last parameter.
+func factorial(n int, result int = 1) int {
+	return if n <= 1 { result } else { factorial(n-1, n*result) }
+}
+
+func main() {
+	root := &Node{"home", 1, []*Node{
+		{"ana", 2, []*Node{{"notes.txt", 30, nil}, {"photos", 4, []*Node{{"cat.png", 500, nil}}}}},
+		{"luis", 2, nil},
+	}}
+	var b strings.Builder
+	show(&b, root)
+	fmt.Print(b.String())
+
+	path, ok := find(root, "cat.png")
+	fmt.Println(path, ok)
+	path, ok = find(root, "dog.png")
+	fmt.Println($"{path:q} {ok}")
+
+	fmt.Println(root.size(), root.size(0), root.size(1))
+	fmt.Println(factorial(5))
+}
+
+// Output:
+// home
+//   ana
+//     notes.txt
+//     photos
+//       cat.png
+//   luis
+// /home/ana/photos/cat.png true
+// "" false
+// 539 1 5
+// 120

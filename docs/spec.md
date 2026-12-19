@@ -525,6 +525,105 @@ shows whether the tests have needed it. A `?.` is not, as the operands of `&&` a
 A step goes to the lines of the operand that run, and not to those that a nil skips. The
 editor knows the fields and methods after a `?.` as after a `.`.
 
+## Default values of parameters
+
+```go
+func Connect(host string, port int = 80, wait time.Duration = 5*time.Second) (*Conn, error) { ... }
+
+Connect("localhost")                     // port 80, waits for 5 seconds
+Connect("localhost", 8080)               // waits for 5 seconds
+Connect("localhost", 8080, time.Minute)
+```
+
+A call can leave out the last arguments if their parameters have a default value.
+
+### Syntax
+
+```ebnf
+ParameterDecl = /* those of Go */ | identifier Type "=" Expression .
+```
+
+- Only the parameters of declared functions and methods can have one: not those of a
+  function literal, a [lambda](#lambdas), a function type or a method of an interface, nor a
+  receiver, a result or the data of an [enum](#enums).
+- The parameter needs its name and its own type: in `a, b int = 1` it is not clear which of
+  them has the value, so it is an error.
+
+`goty fmt` writes one space at each side of the `=`.
+
+### Type and value
+
+- The value is a constant or `nil`, and can be assigned to the parameter. So it is the same
+  in every call, and no call runs code that it does not have. A variant of an enum without
+  data, such as `Level.Info`, is a constant.
+- The names in it mean what they do where the function is declared, outside the function: it
+  cannot use the other parameters.
+- If the type of the parameter is an interface, the value is `nil` or an untyped constant,
+  whose default type it gets, as in any conversion of Go. The type cannot be a type
+  parameter, but it can have one: `list []T = nil`.
+- All the parameters after one with a default value need one too, but for a final `...`,
+  which can already be missing and cannot have one.
+- A call can leave out arguments from the last one, and not one in the middle. With a final
+  `...`, the arguments for it need all the others before them. `f(g())`, where `g` has
+  several results, and `f(list...)` have to give them all.
+- The call has to name the function or the method: `Connect(...)`, `net.Connect(...)`,
+  `conn.Close(...)`, `Make[int](...)`. The type of a function does not have its default
+  values, as in Go it has no names of parameters that matter: in a variable,
+  `connect := Connect`, in a field, as an argument or behind an interface it needs all its
+  arguments.
+- Every `.gty` file can leave them out, of functions in any file, package or module. A `.go`
+  file has to give them all.
+
+### Translation
+
+The function loses its default values, and the calls get them:
+
+```go
+func Connect(host string, port int = 80, wait time.Duration = 5*time.Second) (*Conn, error) { ... }
+
+Connect("localhost")
+```
+```go
+func Connect(host string, port int, wait time.Duration) (*Conn, error) { ... }
+
+Connect("localhost", 80, 5*time.Second)
+```
+
+The value is written as the function has it, with the packages that its names need, if there
+it means the same. If it does not, because it has a name that is not exported or that the
+call cannot see, it is a literal: the constant that it is. A package that uses a function
+with default values, its own or one of another package, is type-checked.
+
+As the values are in the calls, changing one in a library takes compiling again what uses
+it, as with a constant. go does it by itself.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `only the parameters of a declared function or method can have default values` | |
+| `a default value must come after the name and the type of its parameter` | In `f(int = 1)` or `f(n = 1)`. |
+| `a default value is for one parameter, which needs its own type` | In `f(a, b int = 1)`. |
+| `the default value of a parameter must be a constant or nil: ...` | |
+| `the default value of a parameter of an interface type must be an untyped constant or nil: ...` | |
+| `parameter x cannot have a default value: its type is a type parameter` | |
+| `parameter x needs a default value, since the parameter before it has one` | |
+| `the last parameter of a variadic function has no default value: it can already be missing` | |
+| `cannot use ... as T value in default value` | It is not of the type of the parameter. |
+| `not enough arguments in call to f` | As in Go, with all the parameters. |
+| `the default value of x is nil, which has another meaning here: rename what hides it` | At the call. |
+
+### Coverage
+
+The calls have the positions of the source, with or without the values that goty adds to
+them. A default value is not a block.
+
+### Debugger and editor
+
+In a debugger, the function has its values as any other argument. In the editor, hovers and
+the help for the arguments of a call show the default values, and there are no errors or
+hints about the arguments that goty adds.
+
 ## Enums
 
 ```go
@@ -1482,14 +1581,16 @@ NAME.gty and NAME.go exist; remove one of them`.
 In the editor, gopls works with the `.gty` files too, and not with what `goty export`
 wrote from them. Those files can be open, but the editor only shows their text.
 
-### Libraries with enums
+### Libraries with enums and default values
 
 A module that imports the library compiles the `.go` files, be it of go or of goty.
 For go, an enum is the types and constants of its translation: `shapes.ShapeCircle`
 and `shapes.LevelHigh`. For goty, it is still an enum, because the `.gty` files are in
 the module too: `shapes.Shape.Circle(2)`, a `match` with its variants and the rest of
 this document are the same as with an enum of the module itself, in commands and in
-the editor.
+the editor. In the same way, for go a function with [default values of
+parameters](#default-values-of-parameters) needs all its arguments, and for goty it does
+not.
 
 This needs both files in the module, the `.gty` file and the `.go` file that
 `goty export` wrote from it, which is what `git tag` publishes if both are in the

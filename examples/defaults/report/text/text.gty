@@ -1,0 +1,40 @@
+// Package text writes lists and columns.
+package text
+
+import "strings"
+
+const (
+	// Width is the usual number of characters of a column.
+	Width = 12
+
+	dots = '.'
+)
+
+// Join joins words as a sentence does.
+func Join(words []string, sep string = ", ", last string = " and ") string {
+	switch n := len(words); n {
+	case 0:
+		return ""
+	case 1:
+		return words[0]
+	default:
+		return strings.Join(words[:n-1], sep) + last + words[n-1]
+	}
+}
+
+// Pad completes s up to a width. The call gets the value of dots, though only this package
+// has that name.
+func Pad(s string, width int = Width, fill rune = dots) string {
+	return s + strings.Repeat(string(fill), max(0, width-len(s)))
+}
+
+// First returns the first elements that keep says, or that there are if it is nil.
+func First[T any](list []T, n int = 3, keep func(T) bool = nil) []T {
+	var first []T
+	for _, v := range list {
+		if len(first) < n && (keep == nil || keep(v)) {
+			first = append(first, v)
+		}
+	}
+	return first
+}
