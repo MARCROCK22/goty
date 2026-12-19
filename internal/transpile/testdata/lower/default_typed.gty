@@ -134,6 +134,15 @@ func goty(ok bool, c *Conn) error {
 	return nil
 }
 
+var pads = [...]string{pad("a"), "b"}
+
+// pad is in the value of a variable whose length it uses.
+func pad(s string, n int = len(pads)) string { return s }
+
+func signs(a int = - -5, b int = + +5, c int = ^ ^5, d int = -+-5, e int = -(-5)) {}
+
+func callSigns() { signs() }
+
 func hidden(ok bool) {
 	port := 1
 	{

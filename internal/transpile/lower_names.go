@@ -141,20 +141,6 @@ func (l *lowerer) trailing(call *ast.CallExpr) []*types.DefaultValue {
 	return values
 }
 
-// defaultsOf returns the default values that the call gets.
-func (l *lowerer) defaultsOf(call *ast.CallExpr) []*types.DefaultValue {
-	if call.Names == nil {
-		return l.types.Info.Defaults[call]
-	}
-	var values []*types.DefaultValue
-	for _, arg := range l.types.Info.Arguments[call] {
-		if arg.Default != nil {
-			values = append(values, arg.Default)
-		}
-	}
-	return values
-}
-
 // reorderedCall returns the code for call, whose arguments are not in the order of its
 // parameters.
 func (l *lowerer) reorderedCall(call *ast.CallExpr) code {

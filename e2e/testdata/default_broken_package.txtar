@@ -1,0 +1,42 @@
+# A default value with an error is one of the package that declares it. go does not
+# compile the ones that use it, and it does the others.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib/lib.gty --
+package lib
+
+import "time"
+
+func Wait(d time.Duration = time.Secnd, n int8 = 300) {}
+
+func F(a int = 1, b int) {}
+-- app/app.gty --
+package app
+
+import "example.com/m/lib"
+
+func Use() {
+	lib.Wait()
+	lib.F(1, 2)
+}
+-- app/app_test.gty --
+package app
+
+import "testing"
+
+func TestUse(t *testing.T) { Use() }
+-- other/other.gty --
+package other
+
+func f(a int = 1) {}
+
+func Use() { f() }
+-- want/stderr --
+# example.com/m/lib
+lib/lib.gty:5:34: undefined: time.Secnd
+lib/lib.gty:5:50: cannot use 300 (untyped int constant) as int8 value in default value (overflows)
+lib/lib.gty:7:19: parameter b needs a default value, since the parameter before it has one

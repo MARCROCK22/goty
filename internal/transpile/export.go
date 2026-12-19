@@ -5,9 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"go/token"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Exported translations: the .go files that goty export writes next to the .gty
@@ -58,6 +63,52 @@ func (f *Source) Export(t *Types) ([]byte, error) {
 		return nil, fmt.Errorf("the translation is not valid: %w", err)
 	}
 	return append([]byte(ExportHeader(f.Name)+"\n\n"), text...), nil
+}
+
+// A DefaultUse is a default value in an exported translation.
+type DefaultUse struct {
+	Pos   token.Position // of the call
+	Param string         // the name of the parameter
+	Func  string         // and that of the function
+
+	// Files has the names of the files that the value comes from: the one that
+	// declares the function, and those that declare the constants that the
+	// translation cannot name.
+	Files []string
+}
+
+// DefaultUses returns the default values that the calls of f get. fset has the positions
+// of t.
+func (f *Source) DefaultUses(fset *token.FileSet, t *Types) []DefaultUse {
+	var list []DefaultUse
+	ast.Inspect(f.AST, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		for _, d := range t.Info.DefaultsOf(call) {
+			use := DefaultUse{Pos: f.position(f.File.Offset(call.Pos())), Param: d.Param.Name(), Func: types.ExprString(call.Fun)}
+			add := func(obj types.Object) {
+				if file := fset.PositionFor(obj.Pos(), false).Filename; !slices.Contains(use.Files, file) {
+					use.Files = append(use.Files, file)
+				}
+			}
+			add(d.Param)
+			if d.Expr != nil {
+				ast.Inspect(d.Expr, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok {
+						if c, ok := d.Lookup(id.Name).(*types.Const); ok && c.Pkg() != nil && c.Pkg() != t.Pkg && !c.Exported() {
+							add(c)
+						}
+					}
+					return true
+				})
+			}
+			list = append(list, use)
+		}
+		return true
+	})
+	return list
 }
 
 // imported returns imp as a file writes it.

@@ -150,8 +150,8 @@ func (check *Checker) addDefaults(call *ast.CallExpr, fn *Func, sig *Signature, 
 	}
 	defaults := fn.defaults[len(fn.defaults)-missing:]
 	args = args[:len(args):len(args)]
-	for _, param := range sig.params.vars[n-missing : n] {
-		args = append(args, defaultOperand(call, sig, param))
+	for i, param := range sig.params.vars[n-missing : n] {
+		args = append(args, defaultOperand(call, sig, param, defaults[i]))
 	}
 	if check.Defaults != nil {
 		check.Defaults[call] = defaults
@@ -159,13 +159,30 @@ func (check *Checker) addDefaults(call *ast.CallExpr, fn *Func, sig *Signature, 
 	return args
 }
 
-// defaultOperand returns the operand for the default value of param, a parameter of
-// sig, in a call.
-func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var) *operand {
+// defaultOperand returns the operand for d, the default value of param, a parameter of
+// sig, in call. d is nil if the declaration has none, an error.
+func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var, d *DefaultValue) *operand {
 	arg := &operand{mode_: value, typ_: param.typ}
 	arg.expr = &ast.BadExpr{From: call.Rparen, To: call.Rparen}
-	if isParameterized(sig.TypeParams().list(), param.typ) {
-		arg.typ_ = Typ[UntypedNil] // the only one for a type such as []T
+	if !isParameterized(sig.TypeParams().list(), param.typ) {
+		return arg
+	}
+	// The type is one such as []T, or type ID[T any] int, which is known when T is.
+	arg.typ_ = Typ[UntypedNil]
+	if basic, ok := param.typ.Underlying().(*Basic); ok && d != nil && d.Value != nil {
+		arg.mode_, arg.val = constant_, d.Value
+		switch info := basic.info; {
+		case info&IsBoolean != 0:
+			arg.typ_ = Typ[UntypedBool]
+		case info&IsString != 0:
+			arg.typ_ = Typ[UntypedString]
+		case info&IsInteger != 0:
+			arg.typ_ = Typ[UntypedInt]
+		case info&IsFloat != 0:
+			arg.typ_ = Typ[UntypedFloat]
+		default:
+			arg.typ_ = Typ[UntypedComplex]
+		}
 	}
 	return arg
 }

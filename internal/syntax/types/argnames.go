@@ -16,6 +16,20 @@ type Argument struct {
 	Default *DefaultValue // if the call does not have it
 }
 
+// DefaultsOf returns the default values that call gets, in the order of the parameters.
+func (info *Info) DefaultsOf(call *ast.CallExpr) []*DefaultValue {
+	if call.Names == nil {
+		return info.Defaults[call]
+	}
+	var values []*DefaultValue
+	for _, arg := range info.Arguments[call] {
+		if arg.Default != nil {
+			values = append(values, arg.Default)
+		}
+	}
+	return values
+}
+
 // noArgNames reports an error if some argument of call has a name.
 func (check *Checker) noArgNames(call *ast.CallExpr, why string) {
 	for _, name := range call.Names {
@@ -95,14 +109,17 @@ func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, arg
 			}
 			continue
 		}
-		if i >= first {
-			all = append(all, Argument{Default: fn.defaults[i-first]})
-		} else if param.name == "" || param.name == "_" {
+		var d *DefaultValue
+		switch {
+		case i >= first:
+			d = fn.defaults[i-first]
+			all = append(all, Argument{Default: d})
+		case param.name == "" || param.name == "_":
 			missing = append(missing, check.sprintf("the parameter %d", i+1))
-		} else {
+		default:
 			missing = append(missing, param.name)
 		}
-		ordered = append(ordered, defaultOperand(call, sig, param))
+		ordered = append(ordered, defaultOperand(call, sig, param, d))
 		targs = append(targs, nil)
 	}
 	if ok && missing != nil {

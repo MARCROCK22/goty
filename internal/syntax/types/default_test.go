@@ -41,6 +41,11 @@ type (
 	T     struct{}
 	Iface interface { M(int); N(int, int) }
 	G[E any] struct{}
+	ID[E any] int
+	Name[E any] string
+	Rate[E any] float64
+	Flag[E any] bool
+	Wave[E any] complex128
 )
 
 enum Shape { Dot; Line(n int) }
@@ -61,6 +66,7 @@ func rest(a int = 1, b string = "x", rest ...string) {}
 func pair() (string, int)                            { return "", 0 }
 func gen[E any](x E, f func(E) bool = nil, n int = 3) E { return x }
 func all[E any](xs []E = nil)                        {}
+func ids[E any](x E, id ID[E] = 3, s Name[E] = "s", r Rate[E] = 1, f Flag[E] = true, w Wave[E] = 2i, p *ID[E] = nil) ID[E] { return id }
 func wait(d time.Duration = 3*time.Second) error     { return nil }
 func anything(x any = 'a', e error = nil)            {}
 
@@ -156,6 +162,9 @@ func TestDefaults(t *testing.T) {
 		{`_ = gen(1, nil)`, "3"},
 		{`_ = gen(1, x => x > 0)`, "3"},
 		{`all[int]()`, "nil"},
+		{`_ = ids(1)`, `3 "s" 1 true 2i nil`},
+		{`_ = ids[string]("a", 4)`, `"s" 1 true 2i nil`},
+		{`var id ID[bool] = ids(true); _ = id`, `3 "s" 1 true 2i nil`},
 		{`lib.Open("a")`, "size 2 * time.Second"},
 		{`lib.Open("a", 1)`, "2 * time.Second"},
 		{`file.Read()`, "Size"},
@@ -276,7 +285,7 @@ func TestDefaultErrors(t *testing.T) {
 		{`func _() { rest(xs...) }`, `1:22: not enough arguments in call to rest`},
 		{`func _() { one(1, 2) }`, `1:19: too many arguments in call to one`},
 		{`func _() { three(1) }`, `1:18: cannot use 1 (untyped int constant) as string value in argument to three`},
-		{`func _() { all() }`, `1:12: in call to all, cannot infer E (declared at p.gty:32:10)`},
+		{`func _() { all() }`, `1:12: in call to all, cannot infer E (declared at p.gty:37:10)`},
 		{`func _() { lib.Open() }`, `1:21: not enough arguments in call to lib.Open`},
 		{`var _ = one() + "a"`, `1:9: invalid operation: one() + "a" (mismatched types int and untyped string)`},
 	} {

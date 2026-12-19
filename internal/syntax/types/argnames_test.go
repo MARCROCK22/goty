@@ -160,7 +160,7 @@ func TestArgNameErrors(t *testing.T) {
 		{`_ = sort(less: (a, b) => a < b, xs: 1)`, `17: cannot infer the type of a: write it, as in (a, b int) => a < b`},
 		{`_ = sort(1, (a, b) => a < b)`, `14: cannot infer the type of a: write it, as in (a, b int) => a < b`},
 		{`_ = gen(f: nil, n: 1)`, `21: missing x in call to gen`},
-		{`all()`, `1: in call to all, cannot infer E (declared at p.gty:32:10)`},
+		{`all()`, `1: in call to all, cannot infer E (declared at p.gty:37:10)`},
 		{`results(n: 1)`, `9: results has no parameter called n`},
 
 		{`_ = Figure.Rect(w: 1)`, `21: missing h in Figure.Rect: Figure.Rect(w, h)`},
