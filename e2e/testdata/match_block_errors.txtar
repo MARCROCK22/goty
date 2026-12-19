@@ -1,0 +1,44 @@
+# What is wrong in the blocks of a match that has a value.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func a(n int) int {
+	x := match n {
+		1 => {
+			println("one")
+		}
+		2 => { if n > 1 { return 1 } }
+		3 => { return }
+		_ => { return 1, 2 }
+	}
+	var s string = match n { 1 => { return "one" }, _ => { return n } }
+	for {
+		x += match n {
+			1 => { break }
+			_ => 1
+		}
+	}
+	return x + len(s)
+}
+
+func b(n int) {
+	_ = match n { 1 => { panic("a") }, _ => { for {} } }
+	_ = match n { 1 => { return 1 }, _ => { return "a" } }
+}
+-- want/stderr --
+# example.com/m
+./m.gty:7:3: missing return
+./m.gty:8:32: missing return
+./m.gty:9:10: a return statement in an arm of match has one value, that of the arm, and not 0
+./m.gty:10:17: a return statement in an arm of match has one value, that of the arm, and not 2
+./m.gty:12:64: cannot use n (variable of type int) as string value in variable declaration
+./m.gty:15:11: break not in for, switch, or select statement
+./m.gty:15:17: missing return
+./m.gty:23:6: the match expression has no value: none of its arms has one
+./m.gty:24:6: the arms of the match expression have different types: untyped int and untyped string

@@ -1,0 +1,152 @@
+# The arms of a match that has a value can have blocks. They are like the bodies
+# of functions: their return statements give the value, and "?" leaves the
+# function around.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+// side has a block like those of functions: it has to return a value.
+func side(value Shape) float64 {
+	var xd float64 = match value {
+		Circle(r float64) => r,
+		Rect(w, h) => {
+			if w > h {
+				return w
+			}
+			return h
+		},
+		Empty => {
+			return 1
+		},
+	}
+	return xd * 10
+}
+
+// first leaves a loop from inside it, and runs the deferred call before the
+// rest of the function.
+func first(s Shape, list []float64) string {
+	found := match s {
+		Circle(r) => {
+			defer fmt.Print("deferred ")
+			for i, x := range list {
+				if x > r {
+					return i
+				}
+			}
+			return -1
+		}
+		_ => {
+			defer func() { recover() }()
+			panic("the value is zero")
+		}
+	}
+	return "found " + strconv.Itoa(found)
+}
+
+// total returns the errors of the calls in the blocks.
+func total(mode int, text string) (sum int, err error) {
+	defer func() {
+		if err != nil {
+			sum = -1
+		}
+	}()
+	n := match mode {
+		0 => {
+			n := strconv.Atoi(text)?
+			return n + 1
+		}
+		1 => {
+			defer fmt.Print("closed ")
+			return strconv.Atoi(text)? "mode " + strconv.Itoa(mode)
+		}
+		_ => {
+			match text {
+				"" => { return 0 }
+				"error" => { errors.New("none")? }
+				_ => {}
+			}
+			return len(text)
+		}
+	}
+	return n * 100, nil
+}
+
+func double(xs []int, f func(int) string) (all []string) {
+	for _, x := range xs {
+		all = append(all, f(x))
+	}
+	return
+}
+
+var start = match len("abc") {
+	3 => {
+		n := 1
+		for n < 100 {
+			n *= 3
+		}
+		return n
+	}
+	_ => 0
+}
+
+func main() {
+	fmt.Println(side(Shape.Circle(2)), side(Shape.Rect(3, 4)), side(Shape.Rect(5, 4)), side(Shape.Empty))
+	fmt.Println(first(Shape.Circle(2), []float64{1, 2, 3}), first(Shape.Circle(5), nil), first(Shape.Empty, nil))
+	for _, text := range []string{"12", "a", "", "error"} {
+		for mode := range 3 {
+			fmt.Println(total(mode, text))
+		}
+	}
+	fmt.Println(double([]int{1, 2, 3}, x => {
+		y := match x {
+			2 => { return x * 10 }
+			_ => { if x > 2 { return 7 }; return 8 }
+		}
+		return fmt.Sprint(y, "!")
+	}))
+	fmt.Println(start)
+	for i := range 3 {
+		match i {
+			1 => {
+				fmt.Println("a return statement here leaves main")
+				return
+			}
+			_ => fmt.Println(i)
+		}
+	}
+}
+-- want/stdout --
+20 40 50 10
+deferred deferred found 2 found -1 found 0
+1300 <nil>
+closed 1200 <nil>
+200 <nil>
+-1 strconv.Atoi: parsing "a": invalid syntax
+closed -1 mode 1: strconv.Atoi: parsing "a": invalid syntax
+100 <nil>
+-1 strconv.Atoi: parsing "": invalid syntax
+closed -1 mode 1: strconv.Atoi: parsing "": invalid syntax
+0 <nil>
+-1 strconv.Atoi: parsing "error": invalid syntax
+closed -1 mode 1: strconv.Atoi: parsing "error": invalid syntax
+-1 none
+[8! 20! 7!]
+243
+0
+a return statement here leaves main

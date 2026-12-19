@@ -123,6 +123,52 @@ func main() {
 	}
 }
 
+// TestDebugMatchBlock steps through the blocks of a match that has a value, also
+// into one that is a function literal in the translation. The last steps are
+// those of a return statement in Go, with a deferred call after it.
+func TestDebugMatchBlock(t *testing.T) {
+	out := debug(t, "break main.area", "continue", "next 6", "continue", "next 5", "continue", "next 3", "break main.gty:21", "continue", "continue", "locals", "next 3")(`package main
+
+enum Shape {
+	Circle(r int)
+	Rect(w, h int)
+	Empty
+}
+
+func area(s Shape) int {
+	size := match s {
+		Circle(r) => {
+			d := r * 2
+			if d > 3 {
+				return d
+			}
+			println(d)
+			return 3 * d
+		}
+		Rect(w, h) => {
+			n := w * h
+			defer println(n)
+			return n + 1
+		}
+		Empty => 0
+	}
+	println(size)
+	return size
+}
+
+func main() {
+	area(Shape.Circle(2))
+	area(Shape.Circle(1))
+	area(Shape.Empty)
+	area(Shape.Rect(2, 3))
+}
+`)
+	checkSteps(t, out, `area(?:\.func\d+)?`, "9 10 11 12 13 14 26 "+"9 10 11 12 13 16 "+"9 10 24 10 "+"9 21 22 23 22")
+	if !regexp.MustCompile(`(?m)^n = \d+$`).MatchString(out) {
+		t.Errorf("no n among the variables:\n%s", out)
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {
