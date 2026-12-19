@@ -1679,6 +1679,42 @@ code can notice it:
 `GOOS=windows goty export -check` tells whether the translation for another one is the
 same.
 
+### A copy for go: `-o`
+
+`goty export -o DIR` does not write in the project: it makes in `DIR` a copy of it that
+does not need goty. It has the files of the main module, at the same place:
+
+- For each `.gty` file of its packages, its translation, in its place. The `.gty` file is
+  there too only if a package embeds it. Those that are not of a package, such as the ones
+  in `testdata`, are copied as they are.
+- All the other files, but for those whose names, or the ones of their directories, begin
+  with `.`; those of other modules in its directory; and those that git ignores. The ones
+  that a package needs, by `go list`, are there in any case: its source files and what it
+  embeds. Without git, or outside a repository, there is nothing ignored.
+- `go.mod` and `go.sum`, or the files of `-modfile` with those names.
+- The modules in other directories that a `replace` of `go.mod` names. Those inside the
+  directory of the module are at the same place, and the others in
+  `_modules/MODULE/PATH`, with the path changed in `go.mod`. If there is a `vendor`
+  directory, it is copied and they are not.
+
+In a workspace, it is a copy of the directory of `go.work`: all its modules, `go.work` and
+`go.work.sum`. Those outside that directory, and the ones that a `replace` names, go to
+`_modules` too. `GOWORK=off` makes a copy of the module of the current directory alone.
+
+The translations are the same as those of `goty export`, with the same first line. If there
+are errors in a `.gty` file, nothing is written, and it exits with 1.
+
+`DIR/.goty-export` has the names of the files that goty wrote. The next time, goty writes
+the ones that are not the same, removes those that are not necessary anymore, with the
+directories that are left empty, and prints their names. What somebody changed in them is
+lost. It never touches other files: if there is one with the name of a file to write, and
+other contents, or if `DIR` has files and no `.goty-export`, it is an error. `DIR` cannot
+be the directory of a module of the copy, or have it inside. It can be in one: for go and
+goty, what is in `DIR` is another module.
+
+With `-check`, it writes nothing, prints what would change, and exits with 1 if there is
+something. There can be no packages in the command line.
+
 ### The other commands
 
 goty always uses `NAME.gty`, and puts its translation in the place of `NAME.go` if that

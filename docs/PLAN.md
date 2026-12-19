@@ -290,7 +290,8 @@ goty export -o dist
 ```
 
 - `dist/` is a copy of the module that go builds on its own: its `.go` files, the
-  translations of the `.gty` files, `go.mod` and the other files that the packages use.
+  translations of the `.gty` files, `go.mod` and its other files, but for the ones that git
+  ignores.
 - The project does not change, and `dist/` is not a part of it for go or goty.
 - Doing it again brings `dist/` up to date. It never touches what it did not write.
 - The documentation says what a `.go` file can use of each feature, and what it cannot: the
@@ -307,8 +308,16 @@ that does the same.
 16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [x] **Default parameters** (issue #43, PR #48).
 18. [ ] **Named arguments** (issue #44).
-19. [ ] **`goty export -o`** (issue #46).
+19. [x] **`goty export -o`** (issue #46, PR #52).
 20. [ ] **Converting `Printf` and the like** (issue #47).
+- 2026-12-19: milestone 19, a copy for `go`. `goty export -o dist` writes another directory
+  instead of writing next to the `.gty` files, so there is nothing to ignore in git or to
+  clean, and `go build` of the copy needs no goty. The copy has all the files of the module
+  and not only those of its packages, because a program can read any of them: a test, its
+  `testdata`; `go:embed`, whatever it names. What git ignores is out unless a package uses
+  it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
+  and removes files that it wrote, which it knows by a list inside the copy. All the programs
+  of the examples run with `go` from their copy and write the same.
 
 ## Out of the plan
 

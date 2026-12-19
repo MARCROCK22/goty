@@ -14,8 +14,8 @@ import (
 var output = regexp.MustCompile(`(?s)\n// Output:\n(.*)$`)
 
 // TestExamples runs the programs of examples and compares what they print with what
-// they say. It also runs the other commands there: an example has to be as goty leaves
-// it.
+// they say, also those of a copy for go. It also runs the other commands there: an example
+// has to be as goty leaves it.
 func TestExamples(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "examples"))
 	if err != nil {
@@ -28,6 +28,12 @@ func TestExamples(t *testing.T) {
 	// trim removes the space at the end of each line, which the comments do not have.
 	trim := func(text string) string {
 		return regexp.MustCompile(`[ \t\r]+\n`).ReplaceAllString(strings.TrimRight(text, " \n")+"\n", "\n")
+	}
+
+	// goty export -o makes a copy for go.
+	copied := filepath.Join(t.TempDir(), "copy")
+	if out, code := run(t, dir, nil, gotyBin, "export", "-o", copied); code != 0 {
+		t.Fatalf("goty export -o: exit code %d\n%s", code, out)
 	}
 
 	programs := 0
@@ -54,14 +60,15 @@ func TestExamples(t *testing.T) {
 		if !strings.Contains(string(readme), "("+rel+")") {
 			t.Errorf("the README does not have %s", rel)
 		}
-		tools := []string{gotyBin}
+		type tool struct{ name, program, dir string }
+		tools := []tool{{"goty", gotyBin, dir}, {"copy", "go", copied}}
 		if path.Dir(rel) == "mixed/library" {
-			tools = append(tools, "go") // goty export wrote the .go files that it needs
+			tools = append(tools, tool{"go", "go", dir}) // goty export wrote the .go files that it needs
 		}
 		for _, tool := range tools {
-			t.Run(path.Dir(rel)+" "+strings.TrimSuffix(filepath.Base(tool), ".exe"), func(t *testing.T) {
+			t.Run(path.Dir(rel)+" "+tool.name, func(t *testing.T) {
 				t.Parallel()
-				if got, code := run(t, dir, nil, tool, "run", "./"+path.Dir(rel)); code != 0 || trim(got) != trim(want) {
+				if got, code := run(t, tool.dir, nil, tool.program, "run", "./"+path.Dir(rel)); code != 0 || trim(got) != trim(want) {
 					t.Errorf("exit code %d, got\n%s\nwant\n%s", code, got, want)
 				}
 			})

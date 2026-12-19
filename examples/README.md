@@ -14,7 +14,8 @@ goty test ./...
 They are written as `goty fmt` leaves them, with the types of the parameters of the
 lambdas, of the variables of the patterns and so on. They can be missing: `u => u.Name` is
 the same as `(u User) string => u.Name`. To see the Go that goty makes of one, run
-`goty export ./match/derivative` and look at the `.go` files that it writes there.
+`goty export ./match/derivative` and look at the `.go` files that it writes there, or
+`goty export -o ../../examples-in-go` for a copy of all of them that go runs.
 
 In VS Code, open this directory with [the extension](../docs/install.md#2-vs-code).
 
@@ -99,6 +100,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 
 ## With Go
 
+- [both](mixed/both/main.go): what a `.go` file can use of
+  [a `.gty` file](mixed/both/features.gty) of its package, and the other way round.
 - [inventory](mixed/inventory/main.go): a package with `.go` and `.gty` files.
 - [library](mixed/library/main.go): a program in Go that uses
   [a library in goty](mixed/library/geometry/geometry.gty), with the

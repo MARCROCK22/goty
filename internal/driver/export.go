@@ -86,11 +86,16 @@ func parseExport(args, goflags []string) (*exportFlags, []string, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, nil, err
 	}
+	noDir := false
 	fs.Visit(func(fl *flag.Flag) {
 		if loadFlags[fl.Name] {
 			f.list = append(f.list, "-"+fl.Name+"="+fl.Value.String())
 		}
+		noDir = noDir || fl.Name == "o" && f.out == ""
 	})
+	if noDir { // such as that of a variable without a value in a script
+		return nil, nil, errors.New("-o needs a directory")
+	}
 	if f.chdir != "" {
 		if name, _, _, _ := splitFlag(args[0]); name != "C" {
 			return nil, nil, errors.New("-C flag must be first flag on command line")

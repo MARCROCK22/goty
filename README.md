@@ -34,6 +34,7 @@ goty build ./...
 goty test -cover ./...
 goty fmt ./...       # formats the .go and .gty files
 goty export ./...    # writes the .go files to publish a library
+goty export -o dist  # makes a copy of the module that go builds without goty
 goty mod tidy        # sees the imports of the .gty files
 goty env GOPATH      # commands that load no packages go straight to go
 ```
@@ -114,7 +115,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [48 small programs](examples/README.md) that show each feature, in
+There are [49 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -180,6 +181,55 @@ each arm of a match, the expression of a lambda, the right of a `??` and what a 
 with an error.
 go's own tool instruments the packages without `.gty` files. `goty tool cover
 -func` and `-html` also find the packages made only of `.gty` files.
+
+## Go projects with some goty
+
+A project in Go can have `.gty` files, in the packages that it has, next to the `.go` ones,
+or in others. They import each other as any two packages, and the files of a package use
+what the others declare, whatever they are. There is nothing to configure: use `goty` where
+you used `go`.
+
+```sh
+goty run .          # goty run main.go takes only that file, as go does
+goty build ./...
+goty test ./...
+```
+
+A `.go` file is Go: the syntax of goty is an error in it. But it can use everything that a
+`.gty` file declares, which is for it what the translation has:
+
+| In a `.gty` file | In a `.go` file |
+|---|---|
+| Functions, types, variables and constants, with whatever syntax inside | The same |
+| `func Connect(host string, port int = 80)` | All the arguments: `Connect("localhost", 80)` |
+| `Connect("localhost", port: 81)` | No names. In a `.gty` file, they can also be those of a function of a `.go` file |
+| `Each(list, x => x * 2)` | A function: `Each(list, func(x int) int { return x * 2 })` |
+| `enum Level { Low, High }` | A type, `Level`, with the constants `LevelLow` and `LevelHigh`. A `switch` does not say which ones it lacks |
+| `enum Shape { Circle(r float64), Empty }` | An interface, `Shape`, with the structs `ShapeCircle{R: 2}` and `ShapeEmpty{}`, for a `switch s := s.(type)`. There is no `Shape.Circle(2)`, and no `match` |
+| `enum Option[T any] { Some(value T), None }` | `OptionSome[int]{Value: 1}` and `OptionNone[int]{}` |
+| A function that returns errors with `?` | An error like any other, for `errors.Is` and `errors.As` |
+
+[An example](examples/mixed/both/main.go) has all of them.
+
+Who does not have goty, or a tool that only knows go, needs the translations of the `.gty`
+files. There are two ways:
+
+- `goty export -o dist` makes in `dist` a copy of the module that go builds without goty:
+  with the `.go` files in the place of the `.gty` ones, `go.mod`, and the other files of the
+  module but for the ones that git ignores. The project stays as it is. Use it to deliver
+  the code, or to build where goty is not.
+
+  ```sh
+  goty export -o dist
+  cd dist && go build ./...
+  ```
+
+  The next time, it changes only what is not the same, and removes what is not necessary
+  anymore. Do not edit what is there: change the project, and do it again. goty and go do
+  not take it for a part of the project; `.gitignore` can have it. If the module is in a workspace, the copy is of all
+  of it; `GOWORK=off goty export -o dist` copies the module alone.
+- `goty export` writes each `.go` file next to its `.gty` file. It is the one for a library
+  that others import.
 
 ## goty fmt
 
@@ -352,8 +402,8 @@ code --install-extension goty.vsix
 | `internal/load` | Loading and type-checking packages with `.gty` files: imports, tests, cgo, changes, errors of `go list` | `go test ./internal/load` |
 | `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
 | `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
-| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types, how `goty export` finds a platform for each file, and where the packages of other modules are | `go test ./internal/driver` |
-| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes works the same with go, also as a published module, whose enums a module of goty uses from the module cache, `vendor`, a `replace` and a workspace | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
+| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types, how `goty export` finds a platform for each file, and what it copies with `-o`, and where the packages of other modules are | `go test ./internal/driver` |
+| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes, also with `-o`, works the same with go, also as a published module, whose enums a module of goty uses from the module cache, `vendor`, a `replace` and a workspace | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestGoplsSame` checks that each feature of goty leaves the completions, hovers and signatures of the Go code around it as they are. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, the same with `TestGoplsSame` for all its places, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
 | `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
