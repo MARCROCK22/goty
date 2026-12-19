@@ -211,6 +211,13 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 
 func (l *lowerer) offset(pos token.Pos) int { return l.File.Offset(pos) }
 
+// lacks reports whether c, which the syntax wants at pos, is not there: there
+// is a syntax error.
+func (l *lowerer) lacks(pos token.Pos, c byte) bool {
+	off := l.offset(pos)
+	return off >= len(l.Src) || l.Src[off] != c
+}
+
 // source returns the code from from to to as it is in the source, but for the
 // variants of enums and the default values of parameters.
 func (l *lowerer) source(from, to token.Pos) code {

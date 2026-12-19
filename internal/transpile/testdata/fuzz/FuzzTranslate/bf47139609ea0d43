@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nfunc Dial!A A0!A!A0=Dial(00A")
