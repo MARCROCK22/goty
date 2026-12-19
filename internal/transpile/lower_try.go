@@ -100,6 +100,8 @@ func takesSeveral(stack []ast.Node) bool {
 		return n.X == stack[i+1]
 	case *ast.ValueSpec:
 		return len(n.Values) == 1 && n.Values[0] == stack[i+1]
+	case *ast.TryExpr:
+		return n.X == stack[i+1]
 	case *ast.ExprStmt:
 		return true
 	}
@@ -190,7 +192,7 @@ func (l *lowerer) errorName() string {
 	}
 	for l.errName == "" {
 		l.errs++
-		if name := "err" + strconv.Itoa(l.errs); !l.names[name] {
+		if name := "err" + strconv.Itoa(l.errs); !l.names[name] && !l.isGlobal(name) {
 			l.errName = name
 		}
 	}

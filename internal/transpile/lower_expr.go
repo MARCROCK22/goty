@@ -683,8 +683,10 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.ParenExpr:
 			return false
+		case *ast.TryExpr:
+			return n.Chain != nil && l.mode == Editor // with an error, its code can be n.X: see unguarded
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)
 			return false

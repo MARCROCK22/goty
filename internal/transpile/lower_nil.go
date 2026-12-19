@@ -510,10 +510,8 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 		use(l.notNil(e.X, e.OpPos, true))
 	case points == nil:
 		c := l.expr(x)
-		name, ok := l.newName(), "ok"
-		if l.mode == Editor || l.names[ok] {
-			ok = l.newName()
-		}
+		name := l.newName()
+		ok := l.okName()
 		l.gen("if "+name+", "+ok+" := ", e.X.Pos())
 		l.add(l.inHeader(x, c))
 		l.gen("; "+ok+" { ", e.OpPos)
@@ -543,13 +541,10 @@ func (l *lowerer) fallible(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExp
 		return name
 	}
 	lastName := func() string {
-		switch {
-		case isError(last):
+		if isError(last) {
 			return l.errorName()
-		case l.mode == Editor || l.names["ok"]:
-			return l.newName()
 		}
-		return "ok"
+		return l.okName()
 	}
 
 	name, ok := l.newName(), ""
