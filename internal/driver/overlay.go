@@ -126,7 +126,9 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 		return nil, err
 	}
 	kinds.save()
-	ov.findEnums(set, inv, workDir)
+	if inv.wantsTypes() {
+		ov.findEnums(set, set.finder(goBin, workDir, inv.loadArgs(), inv.userOverlay, env), inv, workDir)
+	}
 	if err := ov.finish(&typer{goBin: goBin, workDir: workDir, inv: inv, env: env, set: set, stderr: stderr, fset: fset}); err != nil {
 		ov.remove()
 		return nil, err
@@ -136,15 +138,12 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 
 // findEnums marks the files that may use enums of others as files whose
 // translation needs types.
-func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
-	var names []*transpile.Names
-	any := false
-	for i := range ov.files {
-		names = append(names, ov.files[i].names)
-		any = any || len(ov.files[i].names.Enums) > 0
-	}
-	if !any {
-		return
+func (ov *overlay) findEnums(set *sources, finder *load.EnumFinder, inv *invocation, workDir string) {
+	names := make(map[string]*transpile.Names)
+	for _, f := range ov.files {
+		if inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.gty") {
+			names[f.goty] = f.names
+		}
 	}
 	var args []string
 	for _, path := range inv.sourceArgs() {
@@ -153,9 +152,9 @@ func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
 		}
 		args = append(args, filepath.Clean(path))
 	}
-	enums := transpile.Enums(append(names, set.goAliases(args)...))
+	enums := set.findEnums(finder, names, args)
 	for i := range ov.files {
-		if f := &ov.files[i]; f.result != nil && f.names.Use(enums) {
+		if f := &ov.files[i]; f.result != nil && enums.usedIn(f.names) {
 			f.kind, f.result = typedKind, nil
 		}
 	}
@@ -174,7 +173,7 @@ func (set *sources) goAliases(more []string) []*transpile.Names {
 	paths := slices.Collect(maps.Keys(files))
 	aliases := make([]*transpile.Names, len(paths))
 	parallel(len(paths), func(i int) {
-		src, _ := os.ReadFile(set.user.source(paths[i]))
+		src, _ := set.read(paths[i])
 		aliases[i] = transpile.GoAliases(src)
 	})
 	return aliases
@@ -435,7 +434,7 @@ func (set *sources) exported(goPath string) bool {
 			return false
 		}
 	}
-	text, err := os.ReadFile(set.user.source(goPath))
+	text, err := set.read(goPath)
 	return err == nil && transpile.IsExport(goPath, text)
 }
 

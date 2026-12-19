@@ -191,7 +191,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			}
 			return nil
 		},
-		ReadFile: func(path string) ([]byte, error) { return os.ReadFile(t.set.user.source(path)) },
+		ReadFile: t.set.read,
 	}, patterns, tests)
 	if err != nil {
 		return err
@@ -299,61 +299,66 @@ type cacheEntry struct {
 // openCache returns the cache for the files of a command. Without a directory
 // for it, or with files that are not on disk, it keeps nothing.
 func (t *typer) openCache() *typeCache {
-	c := &typeCache{}
-	dir := cacheDir()
-	if dir == "" || len(t.set.user) > 0 {
-		return c
+	h := t.set.settings(t.goBin, t.workDir, t.inv.loadArgs(), t.env)
+	if h == nil {
+		return &typeCache{}
+	}
+	writeParts(h, strconv.FormatBool(t.export))
+	writeParts(h, t.inv.sourceArgs()...)
+	return &typeCache{dir: cacheDir(), base: h.Sum(nil)}
+}
+
+// writeParts writes parts to h so that others do not give the same.
+func writeParts(h io.Writer, parts ...string) {
+	for _, p := range parts {
+		io.WriteString(h, strconv.Itoa(len(p))+":"+p)
+	}
+}
+
+// settings returns a hash of what says which packages there are for a go command
+// that runs in workDir with the build flags flags: the programs, the settings and
+// the module files. It returns nil if there is no cache, or if some files are not
+// on disk.
+func (set *sources) settings(goBin, workDir string, flags, env []string) hash.Hash {
+	goty, err := os.Executable()
+	if err != nil || cacheDir() == "" || len(set.user) > 0 {
+		return nil
+	}
+	programs := programID(goty, goBin)
+	if programs == "" {
+		return nil
 	}
 	h := sha256.New()
-	write := func(parts ...string) {
-		for _, p := range parts {
-			io.WriteString(h, strconv.Itoa(len(p))+":"+p)
-		}
-	}
-	// The programs.
-	goty, err := os.Executable()
-	if err != nil {
-		return c
-	}
-	programs := programID(goty, t.goBin)
-	if programs == "" {
-		return c
-	}
-	write(programs, strconv.FormatBool(t.export))
-	// The settings.
-	env := slices.DeleteFunc(slices.Clone(t.env), func(kv string) bool {
+	writeParts(h, programs)
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return !strings.HasPrefix(name, "GO") && !strings.HasPrefix(name, "CGO_") && !cgoVars[name]
 	})
 	slices.Sort(env)
-	write(env...)
-	write("flags")
-	write(t.inv.loadArgs()...)
-	write("files")
-	write(t.inv.sourceArgs()...)
+	writeParts(h, env...)
+	writeParts(h, "flags")
+	writeParts(h, flags...)
+	writeParts(h, "files")
 	if path := goEnvPath(); path != "" {
 		data, _ := os.ReadFile(path)
-		write(string(data))
+		writeParts(h, string(data))
 	}
-	// The module files.
-	files := []string{os.Getenv("GOWORK"), goflagsValue(t.inv.loadArgs(), "modfile")}
-	for dir := t.workDir; ; dir = filepath.Dir(dir) {
+	files := []string{os.Getenv("GOWORK"), goflagsValue(flags, "modfile")}
+	for dir := workDir; ; dir = filepath.Dir(dir) {
 		files = append(files, filepath.Join(dir, "go.work"), filepath.Join(dir, "go.work.sum"))
 		if dir == filepath.Dir(dir) {
 			break
 		}
 	}
-	for _, dir := range t.set.modules {
+	for _, dir := range set.modules {
 		files = append(files, filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum"), filepath.Join(dir, "vendor", "modules.txt"))
 	}
 	for _, f := range files {
 		if data, err := os.ReadFile(f); err == nil {
-			write(f, string(data))
+			writeParts(h, f, string(data))
 		}
 	}
-	c.base = h.Sum(nil)
-	c.dir = dir
-	return c
+	return h
 }
 
 func (c *typeCache) path(src *transpile.Source) string {
@@ -431,7 +436,10 @@ func hashDir(dir string) string {
 	for _, e := range entries {
 		if name := e.Name(); isSourceName(name) || cExts[filepath.Ext(name)] {
 			if strings.HasSuffix(name, ".go") && names[gotyName(name)] {
-				continue // of goty export: nothing else can be there
+				text, _ := os.ReadFile(filepath.Join(dir, name))
+				if transpile.IsExport(name, text) {
+					continue // the types come from the .gty file
+				}
 			}
 			io.WriteString(h, name+"\x00")
 			hashFile(h, filepath.Join(dir, name))

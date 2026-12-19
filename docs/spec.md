@@ -1093,8 +1093,21 @@ NAME.gty and NAME.go exist; remove one of them`.
 In the editor, gopls works with the `.gty` files too, and not with what `goty export`
 wrote from them. Those files can be open, but the editor only shows their text.
 
-### Enums of other modules
+### Libraries with enums
 
-A module that imports the library sees what `goty export` wrote, be it of go or of
-goty. An enum is then the types and constants of its translation: `shapes.ShapeCircle`
-and not `shapes.Shape.Circle`, and it cannot be in a `match` with its variants.
+A module that imports the library compiles the `.go` files, be it of go or of goty.
+For go, an enum is the types and constants of its translation: `shapes.ShapeCircle`
+and `shapes.LevelHigh`. For goty, it is still an enum, because the `.gty` files are in
+the module too: `shapes.Shape.Circle(2)`, a `match` with its variants and the rest of
+this document are the same as with an enum of the module itself, in commands and in
+the editor.
+
+This needs both files in the module, the `.gty` file and the `.go` file that
+`goty export` wrote from it, which is what `git tag` publishes if both are in the
+repository. A `.gty` file without its `.go` file does not exist for other modules, and
+of one whose `.go` file has another origin, goty uses the latter. If a `.gty` file has
+a syntax error, as one for a later version of goty can have for this one, goty goes by
+its `.go` file.
+
+In the editor, "Go to Definition" on an enum of another module goes to its `.go` file,
+which is the one that gopls knows.

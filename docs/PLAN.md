@@ -144,7 +144,8 @@ much goty adds to `go build`/`go test`.
 8. [x] **Lambdas** (PR #19).
 9. [x] **Types in `goty fmt`** (issue #20): it writes the ones that goty infers, also
    when the editor formats.
-10. [ ] **`goty export`** (issue #10).
+10. [x] **`goty export`** (issue #10): the `.go` files to publish a library, and the
+    enums of published libraries.
 
 ## Out of the plan
 
@@ -350,3 +351,12 @@ see the `.gty` files.
 - The editor can have open the `.go` file that `goty export` wrote, while gopls has the
   virtual file with the same name. goty-lsp keeps the messages about it from gopls,
   which would mix them.
+- 2026-12-18: milestone 10, second part: the enums of libraries. Their `.go` files do
+  not say what is an enum, and `match` has to know, so goty checks the packages of
+  other modules that declare some from their `.gty` files, which are next to the others
+  in the module. To know that `shapes.Shape.Circle(2)`, in a file without goty's syntax,
+  is an enum, it has to look at the library before it translates the file. It asks go
+  where the packages are only for the imports that can have one (`pkg.Name.Member`, or
+  an alias), without downloading anything, and remembers it until the module files
+  change. The files that import a module that is not there yet are type-checked, which
+  downloads it.

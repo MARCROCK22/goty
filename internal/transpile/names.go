@@ -2,6 +2,8 @@ package transpile
 
 import (
 	"bytes"
+	"go/token"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"goty/internal/syntax/ast"
+	"goty/internal/syntax/parser"
 )
 
 // Names are the names in a file that tell whether its translation depends on
@@ -20,14 +23,20 @@ import (
 // may not do it. Type-checking it takes time, but changes nothing.
 type Names struct {
 	Enums   []string // that the file declares
+	Generic []string // those of Enums that have type parameters
 	Aliases []Alias
 	Uses    []string // those that may be of enums
+
+	// Imports are the paths of the packages that Uses and Aliases may name a
+	// type of.
+	Imports []string
 }
 
-// An Alias is a declaration as type Name = Type.
+// An Alias is a declaration as type Name = Pkg.Type.
 type Alias struct {
 	Name string
-	Type string // without its package and type arguments
+	Pkg  string // the name of the package of Type in the file; "" if it has none
+	Type string // without its type arguments
 }
 
 // Names returns the names in f.
@@ -38,52 +47,94 @@ func (f *Source) Names() *Names {
 	}
 	imports := make(map[string]bool)
 	for _, spec := range f.AST.Imports {
-		if spec.Name != nil {
-			imports[spec.Name.Name] = true
-		} else if p, err := strconv.Unquote(spec.Path.Value); err == nil {
-			imports[path.Base(p)] = true // if it has another name, it is one use more
+		if name, _ := importName(spec); name != "" {
+			imports[name] = true // if it has another name, it is one use more
 		}
 	}
-	uses := make(map[string]bool)
+	uses, pkgs := make(map[string]bool), make(map[string]bool)
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.EnumDecl:
 			n.Enums = append(n.Enums, node.Name.Name)
+			if node.TypeParams != nil {
+				n.Generic = append(n.Generic, node.Name.Name)
+			}
 		case *ast.TypeSpec:
-			if name := typeName(node.Type); node.Assign.IsValid() && name != "" {
-				n.Aliases = append(n.Aliases, Alias{node.Name.Name, name})
+			if pkg, name := typeName(node.Type); node.Assign.IsValid() && name != "" {
+				n.Aliases = append(n.Aliases, Alias{node.Name.Name, pkg, name})
+				pkgs[pkg] = true
 			}
 		case *ast.FuncDecl:
 			if node.Recv != nil && len(node.Recv.List) == 1 { // it can be a method of an enum
-				uses[typeName(node.Recv.List[0].Type)] = true
+				_, name := typeName(node.Recv.List[0].Type)
+				uses[name] = true
 			}
 		case *ast.SelectorExpr:
-			if name := typeName(node.X); !imports[name] {
+			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
 				uses[name] = true
+				pkgs[pkg] = true
 			}
 		}
 		return true
 	})
 	delete(uses, "")
-	for name := range uses {
-		n.Uses = append(n.Uses, name)
-	}
-	slices.Sort(n.Uses)
+	n.Uses = slices.Sorted(maps.Keys(uses))
+	n.Imports = importsOf(f.AST.Imports, pkgs)
 	return n
 }
 
+// importName returns the name that spec gives to a package, and whether it is
+// the one of the package for sure and not only the usual one for its path.
+func importName(spec *ast.ImportSpec) (name string, sure bool) {
+	if spec.Name != nil {
+		return spec.Name.Name, true
+	}
+	p, err := strconv.Unquote(spec.Path.Value)
+	if err != nil {
+		return "", false
+	}
+	return path.Base(p), false
+}
+
+// importsOf returns the paths of the imports whose package can have one of
+// names in the file.
+func importsOf(specs []*ast.ImportSpec, names map[string]bool) []string {
+	delete(names, "")
+	known := make(map[string]bool)
+	for _, spec := range specs {
+		name, _ := importName(spec)
+		known[name] = true
+	}
+	// A name that is not in the imports can be of a variable, or of a package
+	// whose path says another.
+	others := false
+	for name := range names {
+		others = others || !known[name]
+	}
+	paths := make(map[string]bool)
+	for _, spec := range specs {
+		name, sure := importName(spec)
+		if names[name] || name == "." || !sure && others {
+			if p, err := strconv.Unquote(spec.Path.Value); err == nil && p != "C" && p != "unsafe" {
+				paths[p] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(paths))
+}
+
 // typeName returns the name of the type that e denotes, if it denotes one with
-// a name, without its package and type arguments.
-func typeName(e ast.Expr) string {
+// a name, and that of its package there, without its type arguments.
+func typeName(e ast.Expr) (pkg, name string) {
 	for {
 		switch x := e.(type) {
 		case *ast.Ident:
-			return x.Name
+			return "", x.Name
 		case *ast.SelectorExpr:
-			if _, ok := x.X.(*ast.Ident); !ok {
-				return ""
+			if pkg, ok := x.X.(*ast.Ident); ok {
+				return pkg.Name, x.Sel.Name
 			}
-			return x.Sel.Name
+			return "", ""
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.StarExpr:
@@ -93,16 +144,25 @@ func typeName(e ast.Expr) string {
 		case *ast.IndexListExpr:
 			e = x.X
 		default:
-			return ""
+			return "", ""
 		}
 	}
 }
 
 // Enums returns the names that denote enums in the files with the given names.
 func Enums(files []*Names) map[string]bool {
+	return enumNames(files, func(n *Names) []string { return n.Enums })
+}
+
+// GenericEnums is Enums for those with type parameters.
+func GenericEnums(files []*Names) map[string]bool {
+	return enumNames(files, func(n *Names) []string { return n.Generic })
+}
+
+func enumNames(files []*Names, declared func(*Names) []string) map[string]bool {
 	enums := make(map[string]bool)
 	for _, n := range files {
-		for _, name := range n.Enums {
+		for _, name := range declared(n) {
 			enums[name] = true
 		}
 	}
@@ -127,48 +187,78 @@ func (n *Names) Use(enums map[string]bool) bool {
 
 // String returns n as ParseNames reads it.
 func (n *Names) String() string {
-	var b strings.Builder
-	b.WriteString(strings.Join(n.Enums, " "))
-	b.WriteByte('\n')
-	for i, a := range n.Aliases {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(a.Name + " " + a.Type)
+	var aliases []string
+	for _, a := range n.Aliases {
+		aliases = append(aliases, a.Name, a.Pkg+"."+a.Type)
 	}
-	b.WriteByte('\n')
-	b.WriteString(strings.Join(n.Uses, " "))
-	return b.String()
+	var lines []string
+	for _, list := range [][]string{n.Enums, n.Generic, aliases, n.Uses, n.Imports} {
+		lines = append(lines, strings.Join(list, " "))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ParseNames returns the names that String has written.
 func ParseNames(s string) *Names {
-	enums, rest, _ := strings.Cut(s, "\n")
-	aliases, uses, _ := strings.Cut(rest, "\n")
-	n := &Names{Enums: strings.Fields(enums), Uses: strings.Fields(uses)}
-	for pair := range slices.Chunk(strings.Fields(aliases), 2) {
+	n := new(Names)
+	var aliases []string
+	for _, list := range []*[]string{&n.Enums, &n.Generic, &aliases, &n.Uses, &n.Imports} {
+		var line string
+		line, s, _ = strings.Cut(s, "\n")
+		if line != "" {
+			*list = strings.Split(line, " ")
+		}
+	}
+	for pair := range slices.Chunk(aliases, 2) {
 		if len(pair) == 2 {
-			n.Aliases = append(n.Aliases, Alias{pair[0], pair[1]})
+			pkg, typ, _ := strings.Cut(pair[1], ".")
+			n.Aliases = append(n.Aliases, Alias{pair[0], pkg, typ})
 		}
 	}
 	return n
 }
 
-// GoAliases returns the names in src, a Go file, with nothing but its aliases.
-// It does not parse the file: there can be many. It may take something else for
-// an alias.
+// GoAliases returns the names in src, a Go file, with nothing but its aliases and
+// the imports for them. It does not parse the file: there can be many. It may
+// take something else for an alias.
 func GoAliases(src []byte) *Names {
-	n := new(Names)
+	n := &Names{Aliases: aliasesIn(src)}
+	pkgs := make(map[string]bool)
+	for _, a := range n.Aliases {
+		pkgs[a.Pkg] = true
+	}
+	if len(n.Aliases) > 0 {
+		if f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly|parser.SkipObjectResolution); f != nil {
+			n.Imports = importsOf(f.Imports, pkgs)
+		}
+	}
+	return n
+}
+
+// Declared returns the names in src, a .gty file, that others can use: its enums
+// and its aliases, with the imports for these. It only parses the file if it may
+// have an enum.
+func Declared(src []byte) *Names {
+	n := GoAliases(src)
+	if bytes.Contains(src, []byte("enum")) {
+		all := Parse(token.NewFileSet(), "", src).Names()
+		n.Enums, n.Generic = all.Enums, all.Generic
+	}
+	return n
+}
+
+func aliasesIn(src []byte) []Alias {
+	var list []Alias
 	add := func(line []byte) {
 		if a, ok := aliasIn(line); ok {
-			n.Aliases = append(n.Aliases, a)
+			list = append(list, a)
 		}
 	}
 	keyword := []byte("type")
 	for rest := src; ; {
 		i := bytes.Index(rest, keyword)
 		if i < 0 {
-			return n
+			return list
 		}
 		before := rest[:i]
 		rest = rest[i+len(keyword):]
@@ -205,11 +295,13 @@ func aliasIn(line []byte) (Alias, bool) {
 	if name == "" || !ok {
 		return Alias{}, false
 	}
-	typ, line := leadingIdent(bytes.TrimLeft(line, " \t("))
+	pkg, typ := "", ""
+	typ, line = leadingIdent(bytes.TrimLeft(line, " \t("))
 	if line, ok := bytes.CutPrefix(line, []byte(".")); ok {
+		pkg = typ
 		typ, _ = leadingIdent(line)
 	}
-	return Alias{name, typ}, typ != ""
+	return Alias{name, pkg, typ}, typ != ""
 }
 
 // leadingIdent returns the identifier that b begins with, and the rest.

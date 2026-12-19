@@ -77,9 +77,9 @@ func newTypeLoader(p *proxy) *typeLoader {
 	}
 }
 
-// module returns the module of d.
-func (t *typeLoader) module(d *document) *module {
-	dir := filepath.Dir(d.goty)
+// root returns the directory of the module that has the directory dir, or dir if
+// there is none.
+func (t *typeLoader) root(dir string) string {
 	root, ok := t.roots[dir]
 	if !ok {
 		root = dir
@@ -94,6 +94,12 @@ func (t *typeLoader) module(d *document) *module {
 		}
 		t.roots[dir] = root
 	}
+	return root
+}
+
+// module returns the module of d.
+func (t *typeLoader) module(d *document) *module {
+	root := t.root(filepath.Dir(d.goty))
 	m := t.modules[root]
 	if m == nil {
 		_, err := os.Stat(filepath.Join(root, "go.mod"))
@@ -186,7 +192,10 @@ func header(text []byte) []byte {
 // changedOnDisk tells that a .go file that is not open, or one that says how to
 // build the packages, is another one or does not exist anymore.
 func (t *typeLoader) changedOnDisk(path string) {
-	t.p.enums.goChanged(path)
+	if filepath.Base(path) == "go.mod" {
+		t.roots = make(map[string]string)
+	}
+	t.p.enums.changedOnDisk(path)
 	if len(t.modules) == 0 {
 		return
 	}
@@ -203,7 +212,7 @@ func (t *typeLoader) changedOnDisk(path string) {
 			m.docs = nil
 		}
 		old := t.modules
-		t.modules, t.roots = make(map[string]*module), make(map[string]string)
+		t.modules = make(map[string]*module)
 		for _, d := range docs {
 			m := t.module(d)
 			m.docs[d] = true
@@ -245,6 +254,11 @@ func (t *typeLoader) schedule(m *module, reload bool) {
 			t.p.syncTyped(m)
 		}
 	})
+}
+
+// config returns how to run the go command in dir.
+func (t *typeLoader) config(dir string) load.Config {
+	return load.Config{Go: "go", Dir: dir, Env: slices.Concat(os.Environ(), t.env, []string{"PWD=" + dir}), Flags: t.flags}
 }
 
 // load finds the packages of the documents of m, in the background.
@@ -297,20 +311,15 @@ func (t *typeLoader) load(m *module) {
 		names[path], texts[path] = d.goty, d.text
 	}
 	overlay, remove, err := t.overlay(goty)
-	cfg := load.Config{
-		Go:      "go",
-		Dir:     m.dir,
-		Env:     slices.Concat(os.Environ(), t.env, []string{"PWD=" + m.dir}),
-		Flags:   t.flags,
-		Overlay: overlay,
-		Fset:    t.fset,
-		IsGoty:  func(path string) bool { return goty[path] != nil },
-		Source:  t.p.source,
-		LoadSource: func(path string) *transpile.Source {
-			return transpile.Parse(token.NewFileSet(), names[path], texts[path])
-		},
-		ReadFile: t.read,
+	cfg := t.config(m.dir)
+	cfg.Overlay = overlay
+	cfg.Fset = t.fset
+	cfg.IsGoty = func(path string) bool { return goty[path] != nil }
+	cfg.Source = t.p.source
+	cfg.LoadSource = func(path string) *transpile.Source {
+		return transpile.Parse(token.NewFileSet(), names[path], texts[path])
 	}
+	cfg.ReadFile, cfg.ListFile = t.read, os.ReadFile
 	go func() {
 		defer remove()
 		var pkgs *load.Packages

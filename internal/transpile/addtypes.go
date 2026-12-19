@@ -120,19 +120,6 @@ func definitions(n ast.Node) []*ast.AssignStmt {
 	return found
 }
 
-// GenericEnums returns the names of the generic enums that f declares.
-func (f *Source) GenericEnums() []string {
-	var names []string
-	if f.AST != nil {
-		for _, d := range f.AST.Decls {
-			if d, ok := d.(*ast.EnumDecl); ok && d.TypeParams != nil {
-				names = append(names, d.Name.Name)
-			}
-		}
-	}
-	return names
-}
-
 // enumName returns the name of the enum in x.V, if x can denote one and has no
 // type arguments, or nil.
 func enumName(x ast.Expr) *ast.Ident {

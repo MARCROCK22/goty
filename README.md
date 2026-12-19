@@ -162,6 +162,10 @@ writes over another `.go` file. `goty help export` has the flags, and
 [the specification](docs/spec.md#goty-export) the details, such as what it does with the
 files for other platforms.
 
+Publish the `.gty` files too. The modules of go that import the library use the `.go`
+files, and those of goty also have [its enums as such](docs/spec.md#libraries-with-enums),
+with `shapes.Shape.Circle(2)` and `match`.
+
 ## Editor: goty-lsp
 
 ```sh
@@ -286,8 +290,8 @@ code --install-extension goty.vsix
 | `internal/load` | Loading and type-checking packages with `.gty` files: imports, tests, cgo, changes, errors of `go list` | `go test ./internal/load` |
 | `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
 | `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
-| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types, and how `goty export` finds a platform for each file | `go test ./internal/driver` |
-| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes works the same with go, also as a published module | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
+| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types, how `goty export` finds a platform for each file, and where the packages of other modules are | `go test ./internal/driver` |
+| `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes works the same with go, also as a published module, whose enums a module of goty uses from the module cache, `vendor`, a `replace` and a workspace | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
 | `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
@@ -341,8 +345,9 @@ changes what go compiles, so a difference caused by goty always happens again.
   or those of its `go.work`), not those of dependencies: neither in the module
   cache (`-overlay` cannot replace files under `GOMODCACHE`) nor in the local
   directory of a `replace`. Libraries must publish the `.go` files of `goty
-  export`; to work with several modules of your own, use a `go.work`. The same goes
-  for the editor.
+  export`, and goty reads their `.gty` files only to know their enums; to work with
+  several modules of your own, use a `go.work`. The same goes for the editor, where
+  "Go to Definition" on an enum of a library goes to its `.go` file.
 - `go generate` does not run on directives inside `.gty` files.
 - `go list` shows the virtual name `NAME.go`.
 - Packages that use SWIG cannot have `.gty` files whose translation depends on

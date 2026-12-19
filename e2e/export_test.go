@@ -184,22 +184,27 @@ func publish(t *testing.T, proxy, dir, module, version string) {
 	}
 }
 
-// TestPublishedLibrary exports a library written in goty, publishes it and uses
-// it from a module of go.
-func TestPublishedLibrary(t *testing.T) {
-	lib := t.TempDir()
+// published exports the library, publishes it and returns its directory and the
+// environment to use it from other modules.
+func published(t *testing.T) (dir string, env []string) {
+	t.Helper()
+	dir = t.TempDir()
 	for name, text := range library {
-		writeFile(t, filepath.Join(lib, name), text)
+		writeFile(t, filepath.Join(dir, name), text)
 	}
-	if out, code := run(t, lib, nil, gotyBin, "export", "./..."); out != "shapes.go\n" || code != 0 {
+	if out, code := run(t, dir, nil, gotyBin, "export", "./..."); out != "shapes.go\n" || code != 0 {
 		t.Fatalf("goty export: exit code %d\n%s", code, out)
 	}
 	proxy := t.TempDir()
-	publish(t, proxy, lib, "example.com/shapes", "v1.0.0")
-	env := []string{
-		"GOPROXY=file://" + path.Join("/", filepath.ToSlash(proxy)), "GONOSUMDB=*", "GONOSUMCHECK=1", "GOFLAGS=-modcacherw", "GOMODCACHE=" + t.TempDir(),
+	publish(t, proxy, dir, "example.com/shapes", "v1.0.0")
+	return dir, []string{
+		"GOPROXY=file://" + path.Join("/", filepath.ToSlash(proxy)), "GONOSUMDB=*", "GOFLAGS=-modcacherw", "GOMODCACHE=" + t.TempDir(),
 	}
+}
 
+// TestPublishedLibrary uses a library written in goty from a module of go.
+func TestPublishedLibrary(t *testing.T) {
+	_, env := published(t)
 	user := t.TempDir()
 	writeFile(t, filepath.Join(user, "go.mod"), "module example.com/user\n\ngo 1.21\n\nrequire example.com/shapes v1.0.0\n")
 	writeFile(t, filepath.Join(user, "main.go"), `package main
@@ -228,5 +233,134 @@ func main() {
 		if want := map[string]string{"run": "{2 3} false Low\n"}[args[0]]; out != want || code != 0 {
 			t.Errorf("go %s: exit code %d\n%s", args[0], code, out)
 		}
+	}
+}
+
+// consumer is a module of goty that uses the enums of the library.
+var consumer = map[string]string{
+	"go.mod": "module example.com/user\n\ngo 1.21\n\nrequire example.com/shapes v1.0.0\n",
+	"main.gty": `package main
+
+import (
+	"fmt"
+
+	"example.com/shapes"
+	"example.com/user/names"
+)
+
+func main() {
+	list := []shapes.Shape{shapes.Shape.Empty, shapes.Shape.Rect(2, 3), circle()}
+	fmt.Println(match shapes.Biggest(list) {
+		Some(s) => describe(s)
+		None => "none"
+	}, high(), names.Small)
+}
+
+func describe(s shapes.Shape) string {
+	return match s {
+		Circle(r) => fmt.Sprint("circle ", r)
+		Rect(w, h) if w == h => fmt.Sprint("square ", w)
+		Rect(w, h) => fmt.Sprint("rectangle ", w, " ", h)
+		Empty => "empty"
+	}
+}
+`,
+	// These have no syntax of goty: only the names say that they use enums.
+	"high.gty": `package main
+
+import s "example.com/shapes"
+
+func high() s.Level { return s.Level.High }
+`,
+	"circle.gty": `package main
+
+import "example.com/user/names"
+
+func circle() names.Figure { return names.Figure.Circle(1) }
+`,
+	"lucky.gty": `package main
+
+import "example.com/shapes"
+
+func lucky() shapes.Option[int] { return shapes.Option.Some(7) }
+`,
+	"names/names.go": `package names
+
+import "example.com/shapes"
+
+type Figure = shapes.Shape
+`,
+	"names/small.gty": `package names
+
+import "example.com/shapes"
+
+const Small = shapes.Level.Low
+`,
+}
+
+// TestEnumsOfLibrary uses the enums of a library from a module of goty, for each
+// way in which go can find the library.
+func TestEnumsOfLibrary(t *testing.T) {
+	lib, env := published(t)
+	const want = "rectangle 2 3 High Low\n"
+	for _, test := range []struct {
+		name    string
+		prepare func(t *testing.T, dir string)
+	}{
+		{"module cache", func(t *testing.T, dir string) {
+			tidy(t, dir, env)
+			if out, code := run(t, dir, env, "go", "clean", "-modcache"); code != 0 {
+				t.Fatalf("go clean -modcache: %s", out)
+			}
+		}},
+		{"vendor", func(t *testing.T, dir string) {
+			tidy(t, dir, env)
+			if out, code := run(t, dir, env, gotyBin, "mod", "vendor"); code != 0 {
+				t.Fatalf("goty mod vendor: %s", out)
+			}
+		}},
+		{"replace", func(t *testing.T, dir string) {
+			mod := consumer["go.mod"] + "\nreplace example.com/shapes => " + filepath.ToSlash(lib) + "\n"
+			writeFile(t, filepath.Join(dir, "go.mod"), mod)
+		}},
+		{"workspace", func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "go.work"), "go 1.21\n\nuse .\n\nreplace example.com/shapes => "+filepath.ToSlash(lib)+"\n")
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, text := range consumer {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, path, text)
+			}
+			test.prepare(t, dir)
+			env := append(slices.Clip(env), "XDG_CACHE_HOME="+t.TempDir(), "LocalAppData="+t.TempDir())
+			for _, args := range [][]string{{"run", "."}, {"run", "."}, {"vet", "./..."}, {"fmt", "./..."}, {"export", "./..."}, {"export", "-check", "./..."}} {
+				out, code := run(t, dir, env, gotyBin, args...)
+				if args[0] == "run" && !strings.HasSuffix(out, want) || code != 0 {
+					t.Errorf("goty %s: exit code %d\n%s", strings.Join(args, " "), code, out)
+				}
+			}
+			if text, err := os.ReadFile(filepath.Join(dir, "lucky.gty")); err != nil || !strings.Contains(string(text), "return shapes.Option[int].Some(7)") {
+				t.Errorf("after goty fmt, lucky.gty is\n%s", text)
+			}
+			if t.Failed() {
+				return
+			}
+			if out, code := run(t, dir, env, "go", "run", "."); out != want || code != 0 {
+				t.Errorf("go run after goty export: exit code %d\n%s", code, out)
+			}
+		})
+	}
+}
+
+// tidy runs goty mod tidy in dir.
+func tidy(t *testing.T, dir string, env []string) {
+	t.Helper()
+	if out, code := run(t, dir, env, gotyBin, "mod", "tidy"); code != 0 {
+		t.Fatalf("goty mod tidy: exit code %d\n%s", code, out)
 	}
 }

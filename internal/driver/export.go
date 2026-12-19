@@ -306,7 +306,7 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 	errs := make([]error, len(paths))
 	parallel(len(paths), func(i int) {
 		src := e.files[paths[i]].parse()
-		if needTypes[i] = src.Err == nil && len(enums) > 0 && src.Names().Use(enums); needTypes[i] {
+		if needTypes[i] = src.Err == nil && enums.usedIn(src.Names()); needTypes[i] {
 			return
 		}
 		results[i], errs[i] = exported(src, nil)
@@ -374,14 +374,15 @@ func (e *exporter) print(list []load.Error) {
 	}
 }
 
-// enums returns the names that denote enums in the modules.
-func (e *exporter) enums() map[string]bool {
-	names := make([]*transpile.Names, len(e.ov.files))
-	parallel(len(names), func(i int) { names[i] = e.ov.files[i].parse().Names() })
-	if !slices.ContainsFunc(names, func(n *transpile.Names) bool { return len(n.Enums) > 0 }) {
-		return nil
+// enums returns the names of the enums that the files can use.
+func (e *exporter) enums() *enumNames {
+	list := make([]*transpile.Names, len(e.ov.files))
+	parallel(len(list), func(i int) { list[i] = e.ov.files[i].parse().Names() })
+	names := make(map[string]*transpile.Names)
+	for i, n := range list {
+		names[e.ov.files[i].goty] = n
 	}
-	return transpile.Enums(append(names, e.set.goAliases(nil)...))
+	return e.set.findEnums(e.set.finder(e.goBin, e.workDir, e.flags.list, e.flags.overlay, e.env), names, nil)
 }
 
 // exported returns the exported translation of src, or the errors in it.

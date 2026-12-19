@@ -179,7 +179,9 @@ func (c *lspClient) waitDiagnostics(uri string, seen map[string]publishedDiagnos
 func startGotyLSP(t *testing.T, gopls string, dirs ...string) (*lspClient, <-chan error) {
 	t.Helper()
 	t.Setenv("GOTOOLCHAIN", "local")
-	t.Setenv("GOFLAGS", "-mod=mod")
+	if os.Getenv("GOFLAGS") == "" {
+		t.Setenv("GOFLAGS", "-mod=mod")
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
