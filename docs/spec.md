@@ -283,7 +283,8 @@ Context     = Expression .
 
 - What is before the `?` is a function or method call, in parentheses or not. A
   conversion is not a call, nor is a `?` without one: `err?` is an error.
-- The context begins with a name, a literal, `func` or `if`, and takes all the
+- The context begins with a name, a literal, a [string with
+  values](#strings-with-values-inside), `func` or `if`, and takes all the
   expression that follows, up to a comma, a closing parenthesis, bracket or
   brace, or the end of the statement: in `f()? "a" + b, c`, the context is
   `"a" + b`. Anything else after the `?` goes on with the expression that the call
@@ -1087,6 +1088,112 @@ In the editor, hover shows the types of the parameters, and completion works in 
 body while it is being written: after `Map(users, u => u.`, the fields of a
 `User`. The code action "Convert error check to ?" works in the blocks of lambdas
 too.
+
+## Strings with values inside
+
+```go
+fmt.Println($"hello {name}, you are {age:3d} years old")
+return $"{if n == 1 { "one file" } else { $"{n} files" }} in {dir:q}"
+data := os.ReadFile(path)? $"reading {path}"
+
+page := $`<h1>{title}</h1>
+<p>{strings.Join(lines, "<br>")}</p>
+`
+```
+
+### Syntax
+
+```ebnf
+Operand    = /* those of Go */ | StringExpr .
+StringExpr = `$"` { text | Value } `"` | "$`" { text | Value } "`" .
+Value      = "{" Expression [ ":" Format ] "}" .
+Format     = { "+" | "-" | "#" | " " | "0" } [ decimals ] [ "." [ decimals ] ] [ letter ] .
+```
+
+- The text is that of a string literal of Go, with its escapes, or that of one between
+  back quotes, which can have several lines. In both, a brace is written `{{` or `}}`.
+  There is nothing between the `$` and the quote.
+- A value is any expression, with strings in it too: `$"{m["a"]}"`. It ends in its line,
+  unless the string is between back quotes, and it cannot have comments.
+- The format is what would follow the `%` in package `fmt`: `{x:.2f}`, `{name:-10s}`,
+  `{v:+v}`. Without a letter it is `v`, as in `{x:8.3}`; and without a format, `%v`.
+  It begins in the first `:` of the value that is not in parentheses, brackets or
+  braces, nor part of a `:=`.
+- A string without values is valid: `$"a"`.
+
+`goty fmt` does not change the text of a string, nor the spaces in its braces. It only
+writes [the types](#types-that-goty-fmt-writes) of what is in its values.
+
+### Type and value
+
+- It is a `string`, always: to have another type, convert it, as any other value of type
+  `string`. It is never a constant, even if it has no values, so it cannot be the
+  pattern of a `match`.
+- Each value is like an argument of a function with a parameter of type `any`: an
+  untyped constant gets its default type, a call has exactly one result, and each
+  branch of an `if` and each arm of a `match` has its own type.
+- The values are evaluated from left to right, in the [order](#order) of the statement,
+  before the string is made.
+- The formats mean the same as in package `fmt`, with the methods `String`, `Error` and
+  `Format` of the values. In particular, one that is not for its value is not an error of
+  compilation: it gives `%!d(string=hi)`. `go vet`, which `go test` runs, and the editor
+  do say it. The column in the message of `go vet` can be another one in the string.
+
+A string with values is not a format: in `t.Errorf($"got {x}")`, a `%` in `x` would be a
+verb, and `go vet` says so. It is `t.Error($"got {x}")`.
+
+### Translation
+
+It becomes a call of `fmt.Sprintf`, with the import of `fmt` if it is missing:
+
+```go
+s := $"{name} has {100 * x:.1f}% of {total}"
+```
+```go
+s := fmt.Sprintf("%v has %.1f%% of %v", name, 100*x, total)
+```
+
+As the context of a `?`, it is part of the error:
+
+```go
+data := os.ReadFile(path)? $"reading {path}"
+```
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, fmt.Errorf("reading %v: %w", path, err)
+}
+```
+
+### Errors
+
+Besides those of Go for the values:
+
+| Error | When |
+|---|---|
+| `expected a value in the braces of a string: a brace is written {{` | `$"{}"` |
+| `this { in a string has no }` | |
+| `a } in a string with values is written }}` | |
+| `a value in a string cannot have comments` | |
+| `the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d` | `$"{x:%d}"`, `$"{x:dd}"` |
+| `the format of a value in a string cannot have braces` | The width cannot be a value. |
+| `a value in a string cannot have the format w: only fmt.Errorf has it` | |
+| `$"..." is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"..."` | In the pattern of a `match`. |
+
+### Coverage
+
+With `-cover`, a string is part of its statement. What its values have is measured as
+anywhere else: the branches of an `if`, the arms of a `match`, the bodies of functions.
+
+### Debugger and editor
+
+A step over a string does the calls in it. One of several lines has the values in their
+own lines, where a breakpoint can be.
+
+In the editor, the text has the color of a string, and the values those of the code that
+they are. Completion, hover, rename and the rest work in them, also while they are being
+written. The code action `Convert fmt.Sprintf to $"..."` changes a call of `fmt.Sprintf`
+to a string with the values inside, if its format is a literal.
 
 ## Types that `goty fmt` writes
 
