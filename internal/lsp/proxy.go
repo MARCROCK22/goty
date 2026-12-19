@@ -487,7 +487,7 @@ func (p *proxy) workspaceRoots(dir string) []string {
 	}
 	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), p.types.env...)
+	cmd.Env = load.EnvIn(append(os.Environ(), p.types.env...), dir)
 	out, err := cmd.Output()
 	if err != nil {
 		return []string{dir} // not in a module: gopls loads only the folder

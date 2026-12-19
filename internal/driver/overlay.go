@@ -519,7 +519,7 @@ func (u userOverlay) source(path string) string {
 func moduleDirs(goBin, workDir string, env []string) []string {
 	cmd := exec.Command(goBin, "list", "-m", "-f", "{{.Dir}}")
 	cmd.Dir = workDir
-	cmd.Env = env
+	cmd.Env = load.EnvIn(env, workDir)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/gofmt"
+	"github.com/MARCROCK22/goty/internal/load"
 )
 
 const (
@@ -136,7 +137,7 @@ func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, 
 		return 0, false
 	}
 
-	workDir, err := filepath.Abs(f.chdir)
+	workDir, err := workingDir(f.chdir)
 	if err != nil {
 		return fail(err)
 	}
@@ -283,7 +284,7 @@ func listPackages(goBin, workDir, overlay string, flags, names, env []string, st
 	args := append([]string{"list", "-e", "-overlay=" + overlay, "-f", fmtListTemplate}, flags...)
 	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
 	cmd.Dir = workDir
-	cmd.Env = env
+	cmd.Env = load.EnvIn(env, workDir)
 	cmd.Stderr = stderr
 	out, err := cmd.Output()
 	var exitErr *exec.ExitError

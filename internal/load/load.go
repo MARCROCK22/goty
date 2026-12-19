@@ -219,6 +219,20 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	return ps, nil
 }
 
+// EnvIn returns env for a go command that runs in dir. If dir has a symbolic link in
+// it, go has to find its name in PWD to use it in the names of the files, as the
+// shell and gopls do. Otherwise it uses the name of the directory without links.
+func EnvIn(env []string, dir string) []string {
+	if dir == "" || runtime.GOOS == "windows" { // where go does not look at PWD
+		return env
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return env
+	}
+	return append(slices.Clip(env), "PWD="+dir)
+}
+
 // goList runs go list.
 func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]listed, error) {
 	args = append([]string{"list", "-e"}, args...)
@@ -229,7 +243,7 @@ func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]l
 	args = append(append(args, "--"), patterns...)
 	cmd := exec.Command(cfg.Go, args...)
 	cmd.Dir = cfg.Dir
-	cmd.Env = cfg.Env
+	cmd.Env = EnvIn(cfg.Env, cfg.Dir)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

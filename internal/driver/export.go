@@ -99,7 +99,7 @@ func runExport(goBin string, args, goflags, env []string, stdout, stderr io.Writ
 		}
 		return 2
 	}
-	workDir, err := filepath.Abs(f.chdir)
+	workDir, err := workingDir(f.chdir)
 	if err != nil {
 		fmt.Fprintf(stderr, "goty: %v\n", err)
 		return 1

@@ -387,3 +387,9 @@ see the `.gty` files.
   what PR #22 suspected: go.dev/issue/81238, a bug of Go when a program recovers from a
   fault. Its random programs called a method of a nil interface some 30 times for each
   seed, and on Windows they do not do it any more.
+- 2026-12-18: the first run on macOS found an error with the projects that are opened
+  through a symbolic link, because the temporary directory there is in one. go uses the
+  name of the directory in `PWD`, and goty ran `go list` without it, so go answered with
+  other names for the same files. In an editor, goty-lsp did not find the types of the
+  project, and `goty export -C link/p main.gty` failed. goty now gives `PWD` to go, like
+  gopls does.
