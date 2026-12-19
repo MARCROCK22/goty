@@ -1304,3 +1304,44 @@ func (p *parser) checkFormat(v *ast.StringValue) {
 		p.error(v.Colon+1, "a value in a string cannot have the format w: only fmt.Errorf has it")
 	}
 }
+
+// parseArgName parses the value of the last argument of list if what there is of it is
+// its name:
+//
+//	ArgName = identifier ":" Expression
+//
+// names has those of the arguments before it, or nil if they have none. It returns
+// them with the one of this argument.
+func (p *parser) parseArgName(list []ast.Expr, names []*ast.ArgName) []*ast.ArgName {
+	i := len(list) - 1
+	if p.tok != token.COLON {
+		if names != nil {
+			p.error(list[i].Pos(), "an argument without a name cannot come after one with a name")
+			names = append(names, nil)
+		}
+		return names
+	}
+	p.goty = true
+	name, ok := list[i].(*ast.Ident)
+	if !ok {
+		p.error(list[i].Pos(), "what comes before the : of an argument must be the name of a parameter")
+	}
+	colon := p.pos
+	p.next()
+	if p.tok == token.COMMA || p.tok == token.RPAREN {
+		p.error(p.pos, "missing the value of the argument")
+		list[i] = &ast.BadExpr{From: p.pos, To: p.pos}
+	} else {
+		list[i] = p.parseRhs()
+	}
+	if !ok {
+		if names != nil {
+			names = append(names, nil)
+		}
+		return names
+	}
+	for len(names) < i {
+		names = append(names, nil)
+	}
+	return append(names, &ast.ArgName{Name: name, Colon: colon})
+}

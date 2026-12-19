@@ -151,17 +151,23 @@ func (check *Checker) addDefaults(call *ast.CallExpr, fn *Func, sig *Signature, 
 	defaults := fn.defaults[len(fn.defaults)-missing:]
 	args = args[:len(args):len(args)]
 	for _, param := range sig.params.vars[n-missing : n] {
-		arg := &operand{mode_: value, typ_: param.typ}
-		arg.expr = &ast.BadExpr{From: call.Rparen, To: call.Rparen}
-		if isParameterized(sig.TypeParams().list(), param.typ) {
-			arg.typ_ = Typ[UntypedNil] // the only one for a type such as []T
-		}
-		args = append(args, arg)
+		args = append(args, defaultOperand(call, sig, param))
 	}
 	if check.Defaults != nil {
 		check.Defaults[call] = defaults
 	}
 	return args
+}
+
+// defaultOperand returns the operand for the default value of param, a parameter of
+// sig, in a call.
+func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var) *operand {
+	arg := &operand{mode_: value, typ_: param.typ}
+	arg.expr = &ast.BadExpr{From: call.Rparen, To: call.Rparen}
+	if isParameterized(sig.TypeParams().list(), param.typ) {
+		arg.typ_ = Typ[UntypedNil] // the only one for a type such as []T
+	}
+	return arg
 }
 
 // Lookup returns what name means in Expr, outside a selector, or nil.

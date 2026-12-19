@@ -61,6 +61,25 @@ type Default struct {
 	Value  Expr
 }
 
+// An ArgName node is the name of the parameter that an argument of a call is for:
+//
+//	Name: Arg
+type ArgName struct {
+	Name  *Ident
+	Colon token.Pos // position of ":"
+}
+
+func (n *ArgName) Pos() token.Pos { return n.Name.Pos() }
+func (n *ArgName) End() token.Pos { return n.Colon + 1 }
+
+// ArgName returns the name of the argument i, or nil if it has none.
+func (x *CallExpr) ArgName(i int) *ArgName {
+	if i < len(x.Names) {
+		return x.Names[i]
+	}
+	return nil
+}
+
 // An EnumDecl node represents the declaration of an enum:
 //
 //	enum Name[TypeParams] Type { Variants }
@@ -366,6 +385,9 @@ func walkGoty(v Visitor, node Node) bool {
 	case *MatchExpr:
 		Walk(v, n.X)
 		walkList(v, n.Arms)
+
+	case *ArgName:
+		Walk(v, n.Name)
 
 	case *PatternVar:
 		Walk(v, n.Name)

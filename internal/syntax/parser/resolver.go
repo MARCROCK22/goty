@@ -299,6 +299,8 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 			}
 		}
 
+	case *ast.ArgName: // goty: it is in the scope of the function that the call calls
+
 	case *ast.InterfaceType:
 		r.openScope(n.Pos())
 		defer r.closeScope()

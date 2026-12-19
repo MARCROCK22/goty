@@ -1709,10 +1709,15 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	lparen := p.expect(token.LPAREN)
 	p.exprLev++
 	var list []ast.Expr
+	var names []*ast.ArgName // goty:
 	var ellipsis token.Pos
 	for p.tok != token.RPAREN && p.tok != token.EOF && !ellipsis.IsValid() {
-		list = append(list, p.parseRhs()) // builtins may expect a type: make(some type, ...)
+		list = append(list, p.parseRhs())   // builtins may expect a type: make(some type, ...)
+		names = p.parseArgName(list, names) // goty:
 		if p.tok == token.ELLIPSIS {
+			if n := len(names); n > 0 && names[n-1] != nil { // goty:
+				p.error(p.pos, "an argument with ... cannot have a name")
+			}
 			ellipsis = p.pos
 			p.next()
 		}
@@ -1724,7 +1729,7 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	p.exprLev--
 	rparen := p.expectClosing(token.RPAREN, "argument list")
 
-	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen}
+	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen, Names: names}
 }
 
 func (p *parser) parseValue() ast.Expr {

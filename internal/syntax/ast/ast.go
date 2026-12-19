@@ -398,6 +398,8 @@ type (
 		Args     []Expr    // function arguments; or nil
 		Ellipsis token.Pos // position of "..." (token.NoPos if there is no "...")
 		Rparen   token.Pos // position of ")"
+
+		Names []*ArgName // goty: the names of the arguments, nil for those without one; or nil
 	}
 
 	// A StarExpr node represents an expression of the form "*" Expression.
