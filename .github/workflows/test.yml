@@ -226,6 +226,8 @@ jobs:
             pkg: ./conformance
           - test: TestConvertStd
             pkg: ./internal/lsp
+          - test: TestGoplsSame
+            pkg: ./internal/lsp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -235,6 +237,7 @@ jobs:
       - name: GOTY_CONFORMANCE=full
         env:
           GOTY_CONFORMANCE: full
+          GOTY_REQUIRE_GOPLS: "1"
         run: |
           status=0
           go test -count=1 -timeout 110m -v -run '^${{ matrix.test }}$' ${{ matrix.pkg }} > conformance.log 2>&1 || status=$?

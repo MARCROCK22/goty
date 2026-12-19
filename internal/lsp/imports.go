@@ -2,14 +2,20 @@ package lsp
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/format"
 	"go/scanner"
 	"go/token"
+	"path"
+	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/diff"
 	"github.com/MARCROCK22/goty/internal/transpile"
@@ -40,6 +46,97 @@ func headerOf(out, text []byte) func() fileHeader {
 		h.ok = ok1 && ok2 && ok3
 		return h
 	})
+}
+
+// gopls writes the names that packages have in the translation. Some are not those
+// of the source: a package that goty needs can have there a name of its own, and
+// then gopls uses it for anything of that package.
+
+// addedPackage matches the name of a package that the translation gives, with the
+// dot after it.
+var addedPackage = regexp.MustCompile(`\b` + transpile.EditorPrefix + `Pkg\d+\b\.?`)
+
+// sourceNames returns text, which gopls wrote about the translation, with the
+// names that packages have in the source.
+func (t *translation) sourceNames(text string) string {
+	if t == nil || !strings.Contains(text, transpile.EditorPrefix+"Pkg") {
+		return text
+	}
+	h := t.header()
+	return addedPackage.ReplaceAllStringFunc(text, func(s string) string {
+		name, dot := strings.CutSuffix(s, ".")
+		i := slices.IndexFunc(h.out, func(imp transpile.Import) bool { return imp.Name == name })
+		if i < 0 {
+			return s
+		}
+		path := h.out[i].Path
+		name = packageName(path)
+		if imp, ok := h.inSource(path); ok && imp.Name != "" {
+			name = imp.Name
+		}
+		switch {
+		case !dot:
+			return name
+		case name == ".":
+			return ""
+		}
+		return name + "."
+	})
+}
+
+// inSource returns the import of the source that gives a name to what is in the
+// package at path.
+func (h fileHeader) inSource(path string) (transpile.Import, bool) {
+	i := slices.IndexFunc(h.text, func(imp transpile.Import) bool { return imp.Path == path && imp.Name != "_" })
+	if i < 0 {
+		return transpile.Import{}, false
+	}
+	return h.text[i], true
+}
+
+// missingImports returns the imports that some code of gopls for the translation
+// needs, and that the source does not have.
+func (t *translation) missingImports(code string) []transpile.Import {
+	var list []transpile.Import
+	h := t.header()
+	for _, imp := range h.out {
+		if _, ok := h.inSource(imp.Path); ok || !namesPackage(code, cmp.Or(imp.Name, packageName(imp.Path))) {
+			continue
+		}
+		if strings.HasPrefix(imp.Name, transpile.EditorPrefix) {
+			imp.Name = ""
+		}
+		list = append(list, imp)
+	}
+	return list
+}
+
+// namesPackage reports whether code has name with a dot after it, as in fmt.Print.
+func namesPackage(code, name string) bool {
+	for i := 0; ; {
+		n := strings.Index(code[i:], name+".")
+		if n < 0 {
+			return false
+		}
+		before, _ := utf8.DecodeLastRuneInString(code[:i+n])
+		if before != '.' && before != '_' && !unicode.IsLetter(before) && !unicode.IsDigit(before) {
+			return true
+		}
+		i += n + len(name)
+	}
+}
+
+// packageName returns the name that a package probably has, from its path.
+func packageName(importPath string) string {
+	base := path.Base(importPath)
+	if strings.HasPrefix(base, "v") && len(base) > 1 && strings.Trim(base[1:], "0123456789") == "" && path.Dir(importPath) != "." {
+		base = path.Base(path.Dir(importPath))
+	}
+	base = strings.TrimPrefix(base, "go-")
+	if i := strings.IndexFunc(base, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }); i > 0 {
+		base = base[:i]
+	}
+	return base
 }
 
 // An outEdit is an edit of a translation.
@@ -140,7 +237,8 @@ func (w *mapper) editImports(c importChange, tr *translation) ([]any, bool) {
 func (w *mapper) completionItem(item any, tr *translation) any {
 	obj := object(item)
 	if tr != nil && obj != nil {
-		if own, ok := w.completionImports(obj, tr); ok {
+		code, _ := object(obj["textEdit"])["newText"].(string)
+		if own, ok := w.completionImports(obj, tr.missingImports(code), tr); ok {
 			w.value(obj, tr)
 			rest, _ := obj["additionalTextEdits"].([]any)
 			obj["additionalTextEdits"] = slices.Concat(own, rest)
@@ -152,21 +250,25 @@ func (w *mapper) completionItem(item any, tr *translation) any {
 }
 
 // completionImports returns the edits that add to the source the imports of a
-// completion, and takes out of it those of gopls. It reports false if it leaves
-// it as it is.
-func (w *mapper) completionImports(item map[string]any, tr *translation) ([]any, bool) {
-	list, _ := item["additionalTextEdits"].([]any)
-	if len(list) == 0 {
-		// A package that only the translation imports.
-		if fmt.Sprint(item["kind"]) != "9" {
-			return nil, false
-		}
+// completion, and those that it needs from missing, and takes out of it those of
+// gopls. It reports false if it leaves it as it is.
+func (w *mapper) completionImports(item map[string]any, missing []transpile.Import, tr *translation) ([]any, bool) {
+	if fmt.Sprint(item["kind"]) == "9" { // a package, which the translation can have
 		for _, imp := range tr.header().out {
 			if strconv.Quote(imp.Path) == item["detail"] && !slices.Contains(tr.header().text, imp) {
-				return w.editImports(importChange{add: []transpile.Import{imp}}, tr)
+				if strings.HasPrefix(imp.Name, transpile.EditorPrefix) {
+					imp.Name = ""
+				}
+				missing = append(missing, imp)
 			}
 		}
-		return nil, false
+	}
+	list, _ := item["additionalTextEdits"].([]any)
+	if len(list) == 0 {
+		if len(missing) == 0 {
+			return nil, false
+		}
+		return w.editImports(importChange{add: missing}, tr)
 	}
 	edits, ok := w.outEdits(list, tr)
 	h := tr.header()
@@ -186,11 +288,11 @@ func (w *mapper) completionImports(item map[string]any, tr *translation) ([]any,
 			rest, edits = append(rest, e.m), edits[:n-1]
 		}
 	}
-	if !slices.ContainsFunc(edits, func(e outEdit) bool { return e.start > h.end || !w.fits(e, tr) }) {
+	if len(missing) == 0 && !slices.ContainsFunc(edits, func(e outEdit) bool { return e.start > h.end || !w.fits(e, tr) }) {
 		return nil, false
 	}
 
-	var all importChange
+	all := importChange{add: missing}
 	for len(edits) > 0 { // each import can have its own edits
 		n := 1
 		for n < len(edits) && edits[n].start >= edits[n-1].end {
@@ -227,10 +329,35 @@ func (w *mapper) documentEdits(list []any, tr *translation) any {
 	}
 	edits, ok := w.outEdits(list, tr)
 	h := tr.header()
-	if !ok || !h.ok || !slices.ContainsFunc(edits, func(e outEdit) bool { return !w.fits(e, tr) }) {
+	if !ok || !h.ok {
 		return mapped(list)
 	}
 	slices.SortStableFunc(edits, func(a, b outEdit) int { return a.start - b.start })
+	missing := func(edits []outEdit) (list []transpile.Import) {
+		for _, e := range edits {
+			list = append(list, tr.missingImports(e.text)...)
+		}
+		return list
+	}
+	if !slices.ContainsFunc(edits, func(e outEdit) bool { return !w.fits(e, tr) }) {
+		add := missing(edits)
+		if len(add) == 0 {
+			return mapped(list)
+		}
+		n := sort.Search(len(edits), func(i int) bool { return edits[i].start >= h.end })
+		text, ok1 := applyOut(tr, edits[:n])
+		c, ok2 := h.importChange(text)
+		c.add = append(c.add, add...)
+		own, ok3 := w.editImports(c, tr)
+		if !ok1 || !ok2 || !ok3 {
+			return mapped(list)
+		}
+		list = nil
+		for _, e := range edits[n:] {
+			list = append(list, e.m)
+		}
+		return slices.Concat(own, mapped(list))
+	}
 	text, ok := applyOut(tr, edits)
 	if !ok {
 		return mapped(list)
@@ -244,6 +371,7 @@ func (w *mapper) documentEdits(list []any, tr *translation) any {
 	if !ok || len(c.add)+len(c.remove)+len(code) == 0 || len(code) > 0 && !isFormatted(text) {
 		return mapped(list)
 	}
+	c.add = append(c.add, missing(code)...)
 	own, ok := w.editImports(c, tr)
 	if !ok {
 		return mapped(list)

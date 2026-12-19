@@ -177,11 +177,19 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 	l.copy(pos, nameEnd)
 	imports := len(*l.out) // where to add them
 	pos = nameEnd
-	for _, d := range f.AST.Decls {
+	for i, d := range f.AST.Decls {
 		if l.changes[d] {
 			l.copy(pos, d.Pos())
 			l.decl(d)
 			pos = d.End()
+			if d, ok := d.(*ast.EnumDecl); ok && !d.Rbrace.IsValid() { // in an Editor translation
+				next := l.File.Pos(l.File.Size())
+				if i+1 < len(f.AST.Decls) {
+					next = f.AST.Decls[i+1].Pos()
+				}
+				l.between(pos, next)
+				pos = next
+			}
 		}
 		if fn, ok := d.(*ast.FuncDecl); ok && l.defaults.used[fn] != nil {
 			end := d.End()
