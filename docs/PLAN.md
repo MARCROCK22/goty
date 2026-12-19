@@ -506,3 +506,6 @@ always work with the goty of the same commit.
   carriage return from a literal in quotes in such a string, the error of `import $"os"`
   had the position of the next line, and `Convert fmt.Sprintf to $"..."` was offered for a
   statement in parentheses, where a string cannot be.
+- 2026-12-19: the user chose to publish v0.2.0, which is phase 2, and to have `?.` and
+  default parameters after it. The draft of the release v0.1.0, which nobody could see, is
+  removed, and its tag is not.
