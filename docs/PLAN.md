@@ -150,8 +150,9 @@ much goty adds to `go build`/`go test`.
     enums of published libraries.
 11. [x] **Blocks in the arms of a `match` with a value** (PR #28), which the user asked
     for after trying it.
-12. [x] **Release v0.1.0** (PR #30): the license, the name of the module, the programs
-    for each system and the `.vsix`, and an installation guide.
+12. [x] **First release** (PR #30, and PR #31 for v0.1.1, which is the one with
+    downloads): the license, the name of the module, the programs for each system and
+    the `.vsix`, and an installation guide.
 
 ## Out of the plan
 
@@ -405,4 +406,5 @@ see the `.gty` files.
 - 2026-12-19: after the tag `v0.1.0`, the fuzz test in `main` found a `return` that has no
   function around: in a `match` that is a statement, in the header of an `if` expression
   that is the value of a variable of a package. goty stopped with a panic, and now it
-  says that it is an error. The tag stays where it is, because the Go proxy has it.
+  says that it is an error. The tag stays where it is, because the Go proxy has it, and
+  the user chose to publish v0.1.1, with the correction, and not v0.1.0.
