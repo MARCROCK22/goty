@@ -223,7 +223,7 @@ func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) {
 		m.l.add(m.l.structName(known.Variant, known.Struct, patternName(p), p))
 		return
 	}
-	m.l.add(m.l.expr(p)) // nil
+	m.l.add(m.expr(p)) // nil
 }
 
 // patternName returns the name of the variant in the pattern p.
@@ -270,7 +270,36 @@ func (m *matcher) value(p ast.Expr, known *types.Pattern) code {
 	if known != nil && known.Variant != nil {
 		return m.l.constant(known.Variant, patternName(p), p)
 	}
-	return m.l.expr(p)
+	return m.expr(p)
+}
+
+// expr returns the code for the pattern p as an expression. If p has the types
+// of its variables, there is an error in it, and it goes without them: see
+// useTypes.
+func (m *matcher) expr(p ast.Expr) code {
+	l := m.l
+	var vars []ast.Expr
+	if call, ok := p.(*ast.CallExpr); ok {
+		vars = call.Args
+	} else if paren, ok := p.(*ast.ParenExpr); ok {
+		vars = []ast.Expr{paren.X}
+	}
+	if len(vars) == 0 {
+		return l.expr(p)
+	}
+	if _, ok := vars[0].(*ast.PatternVar); !ok {
+		return l.expr(p)
+	}
+	var c code
+	from := p.Pos()
+	for _, v := range vars {
+		v := v.(*ast.PatternVar)
+		if v.Type != nil {
+			c = append(c, l.source(from, v.Name.End())...)
+			from = v.End()
+		}
+	}
+	return append(c, l.source(from, p.End())...)
 }
 
 // simpleGuards reports whether conditions can write the arms.

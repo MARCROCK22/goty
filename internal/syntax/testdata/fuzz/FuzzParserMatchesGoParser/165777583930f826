@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("var 0=match 0{A(A,A*A)if,A.A[\x04).A(A[]A),(A func()A)=>#")

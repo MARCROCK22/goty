@@ -403,15 +403,18 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 	}
 
 	var fun ast.Expr
-	for p.tok != token.LPAREN { // the name of the variant
-		switch p.tok {
-		case token.PERIOD:
+	if p.tok != token.LPAREN { // the name of the variant
+		fun = p.parseIdent()
+		for p.tok == token.PERIOD || p.tok == token.LBRACK {
+			if p.tok == token.LBRACK {
+				fun = p.parseIndexOrSliceOrInstance(fun)
+				continue
+			}
 			p.next()
 			fun = &ast.SelectorExpr{X: fun, Sel: p.parseIdent()}
-		case token.LBRACK:
-			fun = p.parseIndexOrSliceOrInstance(fun)
-		default:
-			fun = p.parseIdent()
+		}
+		if p.tok != token.LPAREN {
+			return fun // there is an error between the brackets
 		}
 	}
 	lparen := p.pos
@@ -430,6 +433,9 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 		p.next()
 	}
 	p.exprLev--
+	if len(vars) == 0 { // after an error
+		return &ast.CallExpr{Fun: fun, Lparen: lparen, Rparen: p.expectClosing(token.RPAREN, "pattern")}
+	}
 	if v := vars[len(vars)-1].(*ast.PatternVar); v.Type == nil {
 		p.error(v.End(), "missing type of "+v.Name.Name)
 		v.Type = &ast.BadExpr{From: v.End(), To: v.End()}
@@ -526,14 +532,22 @@ func (l *lookahead) isArrow() bool { return l.tok == token.ILLEGAL && l.lit == "
 // group goes to the token after the one that closes the parentheses, brackets
 // or braces that the current token opens. It reports whether there is one.
 func (l *lookahead) group() bool {
-	for depth := 0; l.tok != token.EOF; {
+	closing := make([]token.Token, 0, 16)
+	for l.tok != token.EOF {
 		switch l.tok {
-		case token.LPAREN, token.LBRACK, token.LBRACE:
-			depth++
+		case token.LPAREN:
+			closing = append(closing, token.RPAREN)
+		case token.LBRACK:
+			closing = append(closing, token.RBRACK)
+		case token.LBRACE:
+			closing = append(closing, token.RBRACE)
 		case token.RPAREN, token.RBRACK, token.RBRACE:
-			depth--
+			if l.tok != closing[len(closing)-1] {
+				return false
+			}
+			closing = closing[:len(closing)-1]
 		}
-		if l.next(); depth == 0 {
+		if l.next(); len(closing) == 0 {
 			return true
 		}
 	}
