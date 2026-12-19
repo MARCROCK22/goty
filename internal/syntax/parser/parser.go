@@ -192,7 +192,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isArrow() || p.isString() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() { // goty:
 			p.goty = true
 		}
 		break
@@ -337,7 +337,7 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 		case p.tok.IsLiteral():
 			// print 123 rather than 'INT', etc.
 			msg += ", found " + p.lit
-		case p.isQuestion() || p.isArrow(): // goty:
+		case p.isQuestion() || p.isCoalesce() || p.isArrow(): // goty:
 			msg += ", found '" + p.lit + "'"
 		case p.isString(): // goty:
 			msg += ", found a string"
@@ -1773,7 +1773,7 @@ func (p *parser) parseLiteralValue(typ ast.Expr) ast.Expr {
 	return &ast.CompositeLit{Type: typ, Lbrace: lbrace, Elts: elts, Rbrace: rbrace}
 }
 
-func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
+func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 	if p.trace {
 		defer un(trace(p, "PrimaryExpr"))
 	}
@@ -1786,15 +1786,22 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 	// limit how deep a structure we generate.
 	var n int
 	defer func() { p.nestLev -= n }()
+	var chains []*ast.TryExpr                 // goty:
+	defer func() { endChains(chains, res) }() // goty:
 	for n = 1; ; n++ {
 		incNestLev(p)
 		switch p.tok {
 		case token.PERIOD:
+			dot := p.pos // goty:
 			p.next()
 			switch p.tok {
 			case token.IDENT:
 				x = p.parseSelector(x)
 			case token.LPAREN:
+				if n := len(chains); n > 0 && x == chains[n-1] { // goty:
+					p.checkAssertion(chains[n-1])
+					chains = chains[:n-1]
+				}
 				x = p.parseTypeAssertion(x)
 			default:
 				pos := p.pos
@@ -1804,8 +1811,8 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 				//                pass with the new parsing logic introduced for type
 				//                parameters. Remove this once error recovery has been
 				//                more generally reconsidered.
-				if p.goty && endsOperand(p.tok) { // goty:
-					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: pos}}
+				if p.goty && (endsOperand(p.tok) || p.tok.IsKeyword()) { // goty:
+					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: dot + 1}}
 					break
 				}
 				if p.tok != token.RBRACE {
@@ -1843,16 +1850,21 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 				p.error(t.Pos(), "cannot parenthesize type in composite literal")
 				// already progressed, no need to advance
 			}
+			endChains(chains, x) // goty: x is a type, and an error
+			chains = nil         // goty:
 			x = p.parseLiteralValue(x)
 		case token.ILLEGAL: // goty:
 			if !p.isQuestion() {
 				return x
 			}
 			t := p.parseTry(x)
-			if t.Context != nil {
-				return t // the context takes all that follows
-			}
 			x = t
+			if t.Context != nil {
+				return x // the context takes all that follows
+			}
+			if p.tok == token.PERIOD {
+				chains = append(chains, t)
+			}
 		default:
 			return x
 		}
@@ -1957,6 +1969,10 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 	defer func() { p.nestLev -= n }()
 	for n = 1; ; n++ {
 		incNestLev(p)
+		if p.isCoalesce() && prec1 <= coalescePrec { // goty:
+			x = p.parseCoalesce(x)
+			continue
+		}
 		op, oprec := p.tokPrec()
 		if oprec < prec1 {
 			return x

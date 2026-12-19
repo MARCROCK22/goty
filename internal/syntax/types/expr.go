@@ -281,7 +281,7 @@ func (check *Checker) updateExprType(x ast.Expr, typ Type, final bool) {
 		*ast.InterfaceType,
 		*ast.MapType,
 		*ast.ChanType,
-		*ast.StringExpr: // goty: the last one
+		*ast.StringExpr, *ast.CoalesceExpr: // goty: the last ones
 		// These expression are never untyped - nothing to do.
 		// The respective sub-expressions got their final types
 		// upon assignment or use.
@@ -1002,6 +1002,9 @@ func (check *Checker) rawExpr(T *target, x *operand, e ast.Expr, hint Type, allo
 	}
 
 	kind := check.exprInternal(T, x, e, hint)
+	if check.chains[e] { // goty:
+		check.endChain(x)
+	}
 
 	if !allowGeneric {
 		check.nonGeneric(T, x)
@@ -1164,6 +1167,12 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 
 	case *ast.StringExpr: // goty:
 		check.stringExpr(x, e)
+
+	case *ast.CoalesceExpr: // goty:
+		check.coalesceExpr(x, e)
+		if !x.isValid() {
+			goto Error
+		}
 
 	case *ast.CallExpr:
 		return check.callExpr(x, e)

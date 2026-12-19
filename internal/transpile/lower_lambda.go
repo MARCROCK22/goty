@@ -166,7 +166,11 @@ func (l *lowerer) lambdaValue(e *ast.LambdaExpr, fn *function) {
 		return
 	}
 	l.markAt(e.X.Pos())
-	l.store(e.X, sink{returns: true, use: func(v ast.Expr, c code) {
+	var typ types.Type
+	if list := l.resultTypes(); len(list) == 1 {
+		typ = list[0]
+	}
+	l.store(e.X, sink{returns: true, typ: typ, use: func(v ast.Expr, c code) {
 		l.gen("return ", v.Pos())
 		if fn.results == 1 {
 			c = l.returned(v, c)

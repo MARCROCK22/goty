@@ -74,7 +74,10 @@ type lowerer struct {
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
 	known    map[ast.Expr]code           // types of if and match expressions written in the source
-	several  map[*ast.TryExpr]bool       // those that can have several values
+	several  map[ast.Expr]bool           // calls with a "?" that can have several values
+	opened   map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
+	points   map[*ast.TryExpr]code       // what is before each "?." in them
+	given    map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
@@ -128,7 +131,10 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[ast.Expr]code),
-		several:  make(map[*ast.TryExpr]bool),
+		several:  make(map[ast.Expr]bool),
+		opened:   make(map[ast.Expr]bool),
+		points:   make(map[*ast.TryExpr]code),
+		given:    make(map[ast.Expr]types.Type),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
@@ -411,6 +417,12 @@ func (l *lowerer) inspect() {
 			l.mark(stack)
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
+			if n.Chain != nil && l.isNilSafe(n) {
+				l.several[n.Chain] = takesSeveral(stack[:1+slices.Index(stack, ast.Node(n.Chain))])
+			}
+			l.mark(stack)
+		case *ast.CoalesceExpr:
+			l.needTypes()
 			l.mark(stack)
 		case *ast.CallExpr, *ast.SelectorExpr:
 			if e := n.(ast.Expr); l.isVariant(e) {
@@ -617,9 +629,16 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 
 // typeAt returns the type of an expression, as code for the place pos.
 func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
-	what := "cannot name the type of this if expression"
-	if _, ok := branching(e).(*ast.MatchExpr); ok {
+	what, advice := "cannot name the type of this if expression", "assign it to a variable declared with a type that you can name"
+	switch branching(e).(type) {
+	case *ast.MatchExpr:
 		what = "cannot name the type of this match expression"
+	case *ast.CoalesceExpr:
+		what = "cannot name the type of this ??"
+	case nil:
+		if l.chainOf(ast.Unparen(e)) != nil {
+			what, advice = "cannot name the type of this operand with ?.", "use an if statement"
+		}
 	}
 	info := l.needTypes()
 	t := info.TypeOf(e)
@@ -629,7 +648,7 @@ func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 	text := ""
 	if t != nil && t != types.Typ[types.UntypedNil] {
 		var err *lowerError
-		text, err = l.typeText(types.Default(t), pos, what, "assign it to a variable declared with a type that you can name")
+		text, err = l.typeText(types.Default(t), pos, what, advice)
 		if err != nil {
 			l.problem(err)
 		}
@@ -648,6 +667,26 @@ func (l *lowerer) needTypes() *types.Info {
 		panic(errNeedTypes)
 	}
 	return l.types.Info
+}
+
+// builtin returns the code at pos for name, a predeclared constant, type or nil. If
+// it has another meaning there, and there is no other way to say it, the
+// translation fails.
+func (l *lowerer) builtin(name string, pos token.Pos) string {
+	if !l.declared[name] && (l.types == nil || l.types.Pkg == nil || l.types.Pkg.Scope().Lookup(name) == nil) {
+		return name
+	}
+	if l.needTypes(); l.lookup(name, pos) == types.Universe.Lookup(name) {
+		return name
+	}
+	switch name {
+	case "true":
+		return "0 == 0"
+	case "false":
+		return "0 != 0"
+	}
+	l.problem(&lowerError{pos, "the translation needs the predeclared " + name + ", which has another meaning here: rename what hides it"})
+	return name
 }
 
 // fail stops the translation because of e, something that is not valid for a
@@ -728,7 +767,7 @@ func (l *lowerer) decl(d ast.Decl) {
 // it is an if or match expression, or nil. It is for a canonical translation:
 // the statement can say the type of the variable or not.
 func (l *lowerer) canonicalVar(names []*ast.Ident, values []ast.Expr) ast.Expr {
-	if !l.canonical || len(names) != 1 || len(values) != 1 || branching(values[0]) == nil {
+	if !l.canonical || len(names) != 1 || len(values) != 1 || conditional(values[0]) == nil {
 		return nil
 	}
 	return values[0]
@@ -751,7 +790,7 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 		return
 	}
 	for _, v := range s.Values {
-		if e := branching(v); e != nil {
+		if e := conditional(v); e != nil {
 			l.known[e] = l.source(s.Type.Pos(), s.Type.End())
 		}
 	}

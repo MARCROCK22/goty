@@ -2,8 +2,31 @@ package scanner
 
 import "go/token"
 
-// This file has the tokens of goty that go/token does not have, for strings with
-// values inside, such as
+// This file has the tokens of goty that go/token does not have, but for the
+// arrow: each one is a [token.ILLEGAL].
+
+// scanQuestion returns the token that the "?" before the current character
+// begins, "?" or "??". In several of them together, the ones that come first are
+// those of the calls that they follow:
+//
+//	f()??.name // f()? ?.name
+//	f()???x    // f()? ?? x
+func (s *Scanner) scanQuestion() (lit string, insertSemi bool) {
+	rest := s.src[s.offset:]
+	n := 0
+	for n < len(rest) && rest[n] == '?' {
+		n++
+	}
+	rest = rest[n:]
+	selects := len(rest) > 0 && rest[0] == '.' && (len(rest) == 1 || !isDecimal(rune(rest[1])))
+	if n != 1 || selects {
+		return "?", true
+	}
+	s.next()
+	return "??", false
+}
+
+// The other tokens are those of strings with values inside, such as
 //
 //	$"hello {name}, pi is {math.Pi:.2f}"
 //

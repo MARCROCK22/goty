@@ -109,6 +109,8 @@ func withCounters(src string, res *transpile.Result) string {
 			add(n.Lbrace + 1)
 		case *ast.TryExpr:
 			add(n.Question + 1)
+		case *ast.CoalesceExpr:
+			add(n.OpPos + 2)
 		case *ast.Arm:
 			if n.X != nil {
 				add(n.X.Pos())
@@ -309,6 +311,52 @@ func nest(id, v int) N {
 	}
 }
 
+type Nd struct {
+	v, w int
+	ok   bool
+	next *Nd
+	opt  *int
+	tags map[int]int
+}
+
+// The methods need a value.
+func (d *Nd) add(x int) int           { return d.v + x }
+func (d *Nd) self(x int) *Nd          { return if x & 1 == d.w & 1 { nil } else { d } }
+func (d *Nd) two(x int) (int, int)    { return d.v, x }
+func (d *Nd) do(xs ...any)            { say("do", d.v); say(xs...) }
+func (d *Nd) try(id, v int) (int, error) { return f1(id, d.v + v) }
+func (d *Nd) fail(id, v int) error    { return f0(id, d.v + v) }
+
+func (d *Nd) String() string {
+	if d == nil {
+		return "nil"
+	}
+	opt := "nil"
+	if d.opt != nil {
+		opt = fmt.Sprint(*d.opt)
+	}
+	return fmt.Sprint("N{", d.v, d.w, d.ok, opt, d.tags, d.next, "}")
+}
+
+// nd, fd and opt are calls that leave a trace, and return a nil sometimes.
+func nd(id, v int) *Nd {
+	n := t(id, v) + id
+	if n & 3 == 0 {
+		return nil
+	}
+	d := &Nd{v: v, w: id, ok: n & 1 == 0}
+	if n & 4 == 0 {
+		d.next = &Nd{v: n, opt: &d.v, tags: map[int]int{1: 5}}
+	} else {
+		d.opt, d.tags = &d.w, map[int]int{0: 1, 2: n}
+	}
+	return d
+}
+
+func fd(id, v int) (*Nd, error) { return nd(id + 1, v), f0(id, v) }
+
+func opt(id, v int) *int { return if t(id, v) & 1 == 0 { nil } else { &v } }
+
 `
 
 // semanticsCatch is for the reference translation, which returns an error with a
@@ -380,9 +428,9 @@ func (g *generator) program(n int) string {
 		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
 		g.try = true
 		fmt.Fprintf(&b, "func F%d(n int, p bool) (int, error) {\n", i)
-		b.WriteString("\tx, y, q, xs, m, s := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}\n")
+		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
 		g.block(&b, 1+g.IntN(6), "\t")
-		b.WriteString("\tsay(x, y, q, xs, m, s)\n")
+		b.WriteString("\tsay(x, y, q, xs, m, s, d)\n")
 		fmt.Fprintf(&b, "\treturn %s, %s\n}\n\n", g.int(3), g.error(2))
 	}
 	return b.String()
@@ -620,9 +668,9 @@ func (g *generator) valueBlock(f func() string) string {
 	var b strings.Builder
 	if g.IntN(2) == 0 {
 		// The other operands of the expression must not change: see funcLit.
-		b.WriteString("\t\tx, y, q, xs, m, s := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s\n")
+		b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
 		g.block(&b, 1+g.IntN(2), "\t\t")
-		b.WriteString("\t\tsay(x, y, q, xs, m, s)\n")
+		b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
 	}
 	switch g.IntN(4) {
 	case 0:
@@ -682,6 +730,80 @@ func (g *generator) int(d int) string {
 		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.string(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
 		g.ifTry(1), func() string { return g.funcLitErr(d) + "()?" },
+		4, func() string { return g.chain(d, "v", "w", "add(%)", "tags[%]") },
+		5, func() string { return "(" + g.missing(d) + " ?? " + i() + ")" },
+		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
+		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
+		1, func() string { return fmt.Sprintf("(%s ?? &Nd{v: %s}).add(%s)", g.node(d-1), i(), i()) },
+	)
+}
+
+// node returns a pointer, which can be nil.
+func (g *generator) node(d int) string {
+	return pick[string](g,
+		2, "d",
+		2, func() string { return fmt.Sprintf("nd(%d, %s)", g.call(), g.int(d-1)) },
+		1, func() string {
+			return fmt.Sprintf("(if %s { %s } else { d })", g.boolUnary(d-1), pick[string](g, 1, "nil", 1, "d?.next"))
+		},
+		g.ifTry(1), func() string { return fmt.Sprintf("fd(%d, %s)?", g.call(), g.int(d-1)) },
+	)
+}
+
+// chain returns an operand with some "?.", the last one before one of the
+// selectors, in which each "%" is an int.
+func (g *generator) chain(d int, selectors ...string) string {
+	var b strings.Builder
+	ints := func(s string) {
+		for i, part := range strings.Split(s, "%") {
+			if i > 0 {
+				b.WriteString(g.int(d - 1))
+			}
+			b.WriteString(part)
+		}
+	}
+	b.WriteString(g.node(d))
+	for g.IntN(3) == 0 {
+		ints("?." + []string{"next", "self(%)"}[g.IntN(2)])
+	}
+	ints("?." + selectors[g.IntN(len(selectors))])
+	return b.String()
+}
+
+// conditions returns an && operation that looks several times at whether d is nil,
+// and something in it can change d.
+func (g *generator) conditions(d int) string {
+	var b strings.Builder
+	for i := range 2 + g.IntN(3) {
+		if i > 0 {
+			b.WriteString(" && ")
+		}
+		b.WriteString(pick[string](g,
+			4, "d?.ok",
+			2, "d != nil",
+			1, "(d?.ok)",
+			1, "!d?.ok",
+			1, "d?.next?.ok",
+			1, "(d?.ok && d?.ok)",
+			1, "(d?.ok || d != nil)",
+			1, "func() bool { d = d?.next; return true }()",
+			1, func() string { return g.boolUnary(d - 1) },
+		))
+	}
+	return "(" + b.String() + ")"
+}
+
+// missing returns the left operand of a "??" whose value is an int.
+func (g *generator) missing(d int) string {
+	return pick[string](g,
+		3, func() string { return g.chain(d, "v", "add(%)", "tags[%]", "opt", "opt") },
+		1, func() string { return fmt.Sprintf("m[%s]", g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("opt(%d, %s)", g.call(), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("opt(%d, %s) ?? %s", g.call(), g.int(d-1), g.missing(d-1)) },
+		g.ifTry(1), func() string { return g.chain(d, fmt.Sprintf("try(%d, %%)?", g.call())) },
+		g.ifTry(1), func() string {
+			return "(" + g.chain(d, fmt.Sprintf("try(%d, %%)? ", g.call())) + g.string(d-1) + ")"
+		},
 	)
 }
 
@@ -753,9 +875,9 @@ func (g *generator) funcLit(d int, header string) string {
 	b.WriteString(header + " {\n")
 	// Go does not say whether a variable is read before or after the calls in
 	// the same expression, so they must not change it.
-	b.WriteString("\t\tx, y, q, xs, m, s := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s\n")
+	b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
 	g.block(&b, 1, "\t\t")
-	b.WriteString("\t\tsay(x, y, q, xs, m, s)\n")
+	b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
 	fmt.Fprintf(&b, "\t\treturn %s\n\t}", g.int(d-1))
 	g.ints, g.loop, g.label, g.value = g.ints[:saved], savedLoop, savedLabel, savedValue
 	return b.String()
@@ -785,6 +907,10 @@ func (g *generator) bool(d int) string {
 		1, func() string { return "!" + b() },
 		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
 		1, func() string { return b() + " == " + b() },
+		3, func() string { return g.chain(d, "ok") },
+		3, func() string { return g.conditions(d) },
+		1, func() string { return g.chain(d, "ok") + " ?? " + b() },
+		1, func() string { return g.missing(d) + " ?? " + g.leaf() + " == " + g.leaf() },
 		1, func() string { return g.text(d) + []string{" == ", " < "}[g.IntN(2)] + g.text(d) },
 		1, func() string {
 			return fmt.Sprintf("run1(%s, %s)", g.int(d-1), g.lambdaOf(1, func() string { return g.bool(d - 1) }))
@@ -929,6 +1055,35 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			g.ints = append(g.ints, v)
 			return ""
 		},
+	}
+	simple = append(simple,
+		2, func() string { p("%s", g.chain(2, "do(%)", "do(%, %)", "two(%)")); return "" },
+		1, func() string { p("defer %s", g.chain(2, "do(%)", "add(%)")); return "" },
+		1, func() string { p("%s, %s = %s", g.lvalue(1), g.lvalue(1), g.chain(2, "two(%)")); return "" },
+		1, func() string { p("d = %s ?? %s", g.node(2), g.node(1)); return "" },
+		1, func() string { p("d = %s", g.chain(1, "next", "self(%)")); return "" },
+		1, func() string { p("say(%s, %s, %s)", g.chain(2, "next"), g.chain(2, "ok"), g.int(1)); return "" },
+		3, func() string {
+			v := g.newVar("v")
+			p("%s := %s", v, pick[string](g, 1, func() string { return g.chain(2, "v", "add(%)") }, 1, func() string { return g.missing(2) + " ?? " + g.int(2) }))
+			p("_ = %s", v)
+			g.ints = append(g.ints, v)
+			return ""
+		},
+		g.ifTry(1), func() string {
+			p("%s", g.chain(2, fmt.Sprintf("try(%d, %%)?", g.call()), fmt.Sprintf("fail(%d, %%)?", g.call())))
+			return ""
+		},
+		g.ifTry(1), func() string { p("%s%s", g.chain(2, fmt.Sprintf("fail(%d, %%)? ", g.call())), g.string(1)); return "" },
+	)
+	if g.try && g.value == nil {
+		simple = append(simple,
+			1, func() string { p("if %s { return %s, nil }", g.bool(1), g.chain(2, "v", "add(%)")); return "" },
+			1, func() string {
+				p("if %s { return %s ?? %s, %s }", g.bool(1), g.missing(2), g.int(1), g.error(0))
+				return ""
+			},
+		)
 	}
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {

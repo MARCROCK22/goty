@@ -1,0 +1,56 @@
+# The errors about "?." and "??" are at their place.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.gty --
+package bad
+
+import (
+	"os"
+	"strconv"
+)
+
+type User struct {
+	Name string
+	Boss *User
+}
+
+func (u *User) Both() (string, int) { return u.Name, 1 }
+
+func notNil(u User, n int, names []string) {
+	println(u?.Name)
+	println(n ?? 1)
+	println(names[0] ?? "a")
+}
+
+func values(u *User, m map[string]int) {
+	u?.Boss.Name = "b"
+	println(m["a"] ?? "b")
+	u?.Boss
+	u ?? u
+}
+
+func calls(u *User) (int, error) {
+	f := os.Open("a")?.Name()
+	return strconv.Atoi(u?.Missing?.Name ?? "a")?, nil
+}
+
+func noError() string {
+	return os.Open("a")?.Name()
+}
+-- want/stderr --
+# example.com/m
+./bad.gty:16:10: cannot use ?. on a value that is never nil: u (variable of struct type User)
+./bad.gty:17:10: the left of ?? is never missing: n (variable of type int) (for a zero value, there is cmp.Or)
+./bad.gty:18:10: the left of ?? is never missing: names[0] (variable of type string) (for a zero value, there is cmp.Or)
+./bad.gty:22:2: cannot assign to u?.Boss.Name: there is no variable if what is before the ?. is nil
+./bad.gty:23:10: the sides of ?? have different types: int and untyped string
+./bad.gty:24:2: u?.Boss (value of type *User) is not used
+./bad.gty:25:2: u ?? u (value of type *User) is not used
+./bad.gty:29:2: declared and not used: f
+./bad.gty:30:25: u?.Missing undefined (type *User has no field or method Missing)
+./bad.gty:34:21: cannot use ? in a function whose last result is not error
+./bad.gty:34:21: too many errors

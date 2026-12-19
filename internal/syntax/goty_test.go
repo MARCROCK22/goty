@@ -113,7 +113,7 @@ func TestParseTry(t *testing.T) {
 		// Line 1 is before the expression.
 		{src: `x?`, err: "2:2: ? must come after a function call"},
 		{src: `x.y? "a"`, err: "2:4: ? must come after a function call"},
-		{src: `f()??`, err: "2:5: ? must come after a function call"},
+		{src: `f()??`, err: "2:7: expected operand, found 'EOF'"},
 		{src: `m[k]?`, err: "2:5: ? must come after a function call"},
 		{src: `(<-c)?`, err: "2:6: ? must come after a function call"},
 		{src: `?`, err: "2:1: expected operand, found '?'"},
@@ -144,7 +144,8 @@ func TestParseTry(t *testing.T) {
 	}
 }
 
-// replaceTry puts a call of TRY in the place of each TryExpr in v.
+// replaceTry puts a call of TRY in the place of each TryExpr in v, and of OR in
+// that of each CoalesceExpr.
 func replaceTry(v reflect.Value) {
 	switch v.Kind() {
 	case reflect.Interface:
@@ -156,11 +157,16 @@ func replaceTry(v reflect.Value) {
 			}
 			v.Set(reflect.ValueOf(call))
 		}
+		if x, ok := v.Interface().(*ast.CoalesceExpr); ok {
+			v.Set(reflect.ValueOf(&ast.CallExpr{Fun: ast.NewIdent("OR"), Args: []ast.Expr{x.X, x.Y}}))
+		}
 	case reflect.Pointer:
 		replaceTry(v.Elem())
 	case reflect.Struct:
 		for i := range v.NumField() {
-			replaceTry(v.Field(i))
+			if v.Type().Field(i).Name != "Chain" { // it goes back to what is around
+				replaceTry(v.Field(i))
+			}
 		}
 	case reflect.Slice:
 		for i := range v.Len() {

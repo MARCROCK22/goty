@@ -332,6 +332,11 @@ type Info struct {
 	// goty: Matches maps match expressions to whether they are statements.
 	Matches map[*ast.MatchExpr]bool
 
+	// goty: Chains maps the operands with a "?." for nil to those in them, from
+	// the inside out: if the value before one is nil, the rest of the operand is
+	// skipped.
+	Chains map[ast.Expr][]*ast.TryExpr
+
 	// goty: Lambdas maps lambdas to the types of functions that they are
 	// assigned to, if there is one. It can have type parameters that get their
 	// types from the lambda.

@@ -1,8 +1,9 @@
 # goty's plan
 
-Phase 1 was agreed with the user on 2026-12-18, and [phase 2](#phase-2) on
-2026-12-19. This file is the source of truth of the plan: each milestone is ticked here when it is finished, with its PR. The open
-ones have a GitHub issue each.
+Phase 1 was agreed with the user on 2026-12-18, and [phase 2](#phase-2) and
+[phase 3](#phase-3) on 2026-12-19. This file is the source of truth of the plan: each
+milestone is ticked here when it is finished, with its PR. The open ones have a GitHub issue
+each.
 
 ## Decisions
 
@@ -212,10 +213,79 @@ always work with the goty of the same commit.
 14. [x] **Strings with values inside** (issue #33, PR #36, and PR #38 for its corrections).
 15. [x] **Examples of each feature** (issue #34, PR #37).
 
+## Phase 3
+
+The user decided on 2026-12-19, after phase 2, to have `?.` and default parameters, and `??`
+with them, for three cases. Named arguments, `f(timeout: x)`, were offered too: the user did
+not want them at first, and added them later that day. The way of working and [when a feature is done](#when-it-is-done) are
+those of phase 1, and each feature also has its highlighting and examples, as in phase 2.
+
+### Values that can be nil
+
+```go
+city := user?.Address?.City          // "" if user or its address is nil
+name := user?.Name ?? "nobody"       // if user is nil
+port := config.Port ?? 8080          // Port is a *int, and port an int
+count := stock["milk"] ?? -1         // if the map does not have the key
+defer file?.Close()
+```
+
+- **`x?.name`** is `x.name`, but if `x` is nil, all that follows it up to the end of the
+  operand (more selectors, calls with their arguments, indexes) is not evaluated, and the
+  value is the zero value of its type, as everywhere else in Go. `x` is anything that can be
+  nil: a pointer, an interface, or a type with methods such as a map.
+- `f()?.name` was valid already: it returns the error of `f`. The types decide, so nothing
+  changes there. If the last result of `f` is not an error, it is the new one. To have both,
+  `f()??.name`: the first `?` is for the error.
+- **`a ?? b`** is `a`, or `b` if there is nothing in `a`: the value of a chain with `?.` that
+  a nil has cut, a nil, or the value of a key that a map does not have. Only then is `b`
+  evaluated. `""` and `0` are values: for those there is `cmp.Or`. It is an error if `a` can
+  never be missing, so `??` does not hide the error of a call.
+- If `a` is a pointer, and `b` a value of what it points to, the result is that value. The
+  place where a `??` goes does not decide its type, unlike that of an `if` expression: with
+  `fmt.Println(name ?? "none")` and a `*string`, it would be the address.
+- The precedence is the one that Swift and Kotlin have, between the comparisons and `+`:
+  `user?.Age ?? 0 >= 18` is what it seems. `a ?? b ?? c` looks for the first one there is.
+
+### Default parameters
+
+```go
+func connect(host string, port int = 8080, timeout time.Duration = 30*time.Second) error
+
+connect("localhost")
+connect("localhost", 9090)
+```
+
+- In the declarations of functions and methods. After a parameter with a value, all have one,
+  but for a last one with `...`.
+- The value is a constant or `nil`, because it is written in each call that does not say it,
+  and the call can be in another package.
+- For Go, it is a function like any other, with all its parameters: so it is in `.go` files,
+  in a variable and in an interface.
+
+### Named arguments
+
+```go
+connect("localhost", timeout: 5*time.Second)
+Shape.Rect(w: 2, h: 3)
+```
+
+- In the calls of functions and methods that have a declaration, also those of `.go` files,
+  and in the data of a variant of an enum. Not in those of a variable or an interface: the
+  names are not part of a type.
+- After those without a name, in any order, each parameter once. Those that are missing have
+  their value by default, if they have one. A last one with `...` has no name.
+- The arguments are evaluated in the order in which they are written.
+- For Go, it is a call like any other.
+
+### Milestones of phase 3
+
+16. [ ] **`?.` and `??`** (issue #42).
+17. [ ] **Default parameters** (issue #43).
+18. [ ] **Named arguments** (issue #44).
+
 ## Out of the plan
 
-- `?.` and default parameters: the user will decide whether goty needs them after
-  phase 2.
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
   `.gty` files.
 
@@ -518,3 +588,4 @@ always work with the goty of the same commit.
 - 2026-12-19: goty is built with go1.27.5, as the user asked. None of the packages that it
   copies from Go has changed since go1.27.4. The bug of Go on Windows that limits a test
   (go.dev/issue/81238) is not fixed yet.
+- 2026-12-19: phase 3 begins: `?.`, `??` and default parameters.

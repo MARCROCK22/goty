@@ -432,11 +432,21 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 	// goty: what a "?" does with an error is a block with one statement, that
 	// of the if statement that would be in Go.
 	case *ast.TryExpr:
+		if n.Chain != nil {
+			break // see findChains
+		}
 		var x ast.Expr = &ast.BadExpr{From: n.Question, To: n.End()}
 		if n.Context != nil {
 			x = n.Context
 		}
 		f.addCounters(n.Question, n.Question+1, n.End(), []ast.Stmt{&ast.ExprStmt{X: x}}, true)
+
+	// goty: the right of a "??" is a block too.
+	case *ast.CoalesceExpr:
+		if f.fn.counterVar == "" {
+			return f.visitExpr(n, "coalesce", nil)
+		}
+		f.addCounters(n.Y.Pos(), n.OpPos+2, n.Y.End(), []ast.Stmt{&ast.ExprStmt{X: n.Y}}, false)
 
 	// goty: a lambda is a function literal. If its body is an expression, that
 	// is a block.
@@ -655,6 +665,8 @@ func (p *Package) annotateFile(src *Source, fd io.Writer) error {
 		mdb:     p.mdb,
 		pkg:     p,
 	}
+
+	file.findChains() // goty:
 
 	if p.mode == "atomic" {
 		// Add import of sync/atomic immediately after package clause.
@@ -991,13 +1003,40 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 		}
 		return nil
 	case *ast.TryExpr:
+		if n.Chain != nil {
+			break // see findChains
+		}
 		// goty: and so is what a "?" does with an error.
 		if ast.Walk(f, n.X); !f.found() {
 			*f = funcLitFinder(n.Question)
 		}
 		return nil
+	case *ast.CoalesceExpr:
+		// goty: and the right of a "??".
+		if ast.Walk(f, n.X); !f.found() {
+			*f = funcLitFinder(n.Y.Pos())
+		}
+		return nil
 	}
 	return f
+}
+
+// findChains makes nil the Chain of the "?" that are for the error of a call. The
+// others are for a value that can be nil, and they are not blocks, as the operands
+// of && are not. The syntax does not tell them apart, but the translation only has a
+// place for the counters of the first ones.
+//
+// goty: it is not in cmd/cover.
+func (f *File) findChains() {
+	if !f.astFile.Goty {
+		return
+	}
+	ast.Inspect(f.astFile, func(n ast.Node) bool {
+		if t, ok := n.(*ast.TryExpr); ok && t.Chain != nil && len(f.insertions(f.offset(t.Question+1))) > 0 {
+			t.Chain = nil
+		}
+		return true
+	})
 }
 
 func (f *funcLitFinder) found() bool {

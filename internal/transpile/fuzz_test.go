@@ -98,6 +98,11 @@ func addSeeds(f *testing.F) {
 		"package p\nfunc f(x int, c bool) string { return $`{\nx +\n1\n} {if c {\n$\"{x}\"\n} else {\n2\n}\n:d}\n{f\n(f(1, c))} {x\n}` }\n",
 		"package p\nfunc f(x int, c bool) string { return $`{f(\nx,\nc,\n)} {if c { x } else { 2 }}\n{[]int{\nx,\n}}` }\n",
 		"package p\nfunc f(x int) { a := $\"{} {x}\"; b := $\"{x:} {:d} { }{x:{y}} } {x.}\"; c := $\"a {x\n d := $\"\\q {x +}\"; e := $\"abc\\\n g := $\"{x:dd} {f(x}\"; const h = $\"a\"; type T [len($\"{x}\")]int; match 1 { $\"a\" => 1 }; i := $`{x\n y} {\" }\n",
+		"package p\ntype U struct { n string; p *int; u *U; m map[string]*U; f func(int) (int, error); ok bool }\nfunc (u *U) get(int) *U { return u.u }\nfunc (u U) two() (int, string) { return 1, u.n }\nfunc f(u *U, m map[string]int, e error) (int, error) { a := u?.u?.n ?? \"a\"; if u?.ok && !(u?.u?.ok) { u?.get(1)?.get(m[a] ?? 2) }; b, c := u?.two(); defer u?.get(b)?.two(); for u?.ok { break }; var d = u?.m[\"a\"]?.n ?? c; e?.Error(); println(d ?? \"x\", (u ?? &U{}).n, u?.p ?? 1, u?.p ?? u.p); switch u?.n { case u?.u?.n: }; return u?.f(1)?, nil }\n",
+		"package p\ntype U struct { n string; u *U }\nvar a = (*U)(nil)?.u?.n ?? b\nvar b = map[int]string{}[1] ?? if true { \"a\" } else { \"b\" } ?? \"c\"\nfunc f(u *U) (*U, error) { x := match u?.n { \"a\" => u?.u ?? u, _ => { return u ?? nil } }; go f(x); g := v => v?.u?.n; var h func(*U) string = g; return f(h(u) ?? u)??.u ?? f(x)? ?? x, nil }\nfunc h[T any, P interface { *T; get() T }](p P, q *T) T { return q ?? p?.get() ?? *q }\n",
+		"package p\nfunc f(u *U, x any) { u?. ; x?; u?.n. ; u?.(int); u ?? ; ?? u; u?.[1]; u?.n = 1; &u?.n; a ?? b.; u?.f( ; x ?? { }; if u?. { } ; for u ?? { } ; f()?? ; f()??.x ?? 1 ; f()???x; u??.n ?? if ; u?.\n if x { }; u?.T{1}.n; u?.T[int]{}}\ntype U struct { n int }\n",
+		"package p\nvar x = a ?? b ?? c + 1 == d ?? e && f ?? g * 2 < -h ?? *i\nvar y = (a ?? b).c?.d[e ?? f](g?.h...) ?? []int{1: j ?? 2}\ntype T [n ?? 1]int\nconst k = l?.m ?? 1\nenum E { A = u?.n, B(x [v ?? 1]int) }\n",
+		"package p\nfunc f(u *U) (U, U) { return 0?.n(0) % 1 }\nfunc g() { _ = 1.5?.n; _ = 0x1?.n; _ = u1?.n }\ntype U struct { a, b V }\n",
 	} {
 		f.Add([]byte(s))
 	}

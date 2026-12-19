@@ -1,0 +1,235 @@
+package p
+
+import "errors"
+
+type User struct {
+	Name    string
+	Age     *int
+	Admin   bool
+	Address *Address
+	Tags    map[string]int
+	Any     any
+}
+
+type Address struct {
+	City string
+	Zip  [5]byte
+}
+
+func (u *User) Hello(to string) string    { return "hello " + to }
+func (u *User) Move(a *Address)           {}
+func (u *User) Two() (int, string)        { return 1, "" }
+func (u *User) Friend() (*User, error)    { return u, nil }
+func (u *User) Close() error              { return nil }
+func find(name string) (*User, error)     { return nil, errors.New(name) }
+func next() *User                         { return nil }
+func ask() string                         { return "" }
+
+var global *User
+
+var (
+	g1 = global?.Name
+	g2 = global?.Address?.City ?? "nowhere"
+	g3, g4 = global?.Two()
+)
+
+func chains(user *User, users map[string]*User) {
+	city := user?.Address?.City
+	var age *int = user?.Age
+	var x any = user?.Age
+	n := len(user?.Name) + 1
+	s := next()?.Hello(ask())
+	s = user?.Hello(ask())
+	s = global?.Name + user?.Address?.City
+	_ = (user?.Address).City
+	_, _, _, _, _ = city, age, x, n, s
+	a, b := user?.Two()
+	a, b = user?.Two()
+	_ = users["a"]?.Tags[b] + a
+	user = user?.Any.(*User)
+	zip := user?.Address.Zip[1:]
+	_ = zip
+}
+
+func stmts(user *User) {
+	user?.Move(user?.Address)
+	user?.Hello("a")
+	defer user?.Close()
+	go next()?.Close()
+	for ; user?.Admin; user?.Move(nil) {
+	}
+	if user?.Move(nil); user?.Admin && !user?.Admin || user?.Address?.City == "" {
+	}
+	switch x := user?.Any.(type) {
+	case nil:
+		_ = x
+	}
+	for k := range user?.Tags {
+		_ = k
+	}
+}
+
+func errs(user *User) (string, error) {
+	f := find("a")??.Address
+	user?.Close()?
+	friend := user?.Friend()? "friend"
+	next()?.Friend()??.Move(f)
+	if friend?.Admin {
+		return friend?.Name, nil
+	}
+	return find("b")??.Name ?? "b", nil
+}
+
+func name(user *User) string { return user?.Name }
+
+func closer(user *User) func() string {
+	return () => user?.Hello("a")
+}
+
+func coalesce(user, other *User, m map[string]int, small *int8) (any, error) {
+	name := user?.Name ?? "nobody"
+	name = user?.Address?.City ?? ask()
+	age := user?.Age ?? 18
+	adult := user?.Age ?? 18 >= 18
+	count := m["a"] ?? -1
+	tag := user?.Tags["a"] ?? count
+	user = user ?? other ?? next()
+	user = next() ?? other
+	var x any = small ?? 1
+	x = small ?? 1
+	x = user ?? nil
+	x = x ?? "a"
+	_ = user ?? nil
+	_, _, _ = adult, tag, age
+	takes(ask(), small ?? 1, name)
+	if user?.Admin ?? true {
+	}
+	var err error
+	err = errors.Join(err) ?? errors.New("a")
+	return small ?? if count > 0 { 1 } else { 2 }, err
+}
+
+func takes(string, int8, string) {}
+
+type Flag bool
+
+type Config struct {
+	Verbose, Color Flag
+	On, Off        bool
+	Any            any
+	Small          *int8
+	Next           *Config
+}
+
+func (c *Config) Use() bool { return c.On }
+
+// conditions has those that look at the same variable twice.
+func conditions(c, d *Config, quiet Flag, n int) int {
+	if c?.On && c?.Off {
+		return 1
+	}
+	if c != nil && c?.On && (c?.Off) && n > 1 {
+		return 2
+	} else if x := c?.Next; x != nil && x?.On {
+		return 3
+	}
+	for n > 2 && c?.On && d?.On && (c?.Off && d?.Off) {
+		return 4
+	}
+	switch {
+	case c?.On && c?.Off, c?.On || c?.Off:
+		return 5
+	case c?.Any, c?.Any ?? any(n == 1):
+		return 6
+	}
+	if c?.On && c != nil && c.Off || c?.On && (c != nil && n == 2 && d != nil) {
+		return 7
+	}
+	if c?.On && c?.Use() && c?.Off && !c?.On { // Use can change c
+		return 8
+	}
+	if c?.Next?.On && c?.On && n == 1 {
+		return 9
+	}
+
+	// The variables that the translation adds can have a type other than bool.
+	if (c?.Verbose ?? true) && quiet {
+		return 10
+	}
+	if quiet && c?.Next?.Color || quiet {
+		return 11
+	}
+	if !(if n > 1 { quiet } else { c?.Color }) && quiet {
+		return 12
+	}
+	return 0
+}
+
+type MyBool bool
+
+type Fn func(int) int
+
+type Failure struct{}
+
+func (*Failure) Error() string { return "failure" }
+
+// untyped has values whose type is the one of their place, which is not the one
+// of a variable for any value.
+func untyped(small *int8, b *MyBool, f Fn, c *Config, e *Failure, n int) (any, error) {
+	const one, letter = 1, 'a'
+	var x any = small ?? 1 << n
+	x = b ?? (n == 3)
+	x = b ?? (n == 3 && n > 1)
+	x = small ?? one
+	x = small ?? -one + 2
+	x = small ?? int8(n)
+	x = c?.Next?.Small ?? letter
+	var i *int
+	x = i ?? 1 << n
+	x = i ?? one
+	x = i ?? letter
+	var fl *float64
+	x = fl ?? max(1, 2.5)
+	x = fl ?? 1
+	g := func(x int) int { return x }
+	pg := &g
+	x = f ?? pg ?? g
+	_ = x
+	if n == 1 {
+		return small ?? c?.Small ?? 2, e ?? c.failure()?.failure()
+	}
+	return small ?? if n == 2 { 1 << n } else { 1 }, nil
+}
+
+func (c *Config) failure() *Failure { return nil }
+
+func (f *Failure) failure() *Failure { return f }
+
+// operators has the statements that a constant in a branch would make an error.
+func operators(p *int, c *Config, u *User, n int) {
+	n /= p ?? 0
+	n %= p ?? 0
+	n <<= p ?? -1
+	n /= p ?? 2
+	n += p ?? 0
+	u.Name = u?.Name ?? "x"
+	*p = p ?? 5
+	u.Address.City = u?.Address?.City ?? "x"
+	c /* why */ ?.Use()
+	if c /* why */ ?.On {
+	}
+}
+
+// hidden has other things with predeclared names.
+func hidden(c *Config, a bool) bool {
+	true, false := a, !a
+	_, _ = true, false
+	if a || c?.Next?.On {
+		return c?.On
+	}
+	return (c?.On ?? if a { c.On } else { c.Off }) && a || c?.Next?.Off
+}
+
+func id[T any](x T) T { return x }
+
+func generic(f *func(int) int, g func(int) int) int { return (f ?? id)(1) + (g ?? id)(2) }

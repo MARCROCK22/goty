@@ -172,6 +172,8 @@ type Checker struct {
 	undecided    bool // whether one has no type by itself
 	inMatch      bool // whether the comparison is with a pattern of a match expression
 
+	chains map[ast.Expr]bool // goty: as Info.Chains
+
 	// environment within which the current object is type-checked (valid only
 	// for the duration of type-checking a specific object)
 	environment

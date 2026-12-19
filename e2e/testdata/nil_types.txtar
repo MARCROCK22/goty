@@ -1,0 +1,73 @@
+# The type of a "??" is the same one in a place that takes any value.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+type MyBool bool
+
+type Fn func(int) int
+
+type Failure struct{}
+
+func (*Failure) Error() string { return "failure" }
+
+type User struct {
+	Small   *int8
+	Count   int8
+	Failure *Failure
+}
+
+func any1(p *int8, u *User) any { return p ?? u?.Count }
+
+func err1(p *Failure, u *User) error { return p ?? u?.Failure }
+
+func err2(p *Failure, u *User) error {
+	x := p ?? u?.Failure
+	return x
+}
+
+func id[T any](x T) T { return x }
+
+func main() {
+	var small *int8
+	var b *MyBool
+	var fn Fn
+	n := 3
+	var x any = small ?? 1 << n
+	fmt.Printf("%T %v\n", x, x)
+	x = small ?? 1 << (n + 5)
+	fmt.Printf("%T %v\n", x, x)
+	x = b ?? (n == 3)
+	fmt.Printf("%T %v\n", x, x)
+	x = small ?? if n == 3 { 1 << n } else { 2 }
+	fmt.Printf("%T %v\n", x, x)
+	values := make(chan any, 1)
+	values <- small ?? 'a'
+	x = <-values
+	fmt.Printf("%T %v\n", x, x)
+	fmt.Printf("%T %T\n", any1(nil, nil), any1(nil, &User{}))
+	fmt.Println(err1(nil, nil) == nil, err2(nil, nil) == nil, err1(nil, &User{}) == nil)
+	g := (x int) int => x + 1
+	pg := &g
+	x = fn ?? pg ?? g
+	fmt.Printf("%T\n", x)
+	var pf *func(int) int
+	f := pf ?? id
+	fmt.Println(f(1), (pg ?? id)(1))
+}
+-- want/stdout --
+int8 8
+int8 0
+main.MyBool true
+int8 8
+int8 97
+int8 int8
+false false false
+main.Fn
+1 2

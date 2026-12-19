@@ -75,12 +75,12 @@ func conditions(a, b bool, t T, f func(bool) bool) {
 	}
 	if a && (if b { f(a) } else { a == b }) {
 		return
-	} else if !(a || b || if f(b) { b } else { t.ok }) && b {
+	} else if !(a || b || if f(b) { b } else { t.ok }) && a == b {
 		return
 	}
 	if x := f(a); if x { a } else { b } {
 		fmt.Println(x)
-	} else if y := f(x); (if y { a } else { b }) || x {
+	} else if y := f(x); (if y { a } else { b }) || x == y {
 		fmt.Println(y)
 	} else {
 		fmt.Println(x, y)

@@ -126,7 +126,7 @@ func bad2(path string) error {
 	}
 	s.wait("lib.gty", "lib.gty:10:da: undefined: da")
 	s.edit("lib.gty", "check(da)?\n", "x := Load(data)\n\tx?\n")
-	s.wait("lib.gty", "lib.gty:11:: ? must come after a function call")
+	s.wait("lib.gty", "lib.gty:11:: ? must come after a function call, or before a selector")
 	s.edit("lib.gty", "x := Load(data)\n\tx?\n", "x := Load(data)?\n\tx.Name = \"\"\n")
 	s.wait("lib.gty")
 	s.waitHover("lib.gty", "x| := Load", "var x *Conf")

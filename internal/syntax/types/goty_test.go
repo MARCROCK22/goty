@@ -348,7 +348,7 @@ func TestTryErrors(t *testing.T) {
 		{`func _() (error, int) { return nil, try1()? }`, `1:43: ` + where},
 		{`func _() *MyErr { try0()?; return nil }`, `1:25: ` + where},
 		{`func _() error { func() { try0()? }(); return nil }`, `1:33: ` + where},
-		{`func _() error { i?; return nil }`, `f:1:19: ? must come after a function call`},
+		{`func _() error { i?; return nil }`, `f:1:19: ? must come after a function call, or before a selector`},
 
 		{`func _() error { takesErr(e)?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: takesErr(e) (value of type int)`},
 		{`func _() error { takesAny()?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: takesAny() (no value)`},
@@ -415,6 +415,7 @@ func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
 		Variants: make(map[ast.Expr]*types.VariantUse),
 		Patterns: make(map[ast.Expr]*types.Pattern),
 		Matches:  make(map[*ast.MatchExpr]bool),
+		Chains:   make(map[ast.Expr][]*ast.TryExpr),
 	}
 	conf := types.Config{
 		Importer: unsafeImporter{},

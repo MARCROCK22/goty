@@ -116,7 +116,7 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 	err := l.errorName()
 	l.gen("if "+strings.Repeat("_, ", len(results))+err+" := ", e.Pos())
 	l.add(c)
-	l.gen("; "+err+" != nil { ", e.X.End())
+	l.gen("; "+err+" != "+l.builtin("nil", e.Question)+" { ", e.X.End())
 	l.returnError(e, err)
 	l.gen(" }", e.End())
 }
@@ -198,7 +198,7 @@ func (l *lowerer) errorName() string {
 // checkError writes an if statement that returns the error in the variable
 // err, that of the call of e, if there is one.
 func (l *lowerer) checkError(e *ast.TryExpr, err string) {
-	l.gen("if "+err+" != nil { ", e.Question)
+	l.gen("if "+err+" != "+l.builtin("nil", e.Question)+" { ", e.Question)
 	l.returnError(e, err)
 	l.gen(" }", e.End())
 }
@@ -233,7 +233,7 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	pkg := l.importName("fmt", "fmt", e.Pos())
-	l.store(e.Context, sink{returns: true, use: func(v ast.Expr, c code) {
+	l.store(e.Context, sink{returns: true, typ: types.Typ[types.String], use: func(v ast.Expr, c code) {
 		if format, ok := errorFormat(v); ok {
 			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
 			return
@@ -391,12 +391,12 @@ func (l *lowerer) zero(t types.Type, pos token.Pos) string {
 			case info&types.IsString != 0:
 				return `""`
 			case info&types.IsBoolean != 0:
-				return "false"
+				return l.builtin("false", pos)
 			}
-			return "nil"
+			return l.builtin("nil", pos)
 		case *types.Struct, *types.Array:
 		default:
-			return "nil"
+			return l.builtin("nil", pos)
 		}
 	}
 	text, err := l.typeText(t, pos, "cannot use ? here: cannot name the type of a result of the function", "declare it with another name")

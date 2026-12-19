@@ -175,12 +175,50 @@ func (a *alignment) add(size int) {
 	}
 }
 
+// coalesceExpr prints a ?? b. There are always spaces around the operator, as
+// around the comparisons, which are the next ones that bind less: see binaryExpr.
+func (p *printer) coalesceExpr(x *ast.CoalesceExpr, prec1, depth int) {
+	const prec = 4 // the lowest one of the operators that bind more
+	if prec < prec1 {
+		// As in binaryExpr, the parser inserts an ast.ParenExpr.
+		p.print(token.LPAREN)
+		p.expr0(x, reduceDepth(depth))
+		p.print(token.RPAREN)
+		return
+	}
+	ws := indent
+	for {
+		p.expr1(x.X, prec, depth+1)
+		p.print(blank)
+		xline := p.pos.Line
+		yline := p.lineFor(x.Y.Pos())
+		p.setPos(x.OpPos)
+		p.print("??")
+		if xline != yline && xline > 0 && yline > 0 && p.linebreak(yline, 1, ws, true) > 0 {
+			ws = ignore
+		} else {
+			p.print(blank)
+		}
+		y, ok := x.Y.(*ast.CoalesceExpr)
+		if !ok {
+			break
+		}
+		x = y
+	}
+	p.expr1(x.Y, prec, depth+1)
+	if ws == ignore {
+		p.print(unindent)
+	}
+}
+
 // startsSubject reports whether x can come after "match" without parentheses:
 // see the method of the parser with this name.
 func startsSubject(x ast.Expr) bool {
 	for {
 		switch e := x.(type) {
 		case *ast.BinaryExpr:
+			x = e.X
+		case *ast.CoalesceExpr:
 			x = e.X
 		case *ast.CallExpr:
 			x = e.Fun

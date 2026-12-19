@@ -1020,7 +1020,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		l.gen(" }", a.End())
 	case variant:
 		name := l.newName()
-		l.gen(name+" := false; switch ", a.Pos())
+		l.gen(name+" := "+l.builtin("false", a.Pos())+"; switch ", a.Pos())
 		l.add(m.v.repeat())
 		l.gen(".(type) { case ", a.Pos())
 		for i, p := range a.Patterns {
@@ -1029,7 +1029,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 			}
 			m.typeCase(p, a.patterns[i])
 		}
-		l.gen(": "+name+" = true }; if "+name+" { ", a.arrow)
+		l.gen(": "+name+" = "+l.builtin("true", a.arrow)+" }; if "+name+" { ", a.arrow)
 		guarded()
 		l.gen(" }", a.End())
 	default:

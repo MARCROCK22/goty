@@ -16,6 +16,7 @@ func TestBrokenValues(t *testing.T) {
 		"f(", "f(x", "f(x, ", "f(x.", "f()?", "f()? ", "f()? \"a", "f()? $\"{", "f()? $\"{}", "f()? $\"{x.",
 		"if", "if x", "if x { 1 }", "if x { 1 } else", "match", "match x", "match x { 1 => }", "match x { 1 =>", "match x { f(",
 		"x =>", "(x int) =>", "f(x =>", "f(x => x.", "func", "func(", "func() int { return }()", "func() int { return x.", "L.", "return", "}",
+		"x?", "x?.", "x?.y", "x?.y?.", "f(x)?.", "x ??", "x ?? ", "x ?? y?.", "x?.y ?? ", "?? x", "x?.(", "x?.y ?? z.",
 	} {
 		if strings.Count(value, "{") > strings.Count(value, "}") || strings.Count(value, "\"")%2 != 0 {
 			continue // what comes after it is part of the value

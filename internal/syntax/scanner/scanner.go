@@ -1005,9 +1005,8 @@ scanAgain:
 		case '~':
 			tok = token.TILDE
 		case '?': // goty: go/token has no token for it
-			insertSemi = true
 			tok = token.ILLEGAL
-			lit = "?"
+			lit, insertSemi = s.scanQuestion()
 		case '$': // goty:
 			if raw := s.ch == '`'; raw || s.ch == '"' {
 				s.next()

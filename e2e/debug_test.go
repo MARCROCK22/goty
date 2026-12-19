@@ -357,3 +357,47 @@ func main() {
 		}
 	}
 }
+
+// TestDebugNil steps through operands with a "?." and through "??", without those that
+// a nil skips. An operand of several lines has a step back to the first one after a
+// call, as an assignment has in Go.
+func TestDebugNil(t *testing.T) {
+	out := debug(t, "break main.show", "continue", "next 9", "locals", "continue", "next 11")(`package main
+
+type user struct {
+	name string
+	age  *int
+	boss *user
+}
+
+func (u *user) get() *user { return u.boss }
+
+func show(u *user) int {
+	name := u?.boss?.name ??
+		"nobody"
+	println(name)
+	age := u?.age ?? 18
+	if u?.boss?.age == nil {
+		age++
+	}
+	u?.
+		get()?.
+		get()
+	println(
+		u?.name ?? "none",
+	)
+	return u?.age ??
+		age
+}
+
+func main() {
+	n := 1
+	show(&user{"a", &n, &user{}})
+	show(nil)
+}
+`)
+	checkSteps(t, out, "show", "11 12 14 15 16 17 19 20 19 21 "+"11 12 13 14 15 16 17 19 23 22 25 26")
+	if !regexp.MustCompile(`(?m)^age = 2$`).MatchString(out) {
+		t.Errorf("no age among the variables:\n%s", out)
+	}
+}

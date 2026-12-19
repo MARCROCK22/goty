@@ -1,0 +1,30 @@
+# "?." and "??" in a file with C code, also with values of C.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+/*
+#include <stdlib.h>
+typedef struct node { int x; struct node *next; } node;
+static node *new_node(int x, node *next) { node *n = malloc(sizeof *n); n->x = x; n->next = next; return n; }
+*/
+import "C"
+
+import "fmt"
+
+func second(n *C.node) C.int { return n?.next?.x ?? -1 }
+
+func main() {
+	list := C.new_node(1, C.new_node(2, nil))
+	fmt.Println(second(list), second(list.next), second(nil))
+	ages := map[string]C.int{"a": 1}
+	fmt.Println(ages["a"] ?? 5, ages["b"] ?? 5, (list?.next?.next ?? list).x)
+}
+-- want/stdout --
+2 -1 -1
+1 5 1
