@@ -187,7 +187,11 @@ func main() {
 
 const semanticsPrelude = `package p
 
-import "fmt"
+import (
+	"fmt"
+	"reflect"
+	"strings"
+)
 
 var log []any
 
@@ -198,7 +202,8 @@ func Run(i, n int) (s string) {
 	steps = 0
 	defer func() {
 		if r := recover(); r != nil {
-			say("panic", r)
+			// The panic of a match can have the path of the package.
+			say("panic", strings.ReplaceAll(fmt.Sprint(r), reflect.TypeFor[N]().PkgPath()+".", "p."))
 		}
 		s = fmt.Sprint(log...)
 	}()
@@ -287,6 +292,22 @@ func runErr(f func(x, y int) (int, error), x int) (int, error) { return f(x, 3) 
 func run(f func()) int { f(); return len(log) & 3 }
 
 func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.No } }
+
+enum N { Pr(a L, s Sh), Nx(o Op[Sh]), Bo(b bool, n int), An(x any), Ze }
+
+// nest is like l and sh, with variants in others.
+func nest(id, v int) N {
+	n := t(id, v) + id
+	return match n % 7 {
+		0, 1 => N.Pr(L(n & 3), sh(id, n >> 2)),
+		2 => N.Nx(Op.So(sh(id, n >> 1))),
+		3 => N.Nx(if n & 1 == 0 { Op.No } else { nil }),
+		4 => N.Bo(n & 1 == 0, n & 3),
+		5 => N.An(match n & 3 { 0 => 1, 1 => "a", 2 => L.B, _ => nil }),
+		6 => N.Ze,
+		_ => nil,
+	}
+}
 
 `
 
@@ -421,8 +442,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		sep = "\n"
 	}
 	subject, patterns := "", []string(nil)
-	isInt := false
-	switch g.IntN(5) {
+	isInt, inOrder := false, false
+	switch g.IntN(6) {
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -438,6 +459,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		subject, patterns = pick[string](g,
 			1, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
 			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) }), []string{"So(%)", "No"}
+	case 5:
+		subject, patterns, inOrder = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1)), g.nested(), true
 	}
 	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
 
@@ -445,7 +468,15 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	arm := func(pattern string, guarded bool) {
 		saved := len(g.ints)
 		block := f == nil || g.depth < 2 && g.IntN(8) == 0
-		var vars []string
+		var vars, others []string // those that are integers, and the ones that are not
+		for strings.Contains(pattern, "@") {
+			v := "_"
+			if (guarded || block) && g.IntN(3) == 0 {
+				v = g.newVar("v")
+				others = append(others, v)
+			}
+			pattern = strings.Replace(pattern, "@", v, 1)
+		}
 		for strings.Contains(pattern, "%") {
 			v := "_"
 			if (guarded || block) && g.IntN(3) > 0 {
@@ -464,9 +495,13 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			for _, v := range vars {
 				fmt.Fprintf(&b, "%s != 3 && ", v)
 			}
+			for _, v := range others {
+				fmt.Fprintf(&b, "fmt.Sprint(%s) != \"1\" && ", v)
+			}
 			b.WriteString(g.boolUnary(d - 1))
 		}
 		b.WriteString(" => ")
+		vars = append(vars, others...)
 		switch {
 		case f != nil && !block:
 			b.WriteString(f(d - 1))
@@ -498,19 +533,24 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			arm("%", true)
 			continue
 		}
-		i := g.IntN(len(left))
+		i := 0
+		if !inOrder {
+			i = g.IntN(len(left))
+		}
 		p := left[i]
 		if g.IntN(3) == 0 {
 			arm(p, true)
 			continue
 		}
 		left = slices.Delete(left, i, i+1)
+		several := false
 		for len(left) > 0 && g.IntN(4) == 0 { // another pattern in the same arm
 			p += ", " + left[0]
 			left = left[1:]
+			several = true
 		}
-		if strings.Contains(p, ", ") && !strings.HasPrefix(p, "Sh.Re(%, %)") || strings.Count(p, ", ") > 1 {
-			p = strings.ReplaceAll(p, "%", "_")
+		if several {
+			p = strings.NewReplacer("%", "_", "@", "_").Replace(p)
 		}
 		arm(p, false)
 	}
@@ -523,6 +563,50 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	}
 	b.WriteString("}")
 	return b.String()
+}
+
+// nested returns patterns for a value of type N, which have all the variants. If
+// one has all the values of another, it is after it.
+func (g *generator) nested() []string {
+	// some returns the patterns of list with a "!", and some of the others.
+	some := func(list ...string) []string {
+		var chosen []string
+		for _, p := range list {
+			p, always := strings.CutPrefix(p, "!")
+			if always || g.IntN(3) == 0 {
+				chosen = append(chosen, p)
+			}
+		}
+		return chosen
+	}
+	groups := [][]string{
+		some("Pr(A, Ci(%))", "Pr(@, Ci(1))", "Pr(B, @)", "Pr(@, nil)", "Pr(@, Re(%, 0))", "Pr(L.C, Sh.Re(1, %))", "!Pr(@, @)"),
+		pick[[]string](g,
+			1, func() []string {
+				return some("Nx(So(Ci(0)))", "!Nx(So(Ci(%)))", "!Nx(Op.So(Re(%, %)))", "Nx(Op[Sh].No)", "Nx(So(nil))", "!Nx(So(Em))")
+			},
+			1, func() []string {
+				return some("Nx(So(Re(1, %)))", "Nx(nil)", "Nx(So(Em))", "Nx(So(Re(%, %)))", "!Nx(So(@))")
+			}),
+		pick[[]string](g,
+			1, func() []string { return some("Bo(true, 1)", "Bo(@, 2)", "!Bo(false, %)", "!Bo(true, %)") },
+			1, func() []string { return some("Bo(true, %)", "Bo(@, 1 + 2)", "!Bo(@, %)") }),
+		some("N.An(1)", "An(\"a\")", "An(LB)", "An(nil)", "An(true)", "!An(@)"),
+		{"Ze"},
+	}
+	if !slices.Contains(groups[1], "Nx(Op[Sh].No)") {
+		groups[1] = append(groups[1], "Nx(No)")
+	}
+	var all []string
+	for groups = slices.DeleteFunc(groups, func(g []string) bool { return g == nil }); len(groups) > 0; {
+		i := g.IntN(len(groups))
+		n := 1 + g.IntN(len(groups[i]))
+		all = append(all, groups[i][:n]...)
+		if groups[i] = groups[i][n:]; len(groups[i]) == 0 {
+			groups = slices.Delete(groups, i, i+1)
+		}
+	}
+	return all
 }
 
 // valueBlock returns the statements in the block of an arm, whose values f

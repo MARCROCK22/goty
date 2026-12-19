@@ -464,6 +464,9 @@ type values struct {
 	// For a VariantPattern, what each one of its data can be, or nil if they can
 	// be anything.
 	data []*values
+	// part is set in a missing pattern whose variant is in a pattern with other
+	// data.
+	part bool
 }
 
 var anyValue = &values{kind: AnyPattern}
@@ -516,7 +519,7 @@ func (v *values) have(w *values) bool {
 }
 
 // String returns v as a pattern, with a variant alone if its data can be
-// anything.
+// anything and no pattern has only a part of them.
 func (v *values) String() string { return v.pattern(false) }
 
 // pattern returns v as a pattern. If full is set, all the variants have their
@@ -540,7 +543,7 @@ func (v *values) pattern(full bool) string {
 			same = same && v.data[i].any()
 		}
 	}
-	if len(data) == 0 || same && !full {
+	if len(data) == 0 || same && !full && !v.part {
 		return v.variant.Name()
 	}
 	return v.variant.Name() + "(" + strings.Join(data, ", ") + ")"
@@ -635,6 +638,7 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 			}
 		}
 		var rest [][]*values
+		part := false
 		for _, row := range rows {
 			data := row[0].data
 			if row[0].any() {
@@ -645,6 +649,7 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 			next := make([]*values, 0, len(fields)+len(row)-1)
 			for i := range fields {
 				if data != nil {
+					part = part || !data[i].any()
 					next = append(next, data[i])
 				} else {
 					next = append(next, anyValue)
@@ -658,6 +663,7 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 				return found
 			}
 			w := *v
+			w.part = part
 			if len(fields) > 0 {
 				w.data = row[:len(fields):len(fields)]
 			}

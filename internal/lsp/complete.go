@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -41,22 +42,21 @@ func (p *proxy) enumCompletions(m message) []any {
 		}
 	}
 
+	var place patternPlace
 	e, arm := matchAt(src.AST, at)
-	pattern := e != nil && isPatternPlace(e, arm, src, start)
+	pattern := e != nil && place.find(e, arm, src, info, start)
 	var enum *types.Enum
 	if start > 0 && src.Src[start-1] == '.' {
 		enum = enumBefore(src.AST, info, src.File.Pos(start-1))
-	} else if pattern {
-		if t := info.Info.TypeOf(e.X); t != nil {
-			enum = types.EnumOf(t)
-		}
+	} else if pattern && place.typ != nil {
+		enum = types.EnumOf(place.typ)
 	}
 	if enum == nil {
 		return nil
 	}
 	covered := make(map[*types.Variant]bool)
 	if pattern {
-		covered = coveredVariants(e, info, src.File.Pos(start))
+		covered = place.covered(e, info, src.File.Pos(start))
 	}
 
 	prefix := ""
@@ -214,9 +214,23 @@ func matchAt(file *ast.File, at token.Pos) (e *ast.MatchExpr, arm *ast.Arm) {
 	return e, arm
 }
 
-// isPatternPlace reports whether a pattern of e, which can be in arm, can begin
-// at the offset start of the source.
-func isPatternPlace(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, start int) bool {
+// A patternPlace is where a pattern can be in a match expression: for its value,
+// or for one of the data of the variant of another pattern.
+type patternPlace struct {
+	typ types.Type // of what the pattern is for, or nil
+	in  []datum    // the patterns around, from the outer one
+}
+
+// A datum is one of the data of a variant.
+type datum struct {
+	variant *types.Variant
+	index   int
+}
+
+// find looks for the place where a pattern of e, which can be in arm, can begin
+// at the offset start of the source. It reports whether there is one.
+func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, info *transpile.Types, start int) bool {
+	place.typ = info.Info.TypeOf(e.X)
 	at := src.File.Pos(start)
 	if arm != nil {
 		end := arm.Arrow
@@ -227,13 +241,12 @@ func isPatternPlace(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, start
 			return false
 		}
 		for _, p := range arm.Patterns {
-			// The name of a variable, or its type.
 			switch p := p.(type) {
 			case *ast.CallExpr:
 				if at > p.Fun.End() && at <= p.End() {
-					return false
+					return place.enter(p, src, info, at)
 				}
-			case *ast.ParenExpr:
+			case *ast.ParenExpr: // the name of a variable, or its type
 				if at > p.Pos() && at <= p.End() {
 					return false
 				}
@@ -250,13 +263,73 @@ func isPatternPlace(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, start
 	return len(before) == 0 || strings.ContainsRune("{,;\n", rune(before[len(before)-1]))
 }
 
-// coveredVariants returns the variants that the patterns of e have, but for the
-// one at at and those with a guard.
-func coveredVariants(e *ast.MatchExpr, info *transpile.Types, at token.Pos) map[*types.Variant]bool {
+// enter is find for a place in the data of the variant of p.
+func (place *patternPlace) enter(p *ast.CallExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	known := info.Info.Patterns[p]
+	if known == nil || known.Struct == nil {
+		return false
+	}
+	index := 0
+	for i, arg := range p.Args {
+		if at > arg.End() {
+			if bytes.ContainsRune(src.Src[src.File.Offset(arg.End()):src.File.Offset(at)], ',') {
+				index = i + 1
+			}
+			continue
+		}
+		if at < arg.Pos() {
+			break
+		}
+		if _, ok := arg.(*ast.PatternVar); ok {
+			return false
+		}
+		index = i
+	}
+	fields, _ := known.Struct.Underlying().(*types.Struct)
+	if fields == nil || index >= fields.NumFields() {
+		return false
+	}
+	place.typ = fields.Field(index).Type()
+	place.in = append(place.in, datum{known.Variant, index})
+	if index < len(p.Args) {
+		if arg, ok := p.Args[index].(*ast.CallExpr); ok && at > arg.Fun.End() && at <= arg.End() {
+			return place.enter(arg, src, info, at)
+		}
+	}
+	return true
+}
+
+// covered returns the variants that the patterns of e have at the place, with
+// any data, but for the one at at and those with a guard.
+func (place *patternPlace) covered(e *ast.MatchExpr, info *transpile.Types, at token.Pos) map[*types.Variant]bool {
 	covered := make(map[*types.Variant]bool)
+	isAny := func(p ast.Expr) bool {
+		known := info.Info.Patterns[p]
+		return known != nil && (known.Kind == types.AnyPattern || known.Kind == types.VarPattern)
+	}
 	for _, a := range e.Arms {
+	patterns:
 		for _, p := range a.Patterns {
-			if known := info.Info.Patterns[p]; a.Guard == nil && known != nil && (at < p.Pos() || p.End() < at) {
+			if a.Guard != nil {
+				continue
+			}
+			for _, d := range place.in {
+				call, _ := p.(*ast.CallExpr)
+				if known := info.Info.Patterns[p]; call == nil || known == nil || known.Variant != d.variant || d.index >= len(call.Args) {
+					continue patterns
+				}
+				for i, arg := range call.Args {
+					if i != d.index && !isAny(arg) {
+						continue patterns
+					}
+				}
+				p = call.Args[d.index]
+			}
+			known := info.Info.Patterns[p]
+			if known == nil || p.Pos() <= at && at <= p.End() {
+				continue
+			}
+			if call, ok := p.(*ast.CallExpr); !ok || !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return !isAny(arg) }) {
 				covered[known.Variant] = true
 			}
 		}

@@ -206,6 +206,11 @@ func newOption(t test) *option {
 
 // decide returns the code for the rows.
 func (m *matcher) decide(rows []*row) *decision {
+	// With a pattern that has all the values, the others of its arm make no
+	// difference.
+	rows = slices.DeleteFunc(slices.Clone(rows), func(r *row) bool {
+		return len(r.tests) > 0 && slices.ContainsFunc(rows, func(o *row) bool { return o.arm == r.arm && len(o.tests) == 0 })
+	})
 	if len(rows[0].tests) > 0 {
 		if d := m.decideSwitch(rows); d != nil {
 			return d
@@ -384,7 +389,17 @@ func (m *matcher) start(a *matchArm) {
 	if i := slices.Index(m.arms, a); i > 0 {
 		from = m.after(m.arms[i-1])
 	}
-	m.l.between(from, a.Pos())
+	m.comments(from, a.Pos())
+}
+
+// comments writes the comments and the space from from to to, which are between
+// arms.
+func (m *matcher) comments(from, to token.Pos) {
+	l := m.l
+	c := l.capture(func() { l.between(from, to) })
+	// There are no statements for the separators of the arms to end: the place can
+	// be after the brace of a switch statement.
+	l.add(slices.DeleteFunc(c, func(p piece) bool { return p.kind == generated }))
 }
 
 // after returns the position after the arm and its line, if there are comments
@@ -458,7 +473,7 @@ func (m *matcher) then(d *decision) {
 			m.useTypes(a)
 			m.armIf(rows[:n], n == len(rows) && !d.panics())
 			l.gen("; ", a.End())
-			l.between(a.End(), m.after(a))
+			m.comments(a.End(), m.after(a))
 			rows = rows[n:]
 		}
 		if d.panics() {
@@ -504,9 +519,6 @@ func (m *matcher) at(p *place, pos token.Pos) code {
 func (m *matcher) armIf(rows []*row, last bool) {
 	l := m.l
 	a := rows[0].arm
-	if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 }); i >= 0 {
-		rows = rows[i : i+1] // the others make no difference
-	}
 	if len(rows) == 1 {
 		r := rows[0]
 		block := len(r.tests) == 0 && !last && l.hoists[a.Guard]
