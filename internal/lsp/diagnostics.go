@@ -190,7 +190,11 @@ func operandEnd(text []byte, off int) int {
 	var s scanner.Scanner
 	s.Init(f, rest, nil, scanner.ScanComments)
 	end := 0
-	if pos, tok, lit := s.Scan(); tok != token.SEMICOLON && tok != token.EOF {
+	pos, tok, lit := s.Scan()
+	for s.OpensValue() || s.ValueLevel() > 0 && tok != token.EOF { // a string with values
+		pos, tok, lit = s.Scan()
+	}
+	if tok != token.SEMICOLON && tok != token.EOF {
 		end = min(f.Offset(pos)+len(lit), len(rest))
 	}
 	if n := bytes.IndexAny(rest[end:], " \n,():;[]+-*/"); n > 0 {

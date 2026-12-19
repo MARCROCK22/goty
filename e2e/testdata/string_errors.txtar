@@ -1,0 +1,40 @@
+# The errors in a string with values are at the value that has them.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- types.gty --
+package types
+
+type ID string
+
+func nothing() {}
+
+func two() (int, int) { return 1, 2 }
+
+var n = 1
+
+const c = $"n"
+
+var a [len($"abc")]int
+
+var id ID = $"id {n}"
+
+var s = $"{n}, {undefined:q}, {n + "a"}, {nothing()}, {two()}, {nil}"
+
+var t = $`
+{n}
+{int}
+`
+-- want/stderr --
+# example.com/m
+./types.gty:11:11: $"n" (value of type string) is not constant
+./types.gty:13:8: array length len($"abc") (value of type int) must be constant
+./types.gty:15:13: cannot use $"id {n}" (value of type string) as ID value in variable declaration
+./types.gty:17:17: undefined: undefined
+./types.gty:17:32: invalid operation: n + "a" (mismatched types int and untyped string)
+./types.gty:17:43: nothing() (no value) used as value
+./types.gty:17:56: multiple-value two() (value of type (int, int)) in single-value context
+./types.gty:21:2: int (type) is not an expression

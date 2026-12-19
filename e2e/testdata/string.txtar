@@ -1,0 +1,105 @@
+# Strings can have values inside, each one with its format.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- report/report.gty --
+// Package report writes tables.
+package report
+
+import "strings"
+
+// An Item is a line of a table.
+type Item struct {
+	Name  string
+	Price float64
+	Count int
+}
+
+func (i Item) Total() float64 { return i.Price * float64(i.Count) }
+
+// String writes an item in a line.
+func (i Item) String() string {
+	return $"{i.Name:-8s}|{i.Count:4d} x {i.Price:7.2f} = {i.Total():8.2f}"
+}
+
+// Table writes the items and the sum of their prices.
+func Table(title string, items []Item) string {
+	var b strings.Builder
+	sum := 0.0
+	for _, i := range items {
+		b.WriteString($"{i}\n")
+		sum += i.Total()
+	}
+	return $`== {strings.ToUpper(title)} ==
+{b.String()}-- {if len(items) == 1 { "1 item" } else { $"{len(items)} items" }}: {sum:.2f} ({{sum}}, 100%)
+`
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"example.com/m/report"
+)
+
+enum Step {
+	Read(path string)
+	Wait(seconds int)
+	Done
+}
+
+func (s Step) String() string {
+	return match s {
+		Read(path) => $"read {path:q}"
+		Wait(n) => $"wait {n:02d}s"
+		Done => "done"
+	}
+}
+
+func load(path string) (int, error) {
+	if path == "" {
+		return 0, errors.New("no path")
+	}
+	return len(path), nil
+}
+
+func sum(paths ...string) (string, error) {
+	total := 0
+	for i, path := range paths {
+		total += load(path)? $"loading file {i + 1} of {len(paths)} (100%)"
+	}
+	return $"total: {total}, first: {load(paths[0])? $"again {paths[0]}"}", nil
+}
+
+func main() {
+	fmt.Print(report.Table("shopping list", []report.Item{{"pen", 1.5, 4}, {"notebook", 3.25, 2}}))
+	fmt.Print(report.Table("one", []report.Item{{"pen", 1.5, 4}}))
+	for _, s := range []Step{Step.Read("a b"), Step.Wait(5), Step.Done} {
+		fmt.Println($"{s}|{s:8s}|{s:-8s}|")
+	}
+	for _, paths := range [][]string{{"ab", "cde"}, {"ab", ""}} {
+		s, err := sum(paths...)
+		fmt.Println($"{s:q}, {err}")
+	}
+	double := (n int) => $"{n * 2:#x}"
+	names := map[string]int{"a b": 1}
+	fmt.Println($"{double(21)} {$"nested {$"twice {1 + 1}"}"} {names["a b"]} %d {{}}", $"", $"\t\x25|")
+}
+-- want/stdout --
+== SHOPPING LIST ==
+pen     |   4 x    1.50 =     6.00
+notebook|   2 x    3.25 =     6.50
+-- 2 items: 12.50 ({sum}, 100%)
+== ONE ==
+pen     |   4 x    1.50 =     6.00
+-- 1 item: 6.00 ({sum}, 100%)
+read "a b"|read "a b"|read "a b"|
+wait 05s|wait 05s|wait 05s|
+done|    done|done    |
+"total: 5, first: 2", <nil>
+"", loading file 2 of 2 (100%): no path
+0x2a nested twice 2 1 %d {}  	%|

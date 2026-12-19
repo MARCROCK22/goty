@@ -2516,7 +2516,11 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		defer un(trace(p, "Statement"))
 	}
 
-	switch p.tok {
+	tok := p.tok
+	if p.isString() { // goty:
+		tok = token.STRING
+	}
+	switch tok {
 	case token.CONST, token.TYPE, token.VAR:
 		s = &ast.DeclStmt{Decl: p.parseDecl(stmtStart)}
 	case

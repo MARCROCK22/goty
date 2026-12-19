@@ -1,0 +1,30 @@
+# A string with values is not a constant, nor a statement, and the errors in the
+# expressions in its values are where they are.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- more.gty --
+package more
+
+func f(s string, n int) int {
+	$"{n}"
+	return match s {
+		$"a" => 1
+		_ => n
+	}
+}
+
+func g() (string, error) {
+	x := 1
+	return $"{func() int { return "x" }()} {if true { y } else { 1 }}", nil
+}
+-- want/stderr --
+# example.com/m
+./more.gty:4:2: $"{n}" (value of type string) is not used
+./more.gty:6:3: $"a" is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"a"
+./more.gty:12:2: declared and not used: x
+./more.gty:13:32: cannot use "x" (untyped string constant) as int value in return statement
+./more.gty:13:52: undefined: y

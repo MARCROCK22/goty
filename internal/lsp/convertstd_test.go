@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/token"
@@ -24,8 +25,9 @@ import (
 var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "encoding/xml", "os/exec", "os/user"}
 
 // TestConvertStd converts to "?" every error check that it can in packages of
-// the standard library, with the edits of the code action, and runs their own
-// tests with goty: they must pass as they do with go. The files are .gty files
+// the standard library, and to strings with values the calls of fmt.Sprintf, with
+// the edits of the code actions, and runs their own tests with goty: they must
+// pass as they do with go. The files are .gty files
 // of an overlay, since nothing can write into GOROOT.
 func TestConvertStd(t *testing.T) {
 	if testing.Short() {
@@ -37,14 +39,14 @@ func TestConvertStd(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := filepath.Join(goroot, "src")
-	patterns, want := sampleConverted, 100
+	patterns, want, wantStrings := sampleConverted, 100, 10
 	if os.Getenv("GOTY_CONFORMANCE") == "full" {
-		patterns, want = []string{"std"}, 2000
+		patterns, want, wantStrings = []string{"std"}, 2000, 300
 	}
-	files, n := convertPackages(t, src, patterns)
-	t.Logf("%d error checks converted in %d files", n, len(files))
-	if n < want {
-		t.Errorf("want %d or more", want)
+	files, n, texts := convertPackages(t, src, patterns)
+	t.Logf("%d error checks and %d strings converted in %d files", n, texts, len(files))
+	if n < want || texts < wantStrings {
+		t.Errorf("want %d and %d or more", want, wantStrings)
 	}
 
 	tmp := t.TempDir()
@@ -112,9 +114,10 @@ func TestConvertStd(t *testing.T) {
 }
 
 // convertPackages converts to "?" the error checks of the packages that match
-// patterns in dir. It returns the new text of the files that change, and how
-// many checks it converted.
-func convertPackages(t *testing.T, dir string, patterns []string) (files map[string][]byte, n int) {
+// patterns in dir, and to strings with values their calls of fmt.Sprintf. It
+// returns the new text of the files that change, and how many checks and strings
+// it converted.
+func convertPackages(t *testing.T, dir string, patterns []string) (files map[string][]byte, checks, strs int) {
 	t.Helper()
 	fset := token.NewFileSet()
 	texts := map[string][]byte{}
@@ -168,8 +171,9 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 		t.Fatal(err)
 	}
 
-	// Each round converts at most one check of each declaration, the types of
-	// the rest of which are not right after that.
+	// Each round converts at most one thing of each declaration, the types of
+	// the rest of which are not right after that, and one that uses fmt of each
+	// file: it removes the import if nothing else uses it.
 	files = map[string][]byte{}
 	for {
 		edits := map[string][]offsetEdit{}
@@ -183,17 +187,36 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 				if src.Err != nil {
 					t.Fatal(src.Err)
 				}
+				fmtDone := false
 				for _, d := range src.AST.Decls {
 					done := false
 					ast.Inspect(d, func(node ast.Node) bool {
-						if s, ok := node.(*ast.IfStmt); ok && !done {
-							if c := findErrorCheck(src.AST, s.If, s.If); c != nil && c.check == s {
-								if e := c.convert(src.File, src.Src, &info.Types); e != nil {
-									done = true
-									n++
-									edits[path] = append(edits[path], e...)
+						if done || node == nil {
+							return false
+						}
+						usesFmt := bytes.Contains(src.Src[src.File.Offset(node.Pos()):src.File.Offset(node.End())], []byte("fmt."))
+						if fmtDone && usesFmt {
+							return true
+						}
+						var e []offsetEdit
+						switch n := node.(type) {
+						case *ast.IfStmt:
+							if c := findErrorCheck(src.AST, n.If, n.If); c != nil && c.check == n {
+								if e = c.convert(src.File, src.Src, &info.Types); e != nil {
+									checks++
 								}
 							}
+						case *ast.CallExpr:
+							if c := findSprintf(src.AST, n.Lparen, n.Lparen); c != nil && c.call == n {
+								if e = c.convert(src.File, src.Src, &info.Types); e != nil {
+									strs++
+								}
+							}
+						}
+						if e != nil {
+							edits[path] = append(edits[path], e...)
+							done = true
+							fmtDone = fmtDone || usesFmt
 						}
 						return !done
 					})
@@ -204,7 +227,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 			t.FailNow()
 		}
 		if len(edits) == 0 {
-			return files, n
+			return files, checks, strs
 		}
 		for path, list := range edits {
 			slices.SortStableFunc(list, func(a, b offsetEdit) int { return a.start - b.start })

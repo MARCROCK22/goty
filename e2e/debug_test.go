@@ -305,3 +305,55 @@ func checkSteps(t *testing.T, out, function, want string) {
 		t.Errorf("lines %q, want %s\n%s", lines, want, out)
 	}
 }
+
+// TestDebugStrings steps through a function with strings that have values inside:
+// each is a line, or between back quotes those of its values, also when they call
+// functions.
+func TestDebugStrings(t *testing.T) {
+	out := debug(t, "break main.f", "continue", "next 3", "locals", "next 15", "continue", "next 17")(`package main
+
+import "errors"
+
+func f(name string, n int) (string, error) {
+	a := $"{name}: {n + 1:03d}"
+	b := $` + "`" + `
+{a}
+	{double(n)} {if n > 1 {
+		"many"
+	} else {
+		"few"
+	}}
+` + "`" + `
+	c := []string{
+		$"{a}",
+		$"{b:q}",
+	}
+	check(n)? $"checking {n}"
+	return $"{c[0]} {len(c[1])}", nil
+}
+
+func double(n int) int {
+	return 2 * n
+}
+
+func check(n int) error {
+	if n > 2 {
+		return errors.New("too many")
+	}
+	return nil
+}
+
+func main() {
+	for n := range 2 {
+		s, err := f("n", 2*n+1)
+		println($"{s}, {err}")
+	}
+}
+`)
+	checkSteps(t, out, "f", "5 6 9 12 7 8 7 8 9 8 9 7 16 17 15 19 20 "+"5 6 9 10 7 8 7 8 9 8 9 7 16 17 15 19")
+	for _, want := range []string{`(?m)^a = "n: 002"$`, `msg: "checking 3: too many"`} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+}
