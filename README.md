@@ -86,7 +86,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [37 small programs](examples/README.md) that show each feature, in
+There are [38 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

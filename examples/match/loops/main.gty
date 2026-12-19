@@ -1,0 +1,81 @@
+// Loops has matches in loops: what continue, break and return do in their arms.
+package main
+
+import "fmt"
+
+enum Line {
+	Text(s string)
+	Comment
+	End
+	Fatal(reason string)
+}
+
+// read goes on to the next line at a comment, leaves the loop at the end, and leaves the
+// function at an error.
+func read(lines []Line) (string, error) {
+	text := ""
+	for _, line := range lines {
+		match line {
+			Comment => { continue }, // the next line
+			End     => { break },    // out of the loop: not only out of the match, as in a switch
+			Fatal(reason string) => {
+				return "", fmt.Errorf("line not valid: %s", reason) // out of the function
+			},
+			Text(s string) => { text += s },
+		}
+		text += "|" // not after a comment, nor at the end
+	}
+	return text + ".", nil
+}
+
+// find leaves two loops at once, with a label.
+func find(pages [][]Line, want string) (page int) {
+	page = -1
+search:
+	for i, lines := range pages {
+		for _, line := range lines {
+			match line {
+				Text(s string) if s == want => {
+					page = i
+					break search
+				},
+				End => { continue search }, // the next page
+				_   => {},
+			}
+		}
+	}
+	return page
+}
+
+// width has a match with a value. There, return gives the value of the arm, and does not
+// leave the function. So break and continue cannot be in it.
+func width(lines []Line) int {
+	total := 0
+	for _, line := range lines {
+		total += match line {
+			Text(s string) => {
+				if len(s) > 10 {
+					return 10
+				}
+				return len(s)
+			},
+			_ => 0,
+		}
+	}
+	return total
+}
+
+func main() {
+	a := []Line{Line.Text("one"), Line.Comment, Line.Text("two"), Line.End, Line.Text("three")}
+	b := []Line{Line.Text("four"), Line.Fatal("no quote"), Line.Text("five")}
+	fmt.Println(read(a))
+	fmt.Println(read(b))
+	fmt.Println(find([][]Line{a, b}, "two"), find([][]Line{a, b}, "five"), find([][]Line{a, b}, "three"))
+	fmt.Println(width(a), width([]Line{Line.Text("a long line of text")}))
+}
+
+// Output:
+// one|two|. <nil>
+//  line not valid: no quote
+// 0 1 -1
+// 11 10
