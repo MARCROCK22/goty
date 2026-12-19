@@ -42,6 +42,12 @@ type pending struct {
 	// function is the one that the request is about, if it can have default
 	// values: see defaults.go.
 	function *functionName
+	// place is where a name for an argument can go, for a completion.
+	place *argPlace
+	// symbol is what a request for references or a rename is about, if calls can
+	// name it, and request is that request: see argnames.go.
+	symbol  *functionName
+	request message
 }
 
 // errBreaksString is the answer to a request for a change that puts a line break
@@ -75,7 +81,12 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	if m.Method == "textDocument/hover" || m.Method == "textDocument/signatureHelp" {
 		q.function = p.functionAt(m, q.all)
 	}
-	if len(q.all) == 0 {
+	if m.Method == "textDocument/completion" {
+		if q.place = p.argPlace(m, q.all); q.place != nil && q.place.data != nil {
+			q.completions, q.place = append(q.completions, q.place.dataNames()...), nil
+		}
+	}
+	if len(q.all) == 0 && q.place == nil {
 		return body, nil, true
 	}
 	v, ok := decode(body)
@@ -98,6 +109,11 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		}
 	}
 	if q.tr != nil {
+		if m.Method == "textDocument/signatureHelp" {
+			if n := p.argNameAt(m, q.all); n != nil { // its argument is in gopls's text
+				params["position"] = map[string]any{"line": n.value.Line, "character": n.value.Character}
+			}
+		}
 		if pos, ok := positionIn(object(params["position"])); ok {
 			if _, exact := q.tr.toOut(textRange{pos, pos}, enc); !exact {
 				return nil, addCompletions(nil, q.completions), false
@@ -129,6 +145,12 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			params["range"] = q.tr.cover(region, enc)
 		}
 		body = encode(msg, body)
+	}
+	if (m.Method == "textDocument/references" || m.Method == "textDocument/rename") && hasArgNames(q.all) {
+		uri, _ := object(params["textDocument"])["uri"].(string)
+		if at, ok := positionIn(object(params["position"])); ok {
+			q.symbol, q.request = &functionName{uri: uri, at: at}, m
+		}
 	}
 	p.mu.Lock()
 	p.pending[string(m.ID)] = q
@@ -168,12 +190,20 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		return body, nil
 	}
 	if isNull(m.Result) {
-		if len(q.completions) == 0 {
+		result := addCompletions(nil, q.completions)
+		respond := func() []byte { return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result}, body) }
+		if q.place != nil {
+			return nil, func() []byte {
+				result = addCompletions(result, p.argNames(q.place, q.all, enc))
+				return respond()
+			}
+		}
+		if result == nil {
 			return body, nil
 		}
-		return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": addCompletions(nil, q.completions)}, body), nil
+		return respond(), nil
 	}
-	if q.tr == nil && q.added == nil && q.function == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && q.added == nil && q.function == nil && q.place == nil && q.symbol == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)
@@ -196,6 +226,21 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 	result, err := q.mapResult(result, enc)
 	if err == nil && q.enum != nil {
 		return nil, func() []byte { return respond(p.renameVariants(result, q.enum, q.all, enc)) }
+	}
+	if err == nil && q.place != nil {
+		return nil, func() []byte { return respond(addCompletions(result, p.argNames(q.place, q.all, enc)), nil) }
+	}
+	if err == nil && q.symbol != nil {
+		return nil, func() []byte {
+			uri, at, ok := p.place(p.ask("textDocument/definition", map[string]any{"textDocument": map[string]any{"uri": q.symbol.uri}, "position": q.symbol.at}))
+			if !ok {
+				return respond(result, nil)
+			}
+			if decl, param := p.declAt(uri, at, q.all, enc); param != "" {
+				return respond(p.withArgNames(q.request, result, decl, param, q.all, enc))
+			}
+			return respond(result, nil)
+		}
 	}
 	if err == nil && q.function != nil {
 		return nil, func() []byte {
@@ -248,7 +293,7 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 	case "textDocument/inlayHint":
 		list = slices.DeleteFunc(list, func(h any) bool {
 			pos, ok := positionIn(object(object(h)["position"]))
-			return ok && q.tr != nil && (q.tr.isFormatArgument(pos, enc) || q.tr.isDefault(pos, enc))
+			return ok && q.tr != nil && (q.tr.isFormatArgument(pos, enc) || q.tr.isDefault(pos, enc) || q.tr.hasArgName(pos, enc))
 		})
 		return w.list(list, q.tr), nil
 

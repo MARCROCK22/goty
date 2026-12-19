@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/srcmap"
@@ -40,6 +41,9 @@ type translation struct {
 	names      []changedName // in the order of out
 
 	file *transpile.Source // whose text is src, or nil if it is not
+
+	args     []namedArg // see argNames
+	argsOnce sync.Once
 
 	added []string         // the functions and methods that are only in out
 	marks []transpile.Mark // see missingValue

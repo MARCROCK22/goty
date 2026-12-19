@@ -130,28 +130,38 @@ func enumBefore(file *ast.File, info *transpile.Types, dot token.Pos) *types.Enu
 	return enum
 }
 
-// variantSignature returns the answer to a signatureHelp request in the data of a
-// variant, which is not a call for gopls, or nil if it is somewhere else.
-func (p *proxy) variantSignature(m message) any {
+// variantCall returns the call that has the position of a request in its
+// parentheses, if it makes a variant with data, with the variant and the position.
+func (p *proxy) variantCall(m message) (src *transpile.Source, call *ast.CallExpr, v *types.Variant, at token.Pos) {
 	d, info, at := p.typesAt(m.Params)
 	if info == nil {
-		return nil
+		return nil, nil, nil, at
 	}
-	src := p.parse(d)
-	call := callAt(src.AST, at)
+	src = p.parse(d)
+	call = callAt(src.AST, at)
 	if call == nil {
-		return nil
+		return nil, nil, nil, at
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		return nil
+		return nil, nil, nil, at
 	}
 	tv, ok := info.Info.Types[sel.X]
 	if !ok || !tv.IsType() || types.EnumOf(tv.Type) == nil {
-		return nil
+		return nil, nil, nil, at
 	}
-	v := types.EnumOf(tv.Type).Variant(sel.Sel.Name)
+	v = types.EnumOf(tv.Type).Variant(sel.Sel.Name)
 	if v == nil || v.Decl().Params == nil {
+		return nil, nil, nil, at
+	}
+	return src, call, v, at
+}
+
+// variantSignature returns the answer to a signatureHelp request in the data of a
+// variant, which is not a call for gopls, or nil if it is somewhere else.
+func (p *proxy) variantSignature(m message) any {
+	src, call, v, at := p.variantCall(m)
+	if v == nil {
 		return nil
 	}
 	active := 0
@@ -160,11 +170,15 @@ func (p *proxy) variantSignature(m message) any {
 			active++
 		}
 	}
-	params := []any{}
-	for _, f := range v.Decl().Params.List {
-		for _, name := range f.Names {
-			params = append(params, map[string]any{"label": name.Name + " " + p.sourceOf(f.Type)})
+	data := p.dataOf(v)
+	if n := call.ArgName(active); n != nil {
+		if i := slices.IndexFunc(data, func(d dataName) bool { return d.name == n.Name.Name }); i >= 0 {
+			active = i
 		}
+	}
+	params := []any{}
+	for _, d := range data {
+		params = append(params, map[string]any{"label": d.name + " " + d.typ})
 	}
 	signature := map[string]any{"label": p.sourceOf(v.Decl()), "parameters": params}
 	if v.Decl().Params.NumFields() != len(v.Decl().Params.List) { // w, h float64
