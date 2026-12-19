@@ -1,0 +1,22 @@
+package stock
+
+// A Level says how much there is of an item.
+enum Level int { Out, Low, Enough }
+
+// Level returns the level of an item.
+func (i Item) Level() Level {
+	return if i.Units == 0 { Level.Out } else if i.Units < 5 { Level.Low } else { Level.Enough }
+}
+
+// Report returns a line for each item.
+func (s *Stock) Report() []string {
+	var lines []string
+	for _, i := range s.items {
+		lines = append(lines, match i.Level() {
+			Out    => $"{i.Name}: none!",
+			Low    => $"{i.Name}: only {i.Units}",
+			Enough => $"{i.Name}: {i.Units}",
+		})
+	}
+	return lines
+}

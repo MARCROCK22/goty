@@ -1,0 +1,66 @@
+// Goroutines downloads several pages at once, and stops at the first error. In a
+// lambda, a ? returns from the lambda.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+)
+
+// A Group runs functions in goroutines, and keeps the first error.
+type Group struct {
+	wg     sync.WaitGroup
+	once   sync.Once
+	err    error
+	cancel context.CancelFunc
+}
+
+func (g *Group) Go(f func() error) {
+	g.wg.Go(() => {
+		if err := f(); err != nil {
+			g.once.Do(() => {
+				g.err = err
+				g.cancel()
+			})
+		}
+	})
+}
+
+func (g *Group) Wait() error {
+	g.wg.Wait()
+	return g.err
+}
+
+func fetch(ctx context.Context, url string) (string, error) {
+	if url == "/broken" {
+		return "", errors.New("status 500")
+	}
+	ctx.Err()? "too late"
+	return "the page " + url, nil
+}
+
+func fetchAll(urls ...string) ([]string, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g := &Group{cancel: cancel}
+	pages := make([]string, len(urls))
+	for i, url := range urls {
+		g.Go(() error => {
+			pages[i] = fetch(ctx, url)? "fetching " + url
+			return nil
+		})
+	}
+	g.Wait()?
+	return pages, nil
+}
+
+func main() {
+	fmt.Println(fetchAll("/a", "/b", "/c"))
+	fmt.Println(fetchAll("/broken"))
+}
+
+// Output:
+// [the page /a the page /b the page /c] <nil>
+// [] fetching /broken: status 500

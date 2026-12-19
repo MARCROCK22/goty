@@ -1,0 +1,55 @@
+// Tree has a binary search tree: an enum whose data are of the same enum. A value of it
+// never changes, so each insertion gives another tree.
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+)
+
+enum Tree[T cmp.Ordered] {
+	Leaf
+	Node(left Tree[T], value T, right Tree[T])
+}
+
+func (t Tree[T]) Insert(x T) Tree[T] {
+	return match t {
+		Leaf => Tree[T].Node(Tree[T].Leaf, x, Tree[T].Leaf),
+		Node(left Tree[T], v T, right Tree[T]) if x < v => Tree[T].Node(left.Insert(x), v, right),
+		Node(left Tree[T], v T, right Tree[T]) if x > v => Tree[T].Node(left, v, right.Insert(x)),
+		Node => t, // it is already there
+	}
+}
+
+func (t Tree[T]) Depth() int {
+	return match t {
+		Leaf                                 => 0,
+		Node(left Tree[T], _, right Tree[T]) => 1 + max(left.Depth(), right.Depth()),
+	}
+}
+
+// All goes over the values in order.
+func (t Tree[T]) All(yield func(T) bool) bool {
+	return match t {
+		Leaf                                   => true,
+		Node(left Tree[T], v T, right Tree[T]) => left.All(yield) && yield(v) && right.All(yield),
+	}
+}
+
+func main() {
+	tree := Tree[string].Leaf
+	for word := range strings.FieldsSeq("the quick brown fox jumps over the lazy dog") {
+		tree = tree.Insert(word)
+	}
+	fmt.Println("depth", tree.Depth())
+	tree.All((word string) bool => {
+		fmt.Print(word, " ")
+		return word < "lazy" // not the rest
+	})
+	fmt.Println()
+}
+
+// Output:
+// depth 7
+// brown dog fox jumps lazy

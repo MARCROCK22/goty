@@ -1,0 +1,33 @@
+// Errors has strings with values as what a ? says about an error. They are made only if
+// there is one, and errors.Is still finds it.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"testing/fstest"
+)
+
+func load(files fs.FS, names ...string) (map[string]int, error) {
+	sizes := map[string]int{}
+	for i, name := range names {
+		data := fs.ReadFile(files, name)? $"file {i + 1} of {len(names)}"
+		sizes[name] = len(data)
+	}
+	return sizes, nil
+}
+
+func main() {
+	files := fstest.MapFS{"a.txt": {Data: []byte("hello")}, "b.txt": {Data: []byte("goty")}}
+	fmt.Println(load(files, "a.txt", "b.txt"))
+
+	_, err := load(files, "a.txt", "c.txt")
+	fmt.Println($"error: {err}")
+	fmt.Println(errors.Is(err, fs.ErrNotExist))
+}
+
+// Output:
+// map[a.txt:5 b.txt:4] <nil>
+// error: file 2 of 2: open c.txt: file does not exist
+// true

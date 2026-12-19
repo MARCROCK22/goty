@@ -1,0 +1,79 @@
+// Chaining shows that f()? is an expression: it can go on with a method, be an
+// argument, or be in the header of a loop.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Store map[string]Table
+
+type Table []Row
+
+type Row map[string]string
+
+func (s Store) table(name string) (Table, error) {
+	t, ok := s[name]
+	if !ok {
+		return nil, errors.New("no table " + name)
+	}
+	return t, nil
+}
+
+func (t Table) first(column, value string) (Row, error) {
+	for _, r := range t {
+		if r[column] == value {
+			return r, nil
+		}
+	}
+	return nil, errors.New("no " + column + " " + value)
+}
+
+// city has three calls that can fail in one expression.
+func city(s Store, user string) (string, error) {
+	return s.table("cities")?.first("id", s.table("users")?.first("name", user)?["city"])?["name"], nil
+}
+
+// sum adds numbers as "1 2 3".
+func sum(text string) (total int, err error) {
+	for field := range strings.FieldsSeq(text) {
+		total += strconv.Atoi(field)?
+	}
+	return total, nil
+}
+
+// positive has one in each side of a condition. The second is evaluated only if the
+// first one is not enough.
+func positive(a, b string) (bool, error) {
+	return sum(a)? > 0 && sum(b)? > 0, nil
+}
+
+func main() {
+	store := Store{
+		"users":  {{"name": "ana", "city": "2"}, {"name": "luis", "city": "9"}},
+		"cities": {{"id": "1", "name": "Lima"}, {"id": "2", "name": "Quito"}},
+	}
+	for _, user := range []string{"ana", "luis", "eva"} {
+		fmt.Println(city(store, user))
+	}
+	delete(store, "cities")
+	fmt.Println(city(store, "ana"))
+
+	fmt.Println(sum("1 2 3"))
+	fmt.Println(sum("1 two 3"))
+	fmt.Println(positive("-1", "no number, but nobody looks"))
+	fmt.Println(positive("1", "x"))
+}
+
+// Output:
+// Quito <nil>
+//  no id 9
+//  no name eva
+//  no table cities
+// 6 <nil>
+// 0 strconv.Atoi: parsing "two": invalid syntax
+// false <nil>
+// false strconv.Atoi: parsing "x": invalid syntax

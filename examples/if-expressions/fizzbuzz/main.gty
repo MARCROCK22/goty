@@ -1,0 +1,26 @@
+// Fizzbuzz has if expressions with values of different types in a place that takes
+// any of them.
+package main
+
+import "fmt"
+
+func fizzbuzz(n int) any {
+	return if n%15 == 0 {
+		"fizzbuzz"
+	} else if n%5 == 0 {
+		"buzz"
+	} else if n%3 == 0 {
+		"fizz"
+	} else {
+		n
+	}
+}
+
+func main() {
+	for n := range 15 {
+		fmt.Print(fizzbuzz(n+1), if n == 14 { "\n" } else { " " })
+	}
+}
+
+// Output:
+// 1 2 fizz 4 buzz fizz 7 8 fizz buzz 11 fizz 13 14 fizzbuzz

@@ -1,0 +1,69 @@
+// Language is an interpreter of a small language with numbers, texts, conditions and
+// functions. It has the enums of the tokens, the expressions and the values, with a
+// match that goes over each one.
+package main
+
+import "fmt"
+
+func run(src string) (string, error) {
+	tokens := lex(src)? "reading"
+	e := parse(tokens)? "parsing"
+	return $"{e.Eval(nil)?}", nil
+}
+
+func main() {
+	for _, src := range []string{
+		`1 + 2 * 3 - 4 / 2`,
+		`(1 + 2) * 3 == 9`,
+		`let x = 5 in let y = x * x in y + 1`,
+		`let fact = fn n -> if n < 2 then 1 else n * fact (n - 1) in fact 10`,
+		`let twice = fn f -> fn x -> f (f x) in twice (fn s -> s + "!") "hi"`,
+		`let x = 1 in fn y -> x + y`,
+
+		`1 + "a"`,
+		`let x = 1 in y`,
+		`if 1 then 2 else 3`,
+		`1 2`,
+		`(1 + 2`,
+		`let = 3`,
+		`1 / 0`,
+		`"a`,
+		`2 $ 3`,
+	} {
+		value, err := run(src)
+		fmt.Println(src)
+		fmt.Println(if err == nil { $"  = {value}" } else { $"  error: {err}" })
+	}
+}
+
+// Output:
+// 1 + 2 * 3 - 4 / 2
+//   = 5
+// (1 + 2) * 3 == 9
+//   = true
+// let x = 5 in let y = x * x in y + 1
+//   = 26
+// let fact = fn n -> if n < 2 then 1 else n * fact (n - 1) in fact 10
+//   = 3628800
+// let twice = fn f -> fn x -> f (f x) in twice (fn s -> s + "!") "hi"
+//   = "hi!!"
+// let x = 1 in fn y -> x + y
+//   = a function of y
+// 1 + "a"
+//   error: cannot do 1 + "a"
+// let x = 1 in y
+//   error: there is no y
+// if 1 then 2 else 3
+//   error: the condition is 1
+// 1 2
+//   error: 1 is not a function
+// (1 + 2
+//   error: parsing: expected ), found the end
+// let = 3
+//   error: parsing: expected a name, found =
+// 1 / 0
+//   error: a division by zero
+// "a
+//   error: reading: a text without end
+// 2 $ 3
+//   error: reading: what is $?

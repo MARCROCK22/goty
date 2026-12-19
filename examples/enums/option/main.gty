@@ -1,0 +1,62 @@
+// Option has a generic enum, for a value that can be missing, and one for a result or
+// an error.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+enum Option[T any] {
+	Some(value T)
+	None
+}
+
+// Or returns the value, or other if there is none.
+func (o Option[T]) Or(other T) T {
+	return match o {
+		Some(v T) => v,
+		None      => other,
+	}
+}
+
+enum Result[T any] {
+	Ok(value T)
+	Failed(err error)
+}
+
+// Find returns the first element that has what ok looks for.
+func Find[T any](list []T, ok func(T) bool) Option[T] {
+	for _, x := range list {
+		if ok(x) {
+			return Option[T].Some(x) // or Option.Some(x): goty knows the type by x
+		}
+	}
+	return Option[T].None // or Option.None, by the result of the function
+}
+
+func Parse(s string) Result[int] {
+	n, err := strconv.Atoi(s)
+	return if err != nil { Result[int].Failed(errors.Unwrap(err)) } else { Result[int].Ok(n) }
+}
+
+func main() {
+	words := []string{"if", "enum", "match", "lambda"}
+	fmt.Println(Find(words, (w string) bool => len(w) > 4).Or("none"))
+	fmt.Println(Find(words, (w string) bool => len(w) > 9).Or("none"))
+
+	for _, s := range []string{"12", "x", "99999999999999999999"} {
+		match Parse(s) {
+			Ok(n int)         => fmt.Println("twice", s, "is", 2*n),
+			Failed(err error) => fmt.Println(s, "is wrong:", err),
+		}
+	}
+}
+
+// Output:
+// match
+// none
+// twice 12 is 24
+// x is wrong: invalid syntax
+// 99999999999999999999 is wrong: value out of range

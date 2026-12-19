@@ -1,0 +1,71 @@
+package roman
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestFormat(t *testing.T) {
+	for n, want := range map[int]string{1: "I", 4: "IV", 1994: "MCMXCIV", 3999: "MMMCMXCIX"} {
+		t.Run($"{n}", (t *testing.T) => {
+			got, err := Format(n)
+			if err != nil || got != want {
+				// Not Errorf: a string with values is not a format.
+				t.Error($"got {got:q} and {err}, want {want:q}")
+			}
+		})
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	// A function with a ? in a test, for what cannot fail.
+	check := (n int) error => {
+		text := Format(n)?
+		if back := Parse(text)? $"parsing {text}"; back != n {
+			return fmt.Errorf("%d is %s, which is %d", n, text, back)
+		}
+		return nil
+	}
+	for n := 1; n < 4000; n++ {
+		if err := check(n); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestErrors(t *testing.T) {
+	for _, n := range []int{0, -1, 4000} {
+		if text, err := Format(n); err == nil {
+			t.Error($"Format({n}) = {text}")
+		}
+	}
+	for _, text := range []string{"", "IIII", "IC", "hello", "XIVX"} {
+		if n, err := Parse(text); err == nil {
+			t.Error($"Parse({text:q}) = {n}")
+		}
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add("MMXXVI")
+	f.Fuzz((t *testing.T, text string) => {
+		n, err := Parse(text)
+		if err != nil {
+			return
+		}
+		if again, err := Format(n); err != nil || again != text {
+			t.Error($"{text:q} is {n}, which is {again:q}")
+		}
+	})
+}
+
+func BenchmarkFormat(b *testing.B) {
+	for b.Loop() {
+		Format(3888)
+	}
+}
+
+func ExampleFormat() {
+	fmt.Println(Format(2026))
+	// Output: MMXXVI <nil>
+}

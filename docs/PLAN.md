@@ -210,7 +210,7 @@ always work with the goty of the same commit.
 
 13. [x] **Nested patterns in `match`** (issue #32).
 14. [x] **Strings with values inside** (issue #33).
-15. [ ] **Examples of each feature** (issue #34).
+15. [x] **Examples of each feature** (issue #34).
 
 ## Out of the plan
 
@@ -489,3 +489,11 @@ always work with the goty of the same commit.
   of another one, and gopls completed with what it knew after 100 ms. And a test of Go that
   sometimes skips itself had to do the same in goty in the same run: now a run of goty has
   to be like any of those of go.
+- 2026-12-19: milestone 15, examples. `examples/` is a module of its own with 36 programs,
+  and what each one prints is at its end. CI runs them in the three systems and compares
+  it, and checks that `goty vet`, `goty test`, `goty fmt` and `goty export -check` have
+  nothing to say. It also opens all of them with goty-lsp, where gopls must not say
+  anything either, and in VS Code, where each comment and each string must have its color.
+  They found advice of gopls that was not for the user: to use `fmt.Printf` instead of
+  `fmt.Println($"...")`, which in the translation has a `fmt.Sprintf`, and to write its
+  arguments in several lines.

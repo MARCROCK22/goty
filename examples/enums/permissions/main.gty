@@ -1,0 +1,40 @@
+// Permissions has an enum whose values are bits. Each variant can have its value, and
+// iota is its place. The type can be any integer type.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+enum Perm uint8 {
+	Read  = 1 << iota
+	Write = 1 << iota
+	Run   = 1 << iota
+}
+
+// A type with its own String does not get the one of goty.
+func (p Perm) String() string {
+	var b strings.Builder
+	for _, one := range []struct {
+		perm   Perm
+		letter byte
+	}{{Perm.Read, 'r'}, {Perm.Write, 'w'}, {Perm.Run, 'x'}} {
+		b.WriteByte(if p&one.perm != 0 { one.letter } else { '-' })
+	}
+	return b.String()
+}
+
+func main() {
+	p := Perm.Read | Perm.Run
+	fmt.Println(p, uint8(p))
+	p |= Perm.Write
+	fmt.Println(p, uint8(p))
+	p &^= Perm.Run
+	fmt.Println(p, uint8(p))
+}
+
+// Output:
+// r-x 5
+// rwx 7
+// rw- 3

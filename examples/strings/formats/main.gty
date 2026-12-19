@@ -1,0 +1,48 @@
+// Formats has strings with values inside. After a colon, a value can have a format of
+// package fmt, without the %.
+package main
+
+import (
+	"fmt"
+	"math"
+	"time"
+)
+
+type Point struct{ X, Y int }
+
+func main() {
+	name, age, price := "ana", 30, 12.5
+
+	// Any expression can be a value, with strings in it too.
+	fmt.Println($"hello {name}, next year you will be {age + 1}")
+	prices := map[string]float64{"tea": 1.2}
+	fmt.Println($"tea: {prices["tea"]}, coffee: {prices["coffee"]}")
+	fmt.Println($"{age} {if age == 1 { "year" } else { "years" }}, {match age / 10 { 2 => "twenties", 3 => "thirties", _ => "other" }}")
+
+	// Formats.
+	fmt.Println($"{math.Pi:.2f} {age:04d} {age:x} {age:b} {name:q} {price:e}")
+	fmt.Println($"[{name:8s}] [{name:-8s}] [{price:8.2f}] [{age:+d}]")
+	p := Point{1, 2}
+	fmt.Println($"{p} {p:+v} {p:T}")
+
+	// A value with a String method, as a time.Duration, uses it.
+	fmt.Println($"it took {1500 * time.Millisecond}")
+
+	// A brace is written twice, and a % is only a %.
+	fmt.Println($"{{{name}}} has 100% of it")
+
+	// It is a string like any other.
+	path := "/users/" + $"{age}"[1:] + $"-{name}"
+	fmt.Println(path, len($"{age:6d}"))
+}
+
+// Output:
+// hello ana, next year you will be 31
+// tea: 1.2, coffee: 0
+// 30 years, thirties
+// 3.14 0030 1e 11110 "ana" 1.250000e+01
+// [     ana] [ana     ] [   12.50] [+30]
+// {1 2} {X:1 Y:2} main.Point
+// it took 1.5s
+// {ana} has 100% of it
+// /users/0-ana 6

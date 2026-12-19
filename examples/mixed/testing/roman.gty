@@ -1,0 +1,47 @@
+// Package roman converts numbers to Roman numerals, and its tests are in goty too. Run
+// them with their coverage:
+//
+//	goty test -cover ./mixed/testing
+package roman
+
+import (
+	"fmt"
+	"strings"
+)
+
+var symbols = []struct {
+	value int
+	text  string
+}{
+	{1000, "M"}, {900, "CM"}, {500, "D"}, {400, "CD"}, {100, "C"}, {90, "XC"}, {50, "L"},
+	{40, "XL"}, {10, "X"}, {9, "IX"}, {5, "V"}, {4, "IV"}, {1, "I"},
+}
+
+// Format returns n, from 1 to 3999, as a Roman numeral.
+func Format(n int) (string, error) {
+	if n < 1 || n > 3999 {
+		return "", fmt.Errorf("%d has no Roman numeral", n)
+	}
+	var b strings.Builder
+	for _, s := range symbols {
+		for ; n >= s.value; n -= s.value {
+			b.WriteString(s.text)
+		}
+	}
+	return b.String(), nil
+}
+
+// Parse returns the value of a Roman numeral.
+func Parse(text string) (int, error) {
+	n, rest := 0, text
+	for _, s := range symbols {
+		for strings.HasPrefix(rest, s.text) {
+			n, rest = n+s.value, rest[len(s.text):]
+		}
+	}
+	// There is only one way to write each number.
+	if text != if n > 0 { Format(n)? } else { "" } || n == 0 {
+		return 0, fmt.Errorf("%q is not a Roman numeral", text)
+	}
+	return n, nil
+}

@@ -1,0 +1,72 @@
+// Pipeline has generic functions over slices. What the lambdas return says the types of
+// the results.
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+func Map[T, R any](list []T, f func(T) R) []R {
+	out := make([]R, 0, len(list))
+	for _, x := range list {
+		out = append(out, f(x))
+	}
+	return out
+}
+
+func Filter[T any](list []T, keep func(T) bool) []T {
+	var out []T
+	for _, x := range list {
+		if keep(x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func Reduce[T, A any](list []T, start A, f func(A, T) A) A {
+	for _, x := range list {
+		start = f(start, x)
+	}
+	return start
+}
+
+func GroupBy[T any, K comparable](list []T, key func(T) K) map[K][]T {
+	return Reduce(list, map[K][]T{}, (groups map[K][]T, x T) map[K][]T => {
+		k := key(x)
+		groups[k] = append(groups[k], x)
+		return groups
+	})
+}
+
+type Sale struct {
+	City  string
+	Units int
+	Price float64
+}
+
+func main() {
+	sales := []Sale{{"Lima", 3, 2.5}, {"Quito", 1, 10}, {"Lima", 10, 2}, {"Cusco", 0, 99}}
+
+	sold := Filter(sales, (s Sale) bool => s.Units > 0)
+	totals := Map(sold, (s Sale) float64 => float64(s.Units) * s.Price)
+	fmt.Println(totals, Reduce(totals, 0.0, (sum, x float64) float64 => sum + x))
+
+	byCity := GroupBy(sold, (s Sale) string => s.City)
+	for _, city := range slices.Sorted(maps.Keys(byCity)) {
+		fmt.Println(city, Map(byCity[city], (s Sale) int => s.Units))
+	}
+
+	// One in another.
+	words := Map(Filter(strings.Fields("a quick way to do things"), (w string) bool => len(w) > 2), (w string) string => strings.ToUpper(w[:1]) + w[1:])
+	fmt.Println(strings.Join(words, " "))
+}
+
+// Output:
+// [7.5 10 20] 37.5
+// Lima [3 10]
+// Quito [1]
+// Quick Way Things

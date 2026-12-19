@@ -1,0 +1,75 @@
+// Sequences has iterators, which are functions, made with lambdas.
+package main
+
+import (
+	"fmt"
+	"iter"
+	"slices"
+)
+
+// Count gives start, start+1... for ever.
+func Count(start int) iter.Seq[int] {
+	return (yield func(int) bool) => {
+		for n := start; yield(n); n++ {
+		}
+	}
+}
+
+func Filter[T any](seq iter.Seq[T], keep func(T) bool) iter.Seq[T] {
+	return (yield func(T) bool) => {
+		for x := range seq {
+			if keep(x) && !yield(x) {
+				return
+			}
+		}
+	}
+}
+
+func Map[T, R any](seq iter.Seq[T], f func(T) R) iter.Seq[R] {
+	return (yield func(R) bool) => seq((x T) bool => yield(f(x)))
+}
+
+func Take[T any](seq iter.Seq[T], n int) iter.Seq[T] {
+	return (yield func(T) bool) => {
+		left := n
+		if left <= 0 {
+			return
+		}
+		for x := range seq {
+			left--
+			if !yield(x) || left == 0 {
+				return
+			}
+		}
+	}
+}
+
+func isPrime(n int) bool {
+	for d := range Count(2) {
+		if d*d > n {
+			return true
+		}
+		if n%d == 0 {
+			return false
+		}
+	}
+	return false
+}
+
+func main() {
+	primes := Filter(Count(2), isPrime)
+	fmt.Println(slices.Collect(Take(primes, 10)))
+
+	squares := Map(Filter(Count(1), (n int) bool => n%2 == 1), (n int) int => n * n)
+	for n := range squares {
+		if n > 50 {
+			break
+		}
+		fmt.Print(n, " ")
+	}
+	fmt.Println()
+}
+
+// Output:
+// [2 3 5 7 11 13 17 19 23 29]
+// 1 9 25 49

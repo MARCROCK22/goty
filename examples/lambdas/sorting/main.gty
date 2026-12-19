@@ -1,0 +1,43 @@
+// Sorting has lambdas as arguments of the functions of Go's packages, which say the
+// types of their parameters.
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func main() {
+	users := []User{{"luis", 41}, {"ana", 30}, {"eva", 41}, {"juan", 25}}
+
+	slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Name, b.Name))
+	fmt.Println(users)
+
+	// By age, the oldest first, and then by name.
+	slices.SortFunc(users, (a, b User) int => cmp.Or(cmp.Compare(b.Age, a.Age), strings.Compare(a.Name, b.Name)))
+	fmt.Println(users)
+
+	i := slices.IndexFunc(users, (u User) bool => u.Age < 40)
+	fmt.Println("the first one under 40 is", users[i].Name)
+
+	users = slices.DeleteFunc(users, (u User) bool => strings.Contains(u.Name, "a"))
+	fmt.Println(users)
+
+	fmt.Println(strings.Map((r rune) rune => if r == 'l' { -1 } else { r + 1 }, "hal"))
+	fmt.Println(strings.FieldsFunc("one, two;three", (r rune) bool => r == ',' || r == ';' || r == ' '))
+}
+
+// Output:
+// [{ana 30} {eva 41} {juan 25} {luis 41}]
+// [{eva 41} {luis 41} {ana 30} {juan 25}]
+// the first one under 40 is ana
+// [{luis 41}]
+// ib
+// [one two three]

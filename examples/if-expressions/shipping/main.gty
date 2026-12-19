@@ -1,0 +1,41 @@
+// Shipping computes the price of an order, which depends on its weight and on
+// where it goes.
+package main
+
+import "fmt"
+
+type Order struct {
+	Weight  float64 // in kg
+	Country string
+	Member  bool
+}
+
+func (o Order) Price() float64 {
+	var base float64 = if o.Weight <= 1 {
+		4.50
+	} else if o.Weight <= 5 {
+		9.00
+	} else {
+		9 + (o.Weight-5)*1.25
+	}
+	var abroad float64 = if o.Country == "ES" { 1.0 } else { 2.5 }
+	return base * abroad * if o.Member { 0.8 } else { 1 }
+}
+
+func main() {
+	for _, o := range []Order{
+		{Weight: 0.5, Country: "ES"},
+		{Weight: 3, Country: "ES", Member: true},
+		{Weight: 3, Country: "JP"},
+		{Weight: 25, Country: "JP", Member: true},
+	} {
+		var member string = if o.Member { " (member)" } else { "" }
+		fmt.Printf("%4.1f kg to %s%s: %.2f\n", o.Weight, o.Country, member, o.Price())
+	}
+}
+
+// Output:
+//  0.5 kg to ES: 4.50
+//  3.0 kg to ES (member): 7.20
+//  3.0 kg to JP: 22.50
+// 25.0 kg to JP (member): 68.00

@@ -1,0 +1,163 @@
+// Tasks is a list of things to do, with the commands that somebody would write in a
+// terminal.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+enum Priority int { Low, Normal, High }
+
+enum State {
+	Pending
+	Doing(who string)
+	Done
+}
+
+type Task struct {
+	ID       int
+	Title    string
+	Priority Priority
+	State    State
+}
+
+func (t Task) String() string {
+	var mark string = match t.State {
+		Pending           => "[ ]",
+		Doing(who string) => $"[{who}]",
+		Done              => "[x]",
+	}
+	return $"{t.ID:2d} {mark:-6s} {t.Title}{if t.Priority == Priority.High { " !" } else { "" }}"
+}
+
+// A Command is what somebody wants to do.
+enum Command {
+	Add(title string, priority Priority)
+	Move(id int, to State)
+	List(keep func(Task) bool)
+	Help
+}
+
+func parseID(args []string) (int, error) {
+	if len(args) == 0 {
+		return 0, errors.New("which task?")
+	}
+	return strconv.Atoi(args[0])? $"the task {args[0]:q}", nil
+}
+
+func parse(line string) (Command, error) {
+	words := strings.Fields(line)
+	if len(words) == 0 {
+		return Command.Help, nil
+	}
+	args := words[1:]
+	return match words[0] {
+		"add" if len(args) == 0 => Command.Help,
+		"add" => {
+			var priority Priority = match args[0] {
+				"!" => Priority.High,
+				"?" => Priority.Low,
+				_   => Priority.Normal,
+			}
+			var title []string = if priority == Priority.Normal { args } else { args[1:] }
+			return Command.Add(strings.Join(title, " "), priority)
+		},
+		"start" => Command.Move(parseID(args)?, State.Doing(if len(args) > 1 { args[1] } else { "me" })),
+		"done"  => Command.Move(parseID(args)?, State.Done),
+		"list" => {
+			word := strings.Join(args, " ")
+			return Command.List((t Task) bool => strings.Contains(t.Title, word))
+		},
+		"todo"         => Command.List((t Task) bool => t.State != State.Done),
+		"help"         => Command.Help,
+		(other string) => unknown(other)?,
+	}, nil
+}
+
+func unknown(word string) (Command, error) { return nil, fmt.Errorf("unknown command %q", word) }
+
+type List struct{ tasks []Task }
+
+func (l *List) Run(line string) error {
+	match parse(line)? {
+		Add(title string, priority Priority) => {
+			l.tasks = append(l.tasks, Task{len(l.tasks) + 1, title, priority, State.Pending})
+		},
+		Move(id int, to State) => {
+			i := slices.IndexFunc(l.tasks, (t Task) bool => t.ID == id)
+			if i < 0 {
+				return fmt.Errorf("there is no task %d", id)
+			}
+			match Change.Of(l.tasks[i].State, to) {
+				Of(Done, _) => { return errors.New("it was already done") },
+				Of(Doing(a string), Doing(b string)) if a != b => {
+					fmt.Println($"{b} helps {a}")
+					to = State.Doing($"{a}+{b}")
+				},
+				_ => {},
+			}
+			l.tasks[i].State = to
+		},
+		List(keep func(Task) bool) => {
+			for _, t := range slices.SortedStableFunc(slices.Values(l.tasks), (a, b Task) int => int(b.Priority) - int(a.Priority)) {
+				if keep(t) {
+					fmt.Println(t)
+				}
+			}
+		},
+		Help => fmt.Println("add [!|?] title, start id [who], done id, list [word], todo"),
+	}
+	return nil
+}
+
+// A Change is for looking at two states at once.
+enum Change { Of(from, to State) }
+
+func main() {
+	list := &List{}
+	for line := range strings.Lines(`add write the examples
+add ! feed the cat
+add ? tidy the desk
+start 1 ana
+start 1 eva
+done 2
+todo
+done 2
+done nine
+start 7
+dance
+list the cat
+`) {
+		line = strings.TrimSpace(line)
+		fmt.Println(">", line)
+		if err := list.Run(line); err != nil {
+			fmt.Println("error:", err)
+		}
+	}
+}
+
+// Output:
+// > add write the examples
+// > add ! feed the cat
+// > add ? tidy the desk
+// > start 1 ana
+// > start 1 eva
+// eva helps ana
+// > done 2
+// > todo
+//  1 [ana+eva] write the examples
+//  3 [ ]    tidy the desk
+// > done 2
+// error: it was already done
+// > done nine
+// error: the task "nine": strconv.Atoi: parsing "nine": invalid syntax
+// > start 7
+// error: there is no task 7
+// > dance
+// error: unknown command "dance"
+// > list the cat
+//  2 [x]    feed the cat !

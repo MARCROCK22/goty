@@ -1,0 +1,90 @@
+# Examples of goty
+
+Small programs for each feature of [goty](../README.md). Each one can be run from this
+directory, and has at its end what it prints:
+
+```sh
+git clone https://github.com/MARCROCK22/goty
+cd goty/examples
+goty run ./match/derivative
+goty run ./programs/language
+goty test ./...
+```
+
+They are written as `goty fmt` leaves them, with the types of the parameters of the
+lambdas, of the variables of the patterns and so on. They can be missing: `u => u.Name` is
+the same as `(u User) string => u.Name`. To see the Go that goty makes of one, run
+`goty export ./match/derivative` and look at the `.go` files that it writes there.
+
+In VS Code, open this directory with [the extension](../docs/install.md#2-vs-code).
+
+## `if` as an expression
+
+- [basics](if-expressions/basics/main.gty): the places where it can be.
+- [shipping](if-expressions/shipping/main.gty): the price of an order.
+- [settings](if-expressions/settings/main.gty): values by default, with a variable for the
+  branches.
+- [fizzbuzz](if-expressions/fizzbuzz/main.gty): branches of different types.
+
+## `?` to return errors
+
+- [config](errors/config/main.gty): reading a file of settings, with contexts.
+- [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error.
+- [cleanup](errors/cleanup/main.gty): files, and deferred calls.
+- [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
+- [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.
+
+## Enums
+
+- [levels](enums/levels/main.gty): integers with names.
+- [permissions](enums/permissions/main.gty): bits, with the values and the type that you
+  choose.
+- [machine](enums/machine/main.gty): the instructions of a small computer.
+- [shapes](enums/shapes/main.gty): variants with data, and methods.
+- [option](enums/option/main.gty): generic enums, for what can be missing or fail.
+- [tree](enums/tree/main.gty): a binary search tree, with data of its own type.
+
+## `match`
+
+- [values](match/values/main.gty): constants, conditions, runes and booleans.
+- [calculator](match/calculator/main.gty): evaluating and writing expressions.
+- [events](match/events/main.gty): as a statement, in a loop.
+- [blocks](match/blocks/main.gty): arms that need several statements for their value.
+- [derivative](match/derivative/main.gty): patterns in patterns, for the rules of algebra.
+- [door](match/door/main.gty): a state machine, which looks at two values at once.
+
+## Lambdas
+
+- [sorting](lambdas/sorting/main.gty): with the functions of `slices` and `strings`.
+- [pipeline](lambdas/pipeline/main.gty): map, filter, reduce and group.
+- [server](lambdas/server/main.gty): the handlers of a web server.
+- [closures](lambdas/closures/main.gty): functions that make functions.
+- [sequences](lambdas/sequences/main.gty): iterators.
+
+## Strings with values inside
+
+- [formats](strings/formats/main.gty): what can be in the braces.
+- [table](strings/table/main.gty): an invoice in columns.
+- [page](strings/page/main.gty): HTML, in several lines.
+- [errors](strings/errors/main.gty): as what a `?` says about an error.
+
+## With Go
+
+- [inventory](mixed/inventory/main.go): a package with `.go` and `.gty` files.
+- [library](mixed/library/main.go): a program in Go that uses
+  [a library in goty](mixed/library/geometry/geometry.gty), with the
+  [file that `goty export` wrote](mixed/library/geometry/geometry.go).
+  `go run ./mixed/library` works too.
+- [app](mixed/library/app/main.gty): a program in goty that uses the same library, with its
+  enum as such.
+- [testing](mixed/testing/roman.gty): a package with
+  [tests in goty](mixed/testing/roman_test.gty), a fuzz test, a benchmark and an example
+  among them. `goty test -cover ./mixed/testing` measures their coverage.
+
+## All together
+
+- [tasks](programs/tasks/main.gty): a list of things to do, with its commands.
+- [ledger](programs/ledger/main.gty): the movements of some accounts, from JSON.
+- [language](programs/language/main.gty): an interpreter, with its
+  [lexer](programs/language/lex.gty), its [parser](programs/language/parse.gty) and its
+  [evaluator](programs/language/eval.gty).

@@ -1,0 +1,68 @@
+package main
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
+// A Token is a word of the language.
+enum Token {
+	Number(value float64)
+	Text(value string)
+	Name(name string) // also the keywords
+	Symbol(text string)
+	End
+}
+
+func (t Token) String() string {
+	return match t {
+		Number(v float64) => $"{v}",
+		Text(v string)    => $"{v:q}",
+		Name(v string)    => v,
+		Symbol(v string)  => v,
+		End               => "the end",
+	}
+}
+
+func lex(src string) ([]Token, error) {
+	var tokens []Token
+	for {
+		src = strings.TrimLeft(src, " \t\n")
+		if src == "" {
+			return append(tokens, Token.End), nil
+		}
+		// How long the token is, and what it is.
+		var n int = match src[0] {
+			'"'                     => strings.Index(src[1:], "\"") + 2,
+			(c byte) if isDigit(c)  => length(src, (c byte) bool => isDigit(c) || c == '.'),
+			(c byte) if isLetter(c) => length(src, isLetter),
+			'-', '=' if len(src) > 1 && strings.Contains("-> ==", src[:2]) => 2,
+			_ => 1,
+		}
+		word := src[:n]
+		src = src[n:]
+		tokens = append(tokens, match word[0] {
+			'"' if n == 1           => wrong("a text without end")?,
+			'"'                     => Token.Text(word[1 : n-1]),
+			(c byte) if isDigit(c)  => Token.Number(strconv.ParseFloat(word, 64)?),
+			(c byte) if isLetter(c) => Token.Name(word),
+			(c byte) if strings.IndexByte("+-*/=<()", c) >= 0 => Token.Symbol(word),
+			_ => wrong($"what is {word}?")?,
+		})
+	}
+}
+
+func wrong(text string) (Token, error) { return nil, errors.New(text) }
+
+func length(s string, ok func(byte) bool) int {
+	n := 0
+	for n < len(s) && ok(s[n]) {
+		n++
+	}
+	return n
+}
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+func isLetter(c byte) bool { return 'a' <= c && c <= 'z' }

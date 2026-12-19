@@ -1,0 +1,84 @@
+// Derivative does algebra with expressions. The data of a variant have patterns too, with
+// as many levels as necessary, so each rule is a line.
+package main
+
+import "fmt"
+
+enum Expr {
+	Num(value int)
+	X
+	Add(a, b Expr)
+	Mul(a, b Expr)
+	Pow(base Expr, n int)
+}
+
+// Derivative returns the derivative of e with respect to x.
+func (e Expr) Derivative() Expr {
+	return match e {
+		Num                   => Expr.Num(0),
+		X                     => Expr.Num(1),
+		Add(a, b Expr)        => Expr.Add(a.Derivative(), b.Derivative()),
+		Mul(a, b Expr)        => Expr.Add(Expr.Mul(a.Derivative(), b), Expr.Mul(a, b.Derivative())),
+		Pow(_, 0)             => Expr.Num(0),
+		Pow(base Expr, n int) => Expr.Mul(Expr.Mul(Expr.Num(n), Expr.Pow(base, n-1)), base.Derivative()),
+	}
+}
+
+// Simplify applies the rules until there is nothing to change.
+func (e Expr) Simplify() Expr {
+	var simpler Expr = match e {
+		Add(Num(a int), Num(b int)) => Expr.Num(a + b),
+		Add(Num(0), a Expr)         => a,
+		Add(a Expr, Num(0))         => a,
+		Add(a, b Expr) if a == b    => Expr.Mul(Expr.Num(2), a),
+		Add(a, b Expr)              => Expr.Add(a.Simplify(), b.Simplify()),
+
+		Mul(Num(a int), Num(b int))              => Expr.Num(a * b),
+		Mul(Num(0), _), Mul(_, Num(0))           => Expr.Num(0),
+		Mul(Num(1), a Expr)                      => a,
+		Mul(a Expr, Num(1))                      => a,
+		Mul(Num(a int), Mul(Num(b int), c Expr)) => Expr.Mul(Expr.Num(a*b), c),
+		Mul(a Expr, Num(n int))                  => Expr.Mul(Expr.Num(n), a),
+		Mul(a, b Expr)                           => Expr.Mul(a.Simplify(), b.Simplify()),
+
+		Pow(_, 0)          => Expr.Num(1),
+		Pow(a Expr, 1)     => a,
+		Pow(a Expr, n int) => Expr.Pow(a.Simplify(), n),
+		Num, X             => e,
+	}
+	return if simpler == e { e } else { simpler.Simplify() }
+}
+
+func (e Expr) String() string {
+	return match e {
+		Num(v int)                  => $"{v}",
+		X                           => "x",
+		Add(a, b Expr)              => $"{a} + {b}",
+		Mul(Add(a, b Expr), c Expr) => $"({a} + {b}){c}",
+		Mul(a Expr, Add(b, c Expr)) => $"{a}({b} + {c})",
+		Mul(a, b Expr)              => $"{a}{b}",
+		Pow(X, n int)               => $"x^{n}",
+		Pow(base Expr, n int)       => $"({base})^{n}",
+	}
+}
+
+func main() {
+	x := Expr.X
+	num := (n int) Expr => Expr.Num(n)
+	for _, e := range []Expr{
+		Expr.Pow(x, 3),
+		Expr.Add(Expr.Mul(num(5), Expr.Pow(x, 2)), Expr.Mul(num(3), x)),
+		Expr.Mul(x, Expr.Add(x, num(1))),
+		Expr.Pow(Expr.Add(Expr.Mul(num(2), x), num(1)), 4),
+		num(7),
+	} {
+		fmt.Println($"({e})' = {e.Derivative().Simplify()}")
+	}
+}
+
+// Output:
+// (x^3)' = 3x^2
+// (5x^2 + 3x)' = 10x + 3
+// (x(x + 1))' = x + 1 + x
+// ((2x + 1)^4)' = 8(2x + 1)^3
+// (7)' = 0

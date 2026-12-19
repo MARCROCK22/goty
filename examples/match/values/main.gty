@@ -1,0 +1,63 @@
+// Values has patterns for values that are not enums: constants, several in an arm, and
+// variables with a condition.
+package main
+
+import "fmt"
+
+const teapot = 418
+
+func describe(status int) string {
+	return match status {
+		200, 201, 204       => "done",
+		301, 302            => "go to another place",
+		teapot              => "I am a teapot",
+		(s int) if s >= 500 => fmt.Sprintf("the server failed (%d)", s),
+		(s int) if s >= 400 => fmt.Sprintf("you are wrong (%d)", s),
+		_                   => "unknown",
+	}
+}
+
+func command(line string) string {
+	return match line {
+		"q", "quit", "exit"             => "bye",
+		""                              => "say something",
+		(text string) if text[0] == '#' => "a comment",
+		(text string)                   => "what is " + text + "?",
+	}
+}
+
+// vowels compares runes.
+func vowels(text string) int {
+	n := 0
+	for _, r := range text {
+		n += match r { 'a', 'e', 'i', 'o', 'u' => 1, _ => 0 }
+	}
+	return n
+}
+
+func main() {
+	for _, status := range []int{200, 302, 418, 404, 503, 100} {
+		fmt.Println(status, describe(status))
+	}
+	for _, line := range []string{"quit", "", "# hello", "dance"} {
+		fmt.Printf("%q: %s\n", line, command(line))
+	}
+	fmt.Println("vowels:", vowels("pattern matching"))
+
+	// Both values of a boolean are necessary.
+	fmt.Println(match vowels("xyz") == 0 { true => "no vowels", false => "vowels" })
+}
+
+// Output:
+// 200 done
+// 302 go to another place
+// 418 I am a teapot
+// 404 you are wrong (404)
+// 503 the server failed (503)
+// 100 unknown
+// "quit": bye
+// "": say something
+// "# hello": a comment
+// "dance": what is dance?
+// vowels: 4
+// no vowels
