@@ -53,6 +53,12 @@ func (e *enumNames) used(d *document) bool {
 	return d.names != nil && load.UsesEnums(d.names, e.enums, e.missing)
 }
 
+// known reports whether d uses an enum of another file that exists, and not only
+// a package that go does not find.
+func (e *enumNames) known(d *document) bool {
+	return d.names != nil && load.UsesEnums(d.names, e.enums, nil)
+}
+
 // update finds out which names are enums, and returns the documents that now
 // use one, or do not anymore, and what to ask about packages. After that there
 // has to be another update.

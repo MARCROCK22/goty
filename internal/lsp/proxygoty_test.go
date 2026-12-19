@@ -138,3 +138,29 @@ func f(ok bool) {
 	publish(4, diag("compiler", "any error", rng(2, 4, 2, 5)))
 	editor.expect("textDocument/publishDiagnostics", obj{"uri": typedURI, "version": 4, "diagnostics": []obj{diag("compiler", "any error", rng(2, 4, 2, 5))}})
 }
+
+// TestProxyMissingImport checks that a file without syntax of goty that imports
+// a package that does not exist, which could have enums, has the diagnostics of
+// gopls: goty-lsp's are behind when the package begins to exist.
+func TestProxyMissingImport(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.gty")
+	const text = "package w\n\nimport . \"example.com/none\"\n\nvar A = D\n"
+	writeFile(t, filepath.Join(dir, "go.mod"), "module w\n")
+	writeFile(t, a, text)
+
+	editor, gopls, _ := startProxy(t)
+	initialize(t, editor, gopls, dir, "utf-16")
+	virtual := uriFromPath(filepath.Join(dir, "a.go"))
+	gopls.expect("textDocument/didOpen", obj{"textDocument": obj{"uri": virtual, "text": text}})
+	gopls.expect("textDocument/didOpen", nil) // the reload trigger
+
+	undefined := obj{"range": rng(4, 8, 4, 9), "severity": 1, "source": "compiler", "message": "undefined: D"}
+	for _, diags := range [][]obj{{undefined}, {}} {
+		gopls.send(obj{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": obj{"uri": virtual, "diagnostics": diags}})
+		m := editor.expect("textDocument/publishDiagnostics", obj{"uri": uriFromPath(a)})
+		if got := m["params"].(map[string]any)["diagnostics"].([]any); len(got) != len(diags) {
+			t.Errorf("diagnostics: %v, want %v", got, diags)
+		}
+	}
+}

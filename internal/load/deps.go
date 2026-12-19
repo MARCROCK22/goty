@@ -308,18 +308,31 @@ func (f *EnumFinder) standard(path string) bool {
 		return false
 	}
 	if f.goroot == "" {
-		f.goroot = "?"
-		if goBin, err := exec.LookPath(f.Go); err == nil {
-			if goBin, err = filepath.EvalSymlinks(goBin); err == nil {
-				f.goroot = filepath.Dir(filepath.Dir(goBin))
-			}
-		}
-		for _, kv := range f.Env {
-			if dir, ok := strings.CutPrefix(kv, "GOROOT="); ok && dir != "" {
-				f.goroot = dir
-			}
-		}
+		f.goroot = f.findGOROOT()
 	}
 	info, err := os.Stat(filepath.Join(f.goroot, "src", filepath.FromSlash(path)))
 	return err == nil && info.IsDir()
+}
+
+// findGOROOT returns the directory of the go command's GOROOT, from where it is,
+// or a name that does not exist.
+func (f *EnumFinder) findGOROOT() string {
+	var dirs []string
+	for _, kv := range f.Env {
+		if dir, ok := strings.CutPrefix(kv, "GOROOT="); ok {
+			dirs = append(dirs, dir)
+		}
+	}
+	if goBin, err := exec.LookPath(f.Go); err == nil {
+		dirs = append(dirs, filepath.Dir(filepath.Dir(goBin)))
+		if goBin, err = filepath.EvalSymlinks(goBin); err == nil {
+			dirs = append(dirs, filepath.Dir(filepath.Dir(goBin)))
+		}
+	}
+	for _, dir := range dirs {
+		if info, err := os.Stat(filepath.Join(dir, "src", "fmt")); dir != "" && err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	return "?"
 }

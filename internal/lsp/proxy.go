@@ -1062,6 +1062,10 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 			return d.text, nil
 		}
 		tr = newTranslation(d.text, old.src, old.out.text, old.m)
+	} else if d.plain != nil && !p.enums.known(d) && len(res.Errors) == 0 && bytes.Equal(res.Go, d.text) {
+		// It only imports a package that does not exist, which could have had
+		// an enum. gopls knows as much of the file as goty-lsp, and sooner.
+		return d.text, nil
 	} else {
 		tr = newTranslation(d.text, d.text, res.Go, res.Map)
 		tr.file, tr.added = src, res.Added
