@@ -57,6 +57,58 @@ func GOROOT() (string, error) {
 	return goroot, gorootErr
 }
 
+// GoTests returns the directory GOROOT/test, with the tests of the compiler, or an
+// empty string if there is none: a toolchain that the go command has downloaded
+// by itself does not have it. In CI that is an error, so that nothing stops being
+// tested there.
+func GoTests() (string, error) {
+	root, err := GOROOT()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, "test")
+	if _, err := os.Stat(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) && os.Getenv("CI") == "" {
+			return "", nil
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// GoFiles returns every .go file in GOROOT/src and in GOROOT/test, if there is
+// one, including testdata and the tests that are meant not to compile.
+func GoFiles() ([]string, error) {
+	root, err := GOROOT()
+	if err != nil {
+		return nil, err
+	}
+	tests, err := GoTests()
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{filepath.Join(root, "src")}
+	if tests != "" {
+		dirs = append(dirs, tests)
+	}
+	var files []string
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".go") {
+				files = append(files, path)
+			}
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(files) < 8000 {
+		return nil, fmt.Errorf("found only %d .go files in %s", len(files), root)
+	}
+	return files, nil
+}
+
 // Workspace holds what one run of a test binary that drives goty needs: a
 // temporary directory with the goty binary, and a Go build cache.
 //

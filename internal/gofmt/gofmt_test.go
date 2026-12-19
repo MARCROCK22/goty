@@ -97,21 +97,9 @@ func firstDifference(got, want string) string {
 // (TestFormatMatchesGofmt, in internal/syntax, compares the format of all of
 // them without flags.)
 func TestMatchesGofmt(t *testing.T) {
-	root := goroot(t)
-	var files []string
-	for _, dir := range []string{"src", "test"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".go") {
-				files = append(files, path)
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(files) < 10000 {
-		t.Fatalf("found only %d files in GOROOT", len(files))
+	files, err := testutil.GoFiles()
+	if err != nil {
+		t.Fatal(err)
 	}
 	sample := func(n int) []string {
 		var s []string

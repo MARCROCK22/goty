@@ -515,3 +515,6 @@ always work with the goty of the same commit.
   wrong declarations found the same for an enum called `init`, or `main` in package `main`.
   v0.1.1 does it too, so it was not a reason to stop v0.2.0: both are programs that are
   wrong, and goty-lsp goes on after a panic. The correction is for the next version.
+- 2026-12-19: goty is built with go1.27.5, as the user asked. None of the packages that it
+  copies from Go has changed since go1.27.4. The bug of Go on Windows that limits a test
+  (go.dev/issue/81238) is not fixed yet.
