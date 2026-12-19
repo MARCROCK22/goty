@@ -12,20 +12,20 @@ enum Line {
 
 // read goes on to the next line at a comment, leaves the loop at the end, and leaves the
 // function at an error.
-func read(lines []Line) (string, error) {
-	text := ""
-	for _, line := range lines {
+func read(lines []Line) ([]string, error) {
+	var texts []string
+	for i, line := range lines {
 		match line {
 			Comment => { continue }, // the next line
 			End     => { break },    // out of the loop: not only out of the match, as in a switch
 			Fatal(reason string) => {
-				return "", fmt.Errorf("line not valid: %s", reason) // out of the function
+				return nil, fmt.Errorf("line not valid: %s", reason) // out of the function
 			},
-			Text(s string) => { text += s },
+			Text(s string) => { texts = append(texts, s) },
 		}
-		text += "|" // not after a comment, nor at the end
+		fmt.Println("read line", i+1) // not after a comment, nor at the end
 	}
-	return text + ".", nil
+	return texts, nil
 }
 
 // find leaves two loops at once, with a label.
@@ -75,7 +75,10 @@ func main() {
 }
 
 // Output:
-// one|two|. <nil>
-//  line not valid: no quote
+// read line 1
+// read line 3
+// [one two] <nil>
+// read line 1
+// [] line not valid: no quote
 // 0 1 -1
 // 11 10
