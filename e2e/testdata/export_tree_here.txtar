@@ -1,0 +1,9 @@
+# The copy cannot be the module.
+goty export -o .
+exit 1
+-- go.mod --
+module example.com/m
+-- a.gty --
+package main
+-- want/stderr --
+goty: goty export -o needs a directory for the copy alone, and . has the module

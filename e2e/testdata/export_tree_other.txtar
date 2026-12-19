@@ -1,0 +1,12 @@
+# goty export -o does not write in a directory with files that it did not write.
+goty export -o dist
+exit 1
+absent dist/go.mod
+-- go.mod --
+module example.com/m
+-- a.gty --
+package m
+-- dist/notes.txt --
+Mine.
+-- want/stderr --
+goty: dist has files, and goty export did not write them: use another directory, or remove them

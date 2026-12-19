@@ -3,4 +3,5 @@ exit 2
 -- want/stderr --
 flag provided but not defined: -x
 usage: goty export [-check] [build flags] [packages or files]
+       goty export -o dir [-check] [build flags]
 Run 'goty help export' for details.

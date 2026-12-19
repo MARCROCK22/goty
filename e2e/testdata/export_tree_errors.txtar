@@ -1,0 +1,18 @@
+# If there are errors in a .gty file, goty export -o writes nothing.
+goty export -o dist
+exit 1
+absent dist/go.mod
+absent dist/good/good.go
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- good/good.gty --
+package good
+-- bad/bad.gty --
+package bad
+
+var x = if true { "text" } else { 1 }
+-- want/stderr --
+bad/bad.gty:3:9: the branches of the if expression have different types: untyped string and untyped int
+goty: dist stays as it is

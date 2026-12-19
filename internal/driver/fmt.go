@@ -250,7 +250,7 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 		gotyFiles[goName(path)] = path
 	}
 
-	pkgs, failed, err := listPackages(goBin, workDir, ov.path, f.list, names, env, stderr)
+	pkgs, failed, err := listPackages(goBin, workDir, ov.path, fmtListTemplate, f.list, names, env, stderr)
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -288,8 +288,8 @@ type goPackage struct {
 
 // listPackages returns the packages that the patterns names say, for a go
 // command that runs in workDir with flags. overlay is an overlay JSON file, and
-// template is fmtListTemplate or exportListTemplate. failed
-// is set if go list has said what is wrong with the patterns.
+// template is fmtListTemplate or exportListTemplate. failed is set if go list has
+// said what is wrong with the patterns.
 func listPackages(goBin, workDir, overlay, template string, flags, names, env []string, stderr io.Writer) (pkgs []*goPackage, failed bool, err error) {
 	args := append([]string{"list", "-e", "-overlay=" + overlay, "-f", template}, flags...)
 	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
