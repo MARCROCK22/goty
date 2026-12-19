@@ -150,6 +150,8 @@ much goty adds to `go build`/`go test`.
     enums of published libraries.
 11. [x] **Blocks in the arms of a `match` with a value** (PR #28), which the user asked
     for after trying it.
+12. [x] **Release v0.1.0** (PR #30): the license, the name of the module, the programs
+    for each system and the `.vsix`, and an installation guide.
 
 ## Out of the plan
 
@@ -376,3 +378,12 @@ see the `.gty` files.
   `(n) * () => { ... }()`, a product, was read as a lambda that returns a `*()`. And the
   label of a loop went to the first loop written after it, which can now be one in a
   block in the header of the loop with the label.
+- 2026-12-18: milestone 12, agreed with the user: a first version to install, with the
+  license BSD-3-Clause, the one of Go. The module was called `goty`, which `go install`
+  cannot find, and now it is `github.com/MARCROCK22/goty`. The release is a draft until
+  the user publishes it. There are programs for macOS, so the tests run there too.
+- 2026-12-18: the Windows job failed again in `TestSemantics` with `found pointer to free
+  object`. The runner had a CPU with AMX, and the ones that passed did not, which confirms
+  what PR #22 suspected: go.dev/issue/81238, a bug of Go when a program recovers from a
+  fault. Its random programs called a method of a nil interface some 30 times for each
+  seed, and on Windows they do not do it any more.
