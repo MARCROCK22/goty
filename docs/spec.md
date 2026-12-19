@@ -291,6 +291,8 @@ Context     = Expression .
   is in, as after the call itself: `open()?.Name()`, `count()? + 1`, `list()?[0]`.
   To go on after a context, put the call in parentheses:
   `(open()? "opening").Name()`.
+- After a call whose last result is not an `error`, `?.` is the operator for [values that
+  can be nil](#-and--values-that-can-be-missing).
 - The `func` of a context is that of a function literal: a conversion to a function
   type, `f()? func() string(g)()`, is an error.
 - A line break after a `?` ends the statement, as after a `)`.
@@ -354,7 +356,7 @@ Besides those of Go for the call and the context:
 
 | Error | When |
 |---|---|
-| `? must come after a function call` | |
+| `? must come after a function call, or before a selector` | |
 | `the context of ? cannot begin with a function type` | |
 | `cannot use ? outside a function` | In the variable of a package. |
 | `cannot use ? in a function whose last result is not error` | |
@@ -387,6 +389,140 @@ if err != nil {
 into ``data := os.ReadFile(path)? "reading"``. It is there only when the function
 would do the same: the other results are zero values, the error is returned as it
 is or with a context in front of it, and nothing uses `err` later.
+
+## `?.` and `??`: values that can be missing
+
+```go
+city := user?.Address?.City       // "" if user or its address is nil
+name := user?.Name ?? "nobody"    // if user is nil
+port := config.Port ?? 8080       // Port is a *int, and port an int
+count := stock["milk"] ?? -1      // if the map does not have the key
+defer file?.Close()               // nothing if file is nil
+```
+
+`x?.name` is `x.name`, but if `x` is nil, instead of a panic there is a zero value.
+`a ?? b` is `a`, or `b` if there is nothing in `a`.
+
+### Syntax
+
+```ebnf
+PrimaryExpr = /* those of Go */ | PrimaryExpr "?" Selector .
+Expression  = /* those of Go */ | Expression "??" Expression .
+```
+
+- After the `?.` there is a name: a field or a method. A type assertion, `x?.(T)`, is an
+  error.
+- `??` has its precedence between the comparisons and `+`, as in Swift and Kotlin:
+  `user?.Age ?? 0 >= 18` is `(user?.Age ?? 0) >= 18`, and `a ?? b + 1` is `a ?? (b + 1)`.
+  It goes from right to left, so `a ?? b ?? c` is the first one that there is.
+- Where there are several `?` together, the first ones are for the error of a call:
+  `f()??.name` is the `name` of the result of `f()?` if it is not nil, and `f()??? x` is
+  `f()? ?? x`.
+- A line break after a `??` goes on with the expression, and before it ends the statement,
+  as with any operator.
+
+`goty fmt` writes no spaces around `?.`, and one at each side of `??`.
+
+### Type and value
+
+- What is before a `?.` can be nil: a pointer, an interface, or a type with methods that is
+  a function, a map, a slice or a channel. If it is a call whose last result is an `error`,
+  it is the [other `?`](#-return-the-error): the types tell them apart, so a program with
+  `open()?.Name()` means what it did.
+- If `x` is nil, all that follows the `?.` in the operand is skipped: the other selectors,
+  the calls with their arguments, the indexes, the type assertions. In
+  `user?.Address.City`, no second `?.` is necessary for a nil `user`; it is if the address
+  can be nil too. Parentheses end the operand: `(user?.Address).City` panics.
+- The value then is the zero value of the type that the operand has, which does not change:
+  `user?.Name` is a `string`. If it is a call with several results, they all are zero
+  values; if it has none, it is a statement, also in `defer` and `go`.
+- `x` is evaluated once.
+- The operand is a value, not a variable: there is no `user?.Name = "x"` and no
+  `&user?.Name`. Nor is it a constant, or the form with two values of an index or a type
+  assertion.
+- The left of a `??` is one of these, in parentheses or not:
+  - an operand with `?.`, which is missing if a nil skipped something. If it can be nil
+    itself, also if it is nil: in `user?.Port ?? 8080`, with a `*int`, if there is no user
+    or the user has no port;
+  - the index of a map, `m[k]`, also after a `?.`, which is missing if the map does not have
+    the key. If its values can be nil, also if it is nil;
+  - any other value that can be nil, which is missing if it is.
+
+  Zero values are not missing: `user?.Name ?? "nobody"` is `""` if there is a user without a
+  name. For that there is `cmp.Or`. If the left can never be missing, it is an error.
+- The right is evaluated only if the left is missing. It can have calls with a `?`, which
+  return from the function.
+- The type of `a ?? b` is that of `a`, if `b` can be assigned to it. Otherwise, if `a` is a
+  pointer and `b` can be assigned to what it points to, it is that type, and the value is
+  `*a`. Otherwise, it is the type of `b`, if `a` can be assigned to it: `file ?? os.Stdin`,
+  with an `io.Reader` on the right. The place where it goes does not matter:
+  `var port any = config.Port ?? 8080` is an `int`, never a pointer.
+- The result of a `??` is not a variable either, and never a constant.
+
+### Translation
+
+Each `?.` is an `if` statement, and a `??` is an [if expression](#if-expressions) in which
+the left is the first branch:
+
+```go
+city := user?.Address?.City
+defer file()?.Close()
+port := config.Port ?? 8080
+count := stock["milk"] ?? -1
+if user?.Admin { ... }
+```
+```go
+var city string
+if user != nil {
+	if tmp1 := user.Address; tmp1 != nil {
+		city = tmp1.City
+	}
+}
+if tmp1 := file(); tmp1 != nil {
+	defer tmp1.Close()
+}
+var port int
+if tmp1 := config.Port; tmp1 != nil {
+	port = *tmp1
+} else {
+	port = 8080
+}
+var count int
+if tmp1, ok := stock["milk"]; ok {
+	count = tmp1
+} else {
+	count = -1
+}
+if user != nil && user.Admin { ... }
+```
+
+A variable of the function is read again instead of going to a `tmp`. In the variables of a
+package, where there are no statements, they are in a function literal. All this takes
+types, so goty type-checks every package with a `?.` or a `??`.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `?. must come before a name, not before a type assertion` | |
+| `cannot use ?. on a value that is never nil: ...` | Such as a struct. |
+| `cannot use ? on f() (value of type T): its last result is not error, and it is never nil` | The same, for a call. |
+| `cannot use ?. on nil`, `the left of ?? is nil` | |
+| `cannot assign to x?.f: there is no variable if what is before the ?. is nil` | |
+| `the left of ?? is never missing: ...` | With numbers and strings, it says that for a zero value there is `cmp.Or`. |
+| `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
+| `the sides of ?? have different types: T and U` | |
+| `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
+
+### Coverage
+
+With `-cover`, the right of a `??` is a block, as a branch of an if expression: the profile
+shows whether the tests have needed it. A `?.` is not, as the operands of `&&` are not.
+
+### Debugger and editor
+
+A step goes to the lines of the operand that run, and not to those that a nil skips. The
+editor knows the fields and methods after a `?.` as after a `.`.
 
 ## Enums
 

@@ -241,7 +241,9 @@ defer file?.Close()
   a nil has cut, a nil, or the value of a key that a map does not have. Only then is `b`
   evaluated. `""` and `0` are values: for those there is `cmp.Or`. It is an error if `a` can
   never be missing, so `??` does not hide the error of a call.
-- If `a` is a pointer, and `b` a value of what it points to, the result is that value.
+- If `a` is a pointer, and `b` a value of what it points to, the result is that value. The
+  place where a `??` goes does not decide its type, unlike that of an `if` expression: with
+  `fmt.Println(name ?? "none")` and a `*string`, it would be the address.
 - The precedence is the one that Swift and Kotlin have, between the comparisons and `+`:
   `user?.Age ?? 0 >= 18` is what it seems. `a ?? b ?? c` looks for the first one there is.
 

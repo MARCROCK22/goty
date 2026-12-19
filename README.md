@@ -46,6 +46,16 @@ goty's own syntax, so far:
   the function, if there is one, and `parse(data)? "parsing " + path` puts a
   context before it.
 
+- **`?.` and `??` for what can be missing**: `user?.Address?.City` is `""` if `user` or its
+  address is nil, instead of a panic, and `a ?? b` is `b` if there is nothing in `a`: a nil,
+  or a key that is not in a map.
+
+  ```go
+	name := user?.Name ?? "nobody"
+	port := config.Port ?? 8080 // Port is a *int, and port an int
+	count := stock["milk"] ?? -1
+  ```
+
 - **Enums**, with data or without, and **`match`**, which checks that no variant is
   missing:
 
@@ -86,7 +96,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [38 small programs](examples/README.md) that show each feature, in
+There are [42 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -113,7 +123,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with enums, `match` and lambdas), goty
+`?`, which returns zero values, and with `?.`, `??`, enums, `match` and lambdas), goty
 type-checks the package with a fork of `go/types`, for which go compiles what the
 package imports, and keeps the translation in its cache until something in the
 package or its imports changes. Other files are translated on their own. The
@@ -148,7 +158,8 @@ its `cover` tool, which reads the files from disk and ignores `-overlay`; goty
 passes `-toolexec` to `go` to run in its place, and instruments the packages
 with `.gty` files itself, with a fork of `cover` (`internal/cover`) that measures
 the blocks of the `.gty` file: each branch of an if expression is one, and so are
-each arm of a match, the expression of a lambda and what a `?` does with an error.
+each arm of a match, the expression of a lambda, the right of a `??` and what a `?` does
+with an error.
 go's own tool instruments the packages without `.gty` files. `goty tool cover
 -func` and `-html` also find the packages made only of `.gty` files.
 

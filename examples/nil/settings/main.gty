@@ -1,0 +1,60 @@
+// Settings joins the settings of a file, of the environment and those by default: each
+// ?? looks in the next place. A key with an empty value is in the map, so it counts.
+package main
+
+import "fmt"
+
+type Config struct {
+	Host  *string
+	Port  *int
+	Debug *bool
+	Limit map[string]int
+}
+
+type Settings struct {
+	Host  string
+	Port  int
+	Debug bool
+	Files int
+}
+
+func load(file *Config, env map[string]string) Settings {
+	return Settings{
+		Host:  env["HOST"] ?? file?.Host ?? "localhost",
+		Port:  file?.Port ?? port(env["SCHEME"] ?? "https"),
+		Debug: file?.Debug ?? false,
+		Files: file?.Limit["files"] ?? 16,
+	}
+}
+
+// port is called only if the file has no port.
+func port(scheme string) int {
+	fmt.Println("looking for the port of", scheme)
+	return map[string]int{"http": 80, "https": 443}[scheme] ?? 8080
+}
+
+func main() {
+	host, number, yes := "example.com", 9000, true
+	file := &Config{Host: &host, Port: &number, Debug: &yes, Limit: map[string]int{"files": 0}}
+
+	fmt.Printf("%+v\n", load(nil, nil))
+	fmt.Printf("%+v\n", load(file, nil))
+	fmt.Printf("%+v\n", load(file, map[string]string{"HOST": ""}))
+	fmt.Printf("%+v\n", load(&Config{Host: &host}, map[string]string{"SCHEME": "ftp"}))
+
+	// A ?? has more precedence than a comparison, and less than a sum.
+	if file?.Port ?? 0 > 1024 {
+		fmt.Println("anybody can open it")
+	}
+	fmt.Println(file?.Limit["users"] ?? number+1)
+}
+
+// Output:
+// looking for the port of https
+// {Host:localhost Port:443 Debug:false Files:16}
+// {Host:example.com Port:9000 Debug:true Files:0}
+// {Host: Port:9000 Debug:true Files:0}
+// looking for the port of ftp
+// {Host:example.com Port:8080 Debug:false Files:16}
+// anybody can open it
+// 9001

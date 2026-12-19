@@ -1,0 +1,67 @@
+// Profile reads users from JSON, where almost everything can be missing. A ?. stops at
+// the first nil, and a ?? says what to use then.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type User struct {
+	Name    string   `json:"name"`
+	Age     *int     `json:"age"` // nil is not 0
+	Address *Address `json:"address"`
+	Boss    *User    `json:"boss"`
+}
+
+type Address struct {
+	Street string `json:"street"`
+	City   *City  `json:"city"`
+}
+
+type City struct {
+	Name    string `json:"name"`
+	Country string `json:"country"`
+}
+
+// Where is a method with ?. and without any if, also for a nil user.
+func (u *User) Where() string {
+	return u?.Address?.City?.Name ?? "nowhere"
+}
+
+func describe(u *User) string {
+	name := u?.Name ?? "nobody"
+	age := u?.Age ?? -1
+	boss := u?.Boss?.Name ?? "no boss"
+	return $"{name}, {age}, from {u.Where()}, with {boss}"
+}
+
+func main() {
+	var users []*User
+	err := json.Unmarshal([]byte(`[
+		{"name": "Ana", "age": 0, "address": {"street": "Main", "city": {"name": "Lima", "country": "PE"}}},
+		{"name": "Bob", "address": {"street": "Elm"}, "boss": {"name": "Ana", "age": 40}},
+		{"age": 7, "boss": {}},
+		null
+	]`), &users)
+	if err != nil {
+		panic(err)
+	}
+	for _, u := range users {
+		fmt.Println(describe(u))
+	}
+
+	// Without a ??, what is missing is the zero value of the field.
+	fmt.Printf("%q %v\n", users[1]?.Address?.City?.Country, users[3]?.Age == nil)
+	if users[0]?.Address?.City?.Country == "PE" {
+		fmt.Println("the first one is from Peru")
+	}
+}
+
+// Output:
+// Ana, 0, from Lima, with no boss
+// Bob, -1, from nowhere, with Ana
+// , 7, from nowhere, with
+// nobody, -1, from nowhere, with no boss
+// "" true
+// the first one is from Peru

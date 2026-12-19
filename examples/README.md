@@ -34,6 +34,13 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.
 
+## `?.` and `??` for what can be missing
+
+- [profile](nil/profile/main.gty): JSON, where almost everything can be nil.
+- [settings](nil/settings/main.gty): values by default, from several places.
+- [list](nil/list/main.gty): a linked list, and the calls that a nil skips.
+- [contacts](nil/contacts/main.gty): together with the `?` for errors.
+
 ## Enums
 
 - [levels](enums/levels/main.gty): integers with names.

@@ -1,0 +1,72 @@
+// List is a linked list, whose end is a nil. What follows a ?. is skipped with its
+// arguments, also in a statement, a defer or the header of a loop.
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Node struct {
+	Value int
+	Next  *Node
+}
+
+func list(values ...int) (first *Node) {
+	for _, value := range slices.Backward(values) {
+		first = &Node{value, first}
+	}
+	return first
+}
+
+func (n *Node) Add(value int) *Node {
+	n.Next = &Node{value, n.Next}
+	return n.Next
+}
+
+// Third returns the third value, if there are so many.
+func Third(n *Node) int { return n?.Next?.Next?.Value ?? -1 }
+
+// Last returns the last node, or nil if there is none.
+func Last(n *Node) *Node { return if n?.Next != nil { Last(n.Next) } else { n } }
+
+// noisy shows when somebody calls it.
+func noisy(value int) int {
+	fmt.Print("[", value, "] ")
+	return value
+}
+
+type Trace struct{ name string }
+
+func (t *Trace) Done() { fmt.Println("end of", t.name) }
+
+func show(n *Node, trace *Trace) {
+	defer trace?.Done() // nothing without a trace
+	for n := n; n != nil; n = n.Next {
+		fmt.Print(n.Value, " ")
+	}
+	fmt.Println()
+}
+
+func main() {
+	numbers, empty := list(1, 2, 3), list()
+	fmt.Println(Third(numbers), Third(numbers.Next), Third(empty))
+
+	Last(numbers)?.Add(noisy(4))?.Add(noisy(5))
+	Last(empty)?.Add(noisy(6)) // no call, and no 6
+	fmt.Println()
+	show(numbers, &Trace{"the numbers"})
+	show(empty, nil)
+
+	// The one that there is, as a variable or not.
+	(empty ?? numbers).Value = 100
+	fmt.Println((empty ?? numbers).Value, (Last(empty) ?? &Node{Value: 7}).Value)
+}
+
+// Output:
+// 3 -1 -1
+// [4] [5]
+// 1 2 3 4 5
+// end of the numbers
+//
+// 100 7

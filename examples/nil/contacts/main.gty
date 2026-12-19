@@ -1,0 +1,68 @@
+// Contacts has the ? for an error next to the ?. and the ?? for what is missing: the
+// types tell them apart.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Contact struct {
+	Name  string
+	Phone *string
+	Best  string // the name of a friend
+}
+
+type Book map[string]*Contact
+
+// Find returns an error if it cannot look for the name, and nil if it is not there.
+func (b Book) Find(name string) (*Contact, error) {
+	if name == "" {
+		return nil, errors.New("no name to look for")
+	}
+	return b[name], nil
+}
+
+// Phone returns the phone of somebody. The first ? is for the error, and the second one,
+// in ?., for the nil.
+func (b Book) Phone(name string) (string, error) {
+	return b.Find(name)??.Phone ?? "no phone", nil
+}
+
+// Friend returns the phone of the best friend of somebody. An error in the right of a
+// ?? returns from the function too.
+func (b Book) Friend(name string) (string, error) {
+	c := b.Find(name)? $"friend of {name:q}"
+	return b[c?.Best]?.Phone ?? b.Phone(c?.Best)? $"friend of {name:q}", nil
+}
+
+func main() {
+	phone := "555-1234"
+	book := Book{
+		"ana": {Name: "Ana", Phone: &phone, Best: "bob"},
+		"bob": {Name: "Bob", Best: "ana"},
+		"eva": {Name: "Eva"},
+	}
+	for _, name := range []string{"ana", "bob", "eva", "joe", ""} {
+		fmt.Printf("%q\n", name)
+		fmt.Println(book.Phone(name))
+		fmt.Println(book.Friend(name))
+	}
+}
+
+// Output:
+// "ana"
+// 555-1234 <nil>
+// no phone <nil>
+// "bob"
+// no phone <nil>
+// 555-1234 <nil>
+// "eva"
+// no phone <nil>
+//  friend of "eva": no name to look for
+// "joe"
+// no phone <nil>
+//  friend of "joe": no name to look for
+// ""
+//  no name to look for
+//  friend of "": no name to look for
