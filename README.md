@@ -308,8 +308,8 @@ file. goty-lsp relates them, so that definitions, references and new names go
 from one to the other. It adds to what gopls offers the completion of variants,
 the names of the data of one while you write them, the declaration of an enum in
 goty when you hover over it, and code actions: "Convert error check to ?",
-`Convert fmt.Sprintf to $"..."` and "Add the missing cases" to a match that does not have
-them all.
+`Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
+like, and "Add the missing cases" to a match that does not have them all.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with
 its `expandWorkspaceToModule` setting (on by default), those of the main modules

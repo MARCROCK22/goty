@@ -129,9 +129,16 @@ func applyChanges(text []byte, changes []contentChange, enc encoding) ([]byte, e
 	return text, nil
 }
 
-// contentDiff returns one content change that turns old into new: the span between
-// their common prefix and suffix, widened to whole characters.
+// contentDiff returns the content change that diffSpan finds between old and new.
 func contentDiff(old, new []byte, enc encoding) contentChange {
+	e := diffSpan(old, new)
+	r := textRange{Start: positionOf(old, e.start, enc), End: positionOf(old, e.end, enc)}
+	return contentChange{Range: &r, Text: e.text}
+}
+
+// diffSpan returns one edit that turns old into new: the span between their common
+// prefix and suffix, widened to whole characters.
+func diffSpan(old, new []byte) offsetEdit {
 	midRune := func(b []byte, i int) bool { return i < len(b) && !utf8.RuneStart(b[i]) }
 	prefix := 0
 	for prefix < len(old) && prefix < len(new) && old[prefix] == new[prefix] {
@@ -147,6 +154,5 @@ func contentDiff(old, new []byte, enc encoding) contentChange {
 	for suffix > 0 && (midRune(old, len(old)-suffix) || midRune(new, len(new)-suffix)) {
 		suffix--
 	}
-	r := textRange{Start: positionOf(old, prefix, enc), End: positionOf(old, len(old)-suffix, enc)}
-	return contentChange{Range: &r, Text: string(new[prefix : len(new)-suffix])}
+	return offsetEdit{prefix, len(old) - suffix, string(new[prefix : len(new)-suffix])}
 }

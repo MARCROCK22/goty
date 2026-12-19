@@ -54,7 +54,7 @@ func Imports(src []byte) ([]Import, bool) {
 
 func (f *importFile) imports() (list []Import, ok bool) {
 	for _, spec := range f.ast.Imports {
-		imp, ok := importOf(spec)
+		imp, ok := ImportOf(spec)
 		if !ok {
 			return nil, false
 		}
@@ -63,7 +63,9 @@ func (f *importFile) imports() (list []Import, ok bool) {
 	return list, true
 }
 
-func importOf(s ast.Spec) (Import, bool) {
+// ImportOf returns the import that a spec declares, which is an *[ast.ImportSpec]. It
+// reports false if its path is not a string.
+func ImportOf(s ast.Spec) (Import, bool) {
 	spec := s.(*ast.ImportSpec)
 	path, err := strconv.Unquote(spec.Path.Value)
 	if err != nil {
@@ -215,14 +217,14 @@ type specLines struct {
 func (f *importFile) lines() (decls []*ast.GenDecl, specs []specLines) {
 	for _, d := range f.ast.Decls {
 		d := d.(*ast.GenDecl)
-		isC := func(s ast.Spec) bool { imp, _ := importOf(s); return imp.Path == "C" }
+		isC := func(s ast.Spec) bool { imp, _ := ImportOf(s); return imp.Path == "C" }
 		if slices.ContainsFunc(d.Specs, isC) {
 			continue
 		}
 		decls = append(decls, d)
 		for _, s := range d.Specs {
 			l := specLines{spec: s.(*ast.ImportSpec), decl: d}
-			l.Import, _ = importOf(s)
+			l.Import, _ = ImportOf(s)
 			pos, end := s.Pos(), l.spec.Path.End()
 			if l.spec.Doc != nil {
 				pos = l.spec.Doc.Pos()

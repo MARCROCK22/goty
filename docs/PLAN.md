@@ -309,7 +309,7 @@ that does the same.
 17. [x] **Default parameters** (issue #43, PR #48).
 18. [x] **Named arguments** (issue #44, PR #50).
 19. [x] **`goty export -o`** (issue #46, PR #52).
-20. [ ] **Converting `Printf` and the like** (issue #47).
+20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
 
 ## Out of the plan
 
@@ -681,3 +681,10 @@ that does the same.
   goty reads the packages itself, with the files for all platforms, and follows what they
   import in the modules of the copy. Another old mistake: with `-mod=mod` because `vendor` is
   old, no command found the `.gty` files.
+- 2026-12-19: milestone 20, the action that converts `fmt.Sprintf` for the functions that do
+  something with what they format. The one without a format is not always the one with the
+  same name without the `f`: `Printf` with a line break at the end is `Println`, and
+  `t.Errorf` loses that line break, because `t.Error` adds one always. There is none in a
+  `defer` or `go` statement, which would format the values before. The test that converts
+  the standard library does it with all of them, and another one compares what a program and
+  a test write before and after.

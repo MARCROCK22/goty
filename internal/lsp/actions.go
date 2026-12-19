@@ -17,7 +17,8 @@ import (
 const convertKind = "refactor.rewrite.convertToTry"
 
 // stringKind is the kind of the action that converts a call of fmt.Sprintf to a
-// string with values inside: see convertstring.go.
+// string with values inside, or the format of another function: see
+// convertstring.go.
 const stringKind = "refactor.rewrite.convertToString"
 
 // casesKind is the kind of the action that adds the missing arms to a match
@@ -106,9 +107,9 @@ func (p *proxy) ownActions(m message) {
 		}
 	}
 	if params.Context.wants(stringKind) && src.Err == nil {
-		if c := findSprintf(src.AST, start, end); c != nil {
+		if c := findFormatCall(src.AST, start, end); c != nil {
 			possible = append(possible, ownAction{
-				map[string]any{"title": "Convert fmt.Sprintf to $\"...\"", "kind": stringKind},
+				map[string]any{"title": c.title(), "kind": stringKind},
 				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
 			})
 		}
