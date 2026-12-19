@@ -132,7 +132,12 @@
 		"R:source.goty - string - comment - meta.interpolated, R:meta.interpolated meta.template - string - comment": {
 			"patterns": [
 				{
-					"comment": "The operator that returns the error of a call",
+					"comment": "The operator for a value that is missing. In f()??.name and f()???x, the first ? is the one of a call.",
+					"match": "\\?\\?(?![.?])",
+					"name": "keyword.operator.coalesce.gty"
+				},
+				{
+					"comment": "The operator that returns the error of a call, and the one before a . that looks for a nil",
 					"match": "\\?",
 					"name": "keyword.operator.try.gty"
 				}

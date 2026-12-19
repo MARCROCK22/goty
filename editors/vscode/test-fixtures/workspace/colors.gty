@@ -39,3 +39,14 @@ func describe(u user, n int) string {
 enum {n:x}? {match n { 1 => "one", _ => "many" }:5s}
 `
 }
+
+type account struct {
+	owner *account
+	named *user
+}
+
+func owner(a *account, names map[string]string) string {
+	return a?.owner?.named?.name ?? names["owner"] ?? $"no {find(a)?.named?.name ?? "name"}"
+}
+
+func find(a *account) *account { return a?.owner ?? a }

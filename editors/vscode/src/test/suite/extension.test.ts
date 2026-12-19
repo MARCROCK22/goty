@@ -72,6 +72,14 @@ suite('goty', () => {
 			['figure.Point(u), n)).name}" + $` enum {n:x}? {', 'match', 'keyword.control.match.gty'],
 			['figure.Point(u), n)).name}" + $` enum {n:x}? {match n { 1 ', '=>', 'keyword.operator.arrow.gty'],
 			['{match n { 1 => "one", _ => "many" }', ':5s', 'constant.other.placeholder.gty'],
+			['return a', '?', 'keyword.operator.try.gty'],
+			['return a?.', 'owner', 'variable.other.go'],
+			['return a?.owner', '?', 'keyword.operator.try.gty'],
+			['return a?.owner?.named?.name ', '??', 'keyword.operator.coalesce.gty'],
+			['return a?.owner?.named?.name ?? ', 'names', 'variable.other.go'],
+			['?? names["owner"] ?? $"no {', 'find', 'entity.name.function.support.go'],
+			['?? names["owner"] ?? $"no {find(a)', '?', 'keyword.operator.try.gty'],
+			['?? names["owner"] ?? $"no {find(a)?.named?.name ', '??', 'keyword.operator.coalesce.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}
