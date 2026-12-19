@@ -77,6 +77,7 @@ type lowerer struct {
 	several  map[ast.Expr]bool           // calls with a "?" that can have several values
 	opened   map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
 	points   map[*ast.TryExpr]code       // what is before each "?." in them
+	given    map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
 	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
@@ -133,6 +134,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		several:  make(map[ast.Expr]bool),
 		opened:   make(map[ast.Expr]bool),
 		points:   make(map[*ast.TryExpr]code),
+		given:    make(map[ast.Expr]types.Type),
 		gotos:    make(map[*ast.BranchStmt]string),
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
@@ -627,7 +629,7 @@ func (l *lowerer) typeOf(e ast.Expr) code {
 
 // typeAt returns the type of an expression, as code for the place pos.
 func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
-	what := "cannot name the type of this if expression"
+	what, advice := "cannot name the type of this if expression", "assign it to a variable declared with a type that you can name"
 	switch branching(e).(type) {
 	case *ast.MatchExpr:
 		what = "cannot name the type of this match expression"
@@ -635,7 +637,7 @@ func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 		what = "cannot name the type of this ??"
 	case nil:
 		if l.chainOf(ast.Unparen(e)) != nil {
-			what = "cannot name the type of this operand with ?."
+			what, advice = "cannot name the type of this operand with ?.", "use an if statement"
 		}
 	}
 	info := l.needTypes()
@@ -646,7 +648,7 @@ func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 	text := ""
 	if t != nil && t != types.Typ[types.UntypedNil] {
 		var err *lowerError
-		text, err = l.typeText(types.Default(t), pos, what, "assign it to a variable declared with a type that you can name")
+		text, err = l.typeText(types.Default(t), pos, what, advice)
 		if err != nil {
 			l.problem(err)
 		}
@@ -665,6 +667,26 @@ func (l *lowerer) needTypes() *types.Info {
 		panic(errNeedTypes)
 	}
 	return l.types.Info
+}
+
+// builtin returns the code at pos for name, a predeclared constant, type or nil. If
+// it has another meaning there, and there is no other way to say it, the
+// translation fails.
+func (l *lowerer) builtin(name string, pos token.Pos) string {
+	if !l.declared[name] && (l.types == nil || l.types.Pkg == nil || l.types.Pkg.Scope().Lookup(name) == nil) {
+		return name
+	}
+	if l.needTypes(); l.lookup(name, pos) == types.Universe.Lookup(name) {
+		return name
+	}
+	switch name {
+	case "true":
+		return "0 == 0"
+	case "false":
+		return "0 != 0"
+	}
+	l.problem(&lowerError{pos, "the translation needs the predeclared " + name + ", which has another meaning here: rename what hides it"})
+	return name
 }
 
 // fail stops the translation because of e, something that is not valid for a

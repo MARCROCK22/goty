@@ -63,6 +63,7 @@ func (l *lowerer) chain(e ast.Expr, points []*ast.TryExpr, body func()) {
 // guard writes the beginning of the if statement for t, a "?." of chain.
 func (l *lowerer) guard(t *ast.TryExpr, chain ast.Expr) {
 	c := l.notNil(t.X, t.Question, l.readsFirst(t, chain))
+	l.comments(t.X.End(), t.Question)
 	l.points[t] = c
 }
 
@@ -81,7 +82,7 @@ func (l *lowerer) notNil(e ast.Expr, at token.Pos, again bool) code {
 		c = l.ref(name, e)
 	}
 	l.add(c)
-	l.gen(" != nil { ", at)
+	l.gen(" != "+l.builtin("nil", at)+" { ", at)
 	return c.repeat()
 }
 
@@ -288,7 +289,30 @@ func (l *lowerer) storeChain(e ast.Expr, to sink) {
 	}
 	l.gen("; ", e.End())
 	end := &ast.BadExpr{From: e.End(), To: e.End()} // something in its place
+	l.given[end] = zeroType(to.typ)
 	to.use(end, gen(l.zero(to.typ, e.End()), l.offset(e.End())))
+}
+
+// zeroType returns the type that the code of zero for a value of type t has by
+// itself.
+func zeroType(t types.Type) types.Type {
+	if isTypeParam(types.Unalias(t)) {
+		return t
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		switch info := u.Info(); {
+		case info&types.IsNumeric != 0:
+			return types.Typ[types.UntypedInt]
+		case info&types.IsString != 0:
+			return types.Typ[types.UntypedString]
+		case info&types.IsBoolean != 0:
+			return types.Typ[types.UntypedBool]
+		}
+	case *types.Struct, *types.Array:
+		return t
+	}
+	return types.Typ[types.UntypedNil]
 }
 
 // inlineChain returns the code for e, a condition with a "?.", as part of an
@@ -297,25 +321,133 @@ func (l *lowerer) storeChain(e ast.Expr, to sink) {
 //	user?.Admin
 //
 //	user != nil && user.Admin
-func (l *lowerer) inlineChain(e ast.Expr) (c code, ok bool) {
-	points := l.chainOf(e)
-	if len(points) != 1 || !l.isLocal(points[0].X) || !l.readsFirst(points[0], e) {
+//
+// The conditions of before hold when it is evaluated: see condAfter.
+func (l *lowerer) inlineChain(e ast.Expr, before []ast.Expr) (c code, ok bool) {
+	if !l.inlinesChain(e) {
 		return nil, false
 	}
-	t := points[0]
-	for _, x := range pathTo(t, e) {
-		list := operandsOf(x)
-		if _, ok := x.(*ast.TryExpr); ok || slices.ContainsFunc(list[min(1, len(list)):], func(x ast.Expr) bool { return l.hoists[x] }) {
-			return nil, false
-		}
-	}
+	t := l.chainOf(e)[0]
 	x := l.expr(t.X)
-	c = append(c, x...)
-	c = append(c, gen(" != nil && ", l.offset(t.Question))...)
-	l.points[t] = x.repeat()
+	if l.isChecked(t.X, before, false) {
+		l.points[t] = x
+	} else {
+		c = append(c, x...)
+		c = append(c, l.source(t.X.End(), t.Question)...)
+		c = append(c, gen(" != "+l.builtin("nil", t.Question)+" && ", l.offset(t.Question))...)
+		l.points[t] = x.repeat()
+	}
 	l.opened[e] = true
 	defer delete(l.opened, e)
 	return append(c, l.expr(e)...), true
+}
+
+// inlines reports whether the code of cond for e needs no statements before it.
+func (l *lowerer) inlines(e ast.Expr) bool {
+	if !l.hoists[e] {
+		return true
+	}
+	switch x := e.(type) {
+	case *ast.BinaryExpr:
+		return isLogical(x) && l.inlines(x.X) && l.inlines(x.Y)
+	case *ast.ParenExpr:
+		return l.inlines(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.NOT && l.inlines(x.X)
+	}
+	return l.inlinesChain(e)
+}
+
+// inlinesChain reports whether inlineChain can write e.
+func (l *lowerer) inlinesChain(e ast.Expr) bool {
+	points := l.chainOf(e)
+	if len(points) != 1 || !l.isLocal(points[0].X) || !l.readsFirst(points[0], e) {
+		return false
+	}
+	for _, x := range pathTo(points[0], e) {
+		list := operandsOf(x)
+		if _, ok := x.(*ast.TryExpr); ok || slices.ContainsFunc(list[min(1, len(list)):], func(x ast.Expr) bool { return l.hoists[x] }) {
+			return false
+		}
+	}
+	return true
+}
+
+// isChecked reports whether the conditions of before, which hold, say that e, a
+// local variable, is not nil: those with a "?." after it, and the comparisons with
+// nil unless onlyChains is set.
+func (l *lowerer) isChecked(e ast.Expr, before []ast.Expr, onlyChains bool) bool {
+	variable := func(e ast.Expr) types.Object {
+		if id, ok := ast.Unparen(e).(*ast.Ident); ok {
+			return l.types.Info.Uses[id]
+		}
+		return nil
+	}
+	v := variable(e)
+	for _, c := range slices.Backward(conjuncts(before...)) {
+		if l.hasEffects(c) {
+			return false // it can be another value now
+		}
+		if points := l.chainOf(c); points != nil && variable(points[0].X) == v {
+			return true
+		}
+		if x := l.nilChecked(c); x != nil && !onlyChains && variable(x) == v {
+			return true
+		}
+	}
+	return false
+}
+
+// conjuncts returns the conditions that hold if all those of list do.
+func conjuncts(list ...ast.Expr) []ast.Expr {
+	var all []ast.Expr
+	for _, e := range list {
+		e = ast.Unparen(e)
+		if x, ok := e.(*ast.BinaryExpr); ok && x.Op == token.LAND {
+			all = append(all, conjuncts(x.X, x.Y)...)
+		} else {
+			all = append(all, e)
+		}
+	}
+	return all
+}
+
+// nilChecked returns the local variable v if e is v != nil. Otherwise it returns
+// nil.
+func (l *lowerer) nilChecked(e ast.Expr) ast.Expr {
+	x, ok := ast.Unparen(e).(*ast.BinaryExpr)
+	if !ok || x.Op != token.NEQ {
+		return nil
+	}
+	a, b := x.X, x.Y
+	if l.types.Info.Types[a].IsNil() {
+		a, b = b, a
+	}
+	if !l.types.Info.Types[b].IsNil() || !l.isLocal(a) {
+		return nil
+	}
+	return a
+}
+
+// hasEffects reports whether the evaluation of e can change a variable.
+func (l *lowerer) hasEffects(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.CallExpr:
+			found = found || !l.isPure(n)
+		case *ast.StringExpr: // it can call methods
+			found = true
+		case *ast.TryExpr:
+			found = found || !l.isNilSafe(n)
+		case *ast.UnaryExpr:
+			found = found || n.Op == token.ARROW
+		}
+		return !found
+	})
+	return found
 }
 
 // coalesce writes an if statement for e, a ?? b, that uses the value of one of
@@ -330,6 +462,7 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	use := func(c code) {
 		if left != nil && typ != nil && types.Dereferences(left, typ) {
 			star := &ast.StarExpr{Star: e.X.Pos(), X: e.X}
+			l.given[star] = typ
 			to.use(star, append(gen("*", l.offset(star.Star)), c...))
 			return
 		}
@@ -400,17 +533,17 @@ func (l *lowerer) foundChain(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryE
 			l.points[last] = c.repeat()
 			l.gen("; if ", last.X.End())
 			l.add(c)
-			l.gen(" != nil { ", e.OpPos)
+			l.gen(" != "+l.builtin("nil", e.OpPos)+" { ", e.OpPos)
 			return l.expr(x)
 		}
 		delete(l.opened, x)
 	}
 	name, found := l.newName(), l.newName()
-	l.gen("var "+name+" "+l.chainType(l.types.Info.TypeOf(x), x)+"; var "+found+" bool; ", x.Pos())
+	l.gen("var "+name+" "+l.chainType(l.types.Info.TypeOf(x), x)+"; var "+found+" "+l.builtin("bool", x.Pos())+"; ", x.Pos())
 	l.chain(x, points, func() {
 		l.setChain(name+", "+found, x)
 		if !inMap {
-			l.gen(", true", x.End())
+			l.gen(", "+l.builtin("true", x.End()), x.End())
 		}
 	})
 	l.gen("; if "+found+" { ", e.OpPos)
@@ -442,7 +575,11 @@ func (l *lowerer) converted(to sink, typ types.Type) sink {
 				if strings.ContainsFunc(text, func(r rune) bool { return r != '_' && r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 					text = "(" + text + ")"
 				}
-				value = slices.Concat(gen(text+"(", l.offset(v.Pos())), value, gen(")", l.offset(v.End())))
+				open, end := "(", ")"
+				if _, ok := v.(*ast.ParenExpr); ok && strings.HasPrefix(l.text(value), "(") {
+					open, end = "", ""
+				}
+				value = slices.Concat(gen(text+open, l.offset(v.Pos())), value, gen(end, l.offset(v.End())))
 			}
 		}
 		to.use(v, value)
@@ -453,31 +590,97 @@ func (l *lowerer) converted(to sink, typ types.Type) sink {
 // changesType reports whether v, a value that can be assigned to a variable of
 // type typ, can have another type where the code does not say it.
 func (l *lowerer) changesType(v ast.Expr, typ types.Type) bool {
-	tv, ok := l.types.Info.Types[v]
-	if !ok {
-		return false // it is from converted or coalesce
+	t := l.given[v]
+	if t == nil {
+		t = l.untyped(v)
 	}
-	if tv.IsNil() {
-		return true
+	if t == nil {
+		tv, ok := l.types.Info.Types[v]
+		if !ok {
+			return false // it is from converted
+		}
+		if t = tv.Type; tv.IsNil() {
+			return true
+		}
 	}
-	if tv.Value == nil {
-		return !types.Identical(tv.Type, typ)
+	return t == types.Typ[types.UntypedNil] || !types.Identical(types.Default(t), typ)
+}
+
+// untyped returns the type that e has without the place where it is, if it is an
+// untyped one: for the type checker, it is the one that the place gives to it.
+// Otherwise it returns nil.
+func (l *lowerer) untyped(e ast.Expr) types.Type {
+	constant := func(id *ast.Ident) types.Type {
+		if c, ok := l.types.Info.Uses[id].(*types.Const); ok {
+			if t, ok := c.Type().(*types.Basic); ok && t.Info()&types.IsUntyped != 0 {
+				return t
+			}
+		}
+		return nil
 	}
-	var kind types.BasicKind
-	switch v := ast.Unparen(v).(type) {
+	// together returns the type of an operation with the values of list.
+	together := func(list ...ast.Expr) types.Type {
+		var all types.Type
+		for _, e := range list {
+			t, _ := l.untyped(e).(*types.Basic)
+			if t == nil {
+				return nil
+			}
+			if all == nil || t.Kind() > all.(*types.Basic).Kind() {
+				all = t
+			}
+		}
+		return all
+	}
+	switch e := ast.Unparen(e).(type) {
 	case *ast.BasicLit:
-		switch v.Kind {
+		switch e.Kind {
 		case token.INT:
-			kind = types.Int
+			return types.Typ[types.UntypedInt]
+		case token.CHAR:
+			return types.Typ[types.UntypedRune]
 		case token.FLOAT:
-			kind = types.Float64
+			return types.Typ[types.UntypedFloat]
+		case token.IMAG:
+			return types.Typ[types.UntypedComplex]
 		case token.STRING:
-			kind = types.String
+			return types.Typ[types.UntypedString]
 		}
 	case *ast.Ident:
-		if (v.Name == "true" || v.Name == "false") && !l.declared[v.Name] {
-			kind = types.Bool
+		return constant(e)
+	case *ast.SelectorExpr:
+		return constant(e.Sel)
+	case *ast.UnaryExpr:
+		if e.Op != token.AND && e.Op != token.ARROW {
+			return l.untyped(e.X)
+		}
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return types.Typ[types.UntypedBool]
+		case token.SHL, token.SHR:
+			return l.untyped(e.X)
+		}
+		return together(e.X, e.Y)
+	case *ast.CallExpr:
+		id, _ := ast.Unparen(e.Fun).(*ast.Ident)
+		if id == nil || l.types.Info.Types[e].Value == nil {
+			return nil
+		}
+		if b, ok := l.types.Info.Uses[id].(*types.Builtin); ok {
+			switch t := together(e.Args...); b.Name() {
+			case "complex":
+				if t != nil {
+					return types.Typ[types.UntypedComplex]
+				}
+			case "imag", "real":
+				if t != nil {
+					return types.Typ[types.UntypedFloat]
+				}
+			case "max", "min":
+				return t
+			}
 		}
 	}
-	return !types.Identical(typ, types.Typ[kind])
+	return nil
 }

@@ -191,7 +191,7 @@ func conditions(a, b bool, t T, f func(bool) bool) {
 				}
 			}
 		}
-		if !tmp3 && b {
+		if !tmp3 && a == b {
 			return
 		}
 	}
@@ -221,7 +221,7 @@ func conditions(a, b bool, t T, f func(bool) bool) {
 					tmp5 = true
 				}
 			}
-			if tmp5 || x {
+			if tmp5 || x == y {
 				fmt.Println(y)
 			} else {
 				fmt.Println(x, y)

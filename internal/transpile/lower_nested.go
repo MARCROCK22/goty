@@ -568,10 +568,10 @@ func (m *matcher) armIf(rows []*row, last bool) {
 		return
 	}
 	found := l.newName()
-	l.gen(found+" := false; ", a.Pos())
+	l.gen(found+" := "+l.builtin("false", a.Pos())+"; ", a.Pos())
 	for _, r := range rows {
 		end := r.tests[0].End()
-		m.inside(r, func(code) { l.gen(found+" = true", end) })
+		m.inside(r, func(code) { l.gen(found+" = "+l.builtin("true", end), end) })
 		l.gen("; ", end)
 	}
 	l.gen("if "+found+" { ", a.arrow)

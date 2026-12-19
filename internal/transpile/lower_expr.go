@@ -478,48 +478,99 @@ func (l *lowerer) ifHeader(pos token.Pos, init ast.Stmt, cond ast.Expr, lbrace t
 // cond returns the code for e, which is the condition of a statement or part of
 // one, and so can have any boolean type. It writes the statements that must run
 // before.
-func (l *lowerer) cond(e ast.Expr) code {
-	if !l.hoists[e] {
+func (l *lowerer) cond(e ast.Expr) code { return l.condAfter(e, nil) }
+
+// condAfter is cond for e after the conditions of before, which hold when it is
+// evaluated: the first operands of && operations. go vet does not like a
+// comparison twice in one of them, as in
+//
+//	u != nil && u.Admin && u != nil && u.Active
+//
+// for u?.Admin && u?.Active. So the code does not have what before already says,
+// and it is empty if that is everything in e.
+func (l *lowerer) condAfter(e ast.Expr, before []ast.Expr) code {
+	repeated := len(before) > 0 && slices.ContainsFunc(conjuncts(e), func(e ast.Expr) bool { return l.isRepeated(e, before) })
+	if !l.hoists[e] && !repeated {
 		return l.expr(e)
 	}
-	if c, ok := l.inlineChain(e); ok {
+	if l.isRepeated(e, before) {
+		return nil
+	}
+	if c, ok := l.inlineChain(e, before); ok {
 		return c
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
-		c := l.cond(x.X)
-		if isName(c) {
+		c := l.condAfter(x.X, before)
+		if isName(c) || len(c) == 0 {
 			return c
 		}
 		return slices.Concat(l.source(x.Pos(), x.X.Pos()), c, l.source(x.X.End(), x.End()))
 	case *ast.UnaryExpr:
 		if x.Op == token.NOT {
 			c := l.source(x.Pos(), x.X.Pos())
-			if chain, ok := l.inlineChain(x.X); ok {
+			if chain, ok := l.inlineChain(x.X, nil); ok {
 				return slices.Concat(c, gen("(", l.offset(x.X.Pos())), chain, gen(")", l.offset(x.End())))
 			}
 			return append(c, l.cond(x.X)...)
 		}
 	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr:
 		name := l.newName()
-		l.gen("var "+name+" bool; ", x.Pos())
-		l.branches(x, sink{typ: types.Typ[types.Bool], zeroed: true, use: func(v ast.Expr, c code) { l.setBool(name, v, c) }})
+		text, typ, set := l.condType(x)
+		l.gen("var "+name+" "+text+"; ", x.Pos())
+		l.branches(x, sink{typ: typ, zeroed: true, use: func(v ast.Expr, c code) { set(name, v, c) }})
 		l.gen("; ", x.End())
 		return l.ref(name, x)
 	case *ast.BinaryExpr:
-		if isLogical(x) && l.hoists[x.Y] {
-			if chain, ok := l.inlineChain(x.Y); ok {
-				return slices.Concat(l.cond(x.X), l.source(x.X.End(), x.Y.Pos()), chain)
-			}
-			return l.logicalTemp(x, gen("bool", l.offset(x.Pos())), types.Typ[types.Bool], l.setBool)
+		if !isLogical(x) {
+			break
 		}
-		if isLogical(x) { // only in the first operand
-			c := l.cond(x.X)
-			c = append(c, l.source(x.X.End(), x.Y.Pos())...)
-			return append(c, l.expr(x.Y)...)
+		var after []ast.Expr
+		if x.Op == token.LAND {
+			after = append(slices.Clip(before), x.X)
+		} else {
+			before = nil
 		}
+		if l.hoists[x.Y] && !l.inlines(x.Y) {
+			text, typ, set := l.condType(x)
+			return l.logicalTemp(x, gen(text, l.offset(x.Pos())), typ, set)
+		}
+		if !l.isBool(x.Y) {
+			l.needTypes() // the variables for x have its type
+		}
+		a := l.condAfter(x.X, before)
+		b := l.condAfter(x.Y, after)
+		if len(a) == 0 || len(b) == 0 {
+			return append(a, b...)
+		}
+		return slices.Concat(a, l.source(x.X.End(), x.Y.Pos()), b)
 	}
 	return l.expr(e)
+}
+
+// isRepeated reports whether e compares with nil a variable that the conditions of
+// before say that is not nil, because there is a "?." after it there.
+func (l *lowerer) isRepeated(e ast.Expr, before []ast.Expr) bool {
+	if l.types == nil || len(before) == 0 {
+		return false
+	}
+	x := l.nilChecked(e)
+	return x != nil && l.isChecked(x, before, true)
+}
+
+// condType returns the type of the variable for e, a condition, as code and by
+// itself, and what sets that variable, which is false, to a value. It is bool if
+// the types are not known.
+func (l *lowerer) condType(e ast.Expr) (text string, typ types.Type, set func(name string, v ast.Expr, c code)) {
+	if t := l.placeOf(e); t != nil && !types.Identical(t, types.Typ[types.Bool]) && !types.IsInterface(t) {
+		if text, err := l.typeText(t, e.Pos(), "", ""); err == nil && text != "" {
+			return text, t, func(name string, v ast.Expr, c code) {
+				l.gen(name+" = ", v.Pos())
+				l.add(c)
+			}
+		}
+	}
+	return l.builtin("bool", e.Pos()), types.Typ[types.Bool], l.setBool
 }
 
 // isName reports whether c is the name of a variable that the translation adds.
@@ -535,7 +586,7 @@ func (l *lowerer) setBool(name string, e ast.Expr, c code) {
 	}
 	l.gen("if ", e.Pos())
 	l.add(l.inHeader(e, c))
-	l.gen(" { "+name+" = true }", e.End())
+	l.gen(" { "+name+" = "+l.builtin("true", e.End())+" }", e.End())
 }
 
 // inHeader returns c, the code for e, to write it before the brace of a
@@ -613,7 +664,7 @@ func (l *lowerer) logicalTemp(e *ast.BinaryExpr, text code, typ types.Type, set 
 	l.gen("if ", e.Pos())
 	l.add(x)
 	if e.Op == token.LOR {
-		l.gen(" { "+name+" = true } else { ", e.OpPos)
+		l.gen(" { "+name+" = "+l.builtin("true", e.OpPos)+" } else { ", e.OpPos)
 	} else {
 		l.gen(" { ", e.OpPos)
 	}
