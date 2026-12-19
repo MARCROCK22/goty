@@ -224,15 +224,15 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	problems := compareInGOROOT(got, want)
 
 	// goty only changes what go builds, and the same .gty files always
-	// build the same test binary, so a difference that goty causes shows up
-	// on every run. Tests that depend on timing (net/http/pprof's
+	// build the same test binary, so a difference that goty causes is there
+	// between any two runs. Tests that depend on timing (net/http/pprof's
 	// TestDeltaProfile skips itself if a 20ms burst of lock contention leaves
 	// no trace in the mutex profile) can still differ between two runs on a
-	// busy machine. Run both again, goty first the first time, so that a
-	// difference only counts if it always comes back. It has been there by
-	// chance in two runs out of two.
+	// busy machine, now in one and then in the other. So run both again,
+	// goty first the first time, until a run of goty is like any of go.
 	if len(problems) > 0 && !got.timedOut {
 		all := append([]string{"go test, then goty test:"}, problems...)
+		gots, wants := []result{got}, []result{want}
 		for try := 0; len(problems) > 0 && !got.timedOut && try < 3; try++ {
 			var order string
 			if try%2 == 0 {
@@ -244,14 +244,21 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 				want = goTest()
 				got = gotyTest()
 			}
-			if problems = compareInGOROOT(got, want); len(problems) > 0 {
-				all = append(append(all, order), problems...)
+			gots, wants = append(gots, got), append(wants, want)
+			problems = compareInGOROOT(got, want)
+			all = append(append(all, order), problems...)
+			for _, g := range gots {
+				for _, w := range wants {
+					if len(compareInGOROOT(g, w)) == 0 {
+						problems = nil
+					}
+				}
 			}
 		}
 		if len(problems) > 0 {
 			problems = all
 		} else {
-			t.Logf("goty test and go test differed, but not when run again; the difference depends on timing:\n%s", strings.Join(all, "\n"))
+			t.Logf("goty test and go test differed, but a run of each is like one of the other; the difference depends on timing:\n%s", strings.Join(all, "\n"))
 		}
 	}
 

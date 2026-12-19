@@ -484,3 +484,8 @@ always work with the goty of the same commit.
   as the end of the source, so that an error in a value does not spoil the rest of the
   string, nor of the file. `TestConvertStd` now also converts the calls of `fmt.Sprintf`
   in the standard library to strings with values (more than 400), and runs its tests.
+- 2026-12-19: three tests failed now and then on slow machines, and not because of goty.
+  The tests with gopls lost the diagnostics of a file that came while they waited for those
+  of another one, and gopls completed with what it knew after 100 ms. And a test of Go that
+  sometimes skips itself had to do the same in goty in the same run: now a run of goty has
+  to be like any of those of go.
