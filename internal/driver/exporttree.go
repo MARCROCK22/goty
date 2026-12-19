@@ -1,11 +1,11 @@
 package driver
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/version"
 	"io"
 	"io/fs"
 	"maps"
@@ -28,9 +28,10 @@ const outsideDir = "_modules"
 // A treeModule is a module to copy.
 type treeModule struct {
 	dir  string          // absolute
-	path string          // of a main module, or "" for one that a main module replaces another with
+	path string          // the one that go knows it by
+	main bool            // and not one that a main module replaces another with
 	to   string          // its place in the copy, with slashes
-	dirs map[string]bool // see tree.hasDir
+	dirs map[string]bool // see hasDir
 }
 
 // A treeFile is a file of the copy.
@@ -49,6 +50,7 @@ type tree struct {
 	modules []*treeModule
 	files   map[string]treeFile // by the name in the copy, with slashes
 	links   []string            // see follow
+	noted   map[string]bool     // see note
 }
 
 // exportTree runs goty export -o with e. It returns the exit code.
@@ -61,7 +63,7 @@ func (e *exporter) exportTree(stdout io.Writer) int {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(e.workDir, dir)
 	}
-	t := &tree{e: e, dir: filepath.Clean(dir), files: make(map[string]treeFile)}
+	t := &tree{e: e, dir: filepath.Clean(dir), files: make(map[string]treeFile), noted: make(map[string]bool)}
 	if err := t.find(); err != nil {
 		return fail(err)
 	}
@@ -111,8 +113,11 @@ func (t *tree) find() error {
 
 	// go does not look at the directories of the other modules if it has what they
 	// have in vendor, which must agree with go.mod.
-	vendor := filepath.Join(t.root, "vendor")
-	if t.vendor = t.exists(vendor, "modules.txt"); !t.vendor {
+	var err error
+	if t.vendor, err = t.usesVendor(); err != nil {
+		return err
+	}
+	if !t.vendor {
 		if err := t.findReplaced(); err != nil {
 			return err
 		}
@@ -124,12 +129,12 @@ func (t *tree) find() error {
 	}
 
 	if t.vendor {
-		err := t.walk(vendor, func(string) bool { return false }, func(file string) { t.copy("vendor/"+slashRel(vendor, file), file) })
-		if err != nil {
+		vendor := filepath.Join(t.root, "vendor")
+		if err := t.walk(nil, vendor, func(file string) { t.copy("vendor/"+slashRel(vendor, file), file) }); err != nil {
 			return err
 		}
 	}
-	var goFiles []string // of the main modules
+	var dirs []string // those of the packages of the main modules
 	for _, m := range t.modules {
 		files, err := t.list(m)
 		if err != nil {
@@ -137,38 +142,40 @@ func (t *tree) find() error {
 		}
 		for _, file := range files {
 			t.copy(path.Join(m.to, slashRel(m.dir, file)), file)
-			if m.path != "" && isGoName(filepath.Base(file)) && inModuleTree(m.dir, file, e.set.user) {
-				goFiles = append(goFiles, file)
+			if name := filepath.Base(file); m.main && (isGoName(name) || isGotyName(name)) && inModuleTree(m.dir, file, e.set.user) {
+				dirs = append(dirs, filepath.Dir(file))
+				if isGotyName(name) && e.files[goName(file)] == nil { // it is in a link to a directory
+					fmt.Fprintf(e.stderr, "goty: %s is copied without a translation, because goty does not find it\n", shortPath(e.workDir, file))
+				}
 			}
 		}
 	}
 
-	// The translations of all the .gty files, also if go list says nothing of them:
-	// those of a package for other platforms, for instance.
-	var targets []string
-	for _, file := range slices.Sorted(maps.Keys(e.files)) {
-		if m := t.moduleOf(file); m != nil && m.hasDir(t, filepath.Dir(file)) {
-			targets = append(targets, file)
+	// What the packages use is necessary, whatever git says.
+	used := t.packageFiles(dirs)
+	for _, file := range slices.Sorted(maps.Keys(used)) {
+		if e.files[file] == nil {
+			t.copy(t.place(file), file)
 		}
 	}
-	used, err := t.usedFiles(append(goFiles, targets...))
-	if err != nil || e.failed {
-		return err
+	var targets []string
+	for _, file := range slices.Sorted(maps.Keys(e.files)) {
+		if m := t.moduleOf(file); m == nil || !m.holds(t, filepath.Dir(file)) {
+			continue
+		}
+		if _, ok := t.files[t.place(gotyName(file))]; ok || used[file] {
+			targets = append(targets, file)
+		}
 	}
 	texts, err := e.translate(targets)
 	if err != nil || e.failed {
 		return err
 	}
 	for _, file := range targets {
-		delete(t.files, t.place(gotyName(file)))
-		t.files[t.place(file)] = treeFile{text: texts[file]}
-	}
-	// Those that the packages use are necessary, whatever git says. A .gty file among
-	// them is embedded in a program.
-	for _, file := range used {
-		if e.files[file] == nil {
-			t.copy(t.place(file), file)
+		if !used[gotyName(file)] { // otherwise, it is embedded in a program
+			delete(t.files, t.place(gotyName(file)))
 		}
+		t.files[t.place(file)] = treeFile{text: texts[file]}
 	}
 	return t.modFiles()
 }
@@ -193,8 +200,11 @@ func (t *tree) findMain() error {
 	t.work, t.root = work, filepath.Dir(cmp.Or(work, mod))
 
 	args := []string{"list", "-m", "-f", "{{.Path}}\n{{.Dir}}"}
-	if file := t.modfileFlag(); file != "" {
+	if file := t.flag("modfile"); file != "" {
 		args = append(args, "-modfile="+file)
+	}
+	if mod := t.flag("mod"); mod != "" && mod != "vendor" {
+		args = append(args, "-mod="+mod)
 	}
 	out, err := e.modCommand(args...)
 	if err != nil {
@@ -202,7 +212,7 @@ func (t *tree) findMain() error {
 	}
 	lines := strings.Split(strings.ReplaceAll(strings.TrimSpace(string(out)), "\r\n", "\n"), "\n")
 	for i := 0; i+1 < len(lines); i += 2 {
-		t.add(lines[i+1], lines[i], path.Base(filepath.ToSlash(lines[i+1])))
+		t.add(lines[i+1], lines[i], path.Base(filepath.ToSlash(lines[i+1])), true)
 	}
 	if t.modules == nil {
 		return errors.New("goty export -o cannot find the module")
@@ -214,13 +224,13 @@ func (t *tree) findMain() error {
 	return nil
 }
 
-// add adds the module in dir to the ones to copy: modPath is the path of a main one, or
-// "". Those that are not in t.root go together to a directory, with name.
-func (t *tree) add(dir, modPath, name string) {
+// add adds the module in dir to the ones to copy. Those that are not in t.root go together
+// to a directory, with name.
+func (t *tree) add(dir, modPath, name string, main bool) {
 	if slices.Contains(t.dirs(), dir) {
 		return
 	}
-	m := &treeModule{dir: dir, path: modPath, dirs: make(map[string]bool)}
+	m := &treeModule{dir: dir, path: modPath, main: main, dirs: make(map[string]bool)}
 	if isIn(t.root, dir) {
 		m.to = slashRel(t.root, dir)
 	} else {
@@ -277,90 +287,6 @@ func (t *tree) copy(name, file string) {
 	t.files[name] = treeFile{from: user.source(file)}
 }
 
-// usedFiles returns the files that the packages of the main modules use, also on the
-// platforms where those of files are, the .go names of all their source files.
-func (t *tree) usedFiles(files []string) ([]string, error) {
-	e := t.e
-	var patterns []string
-	for _, m := range t.modules {
-		if m.path != "" {
-			// The directory would not do if its name is one of those that go skips.
-			patterns = append(patterns, m.path+"/...")
-		}
-	}
-	var said bytes.Buffer
-	pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, exportListTemplate, e.flags.list, patterns, e.env, &said)
-	for line := range bytes.Lines(said.Bytes()) {
-		// The copy has what is in the links, and the packages for other platforms.
-		if !bytes.HasPrefix(line, []byte("warning: ignoring symlink ")) && !bytes.HasSuffix(bytes.TrimSpace(line), []byte(" matched no packages")) {
-			e.stderr.Write(line)
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	e.failed = e.failed || failed
-	var used, others []string
-	listed := make(map[string]bool) // directories
-	add := func(p *goPackage) bool {
-		m := t.moduleOf(p.dir)
-		if p.dependency || m == nil || !m.hasDir(t, p.dir) {
-			return false
-		}
-		used = append(used, p.files...)
-		return true
-	}
-	for _, p := range pkgs {
-		if !add(p) {
-			continue
-		}
-		listed[p.dir] = true
-		if p.errText != "" {
-			fmt.Fprintln(e.stderr, p.errText)
-			e.failed = true
-		}
-		for _, file := range p.ignored {
-			if text, err := e.text(file); err == nil && bytes.Contains(text, []byte("//go:embed")) {
-				others = append(others, file)
-			}
-		}
-	}
-	for _, file := range files {
-		if !listed[filepath.Dir(file)] {
-			others = append(others, file)
-		}
-	}
-	if e.failed || others == nil {
-		return used, nil
-	}
-
-	platforms, err := e.platforms()
-	if err != nil {
-		return nil, err
-	}
-	builds := make(map[string]build)
-	paths := make(map[string][]string)
-	for _, file := range others {
-		if b, ok := e.buildWith(file, platforms); ok {
-			key, m := fmt.Sprint(b), t.moduleOf(file)
-			builds[key] = b
-			paths[key] = append(paths[key], path.Join(m.path, slashRel(m.dir, filepath.Dir(file))))
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(builds)) {
-		flags, env := e.inBuild(builds[key])
-		slices.Sort(paths[key])
-		pkgs, _, err := listPackages(e.goBin, e.workDir, e.ov.path, exportListTemplate, flags, slices.Compact(paths[key]), env, io.Discard)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range pkgs {
-			add(p)
-		}
-	}
-	return used, nil
-}
-
 // list returns the files of m: those of its directory, but for what git ignores and what
 // is not part of m.
 func (t *tree) list(m *treeModule) ([]string, error) {
@@ -370,7 +296,7 @@ func (t *tree) list(m *treeModule) ([]string, error) {
 			files = append(files, file)
 		}
 	}
-	if err := t.walkGit(m.dir, func(dir string) bool { return !m.hasDir(t, dir) }, add); err != nil {
+	if err := t.walkGit(m, m.dir, add); err != nil {
 		return nil, err
 	}
 	for file, backing := range t.e.set.user {
@@ -406,7 +332,13 @@ func (m *treeModule) hasDir(t *tree, dir string) bool {
 	}
 	has, known := m.dirs[dir]
 	if !known {
-		has = m.hasDir(t, filepath.Dir(dir)) && dir != t.dir && !t.exists(dir, manifestName)
+		has = m.hasDir(t, filepath.Dir(dir)) && dir != t.dir
+		if has && t.exists(dir, manifestName) {
+			has = false
+			if !t.exists(dir, "go.mod") && !t.exists(dir, "go.work") {
+				t.note(dir, "it has a "+manifestName+", as the copies")
+			}
+		}
 		if has && !m.inTestdata(filepath.Join(dir, "file")) {
 			name := slashRel(m.dir, dir)
 			has = name != "vendor" && !strings.HasPrefix(path.Base(name), ".") && !t.exists(dir, "go.mod")
@@ -416,40 +348,118 @@ func (m *treeModule) hasDir(t *tree, dir string) bool {
 	return has
 }
 
+// holds reports whether dir, which is the directory of m or one in it, can have a package
+// of m. Unlike hasDir, its name does not matter.
+func (m *treeModule) holds(t *tree, dir string) bool {
+	for ; dir != m.dir; dir = filepath.Dir(dir) {
+		if dir == t.dir || t.exists(dir, "go.mod") || t.exists(dir, manifestName) {
+			return false
+		}
+	}
+	return true
+}
+
 // inTestdata reports whether file is in a testdata directory of m: what is there is for
 // its tests.
 func (m *treeModule) inTestdata(file string) bool {
 	return slices.Contains(strings.Split(path.Dir(slashRel(m.dir, file)), "/"), "testdata")
 }
 
-// walkGit calls f with the files in dir, but for those that git ignores, and those in the
-// directories that skip reports.
-func (t *tree) walkGit(dir string, skip func(dir string) bool, f func(file string)) error {
-	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+// git returns what a command of git says in dir. If git does not work, it is an error in a
+// repository, because the copy would have what must not be in it. Elsewhere, ok is false.
+func (t *tree) git(dir string, args ...string) (out []byte, ok bool, err error) {
+	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = load.EnvIn(t.e.env, dir)
-	out, err := cmd.Output()
-	if err != nil && inRepository(dir) {
-		// Without git, the copy would have what must not be in it.
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+	isDir := func(v string) bool { return strings.HasPrefix(v, "GIT_DIR=") && v != "GIT_DIR=" }
+	repository := inRepository(dir)
+	if repository {
+		// git sets these for what it runs, such as a hook, and they can be of another
+		// repository or directory.
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool {
+			name, _, _ := strings.Cut(v, "=")
+			return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR"}, name)
+		})
+	} else {
+		repository = slices.ContainsFunc(cmd.Env, isDir)
+	}
+	out, err = cmd.Output()
+	if err == nil || !repository {
+		return out, err == nil, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if exit.ExitCode() == 1 && len(exit.Stderr) == 0 { // the answer is no
+			return out, false, nil
+		}
+		if len(exit.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
 		}
-		return fmt.Errorf("git does not say which files of %s it ignores: %w", shortPath(t.e.workDir, dir), err)
 	}
-	if err != nil || len(out) == 0 { // no repository, or git ignores the directory
-		return t.walk(dir, skip, f)
+	return nil, false, fmt.Errorf("git does not say which files of %s it ignores: %w", shortPath(t.e.workDir, dir), err)
+}
+
+// inRepository reports whether dir seems to be in a git repository.
+func inRepository(dir string) bool {
+	for dir = realPath(dir); ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+// ignores reports whether git ignores the file that the link called name leads to.
+func (t *tree) ignores(name string) (bool, error) {
+	file := realPath(name)
+	_, ignored, err := t.git(filepath.Dir(file), "check-ignore", "-q", "--", filepath.Base(file))
+	return ignored, err
+}
+
+// walkGit calls f with the files in dir, the directory of m or one in it, but for those
+// that git ignores. If it ignores the whole directory of m, it has nothing to say.
+func (t *tree) walkGit(m *treeModule, dir string, f func(file string)) error {
+	out, ok, err := t.git(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return err
+	}
+	if !ok || len(out) == 0 && dir == m.dir {
+		return t.walk(m, dir, f)
+	}
+	if len(out) == 0 {
+		if len(t.links) > 0 {
+			t.note(dir, "it is a link to a directory that git ignores")
+		}
+		return nil
 	}
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		file := filepath.Join(dir, filepath.FromSlash(name))
-		info, err := os.Stat(file)
+		info, err := os.Lstat(file)
+		if err != nil {
+			continue // removed
+		}
+		isLink := info.Mode()&fs.ModeSymlink != 0
+		if isLink {
+			if info, err = os.Stat(file); err != nil {
+				continue // a link to nothing
+			}
+		}
 		switch {
-		case err != nil: // removed, or a link to nothing
 		case info.Mode().IsRegular():
+			if isLink {
+				if ignored, err := t.ignores(file); err != nil {
+					return err
+				} else if ignored {
+					t.note(file, "it is a link to a file that git ignores")
+					continue
+				}
+			}
 			f(file)
-		case info.IsDir() && file != dir && !skip(file): // another repository, or a link
-			walk := func() error { return t.walkGit(file, skip, f) }
-			if link, err := os.Lstat(file); err == nil && !link.IsDir() {
+		case info.IsDir() && file != dir && m.hasDir(t, file): // another repository, or a link
+			walk := func() error { return t.walkGit(m, file, f) }
+			if isLink {
 				err = t.follow(file, walk)
 			} else {
 				err = walk()
@@ -462,29 +472,15 @@ func (t *tree) walkGit(dir string, skip func(dir string) bool, f func(file strin
 	return nil
 }
 
-// inRepository reports whether dir seems to be in a git repository.
-func inRepository(dir string) bool {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	for ; ; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return true
-		}
-		if dir == filepath.Dir(dir) {
-			return false
-		}
-	}
-}
-
-// walk calls f with the files in dir, but for those in the directories that skip reports.
-func (t *tree) walk(dir string, skip func(dir string) bool, f func(file string)) error {
+// walk calls f with the files in dir, but for those in the directories that are not part
+// of m, if it is not nil.
+func (t *tree) walk(m *treeModule, dir string, f func(file string)) error {
 	return load.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
 		case d.IsDir():
-			if file != dir && skip(file) {
+			if file != dir && m != nil && !m.hasDir(t, file) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -494,36 +490,55 @@ func (t *tree) walk(dir string, skip func(dir string) bool, f func(file string))
 		case err != nil: // a link to nothing
 		case info.Mode().IsRegular():
 			f(file)
-		case info.IsDir() && !skip(file):
-			return t.follow(file, func() error { return t.walk(file, skip, f) })
+		case info.IsDir() && (m == nil || m.hasDir(t, file)):
+			return t.follow(file, func() error { return t.walk(m, file, f) })
 		}
 		return nil
 	})
 }
 
+// maxLinks is how many links to directories there can be in the name of a file. With
+// several directories that have links to all the others, there is no end in practice.
+const maxLinks = 2
+
 // follow calls walk, which walks the directory that link, the name of a link, leads to. go
 // uses the packages in it if something imports them, and programs open the files. It does
 // not call it if that directory has the link, because it would not end.
 func (t *tree) follow(link string, walk func() error) error {
-	at, err := filepath.EvalSymlinks(filepath.Dir(link))
-	if err != nil {
-		return err
-	}
-	target, err := filepath.EvalSymlinks(link)
-	if err != nil {
-		return err
-	}
-	t.links = append(t.links, at)
+	target := realPath(link)
+	t.links = append(t.links, realPath(filepath.Dir(link)))
 	defer func() { t.links = t.links[:len(t.links)-1] }()
 	if slices.ContainsFunc(t.links, func(at string) bool { return isIn(target, at) }) {
-		fmt.Fprintf(t.e.stderr, "goty: %s is not in the copy: it is a link to a directory that has it\n", shortPath(t.e.workDir, link))
+		t.note(link, "it is a link to a directory that has it")
+		return nil
+	}
+	if len(t.links) > maxLinks {
+		t.note(link, fmt.Sprintf("it is a link that takes %d others to get to", maxLinks))
 		return nil
 	}
 	return walk()
 }
 
+// note tells why file is not in the copy, once for all the names that it has.
+func (t *tree) note(file, why string) {
+	real := filepath.Join(realPath(filepath.Dir(file)), filepath.Base(file))
+	if !t.noted[real] {
+		t.noted[real] = true
+		fmt.Fprintf(t.e.stderr, "goty: %s is not in the copy: %s\n", shortPath(t.e.workDir, file), why)
+	}
+}
+
+// realPath returns the name of a file without links, or name if there is none.
+func realPath(name string) string {
+	if real, err := filepath.EvalSymlinks(name); err == nil {
+		return real
+	}
+	return name // there are directories on Windows that it does not know how to follow
+}
+
 // modJSON is what goty reads of what go mod edit -json and go work edit -json print.
 type modJSON struct {
+	Go  string
 	Use []struct {
 		DiskPath string
 	}
@@ -559,15 +574,39 @@ func (e *exporter) modCommand(args ...string) ([]byte, error) {
 	return out, err
 }
 
-// modfileFlag returns the value of -modfile, or "".
-func (t *tree) modfileFlag() string {
-	return cmp.Or(goflagsValue(t.e.flags.list, "modfile"), goflagsValue(t.e.goflags, "modfile"))
+// flag returns the value of a build flag, or "".
+func (t *tree) flag(name string) string {
+	return cmp.Or(goflagsValue(t.e.flags.list, name), goflagsValue(t.e.goflags, name))
+}
+
+// usesVendor reports whether go uses the vendor directory of t.root. It does not use the
+// one of a module in a workspace, nor that of a workspace without it.
+func (t *tree) usesVendor() (bool, error) {
+	text, err := t.e.set.read(filepath.Join(t.root, "vendor", "modules.txt"))
+	if err != nil {
+		return false, nil
+	}
+	if mod := t.flag("mod"); mod != "" {
+		return mod == "vendor", nil
+	}
+	file := t.work
+	if file == "" {
+		file = t.modFile(t.modules[0])
+	}
+	mod, err := t.e.readMod(file)
+	if err != nil || mod.Go == "" || version.Compare("go"+mod.Go, "go1.14") < 0 {
+		return false, err
+	}
+	line, _, _ := strings.Cut(string(text), "\n")
+	notes, ok := strings.CutPrefix(strings.TrimSpace(line), "## ")
+	ofWork := ok && slices.ContainsFunc(strings.Split(notes, ";"), func(s string) bool { return strings.TrimSpace(s) == "workspace" })
+	return ofWork == (t.work != ""), nil
 }
 
 // modFile returns the file that is the go.mod of m: the one of -modfile, if there is one.
 func (t *tree) modFile(m *treeModule) string {
-	file := t.modfileFlag()
-	if file == "" || t.work != "" || m.path == "" {
+	file := t.flag("modfile")
+	if file == "" || t.work != "" || !m.main {
 		return filepath.Join(m.dir, "go.mod")
 	}
 	if !filepath.IsAbs(file) {
@@ -599,7 +638,7 @@ func (t *tree) findReplaced() error {
 		}
 		for _, r := range mod.Replace {
 			if target, ok := t.localDir(dir, r.New.Path, r.New.Version); ok {
-				t.add(target, "", r.Old.Path)
+				t.add(target, r.Old.Path, r.Old.Path, false)
 			}
 		}
 		return nil
@@ -619,7 +658,7 @@ func (t *tree) findReplaced() error {
 // workspace, with the directories of the other modules in the copy.
 func (t *tree) modFiles() error {
 	for _, m := range t.modules {
-		if m.path == "" {
+		if !m.main {
 			continue
 		}
 		name := path.Join(m.to, "go.mod")
@@ -740,11 +779,7 @@ func slashRel(dir, file string) string {
 // contains reports whether file is dir, or is in it, also if there are links in their
 // names or the file system does not tell upper from lower case.
 func contains(dir, file string) bool {
-	real, err := filepath.EvalSymlinks(file)
-	if err != nil {
-		real = file
-	}
-	for _, file := range []string{file, real} {
+	for _, file := range []string{file, realPath(file)} {
 		for ; ; file = filepath.Dir(file) {
 			if sameFile(dir, file) {
 				return true
