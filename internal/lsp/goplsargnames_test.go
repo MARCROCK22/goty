@@ -182,6 +182,14 @@ func Other(host string, timeout int) error { return nil }
 		s.edit("use.gty", "\t"+code+"\n", "\t"+line+"\n")
 	}
 
+	// What gopls writes goes to where the argument is, not to what comes next in
+	// the translation, which has them in the order of the parameters.
+	s.edit("use.gty", "p.Open(wait: true, size: 4)", "p.")
+	if !s.accept("use.gty", "port: p.|, host", "Open") || !strings.Contains(s.texts["use.gty"], "(port: p.Open(), host: \"b\")\n") {
+		t.Errorf("accepting Open: %s", s.texts["use.gty"])
+	}
+	s.edit("use.gty", "p.Open()", "p.Open(wait: true, size: 4)")
+
 	// The hints for what an argument is.
 	var hints []struct {
 		Position position
