@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -338,7 +339,16 @@ type generator struct {
 
 func (g *generator) program(n int) string {
 	var b strings.Builder
-	b.WriteString(semanticsPrelude)
+	prelude := semanticsPrelude
+	if runtime.GOOS == "windows" {
+		// Calling a method of a nil Sh is a fault, that Run recovers from. On
+		// CPUs with AMX, that can corrupt the heap: go.dev/issue/81238.
+		prelude = strings.Replace(prelude, "2 => Sh.Em, _ => nil }", "_ => Sh.Em }", 1)
+		if prelude == semanticsPrelude {
+			panic("sh can be nil")
+		}
+	}
+	b.WriteString(prelude)
 	b.WriteString("var Funcs = []func(int, bool) (int, error){")
 	for i := range n {
 		fmt.Fprintf(&b, "F%d, ", i)
