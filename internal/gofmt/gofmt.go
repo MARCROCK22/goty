@@ -201,6 +201,7 @@ func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []
 			warning = "rewrite ignored for incomplete programs"
 		}
 	}
+	file.SetEnumTypes()
 	ast.SortImports(file.Fset, file.AST)
 	if f.opts.Simplify {
 		simplify(file.AST)

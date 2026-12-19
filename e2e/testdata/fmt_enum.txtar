@@ -11,6 +11,8 @@ enum Level uint8{Debug=1;Info
 // Warn is bad.
 Warn}
 
+enum Season{Winter;Summer}
+
 enum Shape{
 Circle(r float64) // round
 Rect(w,h float64)
@@ -46,6 +48,8 @@ enum Level uint8 {
 	Warn
 }
 
+enum Season int { Winter, Summer }
+
 enum Shape {
 	Circle(r float64) // round
 	Rect(w, h float64)
@@ -54,9 +58,9 @@ enum Shape {
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r) if r > 0 => 3 * r * r,
-		Rect(w, h)         => w * h,
-		Circle, Empty      => 0,
+		Circle(r float64) if r > 0 => 3 * r * r,
+		Rect(w, h float64)         => w * h,
+		Circle, Empty              => 0,
 	}
 }
 

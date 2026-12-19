@@ -1,9 +1,11 @@
-# The standard input has no package, so there are no types for it.
+# The standard input has no package, so it gets only the types that its text
+# gives.
 goty fmt -
 -- stdin --
 package p
 
 var f func(int) int = x=>x
+enum Level { Debug, Info }
 -- go.mod --
 module example.com/m
 
@@ -12,3 +14,5 @@ go 1.27
 package p
 
 var f func(int) int = x => x
+
+enum Level int { Debug, Info }

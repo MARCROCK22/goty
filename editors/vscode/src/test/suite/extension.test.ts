@@ -14,6 +14,42 @@ suite('goty', () => {
 		assert.strictEqual(doc.languageId, 'goty');
 	});
 
+	test('the syntax of goty has its colors', async () => {
+		const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>(
+			'_workbench.captureSyntaxTokens',
+			file('colors.gty'),
+		);
+		// What each word is, the first time that it comes after a text. The
+		// tokens do not say where the lines end.
+		const scope = (after: string, word: string): string => {
+			let text = '';
+			for (const { c, t } of tokens) {
+				if (text.includes(after.replace(/\s/g, '')) && c.trim() === word) {
+					return t.split(' ').at(-1) ?? '';
+				}
+				text += c.replace(/\s/g, '');
+			}
+			return '';
+		};
+		for (const [after, word, want] of [
+			['enum', 'event', 'entity.name.type.gty'],
+			['event', 'int', 'storage.type.numeric.go'],
+			['key = (', 'u', 'variable.parameter.go'],
+			['key = (u ', 'user', 'entity.name.type.go'],
+			['key = (u user)', 'string', 'storage.type.string.go'],
+			['key = (u user)', '=>', 'keyword.operator.arrow.gty'],
+			['pair = (a, b ', 'user', 'entity.name.type.go'],
+			['pair = (a, b user) (', 'x', 'variable.parameter.go'],
+			['pair = (a, b user) (x int, err ', 'error', 'storage.type.error.go'],
+			['return ', 'match', 'keyword.control.match.gty'],
+			['match f { point(at ', 'user', 'entity.name.type.go'],
+			['=> at, (', 'other', 'variable.parameter.go'],
+			['=> at, (other ', 'figure', 'entity.name.type.go'],
+		]) {
+			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
+		}
+	});
+
 	test('a .gty file nobody opened gets its errors', async () => {
 		const diags = await waitFor('diagnostics on bad/bad.gty', () => {
 			const d = vscode.languages.getDiagnostics(file('bad/bad.gty'));

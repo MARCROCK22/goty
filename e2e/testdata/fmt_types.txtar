@@ -1,6 +1,6 @@
-# goty fmt writes the types that goty infers: those of the parameters of lambdas
-# and the type arguments of generic enums, also if another package declares them.
-# It leaves the ones that the file cannot say, and does not change the imports.
+# goty fmt writes the types that goty infers, also if another package declares
+# them. It leaves the ones that the file cannot say, and does not change the
+# imports.
 goty fmt ./...
 -- go.mod --
 module example.com/m
@@ -80,9 +80,46 @@ func Test(t *testing.T) {
 -- done.gty --
 package m
 
-var _ = slicesIndex([]string{}, (s string) => s == "")
+var _ = slicesIndex([]string{}, (s string) bool => s == "")
 
 func slicesIndex[T any](xs []T, f func(T) bool) int { return 0 }
+-- all.gty --
+package m
+
+import (
+	"strconv"
+
+	"example.com/m/opt"
+)
+
+enum Level { Debug, Info }
+
+enum Shape { Circle(r float64); Rect(w, h float64); Owned(by *User, parts []Shape) }
+
+func apply[T, R any](x T, f func(T) (R, error)) (R, error) { return f(x) }
+
+func all(s Shape, n int, texts ...string) (string, error) {
+	area := match s {
+		Circle(r) if r > 1 => r * r,
+		Rect(w, h) => w * h,
+		Owned(by, _) if by.Name == "" => 1,
+		o => match o { Circle(r) => r, _ => 0 },
+	}
+	sign := if n < 0 { -1 } else { 1 }
+	var name, level = match n { 0 => "zero", m => strconv.Itoa(m) }, Level.Info
+	var op = if n > 0 { (x int) => x + n } else { (x int) => x }
+	if x := if n > 1 { 1 } else { 2 }; x > 1 { // there is no place for the type of x
+		return "", nil
+	}
+	parse := (s string) => { return strconv.Atoi(s) }
+	m := apply("1", s => { return parse(s)? "parse", nil })?
+	first := if len(texts) > 0 { opt.Option.Some(texts[0]) } else { opt.Option.None }
+	return match first {
+		Some(text) if m > 0 => text
+		None if level == Level.Info => name
+		_ => strconv.Itoa(int(area) + op(sign))
+	}, nil
+}
 -- errors/errors.gty --
 package errors
 
@@ -100,6 +137,7 @@ var d = apply(x => x + 1)
 -- match/stdout --
 ^a\.gty$
 ^a_test\.gty$
+^all\.gty$
 ^errors/errors\.gty$
 ^errors/other\.gty$
 ^opt/opt\.gty$
@@ -114,8 +152,8 @@ import (
 )
 
 func Sort(users []User) {
-	slices.SortFunc(users, (a, b User) => len(a.Name) - len(b.Name))
-	slices.IndexFunc(users, (u User) => {
+	slices.SortFunc(users, (a, b User) int => len(a.Name) - len(b.Name))
+	slices.IndexFunc(users, (u User) bool => {
 		return u.Name == ""
 	})
 	Conns(users, c => c.VerifyHostname("x") == nil)
@@ -124,7 +162,7 @@ func Sort(users []User) {
 }
 
 func Find(users []User, name string) opt.Option[User] {
-	i := slices.IndexFunc(users, (u User) => u.Name == name)
+	i := slices.IndexFunc(users, (u User) bool => u.Name == name)
 	return if i < 0 { opt.Option[User].None } else { opt.Option[User].Some(users[i]) }
 }
 
@@ -142,7 +180,7 @@ enum Option[T any] { Some(value T); None }
 
 type Maybe[T any] = Option[T]
 
-func (o Option[T]) Or(def T) T { return match o { Some(v) => v, None => def } }
+func (o Option[T]) Or(def T) T { return match o { Some(v T) => v, None => def } }
 
 func Of[T any](x T, ok bool) Option[T] { return if ok { Option[T].Some(x) } else { Option[T].None } }
 -- after/a_test.gty --
@@ -156,7 +194,7 @@ import (
 )
 
 func Test(t *testing.T) {
-	if slices.ContainsFunc([]m.User{{Name: "a"}}, (u m.User) => u.Name == "b") {
+	if slices.ContainsFunc([]m.User{{Name: "a"}}, (u m.User) bool => u.Name == "b") {
 		t.Error("b")
 	}
 }
@@ -166,11 +204,48 @@ package errors
 func apply(f func(int) int) int { return f(1) }
 
 var (
-	a = apply((x int) => x + wrong)
+	a = apply((x int) int => x + wrong)
 	b = wrong(x => x)
-	c = apply((x int) => "")
+	c = apply((x int) int => "")
 )
 -- after/errors/other.gty --
 package errors
 
-var d = apply((x int) => x + 1)
+var d = apply((x int) int => x + 1)
+-- after/all.gty --
+package m
+
+import (
+	"strconv"
+
+	"example.com/m/opt"
+)
+
+enum Level int { Debug, Info }
+
+enum Shape { Circle(r float64); Rect(w, h float64); Owned(by *User, parts []Shape) }
+
+func apply[T, R any](x T, f func(T) (R, error)) (R, error) { return f(x) }
+
+func all(s Shape, n int, texts ...string) (string, error) {
+	var area float64 = match s {
+		Circle(r float64) if r > 1                  => r * r,
+		Rect(w, h float64)                          => w * h,
+		Owned(by *User, _ []Shape) if by.Name == "" => 1,
+		(o Shape) => match o { Circle(r float64) => r, _ => 0 },
+	}
+	var sign int = if n < 0 { -1 } else { 1 }
+	var name, level = match n { 0 => "zero", (m int) => strconv.Itoa(m) }, Level.Info
+	var op func(x int) int = if n > 0 { (x int) int => x + n } else { (x int) int => x }
+	if x := if n > 1 { 1 } else { 2 }; x > 1 { // there is no place for the type of x
+		return "", nil
+	}
+	parse := (s string) (int, error) => { return strconv.Atoi(s) }
+	m := apply("1", (s string) (int, error) => { return parse(s)? "parse", nil })?
+	var first opt.Option[string] = if len(texts) > 0 { opt.Option[string].Some(texts[0]) } else { opt.Option[string].None }
+	return match first {
+		Some(text string) if m > 0  => text,
+		None if level == Level.Info => name,
+		_                           => strconv.Itoa(int(area) + op(sign)),
+	}, nil
+}

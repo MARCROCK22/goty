@@ -19,4 +19,4 @@ package main
 var _ = apply(x => x)
 -- match/stdout --
 ^-func main\(\) \{ println\(apply\(x => x \+ 1\), Option\.Some\(1\) == nil\) \}$
-^\+func main\(\) \{ println\(apply\(\(x int\) => x \+ 1\), Option\[int\]\.Some\(1\) == nil\) \}$
+^\+func main\(\) \{ println\(apply\(\(x int\) int => x \+ 1\), Option\[int\]\.Some\(1\) == nil\) \}$

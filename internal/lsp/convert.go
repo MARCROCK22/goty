@@ -196,20 +196,20 @@ func (c *errorCheck) callReturnsError(info *types.Info) bool {
 	}
 }
 
-// function returns the innermost function around the code, with its type, which
-// a lambda does not have, and its body.
-func (c *errorCheck) function() (fn ast.Node, typ *ast.FuncType, body ast.Node) {
+// function returns the innermost function around the code, with its results, if
+// it says them, and its body.
+func (c *errorCheck) function() (fn ast.Node, results *ast.FieldList, body ast.Node) {
 	for _, n := range slices.Backward(c.stack) {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
-			return n.Type, n.Type, n.Body
+			return n.Type, n.Type.Results, n.Body
 		case *ast.FuncLit:
-			return n, n.Type, n.Body
+			return n, n.Type.Results, n.Body
 		case *ast.LambdaExpr:
 			if n.X != nil {
-				return n, nil, n.X
+				return n, n.Results, n.X
 			}
-			return n, nil, n.Body
+			return n, n.Results, n.Body
 		}
 	}
 	return nil, nil, nil
@@ -218,16 +218,16 @@ func (c *errorCheck) function() (fn ast.Node, typ *ast.FuncType, body ast.Node) 
 // results returns the types of the results of the function around the code, or
 // nil if the last one is not an error.
 func (c *errorCheck) results(info *types.Info) (list []types.Type) {
-	fn, typ, _ := c.function()
-	if lambda, ok := fn.(*ast.LambdaExpr); ok {
+	fn, results, _ := c.function()
+	if lambda, ok := fn.(*ast.LambdaExpr); ok && results == nil {
 		// What the lambda is assigned to must say that there is an error.
 		want, sig := info.Lambdas[lambda], signature(info, lambda)
 		if want == nil || sig == nil || !endsInError(tupleTypes(want.Results())) {
 			return nil
 		}
 		list = tupleTypes(sig.Results())
-	} else if typ != nil && typ.Results != nil {
-		for _, f := range typ.Results.List {
+	} else if results != nil {
+		for _, f := range results.List {
 			list = append(list, slices.Repeat([]types.Type{info.TypeOf(f.Type)}, max(1, len(f.Names)))...)
 		}
 	}
@@ -318,8 +318,8 @@ func isZero(info *types.Info, e ast.Expr, t types.Type) bool {
 func (c *errorCheck) canDrop(info *types.Info, err *types.Var) bool {
 	start, end, listEnd := c.assign.Pos(), c.check.End(), c.list[len(c.list)-1].End()
 	isNew := info.Defs[c.err().(*ast.Ident)] != nil
-	fn, typ, body := c.function()
-	isResult := typ != nil && typ.Results != nil && typ.Results.Pos() <= err.Pos() && err.Pos() < typ.Results.End()
+	fn, results, body := c.function()
+	isResult := results != nil && results.Pos() <= err.Pos() && err.Pos() < results.End()
 	isParam := !isResult && err.Pos() < body.Pos()
 	if err.Pos() < fn.Pos() || err.Pos() > body.End() {
 		return false // another function can read it

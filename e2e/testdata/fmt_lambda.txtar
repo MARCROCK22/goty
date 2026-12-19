@@ -1,4 +1,4 @@
-# goty fmt formats lambdas, and writes the types of their parameters.
+# goty fmt formats lambdas, and writes their types.
 goty fmt -d .
 exit 1
 -- go.mod --
@@ -21,9 +21,9 @@ func Sort(users []User) {
 }
 -- match/stdout --
 ^-	slices\.SortFunc\(users, \( a,b \)=>a\.Age-b\.Age\)$
-^\+	slices\.SortFunc\(users, \(a, b User\) => a\.Age - b\.Age\)$
-^\+	slices\.SortFunc\(users, \(a, b User\) => \{ return a\.Age - b\.Age \}\)$
-^\+	slices\.IndexFunc\(users, \(u User\) => u\.Age > 18\)$
-^\+	slices\.IndexFunc\(users, \(u User\) => \{$
+^\+	slices\.SortFunc\(users, \(a, b User\) int => a\.Age - b\.Age\)$
+^\+	slices\.SortFunc\(users, \(a, b User\) int => \{ return a\.Age - b\.Age \}\)$
+^\+	slices\.IndexFunc\(users, \(u User\) bool => u\.Age > 18\)$
+^\+	slices\.IndexFunc\(users, \(u User\) bool => \{$
 ^\+		return u\.Age > 18$
 ^\+	\}\)$

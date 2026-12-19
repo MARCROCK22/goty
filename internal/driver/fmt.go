@@ -24,7 +24,9 @@ the .go files: it rewrites them and prints the names of the ones it changes. It
 also takes files, from any directory, and - for the standard input.
 
 In .gty files, it also writes the types that goty infers and the file can say:
-those of the parameters of lambdas, and the type arguments of generic enums.
+those of the parameters and the results of lambdas, of the variables in patterns
+and of those with the value of an if or match expression, the type arguments of
+generic enums, and the type of enums without data.
 
 With any of these flags, as gofmt's, it does only what they say:
   -l  print the names of the files whose format would change

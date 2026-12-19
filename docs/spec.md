@@ -386,7 +386,7 @@ is or with a context in front of it, and nothing uses `err` later.
 ## Enums
 
 ```go
-enum Level { Debug, Info, Warn, Error }
+enum Level int { Debug, Info, Warn, Error }
 
 enum Opcode uint8 {
 	Nop = 0x90
@@ -446,8 +446,9 @@ Separator    = "," | ";" | newline .
 If no variant has data, the enum is an integer type, and its variants are
 constants of it:
 
-- The type is `int`, or the one after the name of the enum, which must be an
-  integer type: `enum Opcode uint8 { ... }`.
+- The type is the one after the name of the enum, which must be an integer type:
+  `enum Opcode uint8 { ... }`. Without one, `enum Level { ... }`, it is `int`, and
+  [`goty fmt` writes it](#types-that-goty-fmt-writes).
 - The values are 0, 1, 2... in the order of the declaration. Or all the variants
   have a value, a constant that fits in the type; two cannot have the same one.
   The value can use other variants, as in `Int = Opcode.Ret + 1`, and `iota`, which
@@ -560,7 +561,8 @@ Besides those of Go for what is in the declaration:
 | `the name of a variant must begin with an upper case letter: ...`, `the name of the data of a variant must begin with a letter that has upper case: ...` | |
 | `variant V must have a value, as others of E do` | Only some variants have a value. |
 | `variants V and W have the same value, ...` | |
-| `the type of an enum must be an integer type, not T`, `an enum with data cannot have a type` | |
+| `the type of an enum must be an integer type, not T` | |
+| `an enum with data cannot have a type` | Also if a variant gets data after `goty fmt` wrote the type `int`: the type goes away then. |
 | `an enum without data cannot have type parameters` | |
 | `the data x of V has the name of a method of E: in Go, it is the field X` | |
 | `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .gty file`, `a method M of E cannot be in a test file: ...` | |
@@ -622,8 +624,9 @@ to the last, and evaluates the arm of the first one that has the value.
 Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" Expression "{" Arm { Separator Arm } [ Separator ] "}" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | identifier | Variant [ "(" Name { "," Name } ")" ] | Expression .
+Pattern   = "_" | identifier | "(" Name Type ")" | Variant [ "(" Variables ")" ] | Expression .
 Variant   = [ EnumName "." ] identifier .
+Variables = Name { "," Name } | Name { "," Name } Type { "," Name { "," Name } Type } .
 Name      = identifier | "_" .
 ```
 
@@ -647,12 +650,21 @@ Name      = identifier | "_" .
 | `_` | any value |
 | `x`, a name that begins with a lower case letter and that is neither a constant nor `nil` | any value, which is the variable `x` in the arm |
 | `Warn`, `Level.Warn` | that variant of the enum that the value is. The name of the enum is not necessary. |
+| `(x T)` | the same, with the type of the variable. It can have any name here. |
 | `Circle(r)`, `Rect(w, _)` | that variant, whose data are variables in the arm, all of them in order; `_` for one that is not necessary |
+| `Circle(r float64)`, `Rect(w, _ float64)` | the same, with the types of the variables, as the parameters of a function have them |
 | `Circle`, for a variant with data | that variant, whatever its data are |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `nil` | `nil`, if the value can be it |
 
 - An arm with several patterns has the values of all of them, and no variables.
+- The types of the variables are optional: either all the variables of a pattern have
+  one, or none has. They are there for who reads the code, and they change nothing:
+  the type must be the one that the variable has without it, and not another one to
+  which the value could be assigned. [`goty fmt` writes them](#types-that-goty-fmt-writes).
+- `(a * b)` and `T(a * b)`, when they are the only pattern of the arm, are a variable
+  `a` whose type is a pointer, `*b`. To compare with the product of two constants,
+  write it without parentheses, `a * b`, or with the conversion around, `T((a * b))`.
 - After an `if`, the guard is a condition on the values of the pattern: if it is
   false, the next arms have their chance.
 - The variables of a pattern must be used, as any variable of Go.
@@ -734,6 +746,10 @@ Besides those of Go for what is in it:
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
 | `a pattern can only give names to the data of a variant: to compare them, use a guard` | `Circle(2)` |
 | `a pattern with variables must be the only one of its arm: x` | |
+| `x has type T, not U` | The type of a variable in a pattern is not its type. |
+| `missing type of x` | `Circle(r float64, x)` |
+| `a value can have only one variable in a pattern` | `(a, b int)` |
+| `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
 | `non-boolean guard in match expression` | |
 | `duplicate pattern V in match expression` | |
@@ -767,29 +783,36 @@ double := (x int) => x * 2
 ```
 
 A lambda is a function literal without `func`, `return` and the types that its place
-already says. Those of its parameters are optional, but it is better if they are there
-for who reads the code, so [`goty fmt` writes them](#types-that-goty-fmt-writes):
+already says. Those of its parameters and of its results are optional, but it is
+better if they are there for who reads the code, so
+[`goty fmt` writes them](#types-that-goty-fmt-writes):
 
 ```go
-slices.SortFunc(users, (a, b User) => cmp.Compare(a.Age, b.Age))
-names := Map(users, (u User) => u.Name)
+slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))
+names := Map(users, (u User) string => u.Name)
 
 http.HandleFunc("/health", (w http.ResponseWriter, r *http.Request) => {
 	w.WriteHeader(http.StatusOK)
 })
+
+double := (x int) int => x * 2
 ```
 
 ### Syntax
 
 ```ebnf
 Operand = /* those of Go */ | Lambda .
-Lambda  = ( identifier | "(" [ Names | ParameterList [ "," ] ] ")" ) "=>" ( Expression | Block ) .
+Lambda  = ( identifier | "(" [ Names ] ")" | Parameters [ Result ] ) "=>" ( Expression | Block ) .
 Names   = identifier { "," identifier } [ "," ] .
 ```
 
 - The parameters have all a type, as those of a function, or none has it. With
   only one, without a type, the parentheses are optional; with none, it is `() =>`.
   `_` is a parameter that is not necessary.
+- The results go between the parameters and the `=>`, as those of a function, with or
+  without names: `(s string) (int, error) => strconv.Atoi(s)`. They can be there only
+  if the parameters have their types, or if there are none: `() error => f()`. A
+  lambda that gives nothing back says nothing there.
 - The body is an expression, whose value is the result, or a block, in which
   `return` gives the results as in any function. In a lambda that gives nothing back,
   the expression is one that can be a statement, such as a call:
@@ -840,10 +863,12 @@ around it. Its type comes from its place:
    an interface, such as `any`.
 
 A lambda that says the types of its parameters has them, and its place only gives it
-the type of the results.
+the type of the results. One that says those of its results too has the type that it
+says, like a function literal, wherever it is.
 
-A [`?`](#-return-the-error) in a lambda returns from it, so its place has to say
-that it returns an error: `g.Go(() => { upload(f)?; return nil })`. A lambda with
+A [`?`](#-return-the-error) in a lambda returns from it, so its place or the lambda
+has to say that it returns an error: `g.Go(() => { upload(f)?; return nil })`,
+`load := () error => { upload(f)?; return nil }`. A lambda with
 a single expression returns all the values of a call, as `return f(x)` does:
 `MapErr(words, w => strconv.Atoi(w))`.
 
@@ -894,12 +919,14 @@ Besides those of Go for a function:
 | `the lambda has 1 parameter, but T has 2 (use _ for one that is not necessary)` | |
 | `cannot use x => ..., a function, as T value` | `T` is not a function type. |
 | `a parameter of a lambda must have a name` | `(a, []int) => 1` |
+| `the parameters of a lambda must have types if its results have` | `(a) int => 1` |
+| `a lambda without results cannot have ()` | `(a int) () => {}` |
 | `a statement in a lambda must be in {}` | `() => return` |
 | `cannot infer the type that the lambda returns from nil` | Only `nil` says the type of the result. |
 | `cannot infer the type that the lambda returns, because it never does` | The generic function needs to know it, and the lambda only has a `panic` or a loop. |
 | `the lambda returns values of different types: T and U` | |
 | `the return statements of the lambda have a different number of values: 1 and 2` | |
-| `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | |
+| `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | The lambda can also say that its last result is an `error`. |
 | `cannot name the type of the parameter x, T: ...; in Go, a function literal needs it` | Its type has names that the file cannot write, such as a type that another package does not export. |
 
 ### Coverage
@@ -923,16 +950,24 @@ too.
 The types that goty infers are optional. `goty fmt` writes them where the syntax has a
 place for them, and so does the editor when it formats a `.gty` file:
 
-| Written | Formatted |
-|---|---|
-| `u => u.Name`, `(u) => u.Name` | `(u User) => u.Name` |
-| `(a, b) => a.Age - b.Age` | `(a, b User) => a.Age - b.Age` |
-| `(w, _) => { ... }` | `(w http.ResponseWriter, _ *http.Request) => { ... }` |
-| `Option.Some(1)` | `Option[int].Some(1)` |
-| `return Option.None` | `return Option[User].None` |
+| | Written | Formatted |
+|---|---|---|
+| Parameters of a lambda | `(w, _) => { ... }` | `(w http.ResponseWriter, _ *http.Request) => { ... }` |
+| and its results | `u => u.Name` | `(u User) string => u.Name` |
+| | `(a, b User) => a.Age - b.Age` | `(a, b User) int => a.Age - b.Age` |
+| Variables of a pattern | `Circle(r) => r * r` | `Circle(r float64) => r * r` |
+| | `Rect(w, _) => w` | `Rect(w, _ float64) => w` |
+| | `n if n > 2 => n` | `(n int) if n > 2 => n` |
+| Variable with the value of an `if` or a `match` | `x := if c { 1 } else { 2 }` | `var x int = if c { 1 } else { 2 }` |
+| | `var s = match l { ... }` | `var s string = match l { ... }` |
+| Type arguments of an enum | `Option.Some(1)` | `Option[int].Some(1)` |
+| | `return Option.None` | `return Option[User].None` |
+| Type of an enum without data | `enum Level { Low, High }` | `enum Level int { Low, High }` |
 
-The patterns of a `match` have no type arguments, and `x := if c { a } else { b }`
-declares `x` as any `:=` does, so there is nothing to write in them.
+There is no place for the type of a variable in the header of a statement, as in
+`if x := match y { ... }; x > 0 {`, or for that of one among several, so they stay as
+they are. So does what Go would infer: the `data` of `data := os.ReadFile(path)?` has
+the type of a result of the call, as any variable of Go.
 
 Formatting does not change what the code does, nor the rest of the file. A type is not
 written if:
@@ -942,14 +977,15 @@ written if:
   not add imports.
 - It would take several lines: a `struct` with some fields, or an `interface` with
   some methods, that has no name. Writing all of it again does not help to read.
-- With it, the code would be another. In `if c { (x int) => 0.5 } else { x => 1 }`, the
-  second lambda returns a `float64` because the first one does, and with its type it
-  would return an `int`. goty checks the package again with the types and compares the
-  translations.
+- With it, the code would be another. In an `any`, a lambda in a branch of an `if` can
+  have the type `Op` of the other one, declared as `func(int) int`, and with its types
+  it would be a `func(int) int`. goty checks the package again with the types and
+  compares the translations.
 - goty does not know it. The standard input (`goty fmt -`) has no package, files that
   the build constraints exclude are in none, and the package may have errors. The
   rest of the types are written, also in a file with type errors. With syntax errors,
-  a file is not formatted.
+  a file is not formatted. Only the type of an enum is always written: it is `int`,
+  unless the file declares something else with that name.
 
 The types are the ones for the system that `goty fmt` runs in, or that `GOOS` and
 `GOARCH` say. They matter only if the type of something is another one in each system,

@@ -206,11 +206,11 @@ func TestGoplsLambdaFormat(t *testing.T) {
 	s.open(use)
 	s.wait(use)
 	if got, want := s.format(use), []string{
-		"return slices.IndexFunc(users, (u User) => u.ID == id)",
-		"slices.SortFunc(users, (a, b User) => cmp.Compare(a.Name, b.Name))",
-		"titles := lib.Map(users, (u User) => u.Title())",
+		"return slices.IndexFunc(users, (u User) bool => u.ID == id)",
+		"slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Name, b.Name))",
+		"titles := lib.Map(users, (u User) string => u.Title())",
 		`http.HandleFunc("/", (w http.ResponseWriter, r *http.Request) => {`,
-		"nums, err := lib.MapErr(titles, (s string) => {",
+		"nums, err := lib.MapErr(titles, (s string) (int, error) => {",
 	}; !slices.Equal(got, want) {
 		t.Errorf("formatting changes %q, want %q", got, want)
 	}
@@ -220,7 +220,7 @@ func TestGoplsLambdaFormat(t *testing.T) {
 	}
 
 	// With errors, what is known is there.
-	s.edit(use, "(u User) => u.Title()", "u  => u.Title() + x")
+	s.edit(use, "(u User) string => u.Title()", "u  => u.Title() + x")
 	s.wait(use, "use.gty:28:x: undefined: x")
 	if got, want := s.format(use), []string{"titles := lib.Map(users, (u User) => u.Title() + x)"}; !slices.Equal(got, want) {
 		t.Errorf("formatting a file with errors changes %q, want %q", got, want)

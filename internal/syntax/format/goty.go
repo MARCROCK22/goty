@@ -2,6 +2,7 @@ package format
 
 import (
 	"go/token"
+	"slices"
 
 	"goty/internal/syntax/ast"
 	"goty/internal/syntax/parser"
@@ -46,4 +47,41 @@ func (f *File) Complete() bool { return f.sourceAdj == nil }
 // Bytes returns the source of f.AST in gofmt style.
 func (f *File) Bytes() ([]byte, error) {
 	return format(f.Fset, f.AST, f.sourceAdj, f.indentAdj, f.src, config)
+}
+
+// SetEnumTypes writes in f the type of the enums that do not say it, int. The
+// ones with data have none.
+func (f *File) SetEnumTypes() {
+	if slices.ContainsFunc(f.AST.Decls, declaresInt) {
+		return // int is something else
+	}
+	for _, d := range f.AST.Decls {
+		if d, ok := d.(*ast.EnumDecl); ok && d.Type == nil && d.TypeParams == nil && !d.HasData() {
+			d.Type = &ast.Ident{NamePos: d.Name.End(), Name: "int"}
+		}
+	}
+}
+
+// declaresInt reports whether d declares something called int.
+func declaresInt(d ast.Decl) bool {
+	is := func(name *ast.Ident) bool { return name != nil && name.Name == "int" }
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		return d.Recv == nil && is(d.Name)
+	case *ast.EnumDecl:
+		return is(d.Name)
+	case *ast.GenDecl:
+		return slices.ContainsFunc(d.Specs, func(s ast.Spec) bool {
+			switch s := s.(type) {
+			case *ast.ImportSpec:
+				return is(s.Name)
+			case *ast.TypeSpec:
+				return is(s.Name)
+			case *ast.ValueSpec:
+				return slices.ContainsFunc(s.Names, is)
+			}
+			return false
+		})
+	}
+	return false
 }

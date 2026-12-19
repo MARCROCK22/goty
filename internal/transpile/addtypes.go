@@ -14,12 +14,14 @@ import (
 //
 //	slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))
 //	o := Option.Some(1)
+//	n := match o { Some(v) => v, None => 0 }
 //
-//	slices.SortFunc(users, (a, b User) => cmp.Compare(a.Age, b.Age))
+//	slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))
 //	o := Option[int].Some(1)
+//	var n int = match o { Some(v int) => v, None => 0 }
 
 // LacksTypes reports whether the types of the package may give f some that it
-// does not say: whether there are lambdas with parameters without types, or what
+// does not say: whether there is a place for one where goty infers it, or what
 // may be a variant of an enum without its type arguments. generic has the names
 // of the generic enums.
 func (f *Source) LacksTypes(generic map[string]bool) bool {
@@ -30,15 +32,92 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			lacks = lacks || hasUntypedParams(n)
+			lacks = lacks || !hasParamTypes(n) || n.Results == nil && mayReturn(n)
+		case *ast.Arm:
+			lacks = lacks || hasUntypedVars(n)
+		case *ast.ValueSpec:
+			lacks = lacks || untypedVar(n) != nil
 		case *ast.SelectorExpr:
 			if name := enumName(n.X); name != nil {
 				lacks = lacks || generic[name.Name]
 			}
+		default:
+			lacks = lacks || len(definitions(n)) > 0
 		}
 		return !lacks
 	})
 	return lacks
+}
+
+// mayReturn reports whether e can give back some value, as far as its syntax
+// says.
+func mayReturn(e *ast.LambdaExpr) bool {
+	if e.X != nil {
+		return true
+	}
+	returns := false
+	ast.Inspect(e.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.ReturnStmt:
+			returns = returns || n.Results != nil
+		}
+		return !returns
+	})
+	return returns
+}
+
+// hasUntypedVars reports whether the pattern of a may have variables without
+// types.
+func hasUntypedVars(a *ast.Arm) bool {
+	if len(a.Patterns) != 1 {
+		return false
+	}
+	isVar := func(x ast.Expr) bool {
+		id, ok := x.(*ast.Ident)
+		return ok && id.Name != "_"
+	}
+	if call, ok := a.Patterns[0].(*ast.CallExpr); ok {
+		return slices.ContainsFunc(call.Args, isVar)
+	}
+	if !isVar(a.Patterns[0]) {
+		return false
+	}
+	name := a.Patterns[0].(*ast.Ident).Name
+	return !token.IsExported(name) && name != "nil" && name != "true" && name != "false"
+}
+
+// untypedVar returns the variable that s declares without a type, if it is one
+// with the value of an if or match expression, or nil.
+func untypedVar(s *ast.ValueSpec) *ast.Ident {
+	if s.Type != nil || len(s.Names) != 1 || len(s.Values) != 1 || branching(s.Values[0]) == nil || s.Names[0].Name == "_" {
+		return nil
+	}
+	return s.Names[0]
+}
+
+// definitions returns the statements among those in n, if it has a list of them,
+// that are like the declaration of an untypedVar.
+func definitions(n ast.Node) []*ast.AssignStmt {
+	var list []ast.Stmt
+	switch n := n.(type) {
+	case *ast.BlockStmt:
+		list = n.List
+	case *ast.CaseClause:
+		list = n.Body
+	case *ast.CommClause:
+		list = n.Body
+	}
+	var found []*ast.AssignStmt
+	for _, s := range list {
+		if s, ok := s.(*ast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) == 1 && len(s.Rhs) == 1 && branching(s.Rhs[0]) != nil {
+			if _, ok := s.Lhs[0].(*ast.Ident); ok {
+				found = append(found, s)
+			}
+		}
+	}
+	return found
 }
 
 // GenericEnums returns the names of the generic enums that f declares.
@@ -52,10 +131,6 @@ func (f *Source) GenericEnums() []string {
 		}
 	}
 	return names
-}
-
-func hasUntypedParams(e *ast.LambdaExpr) bool {
-	return len(e.Params.List) > 0 && e.Params.List[0].Type == nil
 }
 
 // enumName returns the name of the enum in x.V, if x can denote one and has no
@@ -72,18 +147,18 @@ func enumName(x ast.Expr) *ast.Ident {
 	return nil
 }
 
-// An addition is what gives a lambda, or a variant of an enum, its types.
+// An addition is what gives something its types.
 type addition []insertion
 
 // An insertion is text to write at an offset of the source.
 type insertion struct {
 	at   int
 	text string
+	in   int // how many bytes of the source it takes the place of
 }
 
-// AddTypes returns the contents of f with the types that its lambdas and its
-// variants of generic enums have and do not say, if the code can say them there
-// and if it means the same then.
+// AddTypes returns the contents of f with the types that goty infers and it does
+// not say, if the code can say them there and if it means the same then.
 //
 // t is what the type checker knows of the package of f, and errs the number of
 // errors that it has found. check type-checks the package with text in the place
@@ -163,7 +238,7 @@ func (f *Source) with(list []addition) []byte {
 	last := 0
 	for _, i := range all {
 		out = append(append(out, f.Src[last:i.at]...), i.text...)
-		last = i.at
+		last = i.at + i.in
 	}
 	return append(out, f.Src[last:]...)
 }
@@ -183,8 +258,16 @@ func (f *Source) missingTypes(t *Types) []addition {
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			if hasUntypedParams(n) {
-				add(l.missingParams(n))
+			add(l.missingSignature(n))
+		case *ast.Arm:
+			if hasUntypedVars(n) {
+				add(l.missingVars(n))
+			}
+		case *ast.ValueSpec:
+			if id := untypedVar(n); id != nil {
+				if text := l.missingVar(id); text != "" {
+					add(addition{{at: l.offset(id.End()), text: " " + text}})
+				}
 			}
 		case *ast.CallExpr:
 			if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
@@ -192,10 +275,64 @@ func (f *Source) missingTypes(t *Types) []addition {
 			}
 		case *ast.SelectorExpr:
 			add(l.missingArgs(n, t.Info.Variants[n]))
+		default:
+			for _, s := range definitions(n) {
+				id := s.Lhs[0].(*ast.Ident)
+				if text := l.missingVar(id); text != "" {
+					if id.End() == s.TokPos {
+						text += " "
+					}
+					add(addition{
+						{at: l.offset(id.Pos()), text: "var "},
+						{at: l.offset(id.End()), text: " " + text},
+						{at: l.offset(s.TokPos), text: "=", in: len(":=")},
+					})
+				}
+			}
 		}
 		return true
 	})
 	return list
+}
+
+// missingVar returns the type of the variable id, declared without it, or "".
+func (l *lowerer) missingVar(id *ast.Ident) string {
+	obj := l.types.Info.Defs[id]
+	if obj == nil || obj.Type() == nil {
+		return ""
+	}
+	return l.sourceType(obj.Type(), id.Pos())
+}
+
+// missingSignature returns the types of the parameters and the results of e, if
+// it does not say them, or nil if the code cannot say one of the parameters.
+func (l *lowerer) missingSignature(e *ast.LambdaExpr) addition {
+	var a addition
+	if !hasParamTypes(e) {
+		if a = l.missingParams(e); a == nil {
+			return nil
+		}
+	}
+	if e.Results != nil {
+		return a
+	}
+	sig, _ := l.types.Info.TypeOf(e).(*types.Signature)
+	if sig == nil || sig.Results().Len() == 0 {
+		return a
+	}
+	var texts []string
+	for v := range sig.Results().Variables() {
+		text := l.sourceType(v.Type(), e.Pos())
+		if text == "" {
+			return a
+		}
+		texts = append(texts, text)
+	}
+	text := strings.Join(texts, ", ")
+	if len(texts) > 1 {
+		text = "(" + text + ")"
+	}
+	return append(a, insertion{at: l.offset(e.Params.End()), text: " " + text})
 }
 
 // missingParams returns the types of the parameters of e, which has none, or
@@ -229,15 +366,58 @@ func (l *lowerer) missingParams(e *ast.LambdaExpr) addition {
 	}
 	var a addition
 	if !e.Params.Opening.IsValid() {
-		a = append(a, insertion{l.offset(names[0].Pos()), "("})
+		a = append(a, insertion{at: l.offset(names[0].Pos()), text: "("})
 		texts[0] += ")"
 	}
 	for i, name := range names {
 		if i == len(names)-1 || texts[i] != texts[i+1] {
-			a = append(a, insertion{l.offset(name.End()), " " + texts[i]})
+			a = append(a, insertion{at: l.offset(name.End()), text: " " + texts[i]})
 		}
 	}
 	return a
+}
+
+// missingVars returns the types of the variables in the pattern of a, which has
+// none, or nil if the code cannot say one of them.
+func (l *lowerer) missingVars(a *ast.Arm) addition {
+	known := l.types.Info.Patterns[a.Patterns[0]]
+	if known == nil {
+		return nil
+	}
+	if id, ok := a.Patterns[0].(*ast.Ident); ok {
+		if known.Kind != types.VarPattern {
+			return nil
+		}
+		text := l.missingVar(id)
+		if text == "" {
+			return nil
+		}
+		return addition{{at: l.offset(id.Pos()), text: "("}, {at: l.offset(id.End()), text: " " + text + ")"}}
+	}
+	call := a.Patterns[0].(*ast.CallExpr)
+	if known.Kind != types.VariantPattern || known.Struct == nil {
+		return nil
+	}
+	data, _ := known.Struct.Underlying().(*types.Struct)
+	if data == nil || data.NumFields() != len(call.Args) {
+		return nil
+	}
+	texts := make([]string, len(call.Args))
+	for i, arg := range call.Args {
+		if _, ok := arg.(*ast.Ident); !ok {
+			return nil
+		}
+		if texts[i] = l.sourceType(data.Field(i).Type(), a.Pos()); texts[i] == "" {
+			return nil
+		}
+	}
+	var add addition
+	for i, arg := range call.Args {
+		if i == len(texts)-1 || texts[i] != texts[i+1] {
+			add = append(add, insertion{at: l.offset(arg.End()), text: " " + texts[i]})
+		}
+	}
+	return add
 }
 
 // missingArgs returns the type arguments of the enum in sel, a variant with the
@@ -271,7 +451,7 @@ func (l *lowerer) missingArgs(sel *ast.SelectorExpr, use *types.VariantUse) addi
 		}
 		texts = append(texts, text)
 	}
-	return addition{{l.offset(name.End()), "[" + strings.Join(texts, ", ") + "]"}}
+	return addition{{at: l.offset(name.End()), text: "[" + strings.Join(texts, ", ") + "]"}}
 }
 
 // sourceType returns the code for the type t at pos, with nothing but the names
