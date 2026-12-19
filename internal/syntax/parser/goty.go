@@ -1149,13 +1149,15 @@ func goesOnWithString(tok token.Token, lit string) bool {
 	return tok == token.ILLEGAL && (lit == "" || lit[0] == '}' || lit[0] == ':' || lit[0] == '"')
 }
 
-func (p *parser) isString() bool { return beginsString(p.tok, p.lit) }
-
+// isString reports whether a string with values inside begins at the current
+// token.
+//
 // While the parser is in a value of a string, the token after it, which goes on
 // with the string, is like the end of the file: p.tok is token.EOF, and stays
 // so. Whatever is wrong in the value, the rest of the string is in its place.
 // Then p.valueEnd is set. p.valueLev is the level of the value in the scanner, or
 // 0 outside strings.
+func (p *parser) isString() bool { return beginsString(p.tok, p.lit) }
 
 // foundInString says what the token after a value in a string is.
 func (p *parser) foundInString() string {

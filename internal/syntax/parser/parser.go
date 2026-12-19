@@ -72,8 +72,8 @@ type parser struct {
 	goty     bool              // goty: the source uses goty's syntax
 	newLine  bool              // goty: the token before is the semicolon of a line break
 	armLev   int               // goty: see inPattern
-	valueLev int               // goty: see atValueEnd
-	valueEnd bool              // goty: see atValueEnd
+	valueLev int               // goty: see isString
+	valueEnd bool              // goty: see isString
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.

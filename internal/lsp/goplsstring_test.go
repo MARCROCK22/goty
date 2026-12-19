@@ -30,7 +30,11 @@ func main() { println(show(user{"a", 1}, Shape.Empty, nil)) }
 // TestGoplsStrings checks what an editor gets for strings with values inside.
 func TestGoplsStrings(t *testing.T) {
 	const name = "x.gty"
-	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: stringSource})
+	s, served := startGotySession(t, map[string]string{
+		"go.mod":  enumFiles["go.mod"],
+		name:      stringSource,
+		"old.gty": "package main\n\nimport \"fmt\"\n\nfunc old(s string, n int) string {\n\treturn fmt.Sprintf(\"%s is %03d\\n\", s, n)\n}\n",
+	})
 	s.open(name)
 	s.wait(name)
 
@@ -133,6 +137,17 @@ func TestGoplsStrings(t *testing.T) {
 		s.edit(name, "% "+c.value, "% {path:q}")
 	}
 	s.wait(name)
+
+	// The code action that writes one.
+	s.open("old.gty")
+	action := s.actions("old.gty", "Spri|ntf", "Spri|ntf")[`Convert fmt.Sprintf to $"..."`]
+	if action == nil {
+		t.Fatal("no action for fmt.Sprintf")
+	}
+	s.apply(action)
+	if got, want := s.texts["old.gty"], "package main\n\nfunc old(s string, n int) string {\n\treturn $\"{s} is {n:03d}\\n\"\n}\n"; got != want {
+		t.Errorf("after the action:\n%s", got)
+	}
 
 	// An import that only the translation uses is not used.
 	s.edit(name, "import \"strings\"", "import (\n\t\"fmt\"\n\t\"strings\"\n)")
