@@ -16,6 +16,7 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/testutil"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -25,7 +26,7 @@ import (
 var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "encoding/xml", "os/exec", "os/user"}
 
 // TestConvertStd converts to "?" every error check that it can in packages of
-// the standard library, and to strings with values the calls of fmt.Sprintf, with
+// the standard library, and to strings with values the calls with a format, with
 // the edits of the code actions, and runs their own tests with goty: they must
 // pass as they do with go. The files are .gty files
 // of an overlay, since nothing can write into GOROOT.
@@ -117,7 +118,7 @@ func TestConvertStd(t *testing.T) {
 }
 
 // convertPackages converts to "?" the error checks of the packages that match
-// patterns in dir, and to strings with values their calls of fmt.Sprintf. It
+// patterns in dir, and to strings with values their calls with a format. It
 // returns the new text of the files that change, and how many checks and strings
 // it converted.
 func convertPackages(t *testing.T, dir string, patterns []string) (files map[string][]byte, checks, strs int) {
@@ -175,8 +176,8 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 	}
 
 	// Each round converts at most one thing of each declaration, the types of
-	// the rest of which are not right after that, and one that uses fmt of each
-	// file: it removes the import if nothing else uses it.
+	// the rest of which are not right after that. The one that has the last uses of
+	// fmt in a file has a round of its own, because it removes the import.
 	files = map[string][]byte{}
 	for {
 		edits := map[string][]offsetEdit{}
@@ -185,20 +186,27 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 			for _, e := range info.Errors {
 				t.Errorf("%v: %s", e.Pos, e.Msg)
 			}
+			// There is no data of the packages that nothing imports.
+			noErrors := !slices.ContainsFunc(info.Pkg.Imports(), func(pkg *types.Package) bool { return pkg.Path() == "errors" })
 			for _, path := range p.GoFiles {
 				src := source(path)
 				if src.Err != nil {
 					t.Fatal(src.Err)
 				}
-				fmtDone := false
+				uses, fmtDone := 0, false // of fmt
+				for id, obj := range info.Info.Uses {
+					if pkg, ok := obj.(*types.PkgName); ok && pkg.Imported().Path() == "fmt" && src.AST.Pos() <= id.Pos() && id.Pos() < src.AST.End() {
+						uses++
+					}
+				}
 				for _, d := range src.AST.Decls {
 					done := false
 					ast.Inspect(d, func(node ast.Node) bool {
 						if done || node == nil {
 							return false
 						}
-						usesFmt := bytes.Contains(src.Src[src.File.Offset(node.Pos()):src.File.Offset(node.End())], []byte("fmt."))
-						if fmtDone && usesFmt {
+						inNode := bytes.Count(src.Src[src.File.Offset(node.Pos()):src.File.Offset(node.End())], []byte("fmt."))
+						if inNode > 0 && fmtDone && uses <= inNode {
 							return true
 						}
 						var e []offsetEdit
@@ -210,7 +218,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 								}
 							}
 						case *ast.CallExpr:
-							if c := findSprintf(src.AST, n.Lparen, n.Lparen); c != nil && c.call == n {
+							if c := findFormatCall(src.AST, n.Lparen, n.Lparen); c != nil && c.call == n && !(noErrors && c.title() == `Convert fmt.Errorf to $"..."`) {
 								if e = c.convert(src.File, src.Src, &info.Types); e != nil {
 									strs++
 								}
@@ -219,7 +227,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 						if e != nil {
 							edits[path] = append(edits[path], e...)
 							done = true
-							fmtDone = fmtDone || usesFmt
+							uses, fmtDone = uses-inNode, fmtDone || inNode > 0
 						}
 						return !done
 					})

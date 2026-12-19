@@ -29,11 +29,49 @@ func main() { println(show(user{"a", 1}, Shape.Empty, nil)) }
 
 // TestGoplsStrings checks what an editor gets for strings with values inside.
 func TestGoplsStrings(t *testing.T) {
+	const formats = `package main
+
+import (
+	"fmt"
+	"log"
+	"testing"
+)
+
+func more(t *testing.T, name string, n int) error {
+	fmt.Printf("%s: %d\n", name, n)
+	log.Printf("b %d", n)
+	defer log.Printf("c %d", n)
+	t.Errorf("got %d, want %v", n, 1)
+	return fmt.Errorf("no %s", name)
+}
+
+var _ = more
+`
+	const converted = `package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"testing"
+)
+
+func more(t *testing.T, name string, n int) error {
+	fmt.Println($"{name}: {n}")
+	log.Print($"b {n}")
+	defer log.Printf("c %d", n)
+	t.Error($"got {n}, want {1}")
+	return errors.New($"no {name}")
+}
+
+var _ = more
+`
 	const name = "x.gty"
 	s, served := startGotySession(t, map[string]string{
-		"go.mod":  enumFiles["go.mod"],
-		name:      stringSource,
-		"old.gty": "package main\n\nimport \"fmt\"\n\nfunc old(s string, n int) string {\n\treturn fmt.Sprintf(\"%s is %03d\\n\", s, n)\n}\n",
+		"go.mod":   enumFiles["go.mod"],
+		name:       stringSource,
+		"old.gty":  "package main\n\nimport \"fmt\"\n\nfunc old(s string, n int) string {\n\treturn fmt.Sprintf(\"%s is %03d\\n\", s, n)\n}\n",
+		"more.gty": formats,
 	})
 	s.open(name)
 	s.wait(name)
@@ -149,6 +187,28 @@ func TestGoplsStrings(t *testing.T) {
 		t.Errorf("after the action:\n%s", got)
 	}
 
+	// Those that write the strings of other functions.
+	s.open("more.gty")
+	for _, c := range []struct{ mark, title string }{
+		{"fmt.Print|f(", `Convert fmt.Printf to $"..."`},
+		{"\"no %|s", `Convert fmt.Errorf to $"..."`},
+		{"log.Print|f(\"b", `Convert log.Printf to $"..."`},
+		{"\tt.Error|f(", `Convert t.Errorf to $"..."`},
+	} {
+		action := s.actions("more.gty", c.mark, c.mark)[c.title]
+		if action == nil {
+			t.Fatalf("no action %s", c.title)
+		}
+		s.apply(action)
+		s.wait("more.gty")
+	}
+	if got := s.texts["more.gty"]; got != converted {
+		t.Errorf("after the actions:\n%s\nwant\n%s", got, converted)
+	}
+	if list := s.actions("more.gty", "defer log.Print|f", "defer log.Print|f"); len(list) > 0 && list[`Convert log.Printf to $"..."`] != nil {
+		t.Error("there is an action for a deferred call")
+	}
+
 	// An import that only the translation uses is not used.
 	s.edit(name, "import \"strings\"", "import (\n\t\"fmt\"\n\t\"strings\"\n)")
 	s.wait(name, `x.gty:4:"fmt": "fmt" imported and not used`)
@@ -164,11 +224,26 @@ func TestGoplsStringAdvice(t *testing.T) {
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"strings"
+	"testing"
 )
 
+func check(t testing.TB, l *log.Logger, name string) {
+	t.Error($"hello {name}")
+	t.Fatal($"hello {name}")
+	log.Print($"hello {name}")
+	l.Print($"hello {name}")
+	log.Fatal($"hello {name}")
+	log.Panic($"hello {name}")
+	fmt.Fprint(os.Stderr, $"hello {name}")
+	fmt.Fprintln(os.Stderr, $"hello {name}")
+	_ = fmt.Append(nil, $"hello {name}")
+}
+
 func main() {
+	check(nil, nil, "")
 	var b strings.Builder
 	name := "a"
 	fmt.Println($"hello {name}")
@@ -183,8 +258,8 @@ func main() {
 	s.wait(name)
 	s.edit(name, "panic(", "fmt.Println(fmt.Sprintf(\"%s\", name), $\"{name:d}\")\n\tfmt.Println(fmt.Sprintf(\"%s\", name))\n\tpanic(")
 	s.wait(name,
-		`x.gty:18:{name:d}: fmt.Sprintf format %d has arg name of wrong type string`,
-		`x.gty:19:fmt.Println(fmt.Sprintf("%s", name)): should use fmt.Printf instead of fmt.Println(fmt.Sprintf(...)) (but don't forget the newline)`)
+		`x.gty:33:{name:d}: fmt.Sprintf format %d has arg name of wrong type string`,
+		`x.gty:34:fmt.Println(fmt.Sprintf("%s", name)): should use fmt.Printf instead of fmt.Println(fmt.Sprintf(...)) (but don't forget the newline)`)
 	s.stop(served)
 }
 

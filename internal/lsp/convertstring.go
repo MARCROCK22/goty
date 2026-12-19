@@ -211,10 +211,15 @@ func (c *formatCall) errorsPackage(file *token.File, src []byte, t *transpile.Ty
 			return name, []offsetEdit{drop}, true
 		}
 		for _, spec := range c.file.Imports {
-			if start := file.Offset(spec.Pos()); drop.start <= start && start < drop.end {
-				if imp, ok := transpile.ImportOf(spec); ok {
-					remove = append(remove, imp)
-				}
+			start, end := file.Offset(spec.Pos()), file.Offset(spec.End())
+			if start < drop.start || drop.end <= start {
+				continue
+			}
+			if len(c.file.Imports) == 1 {
+				return name, []offsetEdit{{start, end, `"errors"`}}, true // in its place
+			}
+			if imp, ok := transpile.ImportOf(spec); ok {
+				remove = append(remove, imp)
 			}
 		}
 	}

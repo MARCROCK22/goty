@@ -1542,8 +1542,25 @@ own lines, where a breakpoint can be.
 
 In the editor, the text has the color of a string, and the values those of the code that
 they are. Completion, hover, rename and the rest work in them, also while they are being
-written. The code action `Convert fmt.Sprintf to $"..."` changes a call of `fmt.Sprintf`
-to a string with the values inside, if its format is a literal.
+written.
+
+The code action `Convert fmt.Sprintf to $"..."` changes a call of `fmt.Sprintf` to a string
+with the values inside, if its format is a literal. The functions that do something with what
+they format have the same action, which calls the one that does it with a string:
+
+| With a format | With the values inside |
+|---|---|
+| `fmt.Printf("%s has %d", name, n)` | `fmt.Print($"{name} has {n}")` |
+| `fmt.Printf("%s has %d\n", name, n)` | `fmt.Println($"{name} has {n}")` |
+| `fmt.Fprintf(w, "%d\n", n)`, and `Appendf` | `fmt.Fprintln(w, $"{n}")` |
+| `fmt.Errorf("no user %s", name)` | `errors.New($"no user {name}")` |
+| `log.Printf("took %v", d)`, also `Fatalf`, `Panicf` and those of a `log.Logger` | `log.Print($"took {d}")` |
+| `t.Errorf("got %v, want %v", got, want)`, also `Fatalf`, `Logf` and `Skipf` | `t.Error($"got {got}, want {want}")` |
+
+They write the same, with one exception: in a test, if the last value ends in a line break,
+there is an empty line after it. There is no action for `fmt.Errorf` with `%w`, which keeps
+the error and is not only a string, nor in a `defer` or `go` statement, where the values would
+get their format before the call. It changes the imports if they have to.
 
 ## Types that `goty fmt` writes
 

@@ -48,22 +48,70 @@ func other() { fmt.Println() }
 
 `
 
-// stubs imports package fmt, or what the tests use of it.
-type stubs struct{ fset *token.FileSet }
+// stubs imports some packages of the standard library, or what the tests use of them.
+type stubs struct {
+	fset *token.FileSet
+	pkgs map[string]*types.Package
+}
 
-func (i stubs) Import(path string) (*types.Package, error) {
-	if path != "fmt" {
-		return nil, errors.New("no package " + path)
-	}
-	f, err := parser.ParseFile(i.fset, "fmt.go", `package fmt
+var stubFiles = map[string]string{
+	"fmt": `package fmt
 func Errorf(format string, a ...any) error { return nil }
 func Sprintf(format string, a ...any) string { return "" }
-func Println(a ...any) {}
-`, 0)
+func Printf(format string, a ...any) (int, error) { return 0, nil }
+func Fprintf(w any, format string, a ...any) (int, error) { return 0, nil }
+func Appendf(b []byte, format string, a ...any) []byte { return b }
+func Print(a ...any) (int, error) { return 0, nil }
+func Println(a ...any) (int, error) { return 0, nil }
+func Fprint(w any, a ...any) (int, error) { return 0, nil }
+func Fprintln(w any, a ...any) (int, error) { return 0, nil }
+func Append(b []byte, a ...any) []byte { return b }
+func Appendln(b []byte, a ...any) []byte { return b }
+`,
+	"errors": `package errors
+func New(text string) error { return nil }
+`,
+	"log": `package log
+type Logger struct{}
+func (l *Logger) Printf(format string, v ...any) {}
+func (l *Logger) Print(v ...any) {}
+func Printf(format string, v ...any) {}
+func Print(v ...any) {}
+func Fatalf(format string, v ...any) {}
+func Fatal(v ...any) {}
+func Panicf(format string, v ...any) {}
+func Panic(v ...any) {}
+`,
+	"testing": `package testing
+type common struct{}
+func (c *common) Errorf(format string, args ...any) {}
+func (c *common) Error(args ...any) {}
+func (c *common) Logf(format string, args ...any) {}
+func (c *common) Log(args ...any) {}
+func (c *common) Fatalf(format string, args ...any) {}
+func (c *common) Fatal(args ...any) {}
+type T struct{ common }
+type TB interface {
+	Skipf(format string, args ...any)
+	Skip(args ...any)
+}
+`,
+}
+
+func (i stubs) Import(path string) (*types.Package, error) {
+	if pkg := i.pkgs[path]; pkg != nil {
+		return pkg, nil
+	}
+	if stubFiles[path] == "" {
+		return nil, errors.New("no package " + path)
+	}
+	f, err := parser.ParseFile(i.fset, path+".go", stubFiles[path], 0)
 	if err != nil {
 		return nil, err
 	}
-	return new(types.Config).Check(path, i.fset, []*ast.File{f}, nil)
+	pkg, err := new(types.Config).Check(path, i.fset, []*ast.File{f}, nil)
+	i.pkgs[path] = pkg
+	return pkg, err
 }
 
 func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
@@ -82,7 +130,7 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		Matches:   make(map[*ast.MatchExpr]bool),
 	}
 	var errs []error
-	conf := types.Config{Importer: stubs{fset}, Error: func(err error) { errs = append(errs, err) }}
+	conf := types.Config{Importer: stubs{fset, map[string]*types.Package{}}, Error: func(err error) { errs = append(errs, err) }}
 	pkg, _ := conf.Check("p", fset, []*ast.File{f.AST}, info)
 	return f, &transpile.Types{Pkg: pkg, Info: info}, errors.Join(errs...)
 }
@@ -99,11 +147,11 @@ func convertAt(t *testing.T, src string) string {
 	})
 }
 
-// convertString is like convertAt, for a call of fmt.Sprintf.
+// convertString is like convertAt, for a call with a format.
 func convertString(t *testing.T, src string) string {
 	t.Helper()
 	return editAt(t, src, func(f *transpile.Source, at token.Pos, info *transpile.Types) []offsetEdit {
-		if c := findSprintf(f.AST, at, at); c != nil {
+		if c := findFormatCall(f.AST, at, at); c != nil {
 			return c.convert(f.File, f.Src, info)
 		}
 		return nil
@@ -376,7 +424,6 @@ func TestConvertSprintf(t *testing.T) {
 		{"%w", `fmt.Sprintf|("%w", x)`, same},
 		{"an escaped %", `fmt.Sprintf|("\x25d %d", n, n)`, same},
 		{"not the one of fmt", `printer.Sprintf|("%d", n)`, same},
-		{"another function", `fmt.Errorf|("%d", n).Error()`, same},
 		{"outside", `s + fmt.Sprintf("%d", n)|`, `s + $"{n}"`},
 		{"not in it", `s |+ fmt.Sprintf("%d", n)`, same},
 	} {
@@ -413,6 +460,124 @@ func g(s string, n int, x X, f float64, m map[string]int, list []any) string { r
 		if got := convertString(t, convertHeader+"func f(n int) { "+stmt+" }"); got != "" {
 			t.Errorf("a statement: got\n%s", got)
 		}
+	}
+}
+
+// TestConvertFormat is like TestConvertSprintf, for the statements that call the other
+// functions with a format.
+func TestConvertFormat(t *testing.T) {
+	const same = "" // not converted
+	for _, test := range []struct{ name, src, want string }{
+		{"Printf", `fmt.Printf|("%s has %d", s, n)`, `fmt.Print($"{s} has {n}")`},
+		{"a line", `fmt.Printf|("%s has %d\n", s, n)`, `fmt.Println($"{s} has {n}")`},
+		{"two line breaks", `fmt.Printf|("%d\n\n", n)`, `fmt.Print($"{n}\n\n")`},
+		{"a backslash and an n", `fmt.Printf|("%d\\n", n)`, `fmt.Print($"{n}\\n")`},
+		{"another line break", `fmt.Printf|("%d\x0a", n)`, `fmt.Print($"{n}\x0a")`},
+		{"raw", "fmt.Printf|(`%d\n`, n)", "fmt.Print($`{n}\n`)"},
+		{"its results", `x, err := fmt.Printf|("%d\n", n); _, _ = x, err`, `x, err := fmt.Println($"{n}"); _, _ = x, err`},
+		{"Fprintf", `fmt.Fprintf|(w, "%d%%\n", n)`, `fmt.Fprintln(w, $"{n}%")`},
+		{"Fprintf in the writer", `fmt.Fprintf(|w, "%d", n)`, `fmt.Fprint(w, $"{n}")`},
+		{"a comment before the format", `fmt.Fprintf(w /* w */, |"%d", n)`, `fmt.Fprint(w /* w */, $"{n}")`},
+		{"Appendf", `_ = fmt.Appendf|(nil, "%d\n", n)`, `_ = fmt.Appendln(nil, $"{n}")`},
+		{"in lines", "fmt.Fprintf|(w, \"%d %d\",\n\tn,\n\tn,\n)", `fmt.Fprint(w, $"{n} {n}")`},
+		{"the format in a line", "fmt.Fprintf|(\n\tw,\n\t\"%d %d\",\n\tn, n, // both\n)", "fmt.Fprint(\n\tw,\n\t$\"{n} {n}\", // both\n)"},
+		{"log", `log.Printf|("%d\n", n)`, `log.Print($"{n}\n")`},
+		{"Fatalf", `log.Fatalf|("%v: %d", x, n)`, `log.Fatal($"{x}: {n}")`},
+		{"Panicf", `log.Panicf|("%d", n)`, `log.Panic($"{n}")`},
+		{"a logger", `new(log.Logger).Printf|("%d", n)`, `new(log.Logger).Print($"{n}")`},
+		{"an embedded logger", `own.Logger.Printf|("%d", n); logged.Printf("%d", n)`, `own.Logger.Print($"{n}"); logged.Printf("%d", n)`},
+		{"another embedded logger", `logged.Printf|("%d", n)`, `logged.Print($"{n}")`},
+		{"testing", `t.Errorf|("got %v, want %v", n, 1)`, `t.Error($"got {n}, want {1}")`},
+		{"testing, with a line break", `t.Logf|("%d\n", n)`, `t.Log($"{n}")`},
+		{"testing, with two", `t.Fatalf|("%d\n\n", n)`, `t.Fatal($"{n}\n")`},
+		{"testing, raw", "t.Logf|(`%d\n\n`, n)", "t.Log($`{n}\n`)"},
+		{"testing.TB", `tb.Skipf|("%d", n)`, `tb.Skip($"{n}")`},
+		{"an error", `err := fmt.Errorf|("no %d", n); _ = err`, `err := errors.New($"no {n}"); _ = err`},
+		{"the innermost", `fmt.Printf("%v\n", fmt.Errorf("%|d", n))`, `fmt.Printf("%v\n", errors.New($"{n}"))`},
+		{"the outermost", `fmt.Printf("%|v\n", fmt.Errorf("%d", n))`, `fmt.Println($"{fmt.Errorf("%d", n)}")`},
+
+		{"an error with %w", `_ = fmt.Errorf|("no %d: %w", n, error(nil))`, same},
+		{"testing, with a line break that has another form", `t.Logf|("%d\x0a", n)`, same},
+		{"its own Print", `own.Printf|("%d", n)`, same},
+		{"a method with the same name", `mine.Printf|("%d", n)`, same},
+		{"a later call", `defer fmt.Printf|("%d", n)`, same},
+		{"another later call", `go log.Printf|("%d", n)`, same},
+		{"a comment", `fmt.Printf|("%d", /* n */ n)`, same},
+		{"no values", `fmt.Printf|("a")`, same},
+		{"no values, with a writer", `fmt.Fprintf|(w, "a")`, same},
+		{"names", `fmt.Printf|(format: "%d")`, same},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			file := func(stmt string) string {
+				return `package p
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"testing"
+)
+
+type Own struct{ *log.Logger }
+
+func (Own) Print(a ...any) {}
+
+type Mine struct{}
+
+func (Mine) Printf(string, ...any) {}
+func (Mine) Print(...any)          {}
+
+var (
+	own    Own
+	mine   Mine
+	logged struct{ log.Logger }
+	_, _   = errors.New, fmt.Sprintf
+)
+
+func f(s string, n int, x any, w any, t *testing.T, tb testing.TB) {
+	` + stmt + "\n}\n"
+			}
+			got := convertString(t, file(test.src))
+			want := test.want
+			if want != same {
+				formatted, err := format.Source([]byte(file(want)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = string(formatted)
+			}
+			if got != want {
+				_, got, _ = strings.Cut(got, "func f(")
+				_, want, _ = strings.Cut(want, "func f(")
+				t.Errorf("got\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// TestConvertErrorf checks the imports after the conversion of a call of fmt.Errorf.
+func TestConvertErrorf(t *testing.T) {
+	const body = "\nfunc f(n int) error { return fmt.Errorf(|\"%d\", n) }\n"
+	for _, test := range []struct{ name, imports, want, call string }{
+		{"one", "import \"fmt\"\n", "import \"errors\"\n", "errors.New"},
+		{"used", "import \"fmt\"\n\nvar _ = fmt.Sprintf\n", "import (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar _ = fmt.Sprintf\n", "errors.New"},
+		{"there", "import (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar _ = errors.New\n", "import (\n\t\"errors\"\n)\n\nvar _ = errors.New\n", "errors.New"},
+		{"another name", "import (\n\t\"fmt\"\n\te \"errors\"\n)\n\nvar _, _ = e.New, fmt.Print\n", "import (\n\te \"errors\"\n\t\"fmt\"\n)\n\nvar _, _ = e.New, fmt.Print\n", "e.New"},
+		{"a block", "import (\n\t\"fmt\"\n\t\"log\"\n)\n\nvar _ = log.Print\n", "import (\n\t\"errors\"\n\t\"log\"\n)\n\nvar _ = log.Print\n", "errors.New"},
+		{"the name is of something else", "import \"fmt\"\n\nvar errors []error\n", "", ""},
+		{"the name is of a package", "import (\n\t\"fmt\"\n\terrors \"log\"\n)\n\nvar _ = errors.Print\n", "", ""},
+	} {
+		want := ""
+		if test.call != "" {
+			want = "package p\n\n" + test.want + "\nfunc f(n int) error { return " + test.call + "($\"{n}\") }\n"
+		}
+		if got := convertString(t, "package p\n\n"+test.imports+body); got != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", test.name, got, want)
+		}
+	}
+	// The name has another meaning only there.
+	if got := convertString(t, "package p\n\nimport \"fmt\"\n\nfunc f(errors int) error { return fmt.Errorf(|\"%d\", errors) }\n"); got != "" {
+		t.Errorf("with a parameter called errors: got\n%s", got)
 	}
 }
 
