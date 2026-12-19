@@ -15,6 +15,7 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Names of arguments.
@@ -272,7 +273,7 @@ func (p *proxy) namesOf(decl *goDecl, param string, all map[string]*translation,
 	var calls []call
 	for path, tr := range all {
 		for _, n := range tr.argNames() {
-			if n.name.Name != param || n.function.Name != decl.fn.Name.Name {
+			if n.name.Name != param || n.function.Name != decl.name.Name {
 				continue
 			}
 			place := func(id *ast.Ident) (textRange, bool) {
@@ -293,7 +294,7 @@ func (p *proxy) namesOf(decl *goDecl, param string, all map[string]*translation,
 	places := make(map[string][]textRange)
 	for _, c := range calls {
 		uri, at, ok := p.place(c.answer)
-		if ok && uri == decl.uri && at == decl.position(decl.fn.Name.Pos(), enc) {
+		if ok && uri == decl.uri && at == decl.position(decl.name.Pos(), enc) {
 			places[c.path] = append(places[c.path], c.at)
 		}
 	}
@@ -327,6 +328,23 @@ type goDecl struct {
 	text *indexedText
 	file *token.File
 	fn   *goast.FuncDecl
+
+	// name is the one that the calls use. If it is a method of an enum with data, it
+	// is in an interface, and fn is a function whose first parameter is the receiver:
+	// see lowerer.enumMethod.
+	name *goast.Ident
+}
+
+// isMethod reports whether the declaration is the one of a method.
+func (d *goDecl) isMethod() bool { return d.fn.Recv != nil || d.name != d.fn.Name }
+
+// fields returns the parameters as they are declared.
+func (d *goDecl) fields() []*goast.Field {
+	list := d.fn.Type.Params.List
+	if d.name != d.fn.Name && len(list) > 0 {
+		return list[1:]
+	}
+	return list
 }
 
 // position returns where pos is, for gopls.
@@ -337,7 +355,7 @@ func (d *goDecl) position(pos token.Pos, enc encoding) position {
 // params returns the names of the parameters.
 func (d *goDecl) params() []*goast.Ident {
 	var list []*goast.Ident
-	for _, f := range d.fn.Type.Params.List {
+	for _, f := range d.fields() {
 		if len(f.Names) == 0 {
 			list = append(list, goast.NewIdent(""))
 		}
@@ -363,30 +381,27 @@ func (p *proxy) declOf(f *functionName, all map[string]*translation, enc encodin
 // gopls, or that of the one that has a parameter there, with its name. It returns
 // nil if there is none.
 func (p *proxy) declAt(uri string, at position, all map[string]*translation, enc encoding) (_ *goDecl, param string) {
-	path := pathFromURI(uri)
-	var text []byte
-	if tr := all[path]; tr != nil {
-		text = tr.out.text
-	} else if text = p.goText(path); text == nil {
-		var err error
-		if text, err = os.ReadFile(path); err != nil {
-			return nil, ""
-		}
-	}
-	fset := token.NewFileSet()
-	file, _ := goparser.ParseFile(fset, "", text, goparser.SkipObjectResolution)
-	if file == nil || !file.FileStart.IsValid() {
+	file, d := p.parseGo(uri, all)
+	if file == nil {
 		return nil, ""
 	}
-	d := &goDecl{uri: uri, text: newIndexedText(text), file: fset.File(file.FileStart)}
 	off := d.text.offset(at, enc)
-	for _, decl := range file.Decls {
+	for i, decl := range file.Decls {
 		fn, ok := decl.(*goast.FuncDecl)
-		if !ok || d.file.Offset(fn.Pos()) > off || d.file.Offset(fn.End()) < off {
+		if !ok {
 			continue
 		}
-		d.fn = fn
-		if d.file.Offset(fn.Name.Pos()) == off {
+		d.fn, d.name = fn, fn.Name
+		end := fn.End()
+		if i+1 < len(file.Decls) {
+			if name := methodOfEnum(file.Decls[i+1]); name != nil {
+				d.name, end = name, file.Decls[i+1].End()
+			}
+		}
+		if d.file.Offset(fn.Pos()) > off || d.file.Offset(end) < off {
+			continue
+		}
+		if d.file.Offset(d.name.Pos()) == off {
 			return d, ""
 		}
 		for _, id := range d.params() {
@@ -396,6 +411,61 @@ func (p *proxy) declAt(uri string, at position, all map[string]*translation, enc
 		}
 	}
 	return nil, ""
+}
+
+// methodOfEnum returns the name of the method of an enum that decl is for, or nil: see
+// lowerer.enumMethod.
+func methodOfEnum(decl goast.Decl) *goast.Ident {
+	if gen, ok := decl.(*goast.GenDecl); ok && len(gen.Specs) == 1 {
+		if spec, ok := gen.Specs[0].(*goast.TypeSpec); ok && strings.HasPrefix(spec.Name.Name, transpile.EditorMethod) {
+			if t, ok := spec.Type.(*goast.InterfaceType); ok && len(t.Methods.List) == 1 && len(t.Methods.List[0].Names) == 1 {
+				return t.Methods.List[0].Names[0]
+			}
+		}
+	}
+	return nil
+}
+
+// parseGo parses a file of gopls, for a declaration that it has. It returns nil if it
+// cannot.
+func (p *proxy) parseGo(uri string, all map[string]*translation) (*goast.File, *goDecl) {
+	path := pathFromURI(uri)
+	var text []byte
+	if tr := all[path]; tr != nil {
+		text = tr.out.text
+	} else if text = p.goText(path); text == nil {
+		var err error
+		if text, err = os.ReadFile(path); err != nil {
+			return nil, nil
+		}
+	}
+	fset := token.NewFileSet()
+	file, _ := goparser.ParseFile(fset, "", text, goparser.SkipObjectResolution)
+	if file == nil || !file.FileStart.IsValid() {
+		return nil, nil
+	}
+	return file, &goDecl{uri: uri, text: newIndexedText(text), file: fset.File(file.FileStart)}
+}
+
+// isType reports whether a name is the one of a type. It asks gopls.
+func (p *proxy) isType(name *functionName, all map[string]*translation, enc encoding) (is bool) {
+	uri, at, ok := p.place(p.ask("textDocument/definition", map[string]any{"textDocument": map[string]any{"uri": name.uri}, "position": name.at}))
+	if !ok {
+		return false
+	}
+	file, d := p.parseGo(uri, all)
+	if file == nil {
+		return false
+	}
+	off := d.text.offset(at, enc)
+	goast.Inspect(file, func(n goast.Node) bool {
+		// A variant of an enum without data is a value, and its type has another name.
+		if spec, ok := n.(*goast.TypeSpec); ok && d.file.Offset(spec.Name.Pos()) == off && spec.Name.Name == name.name {
+			is = true
+		}
+		return !is
+	})
+	return is
 }
 
 // goText returns the text that gopls has of a .gty file without syntax of goty,
@@ -415,6 +485,7 @@ func (p *proxy) goText(path string) []byte {
 // An argPlace is a place in a call where a name for an argument can go.
 type argPlace struct {
 	function *functionName
+	operand  *functionName   // the name before the dot and the one of the function, or nil
 	at       textRange       // what a completion replaces
 	prefix   string          // what there is in at
 	first    int             // how many arguments without a name there are before
@@ -482,6 +553,16 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 	if place.function = p.functionName(d, src, nameOf(call.Fun), all); place.function == nil {
 		return nil
 	}
+	fun := ast.Unparen(call.Fun)
+	if sel, ok := fun.(*ast.SelectorExpr); ok {
+		x := ast.Unparen(sel.X)
+		if star, ok := x.(*ast.StarExpr); ok {
+			x = star.X
+		}
+		if name := nameOf(x); name != nil {
+			place.operand = p.functionName(d, src, name, all)
+		}
+	}
 	return place
 }
 
@@ -530,11 +611,14 @@ func (p *proxy) argNames(place *argPlace, all map[string]*translation, enc encod
 	if decl == nil || isBuiltin(decl.uri) {
 		return nil
 	}
+	if decl.isMethod() && place.operand != nil && p.isType(place.operand, all, enc) {
+		return nil // a method expression, which is a function without names
+	}
 	names := decl.params()
 	values := decl.defaults(all, enc)
 	var items []any
 	i := -1
-	for _, f := range decl.fn.Type.Params.List {
+	for _, f := range decl.fields() {
 		for range max(len(f.Names), 1) {
 			i++
 			name := names[i].Name

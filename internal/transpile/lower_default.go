@@ -40,6 +40,11 @@ type edit struct {
 	// argument that do not have one, after prev.
 	values []*types.DefaultValue
 	prev   token.Pos
+	// missing is the value of the argument, if the source of an Editor translation
+	// does not have it yet: see rest.
+	missing ast.Expr
+	// comments are those inside it, if the translation has them.
+	comments []comment
 }
 
 // inspectDefaults looks for default values in f, a parameter of the function
@@ -106,8 +111,12 @@ func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defau
 
 // edited returns the code that takes the place of e.
 func (l *lowerer) edited(e edit) code {
+	end := l.rest(e.missing)
+	for _, c := range e.comments {
+		end = append(append(end, l.source(c.from, c.to)...), gen(" ", l.offset(c.to))...)
+	}
 	if e.values == nil {
-		return nil
+		return end
 	}
 	var args strings.Builder
 	for _, d := range e.values {
@@ -119,7 +128,7 @@ func (l *lowerer) edited(e edit) code {
 			args.WriteString(" ")
 		}
 	}
-	return gen(args.String(), l.offset(e.from))
+	return append(gen(args.String(), l.offset(e.from)), end...)
 }
 
 // copied returns the code from from to to as it is in the source, with the

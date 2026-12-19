@@ -1032,7 +1032,7 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 				p.print(token.COMMA, formfeed)
 			}
 		} else {
-			p.exprList(x.Lparen, withNames(x), depth, commaTerm, x.Rparen, false) // goty:
+			p.exprList(x.Lparen, p.withNames(x), depth, commaTerm, x.Rparen, false) // goty:
 		}
 		p.setPos(x.Rparen)
 		p.print(token.RPAREN)
@@ -1870,7 +1870,7 @@ func (p *printer) nodeSize(n ast.Node, maxSize int) (size int) {
 	// in RawFormat
 	cfg := Config{Mode: RawFormat}
 	var counter sizeCounter
-	if err := cfg.fprint(&counter, p.fset, n, p.nodeSizes); err != nil {
+	if err := cfg.fprint(&counter, p.fset, n, p.nodeSizes, p.namedArgs); err != nil { // goty:
 		return
 	}
 	if counter.size <= maxSize && !counter.hasNewline {

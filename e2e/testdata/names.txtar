@@ -20,6 +20,15 @@ func (s Shape) String() string {
 	}
 }
 
+// Grow returns the shape with another size.
+func (s Shape) Grow(by float64, round bool = false) Shape {
+	return match s {
+		Circle(r) => Shape.Circle(r * by),
+		Rect(w, h) => if round { Shape.Circle(h * by) } else { Shape.Rect(w * by, h * by) },
+		nil => nil,
+	}
+}
+
 // Draw says what it draws.
 func Draw(s Shape, x int = 0, y int = 0, color string = black) { fmt.Println(s, x, y, color) }
 
@@ -83,7 +92,27 @@ func use(c *shapes.Pen) error {
 	return nil
 }
 
+// The built-in functions are calls too: the queue has another length after a pop.
+type queue []int
+
+func (q *queue) pop() int { v := (*q)[0]; *q = (*q)[1:]; return v }
+
+func (q *queue) try() (int, error) { return q.pop(), nil }
+
+func send(count, item int, most int = 0) { fmt.Println("count", count, "item", item, "most", most) }
+
+func order() error {
+	q := queue{7, 8, 9}
+	send(item: q.pop(), count: len(q))
+	send(most: max(q[0], 1), item: q.pop(), count: len(q))
+	q = queue{7, 8, 9}
+	fmt.Println(len(q), q.try()?, len(q), max(len(q), 1) + q.try()?)
+	return nil
+}
+
 func main() {
+	fmt.Println(order())
+	fmt.Println(shapes.Shape.Rect(1, 2).Grow(round: true, by: 3), shapes.Shape.Rect(1, 2).Grow(by: 3))
 	fmt.Println(first, number, isBad)
 	shapes.Draw(shapes.Shape.Rect(h: 1, w: 2), color: "red")
 	shapes.Draw(color: "red", y: 3, s: shapes.Shape.Circle(r: 1))
@@ -96,7 +125,12 @@ func main() {
 	}
 }
 -- want/stdout --
-b a base text -1 2 <nil>
+b a base text count 2 item 7 most 0
+count 1 item 8 most 8
+3 7 2 10
+<nil>
+circle 6 rect 3x6
+-1 2 <nil>
 rect 2x1 0 0 red
 circle 1 0 3 red
 b a 4

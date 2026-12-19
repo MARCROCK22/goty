@@ -106,7 +106,17 @@ Code, or close it and open it.
 - **`goty` is not found**: the directory where it is is not in the `PATH` of that
   terminal. `go env GOPATH` prints the directory that has `bin` in it.
 - **"goty-lsp not found" in VS Code**: the same. The setting `goty.lspPath` can have
-  its path.
+  its path. If it was there on Windows, see the next one.
+- **"goty-lsp.exe does not start" or "spawn UNKNOWN" on Windows**: the antivirus may
+  have put it in quarantine: look at "Protection history" in Windows Security. The
+  programs are not signed, and Windows Defender sometimes takes one written in Go that
+  it has not seen before for a trojan, with a name that ends in `!ml`: a guess of its
+  model, not a virus that it knows. The programs of each release are scanned with
+  Defender. Update its definitions (`Update-MpSignature` in PowerShell, as
+  administrator) and install goty-lsp again. If it does the same, you can exclude that
+  file only, in "Exclusions" of Windows Security, and tell
+  [Microsoft](https://www.microsoft.com/wdsi/filesubmission) that it is wrong. With
+  another name, please open an issue.
 - **The editor says nothing about a `.gty` file**: look at the "Goty" output (View >
   Output).
 

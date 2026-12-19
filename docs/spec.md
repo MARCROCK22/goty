@@ -48,8 +48,8 @@ The examples below show the translation without directives and laid out by gofmt
 
 A statement with goty's syntax often becomes several, but it does the same
 things in the same order as if Go had that syntax. Go fixes the order of function
-calls, method calls, receive operations and the operands of `&&` and `||`; in
-goty, the expressions of its own are in that order too, from left to right, and
+calls, also of built-in functions such as `len`, method calls, receive operations
+and the operands of `&&` and `||`; in goty, the expressions of its own are in that order too, from left to right, and
 evaluate only the parts they need. When such an expression has to move out of
 its statement to the lines before it, what comes before it in that order moves
 too, into variables `tmp1`, `tmp2`...; and if it is in the right operand of `&&`
@@ -663,8 +663,9 @@ NamedArgument = identifier ":" Expression .
   files and in the standard library too, because the name is the one that the parameter has
   in its declaration. The type of a function says nothing about the names, so there are none
   in the call of a variable, a field, an argument, a function literal, a method expression
-  such as `(*Conn).Close` or a method of an interface. There are none either for built-in
-  functions, conversions, and the functions of C in cgo.
+  such as `(*Conn).Close` or a method of an interface. The methods of an enum with data are
+  declared, so they do have them. There are none for built-in functions, conversions, and the
+  functions of C in cgo.
 - The [data of a variant](#enums-with-data) of an enum have names in the same way. All of
   them are still necessary. In the patterns of a [`match`](#match), the data go in order,
   without names.

@@ -136,9 +136,18 @@ func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
 			}
 		}
 	}
+	// stays reports whether the expression i can be evaluated after those that move,
+	// because it only calls built-in functions and nothing changes what they give.
+	stays := func(i int) bool {
+		rest := list[i+1:]
+		if i >= early {
+			rest = list[i+1 : last+1]
+		}
+		return !l.runs(list[i]) && !slices.ContainsFunc(rest, l.hasEffects)
+	}
 	codes := make([]code, len(list))
 	for i, e := range list {
-		if i < last {
+		if i < last && !stays(i) {
 			codes[i] = l.evaluate(e)
 		} else {
 			codes[i] = l.expr(e)
@@ -206,7 +215,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr:
 		return l.expr(x)
 	case *ast.CallExpr:
-		if !l.isPure(x) {
+		if l.isCall(x) {
 			return l.define(x, l.expr(x))
 		}
 	case *ast.StringExpr:
@@ -245,7 +254,16 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 // of evaluation: a call, a receive operation or an expression of goty. A string
 // with values inside is a call, and those of some types have methods that it
 // calls.
-func (l *lowerer) ordered(e ast.Expr) bool {
+func (l *lowerer) ordered(e ast.Expr) bool { return contains(e, l.isCall) }
+
+// runs reports whether the evaluation of e does more than read variables.
+func (l *lowerer) runs(e ast.Expr) bool {
+	return contains(e, func(call *ast.CallExpr) bool { return !l.isPure(call) })
+}
+
+// contains reports whether there is a receive operation, an expression of goty or
+// something for which isCall is true in e, but not in the functions that it has.
+func contains(e ast.Expr, isCall func(*ast.CallExpr) bool) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -254,13 +272,37 @@ func (l *lowerer) ordered(e ast.Expr) bool {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr:
 			found = true
 		case *ast.CallExpr:
-			found = found || !l.isPure(n)
+			found = found || isCall(n)
 		case *ast.UnaryExpr:
 			found = found || n.Op == token.ARROW
 		}
 		return !found
 	})
 	return found
+}
+
+// isCall reports whether e, which has the form of a call, has a place in the order
+// of evaluation. Besides those that are not pure, the built-in functions have it:
+// what they return can depend on what runs before. For an editor it is the same.
+func (l *lowerer) isCall(e *ast.CallExpr) bool {
+	if !l.isPure(e) {
+		return true
+	}
+	id, ok := ast.Unparen(e.Fun).(*ast.Ident)
+	if !ok || !measures[id.Name] || l.declared[id.Name] || l.mode == Editor {
+		return false
+	}
+	if l.types == nil && (id.Name == "len" || id.Name == "cap") {
+		_, isLit := ast.Unparen(e.Args[0]).(*ast.BasicLit)
+		return !isLit
+	}
+	return l.needTypes().Types[e].Value == nil // a constant has to stay where it is
+}
+
+// measures has the built-in functions without side effects that give a value that
+// their operands have at that moment.
+var measures = map[string]bool{
+	"cap": true, "complex": true, "imag": true, "len": true, "max": true, "min": true, "real": true,
 }
 
 // isPure reports whether e, which has the form of a call, is a variant of an

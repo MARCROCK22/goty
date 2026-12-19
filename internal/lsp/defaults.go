@@ -123,12 +123,12 @@ func (p *proxy) defaultsOf(f *functionName, all map[string]*translation, enc enc
 
 // defaults returns the default values of the parameters of d.
 func (d *goDecl) defaults(all map[string]*translation, enc encoding) []defaultValue {
-	path, name := pathFromURI(d.uri), d.fn.Name.Name
+	path, name := pathFromURI(d.uri), d.name.Name
 	var src *transpile.Source
 	var found []*ast.FuncDecl
 	if tr := all[path]; tr != nil && tr.file != nil {
 		src = tr.file
-		at := d.position(d.fn.Name.Pos(), enc)
+		at := d.position(d.name.Pos(), enc)
 		place, _ := tr.toText(textRange{at, at}, enc)
 		for _, d := range functions(src, name) {
 			if newIndexedText(src.Src).position(src.File.Offset(d.Name.Pos()), enc) == place.Start {
