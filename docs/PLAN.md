@@ -310,28 +310,6 @@ that does the same.
 18. [x] **Named arguments** (issue #44, PR #50).
 19. [x] **`goty export -o`** (issue #46, PR #52).
 20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
-- 2026-12-19: milestone 19, a copy for `go`. `goty export -o dist` writes another directory
-  instead of writing next to the `.gty` files, so there is nothing to ignore in git or to
-  clean, and `go build` of the copy needs no goty. The copy has all the files of the module
-  and not only those of its packages, because a program can read any of them: a test, its
-  `testdata`; `go:embed`, whatever it names. What git ignores is out unless a package uses
-  it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
-  and removes files that it wrote, which it knows by a list inside the copy. All the programs
-  of the examples run with `go` from their copy and write the same. An independent review
-  found 15 problems, all fixed with a test but for `//go:embed *`, which is in the
-  specification. The worst ones: the `.gty` files of packages that `./...` leaves out (for
-  other platforms, or in a directory called `_examples`) were copied without a translation,
-  because goty asked `go list` for them and not for what it finds itself; a `DIR` that is a
-  link to the project passed the check; and a file that became a directory stopped all the
-  next copies. It also found an older one, in all the commands: goty did not see the `.gty`
-  files of a project whose directory is reached by a link.
-- 2026-12-19: milestone 20, the action that converts `fmt.Sprintf` for the functions that do
-  something with what they format. The one without a format is not always the one with the
-  same name without the `f`: `Printf` with a line break at the end is `Println`, and
-  `t.Errorf` loses that line break, because `t.Error` adds one always. There is none in a
-  `defer` or `go` statement, which would format the values before. The test that converts
-  the standard library does it with all of them, and another one compares what a program and
-  a test write before and after.
 
 ## Out of the plan
 
@@ -681,3 +659,25 @@ that does the same.
   type is an interface, nor did the editor know their default values. `goty fmt` took twice
   the time for each call with names in another. The rest were places of the editor with a
   missing value, and comments next to the `:` that `goty export` lost.
+- 2026-12-19: milestone 19, a copy for `go`. `goty export -o dist` writes another directory
+  instead of writing next to the `.gty` files, so there is nothing to ignore in git or to
+  clean, and `go build` of the copy needs no goty. The copy has all the files of the module
+  and not only those of its packages, because a program can read any of them: a test, its
+  `testdata`; `go:embed`, whatever it names. What git ignores is out unless a package uses
+  it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
+  and removes files that it wrote, which it knows by a list inside the copy. All the programs
+  of the examples run with `go` from their copy and write the same. An independent review
+  found 15 problems, all fixed with a test but for `//go:embed *`, which is in the
+  specification. The worst ones: the `.gty` files of packages that `./...` leaves out (for
+  other platforms, or in a directory called `_examples`) were copied without a translation,
+  because goty asked `go list` for them and not for what it finds itself; a `DIR` that is a
+  link to the project passed the check; and a file that became a directory stopped all the
+  next copies. It also found an older one, in all the commands: goty did not see the `.gty`
+  files of a project whose directory is reached by a link.
+- 2026-12-19: milestone 20, the action that converts `fmt.Sprintf` for the functions that do
+  something with what they format. The one without a format is not always the one with the
+  same name without the `f`: `Printf` with a line break at the end is `Println`, and
+  `t.Errorf` loses that line break, because `t.Error` adds one always. There is none in a
+  `defer` or `go` statement, which would format the values before. The test that converts
+  the standard library does it with all of them, and another one compares what a program and
+  a test write before and after.
