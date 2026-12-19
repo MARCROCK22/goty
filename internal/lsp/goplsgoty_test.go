@@ -601,7 +601,7 @@ func main() {
 `),
 			})
 			s.open("main.gty")
-			s.wait("main.gty", "main.gty:8:: expected ';', found 'EOF'")
+			s.wait("main.gty", "main.gty:8:: expected '}', found 'EOF'")
 			if items := s.complete("main.gty", "fmt.Print|ln"); !slices.Contains(items, "Printf") {
 				t.Errorf("completion of fmt.Print: %q", items)
 			}

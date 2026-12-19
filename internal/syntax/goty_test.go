@@ -633,6 +633,12 @@ func TestFormatMatch(t *testing.T) {
 		{"match s { A => { if c { f() } }, B => 1 }", "match s {\n\tA => {\n\t\tif c {\n\t\t\tf()\n\t\t}\n\t},\n\tB => 1,\n}"},
 		{"x := match s { Circle( r float64 )=>r, Rect(w,h   float64)=>w, Some(p * User) => 1, Of( a A,b *B,) => 2, ( n  int ) if n>1 => 3, (p *T) => 4 }",
 			"x := match s { Circle(r float64) => r, Rect(w, h float64) => w, Some(p *User) => 1, Of(a A, b *B) => 2, (n int) if n > 1 => 3, (p *T) => 4 }"},
+		// Patterns in others.
+		{"x := match s { Some( Circle(r  float64) )=>r, Some(Rect(1 ,_)),None => 1, P(A( a,b),c  int , - 1)=>2, a.B[int](a.C( x*T ),_)=>3 }",
+			"x := match s { Some(Circle(r float64)) => r, Some(Rect(1, _)), None => 1, P(A(a, b), c int, -1) => 2, a.B[int](a.C(x *T), _) => 3 }"},
+		{"x := match s {\n\tSome(Some(Circle(r float64))) => r, // a\n\t// b\n\tKey(quit, _) if c => 2,\n}",
+			"x := match s {\n\tSome(Some(Circle(r float64))) => r, // a\n\t// b\n\tKey(quit, _) if c => 2,\n}"},
+		{"x := match s {\n\tOf(\n\t\tSome( // a\n\t\t\tb B,\n\t\t),\n\t\tNone,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match s {\n\tCircle(r float64) => r,\n\tOf(\n\t\ta A, // a\n\t\tb B,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match f(x => { for { } }) { A => 1 }", "x := match f(x => {\n\tfor {\n\t}\n}) {\n\tA => 1,\n}"},
 	} {
