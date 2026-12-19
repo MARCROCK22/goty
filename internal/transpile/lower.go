@@ -79,6 +79,7 @@ type lowerer struct {
 	starts   map[*ast.LabeledStmt]string // the names for those labels
 	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
 	labels   map[ast.Stmt]string         // the names of the labels to add to statements
+	pending  map[token.Pos]code          // the labels to write before the keywords at those places
 	methods  map[*ast.FuncDecl]*types.EnumMethod
 	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
 	uses     []ast.Expr              // the variants of enums, in the order of the source
@@ -98,7 +99,6 @@ type lowerer struct {
 	errName  string    // the name for errors in the declaration; empty if it has none yet
 	errTaken bool      // it cannot be err
 	errs     int       // the number of other names for errors made in the declaration
-	label    code      // the label to write before the next for, switch or select
 
 	problems []*lowerError // in an Editor translation, which goes on after them
 }
@@ -132,6 +132,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		starts:   make(map[*ast.LabeledStmt]string),
 		breaks:   make(map[*ast.BranchStmt]string),
 		labels:   make(map[ast.Stmt]string),
+		pending:  make(map[token.Pos]code),
 		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
 		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
@@ -761,9 +762,9 @@ func newFunction(typ *ast.FuncType) *function {
 // inFunction calls write to write the code of the function fn. body is its
 // body, or nil if it is an expression.
 func (l *lowerer) inFunction(fn *function, body *ast.BlockStmt, write func()) {
-	savedFn, savedArm, savedClosures, savedLabel := l.fn, l.arm, l.closures, l.label
-	defer func() { l.fn, l.arm, l.closures, l.label = savedFn, savedArm, savedClosures, savedLabel }()
-	l.fn, l.arm, l.closures, l.label = fn, nil, false, nil
+	savedFn, savedArm, savedClosures := l.fn, l.arm, l.closures
+	defer func() { l.fn, l.arm, l.closures = savedFn, savedArm, savedClosures }()
+	l.fn, l.arm, l.closures = fn, nil, false
 	if body != nil {
 		ast.Inspect(body, func(n ast.Node) bool {
 			switch n := n.(type) {

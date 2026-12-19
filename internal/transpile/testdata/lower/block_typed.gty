@@ -1,0 +1,157 @@
+// Package p has match expressions whose arms have blocks and a value.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+)
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+// size has a block that only ends in a return statement, and others that return
+// before too.
+func size(s Shape, n int) float64 {
+	x := match s {
+		// The radius is there.
+		Circle(r) => {
+			// Print it.
+			fmt.Println(r)
+			return r * 2 // a comment
+		}
+		Rect(w, h) if w > h => { return w }
+		Rect(w, h) => {
+			if w == 0 {
+				return h
+			} else if h == 0 {
+				return w
+			}
+			d := w * h
+			return d
+		}
+		Empty => 0
+	}
+	x += match n {
+		0 => { if x > 1 { return 1 }; return 2 }
+		1 => { switch { case x > 1: return 3; default: return 4 } }
+		2 => { panic("two") }
+		_ => {
+			if x > 2 {
+				fmt.Println("more")
+				if x > 3 {
+					return 5
+				}
+			}
+			switch n {
+			case 3:
+				match s { Empty => { return 6 }, _ => {} }
+			}
+			return 7
+		}
+	}
+	return match s {
+		Circle(r) => { if n > 1 { return r }; return r + 1 }
+		Rect => { for i := range n { if i > 3 { return 1 } }; return 2 }
+		Empty => { var r float64; return r }
+	}
+}
+
+// functions has blocks that are the body of a function literal.
+func functions(s Shape, mu *sync.Mutex, list []int) int {
+	a := match s {
+		Circle(r) => {
+			mu.Lock()
+			defer mu.Unlock()
+			return int(r)
+		}
+		Rect(w, h) => {
+			for _, x := range list {
+				if x > int(w * h) {
+					return x
+				}
+			}
+			return 0
+		}
+		Empty => {
+		loop:
+			for {
+				for _, x := range list {
+					if x > 1 {
+						break loop
+					}
+				}
+			}
+			return 1
+		}
+	}
+	b, _ := match len(list) { 0 => { defer fmt.Println(a); return recover() }, _ => nil }.(int)
+	return a + b
+}
+
+// fails has blocks whose errors leave the function around.
+func fails(s Shape, f func(string) (int, error)) (string, int, error) {
+	a := match s {
+		Circle => { x := f("a")?; return x + f("b")? "second" }
+		Rect => { for { if x := f("c")?; x > 1 { return x } } }
+		Empty => { return f("d")? }
+	}
+	match s {
+		Circle => { for { if f("e")? == 1 { return "", a, nil } } }
+		_ => { f("f")? }
+	}
+	return "g", match s { Empty => { defer f("g"); f("h")?; return 1 }, _ => 2 }, errors.New("h")
+}
+
+// around has blocks in loops, in other blocks and in function literals.
+func around(s Shape, n int, list []Shape) (total int) {
+outer:
+	for i := range 1 + match s {
+		Empty => {
+			for range if n > 1 { 2 } else { 3 } { fmt.Println(n) }
+			return n
+		}
+		_ => 3
+	} {
+		if i > 2 { continue outer }
+		total += i
+	}
+	for _, s := range list {
+		total += match s {
+			Circle(r) => {
+				x := match n { 0 => { if r > 1 { return 1 }; return 2 }, _ => { return 3 } }
+				return x * match x { 1 => { for { return 2 } }, _ => 4 }
+			}
+			Rect => {
+				f := func() int { return 1 }
+				g := (a int) => { return a + f() }
+				return g(1)
+			}
+			Empty => 0
+		}
+		match s {
+			Empty => { break }
+			_ => { return match n { 0 => { return 1 }, _ => 2 } }
+		}
+	}
+	f := (a int) => match a { 0 => { return "zero" }, _ => { if a < 0 { return "less" }; return "more" } }
+	fmt.Println(f(1))
+	return
+}
+
+var name = match os.Args[0] {
+	"a" => {
+		x := len(os.Args)
+		if x > 1 {
+			return "b"
+		}
+		return "a"
+	}
+	_ => "other"
+}
+
+var any3 any = match 3 { 3 => { return 3 }, _ => { return nil } }

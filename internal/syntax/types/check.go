@@ -164,6 +164,7 @@ type Checker struct {
 
 	errors        int                           // goty: how many were reported
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
+	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
 
 	// goty: the expressions whose type depends on where they are.
 	openExprs    map[ast.Expr]*openExpr
@@ -462,8 +463,12 @@ func (check *Checker) checkFiles(files []*ast.File) {
 	check.nameEnumMethods() // goty:
 
 	print("== processDelayed ==")
-	check.processDelayed(0) // incl. all functions
-	check.finishOpenExprs() // goty:
+	check.processDelayed(0)                 // incl. all functions
+	check.finishOpenExprs()                 // goty:
+	for _, scope := range check.armScopes { // goty: as at the end of a function
+		check.usage(scope)
+	}
+	check.armScopes = nil
 
 	print("== cleanup ==")
 	check.cleanup()

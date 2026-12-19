@@ -42,7 +42,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	}
 	l.markAt(s.Pos())
 	if name := l.labels[s]; name != "" {
-		l.label = gen(name+": ", l.offset(s.Pos()))
+		l.pending[s.Pos()] = gen(name+": ", l.offset(s.Pos()))
 	}
 	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) {
 		// A goto statement cannot jump over the variables that the code adds,
@@ -597,7 +597,7 @@ func (l *lowerer) labeled(s *ast.LabeledStmt) {
 		l.stmt(s.Stmt)
 		return
 	}
-	l.label = label
+	l.pending[s.Stmt.Pos()] = label
 	l.stmt(s.Stmt)
 }
 
@@ -629,8 +629,8 @@ func (l *lowerer) jumpsTo(s *ast.LabeledStmt) bool {
 
 // keyword writes the keyword of a statement, at pos, after its label.
 func (l *lowerer) keyword(pos token.Pos, tok token.Token) {
-	l.add(l.label)
-	l.label = nil
+	l.add(l.pending[pos])
+	delete(l.pending, pos)
 	l.copy(pos, pos+token.Pos(len(tok.String())))
 }
 

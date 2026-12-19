@@ -571,7 +571,6 @@ func (check *Checker) armBlock(T *target, body *ast.BlockStmt) (values []*operan
 	defer func() { check.arm, check.hasLabel = around, hasLabel }()
 	check.arm, check.hasLabel = b, false
 
-	scope := check.scope
 	check.stmt(0, body)
 	if check.hasLabel {
 		check.labels(body)
@@ -581,8 +580,7 @@ func (check *Checker) armBlock(T *target, body *ast.BlockStmt) (values []*operan
 		b.failed = true
 	}
 	if check.sig == nil && around == nil {
-		// Otherwise, the function or the block around does it.
-		check.later(func() { check.usage(scope) }).describef(body, "variables of an arm")
+		check.armScopes = append(check.armScopes, check.scope)
 	}
 	check.openExprList = append(check.openExprList, b.open...)
 	return b.values, !b.failed

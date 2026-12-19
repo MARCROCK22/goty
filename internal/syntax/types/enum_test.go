@@ -424,6 +424,20 @@ func TestMatchType(t *testing.T) {
 		{`i = match i { (int int) => int }`, "int | int int"},
 		{`match l { (Debug Level) => { _ = Debug } }`, "novalue | Debug Level"},
 
+		// Blocks that return the value.
+		{`x := match l { Debug => { return 1 }; _ => { if c { return 2.5 }; return 3 } }; f = x`, "float64"},
+		{`e = match i { 0 => { return nil }; 1 => { return me }; _ => { panic("no") } }`, "error"},
+		{`x := match i { 0 => { return nil }; _ => me }; _ = x`, "*MyErr"},
+		{`i = match sh { Circle(r) => { n := int(r); for n > 10 { n /= 2; if n == 7 { return n } }; return n }; _ => 0 }`, "int | r float64"},
+		{`i = match l { Debug => { x := match c { true => { return "a" }; false => "b" }; return len(x) }; _ => 0 }`, "int string"},
+		{`i = match l { Debug => { match c { true => { return 1 }; false => { return 2 } } }; _ => 0 }`, "int novalue"},
+		{`i = match l { Debug => { f := func() string { return "a" }; return len(f()) }; _ => { for {} } }`, "int"},
+		{`oi = match l { Debug => { return Option.Some(1) }; _ => { return Option.None } }`, "Option[int]"},
+		{`var g func(int) int = match l { Debug => { return x => x }; _ => { if c { return y => y + 1 }; return nil } }; _ = g`, "func(int) int"},
+		{`i = match l { Debug => { n := try1()?; return n }; _ => try1()? }`, "int"},
+		{`i = match l { Debug => { L: for { for { if c { break L }; continue L } }; goto End; End: return 1 }; _ => 0 }; L: for { break L }`, "int"},
+		{`i = match l { Debug => { defer fail(); return 1 }; _ => 0 }`, "int"},
+
 		// Statements.
 		{`match l { Debug => fail(); Info => { i = 1; s = "a" }; _ => {} }`, "novalue"},
 		{`for { match l { Debug => { break }; _ => { continue } } }`, "novalue"},
@@ -508,9 +522,25 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match i { n if i => n; _ => 2 }`, `1:20: non-boolean guard in match expression`},
 		{`x := match l { Debug => 1; _ => "a" }; _ = x`, `1:6: the arms of the match expression have different types: untyped int and untyped string`},
 		{`i = match l { Debug => 1; _ => "a" }`, `1:32: cannot use "a" (untyped string constant) as int value in assignment`},
-		{`i = match l { Debug => { return }; _ => 1 }`, `1:24: an arm of match cannot be a block if the match is used as a value`},
+		{`i = match l { Debug => { return }; _ => 1 }`, `1:26: a return statement in an arm of match has one value, that of the arm, and not 0`},
+		{`i = match l { Debug => { return 1, nope }; _ => 1 }`, `1:36: undefined: nope; 1:33: a return statement in an arm of match has one value, that of the arm, and not 2`},
+		{`i = match l { Debug => { return try1() }; _ => 1 }`, `1:33: multiple-value try1() (value of type (int, error)) in single-value context`},
+		{`i = match l { Debug => { return fail() }; _ => 1 }`, `1:33: fail() (no value) used as value`},
+		{`i = match l { Debug => { return int }; _ => 1 }`, `1:33: int (type) is not an expression`},
+		{`i = match l { Debug => { fail() }; _ => 1 }`, `1:33: missing return`},
+		{`i = match l { Debug => {}; _ => 1 }`, `1:25: missing return`},
+		{`i = match l { Debug => { if c { return 1 } }; _ => 1 }`, `1:44: missing return`},
+		{`i = match l { Debug => { return "a" }; _ => { return 1 } }`, `1:33: cannot use "a" (untyped string constant) as int value in assignment`},
+		{`x := match l { Debug => { return "a" }; _ => { return 1 } }; _ = x`, `1:6: the arms of the match expression have different types: untyped string and untyped int`},
+		{`i = match l { Debug => { x := 1; return 2 }; _ => 1 }`, `1:26: declared and not used: x`},
+		{`for { i = match l { Debug => { break }; _ => { continue } } }`, `1:32: break not in for, switch, or select statement; 1:38: missing return; 1:48: continue not in for statement; 1:57: missing return`},
+		{`L: for { i = match l { Debug => { break L }; _ => 1 } }`, `1:41: invalid break label L; 1:43: missing return; 1:1: label L declared and not used`},
+		{`i = match l { Debug => { goto End }; _ => 1 }; End: i = 2`, `1:31: label End not declared; 1:48: label End declared and not used`},
+		{`i = match l { Debug => { return try1()? }; _ => 1 }`, `1:39: cannot use ? in a function whose last result is not error`},
+		{`x := match l { Debug => { return y => y }; _ => 1 }; _ = x`, `1:34: cannot infer the type of y: write it, as in (y int) => y`},
 		{`i = match l { Debug => fail(); _ => 1 }`, `1:24: fail() (no value) used as value`},
-		{`i = match l { _ => panic(1) }`, `1:5: the match expression has no value: all its arms are calls of panic`},
+		{`i = match l { _ => panic(1) }`, `1:5: the match expression has no value: none of its arms has one`},
+		{`i = match l { Debug => { panic(1) }; _ => { for {} } }`, `1:5: the match expression has no value: none of its arms has one`},
 		{`match l { Debug => 1; _ => fail() }`, `1:20: 1 (untyped int constant) is not used`},
 		{`(match l { Debug => 1; _ => 2 })`, `1:1: (match l {…}) (untyped int value) is not used`},
 		{`match l { Debug => { break }; _ => {} }`, `1:22: break not in for, switch, or select statement`},
@@ -554,11 +584,14 @@ func TestTerminatingMatch(t *testing.T) {
 // TestMatchOutsideFunctions tests the statements in the arms of a match
 // expression that is not in a function.
 func TestMatchOutsideFunctions(t *testing.T) {
-	const block = "an arm of match cannot be a block if the match is used as a value"
 	for _, test := range []struct{ code, want string }{
-		{`var x = match 1 { 1 => { return 2 }, _ => 3 }`, `1:24: ` + block},
-		{`var x = match 1 { 1 => { return nope }, _ => 3 }`, `1:24: ` + block + `; 1:33: undefined: nope`},
-		{`var x = match 1 { 1 => { if true { return } }, _ => 3 }`, `1:24: ` + block},
+		{`var x = match 1 { 1 => { return 2 }, _ => 3 }`, ``},
+		{`var x int = match 1 { 1 => { n := 2; return n }, _ => { panic("no") } }`, ``},
+		{`var x func(int) int = match 1 { 1 => { n := 2; return y => y + n }, _ => nil }`, ``},
+		{`var x = match 1 { 1 => { return nope }, _ => 3 }`, `1:33: undefined: nope`},
+		{`var x = match 1 { 1 => { if true { return } }, _ => 3 }`, `1:36: a return statement in an arm of match has one value, that of the arm, and not 0; 1:45: missing return`},
+		{`var x = match 1 { 1 => { a := 1; return match 2 { 2 => { b := 2; return 3 }, _ => 4 } }, _ => 3 }`, `1:26: declared and not used: a; 1:58: declared and not used: b`},
+		{`var x = match 1 { 1 => { return f()? }, _ => 3 }; func f() (int, error) { return 1, nil }`, `1:36: cannot use ? outside a function`},
 	} {
 		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {
@@ -585,7 +618,7 @@ func TestEnumCycles(t *testing.T) {
 	} {
 		for _, value := range []string{
 			"E.A(1)", "E.A", "E.B", "E[int].A(1)", "E[int].B", "E[[2]int].A([2]int{})", "E[E[int]].A(E.B)", "E.A(E.A(1))",
-			"match E[int].B { A(y) => y, B => 1 }", "match E[int].B { A(y) => y, _ => 1 }",
+			"match E[int].B { A(y) => { z := y; return z }, B => { return 1 } }", "match E[int].B { A(y) => y, B => 1 }", "match E[int].B { A(y) => y, _ => 1 }",
 			"func() E[int] { return E.B }", "func() E[int] { return E.A(1) }",
 			"func(e E[int]) any { return match e { A(y) => y, B => e } }", "if x[0] == nil { E[int].B } else { E.B }",
 			"E[int].B.m", "E[int].B.String()",
