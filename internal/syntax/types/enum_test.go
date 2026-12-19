@@ -580,6 +580,8 @@ func TestEnumCycles(t *testing.T) {
 		"enum E[T any] { A(y F[T]), B }; enum F[T any] { C(y [len(x)]T), D(e E[T]) }",
 		"enum E[T any] { A(y T), B }; func (e E[T]) m(a [len(x)]T) {}",
 		"type E[T any] = F[T]; enum F[T any] { A(y [len(x)]T), B }",
+		"enum E[T C] { A(y T), B }; type C interface{ m([len(x)]int) }",
+		"enum E[T C] { A(y T), B }; enum C { D(y [len(x)]int), F }",
 	} {
 		for _, value := range []string{
 			"E.A(1)", "E.A", "E.B", "E[int].A(1)", "E[int].B", "E[[2]int].A([2]int{})", "E[E[int]].A(E.B)", "E.A(E.A(1))",

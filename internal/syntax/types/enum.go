@@ -865,6 +865,11 @@ func (check *Checker) inferVariant(info *openExpr, err *error_) Type {
 		params = append(params, NewParam(fld.pos, fld.pkg, fld.name, fld.typ))
 		args = append(args, &y)
 	}
+	for _, tpar := range typ.tparams.list() {
+		if !check.isComplete(tpar.bound) { // it reports the cycle
+			return nil
+		}
+	}
 	pos := info.expr.Pos()
 	tparams, tuple := check.renameTParams(pos, typ.tparams.list(), NewTuple(params...))
 	targs := check.infer(info.expr, tparams, nil, tuple.(*Tuple), args, false, err)
