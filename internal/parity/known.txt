@@ -45,6 +45,7 @@ internal/test/integration/misc TestVulncheckError/default # gopls requires saved
 internal/test/integration/misc TestImportChange/... # one more workspace load at startup, to find the virtual files
 internal/test/integration/diagnostics TestMissingDependency/default # one more workspace load at startup, to find the virtual files
 internal/test/integration/diagnostics TestNoReinitialize/default # one more workspace load at startup, to find the virtual files
+internal/test/integration/watch TestDeleteFiles/... # sometimes: gopls loads a file opened before that load apart, and logs it twice more
 
 # The test compares a file name it gets with a .go name it expects; goty-lsp
 # rightly names the .gty file.

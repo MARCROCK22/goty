@@ -57,14 +57,16 @@ jobs:
           $k = Add-Type -PassThru -Namespace Win32 -Name Kernel32 -MemberDefinition '[DllImport("kernel32.dll")] public static extern ulong GetEnabledXStateFeatures();'
           'XSTATE features: 0x{0:x}' -f $k::GetEnabledXStateFeatures()
       - run: go vet ./...
-      - name: go test -count=1 ./...
+      - name: go test -count=1 -timeout 30m ./...
         env:
           GOTY_REQUIRE_GOPLS: "1"
           # The default is a path with a short name (RUNNER~1), which gopls
           # does not take for a folder.
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-        run: go test -count=1 ./...
+        # e2e and internal/lsp take 6 to more than 10 minutes, which is go
+        # test's own limit, depending on the machine.
+        run: go test -count=1 -timeout 30m ./...
 
   test-macos:
     name: go test ./... (macOS)
