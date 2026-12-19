@@ -1,0 +1,71 @@
+// Machine runs the code of a small computer, whose instructions are the variants of an
+// enum with explicit values.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+enum Op byte {
+	Push  = 0x10
+	Add   = 0x20
+	Mul   = 0x21
+	Dup   = 0x30
+	Print = 0x40
+	Halt  = 0xff
+}
+
+func run(code []byte) error {
+	var stack []int
+	pop := () int => {
+		top := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		return top
+	}
+	for pc := 0; pc < len(code); pc++ {
+		op := Op(code[pc])
+		fmt.Printf("%02x %-5v %v\n", code[pc], op, stack)
+		match op {
+			Push => {
+				pc++
+				stack = append(stack, int(code[pc]))
+			},
+			Add   => { stack = append(stack, pop()+pop()) },
+			Mul   => { stack = append(stack, pop()*pop()) },
+			Dup   => { stack = append(stack, stack[len(stack)-1]) },
+			Print => fmt.Println(pop()),
+			Halt  => { return nil },
+			_     => { return fmt.Errorf("unknown instruction %v at %d", op, pc) },
+		}
+	}
+	return errors.New("the program does not stop")
+}
+
+func main() {
+	// 3 * 3 + 4
+	program := []byte{
+		byte(Op.Push), 3,
+		byte(Op.Dup),
+		byte(Op.Mul),
+		byte(Op.Push), 4,
+		byte(Op.Add),
+		byte(Op.Print),
+		byte(Op.Halt),
+	}
+	fmt.Println(run(program))
+	fmt.Println(run([]byte{0x99}))
+}
+
+// Output:
+// 10 Push  []
+// 30 Dup   [3]
+// 21 Mul   [3 3]
+// 10 Push  [9]
+// 20 Add   [9 4]
+// 40 Print [13]
+// 13
+// ff Halt  []
+// <nil>
+// 99 Op(153) []
+// unknown instruction Op(153) at 0

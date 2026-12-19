@@ -1,0 +1,77 @@
+// Calculator evaluates and writes expressions, which are trees of an enum. If the
+// enum gets another variant, each match says that it lacks it.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+enum Expr {
+	Num(value float64)
+	Var(name string)
+	Neg(x Expr)
+	Binary(op byte, x, y Expr)
+}
+
+type Vars map[string]float64
+
+func (e Expr) Eval(vars Vars) (float64, error) {
+	return match e {
+		Num(v float64)             => v,
+		Var(name string)           => vars.get(name)?,
+		Neg(x Expr)                => -x.Eval(vars)?,
+		Binary(op byte, x, y Expr) => apply(op, x.Eval(vars)?, y.Eval(vars)?)?,
+	}, nil
+}
+
+func (v Vars) get(name string) (float64, error) {
+	x, ok := v[name]
+	return x, if ok { nil } else { errors.New("no variable " + name) }
+}
+
+func apply(op byte, x, y float64) (float64, error) {
+	return match op {
+		'+' => x + y,
+		'-' => x - y,
+		'*' => x * y,
+		'/' => divide(x, y)?, // the error leaves the function, not only the match
+		_   => 0,
+	}, nil
+}
+
+func divide(x, y float64) (float64, error) {
+	return x / y, if y == 0 { errors.New("division by zero") } else { nil }
+}
+
+// String makes Expr a fmt.Stringer, so Println uses it.
+func (e Expr) String() string {
+	return match e {
+		Num(v float64)             => fmt.Sprint(v),
+		Var(name string)           => name,
+		Neg(x Expr)                => "-" + x.String(),
+		Binary(op byte, x, y Expr) => "(" + x.String() + " " + string(op) + " " + y.String() + ")",
+	}
+}
+
+func main() {
+	x, one := Expr.Var("x"), Expr.Num(1)
+	for _, e := range []Expr{
+		Expr.Binary('+', Expr.Num(2), Expr.Binary('*', x, x)),
+		Expr.Binary('/', one, Expr.Binary('-', x, one)),
+		Expr.Neg(Expr.Var("y")),
+	} {
+		for _, value := range []float64{1, 3} {
+			result, err := e.Eval(Vars{"x": value})
+			fmt.Println(e, "with x =", value, "is", if err != nil { any(err) } else { result })
+		}
+	}
+}
+
+// Output:
+// (2 + (x * x)) with x = 1 is 3
+// (2 + (x * x)) with x = 3 is 11
+// (1 / (x - 1)) with x = 1 is division by zero
+// (1 / (x - 1)) with x = 3 is 0.5
+// -y with x = 1 is no variable y
+// -y with x = 3 is no variable y

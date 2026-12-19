@@ -1,0 +1,43 @@
+// Cleanup writes a file and reads it again. A ? is a return, so the deferred calls
+// run, and it fits well in functions that do many things that can fail.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// roundTrip writes text to a file in a directory of its own, which is not there
+// any more when the function returns.
+func roundTrip(name, text string) (string, error) {
+	dir := os.MkdirTemp("", "cleanup")? "making a directory"
+	defer func() {
+		os.RemoveAll(dir)
+		_, err := os.Stat(dir)
+		fmt.Println("the directory is gone:", os.IsNotExist(err))
+	}()
+
+	f := os.Create(filepath.Join(dir, name))? "creating the file"
+	defer f.Close()
+	f.WriteString(text)? // the number of bytes is not used
+	f.Sync()?
+
+	data := os.ReadFile(f.Name())?
+	return string(data), nil
+}
+
+func main() {
+	text, err := roundTrip("note.txt", "hello")
+	fmt.Printf("%q %v\n", text, err)
+	text, err = roundTrip(filepath.Join("no", "note.txt"), "hello")
+	fmt.Printf("%q %t\n", text, errors.Is(err, fs.ErrNotExist))
+}
+
+// Output:
+// the directory is gone: true
+// "hello" <nil>
+// the directory is gone: true
+// "" true

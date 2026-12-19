@@ -1,0 +1,36 @@
+// App is a program in goty that uses the same library. For goty, a Shape is still an
+// enum: the program can write its variants, and match knows them all.
+package main
+
+import (
+	"fmt"
+
+	"github.com/MARCROCK22/goty/examples/mixed/library/geometry"
+)
+
+func name(s geometry.Shape) string {
+	return match s {
+		Circle(r float64)            => $"a circle of radius {r}",
+		Rect(w, h float64) if w == h => $"a square of {w}",
+		Rect(w, h float64)           => $"a rectangle of {w} x {h}",
+	}
+}
+
+func describe(shapes ...geometry.Shape) error {
+	largest := geometry.Largest(shapes...)? "looking for the largest"
+	fmt.Println("the largest is", name(largest))
+	circles := geometry.Total(shapes, (s geometry.Shape) bool => match s { Circle => true, _ => false })
+	fmt.Println($"the circles have {circles:.2f}")
+	return nil
+}
+
+func main() {
+	fmt.Println(describe(geometry.Shape.Circle(1), geometry.Shape.Rect(2, 2), geometry.Shape.Circle(1.1)))
+	fmt.Println(describe())
+}
+
+// Output:
+// the largest is a square of 2
+// the circles have 6.94
+// <nil>
+// looking for the largest: there are no shapes

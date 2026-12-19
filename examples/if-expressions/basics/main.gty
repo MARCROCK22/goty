@@ -1,0 +1,60 @@
+// Basics shows the places where an if expression can be: anywhere Go takes a value.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// sign has a chain of else if, as a statement would.
+func sign(n int) int {
+	return if n < 0 { -1 } else if n > 0 { 1 } else { 0 }
+}
+
+func main() {
+	a, b := 3, 8
+
+	// In a declaration.
+	var order string = if a > b { "after" } else { "before" }
+	fmt.Println(a, "goes", order, b)
+
+	// As an argument.
+	for _, n := range []int{0, 1, 2} {
+		fmt.Println(n, if n == 1 { "file" } else { "files" })
+	}
+
+	// In the middle of another expression.
+	fmt.Println("total:", 10+(if a > 2 { a } else { 0 })*2)
+
+	// Each branch can have its own type, if the variable has one that takes both.
+	quiet := false
+	var out io.Writer = if quiet { io.Discard } else { os.Stdout }
+	fmt.Fprintln(out, "not quiet")
+
+	// In a composite literal, over several lines.
+	names := []string{
+		"ana",
+		if len(os.Args) > 100 {
+			"too many arguments"
+		} else {
+			strings.Repeat("luis", 2)
+		},
+	}
+	fmt.Println(names, sign(-7), sign(0), sign(7))
+
+	// Only the branch of the condition is evaluated: there is no division by 0.
+	zero := 0
+	fmt.Println("ratio:", if zero != 0 { a / zero } else { 0 })
+}
+
+// Output:
+// 3 goes before 8
+// 0 files
+// 1 file
+// 2 files
+// total: 16
+// not quiet
+// [ana luisluis] -1 0 1
+// ratio: 0

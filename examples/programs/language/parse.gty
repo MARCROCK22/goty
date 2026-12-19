@@ -1,0 +1,124 @@
+package main
+
+import "fmt"
+
+// An Expr is an expression of the language.
+enum Expr {
+	Number(value float64)
+	Text(value string)
+	Var(name string)
+	Binary(op string, x, y Expr)
+	If(cond, then, other Expr)
+	Let(name string, value, body Expr)
+	Func(param string, body Expr)
+	Call(f, arg Expr)
+}
+
+type parser struct{ tokens []Token }
+
+func parse(tokens []Token) (Expr, error) {
+	p := &parser{tokens}
+	e := p.expr()?
+	p.expect(Token.End)?
+	return e, nil
+}
+
+func (p *parser) next() Token {
+	t := p.tokens[0]
+	if t != Token.End {
+		p.tokens = p.tokens[1:]
+	}
+	return t
+}
+
+func (p *parser) expect(want Token) error {
+	return if got := p.next(); got == want { nil } else { fmt.Errorf("expected %v, found %v", want, got) }
+}
+
+func (p *parser) name() (string, error) {
+	return match p.next() {
+		Name(name string) => name,
+		(t Token)         => unexpected[string](t, "a name")?,
+	}, nil
+}
+
+func unexpected[T any](t Token, want string) (zero T, err error) {
+	return zero, fmt.Errorf("expected %s, found %v", want, t)
+}
+
+func (p *parser) expr() (Expr, error) {
+	return match p.tokens[0] {
+		Name("let") => {
+			p.next()
+			name := p.name()?
+			p.expect(Token.Symbol("="))?
+			value := p.expr()?
+			p.expect(Token.Name("in"))?
+			return Expr.Let(name, value, p.expr()?)
+		},
+		Name("if") => {
+			p.next()
+			cond := p.expr()?
+			p.expect(Token.Name("then"))?
+			then := p.expr()?
+			p.expect(Token.Name("else"))?
+			return Expr.If(cond, then, p.expr()?)
+		},
+		Name("fn") => {
+			p.next()
+			param := p.name()?
+			p.expect(Token.Symbol("->"))?
+			return Expr.Func(param, p.expr()?)
+		},
+		_ => p.binary(1)?,
+	}, nil
+}
+
+func precedence(t Token) int {
+	return match t {
+		Symbol("=="), Symbol("<") => 1,
+		Symbol("+"), Symbol("-")  => 2,
+		Symbol("*"), Symbol("/")  => 3,
+		_                         => 0,
+	}
+}
+
+// binary parses operations whose operators have at least a precedence.
+func (p *parser) binary(least int) (Expr, error) {
+	x := p.call()?
+	for {
+		level := precedence(p.tokens[0])
+		if level < least {
+			return x, nil
+		}
+		op := $"{p.next()}"
+		x = Expr.Binary(op, x, p.binary(level+1)?)
+	}
+}
+
+// call parses a function with its arguments: f x y is (f x) y.
+func (p *parser) call() (Expr, error) {
+	f := p.operand()?
+	for {
+		match p.tokens[0] {
+			Number, Text, Symbol("(") => {},
+			Name(name string) if name != "in" && name != "then" && name != "else" => {},
+			_ => { return f, nil },
+		}
+		f = Expr.Call(f, p.operand()?)
+	}
+}
+
+func (p *parser) operand() (Expr, error) {
+	return match p.next() {
+		Number(v float64) => Expr.Number(v),
+		Text(v string)    => Expr.Text(v),
+		Name(name string) => Expr.Var(name),
+		Symbol("(") => {
+			e := p.expr()?
+			p.expect(Token.Symbol(")"))?
+			return e
+		},
+		(t Token) => unexpected[Expr](t, "a value")?,
+	}, nil
+}

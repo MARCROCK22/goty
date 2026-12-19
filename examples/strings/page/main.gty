@@ -1,0 +1,57 @@
+// Page makes HTML with strings between back quotes, which can have several lines. The
+// text stays as it is written, and the values can have functions and other strings.
+package main
+
+import (
+	"fmt"
+	"html"
+	"strings"
+)
+
+type Post struct {
+	Title string
+	Tags  []string
+	Draft bool
+}
+
+func join[T any](list []T, f func(T) string) string {
+	var b strings.Builder
+	for _, x := range list {
+		b.WriteString(f(x))
+	}
+	return b.String()
+}
+
+func page(title string, posts []Post) string {
+	return $`<!doctype html>
+<title>{html.EscapeString(title)}</title>
+<style>li {{ margin: 1em }}</style>
+<h1>{html.EscapeString(title)}</h1>
+<ul>{join(posts, (p Post) string => $`
+  <li{if p.Draft { ` class="draft"` } else { "" }}>
+    {html.EscapeString(p.Title)}{join(p.Tags, (tag string) string => $` <a href="/tags/{tag}">#{tag}</a>`)}
+  </li>`)}
+</ul>
+`
+}
+
+func main() {
+	fmt.Print(page("Notes & more", []Post{
+		{Title: "if x < y", Tags: []string{"go", "goty"}},
+		{Title: "To do", Draft: true},
+	}))
+}
+
+// Output:
+// <!doctype html>
+// <title>Notes &amp; more</title>
+// <style>li { margin: 1em }</style>
+// <h1>Notes &amp; more</h1>
+// <ul>
+//   <li>
+//     if x &lt; y <a href="/tags/go">#go</a> <a href="/tags/goty">#goty</a>
+//   </li>
+//   <li class="draft">
+//     To do
+//   </li>
+// </ul>

@@ -1,0 +1,42 @@
+// Settings reads the settings of a server, with a value for those that are missing
+// or wrong. The variables of an if expression are visible in all its branches.
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
+
+type Settings struct {
+	Host    string
+	Port    int
+	Timeout time.Duration
+	Debug   bool
+}
+
+func load(env map[string]string) Settings {
+	return Settings{
+		Host: if host, ok := env["HOST"]; ok { host } else { "localhost" },
+		Port: if port, err := strconv.Atoi(env["PORT"]); err != nil {
+			8080
+		} else if port < 1024 {
+			port + 8000 // only the administrator can open the first ones
+		} else {
+			port
+		},
+		Timeout: if d, err := time.ParseDuration(env["TIMEOUT"]); err == nil { d } else { 30 * time.Second },
+		Debug:   env["DEBUG"] != "",
+	}
+}
+
+func main() {
+	fmt.Printf("%+v\n", load(nil))
+	fmt.Printf("%+v\n", load(map[string]string{"HOST": "example.com", "PORT": "80", "TIMEOUT": "1m30s"}))
+	fmt.Printf("%+v\n", load(map[string]string{"PORT": "9000", "TIMEOUT": "soon", "DEBUG": "1"}))
+}
+
+// Output:
+// {Host:localhost Port:8080 Timeout:30s Debug:false}
+// {Host:example.com Port:8080 Timeout:1m30s Debug:false}
+// {Host:localhost Port:9000 Timeout:30s Debug:true}

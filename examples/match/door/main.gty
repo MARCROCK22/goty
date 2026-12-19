@@ -1,0 +1,53 @@
+// Door is a state machine. To look at two values at once, put them in a variant: the
+// match says which combinations are missing.
+package main
+
+import "fmt"
+
+enum State { Open; Closed; Locked(code string) }
+
+enum Action { Push; Pull; Lock(code string); Unlock(code string) }
+
+enum Step { Of(from State, action Action) }
+
+func (s State) Next(a Action) State {
+	return match Step.Of(s, a) {
+		Of(Open, Push)                => State.Closed,
+		Of(Closed, Pull)              => State.Open,
+		Of(Closed, Lock(code string)) => State.Locked(code),
+		Of(Locked(code string), Unlock(other string)) if code == other => State.Closed,
+		Of(Locked, Unlock) => {
+			fmt.Print("wrong code, ")
+			return s
+		},
+
+		// Nothing else does anything. An arm with _ would do, but this way a new state or
+		// a new action is an error here until somebody thinks of it.
+		Of(Open, Pull), Of(Open, Lock), Of(Open, Unlock)     => s,
+		Of(Closed, Push), Of(Closed, Unlock)                 => s,
+		Of(Locked, Push), Of(Locked, Pull), Of(Locked, Lock) => s,
+	}
+}
+
+func (s State) String() string {
+	return match s { Open => "open", Closed => "closed", Locked => "locked" }
+}
+
+func main() {
+	door := State.Open
+	for _, a := range []Action{
+		Action.Lock("123"), Action.Push, Action.Lock("123"), Action.Pull, Action.Unlock("321"), Action.Unlock("123"), Action.Pull,
+	} {
+		door = door.Next(a)
+		fmt.Println(door)
+	}
+}
+
+// Output:
+// open
+// closed
+// locked
+// locked
+// wrong code, locked
+// closed
+// open

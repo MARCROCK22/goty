@@ -1,0 +1,75 @@
+// Blocks has arms that need several statements to have their value: the block of one is
+// like the body of a function, and its return gives the value of the arm.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+enum Query {
+	All
+	Where(field, value string)
+	Limit(query Query, n int)
+	Not(query Query)
+}
+
+type Row map[string]string
+
+func (q Query) Run(table []Row) []Row {
+	var found []Row = match q {
+		All => table,
+		Where(field, value string) => {
+			var rows []Row
+			for _, r := range table {
+				if r[field] == value {
+					rows = append(rows, r)
+				}
+			}
+			return rows
+		},
+		Limit(query Query, n int) => {
+			rows := query.Run(table)
+			return rows[:min(n, len(rows))]
+		},
+		Not(query Query) => {
+			no := map[string]bool{}
+			for _, r := range query.Run(table) {
+				no[r["name"]] = true
+			}
+			var rows []Row
+			for _, r := range table {
+				if !no[r["name"]] {
+					rows = append(rows, r)
+				}
+			}
+			return rows
+		},
+	}
+	fmt.Println(len(found), "of", len(table), "rows")
+	return found
+}
+
+func main() {
+	table := []Row{
+		{"name": "ana", "city": "Lima"},
+		{"name": "luis", "city": "Quito"},
+		{"name": "eva", "city": "Lima"},
+		{"name": "juan", "city": "Cusco"},
+	}
+	query := Query.Limit(Query.Not(Query.Where("city", "Lima")), 1)
+	var names []string
+	for _, r := range query.Run(table) {
+		names = append(names, r["name"])
+	}
+	fmt.Println(strings.Join(names, ", "))
+	fmt.Println(len(Query.All.Run(table)))
+}
+
+// Output:
+// 2 of 4 rows
+// 2 of 4 rows
+// 1 of 4 rows
+// luis
+// 4 of 4 rows
+// 4

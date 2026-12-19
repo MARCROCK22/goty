@@ -1,0 +1,67 @@
+// Closures has functions that make functions. A lambda uses the variables around it, as
+// any function literal of Go.
+package main
+
+import "fmt"
+
+// counter returns a function that counts its calls.
+func counter() func() int {
+	n := 0
+	return () int => {
+		n++
+		return n
+	}
+}
+
+// memo returns a function that does the same as f, but only once for each value.
+func memo[K comparable, V any](f func(K) V) func(K) V {
+	known := map[K]V{}
+	return (k K) V => {
+		if v, ok := known[k]; ok {
+			return v
+		}
+		v := f(k)
+		known[k] = v
+		return v
+	}
+}
+
+func compose[A, B, C any](f func(A) B, g func(B) C) func(A) C { return (x A) C => g(f(x)) }
+
+func add(n int) func(int) int { return (x int) int => x + n }
+
+func main() {
+	next := counter()
+	next()
+	next()
+	fmt.Println("calls:", next())
+
+	calls := counter()
+	var fib func(int) int
+	fib = memo((n int) int => {
+		calls()
+		return if n < 2 { n } else { fib(n-1) + fib(n-2) }
+	})
+	fmt.Println("fib(80) =", fib(80), "in", calls()-1, "calls")
+
+	inc3 := compose(add(1), add(2))
+	fmt.Println(inc3(10), compose(inc3, (n int) string => fmt.Sprint("<", n, ">"))(1))
+
+	// With types there is no need of a place that says them.
+	square := (x float64) float64 => x * x
+	fmt.Println(square(1.5))
+
+	// They can be called at once, deferred or in a goroutine.
+	done := make(chan string)
+	go (() => { done <- "from a goroutine" })()
+	fmt.Println(<-done)
+	defer (() (int, error) => fmt.Println("the end"))()
+}
+
+// Output:
+// calls: 3
+// fib(80) = 23416728348467685 in 81 calls
+// 13 <4>
+// 2.25
+// from a goroutine
+// the end

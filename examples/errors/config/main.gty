@@ -1,0 +1,77 @@
+// Config reads a file of settings. Each ? returns the error of its call, and what
+// follows it says what the function was doing.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+type Config struct {
+	Name  string
+	Port  int
+	Ratio float64
+}
+
+// Parse reads lines such as "port = 8080". Those that begin with # are comments.
+func Parse(r io.Reader) (*Config, error) {
+	c := &Config{Ratio: 1}
+	lines := bufio.NewScanner(r)
+	for n := 1; lines.Scan(); n++ {
+		line := strings.TrimSpace(lines.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		key, value := split(line)? $"line {n}"
+		c.set(key, value)? $"line {n}"
+	}
+	lines.Err()? // without a context, the error is returned as it is
+	return c, nil
+}
+
+func split(line string) (key, value string, err error) {
+	key, value, ok := strings.Cut(line, "=")
+	if !ok {
+		return "", "", fmt.Errorf("no = in %q", line)
+	}
+	return strings.TrimSpace(key), strings.TrimSpace(value), nil
+}
+
+func (c *Config) set(key, value string) error {
+	switch key {
+	case "name":
+		c.Name = value
+	case "port":
+		c.Port = strconv.Atoi(value)? "the port"
+	case "ratio":
+		c.Ratio = strconv.ParseFloat(value, 64)? "the ratio"
+	default:
+		return fmt.Errorf("unknown setting %q", key)
+	}
+	return nil
+}
+
+func main() {
+	for _, file := range []string{
+		"# a server\nname = web\nport = 8080\n",
+		"name = web\nport = many\n",
+		"ratio: 2\n",
+		"\n\ncolor = blue\n",
+	} {
+		c, err := Parse(strings.NewReader(file))
+		if err != nil {
+			fmt.Println("error:", err)
+			continue
+		}
+		fmt.Printf("%+v\n", *c)
+	}
+}
+
+// Output:
+// {Name:web Port:8080 Ratio:1}
+// error: line 2: the port: strconv.Atoi: parsing "many": invalid syntax
+// error: line 1: no = in "ratio: 2"
+// error: line 3: unknown setting "color"

@@ -1,0 +1,57 @@
+// Sentinel shows that the error of the call is still inside of the one that a ?
+// returns, whatever the contexts are: errors.Is and errors.As find it.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type LimitError struct{ Limit int }
+
+func (e *LimitError) Error() string { return fmt.Sprintf("more than %d", e.Limit) }
+
+func find(stock map[string]int, name string) (int, error) {
+	n, ok := stock[name]
+	if !ok {
+		return 0, ErrNotFound
+	}
+	return n, nil
+}
+
+func take(stock map[string]int, name string, n int) error {
+	there := find(stock, name)? name
+	if n > there {
+		return &LimitError{there}
+	}
+	stock[name] -= n
+	return nil
+}
+
+func buy(stock map[string]int, name string, n int) (string, error) {
+	take(stock, name, n)? "buying"
+	return fmt.Sprintf("%d %s", n, name), nil
+}
+
+func main() {
+	stock := map[string]int{"apple": 3}
+	for _, name := range []string{"apple", "apple", "pear"} {
+		bought, err := buy(stock, name, 2)
+		var limit *LimitError
+		switch {
+		case errors.Is(err, ErrNotFound):
+			fmt.Println("we do not sell that:", err)
+		case errors.As(err, &limit):
+			fmt.Println("only", limit.Limit, "left:", err)
+		default:
+			fmt.Println("bought", bought)
+		}
+	}
+}
+
+// Output:
+// bought 2 apple
+// only 1 left: buying: more than 1
+// we do not sell that: buying: pear: not found

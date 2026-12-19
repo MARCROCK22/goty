@@ -1,0 +1,133 @@
+// Ledger reads the movements of some accounts from JSON, applies them and writes a
+// report.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+enum Movement {
+	Deposit(account string, cents int)
+	Withdraw(account string, cents int)
+	Transfer(from, to string, cents int)
+}
+
+// decode reads a movement as {"type": "deposit", "to": "ana", "amount": 12.5}.
+func decode(data json.RawMessage) (Movement, error) {
+	var raw struct {
+		Type, From, To string
+		Amount         float64
+	}
+	json.Unmarshal(data, &raw)?
+	cents := int(raw.Amount*100 + 0.5)
+	if cents <= 0 {
+		return nil, fmt.Errorf("wrong amount: %v", raw.Amount)
+	}
+	return match raw.Type {
+		"deposit"     => Movement.Deposit(raw.To, cents),
+		"withdraw"    => Movement.Withdraw(raw.From, cents),
+		"transfer"    => Movement.Transfer(raw.From, raw.To, cents),
+		(kind string) => unknown(kind)?,
+	}, nil
+}
+
+func unknown(kind string) (Movement, error) { return nil, fmt.Errorf("unknown type %q", kind) }
+
+var ErrNoMoney = errors.New("not enough money")
+
+type Ledger struct {
+	balance map[string]int
+	history []string
+}
+
+func (l *Ledger) take(account string, cents int) error {
+	if l.balance[account] < cents {
+		return ErrNoMoney
+	}
+	l.balance[account] -= cents
+	return nil
+}
+
+func (l *Ledger) Apply(m Movement) error {
+	l.history = append(l.history, match m {
+		Deposit(account string, cents int) => {
+			l.balance[account] += cents
+			return $"{account} gets {money(cents)}"
+		},
+		Withdraw(account string, cents int) => {
+			l.take(account, cents)? $"{account} cannot take {money(cents)}"
+			return $"{account} takes {money(cents)}"
+		},
+		Transfer(from, to string, _) if from == to => {
+			// A return gives the value of the arm, and a ? leaves the function.
+			errors.New("a transfer to itself")?
+			return ""
+		},
+		Transfer(from, to string, cents int) => {
+			l.take(from, cents)? $"{from} cannot give {money(cents)} to {to}"
+			l.balance[to] += cents
+			return $"{from} gives {money(cents)} to {to}"
+		},
+	})
+	return nil
+}
+
+func money(cents int) string { return $"{float64(cents) / 100:.2f}" }
+
+// Load applies what it can, and returns the errors of the rest.
+func Load(text string) (*Ledger, error) {
+	var movements []json.RawMessage
+	json.Unmarshal([]byte(text), &movements)? "reading the movements"
+	l := &Ledger{balance: map[string]int{}}
+	var errs []error
+	apply := (data json.RawMessage) error => {
+		l.Apply(decode(data)?)?
+		return nil
+	}
+	for i, data := range movements {
+		if err := apply(data); err != nil {
+			errs = append(errs, fmt.Errorf("movement %d: %w", i+1, err))
+		}
+	}
+	return l, errors.Join(errs...)
+}
+
+func main() {
+	l, err := Load(`[
+		{"type": "deposit", "to": "ana", "amount": 100},
+		{"type": "transfer", "from": "ana", "to": "luis", "amount": 30.25},
+		{"type": "withdraw", "from": "luis", "amount": 50},
+		{"type": "withdraw", "from": "luis", "amount": 0.25},
+		{"type": "transfer", "from": "ana", "to": "ana", "amount": 1},
+		{"type": "gift", "to": "eva", "amount": 5},
+		{"type": "deposit", "to": "eva", "amount": -5}
+	]`)
+	fmt.Println(strings.Join(l.history, "\n"))
+	width := 0
+	for name := range l.balance {
+		width = max(width, len(name))
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.balance)) {
+		fmt.Println($"{name + strings.Repeat(".", width+2-len(name))}{money(l.balance[name]):8s}")
+	}
+	fmt.Println($"errors:\n{err}")
+	fmt.Println("somebody had no money:", errors.Is(err, ErrNoMoney))
+}
+
+// Output:
+// ana gets 100.00
+// ana gives 30.25 to luis
+// luis takes 0.25
+// ana...   69.75
+// luis..   30.00
+// errors:
+// movement 3: luis cannot take 50.00: not enough money
+// movement 5: a transfer to itself
+// movement 6: unknown type "gift"
+// movement 7: wrong amount: -5
+// somebody had no money: true

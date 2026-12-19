@@ -1,0 +1,78 @@
+// Server has the handlers of a web server, and a middleware, as lambdas. It asks itself
+// for some pages, and ends.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+)
+
+// A Handler is an http.Handler that can return an error.
+type Handler func(w http.ResponseWriter, r *http.Request) error
+
+func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := h(w, r); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
+}
+
+// logged says what each request is.
+func logged(next http.Handler) http.Handler {
+	var h http.HandlerFunc = (w http.ResponseWriter, r *http.Request) => {
+		fmt.Println("->", r.Method, r.URL)
+		next.ServeHTTP(w, r)
+	}
+	return h
+}
+
+func routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /hello/{name}", (w http.ResponseWriter, r *http.Request) => {
+		fmt.Fprintln(w, "hello", r.PathValue("name"))
+	})
+	var double Handler = (w http.ResponseWriter, r *http.Request) error => {
+		n := strconv.Atoi(r.FormValue("n"))? "n"
+		if n < 0 {
+			return errors.New("n is negative")
+		}
+		fmt.Fprintln(w, 2*n)
+		return nil
+	}
+	mux.Handle("GET /double", double)
+	return logged(mux)
+}
+
+func get(url string) (string, error) {
+	res := http.Get(url)?
+	defer res.Body.Close()
+	body := io.ReadAll(res.Body)?
+	return res.Status + ": " + string(body), nil
+}
+
+func main() {
+	server := httptest.NewServer(routes())
+	defer server.Close()
+	for _, path := range []string{"/hello/ana", "/double?n=21", "/double?n=-1", "/double?n=x", "/nothing"} {
+		text, err := get(server.URL + path)
+		if err != nil {
+			fmt.Println(err)
+		}
+		fmt.Print(text)
+	}
+}
+
+// Output:
+// -> GET /hello/ana
+// 200 OK: hello ana
+// -> GET /double?n=21
+// 200 OK: 42
+// -> GET /double?n=-1
+// 400 Bad Request: n is negative
+// -> GET /double?n=x
+// 400 Bad Request: n: strconv.Atoi: parsing "x": invalid syntax
+// -> GET /nothing
+// 404 Not Found: 404 page not found

@@ -1,0 +1,77 @@
+// Events uses match as a statement: an arm can be a block with any statements, which
+// can leave the loop or the function.
+package main
+
+import "fmt"
+
+enum Event {
+	Key(name string, shift bool)
+	Click(x, y int)
+	Resize(w, h int)
+	Tick
+	Quit
+}
+
+type Editor struct {
+	w, h  int
+	text  string
+	ticks int
+}
+
+func (e *Editor) Run(events []Event) {
+	for i, event := range events {
+		match event {
+			Key("backspace", _) if e.text != "" => {
+				e.text = e.text[:len(e.text)-1]
+			},
+			Key("backspace", _)                     => fmt.Println("beep"),
+			Key(name string, true)                  => { e.text += name + "!" },
+			Key(name string, _)                     => { e.text += name },
+			Click(x, y int) if x >= e.w || y >= e.h => fmt.Println("a click outside:", x, y),
+			Click                                   => {}, // whatever its data are
+			Resize(w, h int) => {
+				if w == e.w && h == e.h {
+					continue // nothing to draw
+				}
+				e.w, e.h = w, h
+			},
+			Tick => {
+				e.ticks++
+				if e.ticks > 1 {
+					fmt.Println("too slow")
+					break // the loop, not the match
+				}
+				continue
+			},
+			Quit => {
+				fmt.Println("bye, with", len(events)-i-1, "events more")
+				return
+			},
+		}
+		fmt.Printf("%dx%d %q\n", e.w, e.h, e.text)
+	}
+	fmt.Println("the end")
+}
+
+func main() {
+	new(Editor).Run([]Event{
+		Event.Resize(80, 25), Event.Key("h", true), Event.Key("i", false), Event.Click(90, 3),
+		Event.Resize(80, 25), Event.Key("backspace", false), Event.Tick, Event.Quit, Event.Tick,
+	})
+	new(Editor).Run([]Event{Event.Key("backspace", false), Event.Click(0, 0), Event.Tick, Event.Tick, Event.Quit})
+}
+
+// Output:
+// 80x25 ""
+// 80x25 "h!"
+// 80x25 "h!i"
+// a click outside: 90 3
+// 80x25 "h!i"
+// 80x25 "h!"
+// bye, with 1 events more
+// beep
+// 0x0 ""
+// a click outside: 0 0
+// 0x0 ""
+// too slow
+// the end

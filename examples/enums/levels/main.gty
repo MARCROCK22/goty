@@ -1,0 +1,43 @@
+// Levels has an enum without data: an integer type whose values have names.
+package main
+
+import "fmt"
+
+enum Level int { Debug, Info, Warn, Error }
+
+func (l Level) Color() string {
+	// A slice with a place for each one.
+	return [...]string{Level.Debug: "gray", Level.Info: "green", Level.Warn: "yellow", Level.Error: "red"}[l]
+}
+
+type Logger struct {
+	Min   Level
+	Count map[Level]int
+}
+
+func (l *Logger) Log(level Level, text string) {
+	l.Count[level]++
+	if level >= l.Min {
+		fmt.Printf("%-5v %-6s %s\n", level, level.Color(), text)
+	}
+}
+
+func main() {
+	log := &Logger{Min: Level.Info, Count: map[Level]int{}}
+	log.Log(Level.Debug, "opening the file")
+	log.Log(Level.Info, "ready")
+	log.Log(Level.Warn, "almost full")
+	log.Log(Level.Debug, "closing the file")
+	log.Log(Level.Error, "it does not close")
+	fmt.Println(log.Count)
+
+	// It is an integer, so a conversion can give a value without a name.
+	fmt.Println(Level.Warn, int(Level.Warn), Level(7))
+}
+
+// Output:
+// Info  green  ready
+// Warn  yellow almost full
+// Error red    it does not close
+// map[Debug:2 Info:1 Warn:1 Error:1]
+// Warn 2 Level(7)
