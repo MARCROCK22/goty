@@ -1,0 +1,89 @@
+package p
+
+import (
+	"errors"
+	"os"
+	"strings"
+)
+
+type T struct {
+	name string
+	n    int
+}
+
+func (t T) String() string { return $"{t.name}#{t.n:03d}" }
+
+enum Shape {
+	Circle(r float64)
+	Point
+}
+
+func run() error                   { return errors.New("a") }
+func get(s string) (string, error) { return s, nil }
+func join(s ...string) string      { return strings.Join(s, "") }
+
+// Text.
+func text(x int) []string {
+	return []string{
+		$"",
+		$"no values 100% {{}}",
+		$"{x}",
+		$"{x}{x} {x}",
+		$"100% {x} %d {{x}} }}{{ {{{x}}}",
+		$"\"\\\n\t\x25\045\u0025\U00000025\x7b{x}\x7d'",
+		$`"raw" \n 100% {{{x}}} \`,
+		$`
+	lines {x}
+	with ` + "`" + $` {x}
+`,
+		$"日本{x}語",
+	}
+}
+
+// Formats.
+func formats(x int, f float64, s string, t *T) string {
+	return $"{x:d} {x:5d} {x:-5}| {x:+d} {f:.2f} {f:8.3f} {f:08.3f} {f:.2} {s:q} {s:-10s}| {s:10}" +
+		$"{t:p} {t:+v} {t:#v} {t:T} {x:#x} {x:c} { x }{ x	: d} {x:03d}"[1:]
+}
+
+// Values.
+func values(m map[string]int, c bool, sh Shape, f func(int) int) (string, error) {
+	g := (x int) => $"<{x + 1}>"
+	var h func(T) string = t => $"{t}"
+	_ = h(T{"a", 1}) + g(2)
+	s := $"{m["a"]} {T{name: "a"}} {join("}", `"`)} {func() int { return 1 }()} {$"in {c}"} {nil}"
+	s += $"{if c { "yes" } else { "no" }} {f(match sh { Circle(r) => int(r), Point => 0 }):d}"
+	s += $"{f(1)} {get(s)?} {f(2)}" + join(get(s)?, $"{f(3)}", get(s)?)
+	if $"{T{}}" == s || $"{T{}}" == (if c { "a" } else { "b" }) {
+		return $"{s}", nil
+	}
+	for $"{get(s)?}" != "" {
+	}
+	switch $"{c}" {
+	case $"{true}", "false":
+	}
+	return match s { "a" => $"b", v if v == $"{f(1)}" => $"{get(s)?}", _ => s }, nil
+}
+
+// Context of errors.
+func context(path string, c bool) error {
+	run()? $"opening {path}"
+	run()? $"100% of {path:q} {{}}"
+	run()? $"nothing"
+	run()? $`raw {path}`
+	run()? if c { $"then {path}" } else { "else " + path }
+	_ = get(path)? $"reading {get(path)? $"twice {c}"}"
+	return nil
+}
+
+var outside = $"{os.Args} {if len(os.Args) > 1 { 1 } else { 2 }}"
+
+func shadow(fmt, strings string) string { return $"{fmt} {strings}" }
+
+func lines(x, y int) string {
+	return $`{x} and {
+		x +
+			y
+	}:
+		{y}` + $"{x}"
+}

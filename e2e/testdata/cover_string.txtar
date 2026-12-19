@@ -1,0 +1,68 @@
+# The profile has the code in the values of a string, such as the branches of an if
+# and the bodies of functions, and the lines of a string between back quotes are
+# code. go vet, which runs before the tests, finds nothing wrong in it.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "strings"
+
+func Size(n int) string {
+	return $"{n} item{if n == 1 { "" } else { "s" }}"
+}
+
+func Page(title string, list []string) string {
+	text := $`<h1>{title}</h1>
+
+{strings.Join(list, func() string {
+		if len(list) > 3 {
+			return ", "
+		}
+		return "\n"
+	}())}
+
+<p>{Size(len(list))}</p>
+`
+
+	// The end.
+	return text
+}
+
+func Read(path string) (int, error) {
+	return size(path)? $"reading {path}", nil
+}
+
+func size(path string) (int, error) { return len(path), nil }
+-- m_test.gty --
+package m
+
+import "testing"
+
+func TestPage(t *testing.T) {
+	want := "<h1>a</h1>\n\nb\nc\n\n<p>2 items</p>\n"
+	if got := Page("a", []string{"b", "c"}); got != want {
+		t.Error($"got {got:q}, want {want:q}")
+	}
+	if n, err := Read("file"); n != 4 || err != nil {
+		t.Error($"{n}, {err}")
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 72\.7% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:6.2,6.30 1 1
+example.com/m/m.gty:6.32,6.36 1 0
+example.com/m/m.gty:6.44,6.49 1 1
+example.com/m/m.gty:10.2,12.35 1 1
+example.com/m/m.gty:13.3,13.20 1 1
+example.com/m/m.gty:14.4,15.1 1 0
+example.com/m/m.gty:16.3,16.14 1 1
+example.com/m/m.gty:23.2,23.13 1 1
+example.com/m/m.gty:27.2,27.19 1 1
+example.com/m/m.gty:27.19,27.38 1 0
+example.com/m/m.gty:30.39,30.62 1 1

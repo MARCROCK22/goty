@@ -238,6 +238,15 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
 			return
 		}
+		if _, ok := v.(*ast.StringExpr); ok { // one call for both
+			format := &c[1]
+			n := len(format.text) - 1
+			format.text = format.text[:n] + ": %w" + format.text[n:]
+			l.gen(head+pkg+".Errorf(", v.Pos())
+			l.add(c[1 : len(c)-1])
+			l.gen(", "+err+")"+end, v.End())
+			return
+		}
 		l.gen(head+pkg+`.Errorf("%s: %w", `, v.Pos())
 		l.add(c)
 		l.gen(", "+err+")"+end, v.End())

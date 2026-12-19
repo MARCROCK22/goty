@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -40,7 +41,8 @@ type translation struct {
 
 	file *transpile.Source // whose text is src, or nil if it is not
 
-	added []string // the functions and methods that are only in out
+	added []string         // the functions and methods that are only in out
+	marks []transpile.Mark // see missingValue
 
 	version int32        // the document's, if it is open in the editor
 	typed   bool         // the translation depends on types
@@ -195,7 +197,9 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 		}
 	}
 	if !exact && ok1 && ok2 {
-		if n := t.nameAround(start, end); n != nil {
+		if at, ok := t.missingValue(start); ok && start == end {
+			a, b, exact = at, at, true
+		} else if n := t.nameAround(start, end); n != nil {
 			if a = n.out; start > n.src {
 				a = n.outEnd - (n.srcEnd - start)
 			}
@@ -221,6 +225,10 @@ func (t *translation) toText(r textRange, enc encoding) (textRange, bool) {
 	a, b, exact := t.m.SrcRange(from, to)
 	if n := t.nameIn(from, to); n != nil {
 		a, b, exact = n.src, n.srcEnd, true
+	} else if i := slices.IndexFunc(t.marks, func(m transpile.Mark) bool { return m.Out == from }); i >= 0 && from == to && !exact {
+		if _, ok := t.missingValue(t.marks[i].Src); ok {
+			a, b, exact = t.marks[i].Src, t.marks[i].Src, true
+		}
 	}
 	start, ok1 := shift(a, t.head, t.tail, len(t.src), len(t.text.text))
 	end, ok2 := shift(b, t.head, t.tail, len(t.src), len(t.text.text))
@@ -355,9 +363,23 @@ type mapper struct {
 	// inexact is set when an edit changes something that the translation added.
 	// Nobody can apply it.
 	inexact bool
-	mapped  bool // some position is mapped
+	// breaksString is set too when it would put a line break in a string that
+	// cannot have it.
+	breaksString bool
+	mapped       bool // some position is mapped
 	// imports are the results of editImports.
 	imports map[string][]any
+}
+
+// refusal returns why nobody can apply the edits, if so.
+func (w *mapper) refusal() error {
+	switch {
+	case w.breaksString:
+		return errBreaksString
+	case w.inexact:
+		return errAddedCode
+	}
+	return nil
 }
 
 // value maps the positions in v, decoded JSON about a document whose
@@ -531,6 +553,11 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 			return false // the translation will have the new name
 		case !exact, !w.canEdit(old, same, start, text, tr):
 			w.inexact = true
+		case strings.Contains(text, "\n"):
+			off, ok := shift(tr.text.offset(to.Start, w.enc), tr.head, tr.tail, len(tr.text.text), len(tr.src))
+			if ok && tr.inOneLine(off) {
+				w.inexact, w.breaksString = true, true
+			}
 		}
 	}
 	return true
@@ -620,6 +647,8 @@ func (w *mapper) semanticTokens(data []any, tr *translation) []any {
 		rest [3]int // length, type and modifiers
 	}
 	var tokens []token
+	texts := tr.stringTexts()
+	done := make(map[*ast.StringExpr]bool)
 	var at position
 	for ; len(data) >= 5; data = data[5:] {
 		var n [5]int
@@ -632,6 +661,20 @@ func (w *mapper) semanticTokens(data []any, tr *translation) []any {
 			at = position{at.Line + n[0], 0}
 		}
 		at.Character += n[1]
+		if i := tr.textOfToken(texts, at, w.enc); i >= 0 {
+			// All the text at once, instead of what gopls finds in the format.
+			of := texts[i].of
+			for _, text := range texts {
+				if text.of != of || done[of] {
+					continue
+				}
+				for _, r := range tr.linesOf(text, w.enc) {
+					tokens = append(tokens, token{r.Start, [3]int{r.End.Character - r.Start.Character, n[3], n[4]}})
+				}
+			}
+			done[of] = true
+			continue
+		}
 		r, exact := tr.toText(textRange{at, position{at.Line, at.Character + n[2]}}, w.enc)
 		length := r.End.Character - r.Start.Character
 		if exact && (length == n[2] || tr.nameInOut(textRange{at, position{at.Line, at.Character + n[2]}}, w.enc) != nil) {

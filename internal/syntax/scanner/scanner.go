@@ -42,6 +42,9 @@ type Scanner struct {
 	insertSemi bool      // insert a semicolon before next newline
 	nlPos      token.Pos // position of newline in preceding comment
 
+	value      *value // goty: the one that the scanner is in, or nil
+	opensValue bool   // goty: see OpensValue
+
 	endPosValid bool
 	endPos      token.Pos // overrides the offset as the default end position
 
@@ -832,6 +835,14 @@ scanAgain:
 		return
 	}
 
+	s.opensValue = false // goty:
+	if s.value != nil {  // goty:
+		if lit, breaks := s.breaksValue(); breaks {
+			s.insertSemi = s.mode&dontInsertSemis == 0 && s.value == nil
+			return s.file.Pos(s.offset - len(lit)), token.ILLEGAL, lit
+		}
+	}
+
 	s.skipWhitespace()
 
 	// current token start
@@ -884,6 +895,11 @@ scanAgain:
 			tok = token.STRING
 			lit = s.scanRawString()
 		case ':':
+			if s.value != nil && s.value.depth == 0 && s.ch != '=' { // goty:
+				tok = token.ILLEGAL
+				lit, insertSemi = s.endValue(s.file.Offset(pos), true)
+				break
+			}
 			tok = s.switch2(token.COLON, token.DEFINE)
 		case '.':
 			// fractions starting with a '.' are handled by outer switch
@@ -911,6 +927,11 @@ scanAgain:
 		case '{':
 			tok = token.LBRACE
 		case '}':
+			if s.value != nil && s.value.braces == 0 { // goty:
+				tok = token.ILLEGAL
+				lit, insertSemi = s.endValue(s.file.Offset(pos), false)
+				break
+			}
 			insertSemi = true
 			tok = token.RBRACE
 		case '+':
@@ -926,7 +947,10 @@ scanAgain:
 		case '*':
 			tok = s.switch2(token.MUL, token.MUL_ASSIGN)
 		case '/':
-			if s.ch == '/' || s.ch == '*' {
+			if s.value != nil && (s.ch == '/' || s.ch == '*') { // goty:
+				s.error(s.file.Offset(pos), "a value in a string cannot have comments")
+				tok = token.QUO
+			} else if s.ch == '/' || s.ch == '*' {
 				// comment
 				comment, nlOffset := s.scanComment()
 				if s.insertSemi && nlOffset != 0 {
@@ -984,6 +1008,14 @@ scanAgain:
 			insertSemi = true
 			tok = token.ILLEGAL
 			lit = "?"
+		case '$': // goty:
+			if raw := s.ch == '`'; raw || s.ch == '"' {
+				s.next()
+				tok = token.ILLEGAL
+				lit, insertSemi = s.scanText(s.file.Offset(pos), raw)
+				break
+			}
+			fallthrough
 		default:
 			// next reports unexpected BOMs - don't repeat
 			if ch != bom {
@@ -999,6 +1031,10 @@ scanAgain:
 			tok = token.ILLEGAL
 			lit = string(ch)
 		}
+	}
+	if s.value != nil { // goty:
+		s.inValue(tok)
+		insertSemi = insertSemi && s.value.depth > 0 // there is only an expression
 	}
 	if s.mode&dontInsertSemis == 0 {
 		s.insertSemi = insertSemi

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"go/constant"
 	"go/token"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -172,8 +171,12 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 	if rest == callEnd {
 		edits = append(edits[:1], offsetEdit{rest, end, "?" + context})
 	}
-	if drop, ok := c.unusedImport(info, file, src, context); ok {
-		edits = slices.Insert(edits, 0, drop)
+	if call, ok := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr); ok {
+		name := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
+		drop, ok := unusedImport(c.stack[0].(*ast.File), name, info, file, src)
+		if ok && !strings.HasPrefix(context, " "+name.Name+".") {
+			edits = slices.Insert(edits, 0, drop)
+		}
 	}
 	return edits
 }
@@ -504,9 +507,6 @@ func uses(info *types.Info, n ast.Node, obj types.Object) bool {
 	return found
 }
 
-// formatVerb matches a verb of a format that takes one argument, the next one.
-var formatVerb = regexp.MustCompile(`%[-+# 0]*[0-9]*(\.[0-9]*)?[a-zA-Z]`)
-
 // context returns the source code for the context that the return statement adds
 // to the error, with a space before it, or nothing if it returns the error as
 // it is. ok is false if it does something else with it.
@@ -567,6 +567,9 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 	if !ok {
 		text = strconv.Quote(value)
 	}
+	if s, ok := interpolate(info, file, src, text, args); ok {
+		return " " + s, true
+	}
 	text = " " + source(fun.X) + ".Sprintf(" + text
 	for _, a := range args {
 		text += ", " + source(a)
@@ -574,24 +577,16 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 	return text + ")", true
 }
 
-// unusedImport returns the edit that removes the import of fmt if fmt.Errorf in
-// the return statement is the only use of it.
-func (c *errorCheck) unusedImport(info *types.Info, file *token.File, src []byte, context string) (edit offsetEdit, ok bool) {
-	call, isCall := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr)
-	if !isCall {
-		return edit, false
-	}
-	name := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
-	if strings.HasPrefix(context, " "+name.Name+".") {
-		return edit, false
-	}
+// unusedImport returns the edit that removes the import of a package if name is
+// the only use of it in the file f.
+func unusedImport(f *ast.File, name *ast.Ident, info *types.Info, file *token.File, src []byte) (edit offsetEdit, ok bool) {
 	pkg := info.Uses[name]
 	for id, obj := range info.Uses {
 		if obj == pkg && id != name {
 			return edit, false
 		}
 	}
-	for _, d := range c.stack[0].(*ast.File).Decls {
+	for _, d := range f.Decls {
 		d, isGen := d.(*ast.GenDecl)
 		if !isGen || d.Tok != token.IMPORT {
 			break
@@ -635,7 +630,7 @@ func cutContext(lit string) (string, bool) {
 func canBeContext(e ast.Expr) bool {
 	for {
 		switch x := e.(type) {
-		case *ast.Ident, *ast.BasicLit, *ast.FuncLit, *ast.IfExpr:
+		case *ast.Ident, *ast.BasicLit, *ast.StringExpr, *ast.FuncLit, *ast.IfExpr:
 			return true
 		case *ast.BinaryExpr:
 			e = x.X

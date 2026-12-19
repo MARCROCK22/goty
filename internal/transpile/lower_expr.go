@@ -34,6 +34,8 @@ func (l *lowerer) expr(e ast.Expr) code {
 		})
 	case *ast.LambdaExpr:
 		return l.lambda(e)
+	case *ast.StringExpr:
+		return l.stringExpr(e)
 	case *ast.ParenExpr:
 		switch x := ast.Unparen(e).(type) {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
@@ -143,6 +145,8 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		if !l.isPure(x) {
 			return l.define(x, l.expr(x))
 		}
+	case *ast.StringExpr:
+		return l.define(x, l.expr(x))
 	case *ast.UnaryExpr:
 		if x.Op == token.ARROW {
 			return l.define(x, l.expr(x))
@@ -174,14 +178,16 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 }
 
 // ordered reports whether there is something in e that has a place in the order
-// of evaluation: a call, a receive operation or an expression of goty.
+// of evaluation: a call, a receive operation or an expression of goty. A string
+// with values inside is a call, and those of some types have methods that it
+// calls.
 func (l *lowerer) ordered(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
-		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.TryExpr:
 			found = true
 		case *ast.CallExpr:
 			found = found || !l.isPure(n)
@@ -295,8 +301,9 @@ func (l *lowerer) branchTemp(e ast.Expr) code {
 // closure returns the code for e outside functions, where there are no
 // statements: a call of a function literal.
 func (l *lowerer) closure(e ast.Expr) code {
-	if x, ok := e.(*ast.LambdaExpr); ok { // in a type
-		return l.lambda(x)
+	switch e.(type) {
+	case *ast.LambdaExpr, *ast.StringExpr: // in a type
+		return l.expr(e)
 	}
 	var typ code
 	if try, ok := e.(*ast.TryExpr); ok {
@@ -463,7 +470,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.TryExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.TryExpr, *ast.ParenExpr:
 			return false
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)

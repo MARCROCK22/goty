@@ -197,7 +197,7 @@ func startsSubject(x ast.Expr) bool {
 			x = e.X
 		case *ast.TypeAssertExpr:
 			x = e.X
-		case *ast.BasicLit, *ast.FuncLit, *ast.FuncType, *ast.Ident, *ast.IfExpr, *ast.InterfaceType, *ast.MapType, *ast.MatchExpr, *ast.StructType:
+		case *ast.BasicLit, *ast.FuncLit, *ast.FuncType, *ast.Ident, *ast.IfExpr, *ast.InterfaceType, *ast.MapType, *ast.MatchExpr, *ast.StringExpr, *ast.StructType:
 			return true
 		case *ast.LambdaExpr:
 			return !e.Params.Opening.IsValid()

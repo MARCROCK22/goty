@@ -16,6 +16,10 @@ import (
 // see convert.go.
 const convertKind = "refactor.rewrite.convertToTry"
 
+// stringKind is the kind of the action that converts a call of fmt.Sprintf to a
+// string with values inside: see convertstring.go.
+const stringKind = "refactor.rewrite.convertToString"
+
 // casesKind is the kind of the action that adds the missing arms to a match
 // expression: see cases.go.
 const casesKind = "quickfix"
@@ -57,7 +61,8 @@ func (p *proxy) ownActions(m message) {
 		Range   textRange     `json:"range"`
 		Context actionContext `json:"context"`
 	}
-	if json.Unmarshal(m.Params, &params) != nil || !params.Context.wants(convertKind) && !params.Context.wants(casesKind) {
+	if json.Unmarshal(m.Params, &params) != nil ||
+		!params.Context.wants(convertKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) {
 		return
 	}
 	p.mu.Lock()
@@ -96,6 +101,14 @@ func (p *proxy) ownActions(m message) {
 		if c := findErrorCheck(src.AST, start, end); c != nil {
 			possible = append(possible, ownAction{
 				map[string]any{"title": "Convert error check to ?", "kind": convertKind},
+				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
+			})
+		}
+	}
+	if params.Context.wants(stringKind) && src.Err == nil {
+		if c := findSprintf(src.AST, start, end); c != nil {
+			possible = append(possible, ownAction{
+				map[string]any{"title": "Convert fmt.Sprintf to $\"...\"", "kind": stringKind},
 				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
 			})
 		}

@@ -1,0 +1,28 @@
+# The errors in strings with values that are not closed do not spoil the rest of
+# the file.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+var b = $"{
+	n}"
+var c = $"{n}
+var d = $"{f(}"
+var e = $"{"a}"
+var f = $"{n{}"
+var g = int("")
+var h = $`{n
+-- want/stderr --
+# example.com/m
+./m.gty:3:11: syntax error: this { in a string has no }
+./m.gty:4:2: syntax error: expected declaration, found n
+./m.gty:5:13: syntax error: string literal not terminated
+./m.gty:6:14: syntax error: expected ')', found '}'
+./m.gty:7:11: syntax error: this { in a string has no }
+./m.gty:8:11: syntax error: this { in a string has no }
+./m.gty:10:11: syntax error: this { in a string has no }

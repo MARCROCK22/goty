@@ -677,6 +677,7 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("(int(1) << (%s & 7))", i()) },
 		1, func() string { return g.funcLit(d, "func() int") + "()" },
 		4, func() string { return g.lambda(d) },
+		3, func() string { return "len(" + g.text(d) + ")" },
 		g.ifTry(4), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), i()) },
 		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.string(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
@@ -700,7 +701,33 @@ func (g *generator) string(d int) string {
 		1, func() string { return fmt.Sprintf(`"a" + fmt.Sprint(%s)`, g.int(d)) },
 		1, func() string { return g.ifExpr(max(d, 0), g.string) },
 		1, func() string { return `"" + (` + g.matchExpr(max(d, 1), g.string) + ")" },
+		3, func() string { return g.text(max(d, 1)) },
 	)
+}
+
+// text returns a string with values inside.
+func (g *generator) text(d int) string {
+	var b strings.Builder
+	for range 1 + g.IntN(3) {
+		b.WriteString(pick[string](g, 4, "", 1, "a ", 1, "{{%d}}", 1, "100% "))
+		b.WriteString("{" + pick[string](g,
+			4, func() string { return g.int(d-1) + pick[string](g, 2, "", 1, ":d", 1, ":03d", 1, ":x") },
+			2, func() string { return g.bool(d-1) + pick[string](g, 2, "", 1, ":5t", 1, ":-6v") },
+			1, func() string { return g.ifExpr(d-1, g.int) },
+			1, func() string { return fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)) },
+			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)? %s", g.call(), g.int(d-1), g.string(d-1)) },
+			1, func() string {
+				if d <= 1 {
+					return "x"
+				}
+				return g.text(d-1) + pick[string](g, 2, "", 1, ":q", 1, ":8s")
+			},
+		) + "}")
+	}
+	if text := b.String(); strings.Contains(text, "\n") {
+		return "$`" + text + "`"
+	}
+	return `$"` + b.String() + `"`
 }
 
 // funcLitErr returns a function literal that returns an error too.
@@ -758,6 +785,7 @@ func (g *generator) bool(d int) string {
 		1, func() string { return "!" + b() },
 		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
 		1, func() string { return b() + " == " + b() },
+		1, func() string { return g.text(d) + []string{" == ", " < "}[g.IntN(2)] + g.text(d) },
 		1, func() string {
 			return fmt.Sprintf("run1(%s, %s)", g.int(d-1), g.lambdaOf(1, func() string { return g.bool(d - 1) }))
 		},
@@ -880,6 +908,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			return ""
 		},
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
+		2, func() string { p("say(%s, %s)", g.text(3), g.int(1)); return "" },
 		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },

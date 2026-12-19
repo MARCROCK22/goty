@@ -86,6 +86,7 @@ type lowerer struct {
 	bare     map[ast.Expr]bool       // those that get their type from where they are
 	hiding   []string                // the names of the variables that the statement being written declares
 	imports  []addedImport
+	fmtName  string                  // of the package that the strings with values use in an Editor translation
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
 	aliases  []string                // declarations to add at the end of the file
 	// elsewhere has the imports that the file uses in other places than the types
@@ -405,6 +406,9 @@ func (l *lowerer) inspect() {
 			}
 		case *ast.IfExpr:
 			l.mark(stack)
+		case *ast.StringExpr:
+			l.needTypes()
+			l.mark(stack)
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
 			l.mark(stack)
@@ -533,13 +537,17 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 }
 
 // mark records the nodes around the last one of stack, an expression that
-// becomes statements, or a lambda, which does not: see changes and hoists.
+// becomes statements, or a lambda or a string with values inside, which do not:
+// see changes and hoists.
 func (l *lowerer) mark(stack []ast.Node) {
 	for _, n := range stack {
 		l.changes[n] = true
 	}
-	_, isLambda := stack[len(stack)-1].(*ast.LambdaExpr)
-	hoists := !isLambda && l.mode != reference
+	hoists := l.mode != reference
+	switch stack[len(stack)-1].(type) {
+	case *ast.LambdaExpr, *ast.StringExpr:
+		hoists = false
+	}
 	if hoists {
 		l.hoists[stack[len(stack)-1]] = true
 	}

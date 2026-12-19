@@ -1,0 +1,39 @@
+# go vet finds the formats that are not for their values, and the packages with
+# strings use fmt only for them.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+type T struct{ n int }
+
+func f(name string, n int, x float64) []string {
+	return []string{
+		$"{name} {n:d} {x:.2f} 100% %d",
+		$"{name:d}",
+		$"a {n} b {n:.2f} c",
+		$`a
+{x:d}`,
+		$"{T{n}:d} {$"{name:t}"}",
+	}
+}
+
+func g(name string) (int, error) {
+	return h()? $"{name:x} {name:d}", nil
+}
+
+func h() (int, error) { return 0, nil }
+-- ok/ok.gty --
+package ok
+
+func F(n int) string { return $"{n}" }
+-- want/stderr --
+m.gty:8:5: fmt.Sprintf format %d has arg name of wrong type string
+m.gty:9:12: fmt.Sprintf format %.2f has arg n of wrong type int
+m.gty:10:8: fmt.Sprintf format %d has arg x of wrong type float64
+m.gty:12:17: fmt.Sprintf format %t has arg name of wrong type string
+m.gty:17:19: fmt.Errorf format %d has arg name of wrong type string

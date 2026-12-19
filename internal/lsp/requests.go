@@ -28,6 +28,8 @@ type pending struct {
 	// exact reports whether the code that the request is about is in the
 	// document as gopls has it.
 	exact bool
+	// region is the range that the request is about, in the editor's text, if any.
+	region *textRange
 	// positions are those of a selectionRange request.
 	positions []position
 	// hover and completions are what goty-lsp adds to the answer.
@@ -38,6 +40,10 @@ type pending struct {
 	// enum is the enum that a rename is about, once gopls answers, if any.
 	enum *enumRename
 }
+
+// errBreaksString is the answer to a request for a change that puts a line break
+// in a string that has only one line.
+var errBreaksString = errors.New("goty-lsp cannot make this change: it puts a line break in a value of a string, which can have it only between back quotes")
 
 // errAddedCode is the answer to a request for a change that goty-lsp cannot
 // make.
@@ -90,10 +96,15 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			if _, exact := q.tr.toOut(textRange{pos, pos}, enc); !exact {
 				return nil, addCompletions(nil, q.completions), false
 			}
+			inText, inValue := q.tr.inString(pos, enc)
+			if inText || inValue && m.Method == "textDocument/signatureHelp" {
+				return nil, nil, false
+			}
 		}
 		region, hasRegion := rangeIn(object(params["range"]))
 		if hasRegion {
 			_, q.exact = q.tr.toOut(region, enc)
+			q.region = &region
 		}
 		list, _ := params["positions"].([]any)
 		for _, e := range list {
@@ -214,6 +225,21 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		}
 		return result, nil
 
+	case "textDocument/documentHighlight":
+		// In a call with a format, gopls shows the whole argument of a verb.
+		list = slices.DeleteFunc(list, func(h any) bool {
+			r, ok := rangeIn(object(object(h)["range"]))
+			return ok && q.tr != nil && q.tr.isStringValue(r, enc)
+		})
+		return w.list(list, q.tr), nil
+
+	case "textDocument/inlayHint":
+		list = slices.DeleteFunc(list, func(h any) bool {
+			pos, ok := positionIn(object(object(h)["position"]))
+			return ok && q.tr != nil && q.tr.isFormatArgument(pos, enc)
+		})
+		return w.list(list, q.tr), nil
+
 	case "textDocument/selectionRange":
 		if q.tr != nil && len(list) == len(q.positions) {
 			for i := range list {
@@ -270,6 +296,10 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			if !q.exact && !strings.HasPrefix(kind, "source") {
 				continue // it is about the code that goty adds
 			}
+			title, _ := object(action)["title"].(string)
+			if q.tr != nil && q.region != nil && q.tr.isSprintfAction(title, kind, q.region.Start, enc) {
+				continue
+			}
 			w.inexact = false
 			if action, _ := w.value(action, q.tr); !w.inexact {
 				kept = append(kept, action)
@@ -304,8 +334,8 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 	if w.badName != "" {
 		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
 	}
-	if w.inexact {
-		return nil, errAddedCode
+	if err := w.refusal(); err != nil {
+		return nil, err
 	}
 	if !ok {
 		return nil, nil
@@ -389,12 +419,12 @@ func (p *proxy) mapServerRequest(m message, body []byte) ([]byte, error) {
 	}
 	w := &mapper{enc: enc, find: q.find, toText: true}
 	w.object(params, nil)
-	if w.inexact {
-		if err := p.client.writeJSON(notification("window/showMessage", map[string]any{"type": 1, "message": errAddedCode.Error()})); err != nil {
+	if refusal := w.refusal(); refusal != nil {
+		if err := p.client.writeJSON(notification("window/showMessage", map[string]any{"type": 1, "message": refusal.Error()})); err != nil {
 			return nil, err
 		}
 		return nil, p.server.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{
-			"applied": false, "failureReason": errAddedCode.Error(),
+			"applied": false, "failureReason": refusal.Error(),
 		}})
 	}
 	return encode(msg, body), nil

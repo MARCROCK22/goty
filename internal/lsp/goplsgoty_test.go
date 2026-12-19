@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,10 @@ type gotySession struct {
 	dir     string
 	texts   map[string]string
 	version int
+
+	// The diagnostics that wait got for other files since the version seenAt.
+	seen   map[string]publishedDiagnostics
+	seenAt int
 }
 
 func (s *gotySession) uri(name string) string { return uriFromPath(filepath.Join(s.dir, name)) }
@@ -231,9 +236,7 @@ func (s *gotySession) format(name string) []string {
 func (s *gotySession) wait(name string, want ...string) {
 	s.t.Helper()
 	var last []string
-	done := make(chan struct{})
-	defer close(done)
-	s.waitDiagnostics(s.uri(name), nil, func(d publishedDiagnostics) bool {
+	ok := func(d publishedDiagnostics) bool {
 		got := []string{}
 		for _, diag := range d.Diagnostics {
 			got = append(got, s.place(d.URI, diag.Range)+": "+diag.Message)
@@ -243,7 +246,15 @@ func (s *gotySession) wait(name string, want ...string) {
 		}
 		last = got
 		return slices.Equal(got, want)
-	})
+	}
+	if s.seen == nil || s.seenAt != s.version {
+		s.seen, s.seenAt = map[string]publishedDiagnostics{}, s.version
+	}
+	uri := s.uri(name)
+	if d, seen := s.seen[uri]; !seen || !ok(d) {
+		s.waitDiagnostics(uri, s.seen, ok)
+	}
+	delete(s.seen, uri)
 }
 
 func startGotySession(t *testing.T, files map[string]string) (*gotySession, <-chan error) {
@@ -432,6 +443,7 @@ func (s *gotySession) apply(action json.RawMessage) {
 	for _, dc := range a.Edit.DocumentChanges {
 		name, _ := filepath.Rel(s.dir, pathFromURI(dc.TextDocument.URI))
 		name = filepath.ToSlash(name)
+		sort.SliceStable(dc.Edits, func(i, j int) bool { return before(dc.Edits[i].Range.Start, dc.Edits[j].Range.Start) })
 		s.texts[name] = applyTextEdits(s.t, s.texts[name], dc.Edits, utf16Enc)
 		s.version++
 		s.notify("textDocument/didChange", map[string]any{

@@ -78,6 +78,10 @@ goty's own syntax, so far:
 - **Lambdas**: `slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))`,
   `(x int) int => x + 1` or `() => { ... }`.
 
+- **Strings with values inside**: `$"hello {name}, pi is {math.Pi:.2f}"`, with the formats
+  of package `fmt`, and the same between back quotes, for several lines. As what they say
+  about an error: `data := os.ReadFile(path)? $"reading {path}"`.
+
 The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
@@ -219,8 +223,9 @@ A variant of an enum has another name in Go: `Level.Warn` is `LevelWarn` in a `.
 file. goty-lsp relates them, so that definitions, references and new names go
 from one to the other. It adds to what gopls offers the completion of variants,
 the names of the data of one while you write them, the declaration of an enum in
-goty when you hover over it, and code actions: "Convert error check to ?" and
-"Add the missing cases" to a match that does not have them all.
+goty when you hover over it, and code actions: "Convert error check to ?",
+`Convert fmt.Sprintf to $"..."` and "Add the missing cases" to a match that does not have
+them all.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with
 its `expandWorkspaceToModule` setting (on by default), those of the main modules

@@ -1,0 +1,42 @@
+# goty fmt leaves the text of a string and the space in its braces as they are, and
+# writes the types of what is in them.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import ( "strings"; "fmt" )
+
+enum Shape { Circle(r float64); Empty }
+
+func  f( n int,s Shape ) string {
+  x:=$"{n} { n+1 :5d}  {f( n-1,s )}{{}}"
+		y := $`
+   {strings.Map((r)=>r+1, x)}
+	{  match s { Circle(r) => r; Empty => 0.0 }  :.2f}
+`
+	return $"{x+y}"+fmt.Sprint( x )
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import (
+	"fmt"
+	"strings"
+)
+
+enum Shape { Circle(r float64); Empty }
+
+func f(n int, s Shape) string {
+	x := $"{n} { n+1 :5d}  {f( n-1,s )}{{}}"
+	y := $`
+   {strings.Map((r rune) rune=>r+1, x)}
+	{  match s { Circle(r float64) => r; Empty => 0.0 }  :.2f}
+`
+	return $"{x+y}" + fmt.Sprint(x)
+}

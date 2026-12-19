@@ -130,7 +130,7 @@ func (f *File) codeRanges(start, end token.Pos) []Range {
 		// Use PositionFor with adjusted=false to ignore //line directives.
 		startLine := scanFile.PositionFor(pos, false).Line
 		endLine := startLine
-		if tok == token.STRING {
+		if tok == token.STRING || tok == token.ILLEGAL { // goty: the text of $`...{x}...` is ILLEGAL tokens
 			// Only string literals can span multiple lines.
 			// TODO(adonovan): simplify when https://go.dev/issue/74958 is resolved.
 			endLine = scanFile.PositionFor(pos+token.Pos(len(lit)), false).Line

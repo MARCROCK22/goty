@@ -91,17 +91,36 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 // It returns "" if it cannot.
 func convertAt(t *testing.T, src string) string {
 	t.Helper()
+	return editAt(t, src, func(f *transpile.Source, at token.Pos, info *transpile.Types) []offsetEdit {
+		if c := findErrorCheck(f.AST, at, at); c != nil {
+			return c.convert(f.File, f.Src, info)
+		}
+		return nil
+	})
+}
+
+// convertString is like convertAt, for a call of fmt.Sprintf.
+func convertString(t *testing.T, src string) string {
+	t.Helper()
+	return editAt(t, src, func(f *transpile.Source, at token.Pos, info *transpile.Types) []offsetEdit {
+		if c := findSprintf(f.AST, at, at); c != nil {
+			return c.convert(f.File, f.Src, info)
+		}
+		return nil
+	})
+}
+
+// editAt returns src, without its first "|", after the edits that convert returns
+// for that position, or "" if there are none.
+func editAt(t *testing.T, src string, convert func(f *transpile.Source, at token.Pos, info *transpile.Types) []offsetEdit) string {
+	t.Helper()
 	at := strings.Index(src, "|")
 	src = strings.Replace(src, "|", "", 1)
 	f, info, err := checkSource(src)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, src)
 	}
-	c := findErrorCheck(f.AST, f.File.Pos(at), f.File.Pos(at))
-	if c == nil {
-		return ""
-	}
-	edits := c.convert(f.File, f.Src, info)
+	edits := convert(f, f.File.Pos(at), info)
 	if edits == nil {
 		return ""
 	}
@@ -187,13 +206,17 @@ func TestConvert(t *testing.T) {
 		{"context with %%", `func f() error { err := e(); if| err != nil { return fmt.Errorf("100%%: %w", err) }; return nil }`,
 			`func f() error { e()? "100%"; return nil }`},
 		{"context with arguments", `func f(p string, n int) error { err := e(); if| err != nil { return fmt.Errorf("%s:\t%d: %w", p, n+1, err) }; return nil }`,
-			`func f(p string, n int) error { e()? fmt.Sprintf("%s:\t%d", p, n+1); return nil }`},
+			`func f(p string, n int) error { e()? $"{p}:\t{n+1}"; return nil }`},
 		{"a string", `func f(p string) error { err := e(); if| err != nil { return fmt.Errorf("%s: %w", p, err) }; return nil }`,
 			`func f(p string) error { e()? p; return nil }`},
 		{"a number", `func f(p int) error { err := e(); if| err != nil { return fmt.Errorf("%s: %w", p, err) }; return nil }`,
-			`func f(p int) error { e()? fmt.Sprintf("%s", p); return nil }`},
+			`func f(p int) error { e()? $"{p:s}"; return nil }`},
+		{"a string in lines", "func f(p string) error { err := e(); if| err != nil { return fmt.Errorf(\"%q: %w\", p +\n p, err) }; return nil }",
+			"func f(p string) error { e()? fmt.Sprintf(\"%q\", p +\n p); return nil }"},
+		{"a string with values", `func f(p int) error { err := e(); if| err != nil { return fmt.Errorf("%s: %w", $"{p}", err) }; return nil }`,
+			`func f(p int) error { e()? $"{p}"; return nil }`},
 		{"a string in parentheses", `func f(p string) error { err := e(); if| err != nil { return fmt.Errorf("%s: %w", (p), err) }; return nil }`,
-			`func f(p string) error { e()? fmt.Sprintf("%s", (p)); return nil }`},
+			`func f(p string) error { e()? $"{p}"; return nil }`},
 		{"no separator", `func f() error { err := e(); if| err != nil { return fmt.Errorf("doing it %w", err) }; return nil }`, same},
 		{"%v", `func f() error { err := e(); if| err != nil { return fmt.Errorf("doing it: %v", err) }; return nil }`, same},
 		{"two errors", `func f(x error) error { err := e(); if| err != nil { return fmt.Errorf("%w: %w", x, err) }; return nil }`, same},
@@ -319,6 +342,75 @@ func TestConvert(t *testing.T) {
 				t.Errorf("got\n%s\nwant\n%s", strings.TrimPrefix(got, "package p"), test.want)
 			}
 		})
+	}
+}
+
+// TestConvertSprintf checks the conversion of calls of fmt.Sprintf to strings with
+// values inside. The cursor is at the "|".
+func TestConvertSprintf(t *testing.T) {
+	const same = "" // not converted
+	for _, test := range []struct{ name, src, want string }{
+		{"strings", `fmt.Sprintf("|a %s b %v c", s, s)`, `$"a {s} b {s} c"`},
+		{"integers", `fmt.Sprintf|("%d%v%x%5d", n, n, n, n)`, `$"{n}{n}{n:x}{n:5d}"`},
+		{"the type has methods", `fmt.Sprintf|("%s %d %v", x, x, x)`, `$"{x:s} {x:d} {x}"`},
+		{"constants", `fmt.Sprintf|("%d %d %s %t", 1<<3, 'a', "b", true)`, `$"{1<<3} {'a'} {"b"} {true}"`},
+		{"formats", `fmt.Sprintf|("%+.2f %-5s|%05d %#x % d", f, s, n, n, n)`, `$"{f:+.2f} {s:-5s}|{n:05d} {n:#x} {n: d}"`},
+		{"braces and %", `fmt.Sprintf|("{%d} 100%% }{\t\"", n)`, `$"{{{n}}} 100% }}{{\t\""`},
+		{"raw", "fmt.Sprintf|(`\"%s\"\n{}\n`, s)", "$`\"{s}\"\n{{}}\n`"},
+		{"expressions", `fmt.Sprintf|("%v %v %v", (n + 1), m["a"], T{n, s})`, `$"{n + 1} {m["a"]} {T{n, s}}"`},
+		{"a function", `fmt.Sprintf|("%v", func() int { x := 1; return x }())`, `$"{func() int { x := 1; return x }()}"`},
+		{"the outermost", `fmt.Sprintf|("%q", fmt.Sprintf("%d", n))`, `$"{fmt.Sprintf("%d", n):q}"`},
+		{"the innermost", `fmt.Sprintf("%q", fmt.Sprintf("%|d", n))`, `fmt.Sprintf("%q", $"{n}")`},
+		{"an if expression", `fmt.Sprintf|("%d", if n > 1 { n } else { 0 })`, `$"{if n > 1 { n } else { 0 }:d}"`},
+		{"in lines", "fmt.Sprintf|(\n\"%d\",\n n,\n)", `$"{n}"`},
+
+		{"a value in lines", "fmt.Sprintf|(\"%d\", n +\n n)", same},
+		{"a comment", `fmt.Sprintf|("%d", n /* n */)`, same},
+		{"no values", `fmt.Sprintf|("a")`, same},
+		{"a constant", `fmt.Sprintf|(format, n)`, same},
+		{"a list", `fmt.Sprintf|("%d", list...)`, same},
+		{"an index", `fmt.Sprintf|("%[1]d", n)`, same},
+		{"a width", `fmt.Sprintf|("%*d", n, n)`, same},
+		{"a missing value", `fmt.Sprintf|("%d %d", n)`, same},
+		{"another value", `fmt.Sprintf|("%d", n, n)`, same},
+		{"%w", `fmt.Sprintf|("%w", x)`, same},
+		{"an escaped %", `fmt.Sprintf|("\x25d %d", n, n)`, same},
+		{"not the one of fmt", `printer.Sprintf|("%d", n)`, same},
+		{"another function", `fmt.Errorf|("%d", n).Error()`, same},
+		{"outside", `s + fmt.Sprintf("%d", n)|`, `s + $"{n}"`},
+		{"not in it", `s |+ fmt.Sprintf("%d", n)`, same},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			file := func(value string) string {
+				return convertHeader + `type X int
+func (X) String() string { return "" }
+type sprinter struct{}
+func (sprinter) Sprintf(string, ...any) string { return "" }
+var printer sprinter
+const format = "%d"
+func g(s string, n int, x X, f float64, m map[string]int, list []any) string { return ` + value + " }\n"
+			}
+			got := convertString(t, file(test.src))
+			want := test.want
+			if want != same {
+				formatted, err := format.Source([]byte(file(want)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = string(formatted)
+			}
+			if got != want {
+				t.Errorf("got\n%s\nwant\n%s", strings.TrimPrefix(got, convertHeader), strings.TrimPrefix(want, convertHeader))
+			}
+		})
+	}
+
+	const body = "\nfunc f(n int) string { return fmt.Sprintf(|\"%d\", n) }\n"
+	if got, want := convertString(t, "package p\n\nimport \"fmt\"\n"+body), "package p\n\nfunc f(n int) string { return $\"{n}\" }\n"; got != want {
+		t.Errorf("the import: got\n%s\nwant\n%s", got, want)
+	}
+	if got := convertString(t, convertHeader+"func f(n int) { |fmt.Sprintf(\"%d\", n) }"); got != "" {
+		t.Errorf("a statement: got\n%s", got)
 	}
 }
 

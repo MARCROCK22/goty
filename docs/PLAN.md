@@ -195,7 +195,10 @@ fmt.Println($"hello {name}, you are {age:3d} years old")
 - `{x}` is `%v`, and `{x:.2f}` has the format of `fmt` after the `%`. `{{` and `}}` are
   the braces themselves.
 - The value is a `string`, and the translation a call of `fmt.Sprintf`, so `go vet`
-  checks the formats.
+  checks the formats. It is never a constant.
+- As the context of a `?`, it is part of the format of `fmt.Errorf`.
+- The code action `Convert fmt.Sprintf to $"..."`, and "Convert error check to ?" writes
+  the context this way.
 
 ### Examples
 
@@ -206,7 +209,7 @@ always work with the goty of the same commit.
 ### Milestones of phase 2
 
 13. [x] **Nested patterns in `match`** (issue #32).
-14. [ ] **Strings with values inside** (issue #33).
+14. [x] **Strings with values inside** (issue #33).
 15. [ ] **Examples of each feature** (issue #34).
 
 ## Out of the plan
@@ -476,3 +479,13 @@ always work with the goty of the same commit.
   an arm has a pattern that covers another of its own. The errors of syntax on one line
   are now in the order in which the parser finds them: only the first one is shown, and
   it was the one that begins before, which could be a consequence of the other.
+- 2026-12-19: milestone 14, strings with values inside. The scanner gives the pieces of
+  text as tokens of `go/token` that Go does not use, and the parser takes the end of a value
+  as the end of the source, so that an error in a value does not spoil the rest of the
+  string, nor of the file. `TestConvertStd` now also converts the calls of `fmt.Sprintf`
+  in the standard library to strings with values (more than 400), and runs its tests.
+- 2026-12-19: three tests failed now and then on slow machines, and not because of goty.
+  The tests with gopls lost the diagnostics of a file that came while they waited for those
+  of another one, and gopls completed with what it knew after 100 ms. And a test of Go that
+  sometimes skips itself had to do the same in goty in the same run: now a run of goty has
+  to be like any of those of go.

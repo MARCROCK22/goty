@@ -105,6 +105,11 @@ func TestAddTypes(t *testing.T) {
 			`var _ func(int, struct{ A, B int }) = (i, x) => {}; var _ func(interface{ A(); B() }) = x => {}`},
 		{"package not imported", `var _ = Map([]*http.Request{}, r => Map([]any{r.URL}, _ => 1)); var _ = Map(http.Request{}.TLS.PeerCertificates, c => 1)`,
 			`var _ = Map([]*http.Request{}, (r *http.Request) []int => Map([]any{r.URL}, (_ any) int => 1)); var _ = Map(http.Request{}.TLS.PeerCertificates, c => 1)`},
+		{"in a string", `var _ = $"a {Map(users, u => u.Name)}{ok}: {Reduce(users, 0, (n, u) => n + u.Age):03d}b"`,
+			`var _ = $"a {Map(users, (u User) string => u.Name)}{ok}: {Reduce(users, 0, (n int, u User) int => n + u.Age):03d}b"`},
+		{"in a string in lines", "var _ = $`\n\ta{ Option.Some( 1 ) } {{\n\t{match Option.Some(1) { Some(x) => x; None => 2 }}`",
+			"var _ = $`\n\ta{ Option[int].Some( 1 ) } {{\n\t{match Option[int].Some(1) { Some(x int) => x; None => 2 }}`"},
+		{"of a string", `var _ = Map(users, u => $"{u.Name}")`, `var _ = Map(users, (u User) string => $"{u.Name}")`},
 
 		{"variant", `var _ = Option.Some(1)`, `var _ = Option[int].Some(1)`},
 		{"variant without data", `var _ Option[User] = Option.None`, `var _ Option[User] = Option[User].None`},

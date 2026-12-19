@@ -32,3 +32,10 @@ func last(m move) user {
 		_                                        => user{},
 	}
 }
+
+func describe(u user, n int) string {
+	plain := "{n} " + $"{{n}} {u.name:q}, {n + 1:03d} of 100%"
+	return plain + $"{if n > 1 { $"in {u.name}? match it" } else { "\n" }} => {last(move.Step(figure.Point(u), n)).name}" + $`
+enum {n:x}? {match n { 1 => "one", _ => "many" }:5s}
+`
+}
