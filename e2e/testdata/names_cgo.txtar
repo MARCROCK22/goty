@@ -1,0 +1,22 @@
+# The names of arguments work in the packages that use cgo.
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+// static int sub(int a, int b) { return a - b; }
+import "C"
+
+import "fmt"
+
+func sub(a, b C.int, times C.int = 1) C.int { return C.sub(a, b) * times }
+
+func main() {
+	fmt.Println(sub(b: 1, a: 3), sub(times: C.sub(4, 1), b: 1, a: 3))
+}
+-- want/stdout --
+2 6

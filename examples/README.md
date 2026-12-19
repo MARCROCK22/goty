@@ -48,6 +48,14 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [report](defaults/report/main.gty): the functions of
   [another package](defaults/report/text/text.gty).
 
+## Names of arguments
+
+- [email](names/email/main.gty): functions with many parameters, where a call says some.
+- [standard](names/standard/main.gty): the functions of the standard library, such as
+  `time.Date`.
+- [drawing](names/drawing/main.gty): the data of an enum, and the order in which the
+  arguments are evaluated.
+
 ## Enums
 
 - [levels](enums/levels/main.gty): integers with names.

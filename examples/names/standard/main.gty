@@ -1,0 +1,41 @@
+// Standard calls functions of the standard library with names. They work with every function
+// and method in Go: the names are those of their parameters.
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+type City struct {
+	Name   string
+	People int
+}
+
+func main() {
+	fmt.Println(strings.Repeat("=", count: 12))
+	fmt.Println(strings.Replace("a-b-c-d", old: "-", new: "+", n: 2))
+
+	// Which one is the month?
+	day := time.Date(year: 2026, month: time.March, day: 4, hour: 15, min: 30, sec: 0, nsec: 0, loc: time.UTC)
+	fmt.Println(day.Format(layout: time.RFC1123))
+	fmt.Println(day.AddDate(years: 0, months: 0, days: 30).Format(time.DateOnly))
+
+	cities := []City{{"Lima", 10}, {"Quito", 2}, {"Bogotá", 8}}
+	slices.SortFunc(cities, cmp: (a, b City) int => b.People - a.People)
+	fmt.Println(cities)
+
+	// The type parameters are inferred in the same way.
+	at, found := slices.BinarySearchFunc(cities, target: 8, cmp: (c City, people int) int => people - c.People)
+	fmt.Println(at, found)
+}
+
+// Output:
+// ============
+// a+b+c-d
+// Wed, 04 Mar 2026 15:30:00 UTC
+// 2026-04-03
+// [{Lima 10} {Bogotá 8} {Quito 2}]
+// 1 true

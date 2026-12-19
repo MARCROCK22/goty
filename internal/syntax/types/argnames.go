@@ -51,6 +51,10 @@ func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, arg
 		check.noArgNames(call, check.sprintf("%s is not a declared function or method", call.Fun))
 		return args, atargs, false
 	}
+	if strings.HasPrefix(fn.name, "_Cfunc_") {
+		check.noArgNames(call, "cgo does not keep the names of the parameters of C functions")
+		return args, atargs, false
+	}
 	if len(args) != len(call.Args) {
 		check.errorf(call.Args[0], WrongArgCount, "cannot use a name for the %d values of %s", len(args), call.Args[0])
 		return args, atargs, false
@@ -84,7 +88,7 @@ func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, arg
 		case at < 0:
 			errorf(name, "%s has no parameter called %s", call.Fun, name.Name.Name)
 		default:
-			check.recordUse(name.Name, declaredParam(fn, sig, at))
+			check.recordUse(name.Name, fn.Signature().params.vars[at]) // in the declaration
 			if index[at] > 0 {
 				errorf(name, "%s has two arguments in call to %s", name.Name.Name, call.Fun)
 				break
@@ -165,14 +169,4 @@ func (check *Checker) nameData(call *ast.CallExpr, v *Variant, fields []*Var) (d
 		}
 	}
 	return data, ok
-}
-
-// declaredParam returns the parameter i of sig, the type of fn in a call, in the
-// declaration of fn.
-func declaredParam(fn *Func, sig *Signature, i int) *Var {
-	params := fn.Signature().params.list()
-	if i += len(params) - sig.params.Len(); i < 0 {
-		return sig.params.vars[0] // the receiver, in a method expression
-	}
-	return params[i]
 }

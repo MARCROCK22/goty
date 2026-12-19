@@ -1,0 +1,71 @@
+// Email has functions with many parameters: the calls say which one each argument is for, and
+// leave out any that has a default value.
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+enum Priority int { Low, Normal, High }
+
+type Email struct {
+	To, Cc   []string
+	Subject  string
+	Body     string
+	Priority Priority
+	Delay    time.Duration
+	Receipt  bool
+}
+
+// Compose writes an email.
+func Compose(
+	to string,
+	subject string,
+	body string = "",
+	cc string = "",
+	priority Priority = Priority.Normal,
+	delay time.Duration = 0,
+	receipt bool = false,
+) *Email {
+	list := (names string) []string => strings.Fields(strings.ReplaceAll(names, old: ",", new: " "))
+	return &Email{
+		To: list(to), Cc: list(cc), Subject: subject, Body: body,
+		Priority: priority, Delay: delay, Receipt: receipt,
+	}
+}
+
+func (e *Email) String() string {
+	return $"{e.Subject:q} to {e.To}, copies {e.Cc}, {e.Priority}, in {e.Delay}, receipt {e.Receipt}"
+}
+
+// Forward sends an email to others.
+func (e *Email) Forward(to string, note string = "", keepBody bool = true) *Email {
+	return Compose(to, "Fwd: "+e.Subject, body: note+if keepBody { e.Body } else { "" }, priority: e.Priority)
+}
+
+func main() {
+	// The arguments without a name go first, in order.
+	fmt.Println(Compose("ana@example.com", "Hello"))
+	fmt.Println(Compose("ana@example.com", "Meeting", priority: Priority.High))
+
+	// The others go in any order.
+	hello := Compose(
+		to:      "ana@example.com, luis@example.com",
+		subject: "Report",
+		receipt: true, // a true alone would not say what it is
+		delay:   2*time.Hour,
+		cc:      "eva@example.com",
+	)
+	fmt.Println(hello)
+
+	short := hello.Forward("team@example.com", keepBody: false)
+	fmt.Println(short)
+}
+
+// Output:
+// "Hello" to [ana@example.com], copies [], Normal, in 0s, receipt false
+// "Meeting" to [ana@example.com], copies [], High, in 0s, receipt false
+// "Report" to [ana@example.com luis@example.com], copies [eva@example.com], Normal, in 2h0m0s, receipt true
+// "Fwd: Report" to [team@example.com], copies [], Normal, in 0s, receipt false
