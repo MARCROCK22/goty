@@ -30,10 +30,10 @@ enum Result[T any] {
 func Find[T any](list []T, ok func(T) bool) Option[T] {
 	for _, x := range list {
 		if ok(x) {
-			return Option[T].Some(x) // the type comes from x
+			return Option[T].Some(x) // or Option.Some(x): goty knows the type by x
 		}
 	}
-	return Option[T].None // and here from the result of the function
+	return Option[T].None // or Option.None, by the result of the function
 }
 
 func Parse(s string) Result[int] {
