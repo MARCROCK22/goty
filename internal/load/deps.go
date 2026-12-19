@@ -259,14 +259,29 @@ func (f *EnumFinder) inModules(pkg string) (dir string, ok bool) {
 		}
 	}
 	for root := pkg; root != "."; root = path.Dir(root) {
-		if dir := f.paths[root]; dir != "" {
-			return filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(pkg, root))), true
+		if main := f.paths[root]; main != "" {
+			dir := filepath.Join(main, filepath.FromSlash(strings.TrimPrefix(pkg, root)))
+			return dir, inModule(main, dir)
 		}
 		if root == "/" {
 			break
 		}
 	}
 	return "", false
+}
+
+// inModule reports whether dir is there and belongs to the module in the
+// directory root, and not to another one inside it.
+func inModule(root, dir string) bool {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	for ; dir != root && len(dir) > len(root); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // modulePath returns the path of the module with the given go.mod file, or "".

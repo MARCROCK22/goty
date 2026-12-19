@@ -225,6 +225,39 @@ func TestEnumFinderWithoutGo(t *testing.T) {
 	}
 }
 
+// TestNestedModule checks that a module inside the main one, with a path that
+// begins like its own, is another one.
+func TestNestedModule(t *testing.T) {
+	tr := newTree(t, map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.21\n\nrequire example.com/m/lib v1.0.0\n\nreplace example.com/m/lib => ./lib\n",
+		"a.gty":      "package m\n\nimport (\n\t\"example.com/m/lib/sub\"\n\t\"example.com/m/own\"\n)\n\nvar _, _ = sub.Level.Low, own.X.Y\n",
+		"own/own.go": "package own\n",
+		"lib/go.mod": "module example.com/m/lib\n\ngo 1.21\n",
+	})
+	sub := tr.path("lib/sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"sub.gty": "package sub\n\nenum Level { Low }\n",
+		"sub.go":  transpile.ExportHeader("sub.gty") + "\n\npackage sub\n",
+	} {
+		if err := os.WriteFile(filepath.Join(sub, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, files := newFinder(tr)
+	_, missing := f.Find(files)
+	if got := slices.Sorted(maps.Keys(missing)); !slices.Equal(got, []string{"example.com/m/lib/sub"}) {
+		t.Errorf("the missing packages are %q", got)
+	}
+	f.Resolve(slices.Collect(maps.Keys(missing)))
+	names, missing := f.Find(files)
+	if enums := transpile.Enums(names); !enums["Level"] || len(missing) > 0 {
+		t.Errorf("the enums are %v, and the missing packages %v", enums, missing)
+	}
+}
+
 func TestModulePath(t *testing.T) {
 	for mod, want := range map[string]string{
 		"module m\n": "m",
