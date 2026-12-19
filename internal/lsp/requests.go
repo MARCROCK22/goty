@@ -39,6 +39,9 @@ type pending struct {
 	added []string
 	// enum is the enum that a rename is about, once gopls answers, if any.
 	enum *enumRename
+	// function is the one that the request is about, if it can have default
+	// values: see defaults.go.
+	function *functionName
 }
 
 // errBreaksString is the answer to a request for a change that puts a line break
@@ -69,6 +72,9 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	q.all = p.translations
 	enc := p.enc
 	p.mu.Unlock()
+	if m.Method == "textDocument/hover" || m.Method == "textDocument/signatureHelp" {
+		q.function = p.functionAt(m, q.all)
+	}
 	if len(q.all) == 0 {
 		return body, nil, true
 	}
@@ -167,7 +173,7 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		}
 		return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": addCompletions(nil, q.completions)}, body), nil
 	}
-	if q.tr == nil && q.added == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && q.added == nil && q.function == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)
@@ -190,6 +196,12 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 	result, err := q.mapResult(result, enc)
 	if err == nil && q.enum != nil {
 		return nil, func() []byte { return respond(p.renameVariants(result, q.enum, q.all, enc)) }
+	}
+	if err == nil && q.function != nil {
+		return nil, func() []byte {
+			p.addDefaults(result, q, enc)
+			return respond(result, nil)
+		}
 	}
 	return respond(result, err), nil
 }

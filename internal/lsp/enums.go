@@ -25,6 +25,8 @@ type enumNames struct {
 	p       *proxy
 	enums   map[string]bool // the names of enums and of their aliases, and the calls that need default values
 	missing map[string]bool // the packages that go does not find: see load.EnumFinder
+	// functions has the names of the functions and methods with default values.
+	functions map[string]bool
 	// goFiles has the aliases of the .go files of the workspace that goty-lsp has
 	// read, by path, and scanned tells that they are all there. It is nil until
 	// there is a document.
@@ -114,6 +116,7 @@ func (e *enumNames) update() (affected []*document, lookups []*lookup) {
 		}
 		e.enums = transpile.Enums(slices.AppendSeq(names, maps.Values(e.goFiles)))
 	}
+	e.functions = functionsIn(e.enums)
 	if maps.Equal(old, e.enums) && maps.Equal(oldMissing, e.missing) {
 		return nil, lookups
 	}

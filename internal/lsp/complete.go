@@ -138,24 +138,7 @@ func (p *proxy) variantSignature(m message) any {
 		return nil
 	}
 	src := p.parse(d)
-	var call *ast.CallExpr // the innermost one
-	ast.Inspect(src.AST, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CallExpr:
-			if n.Lparen < at && at <= n.Rparen {
-				call = n
-			}
-		case *ast.FuncLit:
-			if n.Body.Lbrace < at && at <= n.Body.Rbrace {
-				call = nil
-			}
-		case *ast.LambdaExpr:
-			if n.Body != nil && n.Body.Lbrace < at && at <= n.Body.Rbrace {
-				call = nil
-			}
-		}
-		return true
-	})
+	call := callAt(src.AST, at)
 	if call == nil {
 		return nil
 	}
@@ -195,6 +178,28 @@ func (p *proxy) variantSignature(m message) any {
 		signature["documentation"] = doc
 	}
 	return map[string]any{"signatures": []any{signature}, "activeSignature": 0, "activeParameter": active}
+}
+
+// callAt returns the innermost call that has at in its parentheses, or nil.
+func callAt(file *ast.File, at token.Pos) (call *ast.CallExpr) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if n.Lparen < at && at <= n.Rparen {
+				call = n
+			}
+		case *ast.FuncLit:
+			if n.Body.Lbrace < at && at <= n.Body.Rbrace {
+				call = nil
+			}
+		case *ast.LambdaExpr:
+			if n.Body != nil && n.Body.Lbrace < at && at <= n.Body.Rbrace {
+				call = nil
+			}
+		}
+		return true
+	})
+	return call
 }
 
 // matchAt returns the innermost match expression that has at in its braces, and
