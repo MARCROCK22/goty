@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -68,12 +69,12 @@ func TestExportTree(t *testing.T) {
 			files: map[string]string{
 				"go.mod": mod, "main.go": use("example.com/m/lib"), "lib/lib.gty": lib,
 				".gitignore": "*.log\n/build/\n/page/gen.txt\n/dist/\n", "a.log": "", "build/out.txt": "", "notes.txt": "",
-				// go needs these.
-				"build/gen/gen.go": "package gen\n",
-				"page/page.gty":    "package page\n\nimport _ \"embed\"\n\n//go:embed gen.txt\nvar Gen string\n", "page/gen.txt": "gen",
+				"build/gen/gen.go": "package gen\n", "build/gen/other.gty": "package gen\n\nvar x int = if true { \"\" } else { 1 }\n", // nothing imports it
+				// go needs this one.
+				"page/page.gty": "package page\n\nimport _ \"embed\"\n\n//go:embed gen.txt\nvar Gen string\n", "page/gen.txt": "gen",
 				"page/template.gty": "package page\n\nvar Other = if Gen == \"\" { 1 } else { 2 }\n",
 			},
-			want: []string{"build/gen/gen.go", "go.mod", "lib/lib.go", "main.go", "notes.txt", "page/gen.txt", "page/page.go", "page/template.go"},
+			want: []string{"go.mod", "lib/lib.go", "main.go", "notes.txt", "page/gen.txt", "page/page.go", "page/template.go"},
 		},
 		{
 			name: "no git",
@@ -248,6 +249,73 @@ func TestExportTree(t *testing.T) {
 			in: "app",
 		},
 		{
+			name: "what packages need and git ignores",
+			git:  true,
+			files: map[string]string{
+				".gitignore": "gen*\nsecret*\n",
+				"go.mod":     mod, "main.go": "package main\n\nimport lib \"example.com/m/_lib\"\n\nfunc main() { println(lib.Pick(true, \"ok\", \"\")) }\n",
+				"_lib/gen.go": "package lib\n\nimport \"example.com/m/.hidden/b\"\n\nfunc Pick(c bool, a, _ string) string { return b.Same(a) }\n", "_lib/secret.txt": "",
+				".hidden/b/b.go": "package b\n\nfunc Same(s string) string { return s }\n", ".hidden/b/b_test.go": "package b\n\nimport _ \"example.com/m/.hidden/c\"\n", ".hidden/c/c.go": "package c\n", ".hidden/d/d.go": "package d\n",
+				"a.gty": "package main\n\nvar _ = if true { 1 } else { 2 }\n", "a_test.go": "package main\n\nimport _ \"embed\"\n\n//go:embed a.gty\nvar _ string\n\n//go:embed gen.txt\nvar _ string\n", "gen.txt": "",
+				"x_windows_test.go": "package main_test\n\nimport _ \"embed\"\n\n//go:embed all:data\nvar _ string\n", "data/.x/y": "", "data/gen": "", "data/.git/config": "", "data/m/go.mod": "", "data/m/gen": "", "data/secret.go": "package data\n",
+				"gen_tool.go": "//go:build ignore\n\npackage main\n\nimport _ \"example.com/m/genlib\"\n", "genlib/lib.go": "package genlib\n", "gen_x.gty": "package main\n\nvar _ = if true { 1 } else { 2 }\n",
+			},
+			want: []string{
+				".hidden/b/b.go", ".hidden/b/b_test.go", ".hidden/c/c.go", "_lib/gen.go", "a.go", "a.gty", "a_test.go", "data/.x/y", "data/gen", "data/secret.go",
+				"gen.txt", "gen_x.go", "go.mod", "main.go", "x_windows_test.go",
+			},
+		},
+		{
+			name: "what a replaced module needs and git ignores",
+			git:  true,
+			dir:  "app",
+			files: map[string]string{
+				".gitignore":   "gen*\n",
+				"app/go.mod":   mod + "\nrequire example.com/lib v1.2.3\n\nreplace example.com/lib => ../lib\n",
+				"app/main.gty": "package main\n\nimport \"example.com/lib/text\"\n\nfunc main() { println(if true { text.Text } else { \"\" }) }\n",
+				"lib/go.mod":   "module example.com/lib\n\ngo 1.21\n", "lib/text/text.go": "package text\n\nimport \"example.com/lib/gen\"\n\nconst Text = gen.Text\n", "lib/gen/gen.go": "package gen\n\nimport _ \"embed\"\n\n//go:embed .x\nvar X string\n\nconst Text = \"ok\"\n", "lib/gen/.x": "",
+				"lib/gen/gen_test.go": "package gen\n\nimport _ \"example.com/lib/gen2\"\n", "lib/gen2/gen.go": "package gen2\n",
+			},
+			want: []string{"_modules/example.com/lib/gen/.x", "_modules/example.com/lib/gen/gen.go", "_modules/example.com/lib/go.mod", "_modules/example.com/lib/text/text.go", "go.mod", "main.go"},
+		},
+		{
+			name: "vendor of a module in a workspace",
+			dir:  "app",
+			files: map[string]string{
+				"app/go.work": "go 1.22\n\nuse (\n\t.\n\t../x\n)\n", "x/go.mod": "module example.com/x\n\ngo 1.22\n", "x/x.go": "package x\n",
+				"app/go.mod":                        "module example.com/m\n\ngo 1.22\n\nrequire example.com/lib v1.2.3\n\nreplace example.com/lib => ../lib\n",
+				"app/main.gty":                      "package main\n\nimport \"example.com/lib\"\n\nfunc main() { println(if true { lib.Text } else { \"\" }) }\n",
+				"app/vendor/modules.txt":            "# example.com/lib v1.2.3 => ../lib\n## explicit; go 1.22\nexample.com/lib\n# example.com/lib => ../lib\n",
+				"app/vendor/example.com/lib/lib.go": "package lib\n\nconst Text = \"old\"\n",
+				"lib/go.mod":                        "module example.com/lib\n\ngo 1.22\n", "lib/lib.go": "package lib\n\nconst Text = \"ok\"\n",
+			},
+			want: []string{"_modules/example.com/lib/go.mod", "_modules/example.com/lib/lib.go", "_modules/x/go.mod", "_modules/x/x.go", "go.mod", "go.work", "main.go"},
+		},
+		{
+			name: "vendor of a workspace without it",
+			dir:  "app",
+			env:  []string{"GOWORK=off"},
+			files: map[string]string{
+				"app/go.work": "go 1.22\n\nuse .\n", "app/vendor/modules.txt": "## workspace\n# example.com/lib v1.2.3 => ../lib\n## explicit; go 1.22\nexample.com/lib\n# example.com/lib => ../lib\n",
+				"app/vendor/example.com/lib/lib.go": "package lib\n\nconst Text = \"old\"\n",
+				"app/go.mod":                        "module example.com/m\n\ngo 1.22\n\nrequire example.com/lib v1.2.3\n\nreplace example.com/lib => ../lib\n",
+				"app/main.gty":                      "package main\n\nimport \"example.com/lib\"\n\nfunc main() { println(if true { lib.Text } else { \"\" }) }\n",
+				"lib/go.mod":                        "module example.com/lib\n\ngo 1.22\n", "lib/lib.go": "package lib\n\nconst Text = \"ok\"\n",
+			},
+			want: []string{"_modules/example.com/lib/go.mod", "_modules/example.com/lib/lib.go", "go.mod", "main.go"},
+		},
+		{
+			name: "an old vendor with -mod=mod",
+			args: []string{"-mod=mod"},
+			files: map[string]string{
+				"go.mod":             mod + "\nrequire example.com/lib v1.2.3\n\nreplace example.com/lib => ./lib\n",
+				"main.gty":           "package main\n\nimport \"example.com/lib\"\n\nfunc main() { println(if true { lib.Text } else { \"\" }) }\n",
+				"vendor/modules.txt": "# example.com/old v1.2.3\n## explicit\nexample.com/old\n",
+				"lib/go.mod":         "module example.com/lib\n", "lib/lib.go": "package lib\n\nconst Text = \"ok\"\n",
+			},
+			want: []string{"go.mod", "lib/go.mod", "lib/lib.go", "main.go"},
+		},
+		{
 			name: "its own _modules",
 			dir:  "app",
 			files: map[string]string{
@@ -400,12 +468,123 @@ func TestExportTreeGitFails(t *testing.T) {
 	if out, code := run(t, dir, nil, "git", "init", "-q"); code != 0 {
 		t.Skipf("git: %s", out)
 	}
-	out, code := run(t, dir, []string{"GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GOFLAGS=-buildvcs=false"}, gotyBin, "export", "-o", "dist")
+	// As with a directory of another owner, which some machines allow.
+	writeFile(t, filepath.Join(dir, ".git", "config"), "[wrong\n")
+	out, code := run(t, dir, []string{"GOFLAGS=-buildvcs=false"}, gotyBin, "export", "-o", "dist")
 	if code != 1 || !strings.Contains(out, "git does not say which files of . it ignores: ") {
 		t.Errorf("exit code %d\n%s", code, out)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist")); err == nil {
 		t.Error("there is a copy")
+	}
+}
+
+// TestExportTreeLinksToIgnored checks that what git ignores is not in the copy by other
+// names.
+func TestExportTreeLinksToIgnored(t *testing.T) {
+	top := t.TempDir()
+	exportProject(t, top)
+	writeTree(t, top, map[string]string{".gitignore": "secret*\n.env\n", ".env": "", "secrets/key": "", "data/a": "", "outside": ""})
+	outside := t.TempDir()
+	writeTree(t, outside, map[string]string{"b": ""})
+	for name, target := range map[string]string{
+		"env.txt": ".env", "certs": "secrets", "key": "secrets/key", "a": "data/a", "more": "data", "outside.txt": filepath.Join(outside, "b"), "outside.d": outside,
+	} {
+		if err := os.Symlink(filepath.FromSlash(target), filepath.Join(top, name)); err != nil {
+			t.Skip(err)
+		}
+	}
+	if out, code := run(t, top, nil, "git", "init", "-q"); code != 0 {
+		t.Skipf("git: %s", out)
+	}
+	out, code := run(t, top, nil, gotyBin, "export", "-o", "dist")
+	want := []string{".goty-export", "a", "api/v.go", "data/a", "go.mod", "main.go", "more/a", "outside", "outside.d/b", "outside.txt"}
+	if got := treeNames(t, filepath.Join(top, "dist")); code != 0 || !slices.Equal(got, want) {
+		t.Errorf("exit code %d\n%s\nthe copy has\n%q\nwant\n%q", code, out, got, want)
+	}
+	for _, name := range []string{"env.txt", "certs", "key"} {
+		if !strings.Contains(out, "goty: "+name+" is not in the copy: it is a link to a ") {
+			t.Errorf("goty does not say that %s is not in the copy:\n%s", name, out)
+		}
+	}
+}
+
+// TestExportTreeGitHook checks that git tells what it ignores in the directory of the
+// module, also from a hook, where its variables are for another one.
+func TestExportTreeGitHook(t *testing.T) {
+	top := t.TempDir()
+	exportProject(t, filepath.Join(top, "m"))
+	writeTree(t, top, map[string]string{".gitignore": "m/*.log\n", "m/a.log": "", "other/x": ""})
+	if out, code := run(t, top, nil, "git", "init", "-q"); code != 0 {
+		t.Skipf("git: %s", out)
+	}
+	env := []string{"GIT_DIR=" + filepath.Join(top, ".git"), "GIT_WORK_TREE=" + filepath.Join(top, "other"), "GOFLAGS=-buildvcs=false"}
+	out, code := run(t, filepath.Join(top, "m"), env, gotyBin, "export", "-o", "dist")
+	if got, want := treeNames(t, filepath.Join(top, "m", "dist")), []string{".goty-export", "api/v.go", "go.mod", "main.go"}; code != 0 || !slices.Equal(got, want) {
+		t.Errorf("exit code %d\n%s\nthe copy has %q, want %q", code, out, got, want)
+	}
+}
+
+// TestExportTreeCheckout checks the copy that git has written on Windows, and one that is
+// in a directory of the project and does not have its go.mod.
+func TestExportTreeCheckout(t *testing.T) {
+	dir := t.TempDir()
+	exportProject(t, dir)
+	if out, code := run(t, dir, nil, gotyBin, "export", "-o", "dist"); code != 0 {
+		t.Fatalf("exit code %d\n%s", code, out)
+	}
+	for _, name := range []string{"api/v.go", ".goty-export"} {
+		name = filepath.Join(dir, "dist", filepath.FromSlash(name))
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, name, strings.ReplaceAll(string(text), "\n", "\r\n"))
+	}
+	if out, code := run(t, dir, nil, gotyBin, "export", "-check", "-o", "dist"); out != "" || code != 0 {
+		t.Errorf("-check: exit code %d\n%s", code, out)
+	}
+
+	writeFile(t, filepath.Join(dir, "api", ".goty-export"), "")
+	out, _ := run(t, dir, nil, gotyBin, "export", "-o", filepath.Join(t.TempDir(), "other"))
+	if !strings.Contains(out, "goty: api is not in the copy: it has a .goty-export, as the copies\n") {
+		t.Errorf("goty does not say that a directory is not in the copy:\n%s", out)
+	}
+}
+
+// TestExportTreeNotFound checks that goty says which .gty files it does not use.
+func TestExportTreeNotFound(t *testing.T) {
+	dir := t.TempDir()
+	exportProject(t, dir)
+	if err := os.Symlink("api", filepath.Join(dir, "link")); err != nil {
+		t.Skip(err)
+	}
+	out, code := run(t, dir, nil, gotyBin, "export", "-o", "dist")
+	if want := "goty: " + filepath.Join("link", "v.gty") + " is copied without a translation, because goty does not find it\n"; code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit code %d\n%s\nwant\n%s", code, out, want)
+	}
+}
+
+// TestExportTreeManyLinks checks that it ends in a reasonable time with directories that
+// have links to all the others.
+func TestExportTreeManyLinks(t *testing.T) {
+	dir := t.TempDir()
+	exportProject(t, dir)
+	const n = 12
+	for i := range n {
+		writeTree(t, dir, map[string]string{fmt.Sprintf("d%d/x", i): ""})
+		for j := range n {
+			if i == j {
+				continue
+			}
+			if err := os.Symlink(filepath.Join("..", fmt.Sprint("d", j)), filepath.Join(dir, fmt.Sprint("d", i), fmt.Sprint("d", j))); err != nil {
+				t.Skip(err)
+			}
+		}
+	}
+	out, code := run(t, dir, nil, gotyBin, "export", "-o", "dist")
+	if code != 0 || strings.Count(out, " is not in the copy: ") > n*n {
+		t.Errorf("exit code %d\n%.4000s", code, out)
 	}
 }
 

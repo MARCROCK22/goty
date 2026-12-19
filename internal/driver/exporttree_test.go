@@ -124,8 +124,12 @@ func TestWriteTreeNames(t *testing.T) {
 	write(map[string]string{"#a.go": "1", "Name.go": "2", "A/a.go": "3", "é ñ.txt": "4", "'a'": "5"})
 	write(map[string]string{"#a.go": "2", "name.go": "2", "a/a.go": "3"})
 	if runtime.GOOS != "windows" {
-		write(map[string]string{"a\nb": "1", "\"a\"": "2", "\xff": "3", "b\r": "4", "a\\nb": "5"})
+		write(map[string]string{"a\nb": "1", "\"a\"": "2", "b\r": "4", "a\\nb": "5"})
 		write(map[string]string{"a\nb": "2"})
+	}
+	if runtime.GOOS == "linux" { // others want UTF-8
+		write(map[string]string{"\xff": "1", "\uFFFD": "2"})
+		write(map[string]string{"\xff": "2"})
 	}
 
 	// What is in the place of a directory, or in it, can be of somebody.

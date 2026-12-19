@@ -208,16 +208,6 @@ const fmtListTemplate = `{{printf "P%q" .Dir}}
 	`{{range .TestGoFiles}}{{printf "F%q\n" .}}{{end}}` +
 	`{{range .XTestGoFiles}}{{printf "F%q\n" .}}{{end}}`
 
-// exportListTemplate has go list print besides the other files of each package, and
-// again those that are not for the platform.
-var exportListTemplate = func() string {
-	text := fmtListTemplate + `{{range .IgnoredGoFiles}}{{printf "I%q\n" .}}{{end}}`
-	for _, field := range strings.Fields("IgnoredOtherFiles CFiles CXXFiles MFiles HFiles FFiles SFiles SwigFiles SwigCXXFiles SysoFiles EmbedFiles TestEmbedFiles XTestEmbedFiles") {
-		text += "{{range ." + field + `}}{{printf "F%q\n" .}}{{end}}`
-	}
-	return text
-}()
-
 // packageFiles returns the files of the packages called names, as go fmt
 // finds them, with the .gty files in the place of their virtual .go files.
 // Like go fmt, it reports packages with errors and goes on: failed is then
@@ -251,7 +241,7 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 		gotyFiles[goName(path)] = path
 	}
 
-	pkgs, failed, err := listPackages(goBin, workDir, ov.path, fmtListTemplate, f.list, names, env, stderr)
+	pkgs, failed, err := listPackages(goBin, workDir, ov.path, f.list, names, env, stderr)
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -285,15 +275,13 @@ type goPackage struct {
 	dependency bool     // of a module that is not a main one
 	errText    string   // what is wrong with it, if go fmt cares
 	files      []string // sorted absolute paths, with the .go name for .gty files
-	ignored    []string // those that are not for the platform, with exportListTemplate
 }
 
 // listPackages returns the packages that the patterns names say, for a go
-// command that runs in workDir with flags. overlay is an overlay JSON file, and
-// template is fmtListTemplate or exportListTemplate. failed is set if go list has
-// said what is wrong with the patterns.
-func listPackages(goBin, workDir, overlay, template string, flags, names, env []string, stderr io.Writer) (pkgs []*goPackage, failed bool, err error) {
-	args := append([]string{"list", "-e", "-overlay=" + overlay, "-f", template}, flags...)
+// command that runs in workDir with flags. overlay is an overlay JSON file. failed
+// is set if go list has said what is wrong with the patterns.
+func listPackages(goBin, workDir, overlay string, flags, names, env []string, stderr io.Writer) (pkgs []*goPackage, failed bool, err error) {
+	args := append([]string{"list", "-e", "-overlay=" + overlay, "-f", fmtListTemplate}, flags...)
 	cmd := exec.Command(goBin, append(append(args, "--"), names...)...)
 	cmd.Dir = workDir
 	cmd.Env = load.EnvIn(env, workDir)
@@ -332,8 +320,6 @@ func listPackages(goBin, workDir, overlay, template string, flags, names, env []
 			if errType != "*load.NoGoError" {
 				p.errText = value
 			}
-		case 'I':
-			p.ignored = append(p.ignored, filepath.Join(p.dir, value))
 		case 'F':
 			p.files = append(p.files, filepath.Join(p.dir, value))
 			if errType == "*load.EmbedError" {

@@ -1,0 +1,17 @@
+# With a vendor directory that does not agree with go.mod, and -mod=mod not to use it, goty
+# finds the .gty files.
+goty run -mod=mod .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.gty --
+package main
+
+func main() { println(if true { "ok" } else { "" }) }
+-- vendor/modules.txt --
+# example.com/old v1.2.3
+## explicit
+example.com/old
+-- want/stderr --
+ok
