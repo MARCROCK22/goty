@@ -155,16 +155,20 @@ func (t *translation) inString(pos position, enc encoding) (inText, inValue bool
 	return false, inValue
 }
 
-// missingValue returns where the translation has the value to write between the
-// braces of a string at the offset off of the source, if they have nothing.
+// missingValue returns where the translation has the value to write at the offset
+// off of the source, if it is between the braces of a string that have nothing, or
+// at the end of a call that uses default values.
 func (t *translation) missingValue(off int) (out int, ok bool) {
-	if t.file == nil || off == 0 || off >= len(t.src) || t.src[off-1] != '{' {
+	if t.file == nil || off == 0 || off >= len(t.src) || t.src[off-1] != '{' && t.src[off] != ')' {
 		return 0, false
 	}
 	at := t.file.File.Pos(off)
 	ast.Inspect(t.file.AST, func(n ast.Node) bool {
-		if e, isString := n.(*ast.StringExpr); isString {
-			ok = ok || slices.ContainsFunc(e.Values, func(v *ast.StringValue) bool { return v.X.Pos() == at && v.X.End() == at })
+		switch n := n.(type) {
+		case *ast.StringExpr:
+			ok = ok || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool { return v.X.Pos() == at && v.X.End() == at })
+		case *ast.CallExpr:
+			ok = ok || n.Rparen == at
 		}
 		return !ok
 	})

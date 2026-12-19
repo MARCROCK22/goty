@@ -127,9 +127,17 @@ func (l *lowerer) defaultArgs(call *ast.CallExpr) code {
 		if i > 0 {
 			args.WriteString(", ")
 		}
-		args.WriteString(l.defaultValue(d, call.Rparen))
+		value := l.defaultValue(d, call.Rparen)
+		if i == 0 && l.mode == Editor {
+			value = "(" + value + ")" // gopls completes nothing next to a literal
+		}
+		args.WriteString(value)
 	}
-	return gen(args.String()+end, l.offset(call.Rparen))
+	at := l.offset(call.Rparen)
+	if l.mode == Editor {
+		return append(mark(at), gen(args.String(), at)...) // where the next argument goes
+	}
+	return gen(args.String()+end, at)
 }
 
 // hasComma reports whether there is a comma from from to to, which has nothing
