@@ -142,9 +142,9 @@ much goty adds to `go build`/`go test`.
 6. [x] **`?` with context** (PR #15), with the action "convert to `?`".
 7. [x] **`enum` + `match`** (PR #17), with the action "add the missing cases".
 8. [x] **Lambdas** (PR #19).
-9. [x] **Types in `goty fmt`** (issue #20): it writes the ones that goty infers, also
+9. [x] **Types in `goty fmt`** (PR #21, #24): it writes the ones that goty infers, also
    when the editor formats.
-10. [x] **`goty export`** (issue #10): the `.go` files to publish a library, and the
+10. [x] **`goty export`** (PR #26): the `.go` files to publish a library, and the
     enums of published libraries.
 
 ## Out of the plan
