@@ -175,8 +175,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "File", "Field":
-			fields-- // the last one: Goty, Default
+		case "File", "Field", "CallExpr":
+			fields-- // the last one: Goty, Default, Names
 		}
 		if fields != b.NumField() {
 			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())

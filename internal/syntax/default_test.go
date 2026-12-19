@@ -109,7 +109,9 @@ func TestFormatDefault(t *testing.T) {
 }
 
 // shift returns the column col after "package p;".
-func shift(col string) string {
+func shift(col string) string { return shiftBy(col, len("package p;")) }
+
+func shiftBy(col string, by int) string {
 	n, _ := strconv.Atoi(col)
-	return strconv.Itoa(n + len("package p;"))
+	return strconv.Itoa(n + by)
 }
