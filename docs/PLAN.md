@@ -216,8 +216,8 @@ always work with the goty of the same commit.
 ## Phase 3
 
 The user decided on 2026-12-19, after phase 2, to have `?.` and default parameters, and `??`
-with them, for three cases. Named arguments, `f(timeout: x)`, were offered too, and the user
-does not want them. The way of working and [when a feature is done](#when-it-is-done) are
+with them, for three cases. Named arguments, `f(timeout: x)`, were offered too: the user did
+not want them at first, and added them later that day. The way of working and [when a feature is done](#when-it-is-done) are
 those of phase 1, and each feature also has its highlighting and examples, as in phase 2.
 
 ### Values that can be nil
@@ -261,14 +261,29 @@ connect("localhost", 9090)
 - For Go, it is a function like any other, with all its parameters: so it is in `.go` files,
   in a variable and in an interface.
 
+### Named arguments
+
+```go
+connect("localhost", timeout: 5*time.Second)
+Shape.Rect(w: 2, h: 3)
+```
+
+- In the calls of functions and methods that have a declaration, also those of `.go` files,
+  and in the data of a variant of an enum. Not in those of a variable or an interface: the
+  names are not part of a type.
+- After those without a name, in any order, each parameter once. Those that are missing have
+  their value by default, if they have one. A last one with `...` has no name.
+- The arguments are evaluated in the order in which they are written.
+- For Go, it is a call like any other.
+
 ### Milestones of phase 3
 
-16. [ ] **`?.` and `??`**.
-17. [ ] **Default parameters**.
+16. [ ] **`?.` and `??`** (issue #42).
+17. [ ] **Default parameters** (issue #43).
+18. [ ] **Named arguments** (issue #44).
 
 ## Out of the plan
 
-- Named arguments: the user does not want them.
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
   `.gty` files.
 

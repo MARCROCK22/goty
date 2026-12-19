@@ -1850,6 +1850,8 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 				p.error(t.Pos(), "cannot parenthesize type in composite literal")
 				// already progressed, no need to advance
 			}
+			endChains(chains, x) // goty: x is a type, and an error
+			chains = nil         // goty:
 			x = p.parseLiteralValue(x)
 		case token.ILLEGAL: // goty:
 			if !p.isQuestion() {
