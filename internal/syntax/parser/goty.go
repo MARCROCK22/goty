@@ -333,7 +333,7 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 // parseArm parses an arm of a match expression, and what separates it from the
 // next one:
 //
-//	Arm = Expression { "," Expression } [ "if" Expression ] "=>" ( Expression | Block )
+//	Arm = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block )
 func (p *parser) parseArm() *ast.Arm {
 	if p.trace {
 		defer un(trace(p, "Arm"))
@@ -353,7 +353,7 @@ func (p *parser) parseArm() *ast.Arm {
 				return a
 			}
 		} else {
-			a.Patterns = append(a.Patterns, p.parseExpr())
+			a.Patterns = append(a.Patterns, p.parsePattern(len(a.Patterns) == 0))
 		}
 		if p.tok != token.COMMA {
 			break
@@ -386,6 +386,207 @@ func (p *parser) parseArm() *ast.Arm {
 		p.endItem()
 	}
 	return a
+}
+
+// parsePattern parses a pattern: an expression, or one whose variables have
+// types, which go as those of parameters:
+//
+//	Pattern = Expression | Name "(" Vars ")" | "(" Vars ")"
+//
+// first tells whether it is the first one of its arm.
+func (p *parser) parsePattern(first bool) ast.Expr {
+	if !p.hasPatternVars(first) {
+		return p.parseExpr()
+	}
+	if p.trace {
+		defer un(trace(p, "Pattern"))
+	}
+
+	var fun ast.Expr
+	for p.tok != token.LPAREN { // the name of the variant
+		switch p.tok {
+		case token.PERIOD:
+			p.next()
+			fun = &ast.SelectorExpr{X: fun, Sel: p.parseIdent()}
+		case token.LBRACK:
+			fun = p.parseIndexOrSliceOrInstance(fun)
+		default:
+			fun = p.parseIdent()
+		}
+	}
+	lparen := p.pos
+	p.next()
+	p.exprLev++
+	var vars []ast.Expr
+	for p.tok != token.RPAREN && p.tok != token.EOF {
+		v := &ast.PatternVar{Name: p.parseIdent()}
+		vars = append(vars, v)
+		if p.tok != token.COMMA && p.tok != token.RPAREN {
+			v.Type = p.parseType()
+		}
+		if !p.atComma("pattern", token.RPAREN) {
+			break
+		}
+		p.next()
+	}
+	p.exprLev--
+	if v := vars[len(vars)-1].(*ast.PatternVar); v.Type == nil {
+		p.error(v.End(), "missing type of "+v.Name.Name)
+		v.Type = &ast.BadExpr{From: v.End(), To: v.End()}
+	}
+	rparen := p.expectClosing(token.RPAREN, "pattern")
+	if fun != nil {
+		return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: vars, Rparen: rparen}
+	}
+	if len(vars) > 1 {
+		p.error(vars[1].Pos(), "a value can have only one variable in a pattern")
+	}
+	return &ast.ParenExpr{Lparen: lparen, X: vars[0], Rparen: rparen}
+}
+
+// hasPatternVars reports whether the pattern that begins at the current token
+// has variables with types. Those that have a "*" after the name, such as
+//
+//	Some(p *User) => p.Name
+//
+// can be products of constants too. They are that if they could not be all the
+// patterns that the arm has, or if the last name has no type.
+func (p *parser) hasPatternVars(first bool) bool {
+	l := p.look()
+	if l.tok == token.IDENT {
+		for l.next(); l.tok == token.PERIOD || l.tok == token.LBRACK; {
+			if l.tok == token.LBRACK {
+				if !l.group() {
+					return false
+				}
+				continue
+			}
+			if l.next(); l.tok != token.IDENT {
+				return false
+			}
+			l.next()
+		}
+	}
+	if l.tok != token.LPAREN {
+		return false
+	}
+	l.next()
+	typed, product, last := false, false, false
+	for l.tok != token.RPAREN {
+		if l.tok != token.IDENT {
+			return false
+		}
+		l.next()
+		if last = l.tok != token.COMMA && l.tok != token.RPAREN; last {
+			product = product || l.tok == token.MUL
+			if after := *l; l.tok == token.LBRACK && after.group() && after.tok == token.LPAREN || l.tok == token.LPAREN || !l.typ() {
+				return false // a conversion
+			}
+			typed = true
+		}
+		switch l.tok {
+		case token.COMMA:
+			l.next()
+		case token.RPAREN:
+		default:
+			return false
+		}
+	}
+	l.next()
+	if product && !(first && last && (l.isArrow() || l.tok == token.IF)) {
+		return false
+	}
+	return typed
+}
+
+// A lookahead goes over the tokens from the current one on, without changing
+// where the parser is.
+type lookahead struct {
+	p   *parser
+	s   scanner.Scanner
+	tok token.Token
+	lit string
+}
+
+func (p *parser) look() *lookahead { return &lookahead{p, p.scanner, p.tok, p.lit} }
+
+// next goes to the next token that is not a comment.
+func (l *lookahead) next() {
+	// Scanning ahead adds errors that the parser will get again.
+	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
+	for {
+		if _, l.tok, l.lit = l.s.Scan(); l.tok != token.COMMENT {
+			return
+		}
+	}
+}
+
+func (l *lookahead) isArrow() bool { return l.tok == token.ILLEGAL && l.lit == "=>" }
+
+// group goes to the token after the one that closes the parentheses, brackets
+// or braces that the current token opens. It reports whether there is one.
+func (l *lookahead) group() bool {
+	for depth := 0; l.tok != token.EOF; {
+		switch l.tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			depth++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			depth--
+		}
+		if l.next(); depth == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// typ goes to the token after the type that begins at the current one. It
+// reports whether there is one.
+func (l *lookahead) typ() bool {
+	switch tok := l.tok; tok {
+	case token.IDENT:
+		if l.next(); l.tok == token.PERIOD {
+			if l.next(); l.tok != token.IDENT {
+				return endsOperand(l.tok) || l.isArrow() // somebody is writing it
+			}
+			l.next()
+		}
+		return l.tok != token.LBRACK || l.group()
+	case token.MUL:
+		l.next()
+		return l.typ()
+	case token.LPAREN:
+		return l.group()
+	case token.LBRACK:
+		return l.group() && l.typ()
+	case token.MAP:
+		l.next()
+		return l.tok == token.LBRACK && l.group() && l.typ()
+	case token.ARROW:
+		if l.next(); l.tok != token.CHAN {
+			return false
+		}
+		l.next()
+		return l.typ()
+	case token.CHAN:
+		if l.next(); l.tok == token.ARROW {
+			l.next()
+		}
+		return l.typ()
+	case token.FUNC:
+		if l.next(); l.tok != token.LPAREN || !l.group() {
+			return false
+		}
+		switch l.tok {
+		case token.IDENT, token.MUL, token.LPAREN, token.LBRACK, token.MAP, token.ARROW, token.CHAN, token.FUNC, token.STRUCT, token.INTERFACE:
+			return l.typ()
+		}
+		return true
+	case token.STRUCT, token.INTERFACE:
+		l.next()
+		return l.tok == token.LBRACE && l.group()
+	}
+	return false
 }
 
 // parseResult parses what is after the arrow of what, an arm of match or a
@@ -474,29 +675,25 @@ func (p *parser) endItem() {
 func (p *parser) inPattern() bool { return p.armLev == p.exprLev+2 }
 
 // startsLambda reports whether the current token, a "(", begins the parameters
-// of a lambda: whether there is a "=>" after the ")" that closes it. It only
-// looks for that if what follows the "(" can be parameters.
+// of a lambda: whether there is a "=>" after the ")" that closes it, or after
+// the type that follows. It only looks for that if what follows the "(" can be
+// parameters.
 func (p *parser) startsLambda() bool {
 	if p.inPattern() {
 		return false
 	}
-	n, depth := 0, 1
-	for tok, lit := range p.ahead {
-		if depth == 0 {
-			return tok == token.ILLEGAL && lit == "=>"
-		}
-		n++
-		if n == 1 && tok != token.RPAREN && tok != token.IDENT || n == 2 && !afterParam[tok] {
+	l := p.look()
+	switch l.next(); l.tok {
+	case token.RPAREN:
+	case token.IDENT:
+		if l.next(); !afterParam[l.tok] {
 			return false
 		}
-		switch tok {
-		case token.LPAREN, token.LBRACK, token.LBRACE:
-			depth++
-		case token.RPAREN, token.RBRACK, token.RBRACE:
-			depth--
-		}
+	default:
+		return false
 	}
-	return false
+	l = p.look()
+	return l.group() && (l.isArrow() || l.typ() && l.isArrow())
 }
 
 // afterParam has the tokens that can come after the name of the first parameter
@@ -541,10 +738,9 @@ func (p *parser) parseLambdaParams() *ast.FieldList {
 	return list
 }
 
-// parseLambda parses the rest of a lambda with the given parameters, from its
-// arrow:
+// parseLambda parses the rest of a lambda with the given parameters:
 //
-//	Lambda = ( identifier | Parameters ) "=>" ( Expression | Block )
+//	Lambda = ( identifier | Parameters [ Result ] ) "=>" ( Expression | Block )
 func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 	defer decNestLev(incNestLev(p))
 
@@ -553,7 +749,20 @@ func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 	}
 
 	p.goty = true
-	x := &ast.LambdaExpr{Params: params, Arrow: p.pos}
+	x := &ast.LambdaExpr{Params: params}
+	if params.Opening.IsValid() && !p.isArrow() {
+		x.Results = p.parseParameters(true)
+	}
+	if r := x.Results; r != nil {
+		switch {
+		case len(r.List) == 0:
+			p.error(r.Opening, "a lambda without results cannot have ()")
+			x.Results = nil
+		case len(params.List) > 0 && params.List[0].Type == nil:
+			p.error(params.List[0].End(), "the parameters of a lambda must have types if its results have")
+		}
+	}
+	x.Arrow = p.pos
 	if !p.isArrow() { // after an error in the parameters
 		p.errorExpected(p.pos, "'=>'")
 		x.X = &ast.BadExpr{From: p.pos, To: p.pos}
@@ -700,6 +909,10 @@ func (r *resolver) lambda(x *ast.LambdaExpr) {
 	r.openScope(x.Pos())
 	defer r.closeScope()
 	r.resolveList(x.Params)
+	if x.Results != nil {
+		r.resolveList(x.Results)
+		r.declareList(x.Results, ast.Var)
+	}
 	r.declareList(x.Params, ast.Var)
 	if x.Body != nil {
 		r.walkBody(x.Body)

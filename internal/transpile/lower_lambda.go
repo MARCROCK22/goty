@@ -14,6 +14,14 @@ import (
 //
 //	slices.SortFunc(users, func(a, b User) int { return cmp.Compare(a.Age, b.Age) })
 
+// hasParamTypes reports whether e says the types of its parameters, if it has any.
+func hasParamTypes(e *ast.LambdaExpr) bool {
+	return len(e.Params.List) == 0 || e.Params.List[0].Type != nil
+}
+
+// hasResults reports whether e says the types of its results.
+func hasResults(e *ast.LambdaExpr) bool { return e.Results != nil && hasParamTypes(e) }
+
 // lambda returns the code for e.
 func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 	sig, _ := l.needTypes().TypeOf(e).(*types.Signature)
@@ -22,16 +30,23 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 	}
 	return l.capture(func() {
 		l.gen("func", e.Pos())
-		l.lambdaParams(e)
-		l.comments(e.Params.End(), e.Arrow)
 		fn := &function{sig: sig}
-		if sig != nil {
+		if hasResults(e) {
+			fn = newFunction(&ast.FuncType{Params: e.Params, Results: e.Results})
+			l.copy(e.Params.Pos(), e.Results.End())
+		} else {
+			l.lambdaParams(e)
+		}
+		if hasResults(e) {
+			l.gen(" ", e.Arrow)
+		} else if sig != nil {
 			fn.results = sig.Results().Len()
 			l.lambdaResults(e, sig)
 		} else if e.X != nil { // in an Editor translation
 			fn.results = 1
 			l.gen("any ", e.Arrow)
 		}
+		l.comments(e.Signature(), e.Arrow)
 		if e.Body != nil {
 			l.comments(e.Arrow+2, e.Body.Pos())
 			if l.Src[l.offset(e.Body.Lbrace)] != '{' { // after a syntax error
@@ -56,7 +71,7 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 
 // lambdaParams writes the parameters of e.
 func (l *lowerer) lambdaParams(e *ast.LambdaExpr) {
-	if len(e.Params.List) == 0 || e.Params.List[0].Type != nil {
+	if hasParamTypes(e) {
 		l.copy(e.Params.Pos(), e.Params.End())
 		return
 	}

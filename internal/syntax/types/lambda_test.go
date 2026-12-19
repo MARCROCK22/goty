@@ -139,6 +139,23 @@ func TestLambdaType(t *testing.T) {
 		{"var x = Map(users, (u User) => u.Name)", "func(u User) string"},
 		{"var f func(int) any = (x int) => x", "func(x int) any"},
 		{"var x = Map(nil, (u User) => u.Name)", "func(u User) string"},
+
+		// And those of its results.
+		{"var f = (x int) any => x", "func(x int) any"},
+		{"var f = () (int, error) => parse(\"1\")", "func() (int, error)"},
+		{"var f = () (int, error) => { n := parse(\"1\")?; return n, nil }", "func() (int, error)"},
+		{"var f = () error => { parse(\"1\")?; return nil }", "func() error"},
+		{"var f = (x int) (n int, err error) => { n = parse(\"1\")?; return }", "func(x int) (n int, err error)"},
+		{"var f = (int int) int => int", "func(int int) int"},
+		{"var f Op = (x int) int => panic(x)", "func(x int) int"},
+		{"var x = Map(users, (u User) any => u.Name)", "func(u User) any"},
+		{"var x []any = Map(users, (u User) any => u.Name)", "func(u User) any"},
+		{"var x = Id((x int) float64 => 1)", "func(x int) float64"},
+		{"var f = if true { (x int) float64 => 1 } else { x => 2 }", "func(x int) float64 func(x int) float64"},
+		{"var f = match Level.Low { Low => x => { return 1 }, _ => (x int) float64 => 1 }", "func(x int) float64 func(x int) float64"},
+		{"var f = (x int) func(int) int => y => x + y", "func(x int) func(int) int func(y int) int"},
+		{"var f = (x int) Option[string] => Option.None", "func(x int) Option[string]"},
+		{"func g() { f := () int => 1; var y int = f(); _ = y; (() int => 1)() }", "func() int func() int"},
 	} {
 		f, errs := checkGotySrc(t, "package p\n"+lambdaLib+test.code+"\n")
 		if errs != nil {
@@ -212,6 +229,21 @@ func TestLambdaErrors(t *testing.T) {
 		{"var f = (x int) => f(x)", "1:5: initialization cycle: f refers to itself"},
 		{"var f Op = x => f(x)", "1:5: initialization cycle: f refers to itself"},
 		{"var f = (x nope) => x", "1:12: undefined: nope"},
+
+		// The results it says.
+		{"var f Op = (x int) any => x", "1:12: cannot use (x int) any => x (value of type func(x int) any) as Op value in variable declaration"},
+		{"var f = (x int) string => x", "1:27: cannot use x (variable of type int) as string value in return statement"},
+		{"var f = (x int) (int, error) => x", "1:33: not enough return values\n\thave (int)\n\twant (int, error)"},
+		{"var f = (x int) int => Do(nil)", "1:24: Do(nil) (no value) used as value"},
+		{"var f = (x int) int => {}", "1:25: missing return"},
+		{"var f = (x int) int => { return }", "1:26: not enough return values\n\thave ()\n\twant (int)"},
+		{"var f = (x int) nope => x", "1:17: undefined: nope"},
+		{"var f = (x int) x => 1", "1:17: undefined: x"},
+		{"var f = (x int) (x int) => 1", "1:18: x redeclared in this block; 1:10: \tother declaration of x"},
+		{"var f = (x int) Option => Option.None", "1:17: cannot use generic type Option[T any] without instantiation"},
+		{"var f = (x int) int => parse(\"1\")?", "1:34: cannot use ? in a function whose last result is not error"},
+		{"func g() { _ = (x int) int => { y := 1; return x } }", "1:33: declared and not used: y"},
+		{"var x = Sort(users, (a, b User) bool => true)", "1:21: in call to Sort, type func(a User, b User) bool of (a, b User) bool => true does not match inferred type func(a User, b User) int for func(a E, b E) int; 1:9: Sort(users, (a, b User) bool => true) (no value) used as value"},
 
 		// One error is enough.
 		{"func g() { nope(x => x.a) }", "1:12: undefined: nope"},

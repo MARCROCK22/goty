@@ -1,0 +1,96 @@
+// Package p says the types that goty can infer.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	. "net/http"
+	"net/url"
+	"os"
+	"strconv"
+)
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T); None }
+
+enum Level int { Debug, Info }
+
+enum Event {
+	Visit(r *http.Request, h http.Header)
+	Open(f *os.File, name string)
+}
+
+var (
+	half         = (n int) float64 => float64(n) / 2
+	never        = () error => panic("never")
+	name  string = if half(1) > 0 { "a" } else { "b" }
+)
+
+func lambdas(f func(func(int) (int, error)) error) error {
+	var add func(a, b int) int = (a, b int) int => a + b
+	parse := (s string) (n int, err error) => {
+		n = strconv.Atoi(s)? "parsing " + s
+		return
+	}
+	f((n int) (int, error) => parse(strconv.Itoa(n)))?
+	f((n int) /* a */ (int, error) /* b */ => /* c */ {
+		if n > 0 {
+			return add(n, 1), nil
+		}
+		return 0, errors.New("no")
+	})?
+	curry := (a int) func(int) int => (b int) int => a + b
+	fmt.Println(curry(1)(2), () int => { return 3 }(), never())
+	return nil
+}
+
+func patterns(s Shape, o Option[*Shape], n int) float64 {
+	match o {
+		Some(p *Shape) if p != nil => fmt.Println(*p),
+		Some(_ *Shape)             => {},
+		None                       => {},
+	}
+	var area float64 = match s {
+		Circle(r float64) if r > 1  => r * r,
+		Circle(r float64)           => r,
+		Rect(w, _ float64) if n > 1 => w,
+		Rect(w, h float64)          => w * h,
+		(s Shape)                   => patterns(s, o, 1),
+	}
+	var kind string = match n {
+		1                => "one",
+		(n int) if n < 0 => strconv.Itoa(n),
+		(_ int)          => "many",
+	}
+	fmt.Println(kind)
+	return area
+}
+
+func (e Event) String() string {
+	return match e {
+		Visit(r *http.Request, _ http.Header)  => path(r),
+		Open(f *os.File, _ string) if f == nil => "no file",
+		Open(_ *os.File, name string)          => name,
+	}
+}
+
+func copied(o Option[io.Reader]) {
+	match o { Some(r io.Reader) => { r := r; fmt.Println(r) }, None => {} }
+}
+
+// Nothing else uses net/url, or the names of net/http without the package.
+func path(r *http.Request) string {
+	match r.Header { (h Header) => fmt.Println(h) }
+	return match r.URL {
+		nil                            => "",
+		(u *url.URL) if u.Opaque != "" => u.Opaque,
+		(u *url.URL)                   => u.Path,
+	}
+}

@@ -260,7 +260,9 @@ func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 
 // lambda prints a lambda. Its block is that of a function literal.
 func (p *printer) lambda(x *ast.LambdaExpr) {
-	if x.Params.Opening.IsValid() {
+	if x.Results != nil {
+		p.signature(&ast.FuncType{Params: x.Params, Results: x.Results})
+	} else if x.Params.Opening.IsValid() {
 		params := x.Params
 		if len(params.List) > 0 && params.List[0].Type == nil {
 			// The names are printed as types without names.
@@ -279,12 +281,21 @@ func (p *printer) lambda(x *ast.LambdaExpr) {
 	p.setPos(x.Arrow)
 	p.print(arrow{})
 	if x.Body != nil {
-		header := p.nodeSize(&ast.LambdaExpr{Params: x.Params, Arrow: x.Arrow, X: ast.NewIdent("_")}, 100)
+		header := p.nodeSize(&ast.LambdaExpr{Params: x.Params, Results: x.Results, Arrow: x.Arrow, X: ast.NewIdent("_")}, 100)
 		p.funcBody(header-len(" _"), blank, x.Body)
 		return
 	}
 	p.print(blank)
 	p.exprList(x.Arrow, []ast.Expr{x.X}, 1, 0, token.NoPos, false)
+}
+
+// patternVar prints a variable of a pattern with its type.
+func (p *printer) patternVar(x *ast.PatternVar) {
+	p.expr(x.Name)
+	if x.Type != nil {
+		p.print(blank)
+		p.expr(stripParensAlways(x.Type))
+	}
 }
 
 // arrow is the token "=>", for which go/token has no token.

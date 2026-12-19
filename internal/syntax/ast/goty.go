@@ -77,6 +77,9 @@ type MatchExpr struct {
 // An Arm node represents an arm of a match expression:
 //
 //	Patterns if Guard => X
+//
+// A variable with its type is a PatternVar: in parentheses if it is for the
+// value, or else one of the arguments of a CallExpr, which all are then.
 type Arm struct {
 	Patterns []Expr
 	If       token.Pos  // position of "if"; or token.NoPos
@@ -86,18 +89,27 @@ type Arm struct {
 	Body     *BlockStmt // the block; or nil
 }
 
+// A PatternVar node represents a variable of a pattern with its type:
+//
+//	Name Type
+type PatternVar struct {
+	Name *Ident
+	Type Expr // or nil if it is that of the next one, as in w, h float64
+}
+
 // A LambdaExpr node represents a short function literal:
 //
-//	Params => X
-//	Params => Body
+//	Params Results => X
+//	Params Results => Body
 //
 // The parameters have names. All of them have a type or none has, so that the
-// Type of the fields is nil.
+// Type of the fields is nil. There can only be results if they have.
 type LambdaExpr struct {
-	Params *FieldList // without Opening and Closing if it is a name alone
-	Arrow  token.Pos  // position of "=>"
-	X      Expr       // the value; or nil if it is a block
-	Body   *BlockStmt // the block; or nil
+	Params  *FieldList // without Opening and Closing if it is a name alone
+	Results *FieldList // or nil if it does not say them
+	Arrow   token.Pos  // position of "=>"
+	X       Expr       // the value; or nil if it is a block
+	Body    *BlockStmt // the block; or nil
 }
 
 func (x *IfExpr) Pos() token.Pos  { return x.If }
@@ -109,6 +121,7 @@ func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
 func (x *MatchExpr) Pos() token.Pos { return x.Match }
 func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
 
+func (x *PatternVar) Pos() token.Pos { return x.Name.Pos() }
 func (x *LambdaExpr) Pos() token.Pos { return x.Params.Pos() }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
@@ -166,6 +179,12 @@ func (a *Arm) End() token.Pos {
 	return a.X.End()
 }
 
+func (x *PatternVar) End() token.Pos {
+	if x.Type != nil {
+		return x.Type.End()
+	}
+	return x.Name.End()
+}
 func (x *LambdaExpr) End() token.Pos {
 	if x.Body != nil {
 		return x.Body.End()
@@ -177,6 +196,7 @@ func (*IfExpr) exprNode()     {}
 func (*Branch) exprNode()     {}
 func (*TryExpr) exprNode()    {}
 func (*MatchExpr) exprNode()  {}
+func (*PatternVar) exprNode() {}
 func (*LambdaExpr) exprNode() {}
 
 func (*EnumDecl) declNode() {}
@@ -189,6 +209,31 @@ func (d *EnumDecl) HasData() bool {
 		}
 	}
 	return false
+}
+
+// PatternName returns the name of the variable that x is, in a pattern or as all
+// of it, if it has the form of one, or nil.
+func PatternName(x Expr) *Ident {
+	if paren, ok := x.(*ParenExpr); ok {
+		x, _ = paren.X.(*PatternVar)
+	}
+	switch x := x.(type) {
+	case *Ident:
+		return x
+	case *PatternVar:
+		if x != nil {
+			return x.Name
+		}
+	}
+	return nil
+}
+
+// Signature returns the end of what the lambda has before its arrow.
+func (x *LambdaExpr) Signature() token.Pos {
+	if x.Results != nil {
+		return x.Results.End()
+	}
+	return x.Params.End()
 }
 
 // walkGoty walks the children of a node of goty's syntax. It reports whether
@@ -244,8 +289,17 @@ func walkGoty(v Visitor, node Node) bool {
 		Walk(v, n.X)
 		walkList(v, n.Arms)
 
+	case *PatternVar:
+		Walk(v, n.Name)
+		if n.Type != nil {
+			Walk(v, n.Type)
+		}
+
 	case *LambdaExpr:
 		Walk(v, n.Params)
+		if n.Results != nil {
+			Walk(v, n.Results)
+		}
 		if n.Body != nil {
 			Walk(v, n.Body)
 		} else {

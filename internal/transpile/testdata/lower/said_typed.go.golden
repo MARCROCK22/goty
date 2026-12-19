@@ -1,0 +1,210 @@
+// Package p says the types that goty can infer.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	. "net/http"
+	"net/url"
+	"os"
+	"strconv"
+)
+
+type Shape interface{ isShape() }
+
+type (
+	ShapeCircle struct{ R float64 }
+	ShapeRect   struct{ W, H float64 }
+	ShapeEmpty  struct{}
+)
+
+func (ShapeCircle) isShape() {}
+func (ShapeRect) isShape()   {}
+func (ShapeEmpty) isShape()  {}
+
+type Option[T any] interface{ isOption(T) }
+
+type (
+	OptionSome[T any] struct{ Value T }
+	OptionNone[T any] struct{}
+)
+
+func (OptionSome[T]) isOption(T) {}
+func (OptionNone[T]) isOption(T) {}
+
+type Level int
+
+const (
+	LevelDebug Level = iota
+	LevelInfo
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelDebug:
+		return "Debug"
+	case LevelInfo:
+		return "Info"
+	}
+	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+
+type Event interface {
+	isEvent()
+	String() string
+}
+
+type (
+	EventVisit struct {
+		R *http.Request
+		H http.Header
+	}
+	EventOpen struct {
+		F    *os.File
+		Name string
+	}
+)
+
+func (EventVisit) isEvent() {}
+func (EventOpen) isEvent()  {}
+
+var (
+	half         = func(n int) float64 { return float64(n) / 2 }
+	never        = func() error { panic("never") }
+	name  string = func() string {
+		if half(1) > 0 {
+			return "a"
+		} else {
+			return "b"
+		}
+	}()
+)
+
+func lambdas(f func(func(int) (int, error)) error) error {
+	var add func(a, b int) int = func(a, b int) int { return a + b }
+	parse := func(s string) (n int, err error) {
+		tmp1, err1 := strconv.Atoi(s)
+		if err1 != nil {
+			return 0, fmt.Errorf("%s: %w", "parsing "+s, err1)
+		}
+		n = tmp1
+		return
+	}
+	if err1 := f(func(n int) (int, error) { return parse(strconv.Itoa(n)) }); err1 != nil {
+		return err1
+	}
+	if err1 := f(func(n int) /* a */ (int, error) /* b */ /* c */ {
+		if n > 0 {
+			return add(n, 1), nil
+		}
+		return 0, errors.New("no")
+	}); err1 != nil {
+		return err1
+	}
+	curry := func(a int) func(int) int { return func(b int) int { return a + b } }
+	fmt.Println(curry(1)(2), func() int { return 3 }(), never())
+	return nil
+}
+
+func patterns(s Shape, o Option[*Shape], n int) float64 {
+	switch tmp1 := o.(type) {
+	case OptionSome[*Shape]:
+		if p := tmp1.Value; p != nil {
+			fmt.Println(*p)
+		} else {
+		}
+
+	case OptionNone[*Shape]:
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Option[*Shape](%T)", o))
+	}
+	var area float64
+	switch tmp2 := s.(type) {
+	case ShapeCircle:
+		r := tmp2.R
+		if r > 1 {
+			area = r * r
+		} else {
+			area = r
+		}
+
+	case ShapeRect:
+		if w := tmp2.W; n > 1 {
+			area = w
+		} else {
+			w, h := tmp2.W, tmp2.H
+			area = w * h
+		}
+
+	default:
+		s := s
+		area = patterns(s, o, 1)
+	}
+	var kind string
+	switch n := n; {
+	case n == 1:
+		kind = "one"
+	case n < 0:
+		kind = strconv.Itoa(n)
+	default:
+		kind = "many"
+	}
+	fmt.Println(kind)
+	return area
+}
+
+func eventString(e Event) string {
+	switch tmp1 := e.(type) {
+	case EventVisit:
+		r := tmp1.R
+		return path(r)
+	case EventOpen:
+		if f := tmp1.F; f == nil {
+			return "no file"
+		}
+		name := tmp1.Name
+		return name
+
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Event(%T)", e))
+	}
+}
+
+func (e EventVisit) String() string { return eventString(e) }
+
+func (e EventOpen) String() string { return eventString(e) }
+
+func copied(o Option[io.Reader]) {
+	switch tmp1 := o.(type) {
+	case OptionSome[io.Reader]:
+		r := tmp1.Value
+		{
+			r := r
+			fmt.Println(r)
+		}
+	case OptionNone[io.Reader]:
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Option[io.Reader](%T)", o))
+	}
+}
+
+// Nothing else uses net/url, or the names of net/http without the package.
+func path(r *http.Request) string {
+	switch h := r.Header; {
+	default:
+		var _ Header
+		fmt.Println(h)
+	}
+	switch u := r.URL; {
+	case u == nil:
+		return ""
+	case u.Opaque != "":
+		var _ *url.URL
+		return u.Opaque
+	default:
+		var _ *url.URL
+		return u.Path
+	}
+}
