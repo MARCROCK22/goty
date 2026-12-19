@@ -273,12 +273,12 @@ func ModuleRoot() (string, error) {
 	}
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil && bytes.HasPrefix(data, []byte("module goty\n")) {
+		if err == nil && bytes.HasPrefix(data, []byte("module github.com/MARCROCK22/goty\n")) {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fmt.Errorf("go.mod of module goty not found above the current directory")
+			return "", fmt.Errorf("no go.mod of goty above the current directory")
 		}
 		dir = parent
 	}
