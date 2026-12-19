@@ -400,7 +400,9 @@ func TestExportTreeGitFails(t *testing.T) {
 	if out, code := run(t, dir, nil, "git", "init", "-q"); code != 0 {
 		t.Skipf("git: %s", out)
 	}
-	out, code := run(t, dir, []string{"GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GOFLAGS=-buildvcs=false"}, gotyBin, "export", "-o", "dist")
+	// As with a directory of another owner, which some machines allow.
+	writeFile(t, filepath.Join(dir, ".git", "config"), "[wrong\n")
+	out, code := run(t, dir, []string{"GOFLAGS=-buildvcs=false"}, gotyBin, "export", "-o", "dist")
 	if code != 1 || !strings.Contains(out, "git does not say which files of . it ignores: ") {
 		t.Errorf("exit code %d\n%s", code, out)
 	}
