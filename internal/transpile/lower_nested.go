@@ -208,9 +208,13 @@ func newOption(t test) *option {
 func (m *matcher) decide(rows []*row) *decision {
 	// With a pattern that has all the values, the others of its arm make no
 	// difference.
-	rows = slices.DeleteFunc(slices.Clone(rows), func(r *row) bool {
-		return len(r.tests) > 0 && slices.ContainsFunc(rows, func(o *row) bool { return o.arm == r.arm && len(o.tests) == 0 })
-	})
+	all := make(map[*matchArm]*row)
+	for _, r := range rows {
+		if all[r.arm] == nil && len(r.tests) == 0 {
+			all[r.arm] = r
+		}
+	}
+	rows = slices.DeleteFunc(slices.Clone(rows), func(r *row) bool { return all[r.arm] != nil && all[r.arm] != r })
 	if len(rows[0].tests) > 0 {
 		if d := m.decideSwitch(rows); d != nil {
 			return d

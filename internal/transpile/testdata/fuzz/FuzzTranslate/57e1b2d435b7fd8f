@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum A0{A0(A A000),A0(A,A0 A0),A00}\nenum A[A A00]A{A0(A A),A00}\nenum A0{A0,A00}\nenum P {A0(A A),A0(A A),A0(A A) }\nfunc A(p P){match p {match 00{}=>(0) }} ")

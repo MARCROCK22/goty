@@ -294,10 +294,22 @@ func (m *matcher) value(p ast.Expr, known *types.Pattern) code {
 // of a comparison.
 func (m *matcher) operand(p ast.Expr, known *types.Pattern) code {
 	c := m.value(p, known)
-	if _, ok := ast.Unparen(p).(*ast.BinaryExpr); ok {
+	_, parens := p.(*ast.ParenExpr)
+	if _, ok := ast.Unparen(p).(*ast.BinaryExpr); ok || !parens && hasComposite(p) {
 		c = slices.Concat(gen("(", m.l.offset(p.Pos())), c, gen(")", m.l.offset(p.End())))
 	}
 	return c
+}
+
+// hasComposite reports whether there is a composite literal in p, which is an
+// error in a pattern, where its braces could be those of an if statement.
+func hasComposite(p ast.Expr) (has bool) {
+	ast.Inspect(p, func(n ast.Node) bool {
+		_, ok := n.(*ast.CompositeLit)
+		has = has || ok
+		return !has
+	})
+	return has
 }
 
 // expr returns the code for the pattern p as an expression. If p has the types
@@ -305,6 +317,10 @@ func (m *matcher) operand(p ast.Expr, known *types.Pattern) code {
 // useTypes.
 func (m *matcher) expr(p ast.Expr) code {
 	l := m.l
+	if l.hoists[p] { // an error: there is no place for its statements
+		defer func(closures bool) { l.closures = closures }(l.closures)
+		l.closures = true
+	}
 	vars := typedVars(p)
 	if vars == nil {
 		return l.expr(p)
