@@ -155,6 +155,121 @@ func TestGoplsStrings(t *testing.T) {
 	s.stop(served)
 }
 
+// TestGoplsStringAdvice checks that gopls does not say to somebody who uses strings
+// with values that there are better things than fmt.Sprintf, unless it is theirs.
+func TestGoplsStringAdvice(t *testing.T) {
+	const name = "x.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: `package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	var b strings.Builder
+	name := "a"
+	fmt.Println($"hello {name}")
+	fmt.Print($"hello {name}\n", $"{name}", $"a")
+	b.WriteString($"hello {name}")
+	os.Stdout.WriteString($"{name}{b.String()}")
+	os.Stdout.Write([]byte($"hello {name}"))
+	panic(errors.New($"hello {name}"))
+}
+`})
+	s.open(name)
+	s.wait(name)
+	s.edit(name, "panic(", "fmt.Println(fmt.Sprintf(\"%s\", name), $\"{name:d}\")\n\tfmt.Println(fmt.Sprintf(\"%s\", name))\n\tpanic(")
+	s.wait(name,
+		`x.gty:18:{name:d}: fmt.Sprintf format %d has arg name of wrong type string`,
+		`x.gty:19:fmt.Println(fmt.Sprintf("%s", name)): should use fmt.Printf instead of fmt.Println(fmt.Sprintf(...)) (but don't forget the newline)`)
+	s.stop(served)
+}
+
+// TestGoplsStringActions checks which changes gopls proposes in a string with
+// values inside: those of a value, and not those of the call that makes it.
+func TestGoplsStringActions(t *testing.T) {
+	const name = "x.gty"
+	text := `package main
+
+import "strings"
+
+type point struct{ x, y int }
+
+func add(a, b int) int { return a + b }
+
+func main() {
+	name, n := "a", 3
+	println($"hello {name} and {n:d}", $"plain")
+	println($"two {add(n, 4)}{point{1, n}}{strings.ToUpper(name)}")
+	println($'raw {point{}} {add(1, 2)}')
+}
+`
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: strings.ReplaceAll(text, "'", "`")})
+	s.open(name)
+	s.wait(name)
+
+	const (
+		inline  = "Inline call to "
+		split   = "Split arguments into separate lines"
+		convert = "Convert to raw string literal"
+		extract = "Extract variable"
+	)
+	const refused = "refused"
+	for _, c := range []struct {
+		from, to string
+		want     map[string]string // the line after some actions, or refused
+		not      []string
+	}{
+		{"|$\"hello", "", nil, []string{inline + "Sprintf", split}},
+		{"$\"he|llo", "", nil, []string{inline + "Sprintf", split, convert}},
+		{"{na|me} and", "", map[string]string{`Inline variable "name"`: `println($"hello {"a"} and {n:d}", $"plain")`}, []string{inline + "Sprintf", split}},
+		{"{|name} and", "{name|} and", map[string]string{extract: `println($"hello {newVar} and {n:d}", $"plain")`}, []string{inline + "Sprintf", split}},
+		{"|$\"hello", "n:d}\"|", nil, []string{inline + "Sprintf", split}},
+		{"$\"pl|ain", "", map[string]string{convert: "println($\"hello {name} and {n:d}\", $`plain`)"}, []string{inline + "Sprintf", split}},
+		{"{|add(n, 4", "", map[string]string{inline + "add": `println($"two {n + 4}{point{1, n}}{strings.ToUpper(name)}")`}, []string{inline + "Sprintf", split}},
+		{"add(n|, 4", "", map[string]string{inline + "add": `println($"two {n + 4}{point{1, n}}{strings.ToUpper(name)}")`}, []string{split}},
+		{"point{|1, n", "", nil, []string{inline + "Sprintf", "Split elements into separate lines"}},
+		{"|strings.ToUpper", "", map[string]string{inline + "ToUpper": refused}, []string{inline + "Sprintf"}},
+		{"point{|}}", "", map[string]string{"Fill point": "println($`raw {point{\n\t\tx: 0,\n\t\ty: 0,\n\t}} {add(1, 2)}`)"}, []string{inline + "Sprintf", split}},
+		{"add(|1, 2", "", map[string]string{split: "println($`raw {point{}} {add(\n\t\t1,\n\t\t2,\n\t)}`)"}, []string{inline + "Sprintf"}},
+		{"$`ra|w", "", nil, []string{inline + "Sprintf", split, convert}},
+	} {
+		if c.to == "" {
+			c.to = c.from
+		}
+		actions := s.actions(name, c.from, c.to)
+		for _, title := range c.not {
+			if actions[title] != nil {
+				t.Errorf("action at %s: %s", c.from, title)
+			}
+		}
+		for title, want := range c.want {
+			action := actions[title]
+			if action == nil {
+				t.Errorf("no action %s at %s", title, c.from)
+				continue
+			}
+			if want == refused {
+				if m := s.request("codeAction/resolve", action); !strings.Contains(string(m.Error), errBreaksString.Error()) {
+					t.Errorf("%s at %s: %s %s", title, c.from, m.Result, m.Error)
+				}
+				continue
+			}
+			old := s.texts[name]
+			s.apply(action)
+			if !strings.Contains(s.texts[name], "\n\t"+want+"\n") {
+				t.Errorf("%s at %s:\n%s", title, c.from, s.texts[name])
+			}
+			s.edit(name, s.texts[name], old)
+			s.wait(name)
+		}
+	}
+	s.stop(served)
+}
+
 // TestStringHints checks that an editor does not show the names of the parameters
 // of fmt.Sprintf in a string.
 func TestStringHints(t *testing.T) {

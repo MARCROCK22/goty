@@ -3,8 +3,10 @@ package lsp
 import (
 	"bytes"
 	"go/token"
+	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/transpile"
@@ -57,6 +59,72 @@ func textAt(list []stringText, off int) int {
 		return i
 	}
 	return -1
+}
+
+// addedSprintf matches the beginning of the call that makes a string with values.
+var addedSprintf = regexp.MustCompile(`\b` + transpile.EditorPrefix + `Pkg\d+\.Sprintf\(`)
+
+// isSprintfAdvice reports whether msg, a diagnostic of gopls for the range r of its
+// text, is advice against the call that makes a string with values, as in
+// fmt.Println($"a {b}"), where it wants a fmt.Printf. What is wrong in a format is
+// not advice.
+func (t *translation) isSprintfAdvice(msg string, r textRange, enc encoding) bool {
+	return strings.Contains(msg, "fmt.Sprintf") && !strings.Contains(msg, "fmt.Sprintf format ") &&
+		addedSprintf.Match(t.out.text[t.out.offset(r.Start, enc):t.out.offset(r.End, enc)])
+}
+
+// isSprintfAction reports whether a code action of gopls at pos, in the editor's
+// text, is for the call that makes a string with values, or for its format; or
+// breaks the lines of a string that can only have one.
+func (t *translation) isSprintfAction(title, kind string, pos position, enc encoding) bool {
+	off, ok := shift(t.text.offset(pos, enc), t.head, t.tail, len(t.text.text), len(t.src))
+	if !ok || t.file == nil {
+		return false
+	}
+	at := t.file.File.Pos(off)
+	var of *ast.StringExpr // the innermost one
+	inCall := false        // in a call in one of its values
+	ast.Inspect(t.file.AST, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.StringExpr:
+			if n.Pos() <= at && at <= n.End() {
+				of, inCall = n, false
+			}
+		case *ast.CallExpr:
+			if n.Lparen < at && at <= n.Rparen {
+				inCall = true
+			}
+		}
+		return true
+	})
+	if of == nil {
+		return false
+	}
+	switch kind {
+	case "refactor.inline.call":
+		return !inCall && strings.HasSuffix(title, " Sprintf")
+	case "refactor.rewrite.changeQuote":
+		return len(of.Values) > 0 && textAt(t.stringTexts(), off) >= 0
+	case "refactor.rewrite.splitLines", "refactor.rewrite.joinLines":
+		return t.inOneLine(off) || !inCall && strings.Contains(title, " arguments ")
+	}
+	return false
+}
+
+// inOneLine reports whether the offset off of the source is in a string that
+// cannot have line breaks, and neither can its values.
+func (t *translation) inOneLine(off int) (in bool) {
+	if t.file == nil {
+		return false
+	}
+	at := t.file.File.Pos(off)
+	ast.Inspect(t.file.AST, func(n ast.Node) bool {
+		if e, ok := n.(*ast.StringExpr); ok && e.Pos() < at && at < e.End() && !e.IsRaw() {
+			in = true
+		}
+		return !in
+	})
+	return in
 }
 
 // inString reports whether pos, in the editor's text, is in the text of a string

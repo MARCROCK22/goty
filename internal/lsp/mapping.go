@@ -363,9 +363,23 @@ type mapper struct {
 	// inexact is set when an edit changes something that the translation added.
 	// Nobody can apply it.
 	inexact bool
-	mapped  bool // some position is mapped
+	// breaksString is set too when it would put a line break in a string that
+	// cannot have it.
+	breaksString bool
+	mapped       bool // some position is mapped
 	// imports are the results of editImports.
 	imports map[string][]any
+}
+
+// refusal returns why nobody can apply the edits, if so.
+func (w *mapper) refusal() error {
+	switch {
+	case w.breaksString:
+		return errBreaksString
+	case w.inexact:
+		return errAddedCode
+	}
+	return nil
 }
 
 // value maps the positions in v, decoded JSON about a document whose
@@ -539,6 +553,11 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 			return false // the translation will have the new name
 		case !exact, !w.canEdit(old, same, start, text, tr):
 			w.inexact = true
+		case strings.Contains(text, "\n"):
+			off, ok := shift(tr.text.offset(to.Start, w.enc), tr.head, tr.tail, len(tr.text.text), len(tr.src))
+			if ok && tr.inOneLine(off) {
+				w.inexact, w.breaksString = true, true
+			}
 		}
 	}
 	return true

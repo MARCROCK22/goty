@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -442,6 +443,7 @@ func (s *gotySession) apply(action json.RawMessage) {
 	for _, dc := range a.Edit.DocumentChanges {
 		name, _ := filepath.Rel(s.dir, pathFromURI(dc.TextDocument.URI))
 		name = filepath.ToSlash(name)
+		sort.SliceStable(dc.Edits, func(i, j int) bool { return before(dc.Edits[i].Range.Start, dc.Edits[j].Range.Start) })
 		s.texts[name] = applyTextEdits(s.t, s.texts[name], dc.Edits, utf16Enc)
 		s.version++
 		s.notify("textDocument/didChange", map[string]any{

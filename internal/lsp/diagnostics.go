@@ -224,6 +224,9 @@ func (t *translation) diagnostics(w *mapper, list []any) []any {
 		if _, exact := t.toText(textRange{r.Start, r.Start}, w.enc); !exact && !compiler {
 			continue // about what the translation adds
 		}
+		if t.isSprintfAdvice(msg, r, w.enc) {
+			continue
+		}
 		w.object(d, t)
 		d["message"] = t.describe(msg)
 		out = append(out, d)
