@@ -112,6 +112,19 @@ jobs:
           *) tar -C bin -xzf dist/goty_*_${{ matrix.target }}.tar.gz ;;
           esac
           .github/release/try.sh bin
+      # Defender takes some programs in Go for a trojan.
+      - name: Scan with Windows Defender
+        if: matrix.target == 'windows_amd64'
+        shell: pwsh
+        run: |
+          Get-MpPreference | ForEach-Object ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+          Update-MpSignature
+          $found = $false
+          foreach ($f in Get-ChildItem bin -Filter *.exe) {
+            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $f.FullName -DisableRemediation
+            if ($LASTEXITCODE -ne 0) { $found = $true }
+          }
+          if ($found) { exit 1 }
 
   draft:
     name: draft release

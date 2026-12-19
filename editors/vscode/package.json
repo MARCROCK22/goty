@@ -88,7 +88,7 @@
 				"goty.disableGoLanguageServer": {
 					"type": "boolean",
 					"default": true,
-					"description": "In workspaces with .gty files, turn off vscode-go's language server (go.useLanguageServer) in the workspace settings, so that goty-lsp alone serves the .go and .gty files. It also formats the .go files if no other formatter is chosen."
+					"description": "In workspaces with .gty files, turn off vscode-go's language server (go.useLanguageServer) and its checks on save (go.buildOnSave, go.vetOnSave, go.lintOnSave), which do not see .gty files, in the workspace settings, so that goty-lsp alone serves the .go and .gty files. It also formats the .go files if no other formatter is chosen."
 				},
 				"goty.trace.server": {
 					"type": "string",
