@@ -309,7 +309,7 @@ that does the same.
 17. [x] **Default parameters** (issue #43, PR #48).
 18. [x] **Named arguments** (issue #44, PR #50).
 19. [x] **`goty export -o`** (issue #46, PR #52).
-20. [ ] **Converting `Printf` and the like** (issue #47).
+20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
 - 2026-12-19: milestone 19, a copy for `go`. `goty export -o dist` writes another directory
   instead of writing next to the `.gty` files, so there is nothing to ignore in git or to
   clean, and `go build` of the copy needs no goty. The copy has all the files of the module
@@ -318,6 +318,13 @@ that does the same.
   it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
   and removes files that it wrote, which it knows by a list inside the copy. All the programs
   of the examples run with `go` from their copy and write the same.
+- 2026-12-19: milestone 20, the action that converts `fmt.Sprintf` for the functions that do
+  something with what they format. The one without a format is not always the one with the
+  same name without the `f`: `Printf` with a line break at the end is `Println`, and
+  `t.Errorf` loses that line break, because `t.Error` adds one always. There is none in a
+  `defer` or `go` statement, which would format the values before. The test that converts
+  the standard library does it with all of them, and another one compares what a program and
+  a test write before and after.
 
 ## Out of the plan
 

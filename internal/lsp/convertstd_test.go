@@ -43,9 +43,9 @@ func TestConvertStd(t *testing.T) {
 		t.Skip("go does not accept an overlay of a GOROOT that is in the module cache")
 	}
 	src := filepath.Join(goroot, "src")
-	patterns, want, wantStrings := sampleConverted, 100, 10
+	patterns, want, wantStrings := sampleConverted, 100, 30
 	if os.Getenv("GOTY_CONFORMANCE") == "full" {
-		patterns, want, wantStrings = []string{"std"}, 2000, 300
+		patterns, want, wantStrings = []string{"std"}, 2000, 1500
 	}
 	files, n, texts := convertPackages(t, src, patterns)
 	t.Logf("%d error checks and %d strings converted in %d files", n, texts, len(files))
