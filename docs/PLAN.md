@@ -208,9 +208,9 @@ always work with the goty of the same commit.
 
 ### Milestones of phase 2
 
-13. [x] **Nested patterns in `match`** (issue #32).
-14. [x] **Strings with values inside** (issue #33).
-15. [x] **Examples of each feature** (issue #34).
+13. [x] **Nested patterns in `match`** (issue #32, PR #35).
+14. [x] **Strings with values inside** (issue #33, PR #36, and PR #38 for its corrections).
+15. [x] **Examples of each feature** (issue #34, PR #37).
 
 ## Out of the plan
 
@@ -497,3 +497,12 @@ always work with the goty of the same commit.
   They found advice of gopls that was not for the user: to use `fmt.Printf` instead of
   `fmt.Println($"...")`, which in the translation has a `fmt.Sprintf`, and to write its
   arguments in several lines.
+- 2026-12-19: a review of milestone 14, by somebody who had not written it, found four
+  mistakes. One was serious: in a value between back quotes, a line break where Go ends a
+  statement joined two lines for goty, and in the translation it ended the statement, so
+  `{f⏎(g())}` could leave the call out. Now a value has the semicolons that Go
+  would put in it, but for the one at its end, and a test tries a line break in each place
+  of many values and compares goty with the parser of Go. The others: `goty fmt` removed a
+  carriage return from a literal in quotes in such a string, the error of `import $"os"`
+  had the position of the next line, and `Convert fmt.Sprintf to $"..."` was offered for a
+  statement in parentheses, where a string cannot be.
