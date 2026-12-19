@@ -416,6 +416,7 @@ func (p *proxy) goText(path string) []byte {
 type argPlace struct {
 	function *functionName
 	at       textRange       // what a completion replaces
+	prefix   string          // what there is in at
 	first    int             // how many arguments without a name there are before
 	used     map[string]bool // the other names in the call
 	colon    bool            // the name is there already
@@ -450,7 +451,7 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 	if start < open || !startsArgument(src.Src[open:start]) {
 		return nil
 	}
-	place := &argPlace{used: make(map[string]bool)}
+	place := &argPlace{prefix: string(src.Src[start:end]), used: make(map[string]bool)}
 	for i, arg := range call.Args {
 		name := call.ArgName(i)
 		from := arg.Pos()
@@ -537,7 +538,7 @@ func (p *proxy) argNames(place *argPlace, all map[string]*translation, enc encod
 		for range max(len(f.Names), 1) {
 			i++
 			name := names[i].Name
-			if _, variadic := f.Type.(*goast.Ellipsis); variadic || i < place.first || name == "" || name == "_" || place.used[name] {
+			if _, variadic := f.Type.(*goast.Ellipsis); variadic || i < place.first || name == "_" || !place.takes(name) {
 				continue
 			}
 			typ := string(decl.text.text[decl.file.Offset(f.Type.Pos()):decl.file.Offset(f.Type.End())])
@@ -557,11 +558,28 @@ func (p *proxy) argNames(place *argPlace, all map[string]*translation, enc encod
 func (place *argPlace) dataNames() []any {
 	var items []any
 	for i, d := range place.data {
-		if i >= place.first && !place.used[d.name] {
+		if i >= place.first && place.takes(d.name) {
 			items = append(items, place.item(i, d.name, d.typ))
 		}
 	}
 	return items
+}
+
+// takes reports whether a name can go in the place: no other argument has it, and
+// it has the letters that are there, in their order, as what gopls completes.
+func (place *argPlace) takes(name string) bool {
+	if name == "" || place.used[name] {
+		return false
+	}
+	rest := []rune(strings.ToLower(name))
+	for _, r := range strings.ToLower(place.prefix) {
+		i := slices.Index(rest, r)
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+1:]
+	}
+	return true
 }
 
 // item returns the completion for the name of the parameter i.
@@ -570,9 +588,9 @@ func (place *argPlace) item(i int, name, detail string) any {
 	if !place.colon {
 		text += ": "
 	}
-	order := "~" // after what can be the value of the next one
+	order := lastItems // after what can be the value of the next one
 	if len(place.used) > 0 {
-		order = "!" // nothing else can go there
+		order = firstItems // nothing else can go there
 	}
 	return map[string]any{
 		"label": name + ":", "kind": 5, "detail": detail, "filterText": name,

@@ -79,7 +79,7 @@ func (p *proxy) enumCompletions(m message) []any {
 			"label":            v.Name(),
 			"kind":             20, // a member of an enum
 			"detail":           prefix + enum.Obj().Name() + "." + p.sourceOf(v.Decl()),
-			"sortText":         fmt.Sprintf("!%05d", i), // before those of gopls
+			"sortText":         fmt.Sprintf(firstItems+"%05d", i),
 			"insertTextFormat": 1,
 			"textEdit":         textEdit{Range: cursor, NewText: text},
 		}
@@ -357,7 +357,7 @@ func (place *patternPlace) covered(e *ast.MatchExpr, info *transpile.Types, at t
 }
 
 // addCompletions returns result, that of gopls for a completion request, with
-// items before its own.
+// items in the place that their sortText gives them: before or after its own.
 func addCompletions(result any, items []any) any {
 	if len(items) == 0 {
 		return result
@@ -367,10 +367,20 @@ func addCompletions(result any, items []any) any {
 	if obj != nil {
 		list, _ = obj["items"].([]any)
 	}
-	for _, item := range list {
-		delete(object(item), "preselect") // the first one of ours is better
+	var before, after []any
+	for _, item := range items {
+		if order, _ := object(item)["sortText"].(string); strings.HasPrefix(order, lastItems) {
+			after = append(after, item)
+		} else {
+			before = append(before, item)
+		}
 	}
-	list = append(items, list...)
+	if len(before) > 0 {
+		for _, item := range list {
+			delete(object(item), "preselect") // the first one of ours is better
+		}
+	}
+	list = slices.Concat(before, list, after)
 	switch {
 	case obj != nil:
 		obj["items"] = list
@@ -380,3 +390,10 @@ func addCompletions(result any, items []any) any {
 	}
 	return map[string]any{"isIncomplete": false, "items": list}
 }
+
+// These begin the sortText of the completions of goty-lsp, for those of gopls,
+// which are numbers, to be after or before them.
+const (
+	firstItems = "!"
+	lastItems  = "~"
+)
