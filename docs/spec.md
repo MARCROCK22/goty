@@ -1554,11 +1554,18 @@ the packages that it has to type-check; `goty vet` looks for all.
 The translation of some files depends on their types, such as the one above, which has
 to write the zero value of the result. For the files that are not for this platform,
 they are those of the first platform, among the ones that go knows, that their build
-constraints let in, with the tags that they need. Only code that has another type in
-each platform can notice it, such as `x := if c { stat.Nlink } else { 0 }`, in a file
-for several of them: the variable gets the type of the platform where `goty export`
-runs. `GOOS=windows goty export -check` tells whether the translation for another one
-is the same.
+constraints let in, with the tags that they need. In a file for several platforms, some
+code can notice it:
+
+- Code that has another type in each platform, such as
+  `x := if c { stat.Nlink } else { 0 }`: the variable gets the type of the platform where
+  `goty export` runs.
+- Calls that get a default value that is another one in each platform: they have the one
+  of that platform. `goty export` says which values come from a file that is not for all
+  the platforms of the call; the solution is to write the argument.
+
+`GOOS=windows goty export -check` tells whether the translation for another one is the
+same.
 
 ### The other commands
 

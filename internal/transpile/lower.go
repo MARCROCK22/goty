@@ -183,9 +183,13 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 			pos = d.End()
 		}
 		if fn, ok := d.(*ast.FuncDecl); ok && l.defaults.used[fn] != nil {
-			l.copy(pos, d.End())
+			end := d.End()
+			if l.mode == Plain {
+				end = l.commentEnd(end)
+			}
+			l.copy(pos, end)
 			l.keepDefaults(fn)
-			pos = d.End()
+			pos = end
 		}
 	}
 	end := l.File.Pos(l.File.Size())

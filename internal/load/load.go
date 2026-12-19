@@ -512,6 +512,23 @@ func (ps *Packages) CgoFails(p *Package) bool {
 	return slices.ContainsFunc(ps.sources([]*Package{p}), func(p *Package) bool { return p.usesCgo && p.cgoTypes == "" })
 }
 
+// Broken returns the import path of a package that p depends on and has errors that the
+// type checker finds in its declarations, or "".
+func (ps *Packages) Broken(p *Package) string {
+	for _, dep := range ps.sources([]*Package{p}) {
+		if dep != p && len(ps.declarations(dep).Errors) > 0 {
+			return dep.path()
+		}
+	}
+	return ""
+}
+
+// declarations type-checks p without the bodies of its functions.
+func (ps *Packages) declarations(p *Package) *Info {
+	p.light.once.Do(func() { p.light.info = ps.check(p, true, ps.parse) })
+	return &p.light.info
+}
+
 // Inputs returns the directories whose .go and .gty files the types in p
 // depend on, but for those that never change.
 func (ps *Packages) Inputs(p *Package) []string {
@@ -761,8 +778,7 @@ func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
 		return nil, fmt.Errorf("package %s is not among the dependencies of %s", id, p.ID)
 	}
 	if dep.source {
-		dep.light.once.Do(func() { dep.light.info = ps.check(dep, true, ps.parse) })
-		return dep.light.info.Pkg, nil
+		return ps.declarations(dep).Pkg, nil
 	}
 	file := ps.exports[id]
 	if file == "" {

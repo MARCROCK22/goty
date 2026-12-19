@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"go/constant"
 	"go/token"
+	"go/version"
 	"slices"
 	"sort"
 	"strconv"
@@ -168,7 +169,7 @@ func (l *lowerer) defaultValue(d *types.DefaultValue, pos token.Pos) string {
 		l.failed()
 		return "nil"
 	}
-	if l.mode != Editor || d.Value == nil {
+	if d.Value == nil || l.mode != Editor && !l.isOld() {
 		if text, ok := l.constantText(d, d.Expr, pos); ok {
 			return text
 		}
@@ -184,6 +185,13 @@ func (l *lowerer) defaultValue(d *types.DefaultValue, pos token.Pos) string {
 	return "nil"
 }
 
+// isOld reports whether the package is for a version of Go that does not have all the
+// constant expressions: those of the default values of other modules can be newer.
+func (l *lowerer) isOld() bool {
+	v := l.types.Pkg.GoVersion()
+	return v != "" && version.Compare(v, "go1.13") < 0
+}
+
 // constantText returns the code for e, a part of a default value, at pos, if it
 // is simple and the code there can use what it names.
 func (l *lowerer) constantText(d *types.DefaultValue, e ast.Expr, pos token.Pos) (string, bool) {
@@ -192,17 +200,18 @@ func (l *lowerer) constantText(d *types.DefaultValue, e ast.Expr, pos token.Pos)
 		return e.Value, !strings.Contains(e.Value, "\n")
 	case *ast.Ident:
 		obj := d.Lookup(e.Name)
-		if obj == nil {
+		if _, ok := obj.(*types.Var); obj == nil || ok { // len(v) uses v for go, which can be a cycle
 			return "", false
 		}
 		return l.objectName(obj, pos)
 	case *ast.SelectorExpr:
 		if x, ok := e.X.(*ast.Ident); ok {
 			if pkg, ok := d.Lookup(x.Name).(*types.PkgName); ok {
-				if obj := pkg.Imported().Scope().Lookup(e.Sel.Name); obj != nil {
-					return l.objectName(obj, pos)
+				obj := pkg.Imported().Scope().Lookup(e.Sel.Name)
+				if _, ok := obj.(*types.Var); obj == nil || ok {
+					return "", false
 				}
-				return "", false
+				return l.objectName(obj, pos)
 			}
 		}
 		if v := variantIn(d, e); v != nil {
@@ -213,6 +222,9 @@ func (l *lowerer) constantText(d *types.DefaultValue, e ast.Expr, pos token.Pos)
 		return "(" + x + ")", ok
 	case *ast.UnaryExpr:
 		x, ok := l.constantText(d, e.X, pos)
+		if strings.HasPrefix(x, e.Op.String()) { // "--" is another operator
+			x = " " + x
+		}
 		return e.Op.String() + x, ok
 	case *ast.BinaryExpr:
 		x, ok := l.constantText(d, e.X, pos)
@@ -327,6 +339,17 @@ func (l *lowerer) literal(d *types.DefaultValue, pos token.Pos) string {
 func floatText(v constant.Value) string {
 	f, _ := constant.Float64Val(v)
 	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// commentEnd returns the end of the comment at the end of the line of pos, if there is
+// nothing else from there, or else pos.
+func (l *lowerer) commentEnd(pos token.Pos) token.Pos {
+	line, _, _ := strings.Cut(string(l.Src[l.offset(pos):]), "\n")
+	text := strings.TrimSpace(line)
+	if strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*") && strings.Index(text, "*/") == len(text)-2 {
+		return pos + token.Pos(len(strings.TrimRight(line, "\r")))
+	}
+	return pos
 }
 
 // keepDefaults writes, after the function d, a use of the default values of its

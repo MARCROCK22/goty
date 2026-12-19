@@ -104,6 +104,8 @@ type typed struct {
 	Result   *transpile.Result
 	Errors   []load.Error // if it could not be translated
 	CgoFails bool         // the result is a sketch for cgo
+
+	Defaults []transpile.DefaultUse // in an exported translation
 }
 
 // typer translates files that need types.
@@ -227,7 +229,12 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			switch {
 			case err == nil:
 			case errors.Is(err, transpile.ErrTypes):
-				return errors.New("there is an expression without a type in " + displayPath(t.workDir, src.Name))
+				// go does not compile a package if it cannot compile one that it
+				// imports, so it only says what is wrong with that one.
+				r.Errors = []load.Error{{Pos: t.fset.Position(src.AST.Name.Pos()), Msg: "goty cannot find the type of an expression"}}
+				if dep := pkgs.Broken(p); dep != "" {
+					r.Errors[0].Msg = "the package uses " + dep + ", which has errors"
+				}
 			case errors.As(err, &list):
 				for _, e := range list {
 					r.Errors = append(r.Errors, load.Error{Pos: e.Pos, Msg: e.Msg})
@@ -235,6 +242,9 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			default:
 				return err
 			}
+		}
+		if t.export && r.Result != nil {
+			r.Defaults = src.DefaultUses(t.fset, &info.Types)
 		}
 		results[path] = r
 		cache.put(src, r, pkgs.Inputs(p))
@@ -294,6 +304,8 @@ type cacheEntry struct {
 	Map    *srcmap.Map
 	Marks  []transpile.Mark
 	Errors []load.Error
+
+	Defaults []transpile.DefaultUse
 }
 
 // openCache returns the cache for the files of a command. Without a directory
@@ -390,7 +402,7 @@ func (c *typeCache) get(src *transpile.Source) (typed, bool) {
 		}
 	}
 	touch(path)
-	r := typed{Errors: e.Errors}
+	r := typed{Errors: e.Errors, Defaults: e.Defaults}
 	if e.Map != nil {
 		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map, Marks: e.Marks}
 	}
@@ -403,7 +415,7 @@ func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
 	if c.dir == "" {
 		return
 	}
-	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors}
+	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors, Defaults: r.Defaults}
 	if r.Result != nil {
 		e.Go, e.Map, e.Marks = string(r.Result.Go), r.Result.Map, r.Result.Marks
 	}

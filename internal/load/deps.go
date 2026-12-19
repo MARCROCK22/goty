@@ -1,6 +1,7 @@
 package load
 
 import (
+	"go/version"
 	"io/fs"
 	"maps"
 	"os"
@@ -75,6 +76,7 @@ type EnumFinder struct {
 	goroot   string
 	paths    map[string]string // the import path of each of Modules
 	requires map[string]bool   // the modules that they require, and whether a package of theirs imports them
+	unpruned bool              // some go.mod is of a version that does not name all the modules: see https://go.dev/ref/mod#graph-pruning
 }
 
 // An EnumPackage is a package of another module.
@@ -291,7 +293,14 @@ func (f *EnumFinder) Resolve(paths []string) {
 func (f *EnumFinder) resolveModules(cfg *Config) *EnumPackage {
 	all := &EnumPackage{Dirs: f.vendored()}
 	required := f.required()
-	modules, err := cfg.listModules(slices.Sorted(maps.Keys(required)))
+	var modules []listedModule
+	var err error
+	if f.unpruned {
+		modules, err = cfg.listModules([]string{"all"})
+	}
+	if !f.unpruned || err != nil { // there is no "all" with a vendor directory
+		modules, err = cfg.listModules(slices.Sorted(maps.Keys(required)))
+	}
 	if err != nil {
 		return all // go will say it
 	}
@@ -410,6 +419,7 @@ func (f *EnumFinder) readModules() {
 			for path, direct := range requirements(string(data)) {
 				f.requires[path] = f.requires[path] || direct
 			}
+			f.unpruned = f.unpruned || version.Compare("go"+languageVersion(string(data)), "go1.17") < 0
 		}
 	}
 }
@@ -459,6 +469,18 @@ func modulePath(mod string) string {
 		return path
 	}
 	return ""
+}
+
+// languageVersion returns the version of Go in the given go.mod file. It is the one
+// that go takes if there is none.
+func languageVersion(mod string) string {
+	for line := range strings.Lines(mod) {
+		line, _, _ = strings.Cut(line, "//")
+		if words := strings.Fields(line); len(words) == 2 && words[0] == "go" {
+			return words[1]
+		}
+	}
+	return "1.16"
 }
 
 // requirements returns the paths of the modules that the given go.mod file

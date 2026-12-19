@@ -211,6 +211,7 @@ type exporter struct {
 	fset    *token.FileSet
 	files   map[string]*translated // by .go name
 	targets []string               // the .go names of the files to export
+	known   []gobuild.Context      // see platforms
 	failed  bool                   // it has printed errors
 }
 
@@ -346,6 +347,7 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 			continue
 		}
 		texts[path] = r.Result.Go
+		e.warnDefaults(path, r.Defaults)
 	}
 	if problems != nil {
 		e.failed = true
@@ -353,6 +355,34 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 		maps.DeleteFunc(texts, func(path string, _ []byte) bool { return broken[filepath.Dir(path)] })
 	}
 	return texts, nil
+}
+
+// warnDefaults says which of uses, the default values in the translation of the file
+// with the .go name path, can be others on some platform that has the file: those that
+// come from files that it does not have. goty build knows it, but not a .go file.
+func (e *exporter) warnDefaults(path string, uses []transpile.DefaultUse) {
+	for _, use := range uses {
+		for _, file := range use.Files {
+			platforms, err := e.platforms()
+			if err != nil {
+				return
+			}
+			other := slices.IndexFunc(platforms, func(ctxt gobuild.Context) bool { return e.matches(ctxt, path) && !e.matches(ctxt, goName(file)) })
+			if other < 0 {
+				continue
+			}
+			use.Pos.Filename = shortPath(e.workDir, use.Pos.Filename)
+			fmt.Fprintf(e.stderr, "goty: %v: the default value of %s in %s comes from %s, which is not for %s/%s: write the argument if it has another value there\n",
+				use.Pos, use.Param, use.Func, filepath.Base(file), platforms[other].GOOS, platforms[other].GOARCH)
+			break
+		}
+	}
+}
+
+// matches reports whether the file with the .go name path is for a platform.
+func (e *exporter) matches(ctxt gobuild.Context, path string) bool {
+	match, err := ctxt.MatchFile(filepath.Dir(path), filepath.Base(path))
+	return err != nil || match
 }
 
 // print prints the errors, as go does, but all of them.
@@ -525,6 +555,9 @@ type build struct {
 // platforms returns contexts for the platforms where a file can be: first that of
 // the user, and then the others, with the most common ones first.
 func (e *exporter) platforms() ([]gobuild.Context, error) {
+	if e.known != nil {
+		return e.known, nil
+	}
 	cmd := exec.Command(e.goBin, "env", "GOOS", "GOARCH", "CGO_ENABLED", "GOVERSION")
 	cmd.Dir = e.workDir
 	cmd.Env = e.env
@@ -560,6 +593,7 @@ func (e *exporter) platforms() ([]gobuild.Context, error) {
 			list = append(list, other)
 		}
 	}
+	e.known = list
 	return list, nil
 }
 

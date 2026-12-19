@@ -89,11 +89,11 @@ func (c *Conn) Send(msg string, level Level, args ...any) int {
 }
 func (c Conn) Close(now bool) error { return nil }
 
-func Max(n int, size int) int { return n + size }
+func Max(n int, size int) int { return n + size } // these packages are not used elsewhere
 
 const _ = math.MaxInt64
 
-const _ = bits.UintSize // these packages are not used elsewhere
+const _ = bits.UintSize
 
 func kinds(b bool, s string, r rune, f float64, g float32, u uint8, c complex128, t time.Duration) {
 	fmt.Println(b, s, r, f, g, u, c, t)
@@ -225,6 +225,15 @@ func goty(ok bool, c *Conn) error {
 	fmt.Println(fmt.Sprintf("%v %v", Max(math.MaxInt64, bits.UintSize), Join([]string{"a"}, ", ", nil, nil)))
 	return nil
 }
+
+var pads = [...]string{pad("a", 2), "b"}
+
+// pad is in the value of a variable whose length it uses.
+func pad(s string, n int) string { return s }
+
+func signs(a int, b int, c int, d int, e int) {}
+
+func callSigns() { signs(- -5, + +5, ^^5, -+-5, -(-5)) }
 
 func hidden(ok bool) {
 	port := 1

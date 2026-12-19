@@ -205,11 +205,11 @@ func (p *proxy) addDefaults(result any, q *pending, enc encoding) {
 // withDefaults returns code, the signature of the function called name as gopls
 // writes it, with default values for its parameters.
 func withDefaults(code, name string, values []defaultValue) string {
-	at := regexp.MustCompile(`^(?:func )?(?:\([^()]*\) )?(?:[\pL\p{Nd}_]+\.)?` + name + `\b`).FindStringIndex(code)
+	at := regexp.MustCompile(`^(?:func )?(?:\([^()]*\) )?(?:[\pL\p{Nd}_]+\.)?` + regexp.QuoteMeta(name) + `[([]`).FindStringIndex(code)
 	if at == nil {
 		return code
 	}
-	open := at[1]
+	open := at[1] - 1
 	for depth := 0; open < len(code) && (depth > 0 || code[open] != '('); open++ { // after the type parameters
 		switch code[open] {
 		case '[':
