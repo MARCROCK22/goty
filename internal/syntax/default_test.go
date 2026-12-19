@@ -42,9 +42,24 @@ func TestParseDefault(t *testing.T) {
 		{"type I interface { M(a int = 1) }", nil, "1:28: only the parameters of a declared function or method can have default values"},
 		{"enum E { A(x int = 1) }", nil, "1:18: only the parameters of a declared function or method can have default values"},
 		{"func f[T any = int](a T) {}", nil, "1:14: missing ','"},
+
+		// The value is after what there is of the parameter, also if it has no type.
+		{"func f(a int, b = 1) {}", nil, "1:17: a default value must come after the name and the type of its parameter"},
+		{"func f(a = 1, b = 2, c int) {}", nil, "1:10: a default value must come after the name and the type of its parameter"},
+		{"func f(a = 1, b ...int, c int) {}", nil, "1:10: a default value must come after the name and the type of its parameter"},
+		{"func f(a, b = 1, c int) {}", nil, "1:13: a default value must come after the name and the type of its parameter"},
+		{"func f(a int, = 1, b int) {}", nil, "1:15: "},
+		{"func f(a int, *T = 1) {}", nil, "1:18: a default value must come after the name and the type of its parameter"},
+		{"func f() (x int, x = 1; x > 0 {", nil, "1:20: only the parameters of a declared function or method can have default values"},
 	} {
 		src := "package p;" + tt.src
 		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution|parser.AllErrors|parser.LineErrors)
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n, ok := n.(*ast.Field); ok && n.Default != nil && (n.Type.End() > n.Default.Assign || n.Default.Assign >= n.Default.Value.End()) {
+				t.Errorf("%s: the value of a parameter is not after its type", tt.src)
+			}
+			return true
+		})
 		if tt.err != "" {
 			line, rest, _ := strings.Cut(tt.err, ":")
 			col, msg, _ := strings.Cut(rest, ": ")

@@ -66,6 +66,7 @@ func FuzzTranslate(f *testing.F) {
 // addSeeds adds code with goty's syntax.
 func addSeeds(f *testing.F) {
 	for _, s := range []string{
+		"package p\nfunc f(a int, b = 1) int { return f(1, b: 2) }\nfunc g(a = 1, b ...int, c = f(1), d int) (x int, y = 2; z\n",
 		"package p\n//line parser.y:12\nvar x = 1\n",
 		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",
 		"//line :1\n/*line \nx.y:3*/",

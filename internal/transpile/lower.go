@@ -264,6 +264,9 @@ func (l *lowerer) source(from, to token.Pos) code {
 				write = func() code { return l.variant(e, l.values(variantData(e))) }
 			}
 		}
+		if end <= from || end < next { // the syntax of a broken file can be out of its place
+			return append(c, l.copied(from, to)...)
+		}
 		c = append(c, l.copied(from, next)...)
 		c = append(c, write()...)
 		from = end

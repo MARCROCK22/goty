@@ -140,13 +140,15 @@ func Other(host string, timeout int) error { return nil }
 		}
 	}
 
-	// Completions.
+	// Completions. Those of gopls, for a value, go before if it can be one.
 	for _, test := range []struct{ code, accept, want string }{
 		{"Connect(|)", "host: port: timeout:", "Connect(host: )"},
 		{"Connect(\"a\", |)", "port: timeout:", "Connect(\"a\", port: )"},
-		{"Connect(\"a\", ti|)", "port: timeout:", "Connect(\"a\", port: )"},
+		{"Connect(\"a\", ti|)", "timeout:", "Connect(\"a\", timeout: )"},
+		{"Connect(\"a\", TMO|)", "timeout:", "Connect(\"a\", timeout: )"},
+		{"Connect(\"a\", xy|)", "", ""},
 		{"Connect(timeout: 1, |)", "host: port:", "Connect(timeout: 1, host: )"},
-		{"Connect(\"a\", por|: 3)", "port: timeout:", "Connect(\"a\", port: 3)"},
+		{"Connect(\"a\", por|: 3)", "port:", "Connect(\"a\", port: 3)"},
 		{"Connect(\"a\", f(1, |))", "", ""},
 		{"Connect(\"a\", []int{1, |})", "", ""},
 		{"Connect(\"a\" |)", "", ""},
@@ -165,9 +167,15 @@ func Other(host string, timeout int) error { return nil }
 		code := "_ = " + strings.Replace(test.code, "|", "", 1)
 		s.edit("use.gty", line, code)
 		var names []string
-		for _, label := range s.complete("use.gty", "_ = "+test.code) {
+		labels := s.complete("use.gty", "_ = "+test.code)
+		for _, label := range labels {
 			if strings.HasSuffix(label, ":") {
 				names = append(names, label)
+			}
+		}
+		if i := len(labels) - len(names); len(names) > 0 && i > 0 {
+			if first := strings.Contains(test.code, ": 1,") || strings.Contains(test.code, ": true,"); first && labels[0] != names[0] || !first && labels[i] != names[0] {
+				t.Errorf("order at %s: %q", test.code, labels)
 			}
 		}
 		if got := strings.Join(names, " "); got != test.accept {
