@@ -641,3 +641,13 @@ that does the same.
   the name that it has in the source, and adds its import if it has none. The test found
   that code that is not finished could hide the rest of the file too: a variant without its
   `)`, a branch or an arm without a value, and a message without its last quote.
+- 2026-12-19: milestone 18, names of arguments. The names are the ones of the declaration,
+  so they work with the functions of `.go` files and of the standard library, and not with
+  a variable or a method of an interface, whose type has none that matter. The arguments
+  are evaluated as they are written, so a call in another order can need variables before
+  it, and the random programs have such calls in every place. goty-lsp answers itself what
+  an editor asks at a name, because it is not in the translation. `TestGoplsSame` found the
+  mistake of the milestone in the editor: in `f(b: p.|, a: n)` what was completed went next
+  to `n`, which is what follows in the translation. A check of the examples did not look in
+  their directories, so `goty fmt` had never been compared with them; only the new ones were
+  wrong.

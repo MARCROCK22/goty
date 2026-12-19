@@ -65,6 +65,15 @@ goty's own syntax, so far:
 	Connect("localhost", 8080)
   ```
 
+- **Names of arguments**, in the calls of any function or method that has a declaration, in Go
+  too, and for the data of a variant:
+
+  ```go
+	Connect("localhost", wait: time.Minute) // port 80
+	strings.Replace(text, old: "a", new: "b", n: 1)
+	Shape.Rect(w: 1, h: 2)
+  ```
+
 - **Enums**, with data or without, and **`match`**, which checks that no variant is
   missing:
 
@@ -105,7 +114,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [45 small programs](examples/README.md) that show each feature, in
+There are [48 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
