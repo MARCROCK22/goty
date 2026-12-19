@@ -191,6 +191,7 @@ const semanticsPrelude = `package p
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 )
@@ -247,6 +248,38 @@ type S struct {
 }
 
 func (s S) m(x int) int { return s.f*3 + x }
+
+// df, dm and dg are calls with some arguments for the parameters with a default
+// value, given, and check the others.
+func df(id, v, given int, x int = Lim + 1, s string = "),", p *Nd = nil) int {
+	check(given > 0 || x == 8, given > 1 || s == "),", given > 2 || p == nil)
+	return t(id, v) + x + len(s)
+}
+
+func (s S) dm(given int, x int = -Lim, l L = Lb, xs ...int) int {
+	check(given > 0 || x == -7, given > 1 || l == 1, given > 2 || xs == nil)
+	say("dm", x, l)
+	return s.f + x + sum(xs...)
+}
+
+func dg[T any](v T, given int, n uint8 = 'a' - 95, list []T = nil) T {
+	check(given > 0 || n == 2, given > 1 || list == nil)
+	return append(list, v)[0]
+}
+
+const (
+	Lim = 7
+	Lb  = L.B
+)
+
+func check(ok ...bool) {
+	for _, ok := range ok {
+		if !ok {
+			fmt.Println("not the default value")
+			os.Exit(3)
+		}
+	}
+}
 
 func ptr(id int) *S { t(id, 0); return &S{f: id % 5, g: 1} }
 
@@ -429,6 +462,9 @@ func (g *generator) program(n int) string {
 		g.try = true
 		fmt.Fprintf(&b, "func F%d(n int, p bool) (int, error) {\n", i)
 		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
+		if i%3 == 0 {
+			b.WriteString("\tLim, Lb := q, y\n\t_, _ = Lim, Lb\n")
+		}
 		g.block(&b, 1+g.IntN(6), "\t")
 		b.WriteString("\tsay(x, y, q, xs, m, s, d)\n")
 		fmt.Fprintf(&b, "\treturn %s, %s\n}\n\n", g.int(3), g.error(2))
@@ -734,7 +770,34 @@ func (g *generator) int(d int) string {
 		5, func() string { return "(" + g.missing(d) + " ?? " + i() + ")" },
 		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
+		4, func() string { return g.defaults(d) },
 		1, func() string { return fmt.Sprintf("(%s ?? &Nd{v: %s}).add(%s)", g.node(d-1), i(), i()) },
+	)
+}
+
+// defaults returns a call of a function with default values of parameters, with a
+// comma after its arguments sometimes.
+func (g *generator) defaults(d int) string {
+	given := g.IntN(4)
+	i := func() string { return g.int(d - 1) }
+	args := func(list ...func() string) string {
+		var b strings.Builder
+		for _, f := range list[:min(given, len(list))] {
+			b.WriteString(", " + f())
+		}
+		return b.String() + []string{"", "", "", ",", ", "}[g.IntN(5)]
+	}
+	return pick[string](g,
+		3, func() string {
+			id := g.call()
+			return fmt.Sprintf("df(%d, %s, %d%s)", id, i(), given, args(i, func() string { return g.text(d) }, func() string { return g.node(d - 1) }))
+		},
+		2, func() string {
+			return fmt.Sprintf("ptr(%d).dm(%d%s)", g.call(), given, args(i, func() string { return fmt.Sprintf("l(%d, %s)", g.call(), i()) }, i))
+		},
+		1, func() string {
+			return fmt.Sprintf("dg(%s, %d%s)", i(), given, args(func() string { return "3" }, func() string { return "xs" }))
+		},
 	)
 }
 
