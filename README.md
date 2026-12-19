@@ -161,7 +161,8 @@ working while you write. It reports the errors of goty's syntax, and the type
 errors of the files whose translation depends on types, for which it keeps the
 packages they import loaded. An edit of gopls that does not fit in the source,
 because it changes something that only the translation has, is refused with a
-message.
+message. Imports are not a problem, whatever the translation adds to them: goty-lsp
+looks at which ones gopls adds and removes, and edits the source itself.
 
 A variant of an enum has another name in Go: `Level.Warn` is `LevelWarn` in a `.go`
 file. goty-lsp relates them, so that definitions, references and new names go
@@ -327,9 +328,8 @@ changes what go compiles, so a difference caused by goty always happens again.
   the local variables.
 - In the editor, gopls works on the translation, so in code with goty's syntax
   some things are missing: signature help in a call whose arguments move out of
-  it; "Create function" for a call with goty's syntax among its arguments;
-  extracting a part of a branch; and "Organize Imports" in a file whose
-  translation imports a package that the source does not.
+  it; "Create function" for a call with goty's syntax among its arguments; and
+  extracting a part of a branch.
 - In the editor, gopls knows the variants of an enum by their Go names: it shows
   those in its messages, its type hierarchy and the completions after `package.`
   (`LevelWarn`, `ShapeCircle`). The variables of a pattern are not references to

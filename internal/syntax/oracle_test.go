@@ -349,7 +349,8 @@ func checkFormat(src []byte) error {
 }
 
 // outline describes a syntax tree without positions nor what the formatter
-// changes: it drops parentheses and empty statements, and sorts imports.
+// changes: it drops parentheses, also those without results in them, and empty
+// statements, and sorts imports.
 func outline(f *ast.File) string {
 	var b strings.Builder
 	var ends []string
@@ -368,6 +369,11 @@ func outline(f *ast.File) string {
 		case *ast.ParenExpr, *ast.EmptyStmt:
 			end = ""
 			return true
+		case *ast.FieldList:
+			if n.List == nil { // the () of no results
+				end = ""
+				return true
+			}
 		case *ast.GenDecl:
 			if n.Tok == token.IMPORT {
 				end = "none" // Inspect does not go on

@@ -1,5 +1,5 @@
 # go vet finds nothing wrong in the translation of lambdas, and what it says of
-# the code in them is at its place.
+# the code in them is at its place. The order of what its analyzers say changes.
 goty vet .
 exit 1
 -- go.mod --
@@ -34,7 +34,8 @@ func f(xs []int, mu *sync.Mutex) func() {
 	x := if err == nil { () => {} } else { () => panic(err) }
 	return () => { x(); return; fmt.Println() }
 }
--- want/stderr --
-m.gty:13:37: fmt.Sprintf format %s has arg x of wrong type int
-m.gty:19:38: fmt.Printf format %d has arg names of wrong type []string
-m.gty:26:30: unreachable code
+-- match/stderr --
+^m\.gty:13:37: fmt\.Sprintf format %s has arg x of wrong type int$
+^m\.gty:19:38: fmt\.Printf format %d has arg names of wrong type \[\]string$
+^m\.gty:26:30: unreachable code$
+\A(m\.gty:.*\n){3}\z

@@ -244,7 +244,7 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		for _, item := range items {
 			label, _ := object(item)["label"].(string)
 			w.inexact = false
-			item, _ := w.value(item, q.tr)
+			item := w.completionItem(item, q.tr)
 			name, _, _ := strings.Cut(label, "(")
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)
