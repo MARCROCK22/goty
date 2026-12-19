@@ -43,6 +43,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [shapes](enums/shapes/main.gty): variants with data, and methods.
 - [option](enums/option/main.gty): generic enums, for what can be missing or fail.
 - [tree](enums/tree/main.gty): a binary search tree, with data of its own type.
+- An enum in the data of another is in [nested](match/nested/main.gty), with the patterns to
+  read it.
 
 ## `match`
 
@@ -50,7 +52,10 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [calculator](match/calculator/main.gty): evaluating and writing expressions.
 - [events](match/events/main.gty): as a statement, in a loop.
 - [blocks](match/blocks/main.gty): arms that need several statements for their value.
-- [derivative](match/derivative/main.gty): patterns in patterns, for the rules of algebra.
+- [nested](match/nested/main.gty): enums in the data of other enums, and patterns for all
+  the levels at once.
+- [derivative](match/derivative/main.gty): more patterns in patterns, for the rules of
+  algebra.
 - [door](match/door/main.gty): a state machine, which looks at two values at once.
 
 ## Lambdas

@@ -1,0 +1,63 @@
+// Nested has enums in the data of other enums, and patterns that look at all the levels at
+// once.
+package main
+
+import "fmt"
+
+enum Option[T any] { Some(value T); None }
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+}
+
+enum Event {
+	Click(on Option[Shape])
+	Key(name string)
+	Quit
+}
+
+// describe looks at the event, at whether there is a shape, and at which one it is. Without
+// the arm of Click(None), for instance, it does not compile: "match is not exhaustive:
+// missing Click(None)".
+func describe(e Event) string {
+	return match e {
+		Click(Some(Circle(r float64)))            => $"a click on a circle of radius {r}",
+		Click(Some(Rect(w, h float64))) if w == h => $"a click on a square of {w}",
+		Click(Some(Rect(w, h float64)))           => $"a click on a rectangle of {w} by {h}",
+		Click(None)                               => "a click on nothing",
+		Key("q"), Quit                            => "the end",
+		Key(name string)                          => $"the key {name}",
+	}
+}
+
+// onShape only needs to know that there is a shape, so its pattern stops there.
+func onShape(e Event) bool {
+	return match e {
+		Click(Some(_)) => true,
+		_              => false,
+	}
+}
+
+func main() {
+	for _, e := range []Event{
+		Event.Click(Option[Shape].Some(Shape.Circle(2))),
+		Event.Click(Option[Shape].Some(Shape.Rect(3, 3))),
+		Event.Click(Option[Shape].Some(Shape.Rect(3, 1.5))),
+		Event.Click(Option[Shape].None),
+		Event.Key("a"),
+		Event.Key("q"),
+		Event.Quit,
+	} {
+		fmt.Println(describe(e), onShape(e))
+	}
+}
+
+// Output:
+// a click on a circle of radius 2 true
+// a click on a square of 3 true
+// a click on a rectangle of 3 by 1.5 true
+// a click on nothing false
+// the key a false
+// the end false
+// the end false
