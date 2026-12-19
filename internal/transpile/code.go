@@ -140,7 +140,8 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 // needsSpace reports whether there must be a space before the piece i for it not
 // to go on with the name or keyword at the end of the one before, which is from
 // another place in the source: in "if(f()?)", what takes the place of the call
-// has no parentheses.
+// has no parentheses. The same goes for a number before a selector, as in "0?.x",
+// which is an error, but not one of the syntax.
 func (f *Source) needsSpace(pieces code, i int) bool {
 	text := func(p piece) []byte {
 		if p.kind == generated {
@@ -157,6 +158,12 @@ func (f *Source) needsSpace(pieces code, i int) bool {
 	inName := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 	before, _ := utf8.DecodeLastRune(text(pieces[i]))
 	after, _ := utf8.DecodeRune(text(next))
+	if after == '.' { // after a number, it would be a part of it
+		last := text(pieces[i])
+		word := last[bytes.LastIndexFunc(last, func(r rune) bool { return !inName(r) })+1:]
+		first, _ := utf8.DecodeRune(word)
+		return unicode.IsDigit(first)
+	}
 	return inName(before) && inName(after)
 }
 

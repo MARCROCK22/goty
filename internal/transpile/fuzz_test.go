@@ -102,6 +102,7 @@ func addSeeds(f *testing.F) {
 		"package p\ntype U struct { n string; u *U }\nvar a = (*U)(nil)?.u?.n ?? b\nvar b = map[int]string{}[1] ?? if true { \"a\" } else { \"b\" } ?? \"c\"\nfunc f(u *U) (*U, error) { x := match u?.n { \"a\" => u?.u ?? u, _ => { return u ?? nil } }; go f(x); g := v => v?.u?.n; var h func(*U) string = g; return f(h(u) ?? u)??.u ?? f(x)? ?? x, nil }\nfunc h[T any, P interface { *T; get() T }](p P, q *T) T { return q ?? p?.get() ?? *q }\n",
 		"package p\nfunc f(u *U, x any) { u?. ; x?; u?.n. ; u?.(int); u ?? ; ?? u; u?.[1]; u?.n = 1; &u?.n; a ?? b.; u?.f( ; x ?? { }; if u?. { } ; for u ?? { } ; f()?? ; f()??.x ?? 1 ; f()???x; u??.n ?? if ; u?.\n if x { }; u?.T{1}.n; u?.T[int]{}}\ntype U struct { n int }\n",
 		"package p\nvar x = a ?? b ?? c + 1 == d ?? e && f ?? g * 2 < -h ?? *i\nvar y = (a ?? b).c?.d[e ?? f](g?.h...) ?? []int{1: j ?? 2}\ntype T [n ?? 1]int\nconst k = l?.m ?? 1\nenum E { A = u?.n, B(x [v ?? 1]int) }\n",
+		"package p\nfunc f(u *U) (U, U) { return 0?.n(0) % 1 }\nfunc g() { _ = 1.5?.n; _ = 0x1?.n; _ = u1?.n }\ntype U struct { a, b V }\n",
 	} {
 		f.Add([]byte(s))
 	}
