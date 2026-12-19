@@ -117,6 +117,37 @@ suite('goty', () => {
 		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 	});
 
+	test('formatting a file with syntax errors gives no notification', async () => {
+		// The tests are in the directory of the extension, so VS Code gives them
+		// the same API as to its language client.
+		const shown: string[] = [];
+		const { showErrorMessage } = vscode.window;
+		vscode.window.showErrorMessage = async (message: string) => {
+			shown.push(message);
+			return undefined;
+		};
+		try {
+			const editor = await vscode.window.showTextDocument(file('unformatted.gty'));
+			const { document } = editor;
+			await editor.edit((e) => e.insert(document.lineAt(document.lineCount - 1).range.end, '\n}\n'));
+			const edits = await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>(
+				'vscode.executeFormatDocumentProvider',
+				document.uri,
+				{ insertSpaces: false, tabSize: 4 },
+			);
+			assert.deepStrictEqual(edits ?? [], []);
+			const diags = await waitFor('the syntax error of unformatted.gty', () => {
+				const d = vscode.languages.getDiagnostics(document.uri);
+				return d.length > 0 ? d : undefined;
+			});
+			assert.match(diags[0].message, /expected declaration, found '}'/);
+			assert.deepStrictEqual(shown, []);
+		} finally {
+			vscode.window.showErrorMessage = showErrorMessage;
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+		}
+	});
+
 	// savesFormatted adds a declaration without format to the file, saves it,
 	// and checks that its text is want.
 	async function savesFormatted(uri: vscode.Uri, want: string): Promise<void> {
