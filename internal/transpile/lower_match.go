@@ -575,7 +575,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 	}
 	for _, a := range arms {
 		for _, t := range patternTypes(a.Arm) {
-			if l.mode == Editor || l.onlyInPatterns(t) {
+			if l.mode == Editor || l.onlyThere(t) {
 				l.gen("var _ ", t.Pos())
 				l.copy(t.Pos(), t.End())
 				l.gen("; ", t.End())
@@ -595,20 +595,25 @@ func patternTypes(a *ast.Arm) []ast.Expr {
 	return list
 }
 
-// onlyInPatterns reports whether t, a type that a pattern says, has something
-// of a package that the file only uses in those.
-func (l *lowerer) onlyInPatterns(t ast.Expr) bool {
+// onlyThere reports whether t, a type that a pattern says or the default value of
+// a parameter, has something of a package that the file only uses in those.
+func (l *lowerer) onlyThere(t ast.Expr) bool {
 	if l.elsewhere == nil {
 		l.elsewhere = make(map[types.Object]bool)
-		inPatterns := make(map[ast.Expr]bool)
+		removed := make(map[ast.Expr]bool)
 		ast.Inspect(l.AST, func(n ast.Node) bool {
-			if a, ok := n.(*ast.Arm); ok {
-				for _, t := range patternTypes(a) {
-					inPatterns[t] = true
+			switch n := n.(type) {
+			case *ast.Arm:
+				for _, t := range patternTypes(n) {
+					removed[t] = true
+				}
+			case *ast.Field:
+				if n.Default != nil {
+					removed[n.Default.Value] = true
 				}
 			}
 			e, _ := n.(ast.Expr)
-			if inPatterns[e] {
+			if removed[e] {
 				return false
 			}
 			imp, more := l.importOf(e)

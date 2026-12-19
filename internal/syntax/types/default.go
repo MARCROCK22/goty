@@ -164,36 +164,8 @@ func (check *Checker) addDefaults(call *ast.CallExpr, fn *Func, sig *Signature, 
 	return args
 }
 
-// MeansSameAt reports whether the expression of the default value has the same
-// meaning at pos, in scope: if its names refer to the same there.
-func (d *DefaultValue) MeansSameAt(scope *Scope, pos token.Pos) bool {
-	same := true
-	var visit func(n ast.Node) bool
-	visit = func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.SelectorExpr:
-			ast.Inspect(n.X, visit)
-			return false
-		case *ast.Ident:
-			same = same && sameName(n.Name, d.scope, scope, pos)
-		}
-		return same
-	}
-	ast.Inspect(d.Expr, visit)
-	return same
-}
-
-// sameName reports whether name refers to the same in the scope of a file and at
-// pos, in scope.
-func sameName(name string, file, scope *Scope, pos token.Pos) bool {
-	_, a := file.LookupParent(name, token.NoPos)
-	_, b := scope.LookupParent(name, pos)
-	if a == nil || b == nil {
-		return false
-	}
-	if p, ok := a.(*PkgName); ok {
-		q, ok := b.(*PkgName)
-		return ok && p.imported.path == q.imported.path
-	}
-	return a == b
+// Lookup returns what name means in Expr, outside a selector, or nil.
+func (d *DefaultValue) Lookup(name string) Object {
+	_, obj := d.scope.LookupParent(name, token.NoPos)
+	return obj
 }

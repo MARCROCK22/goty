@@ -499,7 +499,9 @@ func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap,
 		check.nameTParams(sig.rparams)
 		decl = check.subst(m.pos, decl, makeRenameMap(sig.rparams.list(), named.tparams.list()), nil, check.context()).(*Signature)
 	}
-	check.addEnumMethod(named, types, smaps, NewFunc(m.pos, check.pkg, m.name, decl))
+	method := NewFunc(m.pos, check.pkg, m.name, decl)
+	method.defaults = m.defaults
+	check.addEnumMethod(named, types, smaps, method)
 	enum.methods = append(enum.methods, &EnumMethod{fun: m})
 }
 
@@ -573,7 +575,9 @@ func (check *Checker) addEnumMethod(named *Named, types []*Named, smaps []substM
 		}
 		s.recv = newVar(RecvVar, m.pos, check.pkg, "", recv)
 		s.rparams = t.tparams
-		t.AddMethod(NewFunc(m.pos, check.pkg, m.name, &s))
+		method := NewFunc(m.pos, check.pkg, m.name, &s)
+		method.defaults = m.defaults
+		t.AddMethod(method)
 	}
 	sig.recv = newVar(RecvVar, m.pos, check.pkg, "", named)
 	iface := named.fromRHS.(*Interface)

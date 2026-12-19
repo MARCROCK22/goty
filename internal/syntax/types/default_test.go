@@ -44,6 +44,10 @@ type (
 )
 
 enum Shape { Dot; Line(n int) }
+enum Level { Info; Warn }
+
+func (Shape) Draw(n int = 1) {}
+func (Level) Set(n int = 1)  {}
 
 const port = 80
 
@@ -120,52 +124,49 @@ func checkDefaults(t *testing.T, src string) (checkedFile, []string) {
 	return check("p", src, false)
 }
 
-// TestDefaults tests the values that the calls of the code get. An asterisk
-// comes after those that mean the same there as in the declaration.
+// TestDefaults tests the values that the calls of the code get.
 func TestDefaults(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
-		{`one()`, "1*"},
+		{`one()`, "1"},
 		{`one(2)`, ""},
-		{`_ = (one)()`, "1*"},
-		{`go one()`, "1*"},
-		{`defer one()`, "1*"},
-		{`one(one())`, "1*"},
-		{`three("a")`, "port* true*"},
-		{`three("a", 1)`, "true*"},
+		{`_ = (one)()`, "1"},
+		{`go one()`, "1"},
+		{`defer one()`, "1"},
+		{`one(one())`, "1"},
+		{`three("a")`, "port true"},
+		{`three("a", 1)`, "true"},
 		{`three("a", 1, false)`, ""},
-		{`port := 2; three("a", port)`, "true*"},
-		{`port := 2; three("a"); _ = port`, "port true*"},
-		{`three("a"); port := 2; _ = port`, "port* true*"},
-		{`true := 2; three("a"); _ = true`, "port* true"},
-		{`rest()`, `1* "x"*`},
-		{`rest(2)`, `"x"*`},
+		{`rest()`, `1 "x"`},
+		{`rest(2)`, `"x"`},
 		{`rest(2, "a")`, ""},
 		{`rest(2, "a", "b", "c")`, ""},
 		{`rest(2, "a", xs...)`, ""},
-		{`wait()`, "3 * time.Second*"},
-		{`time := 1; wait(); _ = time`, "3 * time.Second"},
-		{`anything()`, "'a'* nil*"},
-		{`anything(nil)`, "nil*"},
-		{`t.M()`, "1*"},
-		{`tp.M()`, "1*"},
-		{`t.N(1)`, "2*"},
-		{`T{}.M()`, "1*"},
-		{`g.Put("a")`, "nil*"},
-		{`_ = gen("a")`, "nil* 3*"},
-		{`_ = gen[string]("a")`, "nil* 3*"},
-		{`_ = gen(1, nil)`, "3*"},
-		{`_ = gen(1, x => x > 0)`, "3*"},
-		{`all[int]()`, "nil*"},
-		{`lib.Open("a")`, "size 2 * time.Second*"},
-		{`lib.Open("a", 1)`, "2 * time.Second*"},
+		{`wait()`, "3 * time.Second"},
+		{`anything()`, "'a' nil"},
+		{`anything(nil)`, "nil"},
+		{`t.M()`, "1"},
+		{`tp.M()`, "1"},
+		{`t.N(1)`, "2"},
+		{`T{}.M()`, "1"},
+		{`g.Put("a")`, "nil"},
+		{`_ = gen("a")`, "nil 3"},
+		{`_ = gen[string]("a")`, "nil 3"},
+		{`_ = gen(1, nil)`, "3"},
+		{`_ = gen(1, x => x > 0)`, "3"},
+		{`all[int]()`, "nil"},
+		{`lib.Open("a")`, "size 2 * time.Second"},
+		{`lib.Open("a", 1)`, "2 * time.Second"},
 		{`file.Read()`, "Size"},
 		{`file.Read()?`, "Size"},
-		{`list.Add(1)`, "nil* 1*"},
-		{`struct{ *T }{}.N(1)`, "2*"},
-		{`func() { one() }()`, "1*"},
-		{`_ = $"{one()}"`, "1*"},
-		{`_ = match one() { 1 => one(), _ => 0 }`, "1* 1*"},
-		{`tp?.N(1)`, "2*"},
+		{`list.Add(1)`, "nil 1"},
+		{`struct{ *T }{}.N(1)`, "2"},
+		{`func() { one() }()`, "1"},
+		{`_ = $"{one()}"`, "1"},
+		{`_ = match one() { 1 => one(), _ => 0 }`, "1 1"},
+		{`tp?.N(1)`, "2"},
+		{`Shape.Dot.Draw()`, "1"},
+		{`Shape(Shape.Dot).Draw()`, "1"},
+		{`Level.Info.Set()`, "1"},
 	} {
 		info, errs := checkDefaults(t, defaultPrelude+"func _() error {\n//line f:1:1\n"+test.code+"\nreturn nil\n}")
 		if errs != nil {
@@ -179,12 +180,7 @@ func TestDefaults(t *testing.T) {
 				return true
 			}
 			for _, d := range info.info.Defaults[call] {
-				s := types.ExprString(d.Expr)
-				scope := info.info.Scopes[info.file].Innermost(call.Pos())
-				if d.MeansSameAt(scope, call.Pos()) {
-					s += "*"
-				}
-				got = append(got, s)
+				got = append(got, types.ExprString(d.Expr))
 			}
 			return true
 		})
@@ -208,6 +204,7 @@ func TestDefaultValue(t *testing.T) {
 		{`func f(d time.Duration = 5*time.Second)`, "5000000000 time.Duration"},
 		{`func f(n uintptr = size); const size = unsafe.Sizeof(f)`, "8 uintptr"},
 		{`func f(a int, b ...int)`, ""},
+		{`func f(a Level = Level.Warn, b Level = 0)`, "1 p.Level, 0 p.Level"},
 		{`func f[E any](a E, b []E = nil, c *E = nil)`, "nil, nil"},
 		{`func (Kind) f(a int = 1)`, "1 int"},
 		{`func f(_ int = 1)`, "1 int"},
@@ -277,7 +274,7 @@ func TestDefaultErrors(t *testing.T) {
 		{`func _() { rest(xs...) }`, `1:22: not enough arguments in call to rest`},
 		{`func _() { one(1, 2) }`, `1:19: too many arguments in call to one`},
 		{`func _() { three(1) }`, `1:18: cannot use 1 (untyped int constant) as string value in argument to three`},
-		{`func _() { all() }`, `1:12: in call to all, cannot infer E (declared at p.gty:28:10)`},
+		{`func _() { all() }`, `1:12: in call to all, cannot infer E (declared at p.gty:32:10)`},
 		{`func _() { lib.Open() }`, `1:21: not enough arguments in call to lib.Open`},
 		{`var _ = one() + "a"`, `1:9: invalid operation: one() + "a" (mismatched types int and untyped string)`},
 	} {
