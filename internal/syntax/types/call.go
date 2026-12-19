@@ -7,9 +7,9 @@
 package types
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/token"
-	"goty/internal/syntax/ast"
-	. "goty/internal/syntax/types/errors"
 	"strings"
 )
 

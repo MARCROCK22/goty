@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A typeLoader type-checks the packages of the documents whose translation

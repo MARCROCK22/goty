@@ -7,9 +7,9 @@ package printer
 
 import (
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/build/constraint"
 	"go/token"
-	"goty/internal/syntax/ast"
 	"io"
 	"os"
 	"strings"
@@ -100,7 +100,7 @@ func (p *printer) internalError(msg ...any) {
 	if debug {
 		fmt.Print(p.pos.String() + ": ")
 		fmt.Println(msg...)
-		panic("goty/internal/syntax/printer")
+		panic("github.com/MARCROCK22/goty/internal/syntax/printer")
 	}
 }
 

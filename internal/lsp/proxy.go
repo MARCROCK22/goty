@@ -35,9 +35,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goty/internal/load"
-	"goty/internal/syntax/scanner"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Options configure Serve.

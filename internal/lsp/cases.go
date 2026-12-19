@@ -5,8 +5,8 @@ import (
 	"go/token"
 	"strings"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // The code action that adds to a match expression arms for the values that have

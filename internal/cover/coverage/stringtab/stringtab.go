@@ -6,7 +6,7 @@ package stringtab
 
 import (
 	"fmt"
-	"goty/internal/cover/coverage/uleb128"
+	"github.com/MARCROCK22/goty/internal/cover/coverage/uleb128"
 	"io"
 )
 

@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // What gopls says about an enum is about its translation. goty-lsp puts the

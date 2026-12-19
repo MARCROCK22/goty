@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // goPackage is the part of go list -json the tests use.

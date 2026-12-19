@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 func goroot(t *testing.T) string {

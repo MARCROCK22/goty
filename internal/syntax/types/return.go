@@ -7,8 +7,8 @@
 package types
 
 import (
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/token"
-	"goty/internal/syntax/ast"
 )
 
 // isTerminating reports if s is a terminating statement.

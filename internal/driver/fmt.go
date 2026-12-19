@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/gofmt"
+	"github.com/MARCROCK22/goty/internal/gofmt"
 )
 
 const (

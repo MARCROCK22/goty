@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // The code actions of goty-lsp, which it adds to those that gopls answers.

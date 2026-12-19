@@ -6,9 +6,9 @@ package importer
 
 import (
 	"cmp"
+	"github.com/MARCROCK22/goty/internal/syntax/importer/pkgbits"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"go/token"
-	"goty/internal/syntax/importer/pkgbits"
-	"goty/internal/syntax/types"
 	"slices"
 	"strings"
 )

@@ -40,7 +40,7 @@ func TestLatency(t *testing.T) {
 
 	// goty-lsp runs as a process of its own, as with an editor.
 	gotyLSP := filepath.Join(t.TempDir(), "goty-lsp")
-	if out, err := exec.Command("go", "build", "-o", gotyLSP, "goty/cmd/goty-lsp").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", gotyLSP, "github.com/MARCROCK22/goty/cmd/goty-lsp").CombinedOutput(); err != nil {
 		t.Fatalf("building goty-lsp: %v\n%s", err, out)
 	}
 	t.Setenv("GOTOOLCHAIN", "local")

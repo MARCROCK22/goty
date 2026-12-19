@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"goty/internal/load"
-	"goty/internal/srcmap"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 func TestErrorFilter(t *testing.T) {

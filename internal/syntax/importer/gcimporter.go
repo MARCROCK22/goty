@@ -13,8 +13,8 @@ import (
 	"go/token"
 	"io"
 
-	"goty/internal/syntax/importer/pkgbits"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/importer/pkgbits"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // goty: Import reads from r; the original finds the file from the path.

@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // run runs a command in dir and returns its output and its exit code.

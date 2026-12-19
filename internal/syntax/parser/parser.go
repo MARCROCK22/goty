@@ -26,10 +26,10 @@ package parser
 
 import (
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"go/build/constraint"
 	"go/token"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/scanner"
 	"strings"
 )
 

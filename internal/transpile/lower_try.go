@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Calls with a "?". The function returns the error of the call, if there is

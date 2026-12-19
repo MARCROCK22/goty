@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // TestPackageCache checks that goty remembers where the packages of other modules

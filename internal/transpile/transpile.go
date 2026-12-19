@@ -30,10 +30,10 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/srcmap"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
-	"goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // bom is the UTF-8 byte order mark. The Go compiler accepts it only as the

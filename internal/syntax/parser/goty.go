@@ -3,8 +3,8 @@ package parser
 import (
 	"go/token"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // This file parses goty's own syntax.

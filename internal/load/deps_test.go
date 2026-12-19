@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // libraries are two modules: one written in goty and exported, and one of go that

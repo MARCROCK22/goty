@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 const enumPrelude = `package p

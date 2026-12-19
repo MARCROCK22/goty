@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"goty/internal/syntax/format"
+	"github.com/MARCROCK22/goty/internal/syntax/format"
 )
 
 // accept makes the edits of a completion, as an editor does when the user

@@ -28,12 +28,12 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/importer"
-	"goty/internal/syntax/parser"
-	"goty/internal/syntax/scanner"
-	"goty/internal/syntax/types"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/importer"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // A Config says how to load packages.

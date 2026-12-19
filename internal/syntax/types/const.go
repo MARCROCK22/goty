@@ -10,9 +10,9 @@
 package types
 
 import (
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
 	"go/token"
-	. "goty/internal/syntax/types/errors"
 	"math"
 )
 

@@ -13,10 +13,10 @@ import (
 	"sync"
 	"testing"
 
-	"goty/internal/load"
-	"goty/internal/syntax/ast"
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // sampleConverted are the packages that TestConvertStd converts if

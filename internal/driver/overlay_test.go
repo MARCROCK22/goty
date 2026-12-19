@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // writeTree creates the given files (path -> content) under dir.

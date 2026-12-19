@@ -18,10 +18,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"goty/internal/load"
-	"goty/internal/srcmap"
-	"goty/internal/syntax/scanner"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // overlay is a translated set of .gty files ready to hand to the go command.

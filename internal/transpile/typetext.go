@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Types is what the type checker knows of the package of a file.

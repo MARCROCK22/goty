@@ -9,8 +9,8 @@ package types
 import (
 	"bytes"
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"go/token"
-	"goty/internal/syntax/ast"
 	"strconv"
 	"strings"
 )

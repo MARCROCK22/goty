@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 var (

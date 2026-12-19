@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // goty fmt writes in the .gty files the types that goty infers. To know them, it

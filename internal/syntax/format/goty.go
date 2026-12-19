@@ -4,8 +4,8 @@ import (
 	"go/token"
 	"slices"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 )
 
 // This file is goty's addition to the fork of go/format: the two steps of

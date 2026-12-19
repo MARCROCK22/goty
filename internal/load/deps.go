@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Libraries written in goty.

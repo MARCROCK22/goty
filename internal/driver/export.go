@@ -21,10 +21,10 @@ import (
 	"strings"
 	"sync"
 
-	"goty/internal/load"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/scanner"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 const (

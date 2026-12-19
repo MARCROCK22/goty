@@ -9,7 +9,7 @@ package types
 import (
 	"bytes"
 	"fmt"
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // ExprString returns the (possibly shortened) string representation for x.

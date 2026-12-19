@@ -10,8 +10,8 @@
 package types
 
 import (
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
-	. "goty/internal/syntax/types/errors"
 	"unicode"
 )
 

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strconv"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Lowering: from goty's own syntax to Go.

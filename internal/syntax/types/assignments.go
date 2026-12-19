@@ -11,8 +11,8 @@ package types
 
 import (
 	"fmt"
-	"goty/internal/syntax/ast"
-	. "goty/internal/syntax/types/errors"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"strings"
 )
 

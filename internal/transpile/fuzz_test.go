@@ -11,9 +11,9 @@ import (
 	"slices"
 	"testing"
 
-	"goty/internal/srcmap"
-	"goty/internal/syntax/scanner"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/srcmap"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // FuzzTranslate checks the translations of any input:

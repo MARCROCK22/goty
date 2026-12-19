@@ -4,8 +4,8 @@ import (
 	"go/token"
 	"slices"
 
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // expr returns the code for e. It writes the statements that must run before.

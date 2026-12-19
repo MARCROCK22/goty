@@ -4,7 +4,7 @@ import (
 	"go/token"
 	"slices"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // This file prints goty's own syntax.

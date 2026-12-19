@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/testutil"
 )
 
 // corpusSampleSize is how many corpus programs run in sample mode.

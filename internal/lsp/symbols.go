@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 )
 
 // enumSymbols returns list, the symbols that gopls finds in the document, mapped

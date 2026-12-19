@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"goty/internal/load"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // Documents that use the enums of others.

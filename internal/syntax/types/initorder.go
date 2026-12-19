@@ -11,7 +11,7 @@ import (
 	"cmp"
 	"container/heap"
 	"fmt"
-	. "goty/internal/syntax/types/errors"
+	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"slices"
 	"sort"
 )

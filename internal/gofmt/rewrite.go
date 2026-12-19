@@ -7,9 +7,9 @@ package gofmt
 import (
 	"errors"
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
 	"go/token"
-	"goty/internal/syntax/ast"
-	"goty/internal/syntax/parser"
 	"reflect"
 	"strings"
 	"unicode"

@@ -9,9 +9,9 @@ import (
 	"slices"
 	"testing"
 
-	"goty/internal/syntax/scanner"
-	"goty/internal/testutil"
-	"goty/internal/transpile"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/testutil"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // TestPositions checks that the code of a .gty file has in its Build
