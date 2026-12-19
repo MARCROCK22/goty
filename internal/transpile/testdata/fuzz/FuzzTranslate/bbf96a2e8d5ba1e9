@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A)var 0=match 0{=>return")

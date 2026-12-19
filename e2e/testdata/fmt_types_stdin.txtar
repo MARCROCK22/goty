@@ -1,0 +1,14 @@
+# The standard input has no package, so there are no types for it.
+goty fmt -
+-- stdin --
+package p
+
+var f func(int) int = x=>x
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- want/stdout --
+package p
+
+var f func(int) int = x => x

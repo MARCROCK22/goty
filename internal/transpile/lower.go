@@ -293,9 +293,9 @@ func (l *lowerer) define(e ast.Expr, c code) code {
 // inspect fills in the maps of the lowerer.
 func (l *lowerer) inspect() {
 	var stack []ast.Node
-	type jumps struct{ gotos, others map[string]bool } // the labels used in a function
-	var funcs []*jumps
-	var labels []func() // to call at the end
+	type jumps struct{ gotos, others map[string]bool }        // the labels used in a function
+	funcs := []*jumps{{map[string]bool{}, map[string]bool{}}} // the first one, for the code outside functions
+	var labels []func()                                       // to call at the end
 	ast.Inspect(l.AST, func(n ast.Node) bool {
 		if n == nil {
 			switch stack[len(stack)-1].(type) {
@@ -364,7 +364,7 @@ func (l *lowerer) inspect() {
 			fn, body := funcs[len(funcs)-1], innermostBody(stack)
 			labels = append(labels, func() {
 				name := n.Label.Name
-				if l.hoists[n.Stmt] && fn.gotos[name] && fn.others[name] {
+				if body != nil && l.hoists[n.Stmt] && fn.gotos[name] && fn.others[name] {
 					l.starts[n] = l.unusedName(name)
 					l.renameGotos(body, name, l.starts[n])
 				}
@@ -630,7 +630,9 @@ func (l *lowerer) decl(d ast.Decl) {
 	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:
+		l.closures = true
 		l.enumDecl(d)
+		l.closures = false
 	case *ast.FuncDecl:
 		if m := l.methods[d]; m != nil {
 			l.enumMethod(d, m)

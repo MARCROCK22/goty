@@ -143,16 +143,30 @@ func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
 	if !any {
 		return
 	}
-	// A .go file can give them other names.
-	files := make(map[string]bool)
-	for _, root := range set.modules {
-		findFiles(root, set.user, isGoName, files) // there has been no error
-	}
+	var args []string
 	for _, path := range inv.sourceArgs() {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(workDir, path)
 		}
-		files[filepath.Clean(path)] = true
+		args = append(args, filepath.Clean(path))
+	}
+	enums := transpile.Enums(append(names, set.goAliases(args)...))
+	for i := range ov.files {
+		if f := &ov.files[i]; f.result != nil && f.names.Use(enums) {
+			f.kind, f.result = typedKind, nil
+		}
+	}
+}
+
+// goAliases returns the other names that the .go files of the modules, and those
+// in more, give to types: they can be of enums.
+func (set *sources) goAliases(more []string) []*transpile.Names {
+	files := make(map[string]bool)
+	for _, root := range set.modules {
+		findFiles(root, set.user, isGoName, files) // there has been no error
+	}
+	for _, path := range more {
+		files[path] = true
 	}
 	paths := slices.Collect(maps.Keys(files))
 	aliases := make([]*transpile.Names, len(paths))
@@ -160,12 +174,7 @@ func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
 		src, _ := os.ReadFile(set.user.source(paths[i]))
 		aliases[i] = transpile.GoAliases(src)
 	})
-	enums := transpile.Enums(append(names, aliases...))
-	for i := range ov.files {
-		if f := &ov.files[i]; f.result != nil && f.names.Use(enums) {
-			f.kind, f.result = typedKind, nil
-		}
-	}
+	return aliases
 }
 
 // finish writes the translations of the files that write could not translate

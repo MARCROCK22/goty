@@ -52,8 +52,10 @@ goty's own syntax, so far:
   }
   ```
 
-- **Lambdas**: `slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))`,
-  `x => x + 1` or `() => { ... }`, whose types come from the place where they are.
+- **Lambdas**: `slices.SortFunc(users, (a, b User) => cmp.Compare(a.Age, b.Age))`,
+  `(x int) => x + 1` or `() => { ... }`. The types can come from the place where
+  they are, as in `(a, b) => cmp.Compare(a.Age, b.Age)`, and then `goty fmt` writes
+  them.
 
 The plan is in [`docs/PLAN.md`](docs/PLAN.md). The specification of the language,
 with how each thing is translated to Go, is in [`docs/spec.md`](docs/spec.md).
@@ -126,6 +128,15 @@ file. Besides the flags of `go fmt`, it takes those of gofmt (`-l`, `-w`, `-d`,
 help fmt` explains them. In a project without `.gty` files, and without those
 flags, it runs `go fmt` as it is.
 
+In `.gty` files it also writes the types that goty infers and the code does not say:
+`u => u.Name` becomes `(u User) => u.Name`, and `Option.Some(1)` becomes
+`Option[int].Some(1)`. They are optional in the language, but they help who reads the
+code. It never changes what the code does, and it does not write a type that the file
+cannot say, such as one of a package that it does not import: see
+[the specification](docs/spec.md#types-that-goty-fmt-writes). For this it has to load
+the packages of the files that lack types; a file that has them all costs nothing
+more.
+
 ## Editor: goty-lsp
 
 ```sh
@@ -139,7 +150,9 @@ up to date as you edit it or it changes on disk, and changes the names in the
 messages: the editor only sees `.gty`, gopls only sees `.go`. Real `.go` files
 pass through untouched. Diagnostics, hover, go to definition, references,
 rename, completion and the rest of gopls work in `.gty` files this way.
-goty-lsp formats `.gty` files itself, like `goty fmt`.
+goty-lsp formats `.gty` files itself, like `goty fmt`, also with the types that goty
+infers. If it has not loaded the packages yet, it formats the file without them, and
+writes them the next time.
 
 In a file with goty's syntax, what gopls sees is not what you see, so goty-lsp
 changes the positions and the edits in the messages with the map of the
@@ -242,11 +255,11 @@ code --install-extension goty.vsix
 | `internal/syntax` | goty's parser and printer (forks of `go/parser` and `go/printer`) give, for Go code, the same tree, the same errors and the same format as go on every `.go` file in `$GOROOT`; differential fuzzing against go; and how they read and format goty's syntax | `go test ./internal/syntax` |
 | `internal/syntax/types` | goty's type checker (a fork of `go/types`) finds the same types, objects and errors as go's in the packages of the standard library and in the tests of go's type checkers; and the types and errors of goty's syntax | `go test ./internal/syntax/types` |
 | `internal/srcmap` | The position map between a `.gty` file and its translation; fuzzing of its properties | `go test ./internal/srcmap` |
-| `internal/transpile` | The translation of Go is the identity but for relative `//line` directives, also in the more than 11,000 `.go` files of `$GOROOT`; golden tests of the translation of goty's syntax in `testdata` (`-update` to write them again); the lines and columns the compiler sees (`TestPositions`); and random programs with goty's syntax do the same, in the same order, as with a simple translation that nobody would like to read (`TestSemantics`; `-seed` and `-programs` for others) | `go test ./internal/transpile` |
+| `internal/transpile` | The translation of Go is the identity but for relative `//line` directives, also in the more than 11,000 `.go` files of `$GOROOT`; golden tests of the translation of goty's syntax in `testdata` (`-update` to write them again); the lines and columns the compiler sees (`TestPositions`); and random programs with goty's syntax do the same, in the same order, as with a simple translation that nobody would like to read (`TestSemantics`; `-seed` and `-programs` for others), and with the types that goty infers written in them (`TestAddTypes*`) | `go test ./internal/transpile` |
 | `internal/load` | Loading and type-checking packages with `.gty` files: imports, tests, cgo, changes, errors of `go list` | `go test ./internal/load` |
 | `internal/gofmt`, `internal/diff` | `goty fmt` gives for every `.go` file in `$GOROOT` the same output as gofmt (format, `-s`, diffs, list, errors), and for a sample of them with the other flags; gofmt's own tests | `go test ./internal/gofmt ./internal/diff` |
 | `internal/cover` | The fork of `cover` instruments the packages of the standard library and of `cmd` exactly, byte for byte, as go's tool does, in all three modes | `go test ./internal/cover` |
-| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats | `go test ./internal/driver` |
+| `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types | `go test ./internal/driver` |
 | `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), and breakpoints and steps in it with Delve | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
@@ -256,8 +269,8 @@ code --install-extension goty.vsix
 `go test ./...` runs everything with the conformance sample (about a minute on 4
 cores; somewhat more the first time, while the cache of the suites fills up).
 `-short` skips the slow suites. The fuzzers (`FuzzParserMatchesGoParser`,
-`FuzzApply`, `FuzzTranslate`, `FuzzParseMessage`, `FuzzMapResult`, `FuzzDiff`)
-run for 5 minutes each in CI; locally,
+`FuzzApply`, `FuzzTranslate`, `FuzzAddTypes`, `FuzzParseMessage`, `FuzzMapResult`,
+`FuzzDiff`) run for 5 minutes each in CI; locally,
 `go test -run '^$' -fuzz NAME PACKAGE`.
 
 CI runs `go test ./...` and the tests of the extension on Linux and on Windows,
@@ -280,7 +293,7 @@ longer true, so that the list does not go stale. Some tests of the standard
 library depend on the timing of the machine (`TestDeltaProfile` of
 `net/http/pprof` skips itself if a 20 ms burst leaves no trace in the mutex
 profile); so if go and goty differ in `TestStdPackagesInGOROOT`, both run again,
-goty first, and the difference only counts if it happens again. goty only
+up to three times, and the difference only counts if it happens each time. goty only
 changes what go compiles, so a difference caused by goty always happens again.
 
 ## Known limitations

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum A{A00=match 0{}}")

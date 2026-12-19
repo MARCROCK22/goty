@@ -2,7 +2,9 @@ package lsp
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"goty/internal/diff"
@@ -17,7 +19,8 @@ type textEdit struct {
 
 // formatting answers a textDocument/formatting request for a .gty file,
 // which goty-lsp formats itself, as `goty fmt` does: gopls has a translation
-// of the file, not the file. It reports whether the request was for one.
+// of the file, not the file. It reports whether the request was for one. The
+// caller holds p.editing.
 func (p *proxy) formatting(m message) (bool, error) {
 	uri := gotyDocument(m.Params)
 	if uri == "" {
@@ -38,13 +41,38 @@ func (p *proxy) formatting(m message) (bool, error) {
 			return true, p.respondError(m.ID, err)
 		}
 	}
-	res, err := format.Source(src)
+	typed := src
+	if d != nil {
+		typed = p.inferredTypes(d, src)
+	}
+	res, err := format.Source(typed)
 	if err != nil {
 		return true, p.respondError(m.ID, err)
 	}
 	return true, p.client.writeJSON(map[string]any{
 		"jsonrpc": "2.0", "id": m.ID, "result": lineEdits(string(src), string(res), enc),
 	})
+}
+
+// inferredTypes returns text, that of d, with the types that goty infers and it does
+// not say. It does not wait for the packages: if they are not there yet, the next
+// time the document is formatted they will be.
+func (p *proxy) inferredTypes(d *document, text []byte) (typed []byte) {
+	if !p.isVirtual(d) || !p.types.needs(d) {
+		return text
+	}
+	defer func() {
+		if e := recover(); e != nil { // a bug
+			fmt.Fprintf(p.log, "goty-lsp: adding types to %s: %v\n%s\n", d.goty, e, debug.Stack())
+			typed = text
+		}
+	}()
+	info, _ := p.types.info(d)
+	if info == nil || p.parse(d).Err != nil {
+		return text
+	}
+	pkgs := p.types.module(d).pkgs
+	return pkgs.AddTypes(pkgs.Find(d.goPath), d.goPath)
 }
 
 // respondError answers a request of the editor with an error, with the code

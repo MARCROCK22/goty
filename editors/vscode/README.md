@@ -6,7 +6,8 @@ Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
 - `goty-lsp` (gopls, wrapped) for the `.go` and `.gty` files of the project,
   with a single gopls: diagnostics, hover, go to definition, references, rename,
   completion and the rest of gopls also in `.gty` files, which are formatted
-  with `goty fmt` (on save, as vscode-go does with `.go` files).
+  with `goty fmt` (on save, as vscode-go does with `.go` files): it also writes
+  the types that goty infers, as in `(u User) => u.Name`.
 - The code actions "Convert error check to ?" and "Add the missing cases" (to a
   `match`), and the variants of enums in completion.
 - Debugging of `.gty` files with the debugger of vscode-go (Delve).

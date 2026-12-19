@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package\ns\ntype Shape interface{Area()t}type Square(Square)Area()\x01var(e=if (s){s}else{\"\"}\ne=describe(if e\"\"{}else{Square{}},3))\nfunc describe(s Shape n t){{if {}else },()\nx=()(()({}\ndescribe(if {Square{}}else{}u")

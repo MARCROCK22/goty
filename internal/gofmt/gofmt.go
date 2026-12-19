@@ -62,6 +62,10 @@ const Stdin = "-"
 // A Formatter formats files as its options say. With none of List, Write and
 // Diff it prints the formatted source.
 type Formatter struct {
+	// Types returns src, the contents of a file that is not the standard input,
+	// with the types that goty infers and it does not say. It may be nil.
+	Types func(filename string, src []byte) []byte
+
 	opts    Options
 	rewrite func(*token.FileSet, *ast.File) *ast.File // nil without -r
 }
@@ -146,8 +150,12 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 	if err != nil {
 		return err
 	}
+	text := src
+	if f.Types != nil && info != nil {
+		text = f.Types(filename, src)
+	}
 	// Like gofmt, accept a fragment of a program on stdin only.
-	res, warning, err := f.format(filename, src, info == nil)
+	res, warning, err := f.format(filename, text, info == nil)
 	if err != nil {
 		return err
 	}

@@ -242,7 +242,7 @@ func types[T any](x T) {
 
 func shadow(users []User) {
 	User := 1
-	Map(users, func(u tmpType1) int {
+	Map(users, func(u tmpType1_lambda_typed) int {
 		User := 2
 		return User
 	})
@@ -321,4 +321,4 @@ func branches(l Level, n int) {
 	_ = tmp5
 }
 
-type tmpType1 = User
+type tmpType1_lambda_typed = User

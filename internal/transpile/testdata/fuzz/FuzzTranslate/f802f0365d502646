@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum L{C,A}\nenum S[A.A00]{0(A A),Z )00000000000000000000000000000}0var A=(A0000000000%S.Z 00000000000000000000")

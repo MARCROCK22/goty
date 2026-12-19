@@ -281,12 +281,12 @@ func hidden(x any, n int) Shape {
 	fmt.Println(LevelWarn, ShapeCircle, Level(2))
 	var OptionNone Option[int]
 	if n > 1 {
-		OptionNone = tmpType1{}
+		OptionNone = tmpType1_enum_typed{}
 	} else {
 		OptionNone = OptionSome[int]{Value: n}
 	}
 	fmt.Println(OptionNone)
-	return tmpType2{R: 3}
+	return tmpType2_enum_typed{R: 3}
 }
 
 func hiddenByItself(s Shape) int {
@@ -302,7 +302,7 @@ func hiddenByItself(s Shape) int {
 		ShapeEmpty = Level(2)
 	} else {
 		switch s.(type) {
-		case tmpType3:
+		case tmpType3_enum_typed:
 			ShapeEmpty = LevelInfo
 		default:
 			ShapeEmpty = LevelError
@@ -310,7 +310,7 @@ func hiddenByItself(s Shape) int {
 	}
 	var fmt int
 	switch s.(type) {
-	case tmpType3:
+	case tmpType3_enum_typed:
 		fmt = 1
 	case ShapeCircle, ShapeRect, ShapePolygon:
 		fmt = 2
@@ -320,8 +320,8 @@ func hiddenByItself(s Shape) int {
 	return int(LevelWarn+ShapeEmpty) + fmt
 }
 
-type tmpType1 = OptionNone[int]
+type tmpType1_enum_typed = OptionNone[int]
 
-type tmpType2 = ShapeCircle
+type tmpType2_enum_typed = ShapeCircle
 
-type tmpType3 = ShapeEmpty
+type tmpType3_enum_typed = ShapeEmpty

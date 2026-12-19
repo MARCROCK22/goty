@@ -603,7 +603,7 @@ func (l *lowerer) variant(e ast.Expr, data []code) code {
 	// Shape(ShapeCircle{R: 2})
 	open := gen("(", l.offset(sel.X.End()))
 	end := gen(")", l.offset(e.End()))
-	if l.mode == Editor {
+	if l.mode == Editor && !l.canonical {
 		// The name of the enum has its place in the translation.
 		t := l.types.Info.TypeOf(sel.X)
 		if t != nil && types.Identical(t, use.Enum) {

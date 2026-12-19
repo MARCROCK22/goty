@@ -440,6 +440,12 @@ func TestFormatIfExpr(t *testing.T) {
 		{"if (c) { f() }", "if c {\n\tf()\n}"},
 		{"x := []int{\n\t1,\n\tif c { 2 } else { 3 }, // two or three\n\t100, // a hundred\n}", "x := []int{\n\t1,\n\tif c { 2 } else { 3 }, // two or three\n\t100,                   // a hundred\n}"},
 		{"return if c { a } else { b }", ""},
+		// What is in it needs several lines.
+		{"x := if c { func() int { f(); if d { return 1 }; return 2 }() } else { 1 }",
+			"x := if c {\n\tfunc() int {\n\t\tf()\n\t\tif d {\n\t\t\treturn 1\n\t\t}\n\t\treturn 2\n\t}()\n} else {\n\t1\n}"},
+		{"x := if c { 1 } else if d { f(x => { g(x); return x }) } else { 2 }", ""},
+		{"x := if c { 1 } else if d { 2 } else { f(x => { if x { g() } }) }",
+			"x := if c {\n\t1\n} else if d {\n\t2\n} else {\n\tf(x => {\n\t\tif x {\n\t\t\tg()\n\t\t}\n\t})\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}
@@ -498,6 +504,9 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match s {\n\tA => // why\n\t\t1,\n\t_ => /* no */ 2,\n}", ""},
 		{"x := match s { A => match t { B => 1, _ => 2 }, _ => if c { 3 } else { 4 } }", ""},
 		{"x := match s {\n\tA(a) => f(a)? \"a\" + b,\n\tB    => 1,\n}", ""},
+		// What is in it needs several lines.
+		{"match s { A => { if c { f() } }, B => 1 }", "match s {\n\tA => {\n\t\tif c {\n\t\t\tf()\n\t\t}\n\t},\n\tB => 1,\n}"},
+		{"x := match f(x => { for { } }) { A => 1 }", "x := match f(x => {\n\tfor {\n\t}\n}) {\n\tA => 1,\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

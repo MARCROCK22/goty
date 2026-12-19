@@ -3,6 +3,7 @@ package transpile
 import (
 	"fmt"
 	"go/token"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -74,9 +75,29 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos, what, advice string) (st
 			return strings.TrimPrefix(name, "type "), nil
 		}
 	}
-	name := l.unusedName(l.prefix() + "Type")
+	name := l.aliasName()
 	l.aliases = append(l.aliases, "type "+name+" = "+text)
 	return name, nil
+}
+
+// aliasName returns a name for a type that the translation declares. It has that of
+// the file, because the other files of the package can need one too.
+func (l *lowerer) aliasName() string {
+	var file strings.Builder
+	for _, r := range strings.TrimSuffix(filepath.Base(l.Name), ".gty") {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			file.WriteRune(r)
+		} else {
+			fmt.Fprintf(&file, "_%x_", r)
+		}
+	}
+	for i := 1; ; i++ {
+		name := fmt.Sprintf("%sType%d_%s", l.prefix(), i, &file)
+		if !l.names[name] && l.types.Pkg.Scope().Lookup(name) == nil {
+			l.names[name] = true
+			return name
+		}
+	}
 }
 
 // invalidType is the problem of a type that has errors, which the type checker
@@ -90,6 +111,7 @@ type typeNamer struct {
 	tparams []string  // type parameters that the type can have there, whatever they mean at pos
 	hidden  bool      // some name has another meaning at pos
 	problem string    // why the type has no name, if it does not
+	long    bool      // the type has a literal that takes several lines in the code
 }
 
 func (n *typeNamer) visit(t types.Type) {
@@ -130,11 +152,13 @@ func (n *typeNamer) visit(t types.Type) {
 		n.tuple(t.Params())
 		n.tuple(t.Results())
 	case *types.Struct:
+		n.long = n.long || t.NumFields() > 1
 		for f := range t.Fields() {
 			n.member(f)
 			n.visit(f.Type())
 		}
 	case *types.Interface:
+		n.long = n.long || t.NumExplicitMethods()+t.NumEmbeddeds() > 1
 		for m := range t.ExplicitMethods() {
 			n.member(m)
 			n.visit(m.Type())

@@ -194,3 +194,45 @@ func TestGoplsLambdaEdits(t *testing.T) {
 	s.wait(use)
 	s.stop(served)
 }
+
+// TestGoplsLambdaFormat checks that the types that goty infers are in the code
+// after formatting it.
+func TestGoplsLambdaFormat(t *testing.T) {
+	files := maps.Clone(lambdaFiles)
+	files["opt/opt.gty"] = "package opt\n\nenum Option[T any] { Some(value T); None }\n"
+	files["opts.gty"] = "package main\n\nimport \"example.com/m/opt\"\n\nvar (\n\tone = opt.Option.Some(1)\n\tno opt.Option[User] = opt.Option.None\n)\n"
+	s, served := startGotySession(t, files)
+	use := "use.gty"
+	s.open(use)
+	s.wait(use)
+	if got, want := s.format(use), []string{
+		"return slices.IndexFunc(users, (u User) => u.ID == id)",
+		"slices.SortFunc(users, (a, b User) => cmp.Compare(a.Name, b.Name))",
+		"titles := lib.Map(users, (u User) => u.Title())",
+		`http.HandleFunc("/", (w http.ResponseWriter, r *http.Request) => {`,
+		"nums, err := lib.MapErr(titles, (s string) => {",
+	}; !slices.Equal(got, want) {
+		t.Errorf("formatting changes %q, want %q", got, want)
+	}
+	s.wait(use)
+	if got := s.format(use); len(got) > 0 {
+		t.Errorf("formatting again changes %q", got)
+	}
+
+	// With errors, what is known is there.
+	s.edit(use, "(u User) => u.Title()", "u  => u.Title() + x")
+	s.wait(use, "use.gty:28:x: undefined: x")
+	if got, want := s.format(use), []string{"titles := lib.Map(users, (u User) => u.Title() + x)"}; !slices.Equal(got, want) {
+		t.Errorf("formatting a file with errors changes %q, want %q", got, want)
+	}
+	s.edit(use, " + x)", ")")
+	s.wait(use)
+
+	s.open("opts.gty")
+	s.wait("opts.gty")
+	if got, want := s.format("opts.gty"), []string{"one                  = opt.Option[int].Some(1)", "no  opt.Option[User] = opt.Option[User].None"}; !slices.Equal(got, want) {
+		t.Errorf("formatting enums changes %q, want %q", got, want)
+	}
+	s.wait("opts.gty")
+	s.stop(served)
+}

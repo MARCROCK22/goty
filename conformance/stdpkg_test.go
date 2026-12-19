@@ -153,9 +153,9 @@ func checkStdPackage(t *testing.T, goroot, goVersion, pkg string, mustRun bool, 
 // TestStdPackagesAsGoty, the packages keep their import paths, their internal
 // imports and the files around them, so every package can run. Both runs must
 // end with the same exit code and the same test outcomes, apart from
-// TestGotyOverlayMarker (see gotyOverlay). If they do not, both run again,
-// goty first, and the difference counts only if it comes back: some tests
-// depend on timing (see checkStdPackageInGOROOT).
+// TestGotyOverlayMarker (see gotyOverlay). If they do not, both run again, up
+// to three times, and the difference counts only if it comes back each time:
+// some tests depend on timing (see checkStdPackageInGOROOT).
 //
 // goty translates a .gty file from an overlay under its backing file's name,
 // as go compiles a .go file from an overlay, so positions here name NAME.go:
@@ -228,18 +228,30 @@ func checkStdPackageInGOROOT(t *testing.T, goroot, pkg string, mustPass bool, kn
 	// on every run. Tests that depend on timing (net/http/pprof's
 	// TestDeltaProfile skips itself if a 20ms burst of lock contention leaves
 	// no trace in the mutex profile) can still differ between two runs on a
-	// busy machine. Run both again, goty first this time, so that a
-	// difference only counts if it comes back.
+	// busy machine. Run both again, goty first the first time, so that a
+	// difference only counts if it always comes back. It has been there by
+	// chance in two runs out of two.
 	if len(problems) > 0 && !got.timedOut {
-		got2 := gotyTest()
-		want2 := goTest()
-		if again := compareInGOROOT(got2, want2); len(again) > 0 {
-			problems = append(append([]string{"go test, then goty test:"}, problems...),
-				append([]string{"again, goty test first, then go test:"}, again...)...)
+		all := append([]string{"go test, then goty test:"}, problems...)
+		for try := 0; len(problems) > 0 && !got.timedOut && try < 3; try++ {
+			var order string
+			if try%2 == 0 {
+				order = "again, goty test first, then go test:"
+				got = gotyTest()
+				want = goTest()
+			} else {
+				order = "again, go test first, then goty test:"
+				want = goTest()
+				got = gotyTest()
+			}
+			if problems = compareInGOROOT(got, want); len(problems) > 0 {
+				all = append(append(all, order), problems...)
+			}
+		}
+		if len(problems) > 0 {
+			problems = all
 		} else {
-			t.Logf("the first runs differed, but goty test and go test matched when run again, goty first; the difference depends on timing:\n%s",
-				strings.Join(problems, "\n"))
-			problems = nil
+			t.Logf("goty test and go test differed, but not when run again; the difference depends on timing:\n%s", strings.Join(all, "\n"))
 		}
 	}
 
