@@ -48,6 +48,7 @@ type matchArm struct {
 	patterns []*types.Pattern // an element is nil after an error
 	all      bool             // the pattern has any value
 	variable *ast.Ident       // the pattern, if it is a variable
+	block    *armBlock        // if it is a block that has a value
 }
 
 // match writes statements for e that use its value with to. If e is a
@@ -77,6 +78,9 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 				arm.variable = ast.PatternName(p)
 			}
 			arm.patterns = append(arm.patterns, known)
+		}
+		if a.Body != nil && !stmt {
+			arm.block = l.newArmBlock(a.Body, to)
 		}
 		guards = guards || a.Guard != nil
 		m.arms = append(m.arms, arm)
@@ -661,7 +665,14 @@ func (m *matcher) bind(a *matchArm) {
 func (m *matcher) arm(a *matchArm) {
 	l := m.l
 	switch {
+	case a.block != nil && !a.block.inPlace:
+		l.comments(a.arrow+2, a.Body.Pos())
+		m.callBlock(a)
 	case a.Body != nil:
+		if a.block != nil {
+			defer func(saved *armBlock) { l.arm = saved }(l.arm)
+			l.arm = a.block
+		}
 		l.comments(a.arrow+2, a.Body.Pos())
 		if l.Src[l.offset(a.Body.Lbrace)] != '{' { // after a syntax error
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
@@ -993,7 +1004,12 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 
 // terminates reports whether nothing runs after the arm.
 func (m *matcher) terminates(a *matchArm) bool {
-	if m.stmt || m.isVoid(a) {
+	switch {
+	case a.block != nil:
+		return m.to.returns || a.block.inPlace && len(a.block.last) == 0
+	case m.stmt:
+		return m.l.types.Info.Terminating[a.Arm] && !m.l.reachesEnd(a.Arm)
+	case m.isVoid(a):
 		return m.l.types.Info.Terminating[a.Arm]
 	}
 	return m.to.returns
