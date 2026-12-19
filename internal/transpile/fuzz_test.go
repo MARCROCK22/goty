@@ -120,8 +120,12 @@ func FuzzAddTypes(f *testing.F) {
 			t.Errorf("adding types again to\n%s\ngives\n%s", typed, again)
 		}
 		plain := func(src []byte) string {
-			res, _, err := translate("/src/p.gty", src, transpile.Plain)
-			if err != nil {
+			// Without the type checker's, if it needs none, it is not the same.
+			fset := token.NewFileSet()
+			f := transpile.Parse(fset, "/src/p.gty", src)
+			types, errs := typecheck(f, fset)
+			res, err := f.Translate(transpile.Plain, types)
+			if err != nil || errs != nil {
 				return "error"
 			}
 			return withoutVarTypes(t, res.Go)

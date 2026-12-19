@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -186,6 +187,21 @@ func writeFile(t *testing.T, path, text string) {
 	}
 }
 
+// remove removes a file. On Windows, it waits until nobody is reading it.
+func remove(t *testing.T, path string) {
+	t.Helper()
+	var err error
+	for range 100 {
+		if err = os.Remove(path); err == nil || runtime.GOOS != "windows" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 type obj = map[string]any
 
 func rng(l1, c1, l2, c2 int) obj {
@@ -333,7 +349,7 @@ func TestProxy(t *testing.T) {
 	gopls.expect("textDocument/hover", obj{"textDocument": obj{"uri": clientA}})
 
 	// Without it, the virtual file comes back.
-	os.Remove(aGo)
+	remove(t, aGo)
 	watched = obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(aGo), "type": 3},
 	}}}
@@ -361,7 +377,7 @@ func TestProxy(t *testing.T) {
 		{"uri": uriFromPath(fGo), "type": 2},
 		{"uri": uriFromPath(filepath.Join(dir, "b.go")), "type": 2},
 	}})
-	os.Remove(f)
+	remove(t, f)
 	editor.send(obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(f), "type": 3},
 	}}})
@@ -421,7 +437,7 @@ func TestProxy(t *testing.T) {
 	// With the last virtual file gone, the trigger closes.
 	editor.send(obj{"jsonrpc": "2.0", "method": "textDocument/didClose", "params": obj{"textDocument": obj{"uri": uriFromPath(a)}}})
 	gopls.expect("textDocument/didChange", obj{"textDocument": obj{"uri": uriFromPath(aGo), "version": 0}})
-	os.Remove(a)
+	remove(t, a)
 	editor.send(obj{"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": obj{"changes": []obj{
 		{"uri": uriFromPath(a), "type": 3},
 	}}})
