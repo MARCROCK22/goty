@@ -78,7 +78,7 @@ func TestExamples(t *testing.T) {
 	for _, args := range [][]string{
 		{"vet", "./..."},
 		{"test", "-cover", "./..."},
-		{"fmt", "-l", "."},
+		{"fmt", "-l", "./..."},
 		{"export", "-check", "./mixed/library/geometry"},
 	} {
 		t.Run(args[0], func(t *testing.T) {

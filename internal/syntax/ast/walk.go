@@ -121,7 +121,12 @@ func Walk(v Visitor, node Node) {
 
 	case *CallExpr:
 		Walk(v, n.Fun)
-		walkList(v, n.Args)
+		for i, arg := range n.Args { // goty: with their names
+			if name := n.ArgName(i); name != nil {
+				Walk(v, name)
+			}
+			Walk(v, arg)
+		}
 
 	case *StarExpr:
 		Walk(v, n.X)

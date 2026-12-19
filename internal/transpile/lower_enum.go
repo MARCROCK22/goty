@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"go/token"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -587,8 +586,14 @@ func (l *lowerer) variant(e ast.Expr, data []code) code {
 		if call != nil {
 			pos := call.Lparen + 1
 			for i, arg := range call.Args {
-				c = append(c, l.source(pos, arg.Pos())...)
-				c = append(c, gen(exported(use.Variant.Params()[i])+": ", l.offset(arg.Pos()))...)
+				if name := call.ArgName(i); name != nil {
+					c = append(c, l.source(pos, name.Pos())...)
+					c = append(c, l.capture(func() { l.fieldName(name.Name) })...)
+					c = append(c, l.source(name.Name.End(), arg.Pos())...)
+				} else {
+					c = append(c, l.source(pos, arg.Pos())...)
+					c = append(c, gen(exported(use.Variant.Params()[i])+": ", l.offset(arg.Pos()))...)
+				}
 				c = append(c, data[i]...)
 				pos = arg.End()
 			}
@@ -748,18 +753,4 @@ func (l *lowerer) givesType(call *ast.CallExpr, arg ast.Expr) bool {
 	}
 	f, ok := obj.(*types.Func)
 	return !ok || f.Signature().TypeParams() == nil
-}
-
-// usesIn returns the variants of enums in the source from from to to, those that
-// are not data of others.
-func (l *lowerer) usesIn(from, to token.Pos) []ast.Expr {
-	var list []ast.Expr
-	i := sort.Search(len(l.uses), func(i int) bool { return l.uses[i].Pos() >= from })
-	for ; i < len(l.uses) && l.uses[i].Pos() < to; i++ {
-		if e := l.uses[i]; e.Pos() >= from && e.End() <= to {
-			list = append(list, e)
-			from = e.End()
-		}
-	}
-	return list
 }

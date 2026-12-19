@@ -145,7 +145,15 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 	case *ast.CallExpr:
 		WriteExpr(buf, x.Fun)
 		buf.WriteByte('(')
-		writeExprList(buf, x.Args)
+		for i, arg := range x.Args { // goty: with their names
+			if i > 0 {
+				buf.WriteString(", ")
+			}
+			if name := x.ArgName(i); name != nil {
+				buf.WriteString(name.Name.Name + ": ")
+			}
+			WriteExpr(buf, arg)
+		}
 		if hasDots(x) {
 			buf.WriteString("...")
 		}

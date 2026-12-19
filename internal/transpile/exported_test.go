@@ -29,8 +29,8 @@ func TestExport(t *testing.T) {
 		},
 		{
 			"imports",
-			"package p\n\nimport \"os\" // files\n\nfunc f() (int, error) {\n\treturn len(os.Args) + g()? \"g\", nil\n}\n\nfunc g() (int, error)\n",
-			"package p\n\nimport (\n\t\"fmt\"\n\t\"os\" // files\n)\n\nfunc f() (int, error) {\n\ttmp1, err := g()\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"g: %w\", err)\n\t}\n\treturn len(os.Args) + tmp1, nil\n}\n\nfunc g() (int, error)\n",
+			"package p\n\nimport \"os\" // files\n\nfunc f() (int, error) {\n\treturn x[len(os.Args)] + g()? \"g\", nil\n}\n\nfunc g() (int, error)\n",
+			"package p\n\nimport (\n\t\"fmt\"\n\t\"os\" // files\n)\n\nfunc f() (int, error) {\n\ttmp1 := len(os.Args)\n\ttmp2, err := g()\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"g: %w\", err)\n\t}\n\treturn x[tmp1] + tmp2, nil\n}\n\nfunc g() (int, error)\n",
 		},
 		{
 			"no imports, and a name that hides that of the package",

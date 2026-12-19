@@ -341,6 +341,10 @@ func (p *proxy) handleClient(m message, body []byte) (err error) {
 			if p.isHidden(pathFromURI(documentURI(m.Params))) {
 				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil}) // see goNotification
 			}
+			if answer := p.argNameRequest(m); answer != nil {
+				go func() { p.client.write(p.toClient.rewrite(encode(answer(), nil))) }()
+				return nil
+			}
 			var ok bool
 			var answer any
 			if body, answer, ok = p.mapRequest(m, body); !ok {

@@ -1,0 +1,42 @@
+# The positions of a panic are those of the source, also in an argument that runs before
+# the ones that the code has before it.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+func show(a int, b int = 2, c int = 3) { panic(fmt.Sprint(a, b, c)) }
+
+func fail(n int) int {
+	if n > 0 {
+		panic("fail")
+	}
+	return n
+}
+
+func main() {
+	defer func() {
+		fmt.Println(recover())
+		show(
+			c: 1,
+			a: fail(0),
+		)
+	}()
+	show(
+		c: fail(0),
+		b: fail(1),
+		a: fail(2),
+	)
+}
+-- want/stdout --
+fail
+-- match/stderr --
+^\tpanic: 0 2 1$
+^main\.show\(\.\.\.\)\n\t\$WORK/main\.gty:5\nmain\.main\.func1\(\)\n\t\$WORK/main\.gty:17 
+^main\.fail\(\.\.\.\)\n\t\$WORK/main\.gty:9\nmain\.main\(\)\n\t\$WORK/main\.gty:24 

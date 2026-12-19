@@ -1,0 +1,50 @@
+# The errors about names of arguments are at their place.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- calls.gty --
+package calls
+
+import "strings"
+
+type Doer interface{ Do(n int) }
+
+enum Shape { Rect(w, h int); Dot }
+
+func dial(host string, port int = 80, rest ...int) {}
+
+func two() (string, int) { return "a", 1 }
+
+func calls(d Doer, f func(host string), s Shape) {
+	dial(hots: "a")
+	dial(port: 1)
+	dial("a", host: "b")
+	dial("a", port: 1, port: 2)
+	dial("a", rest: 1)
+	dial(host: 1)
+	dial(host: two())
+	d.Do(n: 1)
+	f(host: "a")
+	strings.Repeat("a", n: 2)
+	_ = len(v: "a")
+	_ = string(s: "a")
+	_ = Shape.Rect(1, d: 2)
+	_ = Shape.Rect(h: 2)
+	_ = match s { Rect(w: w, h: h) => w, Dot => 0 }
+}
+-- want/stderr --
+# example.com/m
+./calls.gty:14:7: dial has no parameter called hots
+./calls.gty:15:14: missing host in call to dial
+./calls.gty:16:12: host has two arguments in call to dial
+./calls.gty:17:21: port has two arguments in call to dial
+./calls.gty:18:12: rest of dial cannot have a name in a call: it can have any number of arguments
+./calls.gty:19:13: cannot use 1 (untyped int constant) as string value in argument to dial
+./calls.gty:20:13: cannot use a name for the 2 values of two()
+./calls.gty:21:7: cannot use a name for an argument here: d.Do is not a declared function or method
+./calls.gty:22:4: cannot use a name for an argument here: f is not a declared function or method
+./calls.gty:23:22: strings.Repeat has no parameter called n
+./calls.gty:23:22: too many errors

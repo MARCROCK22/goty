@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/srcmap"
@@ -40,6 +41,9 @@ type translation struct {
 	names      []changedName // in the order of out
 
 	file *transpile.Source // whose text is src, or nil if it is not
+
+	args     []namedArg // see argNames
+	argsOnce sync.Once
 
 	added []string         // the functions and methods that are only in out
 	marks []transpile.Mark // see missingValue
@@ -190,7 +194,7 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	start, ok1 := shift(t.text.offset(r.Start, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	end, ok2 := shift(t.text.offset(r.End, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	a, b, exact := t.m.OutRange(start, end)
-	if start == end && t.atNameEnd(start) {
+	if start == end && atNameEnd(t.src, start) {
 		// What comes next in the translation can be something else.
 		if _, after, ok := t.m.OutRange(start-1, start); ok {
 			a, b, exact = after, after, true
@@ -212,20 +216,26 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	return textRange{Start: t.out.position(a, enc), End: t.out.position(b, enc)}, exact && ok1 && ok2
 }
 
-// atNameEnd reports whether off is the end of a name in src, or of the dot before
+// atNameEnd reports whether off is the end of a name in text, or of the dot before
 // one that somebody is going to write.
-func (t *translation) atNameEnd(off int) bool {
-	inName := func(i int) bool { return i >= 0 && i < len(t.src) && isNameByte(t.src[i]) }
-	return (inName(off-1) || off > 0 && t.src[off-1] == '.') && !inName(off)
+func atNameEnd(text []byte, off int) bool {
+	inName := func(i int) bool { return i >= 0 && i < len(text) && isNameByte(text[i]) }
+	return (inName(off-1) || off > 0 && off <= len(text) && text[off-1] == '.') && !inName(off)
 }
 
 // toText maps a range of gopls's text to the editor's.
 func (t *translation) toText(r textRange, enc encoding) (textRange, bool) {
 	from, to := t.out.offset(r.Start, enc), t.out.offset(r.End, enc)
 	a, b, exact := t.m.SrcRange(from, to)
+	if from == to && atNameEnd(t.out.text, from) {
+		if _, after, ok := t.m.SrcRange(from-1, from); ok { // and not what comes next in the translation
+			a, b, exact = after, after, true
+		}
+	}
 	if n := t.nameIn(from, to); n != nil {
 		a, b, exact = n.src, n.srcEnd, true
-	} else if i := slices.IndexFunc(t.marks, func(m transpile.Mark) bool { return m.Out == from }); i >= 0 && from == to && !exact {
+	} else if i := slices.IndexFunc(t.marks, func(m transpile.Mark) bool { return m.Out == from }); i >= 0 && from == to {
+		// The name of the argument, which the translation does not have, can be before it.
 		if _, ok := t.missingValue(t.marks[i].Src); ok {
 			a, b, exact = t.marks[i].Src, t.marks[i].Src, true
 		}

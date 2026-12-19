@@ -45,6 +45,9 @@ func TestGoplsSame(t *testing.T) {
 		{"string without values", "var zzs = $\"a\"\n", "zzv := $\"n\"\n\t_ = zzv"},
 		{"string in a call", "func zzname(a int) { show($\"a {a} b\") }\n", "show($\"xd: {n}\\n\")"},
 		{"defaults", "func zzconnect(host string, port int = 80) {}\n", "zzconnect(\"a\")"},
+		{"names", "func zzconnect(host string, port int = 80, tls bool = false) {}\n", "zzconnect(tls: n > 1, host: \"a\")"},
+		{"names of Go", "", "_, _ = p.Move(dy: n, dx: 1)"},
+		{"names of data", "enum zzShape { ZZRect(zzw, zzh float64), ZZEmpty }\n", "zzv := zzShape.ZZRect(zzh: 1, zzw: 2)\n\t_ = zzv"},
 		// Unfinished code.
 		{"match without a value", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match zzLevel.ZZInfo {\n\t\tZZDebug => ,\n\t}\n\t_ = zzv"},
 		{"match without arms", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match zzLevel.ZZInfo {}\n\t_ = zzv"},
@@ -54,6 +57,8 @@ func TestGoplsSame(t *testing.T) {
 		{"string without its end", "", "zzv := $\"a {n\n\t_ = zzv"},
 		{"string with an unfinished value", "", "zzv := $\"a {p.}\"\n\t_ = zzv"},
 		{"lambda without body", "func zzf(zzg func(int) int) {}\n", "zzf((zza) => )"},
+		{"name without a value", "func zzf(zza, zzb int) {}\n", "zzf(1, zzb: )"},
+		{"name that is not there", "func zzf(zza, zzb int) {}\n", "zzf(1, zzc: 2)"},
 		{"default without a value", "func zzf(zza int, zzb int = ) {}\n", "zzf(1)"},
 		{"enum without variants", "enum zzShape {}\n", ""},
 		{"enum without types", "enum zzShape {\n\tZZCircle(zzr)\n\tZZEmpty(\n}\n", ""},
@@ -80,6 +85,10 @@ func TestGoplsSame(t *testing.T) {
 		{"call with ?", "", "zzv := HERE?\n\t_ = zzv", ""},
 		{"message of ?", "func zzopen() error { return nil }\n", "zzopen()? HERE\n\t_ = 0", ""},
 		{"argument of a call with defaults", "func zzf(zza any, zzb int = 2) {}\n", "zzf(HERE)\n\t_ = 0", ""},
+		{"argument with a name", "func zzf(zza any, zzb int = 2) {}\n", "zzf(zza: HERE)\n\t_ = 0", ""},
+		{"argument with a name before another", "func zzf(zza, zzb any) {}\n", "zzf(zzb: HERE, zza: n)\n\t_ = 0", ""},
+		{"argument with a name after another", "func zzf(zza, zzb any) {}\n", "zzf(zzb: n, zza: HERE)\n\t_ = 0", ""},
+		{"data with a name", "enum zzShape { ZZRect(zzw, zzh any), ZZEmpty }\n", "zzv := zzShape.ZZRect(zzh: HERE, zzw: 1)\n\t_ = zzv", ""},
 		{"data of a variant", "enum zzShape { ZZCircle(zzr any), ZZEmpty }\n", "zzv := zzShape.ZZCircle(HERE)\n\t_ = zzv", ""},
 	}
 	valuePlaces := []string{"p.|", "p.N|", "p.Next.|", "p.X|", "p.Next.Mo|", "strings.|", "strings.To|", "other.|", "os.Std|", "fmt.|", "fmt.Spr|", "Poi|", "err.|", "other.Format(|)", "int(p.|)", "list[p.|]", "target(p, |)", "Point{N|}", "slices.So|"}

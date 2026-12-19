@@ -306,7 +306,7 @@ that does the same.
 
 16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [x] **Default parameters** (issue #43, PR #48).
-18. [ ] **Named arguments** (issue #44).
+18. [x] **Named arguments** (issue #44, PR #50).
 19. [ ] **`goty export -o`** (issue #46).
 20. [ ] **Converting `Printf` and the like** (issue #47).
 
@@ -641,3 +641,20 @@ that does the same.
   the name that it has in the source, and adds its import if it has none. The test found
   that code that is not finished could hide the rest of the file too: a variant without its
   `)`, a branch or an arm without a value, and a message without its last quote.
+- 2026-12-19: milestone 18, names of arguments. The names are the ones of the declaration,
+  so they work with the functions of `.go` files and of the standard library, and not with
+  a variable or a method of an interface, whose type has none that matter. The arguments
+  are evaluated as they are written, so a call in another order can need variables before
+  it, and the random programs have such calls in every place. goty-lsp answers itself what
+  an editor asks at a name, because it is not in the translation. `TestGoplsSame` found the
+  mistake of the milestone in the editor: in `f(b: p.|, a: n)` what was completed went next
+  to `n`, which is what follows in the translation. A check of the examples did not look in
+  their directories, so `goty fmt` had never been compared with them; only the new ones were
+  wrong.
+- 2026-12-19: the review of milestone 18 found seven mistakes. The important one was older:
+  `len`, `cap`, `max` and the like were not taken for calls, so `f(b: pop(&q), a: len(q))`
+  read the length before the `pop`, and so did `len(q) + pop(&q)?`; now the random programs
+  ask how much has run. The methods of an enum with data did not accept names, because its
+  type is an interface, nor did the editor know their default values. `goty fmt` took twice
+  the time for each call with names in another. The rest were places of the editor with a
+  missing value, and comments next to the `:` that `goty export` lost.

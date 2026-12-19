@@ -160,7 +160,7 @@ func (check *Checker) addDefaults(call *ast.CallExpr, fn *Func, sig *Signature, 
 }
 
 // defaultOperand returns the operand for d, the default value of param, a parameter of
-// sig, in call.
+// sig, in call. d is nil if the declaration has none, an error.
 func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var, d *DefaultValue) *operand {
 	arg := &operand{mode_: value, typ_: param.typ}
 	arg.expr = &ast.BadExpr{From: call.Rparen, To: call.Rparen}
@@ -169,7 +169,7 @@ func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var, d *DefaultVa
 	}
 	// The type is one such as []T, or type ID[T any] int, which is known when T is.
 	arg.typ_ = Typ[UntypedNil]
-	if basic, ok := param.typ.Underlying().(*Basic); ok && d.Value != nil {
+	if basic, ok := param.typ.Underlying().(*Basic); ok && d != nil && d.Value != nil {
 		arg.mode_, arg.val = constant_, d.Value
 		switch info := basic.info; {
 		case info&IsBoolean != 0:

@@ -24,13 +24,28 @@ import (
 // defaults are the changes in the code that is copied, in the order of the
 // source.
 type defaults struct {
-	removed []span // " = 80"
-	calls   []*ast.CallExpr
-	used    map[*ast.FuncDecl][]*ast.Field // those with a default value that has names
+	edits []edit
+	calls []*ast.CallExpr                // those that get some after their last argument
+	used  map[*ast.FuncDecl][]*ast.Field // those with a default value that has names
 }
 
 // A span is the source from from to to.
 type span struct{ from, to token.Pos }
+
+// An edit is something that Go does not have, such as " = 80" in the declaration of a
+// parameter or "port: " before an argument.
+type edit struct {
+	span
+	// values takes its place: those of the parameters before the one of the
+	// argument that do not have one, after prev.
+	values []*types.DefaultValue
+	prev   token.Pos
+	// missing is the value of the argument, if the source of an Editor translation
+	// does not have it yet: see rest.
+	missing ast.Expr
+	// comments are those inside it, if the translation has them.
+	comments []comment
+}
 
 // inspectDefaults looks for default values in f, a parameter of the function
 // around it in stack.
@@ -39,7 +54,7 @@ func (l *lowerer) inspectDefaults(stack []ast.Node, f *ast.Field) {
 		return
 	}
 	l.needTypes()
-	l.defaults.removed = append(l.defaults.removed, span{f.Type.End(), f.Default.Value.End()})
+	l.defaults.edits = append(l.defaults.edits, edit{span: span{f.Type.End(), f.Default.Value.End()}})
 	i := slices.IndexFunc(stack, func(n ast.Node) bool { _, ok := n.(*ast.FuncDecl); return ok })
 	if i < 0 || !hasNames(f.Default.Value) { // the first one is an error
 		return
@@ -65,11 +80,13 @@ func hasNames(e ast.Expr) bool {
 
 // inspectCall looks for arguments that call does not have.
 func (l *lowerer) inspectCall(call *ast.CallExpr) {
-	if l.types == nil || l.types.Info.Defaults[call] == nil || l.lacks(call.Rparen, ')') {
+	if l.types == nil {
 		return
 	}
-	l.defaults.calls = append(l.defaults.calls, call)
-	for _, d := range l.types.Info.Defaults[call] {
+	if l.trailing(call) != nil && !l.lacks(call.Rparen, ')') {
+		l.defaults.calls = append(l.defaults.calls, call)
+	}
+	for _, d := range l.types.Info.DefaultsOf(call) {
 		if d.Expr != nil {
 			ast.Inspect(d.Expr, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok {
@@ -84,11 +101,35 @@ func (l *lowerer) inspectCall(call *ast.CallExpr) {
 }
 
 func (l *lowerer) sortDefaults() {
+	slices.SortFunc(l.defaults.edits, func(x, y edit) int { return cmp.Compare(x.from, y.from) })
 	slices.SortFunc(l.defaults.calls, func(x, y *ast.CallExpr) int { return cmp.Compare(x.Rparen, y.Rparen) })
 }
 
-// hasDefaults reports whether the file declares or uses default values.
-func (l *lowerer) hasDefaults() bool { return l.defaults.removed != nil || l.defaults.calls != nil }
+// hasDefaults reports whether the file declares or uses default values, or has names of
+// arguments.
+func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defaults.calls != nil }
+
+// edited returns the code that takes the place of e.
+func (l *lowerer) edited(e edit) code {
+	end := l.rest(e.missing)
+	for _, c := range e.comments {
+		end = append(append(end, l.source(c.from, c.to)...), gen(" ", l.offset(c.to))...)
+	}
+	if e.values == nil {
+		return end
+	}
+	var args strings.Builder
+	for _, d := range e.values {
+		args.WriteString(l.defaultValue(d, e.from))
+		args.WriteString(",")
+		if l.mode == Plain && strings.Contains(string(l.Src[l.offset(e.prev):l.offset(e.from)]), "\n") {
+			args.WriteString("\n") // the arguments have their own lines
+		} else {
+			args.WriteString(" ")
+		}
+	}
+	return append(gen(args.String(), l.offset(e.from)), end...)
+}
 
 // copied returns the code from from to to as it is in the source, with the
 // arguments that the calls do not have.
@@ -124,7 +165,7 @@ func (l *lowerer) defaultArgs(call *ast.CallExpr) code {
 			end = ",\n" // the arguments have their own lines
 		}
 	}
-	for i, d := range l.types.Info.Defaults[call] {
+	for i, d := range l.trailing(call) {
 		if i > 0 {
 			args.WriteString(", ")
 		}

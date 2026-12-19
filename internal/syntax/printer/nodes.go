@@ -277,7 +277,7 @@ func (p *printer) exprList(prev0 token.Pos, list []ast.Expr, depth int, mode exp
 			p.expr(pair.Key)
 			p.setPos(pair.Colon)
 			p.print(token.COLON, vtab)
-			p.expr(pair.Value)
+			p.expr0(pair.Value, depth) // goty: depth, which is not 1 in a call
 		} else {
 			p.expr0(x, depth)
 		}
@@ -836,7 +836,7 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 		p.expr(x.Key)
 		p.setPos(x.Colon)
 		p.print(token.COLON, blank)
-		p.expr(x.Value)
+		p.expr0(x.Value, depth) // goty: depth, which is not 1 in a call
 
 	case *ast.StarExpr:
 		const prec = token.UnaryPrec
@@ -1032,7 +1032,7 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 				p.print(token.COMMA, formfeed)
 			}
 		} else {
-			p.exprList(x.Lparen, x.Args, depth, commaTerm, x.Rparen, false)
+			p.exprList(x.Lparen, p.withNames(x), depth, commaTerm, x.Rparen, false) // goty:
 		}
 		p.setPos(x.Rparen)
 		p.print(token.RPAREN)
@@ -1870,7 +1870,7 @@ func (p *printer) nodeSize(n ast.Node, maxSize int) (size int) {
 	// in RawFormat
 	cfg := Config{Mode: RawFormat}
 	var counter sizeCounter
-	if err := cfg.fprint(&counter, p.fset, n, p.nodeSizes); err != nil {
+	if err := cfg.fprint(&counter, p.fset, n, p.nodeSizes, p.namedArgs); err != nil { // goty:
 		return
 	}
 	if counter.size <= maxSize && !counter.hasNewline {

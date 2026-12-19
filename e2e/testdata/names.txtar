@@ -1,0 +1,145 @@
+# The arguments of a call can have the names of the parameters, in any order. What they
+# do, they do it in the order of the source.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+import "fmt"
+
+enum Shape { Circle(r float64); Rect(w, h float64) }
+
+func (s Shape) String() string {
+	return match s {
+		Circle(r) => $"circle {r}",
+		Rect(w, h) => $"rect {w}x{h}",
+		nil => "nothing",
+	}
+}
+
+// Grow returns the shape with another size.
+func (s Shape) Grow(by float64, round bool = false) Shape {
+	return match s {
+		Circle(r) => Shape.Circle(r * by),
+		Rect(w, h) => if round { Shape.Circle(h * by) } else { Shape.Rect(w * by, h * by) },
+		nil => nil,
+	}
+}
+
+// Draw says what it draws.
+func Draw(s Shape, x int = 0, y int = 0, color string = black) { fmt.Println(s, x, y, color) }
+
+const black = "black"
+-- shapes/pen.go --
+package shapes
+
+// A Pen is from a Go file.
+type Pen struct{ Width int }
+
+// Line returns the cost of a line.
+func (p *Pen) Line(from, to int, price float64) float64 { return float64((to-from)*p.Width) * price }
+
+// Max returns the one that is not less.
+func Max[T any](a, b T, less func(a, b T) bool) T {
+	if less(a, b) {
+		return b
+	}
+	return a
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"example.com/m/shapes"
+)
+
+func step(name string, value int = 1) int {
+	fmt.Print(name, " ")
+	return value
+}
+
+func sub(a, b int, c int = 0) int { return a - b - c }
+
+func parse(text string, base int = 10) (int, error) {
+	if text == "" {
+		return 0, errors.New("no text")
+	}
+	return base + len(text), nil
+}
+
+var (
+	first         = sub(b: step("b", 2), a: step("a", 1))
+	number, isBad = parse(base: step("base"), text: fmt.Sprint(step("text")))
+)
+
+func use(c *shapes.Pen) error {
+	fmt.Println(c?.Line(price: 0.5, to: 10, from: step("from")))
+	n := parse(base: step("base", 16), text: "abc")?
+	fmt.Println(n)
+	if sub(b: step("b"), a: step("a")) == 0 && sub(c: step("c"), b: 0, a: step("a")) == 0 {
+		fmt.Println("both")
+	}
+	defer fmt.Println(sub(b: step("b", 5), a: step("a", 7)))
+	_ = parse(base: step("base"), text: "")?
+	return nil
+}
+
+// The built-in functions are calls too: the queue has another length after a pop.
+type queue []int
+
+func (q *queue) pop() int { v := (*q)[0]; *q = (*q)[1:]; return v }
+
+func (q *queue) try() (int, error) { return q.pop(), nil }
+
+func send(count, item int, most int = 0) { fmt.Println("count", count, "item", item, "most", most) }
+
+func order() error {
+	q := queue{7, 8, 9}
+	send(item: q.pop(), count: len(q))
+	send(most: max(q[0], 1), item: q.pop(), count: len(q))
+	q = queue{7, 8, 9}
+	fmt.Println(len(q), q.try()?, len(q), max(len(q), 1) + q.try()?)
+	return nil
+}
+
+func main() {
+	fmt.Println(order())
+	fmt.Println(shapes.Shape.Rect(1, 2).Grow(round: true, by: 3), shapes.Shape.Rect(1, 2).Grow(by: 3))
+	fmt.Println(first, number, isBad)
+	shapes.Draw(shapes.Shape.Rect(h: 1, w: 2), color: "red")
+	shapes.Draw(color: "red", y: 3, s: shapes.Shape.Circle(r: 1))
+	fmt.Println(shapes.Max(less: (a, b) => a < b, b: step("b", 3), a: step("a", 4)))
+	fmt.Println(strings.Repeat(count: 3, s: "ab"), strings.ReplaceAll("aXbX", new: "-", old: "X"))
+	fmt.Fprintln(os.Stdout, use(&shapes.Pen{2}))
+	fmt.Println($"{sub(b: step("b"), a: step("a"))}")
+	for i := range sub(b: step("b"), a: step("a", 3)) {
+		fmt.Println(i)
+	}
+}
+-- want/stdout --
+b a base text count 2 item 7 most 0
+count 1 item 8 most 8
+3 7 2 10
+<nil>
+circle 6 rect 3x6
+-1 2 <nil>
+rect 2x1 0 0 red
+circle 1 0 3 red
+b a 4
+ababab a-b-
+from 9
+base 19
+b a c a both
+b a base 2
+no text
+b a 0
+b a 0
+1

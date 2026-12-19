@@ -316,6 +316,12 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 		return nil
 	}
 
+	if call != nil && call.Names != nil {
+		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", v.usage()))
+		m.data(call.Args, nil, nil)
+		return nil
+	}
+
 	if c, _ := v.obj.(*Const); c != nil {
 		if !isValid(c.typ) || c.val.Kind() == constant.Unknown {
 			return nil

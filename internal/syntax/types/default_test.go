@@ -108,6 +108,8 @@ func checkDefaults(t *testing.T, src string) (checkedFile, []string) {
 			Uses:     make(map[*ast.Ident]types.Object),
 			Scopes:   make(map[ast.Node]*types.Scope),
 			Defaults: make(map[*ast.CallExpr][]*types.DefaultValue),
+
+			Arguments: make(map[*ast.CallExpr][]types.Argument),
 		}
 		var errs []string
 		conf := types.Config{

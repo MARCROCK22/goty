@@ -267,6 +267,27 @@ func dg[T any](v T, given int, n uint8 = 'a' - 95, list []T = nil) T {
 	return append(list, v)[0]
 }
 
+// nf, nm and ng are for calls whose arguments have names. set has a bit for each
+// parameter with a default value that has an argument.
+func nf(id, a, b int, x int = Lim + 2, s string = "nf", p *Nd = nil, set int = 0, rest ...int) int {
+	check(set&1 != 0 || x == 9, set&2 != 0 || s == "nf", set&4 != 0 || p == nil)
+	return t(id, a) - 2*b + 3*x + len(s) + sum(rest...)
+}
+
+func (s *S) nm(a int, f func(int) int, l L = Lb, set int = 0) int {
+	check(set&1 != 0 || l == 1)
+	say("nm", a, l)
+	return f(a) - s.f
+}
+
+func ng[T any](v T, f func(T) T, n uint8 = 3, list []T = nil, set int = 0) (T, error) {
+	check(set&1 != 0 || n == 3, set&2 != 0 || list == nil)
+	if n == 5 {
+		return v, &E{5}
+	}
+	return f(append(list, v)[0]), nil
+}
+
 const (
 	Lim = 7
 	Lb  = L.B
@@ -753,6 +774,9 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("<-c(%d, %s)", g.call(), i()) },
 		1, func() string { return fmt.Sprintf("sum(%s, %s, %s)", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("min(%s, %s)", i(), i()) },
+		4, func() string { // the calls that ran before
+			return pick[string](g, 2, "(len(log)&7)", 1, "max(len(log)&3, "+i()+")", 1, "int(real(complex(float64(len(log)&3), 1)))")
+		},
 		1, func() string { return fmt.Sprintf("int(float64(%s))", i()) },
 		1, func() string { return fmt.Sprintf("any(%s).(int)", i()) },
 		1, func() string { return fmt.Sprintf("ptr(%d).m(%s)", g.call(), i()) },
@@ -771,7 +795,67 @@ func (g *generator) int(d int) string {
 		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
 		4, func() string { return g.defaults(d) },
+		6, func() string { return g.named(d) },
 		1, func() string { return fmt.Sprintf("(%s ?? &Nd{v: %s}).add(%s)", g.node(d-1), i(), i()) },
+	)
+}
+
+// named returns a call with names for its arguments, in any order.
+func (g *generator) named(d int) string {
+	i := func() string { return g.int(d - 1) }
+	f := func() string { return g.lambdaOf(1, i) }
+	// args returns the arguments for the parameters of list, each one the name, " "
+	// and the argument. Those that are optional begin with "?".
+	args := func(list ...string) string {
+		first := 0 // how many have no name
+		for first < len(list) && list[first][0] != '?' && g.IntN(3) == 0 {
+			first++
+		}
+		var all, named []string
+		set := 0
+		for i, arg := range list {
+			arg, optional := strings.CutPrefix(arg, "?")
+			name, value, _ := strings.Cut(arg, " ")
+			bit := 0
+			if optional {
+				if g.IntN(2) == 0 {
+					continue
+				}
+				for _, arg := range list[:i] {
+					if arg[0] == '?' {
+						bit++
+					}
+				}
+				set |= 1 << bit
+			}
+			if i < first {
+				all = append(all, value)
+			} else {
+				named = append(named, name+": "+value)
+			}
+		}
+		if set != 0 {
+			named = append(named, fmt.Sprintf("set: %d", set))
+		}
+		g.Shuffle(len(named), func(i, j int) { named[i], named[j] = named[j], named[i] })
+		return "(" + strings.Join(append(all, named...), []string{", ", ",\n"}[g.IntN(2)]) + []string{")", ",)", ",\n)"}[g.IntN(3)]
+	}
+	return pick[string](g,
+		6, func() string {
+			return "nf" + args(fmt.Sprint("id ", g.call()), "a "+i(), "b "+i(), "?x "+i(), "?s "+g.text(d), "?p "+g.node(d-1))
+		},
+		3, func() string {
+			return fmt.Sprintf("ptr(%d).nm", g.call()) + args("a "+i(), "f "+f(), fmt.Sprintf("?l l(%d, %s)", g.call(), i()))
+		},
+		1, func() string {
+			return fmt.Sprintf("Sh.Re(%s, h: %s).Size()", i(), i())
+		},
+		2, func() string {
+			return fmt.Sprintf("Sh.Re(h: %s, w: %s).Size()", i(), i())
+		},
+		g.ifTry(3), func() string {
+			return "ng" + args("v "+i(), "f "+f(), "?n "+[]string{"4", "5"}[g.IntN(2)], "?list xs") + "?"
+		},
 	)
 }
 

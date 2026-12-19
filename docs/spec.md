@@ -48,8 +48,8 @@ The examples below show the translation without directives and laid out by gofmt
 
 A statement with goty's syntax often becomes several, but it does the same
 things in the same order as if Go had that syntax. Go fixes the order of function
-calls, method calls, receive operations and the operands of `&&` and `||`; in
-goty, the expressions of its own are in that order too, from left to right, and
+calls, also of built-in functions such as `len`, method calls, receive operations
+and the operands of `&&` and `||`; in goty, the expressions of its own are in that order too, from left to right, and
 evaluate only the parts they need. When such an expression has to move out of
 its statement to the lines before it, what comes before it in that order moves
 too, into variables `tmp1`, `tmp2`...; and if it is in the right operand of `&&`
@@ -535,7 +535,8 @@ Connect("localhost", 8080)               // waits for 5 seconds
 Connect("localhost", 8080, time.Minute)
 ```
 
-A call can leave out the last arguments if their parameters have a default value.
+A call can leave out the last arguments if their parameters have a default value, and, if it
+gives [names to the others](#names-of-arguments), any of them.
 
 ### Syntax
 
@@ -563,14 +564,15 @@ ParameterDecl = /* those of Go */ | identifier Type "=" Expression .
   parameter, but it can have one: `list []T = nil`.
 - All the parameters after one with a default value need one too, but for a final `...`,
   which can already be missing and cannot have one.
-- A call can leave out arguments from the last one, and not one in the middle. With a final
-  `...`, the arguments for it need all the others before them. `f(g())`, where `g` has
+- A call can leave out arguments from the last one. To leave out one in the middle, those
+  after it need [their names](#names-of-arguments). With a final `...`, the arguments for it
+  need all the others before them. `f(g())`, where `g` has
   several results, and `f(list...)` have to give them all.
 - The call has to name the function or the method: `Connect(...)`, `net.Connect(...)`,
   `conn.Close(...)`, `Make[int](...)`. The type of a function does not have its default
   values, as in Go it has no names of parameters that matter: in a variable,
-  `connect := Connect`, in a field, as an argument or behind an interface it needs all its
-  arguments.
+  `connect := Connect`, in a field, as an argument, in a method expression such as
+  `(*Conn).Close` or behind an interface it needs all its arguments.
 - Every `.gty` file can leave them out, of functions in any file, package or module. A `.go`
   file has to give them all.
 
@@ -623,6 +625,117 @@ them. A default value is not a block.
 In a debugger, the function has its values as any other argument. In the editor, hovers and
 the help for the arguments of a call show the default values, and there are no errors or
 hints about the arguments that goty adds.
+
+## Names of arguments
+
+```go
+func Connect(host string, port int = 80, wait time.Duration = 5*time.Second) (*Conn, error) { ... }
+
+Connect("localhost", wait: time.Minute)       // port 80
+Connect(host: "localhost", port: 8080)
+strings.Repeat("-", count: 20)
+Shape.Rect(width: 2, height: 3)
+```
+
+An argument can have before it the name of its parameter. Then it is for that one, whatever
+its place is, and the parameters before it can be missing if they have a [default
+value](#default-values-of-parameters).
+
+### Syntax
+
+```ebnf
+Arguments = /* those of Go */ | "(" ArgumentList [ "," ] ")" .
+ArgumentList = Expression { "," Expression } { "," NamedArgument } | NamedArgument { "," NamedArgument } .
+NamedArgument = identifier ":" Expression .
+```
+
+- The arguments without a name come first, in the order of the parameters. After one with a
+  name, all have one.
+- An argument with a name is one value: not `list...`, nor the results of a call that has
+  several.
+
+`goty fmt` gives them the form of the fields of a composite literal.
+
+### Type and value
+
+- The call has to name a declared function or a method: `Connect(...)`, `net.Connect(...)`,
+  `conn.Close(...)`, `Make[int](...)`. It can be in any file, package or module, in `.go`
+  files and in the standard library too, because the name is the one that the parameter has
+  in its declaration. The type of a function says nothing about the names, so there are none
+  in the call of a variable, a field, an argument, a function literal, a method expression
+  such as `(*Conn).Close` or a method of an interface. The methods of an enum with data are
+  declared, so they do have them. There are none for built-in functions, conversions, and the
+  functions of C in cgo.
+- The [data of a variant](#enums-with-data) of an enum have names in the same way. All of
+  them are still necessary. In the patterns of a [`match`](#match), the data go in order,
+  without names.
+- Each parameter gets one argument. The last one of a variadic function cannot have a name,
+  since it can get any number of them.
+- The arguments are evaluated in the order in which the call has them, not in the one of the
+  parameters.
+- The type parameters that a call leaves out are inferred as if the arguments were in the
+  order of the parameters.
+
+A parameter of an exported function that gets another name breaks the calls of other
+packages that use it, as a field does.
+
+### Translation
+
+The names go away, and each argument goes to the place of its parameter, with the [default
+values](#default-values-of-parameters) of those that are missing:
+
+```go
+Connect("localhost", wait: time.Minute)
+Connect(port: 8080, host: "localhost")
+```
+```go
+Connect("localhost", 80, time.Minute)
+Connect("localhost", 8080, 5*time.Second)
+```
+
+If another place changes the [order](#order) in which things happen, what would come too
+late goes to a variable before the statement:
+
+```go
+draw(y: next(), x: next())
+```
+```go
+tmp1 := next()
+draw(next(), tmp1)
+```
+
+The data of a variant become the fields of its composite literal, with their names.
+
+A package with names of arguments is type-checked.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `an argument without a name cannot come after one with a name` | |
+| `what comes before the : of an argument must be the name of a parameter` | In `f(a.b: 1)`. |
+| `missing the value of the argument` | In `f(a: )`. |
+| `an argument with ... cannot have a name` | |
+| `f has no parameter called x` | |
+| `x has two arguments in call to f` | |
+| `missing x in call to f` | It has no default value. |
+| `x of f cannot have a name in a call: it can have any number of arguments` | |
+| `cannot use a name for the 2 values of g()` | |
+| `cannot use a name for an argument here: ...` | What it calls is not a declared function or method. |
+| `E.V has no x: ...`, `E.V has two values for x`, `missing x in E.V: ...` | With the data of a variant. |
+
+### Coverage
+
+The calls have the positions of the source. The names are not code that runs.
+
+### Debugger and editor
+
+In a debugger, the function has its arguments where they always are. In the editor, the name
+of an argument is the parameter: hover shows it, "Go to Definition" goes to it, references
+finds the names too, and a new name for the parameter changes them in all the `.gty` files.
+Completion offers the names of the parameters that a call does not have yet, and the help for
+the arguments shows the one of the name. There are no hints for arguments that have their
+name already.
 
 ## Enums
 
@@ -707,8 +820,8 @@ If some variant has data, the enum is an interface that only its variants
 implement:
 
 - `Shape.Circle(2)` is a value of type `Shape`, with its data in the order of the
-  declaration. All of them are necessary. A variant without data has no
-  parentheses: `Shape.Empty`.
+  declaration, or [with their names](#names-of-arguments): `Shape.Rect(h: 2, w: 1)`. All of
+  them are necessary. A variant without data has no parentheses: `Shape.Empty`.
 - The zero value of the type is `nil`, which is none of its variants.
 - The package of the enum can declare methods for it, in `.gty` files that are
   not tests. Their receiver is not a pointer. They are called on any value of the

@@ -175,6 +175,26 @@ func (a *alignment) add(size int) {
 	}
 }
 
+// withNames returns the arguments of a call with their names, as the elements of a
+// composite literal with their keys, which are printed in the same way. They are
+// always the same nodes for a call, so that nodeSize remembers their sizes.
+func (p *printer) withNames(x *ast.CallExpr) []ast.Expr {
+	if x.Names == nil {
+		return x.Args
+	}
+	if list, ok := p.namedArgs[x]; ok {
+		return list
+	}
+	list := slices.Clone(x.Args)
+	for i := range list {
+		if name := x.ArgName(i); name != nil {
+			list[i] = &ast.KeyValueExpr{Key: name.Name, Colon: name.Colon, Value: list[i]}
+		}
+	}
+	p.namedArgs[x] = list
+	return list
+}
+
 // paramDefault prints the default value of a parameter, after its type. Its operators
 // have the spaces that they would have in the arguments of a call.
 func (p *printer) paramDefault(d *ast.Default) {

@@ -199,6 +199,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 		return statement
 
 	case typexpr:
+		check.noArgNames(call, "a conversion has no parameters with names") // goty:
 		// conversion
 		check.nonGeneric(nil, x)
 		if !x.isValid() {
@@ -239,6 +240,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 	case builtin:
 		// no need to check for non-genericity here
 		id := x.id
+		check.noArgNames(call, "the parameters of a built-in function have no names") // goty:
 		if !check.builtin(x, call, id) {
 			x.invalidate()
 		}
@@ -314,8 +316,14 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 
 	// evaluate arguments
 	args, atargs := check.genericExprList(call.Args)
-	args = check.addDefaults(call, fn, sig, args) // goty:
-	sig = check.arguments(call, sig, targs, xlist, args, atargs)
+	if call.Names == nil { // goty:
+		args = check.addDefaults(call, fn, sig, args)
+		sig = check.arguments(call, sig, targs, xlist, args, atargs)
+	} else if args, atargs, ok := check.nameArgs(call, fn, sig, args, atargs); ok {
+		sig = check.arguments(call, sig, targs, xlist, args, atargs)
+	} else {
+		check.giveLambdas(call, sig, targs, args)
+	}
 
 	if wasGeneric && sig.TypeParams().Len() == 0 {
 		// Update the recorded type of call.Fun to its instantiated type.

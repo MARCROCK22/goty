@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"encoding/json"
 	goast "go/ast"
 	goparser "go/parser"
 	"go/token"
@@ -9,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/transpile"
@@ -60,6 +58,15 @@ func (p *proxy) functionAt(m message, all map[string]*translation) *functionName
 	if id == nil || !p.enums.functions[id.Name] {
 		return nil
 	}
+	return p.functionName(d, src, id, all)
+}
+
+// functionName returns the name id in src, the source of d, for gopls, or nil if it
+// does not have it. all are the translations that gopls has.
+func (p *proxy) functionName(d *document, src *transpile.Source, id *ast.Ident, all map[string]*translation) *functionName {
+	if id == nil {
+		return nil
+	}
 	enc := p.encoding()
 	f := &functionName{name: id.Name, uri: uriFromPath(d.goPath), at: newIndexedText(src.Src).position(src.File.Offset(id.Pos()), enc)}
 	if tr := all[d.goPath]; tr != nil {
@@ -107,37 +114,33 @@ type defaultValue struct{ param, code string }
 
 // defaultsOf returns the default values of f, which gopls says where it is.
 func (p *proxy) defaultsOf(f *functionName, all map[string]*translation, enc encoding) []defaultValue {
-	answer := p.ask("textDocument/definition", map[string]any{"textDocument": map[string]any{"uri": f.uri}, "position": f.at})
-	var m message
-	select {
-	case m = <-answer:
-	case <-time.After(loadTimeout):
+	decl := p.declOf(f, all, enc)
+	if decl == nil {
 		return nil
 	}
-	var places []struct {
-		URI   string    `json:"uri"`
-		Range textRange `json:"range"`
-	}
-	if len(m.Error) > 0 || json.Unmarshal(m.Result, &places) != nil || len(places) != 1 {
-		return nil
-	}
-	path := pathFromURI(places[0].URI)
+	return decl.defaults(all, enc)
+}
+
+// defaults returns the default values of the parameters of d.
+func (d *goDecl) defaults(all map[string]*translation, enc encoding) []defaultValue {
+	path, name := pathFromURI(d.uri), d.name.Name
 	var src *transpile.Source
 	var found []*ast.FuncDecl
 	if tr := all[path]; tr != nil && tr.file != nil {
 		src = tr.file
-		place, _ := tr.toText(places[0].Range, enc)
-		for _, d := range functions(src, f.name) {
+		at := d.position(d.name.Pos(), enc)
+		place, _ := tr.toText(textRange{at, at}, enc)
+		for _, d := range functions(src, name) {
 			if newIndexedText(src.Src).position(src.File.Offset(d.Name.Pos()), enc) == place.Start {
 				found = append(found, d)
 			}
 		}
-	} else if text, err := os.ReadFile(path); err == nil && transpile.IsExport(path, text) {
+	} else if transpile.IsExport(path, d.text.text) {
 		// Of another module, where go compiles what goty export has written.
-		name := strings.TrimSuffix(path, ".go") + ".gty"
-		if text, err := os.ReadFile(name); err == nil {
-			src = transpile.Parse(token.NewFileSet(), name, text)
-			found = functions(src, f.name)
+		file := strings.TrimSuffix(path, ".go") + ".gty"
+		if text, err := os.ReadFile(file); err == nil {
+			src = transpile.Parse(token.NewFileSet(), file, text)
+			found = functions(src, name)
 		}
 	}
 	if len(found) != 1 {

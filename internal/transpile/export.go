@@ -86,7 +86,7 @@ func (f *Source) DefaultUses(fset *token.FileSet, t *Types) []DefaultUse {
 		if !ok {
 			return true
 		}
-		for _, d := range t.Info.Defaults[call] {
+		for _, d := range t.Info.DefaultsOf(call) {
 			use := DefaultUse{Pos: f.position(f.File.Offset(call.Pos())), Param: d.Param.Name(), Func: types.ExprString(call.Fun)}
 			add := func(obj types.Object) {
 				if file := fset.PositionFor(obj.Pos(), false).Filename; !slices.Contains(use.Files, file) {

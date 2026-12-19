@@ -958,10 +958,13 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		typ0 = nil  // 1st typ was consumed if present
 		// goty:
 		if p.tok == token.ASSIGN && !tparams {
-			if defaults == nil {
-				defaults = make(map[int]*ast.Default)
+			def := p.parseDefault(withDefaults, par.name != nil && par.typ != nil)
+			if par.name != nil || par.typ != nil {
+				if defaults == nil {
+					defaults = make(map[int]*ast.Default)
+				}
+				defaults[len(list)] = def
 			}
-			defaults[len(list)] = p.parseDefault(withDefaults, par.name != nil && par.typ != nil)
 		}
 		if par.name != nil || par.typ != nil {
 			list = append(list, par)
@@ -1025,6 +1028,10 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 					n.NamePos = errPos // correct position
 					par.name = n
 				}
+			} else if def := defaults[len(list)-i-1]; def != nil { // goty:
+				// The type of those that follow is after the value.
+				typ = &ast.BadExpr{From: def.Assign, To: def.Assign}
+				par.typ = typ
 			} else if typ != nil {
 				par.typ = typ
 			} else {
@@ -1718,10 +1725,15 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	lparen := p.expect(token.LPAREN)
 	p.exprLev++
 	var list []ast.Expr
+	var names []*ast.ArgName // goty:
 	var ellipsis token.Pos
 	for p.tok != token.RPAREN && p.tok != token.EOF && !ellipsis.IsValid() {
-		list = append(list, p.parseRhs()) // builtins may expect a type: make(some type, ...)
+		list = append(list, p.parseRhs())   // builtins may expect a type: make(some type, ...)
+		names = p.parseArgName(list, names) // goty:
 		if p.tok == token.ELLIPSIS {
+			if n := len(names); n > 0 && names[n-1] != nil { // goty:
+				p.error(p.pos, "an argument with ... cannot have a name")
+			}
 			ellipsis = p.pos
 			p.next()
 		}
@@ -1733,7 +1745,7 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	p.exprLev--
 	rparen := p.expectClosing(token.RPAREN, "argument list")
 
-	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen}
+	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen, Names: names}
 }
 
 func (p *parser) parseValue() ast.Expr {

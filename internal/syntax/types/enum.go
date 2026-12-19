@@ -777,14 +777,21 @@ func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Va
 		check.errorf(e, WrongArgCount, "%s needs its data: %s", v, v.usage())
 	case call != nil && want == 0:
 		check.errorf(inNode(call, call.Lparen), WrongArgCount, "%s has no data: write it without ()", v)
-	case len(args) != want:
+	case len(args) > want, len(args) < want && call.Names == nil:
 		check.errorf(at, WrongArgCount, "wrong number of data for %s: have %d, want %d, as in %s", v, len(args), want, v.usage())
 	case call != nil && hasDots(call):
 		check.errorf(inNode(call, call.Ellipsis), NonVariadicDotDotDot, "cannot use ... in %s", v)
 	default:
+		fields := check.variantFields(v, T)
+		if call != nil {
+			data, ok := check.nameData(call, v, fields)
+			if !ok {
+				break
+			}
+			args = data
+		}
 		if !isGeneric(T) {
 			values := make([]*operand, len(args))
-			fields := check.variantFields(v, T)
 			for i, arg := range args {
 				values[i] = new(operand)
 				check.expr(newTarget(fields[i].typ, v.params[i]), values[i], arg)

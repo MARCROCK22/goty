@@ -86,6 +86,14 @@ suite('goty', () => {
 			['visit(a *account, max int = depth, ', 'mark', 'variable.parameter.go'],
 			["max int = depth, mark rune = '-', by *user = ", 'nil', 'constant.language.null.go'],
 			["max int = depth, mark rune = '-', by *user = nil) ", 'bool', 'storage.type.boolean.go'],
+			// The names of arguments have the color of the keys of a literal.
+			['range list { visit(a, ', 'mark', 'variable.other.property.go'],
+			["range list { visit(a, mark: '+', max: ", 'i', 'variable.other.go'],
+			['sortBy(list, ', 'less', 'variable.other.property.go'],
+			['sortBy(list, less: (', 'x', 'variable.parameter.go'],
+			['sortBy(list, less: (x, y *', 'account', 'entity.name.type.go'],
+			['sortBy(list, less: (x, y *account) bool', '=>', 'keyword.operator.arrow.gty'],
+			['last(m: move.Step(', 'count', 'variable.other.property.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

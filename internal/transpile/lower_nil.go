@@ -366,6 +366,9 @@ func (l *lowerer) inlinesChain(e ast.Expr) bool {
 	}
 	for _, x := range pathTo(points[0], e) {
 		list := operandsOf(x)
+		if call, ok := x.(*ast.CallExpr); ok && l.early(call) > 0 {
+			return false
+		}
 		if _, ok := x.(*ast.TryExpr); ok || slices.ContainsFunc(list[min(1, len(list)):], func(x ast.Expr) bool { return l.hoists[x] }) {
 			return false
 		}
