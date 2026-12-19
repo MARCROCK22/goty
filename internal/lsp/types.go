@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -281,7 +282,7 @@ func (t *typeLoader) load(m *module) {
 	tests := false
 	for d := range m.docs {
 		paths = append(paths, d.goPath)
-		tests = tests || strings.HasSuffix(d.goty, "_test.gty")
+		tests = tests || gotyfile.IsTest(d.goty)
 	}
 	slices.Sort(paths)
 	if m.inMod {
@@ -442,7 +443,7 @@ func (t *typeLoader) prepare(docs []*document) {
 
 // read returns the contents of a file, in the editor if it is open there.
 func (t *typeLoader) read(path string) ([]byte, error) {
-	if strings.HasSuffix(path, ".gty") {
+	if gotyfile.Is(path) {
 		t.p.mu.Lock()
 		d := t.p.docs[path]
 		t.p.mu.Unlock()

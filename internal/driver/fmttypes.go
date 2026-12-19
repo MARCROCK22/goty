@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -36,7 +36,7 @@ type fmtFile struct {
 func inferredTypes(goBin, workDir string, f *fmtFlags, files, env []string) func(name string, src []byte) []byte {
 	found := make([]*fmtFile, len(files))
 	parallel(len(files), func(i int) {
-		if !strings.HasSuffix(files[i], ".gty") {
+		if !gotyfile.Is(files[i]) {
 			return
 		}
 		path := files[i]
@@ -142,10 +142,15 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 	if err != nil {
 		return
 	}
-	// Next to a .go file with its name, a .gty file is an error for other commands.
+	// Next to a .go file with its name, or to one of goty with the other extension, a
+	// .gty file is an error for other commands.
+	count := make(map[string]int)
+	for _, path := range set.paths {
+		count[goName(path)]++
+	}
 	set.paths = slices.DeleteFunc(set.paths, func(path string) bool {
 		goPath := goName(path)
-		return set.user.exists(goPath, os.Lstat) && !set.exported(goPath)
+		return count[goPath] > 1 || set.user.exists(goPath, os.Lstat) && !set.exported(goPath)
 	})
 	if generic := set.genericEnums(set.finder(goBin, dir, flags, overlayFile, env), rest); len(generic) > 0 {
 		for _, file := range rest {
@@ -175,7 +180,7 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 	patterns := make(map[string]bool)
 	tests := false
 	for _, file := range lacking {
-		tests = tests || strings.HasSuffix(file.path, "_test.gty")
+		tests = tests || gotyfile.IsTest(file.path)
 		d := filepath.Dir(file.path)
 		if _, ok := moduleRoot(d); !ok {
 			for _, path := range inDir[d] {

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 )
@@ -515,7 +516,7 @@ func (check *Checker) canDeclareMethod(enum *Enum, m *Func) bool {
 	case check.inTest(m) && !check.inTest(enum.obj):
 		check.errorf(m, InvalidRecv, "a method %s of %s cannot be in a test file: the declaration of the enum depends on it", m.name, enum.obj.name)
 		return false
-	case enum.HasData() && strings.HasSuffix(file(m), ".go") && strings.HasSuffix(file(enum.obj), ".gty"):
+	case enum.HasData() && strings.HasSuffix(file(m), ".go") && gotyfile.Is(file(enum.obj)):
 		check.errorf(m, InvalidRecv, "a method of %s, an enum with data, must be in a .gty file", enum.obj.name)
 		return false
 	}
@@ -525,7 +526,7 @@ func (check *Checker) canDeclareMethod(enum *Enum, m *Func) bool {
 // inTest reports whether a test file declares obj.
 func (check *Checker) inTest(obj Object) bool {
 	name := check.fset.PositionFor(obj.Pos(), false).Filename
-	return strings.HasSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".gty"), ".go"), "_test")
+	return strings.HasSuffix(name, "_test.go") || gotyfile.IsTest(name)
 }
 
 // nameTParams gives names to the blank type parameters of an enum or a method,

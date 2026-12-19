@@ -163,7 +163,7 @@ func (t *tree) find() error {
 		if m := t.moduleOf(file); m == nil || !m.holds(t, filepath.Dir(file)) {
 			continue
 		}
-		if _, ok := t.files[t.place(gotyName(file))]; ok || used[file] {
+		if _, ok := t.files[t.place(e.files[file].goty)]; ok || used[file] {
 			targets = append(targets, file)
 		}
 	}
@@ -172,8 +172,8 @@ func (t *tree) find() error {
 		return err
 	}
 	for _, file := range targets {
-		if !used[gotyName(file)] { // otherwise, it is embedded in a program
-			delete(t.files, t.place(gotyName(file)))
+		if goty := e.files[file].goty; !used[goty] { // otherwise, it is embedded in a program
+			delete(t.files, t.place(goty))
 		}
 		t.files[t.place(file)] = treeFile{text: texts[file]}
 	}

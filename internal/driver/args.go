@@ -1,6 +1,10 @@
 package driver
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/MARCROCK22/goty/internal/gotyfile"
+)
 
 // overlayCommands are the go commands that load packages and accept the
 // -overlay flag. goty translates .gty files only for these; every other
@@ -155,14 +159,14 @@ func parse(sub string, args []string) *invocation {
 		// a is a positional argument.
 		switch {
 		case sub == "run":
-			if runFiles && (strings.HasSuffix(a, ".go") || strings.HasSuffix(a, ".gty")) {
-				if strings.HasSuffix(a, ".gty") {
+			if runFiles && isSourceName(a) {
+				if gotyfile.Is(a) {
 					inv.gotyFiles = append(inv.gotyFiles, len(out))
 				}
 			} else {
 				runFiles = false
 			}
-		case strings.HasSuffix(a, ".gty"):
+		case gotyfile.Is(a):
 			inv.gotyFiles = append(inv.gotyFiles, len(out))
 		}
 		out = append(out, a)
@@ -218,12 +222,8 @@ func (inv *invocation) packages() []string {
 	return names
 }
 
-// goName maps a .gty file name to the .go name the go command sees. Keeping
-// the base name intact preserves the _test, _GOOS and _GOARCH suffixes that
-// the go command reads from file names.
-func goName(gotyName string) string {
-	return strings.TrimSuffix(gotyName, ".gty") + ".go"
-}
+// goName maps a .gty file name to the .go name the go command sees.
+func goName(gotyName string) string { return gotyfile.GoName(gotyName) }
 
 // splitFlag reports whether a looks like a flag to Go's flag package and, if
 // so, returns its name and its "=value" part.

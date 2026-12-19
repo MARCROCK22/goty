@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/srcmap"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -285,7 +286,7 @@ func (inv *invocation) sourceArgs() []string {
 }
 
 func isSourceName(name string) bool {
-	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".gty")
+	return strings.HasSuffix(name, ".go") || gotyfile.Is(name)
 }
 
 // A typeCache keeps translations that need types on disk. An entry is valid
@@ -447,7 +448,7 @@ func hashDir(dir string) string {
 	}
 	for _, e := range entries {
 		if name := e.Name(); isSourceName(name) || cExts[filepath.Ext(name)] {
-			if strings.HasSuffix(name, ".go") && names[gotyName(name)] {
+			if strings.HasSuffix(name, ".go") && slices.ContainsFunc(gotyfile.Names(name), func(name string) bool { return names[name] }) {
 				text, _ := os.ReadFile(filepath.Join(dir, name))
 				if transpile.IsExport(name, text) {
 					continue // the types come from the .gty file

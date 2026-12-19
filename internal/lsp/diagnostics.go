@@ -321,12 +321,11 @@ func (p *proxy) mapDiagnostics(original json.RawMessage, body []byte) []byte {
 	return encode(msg, body)
 }
 
-// conflict returns the diagnostic of a document whose virtual file has the name
-// of a file that exists.
+// conflict returns the diagnostic of a document that has a rival.
 func conflict(d *document) diagnostic {
 	return diagnostic{
 		Severity: severityError,
 		Source:   "goty",
-		Message:  fmt.Sprintf("both %s and %s exist; remove one of them", filepath.Base(d.goty), filepath.Base(d.goPath)),
+		Message:  fmt.Sprintf("both %s and %s exist; remove one of them", filepath.Base(d.goty), filepath.Base(d.rival)),
 	}
 }

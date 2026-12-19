@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
@@ -127,7 +128,7 @@ func goplsEnded(err error, exited bool) error {
 // A document is a .gty file that gopls sees as a virtual .go file.
 //
 // Only who holds proxy.editing changes documents. The fields that the gopls
-// loop uses (clientURI, realGo, fromGopls) change under proxy.mu.
+// loop uses (clientURI, rival, fromGopls) change under proxy.mu.
 type document struct {
 	goty, goPath string
 	clientURI    string // the URI the editor uses for the .gty file, while it has it open
@@ -136,7 +137,7 @@ type document struct {
 	text         []byte // the goty source
 	version      int32  // the editor's version while open; otherwise 0, as for files on disk
 
-	realGo   bool   // a .go file with the virtual file's name exists, and goty export did not write it
+	rival    string // the file that keeps this one from having its virtual file, or "": see proxy.rival
 	inGopls  bool   // gopls has the virtual file open
 	goText   []byte // the virtual file's content, as gopls has it
 	diagShow bool   // the editor shows goty-lsp's conflict error on it
@@ -224,20 +225,20 @@ func newProxy(client, server *stream, log io.Writer) *proxy {
 	}
 	p.types = newTypeLoader(p)
 	p.enums = &enumNames{p: p}
-	p.toServer = renamer{from: ".gty", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
+	p.toServer = renamer{from: gotyfile.Exts, active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		d := p.docs[path]
-		if d == nil || d.realGo {
+		if d == nil || d.rival != "" {
 			return "", "", false
 		}
 		return d.goPath, uriFromPath(d.goPath), true
 	}}
-	p.toClient = renamer{from: ".go", active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
+	p.toClient = renamer{from: []string{".go"}, active: p.hasDocs.Load, rename: func(path string) (string, string, bool) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		d := p.virtual[path]
-		if d == nil || d.realGo {
+		if d == nil || d.rival != "" {
 			return "", "", false
 		}
 		uri := d.clientURI
@@ -533,10 +534,11 @@ func (p *proxy) openWorkspace(paths []string) error {
 // .gty files added to the files it asks the editor to watch: goty-lsp
 // follows the .gty files on disk itself. For every pattern of the form
 // BASE/**/..., where gopls watches the files of a directory, the editor
-// watches BASE/**/*.gty too. Adding them to gopls's registrations, rather
+// watches BASE/**/*.{gty,goty} too. Adding them to gopls's registrations, rather
 // than registering a watcher of its own, keeps them for clients that keep
 // only the last registration.
 func watchGoty(body []byte) []byte {
+	watchedGoty := "**/*.{" + strings.ReplaceAll(strings.Join(gotyfile.Exts, ","), ".", "") + "}"
 	if !bytes.Contains(body, []byte(`"workspace/didChangeWatchedFiles"`)) {
 		return body
 	}
@@ -570,16 +572,16 @@ func watchGoty(body []byte) []byte {
 			switch glob := w["globPattern"].(type) {
 			case string:
 				if i := strings.Index(glob, "**/"); i >= 0 {
-					add(glob[:i] + "**/*.gty")
+					add(glob[:i] + watchedGoty)
 				}
 			case map[string]any: // a RelativePattern
 				if pattern, _ := glob["pattern"].(string); strings.HasPrefix(pattern, "**/") {
-					add(map[string]any{"baseUri": glob["baseUri"], "pattern": "**/*.gty"})
+					add(map[string]any{"baseUri": glob["baseUri"], "pattern": watchedGoty})
 				}
 			}
 		}
 		if len(added) == 0 {
-			add("**/*.gty")
+			add(watchedGoty)
 		}
 		opts["watchers"] = append(watchers, added...)
 		changed = true
@@ -733,7 +735,7 @@ func (p *proxy) filterClosed(body []byte, params json.RawMessage) []byte {
 	}
 	p.mu.Lock()
 	d := p.virtual[pathFromURI(v.URI)]
-	closed := d != nil && !d.realGo && d.clientURI == ""
+	closed := d != nil && d.rival == "" && d.clientURI == ""
 	p.mu.Unlock()
 	if !closed {
 		return body
@@ -919,9 +921,11 @@ func (p *proxy) doc(path string) *document {
 	defer p.mu.Unlock()
 	d := p.docs[path]
 	if d == nil {
-		d = &document{goty: path, goPath: strings.TrimSuffix(path, ".gty") + ".go"}
+		d = &document{goty: path, goPath: gotyfile.GoName(path)}
 		p.docs[path] = d
-		p.virtual[d.goPath] = d
+		if p.virtual[d.goPath] == nil { // otherwise, see sync
+			p.virtual[d.goPath] = d
+		}
 		p.hasDocs.Store(true)
 	}
 	return d
@@ -1000,9 +1004,9 @@ func (p *proxy) dropParsed(d *document) {
 
 // isVirtual reports whether d stands for a .go file for the go command: the file
 // exists, in the editor or on disk, and it is open in the editor or is part of
-// the workspace, and there is no real .go file with that name.
+// the workspace, and it has no rival.
 func (p *proxy) isVirtual(d *document) bool {
-	return (d.open || d.onDisk && p.inWorkspace(d.goty)) && !d.realGo
+	return (d.open || d.onDisk && p.inWorkspace(d.goty)) && d.rival == ""
 }
 
 // virtualFiles returns the documents that stand for .go files, by the names of
@@ -1139,9 +1143,8 @@ func (p *proxy) setTranslation(d *document, tr *translation) bool {
 //
 // gopls has the virtual file open while the .gty file exists, in the
 // editor or on disk, and it is open in the editor or is part of the
-// workspace, unless a real .go file has the virtual file's name. In that
-// case the editor shows an error on the .gty file instead. What goty export
-// wrote is not a real file: gopls has the virtual file in its place.
+// workspace, unless it has a rival. In that case the editor shows an error
+// on the .gty file instead.
 //
 // If label is not "", sync handles an editor notification: it sends gopls
 // a notification even if nothing changed, and labels the diagnosis after it
@@ -1150,27 +1153,78 @@ func (p *proxy) setTranslation(d *document, tr *translation) bool {
 // other notifications are its own. If reopen is set, the first notification
 // is a didOpen even if gopls has the file open.
 func (p *proxy) sync(d *document, label string, reopen bool) (labeled bool, err error) {
+	// The virtual file can have been the one of the file with the other extension,
+	// which may not exist anymore, or may have a rival now.
+	for _, path := range gotyfile.Names(d.goPath) {
+		p.mu.Lock()
+		other := p.docs[path]
+		p.mu.Unlock()
+		if other == nil || other == d {
+			continue
+		}
+		p.read(path)
+		if other.inGopls {
+			if _, err := p.syncOne(other, "", false); err != nil {
+				return false, err
+			}
+		}
+		defer func() {
+			if err == nil && !other.inGopls {
+				_, err = p.syncOne(other, "", false)
+			}
+		}()
+	}
+	return p.syncOne(d, label, reopen)
+}
+
+// rival returns the path of the file that keeps d from having its virtual file, or
+// "" if there is none: the .go file with that name, unless goty export wrote it, or
+// the file of goty with another extension that goes before.
+func (p *proxy) rival(d *document) string {
+	if existsApart(d.goPath) {
+		return d.goPath
+	}
+	for _, path := range gotyfile.Names(d.goPath) {
+		if path == d.goty {
+			break
+		}
+		p.mu.Lock()
+		other := p.docs[path]
+		p.mu.Unlock()
+		if other != nil && other.open {
+			return path
+		}
+		if _, err := os.Lstat(path); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+// syncOne is sync for d alone.
+func (p *proxy) syncOne(d *document, label string, reopen bool) (labeled bool, err error) {
 	own := func() string {
 		l := label
 		label = ""
 		return l
 	}
-	realGo := existsApart(d.goPath)
-	if realGo != d.realGo {
-		if realGo && d.inGopls {
-			// Close the virtual file before messages about the real
-			// file stop being renamed.
-			if err := p.closeVirtual(d, ""); err != nil {
-				return false, err
-			}
-		}
-		p.mu.Lock()
-		d.realGo = realGo
-		p.mu.Unlock()
-	}
-
 	live := d.open || d.onDisk
-	if show := live && realGo; show != d.diagShow {
+	rival := p.rival(d)
+	if rival != "" && d.inGopls {
+		// Close the virtual file before messages about the real file stop being
+		// renamed.
+		if err := p.closeVirtual(d, ""); err != nil {
+			return false, err
+		}
+	}
+	p.mu.Lock()
+	d.rival = rival
+	if live && rival == "" {
+		p.virtual[d.goPath] = d
+	}
+	p.mu.Unlock()
+
+	if show := live && rival != ""; show != d.diagShow {
 		d.diagShow = show
 		var diags []diagnostic
 		if show {
@@ -1308,7 +1362,7 @@ func (p *proxy) publishDiagnostics(d *document, diags []diagnostic) error {
 // .gty file.
 func gotyDocument(params json.RawMessage) (uri string) {
 	uri = documentURI(params)
-	if !strings.HasSuffix(pathFromURI(uri), ".gty") {
+	if !gotyfile.Is(pathFromURI(uri)) {
 		return ""
 	}
 	return uri
@@ -1448,7 +1502,7 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 	for _, e := range v.Changes {
 		path := pathFromURI(e.URI)
 		switch {
-		case strings.HasSuffix(path, ".gty"):
+		case gotyfile.Is(path):
 			if err := p.reload(path); err != nil {
 				return err
 			}
@@ -1465,13 +1519,16 @@ func (p *proxy) didChangeWatchedFiles(params json.RawMessage) error {
 			dirs = append(dirs, path)
 		}
 	}
-	for _, path := range goFiles {
-		p.mu.Lock()
-		d := p.docs[strings.TrimSuffix(path, ".go")+".gty"]
-		p.mu.Unlock()
-		if d != nil {
-			if _, err := p.sync(d, "", false); err != nil {
-				return err
+	for _, goPath := range goFiles {
+		for _, path := range gotyfile.Names(goPath) {
+			p.mu.Lock()
+			d := p.docs[path]
+			p.mu.Unlock()
+			if d != nil {
+				if _, err := p.sync(d, "", false); err != nil {
+					return err
+				}
+				break // it has looked at the others
 			}
 		}
 	}
@@ -1495,7 +1552,7 @@ func skippedDir(name string) bool {
 
 // isGotyName reports whether name is a .gty file go would consider.
 func isGotyName(name string) bool {
-	return strings.HasSuffix(name, ".gty") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
+	return gotyfile.Is(name) && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
 }
 
 func inDir(path, dir string) bool {

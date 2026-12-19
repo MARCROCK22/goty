@@ -142,7 +142,7 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	if (!serves && !formats && checks.length === 0) {
 		return;
 	}
-	const goty = await vscode.workspace.findFiles('**/*.gty', '**/{node_modules,vendor,testdata}/**', 1);
+	const goty = await vscode.workspace.findFiles('**/*.{gty,goty}', '**/{node_modules,vendor,testdata}/**', 1);
 	if (goty.length === 0) {
 		return;
 	}

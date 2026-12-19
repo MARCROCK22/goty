@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/gofmt"
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 )
 
@@ -131,7 +132,7 @@ func runFmt(goBin string, args, goflags, env []string, stdin io.Reader, stdout, 
 	for _, name := range names {
 		isGo := strings.HasSuffix(name, ".go")
 		onlyGo = onlyGo && isGo
-		onlyFiles = onlyFiles && (isGo || strings.HasSuffix(name, ".gty") || name == gofmt.Stdin)
+		onlyFiles = onlyFiles && (isGo || gotyfile.Is(name) || name == gofmt.Stdin)
 	}
 	if onlyGo && !f.extended {
 		return 0, false
@@ -217,7 +218,7 @@ func packageFiles(goBin, workDir string, f *fmtFlags, names, env []string, stder
 	var gotyArgs []string
 	names = slices.Clone(names)
 	for i, name := range names {
-		if strings.HasSuffix(name, ".gty") {
+		if gotyfile.Is(name) {
 			gotyArgs = append(gotyArgs, name)
 			names[i] = goName(name)
 		}

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -31,7 +32,7 @@ func (cfg *Config) enumSources(files []string) map[string]string {
 	}
 	// Most packages have no .gty files.
 	entries, _ := os.ReadDir(filepath.Dir(files[0]))
-	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".gty") }) {
+	if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return gotyfile.Is(e.Name()) }) {
 		return nil
 	}
 	read := cfg.ListFile
@@ -41,8 +42,7 @@ func (cfg *Config) enumSources(files []string) map[string]string {
 	sources := make(map[string]string)
 	enums := false
 	for _, file := range files {
-		gty := gotyPath(file)
-		text, err := read(gty)
+		gty, text, err := gotyfile.Read(file, read)
 		if err != nil {
 			continue
 		}
@@ -239,7 +239,7 @@ func (f *EnumFinder) namesIn(dir string) []*transpile.Names {
 		}
 		n := transpile.GoAliases(text)
 		if transpile.IsExport(path, text) {
-			if text, err := f.ReadFile(gotyPath(path)); err == nil {
+			if _, text, err := gotyfile.Read(path, f.ReadFile); err == nil {
 				n = transpile.Declared(text)
 			}
 		}
@@ -252,9 +252,6 @@ func (f *EnumFinder) namesIn(dir string) []*transpile.Names {
 
 // ignored reports whether go ignores the files with this name.
 func ignored(name string) bool { return name[0] == '_' || name[0] == '.' }
-
-// gotyPath returns the path of the .gty file for the .go file at path.
-func gotyPath(path string) string { return strings.TrimSuffix(path, ".go") + ".gty" }
 
 // Resolve asks the go command where the packages with the import paths in paths
 // are, and adds those that it finds to f.Packages. It does not download anything.
@@ -366,7 +363,7 @@ func (f *EnumFinder) functionsIn(root string) []*transpile.Names {
 			if path != root && (ignored(d.Name()) || d.Name() == "testdata") {
 				return filepath.SkipDir
 			}
-		case strings.HasSuffix(path, ".gty") && filepath.Dir(path) != last:
+		case gotyfile.Is(path) && filepath.Dir(path) != last:
 			last = filepath.Dir(path)
 			for _, n := range f.namesIn(last) {
 				if n.Funcs != nil {

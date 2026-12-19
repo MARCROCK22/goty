@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
@@ -30,13 +31,23 @@ func ExportHeader(name string) string {
 // IsExport reports whether text, the contents of the .go file called name, is the
 // exported translation of the .gty file that has the same name, be it up to date
 // or not.
-func IsExport(name string, text []byte) bool {
-	base, ok := strings.CutSuffix(name, ".go")
-	if !ok {
-		return false
+func IsExport(name string, text []byte) bool { return ExportedFrom(name, text) != "" }
+
+// ExportedFrom returns the name of the .gty file that text, the contents of the .go
+// file called name, says that it is the exported translation of, or "" if it is not the
+// one with the same name. The file can have the other extension now.
+func ExportedFrom(name string, text []byte) string {
+	if !strings.HasSuffix(name, ".go") {
+		return ""
 	}
 	line, _, _ := bytes.Cut(text, []byte("\n"))
-	return string(bytes.TrimSuffix(line, []byte("\r"))) == ExportHeader(base+".gty")
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	for _, from := range gotyfile.Names(name) {
+		if string(line) == ExportHeader(from) {
+			return from
+		}
+	}
+	return ""
 }
 
 // Export returns the exported translation of f. Its errors are those of

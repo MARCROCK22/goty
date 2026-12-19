@@ -90,10 +90,11 @@ goty run . you
 goty build .
 ```
 
-In a Go project that you have already, there is nothing to do: write `.gty` files next
-to the `.go` ones and use `goty` where you used `go`. The syntax is in the
-[README](../README.md), with [examples of each feature](../examples/README.md), and, with
-all its details, in [the specification](spec.md).
+In a Go project that you have already, there is nothing to do: write `.gty` files (they
+can end in `.goty` too) next to the `.go` ones and use `goty` where you used `go`. The
+syntax is in the [README](../README.md), with
+[examples of each feature](../examples/README.md), and, with all its details, in
+[the specification](spec.md).
 
 ## A new version
 

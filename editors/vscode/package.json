@@ -1,7 +1,7 @@
 {
 	"name": "goty",
 	"displayName": "Goty",
-	"description": "Go with goty's syntax: .gty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
+	"description": "Go with goty's syntax: .gty and .goty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
 	"version": "0.3.0",
 	"publisher": "goty",
 	"license": "BSD-3-Clause",
@@ -19,6 +19,7 @@
 	],
 	"activationEvents": [
 		"workspaceContains:**/*.gty",
+		"workspaceContains:**/*.goty",
 		"onLanguage:goty"
 	],
 	"main": "./out/extension.js",
@@ -31,7 +32,8 @@
 					"goty"
 				],
 				"extensions": [
-					".gty"
+					".gty",
+					".goty"
 				],
 				"icon": {
 					"light": "./icons/goty.svg",

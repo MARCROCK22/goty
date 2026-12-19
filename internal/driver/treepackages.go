@@ -108,8 +108,8 @@ func (t *tree) sourcesIn(dir string) ([]fs.FileInfo, error) {
 			name, file = filepath.Base(goty), goty
 		}
 		_, inCopy := t.files[t.place(file)]
-		if t.e.files[file] != nil {
-			_, inCopy = t.files[t.place(gotyName(file))]
+		if f := t.e.files[file]; f != nil {
+			_, inCopy = t.files[t.place(f.goty)]
 		}
 		if !inCopy && isGoName(name) {
 			if text, err := t.sourceText(file); err == nil && slices.Contains(constraintTags(text), "ignore") {

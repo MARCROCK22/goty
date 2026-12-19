@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/srcmap"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -141,7 +142,7 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 func (ov *overlay) findEnums(set *sources, finder *load.EnumFinder, inv *invocation, workDir string) {
 	names := make(map[string]*transpile.Names)
 	for _, f := range ov.files {
-		if inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.gty") {
+		if inv.wantsTests() || !gotyfile.IsTest(f.goty) {
 			names[f.goty] = f.names
 		}
 	}
@@ -190,7 +191,7 @@ func (ov *overlay) finish(t *typer) error {
 			continue
 		}
 		pending = append(pending, f)
-		if f.kind == typedKind && t.inv.wantsTypes() && (t.inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.gty")) {
+		if f.kind == typedKind && t.inv.wantsTypes() && (t.inv.wantsTests() || !gotyfile.IsTest(f.goty)) {
 			needTypes = append(needTypes, goName(f.goty))
 		}
 	}
@@ -231,7 +232,7 @@ func (ov *overlay) finish(t *typer) error {
 		if r.Errors != nil {
 			var stubErrors []transpile.StubError
 			for _, e := range r.Errors {
-				if !strings.HasSuffix(f.goty, "_test.gty") {
+				if !gotyfile.IsTest(f.goty) {
 					if reported[e] {
 						continue
 					}
@@ -334,6 +335,14 @@ func (set *sources) write(workDir string, translate func(*translated) error) (*o
 	replace := make(map[string]string, len(set.user)+len(set.paths))
 	for from, to := range set.user {
 		replace[from] = to
+	}
+
+	byName := make(map[string]string, len(set.paths)) // by the .go name
+	for _, path := range set.paths {
+		if other := byName[goName(path)]; other != "" {
+			return nil, fmt.Errorf("both %s and %s exist; remove one of them", displayPath(workDir, other), displayPath(workDir, path))
+		}
+		byName[goName(path)] = path
 	}
 
 	tmp, err := os.MkdirTemp("", "goty-overlay-")
@@ -618,7 +627,7 @@ func skippedDir(name string) bool {
 
 // isGotyName reports whether a file with this name is a .gty file the go
 // command would consider: not one whose name begins with "." or "_".
-func isGotyName(name string) bool { return strings.HasSuffix(name, ".gty") && !isIgnored(name) }
+func isGotyName(name string) bool { return gotyfile.Is(name) && !isIgnored(name) }
 
 func isGoName(name string) bool { return strings.HasSuffix(name, ".go") && !isIgnored(name) }
 

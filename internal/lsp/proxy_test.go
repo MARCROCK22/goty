@@ -260,7 +260,7 @@ func TestProxy(t *testing.T) {
 		{"id": "c", "method": "workspace/didChangeConfiguration"},
 	}}})
 	reg := editor.expect("client/registerCapability", obj{"registrations": []obj{
-		{"id": "w", "registerOptions": obj{"watchers": []obj{{"globPattern": "**/*.go", "kind": 7}, {"globPattern": "**/*.gty"}}}},
+		{"id": "w", "registerOptions": obj{"watchers": []obj{{"globPattern": "**/*.go", "kind": 7}, {"globPattern": "**/*.{gty,goty}"}}}},
 		{"id": "c"},
 	}})
 	if reg["id"] != float64(7) {
@@ -595,18 +595,18 @@ func TestWatchGoty(t *testing.T) {
 		watchers []string
 		want     []string // the watchers added
 	}{
-		{"plain", []string{`{"globPattern":"**/*.{mod,work}","kind":7}`}, []string{`{"globPattern":"**/*.gty"}`}},
+		{"plain", []string{`{"globPattern":"**/*.{mod,work}","kind":7}`}, []string{`{"globPattern":"**/*.{gty,goty}"}`}},
 		{"absolute", []string{
 			`{"globPattern":"**/*.{mod,work}","kind":7}`,
 			`{"globPattern":"/w/m/**/*.{go,mod,sum,work,vet}","kind":7}`,
 			`{"globPattern":"/w/m/sub","kind":7}`,
-		}, []string{`{"globPattern":"**/*.gty"}`, `{"globPattern":"/w/m/**/*.gty"}`}},
+		}, []string{`{"globPattern":"**/*.{gty,goty}"}`, `{"globPattern":"/w/m/**/*.{gty,goty}"}`}},
 		{"relative", []string{
 			`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.{go,mod}"},"kind":7}`,
 			`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.{tmpl}"},"kind":7}`,
 			`{"globPattern":{"baseUri":"file:///w","pattern":"go.work"},"kind":7}`,
-		}, []string{`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.gty"}}`}},
-		{"none", nil, []string{`{"globPattern":"**/*.gty"}`}},
+		}, []string{`{"globPattern":{"baseUri":"file:///w/m","pattern":"**/*.{gty,goty}"}}`}},
+		{"none", nil, []string{`{"globPattern":"**/*.{gty,goty}"}`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got, want any

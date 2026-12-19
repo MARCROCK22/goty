@@ -50,7 +50,7 @@ func TestURIWindows(t *testing.T) {
 		t.Errorf("uriFromPath: %q, want %q", got, want)
 	}
 
-	r := renamer{from: ".go", rename: func(path string) (string, string, bool) {
+	r := renamer{from: []string{".go"}, rename: func(path string) (string, string, bool) {
 		return `C:\w\a.gty`, "file:///c%3A/w/a.gty", path == `C:\w\a.go`
 	}}
 	for _, tt := range []struct{ in, want string }{
@@ -80,7 +80,7 @@ func TestRenamer(t *testing.T) {
 		"/w/m@v1/c.go":   "/w/m@v1/c.gty",
 		"/w/k=v/d.go":    "/w/k=v/d.gty",
 	}
-	toGoty := renamer{from: ".go", rename: func(path string) (string, string, bool) {
+	toGoty := renamer{from: []string{".go"}, rename: func(path string) (string, string, bool) {
 		g, ok := virtual[path]
 		return g, uriFromPath(g), ok
 	}}
@@ -115,7 +115,7 @@ func TestRenamer(t *testing.T) {
 		}
 	}
 
-	toGo := renamer{from: ".gty", rename: func(path string) (string, string, bool) {
+	toGo := renamer{from: []string{".gty", ".goty"}, rename: func(path string) (string, string, bool) {
 		for g, goty := range virtual {
 			if goty == path {
 				return g, uriFromPath(g), true

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -210,16 +211,12 @@ func (x *exportedFile) state() (string, error) {
 	case !transpile.IsExport(x.path, text):
 		return "", fmt.Errorf("%s is not a file of goty export", x.path)
 	case x.text == nil:
-		return "has no " + filepath.Base(gotyName(x.path)) + " anymore", nil
+		return "has no " + filepath.Base(transpile.ExportedFrom(x.path, text)) + " anymore", nil
 	case bytes.Equal(bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n")), x.text): // as git can write it on Windows
 		return "", nil
 	}
 	return "is not up to date", nil
 }
-
-// gotyName returns the name of the .gty file that the .go file called name is the
-// translation of.
-func gotyName(name string) string { return strings.TrimSuffix(name, ".go") + ".gty" }
 
 // An exporter finds what goty export writes.
 type exporter struct {
@@ -266,7 +263,7 @@ func (e *exporter) open(fileArgs []string) error {
 func (e *exporter) export(names []string) ([]*exportedFile, error) {
 	onlyFiles := len(names) > 0
 	for _, name := range names {
-		onlyFiles = onlyFiles && strings.HasSuffix(name, ".gty")
+		onlyFiles = onlyFiles && gotyfile.Is(name)
 	}
 	var fileArgs []string
 	if onlyFiles {
@@ -310,7 +307,7 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 				for _, path := range p.files {
 					if e.files[path] != nil {
 						e.targets = append(e.targets, path)
-					} else if text, err := os.ReadFile(path); err == nil && transpile.IsExport(path, text) && !e.set.user.exists(gotyName(path), os.Stat) {
+					} else if text, err := os.ReadFile(path); err == nil && transpile.IsExport(path, text) && !slices.ContainsFunc(gotyfile.Names(path), func(name string) bool { return e.set.user.exists(name, os.Stat) }) {
 						stale = append(stale, &exportedFile{path: path})
 					}
 				}
@@ -492,7 +489,7 @@ func (e *exporter) translateWithTypes(paths []string) (map[string]typed, error) 
 		if root, ok := moduleRoot(filepath.Dir(path)); !ok {
 			others = append(others, path)
 		} else if !slices.Contains(e.set.modules, root) {
-			return nil, fmt.Errorf("%s is in another module; use -C %s", shortPath(e.workDir, gotyName(path)), shortPath(e.workDir, root))
+			return nil, fmt.Errorf("%s is in another module; use -C %s", shortPath(e.workDir, e.files[path].goty), shortPath(e.workDir, root))
 		} else {
 			inModule = append(inModule, path)
 		}
@@ -553,7 +550,7 @@ func (e *exporter) typer(b build, named []string) *typer {
 	}
 	for _, path := range named {
 		inv.gotyFiles = append(inv.gotyFiles, len(inv.args))
-		inv.args = append(inv.args, gotyName(path))
+		inv.args = append(inv.args, e.files[path].goty)
 	}
 	env := slices.Clone(e.env)
 	if b.goos != "" {
