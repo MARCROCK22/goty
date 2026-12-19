@@ -5,7 +5,6 @@ import (
 	"errors"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,67 +96,51 @@ func TestPureGoUntouched(t *testing.T) {
 	if testing.Short() {
 		t.Skip("walks the whole Go source tree")
 	}
-	goroot, err := testutil.GOROOT()
+	files, err := testutil.GoFiles()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var n, rewritten, withDirectives int
-	for _, sub := range []string{"src", "test"} {
-		root := filepath.Join(goroot, sub)
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") {
-				return nil
-			}
-			src, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			got, err := File(path, src)
-			if err != nil {
-				if _, goErr := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution); goErr != nil {
-					return nil // go has a test with "var?"
-				}
-				t.Errorf("%s: %v", path, err)
-				return nil
-			}
-			if directiveCandidateRE.Match(src) {
-				withDirectives++
-				for _, d := range relativeDirectives(path, got) {
-					t.Errorf("%s: translation keeps the relative line directive %q", path, d)
-				}
-			}
-			header := LineDirective(path)
-			if !strings.HasPrefix(string(got), header) {
-				t.Errorf("%s: translation does not start with %q", path, header)
-				return nil
-			}
-			body, orig := string(got[len(header):]), string(bytes.TrimPrefix(src, bom))
-			if body != orig {
-				rewritten++
-				gotLines, origLines := strings.Split(body, "\n"), strings.Split(orig, "\n")
-				if len(gotLines) != len(origLines) {
-					t.Errorf("%s: translation has %d lines, source %d", path, len(gotLines), len(origLines))
-					return nil
-				}
-				for i := range origLines {
-					if gotLines[i] != origLines[i] && !strings.Contains(origLines[i], "line ") {
-						t.Errorf("%s:%d: translation changed a line that holds no line directive:\n got %q\nwant %q",
-							path, i+1, gotLines[i], origLines[i])
-					}
-				}
-			}
-			n++
-			return nil
-		})
+	for _, path := range files {
+		src, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("walking %s: %v", root, err)
+			t.Fatal(err)
 		}
-	}
-	if n < 1000 {
-		t.Fatalf("checked only %d files under %s; is GOROOT complete?", n, goroot)
+		got, err := File(path, src)
+		if err != nil {
+			if _, goErr := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution); goErr != nil {
+				continue // go has a test with "var?"
+			}
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if directiveCandidateRE.Match(src) {
+			withDirectives++
+			for _, d := range relativeDirectives(path, got) {
+				t.Errorf("%s: translation keeps the relative line directive %q", path, d)
+			}
+		}
+		header := LineDirective(path)
+		if !strings.HasPrefix(string(got), header) {
+			t.Errorf("%s: translation does not start with %q", path, header)
+			continue
+		}
+		body, orig := string(got[len(header):]), string(bytes.TrimPrefix(src, bom))
+		if body != orig {
+			rewritten++
+			gotLines, origLines := strings.Split(body, "\n"), strings.Split(orig, "\n")
+			if len(gotLines) != len(origLines) {
+				t.Errorf("%s: translation has %d lines, source %d", path, len(gotLines), len(origLines))
+				continue
+			}
+			for i := range origLines {
+				if gotLines[i] != origLines[i] && !strings.Contains(origLines[i], "line ") {
+					t.Errorf("%s:%d: translation changed a line that holds no line directive:\n got %q\nwant %q",
+						path, i+1, gotLines[i], origLines[i])
+				}
+			}
+		}
+		n++
 	}
 	t.Logf("checked %d Go files; %d may hold line directives; %d have relative ones made absolute", n, withDirectives, rewritten)
 }

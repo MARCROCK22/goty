@@ -61,11 +61,13 @@ func corpusDirective(src []byte) string {
 
 func collectCorpus(t *testing.T) []corpusCase {
 	t.Helper()
-	goroot, err := testutil.GOROOT()
+	root, err := testutil.GoTests()
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(goroot, "test")
+	if root == "" {
+		t.Skip("there is no GOROOT/test: install this version of Go from go.dev/dl")
+	}
 	var cases []corpusCase
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

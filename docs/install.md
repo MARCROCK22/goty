@@ -1,7 +1,7 @@
 # Installing goty
 
 goty needs [Go](https://go.dev/dl/), as it runs the `go` command. It is tested with
-Go 1.27. If `go version` prints something like `go version go1.27.4 windows/amd64`
+Go 1.27. If `go version` prints something like `go version go1.27.5 windows/amd64`
 in a terminal, you have it.
 
 ## 1. `goty` and `goty-lsp`

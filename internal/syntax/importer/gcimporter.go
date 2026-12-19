@@ -4,7 +4,7 @@
 
 // Package importer reads the export data that the gc compiler writes, into the
 // packages of goty's fork of go/types: it is go/internal/gcimporter of Go
-// 1.27.4 without the parts that look for the files.
+// 1.27.5 without the parts that look for the files.
 package importer
 
 import (

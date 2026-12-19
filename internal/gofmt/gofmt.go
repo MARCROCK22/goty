@@ -1,5 +1,5 @@
 // Package gofmt formats goty and Go files as gofmt does: it is the part of
-// cmd/gofmt of Go 1.27.4 (see LICENSE) that `goty fmt` needs, on goty's own
+// cmd/gofmt of Go 1.27.5 (see LICENSE) that `goty fmt` needs, on goty's own
 // parser and printer. On Go code its output is gofmt's, byte for byte.
 //
 // rewrite.go and simplify.go are copies of the files of the same names, with

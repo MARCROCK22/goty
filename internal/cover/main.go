@@ -12,7 +12,7 @@
 //
 // cover.go, func.go, profile.go, the directories coverage and edit, and
 // covcmd.go are copies of cmd/cover, golang.org/x/tools/cover,
-// internal/coverage, cmd/internal/edit and cmd/internal/cov/covcmd of Go 1.27.4
+// internal/coverage, cmd/internal/edit and cmd/internal/cov/covcmd of Go 1.27.5
 // (see LICENSE), without what goty does not need: the modes of cmd/cover that
 // instrument a single file or print HTML, and the code that reads coverage
 // data. Every other change goty makes to them carries a
