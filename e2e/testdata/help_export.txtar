@@ -1,6 +1,7 @@
 goty help export
 -- want/stdout --
 usage: goty export [-check] [build flags] [packages or files]
+       goty export -o dir [-check] [build flags]
 
 goty export writes next to each .gty file of the packages, X.gty, its
 translation to Go, X.go, for those who do not have goty: the users of a library,
@@ -10,6 +11,15 @@ tests, and those for other platforms, have theirs too.
 It only writes the files of the packages without errors, and it never writes over
 a .go file that does not come from it. goty does not use those files, so there is
 no need to run it before other commands.
+
+With -o, it does not write in the project: it makes in dir a copy of the whole
+module that go builds without goty. It has the translations of the .gty files in
+their place, and all the other files of the module, but for those whose names
+begin with "." and the ones that git ignores, unless a package needs them. In a
+workspace, it is a copy of all its modules. The next time, goty export -o changes
+what it wrote in dir, and removes what is not necessary anymore. It does not
+touch the files that it did not write. If it finds errors in a .gty file, it
+writes nothing.
 
 With -check, it writes nothing: it prints what is not up to date, and exits with
 1 if there is something. goty vet says it too.

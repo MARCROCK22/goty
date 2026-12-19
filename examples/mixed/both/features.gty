@@ -1,0 +1,55 @@
+package main
+
+import (
+	"math"
+	"strconv"
+)
+
+// Connect returns an address. A call in a .gty file can be Connect("localhost"), or
+// Connect("localhost", secure: true).
+func Connect(host string, port int = 80, secure bool = false) string {
+	return $"{if secure { "https" } else { "http" }}://{host}:{port}"
+}
+
+// Level is LevelLow and LevelHigh for a .go file.
+enum Level int { Low, High }
+
+func (l Level) Next() Level {
+	return match l {
+		Low  => Level.High,
+		High => Level.Low,
+	}
+}
+
+// Shape is an interface for a .go file, with ShapeCircle, ShapeRect and ShapeEmpty.
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+func Area(s Shape) float64 {
+	return match s {
+		Circle(r float64)  => math.Pi * r * r,
+		Rect(w, h float64) => w * h,
+		Empty              => 0,
+	}
+}
+
+enum Option[T any] { Some(value T); None }
+
+// Find takes a function: a lambda, or any other.
+func Find[T any](list []T, ok func(T) bool) Option[int] {
+	for i, v := range list {
+		if ok(v) {
+			return Option[int].Some(i)
+		}
+	}
+	return Option[int].None
+}
+
+func Port(text string) (int, error) {
+	return strconv.Atoi(text)? $"port {text:q}", nil
+}
+
+func Line() string { return Repeat("-", sep: " ", times: 3) }

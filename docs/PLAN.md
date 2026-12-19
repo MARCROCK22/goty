@@ -290,7 +290,8 @@ goty export -o dist
 ```
 
 - `dist/` is a copy of the module that go builds on its own: its `.go` files, the
-  translations of the `.gty` files, `go.mod` and the other files that the packages use.
+  translations of the `.gty` files, `go.mod` and its other files, but for the ones that git
+  ignores.
 - The project does not change, and `dist/` is not a part of it for go or goty.
 - Doing it again brings `dist/` up to date. It never touches what it did not write.
 - The documentation says what a `.go` file can use of each feature, and what it cannot: the
@@ -307,7 +308,7 @@ that does the same.
 16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [x] **Default parameters** (issue #43, PR #48).
 18. [x] **Named arguments** (issue #44, PR #50).
-19. [ ] **`goty export -o`** (issue #46).
+19. [x] **`goty export -o`** (issue #46, PR #52).
 20. [ ] **Converting `Printf` and the like** (issue #47).
 
 ## Out of the plan
@@ -658,3 +659,25 @@ that does the same.
   type is an interface, nor did the editor know their default values. `goty fmt` took twice
   the time for each call with names in another. The rest were places of the editor with a
   missing value, and comments next to the `:` that `goty export` lost.
+- 2026-12-19: milestone 19, a copy for `go`. `goty export -o dist` writes another directory
+  instead of writing next to the `.gty` files, so there is nothing to ignore in git or to
+  clean, and `go build` of the copy needs no goty. The copy has all the files of the module
+  and not only those of its packages, because a program can read any of them: a test, its
+  `testdata`; `go:embed`, whatever it names. What git ignores is out unless a package uses
+  it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
+  and removes files that it wrote, which it knows by a list inside the copy. All the programs
+  of the examples run with `go` from their copy and write the same. An independent review
+  found 15 problems, all fixed with a test but for `//go:embed *`, which is in the
+  specification. The worst ones: the `.gty` files of packages that `./...` leaves out (for
+  other platforms, or in a directory called `_examples`) were copied without a translation,
+  because goty asked `go list` for them and not for what it finds itself; a `DIR` that is a
+  link to the project passed the check; and a file that became a directory stopped all the
+  next copies. It also found an older one, in all the commands: goty did not see the `.gty`
+  files of a project whose directory is reached by a link.
+- 2026-12-19: a second review of milestone 19, of the code that was new after the first one,
+  found no way to lose a file, but copies without what only the tests embed, or what a
+  replaced module has and git ignores, and with packages that git ignores and nobody imports.
+  All came from asking `go list`, which knows one platform and the packages of `./...`. Now
+  goty reads the packages itself, with the files for all platforms, and follows what they
+  import in the modules of the copy. Another old mistake: with `-mod=mod` because `vendor` is
+  old, no command found the `.gty` files.

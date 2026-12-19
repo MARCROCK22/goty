@@ -26,7 +26,8 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) (s
 }
 
 // TestExportedModules checks that the modules of the other tests that have goty's
-// syntax do the same for go, once goty has exported them, as for goty.
+// syntax do the same for go, once goty has exported them, as for goty, and their
+// copies too.
 func TestExportedModules(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow")
@@ -35,7 +36,7 @@ func TestExportedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := regexp.MustCompile(`^(default|enum|hidden_types|if_expr|lambda|match|nil|try)`)
+	named := regexp.MustCompile(`^(default|enum|hidden_types|if_expr|lambda|match|names|nil|string|try)`)
 	var exported atomic.Int32
 	t.Cleanup(func() {
 		if n := exported.Load(); n < 10 && !t.Failed() {
@@ -75,6 +76,10 @@ func TestExportedModules(t *testing.T) {
 			if _, code := run(t, work, env, gotyBin, "vet", "./..."); code != 0 {
 				t.Skip("it has errors")
 			}
+			copied := filepath.Join(t.TempDir(), "copy")
+			if out, code := run(t, work, env, gotyBin, "export", "-o", copied); code != 0 {
+				t.Errorf("goty export -o: exit code %d\n%s", code, out)
+			}
 			if out, code := run(t, work, env, gotyBin, "export", "./..."); code != 0 {
 				t.Fatalf("goty export: exit code %d\n%s", code, out)
 			}
@@ -82,12 +87,14 @@ func TestExportedModules(t *testing.T) {
 			if out, code := run(t, work, env, gotyBin, "export", "-check", "./..."); out != "" || code != 0 {
 				t.Errorf("goty export -check: exit code %d\n%s", code, out)
 			}
-			if out, code := run(t, work, env, "go", "vet", "./..."); code != 0 {
-				t.Errorf("go vet: exit code %d\n%s", code, out)
-			}
 			want, wantCode := run(t, work, env, gotyBin, "test", "./...")
-			if got, code := run(t, work, env, "go", "test", "./..."); code != wantCode {
-				t.Errorf("go test: exit code %d\n%s\nand goty test: exit code %d\n%s", code, got, wantCode, want)
+			for _, dir := range []string{work, copied} {
+				if out, code := run(t, dir, env, "go", "vet", "./..."); code != 0 {
+					t.Errorf("go vet in %s: exit code %d\n%s", dir, code, out)
+				}
+				if got, code := run(t, dir, env, "go", "test", "./..."); code != wantCode {
+					t.Errorf("go test in %s: exit code %d\n%s\nand goty test: exit code %d\n%s", dir, code, got, wantCode, want)
+				}
 			}
 		})
 	}

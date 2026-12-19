@@ -35,7 +35,10 @@ func TestParseExport(t *testing.T) {
 		{args: ".", goflags: "-x -tags=a -overlay=o.json", want: exportFlags{overlay: "o.json"}, names: []string{"."}},
 		{args: "-overlay=mine.json", goflags: "-overlay=o.json", want: exportFlags{overlay: "mine.json"}},
 		{args: "-check -C sub", err: "-C flag must be first"},
-		{args: "-o x", err: "flag provided but not defined: -o"},
+		{args: "-o x -check", want: exportFlags{out: "x", check: true}},
+		{args: "-o x a", err: "there can be no packages or files, such as a"},
+		{args: "-o= -check", err: "-o needs a directory"},
+		{args: "-x", err: "flag provided but not defined: -x"},
 		{args: "-h", err: flag.ErrHelp.Error()},
 	} {
 		f, names, err := parseExport(strings.Fields(tt.args), strings.Fields(tt.goflags))

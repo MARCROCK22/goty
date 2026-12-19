@@ -1,0 +1,19 @@
+# In the copy, a file that goty export did not write is not touched, also if there is
+# one to write with its name.
+goty export -o dist
+exit 1
+absent dist/b.go
+-- go.mod --
+module example.com/m
+-- a.gty --
+package m
+-- b.gty --
+package m
+-- dist/.goty-export --
+b.go
+-- dist/a.go --
+package mine
+-- want/stderr --
+goty: dist/a.go is there, and goty export did not write it
+-- after/dist/a.go --
+package mine

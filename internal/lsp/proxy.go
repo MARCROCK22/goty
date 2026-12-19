@@ -606,7 +606,7 @@ func (p *proxy) scanFolders(folders []folder) []string {
 func (p *proxy) scanDirs(dirs []string) []string {
 	var paths []string
 	for _, dir := range dirs {
-		filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		load.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}

@@ -1,0 +1,7 @@
+# goty export -o needs a module.
+goty export -o dist
+exit 1
+-- a.gty --
+package main
+-- want/stderr --
+goty: goty export -o copies a module, and there is no go.mod here

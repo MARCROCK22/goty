@@ -1680,6 +1680,60 @@ code can notice it:
 `GOOS=windows goty export -check` tells whether the translation for another one is the
 same.
 
+### A copy for go: `-o`
+
+`goty export -o DIR` does not write in the project: it makes in `DIR` a copy of it that
+does not need goty. It has the files of the main module, at the same place:
+
+- For each `.gty` file that goty can use, its translation, in its place: also for those of
+  packages that `./...` leaves out, such as the ones for other platforms, or in an `ignore`
+  directory of `go.mod`. The `.gty` file is there too only if a package embeds it. Those that
+  goty does not use, such as the ones in `testdata`, in a directory whose name begins with
+  `_` or in a link to a directory, are copied as they are.
+- All the other files, but for those whose names, or the ones of their directories, begin
+  with `.`; those of other modules in its directory; the `go.work` file of the module; and
+  those that git ignores. In `testdata`, only git says. Outside of a repository, there is
+  nothing ignored. In one, it is an error if git does not work. If git ignores the whole
+  directory of a module, it is copied whole.
+- What the packages use, whatever git or the names say, on any platform: their source files,
+  and what they embed. They are those with a file in the copy, and the ones that they import,
+  also in their tests. A source file that git ignores is out if its constraints say `ignore`,
+  and so is what another file includes from a directory without a package, such as a `.h` for
+  cgo.
+- What a link leads to, in the place of the link, be it a file or a directory, unless git
+  ignores it. A link to a directory that has the link is left out, and so are those that take
+  more than two others to get to. goty says which ones are not there. go does not embed what
+  is in links, and it does in the copy, because they are not links there.
+- `go.mod` and `go.sum`, or the files of `-modfile` with those names.
+- The modules in other directories that a `replace` of `go.mod` names. Those inside the
+  directory of the module are at the same place, and the others in
+  `_modules/MODULE/PATH`, with the path changed in `go.mod`. If go uses a `vendor`
+  directory, it is copied and they are not. If it does not, as that of a module in a
+  workspace or with `-mod=mod`, it is the other way round.
+
+In a workspace, it is a copy of the directory of `go.work`: all its modules, `go.work` and
+`go.work.sum`. Those outside that directory, and the ones that a `replace` names, go to
+`_modules` too. As for go, it is an error if the module of the current directory is not one
+of those of `go.work`. `GOWORK=off` makes a copy of that module alone; if it is in the
+directory of the workspace, go needs `GOWORK=off` in the copy too.
+
+The translations are the same as those of `goty export`, with the same first line. If there
+are errors in a `.gty` file, nothing is written, and it exits with 1.
+
+`DIR/.goty-export` has the names of the files that goty wrote. The next time, goty writes
+the ones that are not the same, or that do not have the permission to run of the original,
+removes those that are not necessary anymore, with the directories that are left empty, and
+prints their names. What somebody changed in them is lost. It never touches other files, not
+even through a link: if there is one with the name of a file to write, and other contents,
+or if `DIR` has files and no `.goty-export`, it is an error. `DIR` cannot be the directory of
+a module of the copy, or have it inside, by whatever name. It can be in one: for go and
+goty, what is in `DIR` is another module. But then go does not let a package embed the
+directory that has it, as `//go:embed *` does; and in the copy, that pattern in the directory
+of the module embeds `.goty-export` too.
+
+With `-check`, it writes nothing, prints what would change, and exits with 1 if there is
+something. There can be no packages in the command line.
+
 ### The other commands
 
 goty always uses `NAME.gty`, and puts its translation in the place of `NAME.go` if that

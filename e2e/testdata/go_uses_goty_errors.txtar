@@ -1,0 +1,38 @@
+# What a .go file cannot do with what a .gty file of its package declares: it only has the
+# syntax of Go, and a .gty file is for it what its translation has. What it can do is in
+# examples/mixed/both.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.gty --
+package m
+
+func Connect(host string, port int = 80) string { return $"{host}:{port}" }
+
+enum Level { Low, High }
+
+enum Shape { Circle(r float64), Empty }
+
+func Scale(list []int, f func(int) int) int { return len(list) }
+-- default.go --
+package m
+
+var a = Connect("host")
+-- variant.go --
+package m
+
+var b Level = Level.Low
+-- data.go --
+package m
+
+var c Shape = Shape.Circle(2)
+-- want/stderr --
+# example.com/m
+./data.go:3:21: Shape.Circle undefined (type Shape has no field or method Circle)
+./default.go:3:17: not enough arguments in call to Connect
+	have (string)
+	want (string, int)
+./variant.go:3:21: Level.Low undefined (type Level has no field or method Low)

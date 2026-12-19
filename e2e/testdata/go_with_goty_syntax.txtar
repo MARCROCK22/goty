@@ -1,0 +1,46 @@
+# The syntax of goty is an error in a .go file.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib.gty --
+package m
+-- names.go --
+package m
+
+var a = Connect("host", port: 80)
+-- cond.go --
+package m
+
+var a = if true { 1 } else { 2 }
+-- match.go --
+package m
+
+var a = match 1 { _ => 1 }
+-- lambda.go --
+package m
+
+var a = Scale(nil, x => x * 2)
+-- string.go --
+package m
+
+var a = $"{1}"
+-- enum.go --
+package m
+
+enum Other { A }
+-- try.go --
+package m
+
+func f() error { g()?; return nil }
+-- want/stderr --
+# example.com/m
+./cond.go:3:9: syntax error: unexpected keyword if, expected expression
+./enum.go:3:1: syntax error: non-declaration statement outside function body
+./lambda.go:3:22: syntax error: unexpected = in argument list; possibly missing comma or )
+./match.go:3:15: syntax error: unexpected literal 1 after top level declaration
+./names.go:3:29: syntax error: unexpected : in argument list; possibly missing comma or )
+./string.go:3:9: invalid character U+0024 '$'
+./try.go:3:21: invalid character U+003F '?'
