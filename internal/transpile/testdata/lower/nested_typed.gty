@@ -1,0 +1,151 @@
+// Package p has patterns in others.
+package p
+
+import "fmt"
+
+enum Level { Debug, Info, Warn, Error }
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T), None }
+
+enum Event {
+	Key(name string, shift bool)
+	Click(at Shape, level Level)
+	Data(v any)
+	Next(e Event)
+	Quit
+}
+
+// Area has a switch in a case of another.
+func Area(o Option[Shape]) float64 {
+	return match o {
+		// The circles.
+		Some(Circle(r)) => 3 * r * r // not very precise
+		// The rest.
+		Some(Rect(w, h)) => w * h
+		Some(Empty) => 0 // nothing
+		None => -1
+	}
+}
+
+func values(o Option[int], b Option[bool], l Option[Level], e Event) int {
+	a := match o { Some(0) => "zero", Some(1), Some(2) => "few", Some(n) => fmt.Sprint(n), None => "none" }
+	c := match b { Some(true) => 1, Some(false) => 2, None => 3 }
+	d := match l { Some(Debug), Some(Info) => 1, Some(Level.Warn) => 2, Some(3) => 3, None => 4 }
+	fmt.Println(a, c, d)
+	return match e {
+		Key("q", true), Quit => 0
+		Key("a", true) => 1
+		Key(name, _) => len(name)
+		Click(Circle(r float64), Error) => int(r)
+		Click(Circle(r), l) => int(r) + int(l)
+		Click(_, l Level) => int(l)
+		Data(nil) => 2
+		Data(1), Data(1.0), Data("a") => 3
+		Data(x) => len(fmt.Sprint(x))
+		Next(Next(Next(Quit))) => 4
+		Next(Next(Next(_))) => 5
+		Next(Next(_)) => 6
+		Next(x) => values(o, b, l, x)
+	}
+}
+
+// Arms that leave the value for the next ones are if statements.
+func fallThrough(o Option[Shape], e Event, f func() Option[int]) string {
+	match o {
+		Some(Circle(1)) => fmt.Println("one")
+		Some(Circle(r)) if r > 10 => fmt.Println("big")
+		_ => {}
+	}
+	match e {
+		Click(Circle(r), Warn) if r > 1 => fmt.Println(r)
+		Click(Rect(w, 2 * 3), level) => {
+			w := w + 1
+			fmt.Println(w, level)
+		}
+		Next(Key("a", _)), Next(Data), Quit => fmt.Println("several")
+		x => fmt.Println("other", x)
+	}
+	return match f() { Some(1) => "one", None, Some(2) => "two or none", _ => "many" }
+}
+
+func loop(list []Event) (n int) {
+	for _, e := range list {
+		match e {
+			Next(Quit) => { break }
+			Next(Key(s, shift)) => {
+				if shift {
+					continue
+				}
+				n += len(s)
+			}
+			Next(_) => { n++ }
+			Key, Click, Data, Quit => { return n }
+		}
+	}
+	return n
+}
+
+func blocks(o Option[Option[int]]) (int, error) {
+	n := match o {
+		Some(Some(x)) => {
+			if x > 1 {
+				return 1
+			}
+			return x * 2
+		}
+		Some(None) => 0
+		None => {
+			defer fmt.Println("none")
+			return 2
+		}
+	}
+	return n, nil
+}
+
+enum Expr {
+	Num(n float64)
+	Var(name string)
+	Add(a, b Expr)
+	Mul(a, b Expr)
+	Neg(x Expr)
+}
+
+// simplify has arms that need several cases, but only in some variants.
+func simplify(e Expr) Expr {
+	return match e {
+		Add(Num(0), x) => simplify(x)
+		// The other way around.
+		Add(x, Num(0)) => simplify(x)
+		Add(Num(a), Num(b)) => Expr.Num(a + b)
+		Add(a, b) => Expr.Add(simplify(a), simplify(b))
+		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0)
+		Mul(Num(1), x) if x != nil => simplify(x)
+		Mul(x, Num(1)) => {
+			if x == nil {
+				return x
+			}
+			return simplify(x)
+		}
+		Mul(a, b) => Expr.Mul(simplify(a), simplify(b))
+		Neg(Neg(x)) => simplify(x)
+		Neg(Num(n)) if n == 0 || n == -1 => Expr.Num(-n)
+		Neg => e
+		Num, Var => e
+	}
+}
+
+func guarded(o Option[Shape], on Option[bool]) int {
+	return match o {
+		Some(Circle(r)) if r > 10 => 1
+		Some(Circle(r)) if r < 1 => 2
+		Some(Circle) => 3
+		Some(_) => match on { Some(true) if o != nil => 4, Some(true) => 5, Some(false) => 6, None => 7 }
+		None => 8
+	}
+}

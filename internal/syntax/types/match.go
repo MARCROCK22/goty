@@ -31,35 +31,31 @@ type Pattern struct {
 // A matcher checks the arms of a match expression.
 type matcher struct {
 	check *Checker
-	x     operand // the value
-	enum  *Enum   // of which the value is, or nil
+	x     *subject // the value
 	arm   *ast.Arm
 
-	valid    bool // the value has no errors
-	broken   bool // it or a pattern has one, so some value may seem to have no arm
-	constant valueMap
-	isNil    token.Pos // of the pattern nil
-	variants map[*Variant]token.Pos
-	guarded  map[*Variant]bool
-	all      token.Pos // of the pattern that all the values have
+	broken  bool      // the value or a pattern has an error, so some value may seem to have no arm
+	seen    []*values // of the patterns without a guard
+	guarded []*values // of those with one
+	all     token.Pos // of the pattern that all the values have
+}
+
+// A subject is what a pattern is compared with: the value of the match
+// expression, or one of the data of a variant.
+type subject struct {
+	operand
+	valid bool  // it has no errors
+	enum  *Enum // of which it is, or nil
 }
 
 // match type-checks the match expression e. For each arm, in its scope, it
 // calls body.
 func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
-	m := &matcher{
-		check:    check,
-		constant: make(valueMap),
-		variants: make(map[*Variant]token.Pos),
-		guarded:  make(map[*Variant]bool),
-	}
-	check.expr(nil, &m.x, e.X)
-	check.assignment(&m.x, nil, "match expression")
-	m.valid = m.x.isValid() && isValid(m.x.typ()) && check.isComplete(m.x.typ())
-	if m.valid {
-		m.enum = EnumOf(m.x.typ())
-	}
-	m.broken = !m.valid
+	var x operand
+	check.expr(nil, &x, e.X)
+	check.assignment(&x, nil, "match expression")
+	m := &matcher{check: check, x: check.subject(x)}
+	m.broken = !m.x.valid
 
 	for _, arm := range e.Arms {
 		check.openScope(arm, "arm")
@@ -78,6 +74,32 @@ func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
 	m.exhaustive(e)
 }
 
+func (check *Checker) subject(x operand) *subject {
+	s := &subject{operand: x}
+	if x.isValid() && isValid(x.typ()) && check.isComplete(x.typ()) {
+		s.valid = true
+		s.enum = EnumOf(x.typ())
+	}
+	return s
+}
+
+// varType returns the type of a variable for the value.
+func (x *subject) varType() Type {
+	if !x.valid {
+		return Typ[Invalid]
+	}
+	return x.typ()
+}
+
+// variant returns the variant of the enum of the value with the given name, or
+// nil.
+func (x *subject) variant(name string) *Variant {
+	if x.enum == nil {
+		return nil
+	}
+	return x.enum.Variant(name)
+}
+
 // patterns checks the patterns of the arm.
 func (m *matcher) patterns() {
 	check := m.check
@@ -87,235 +109,268 @@ func (m *matcher) patterns() {
 		err.addf(atPos(m.all), "this pattern has them all")
 		err.report()
 	}
-	all := m.all
 	for _, p := range m.arm.Patterns {
-		m.pattern(p)
-	}
-	if all.IsValid() {
-		m.all = all
+		vals := m.pattern(p, m.x)
+		switch {
+		case vals == nil:
+			m.broken = true
+		case m.arm.Guard != nil:
+			m.guarded = append(m.guarded, vals)
+		case vals.any():
+			if !m.all.IsValid() {
+				m.all = p.Pos()
+			}
+		}
+		if vals != nil && !vals.any() {
+			m.cover(p, vals)
+		}
 	}
 }
 
-func (m *matcher) pattern(p ast.Expr) {
+// cover records that the arm has vals, those of the pattern p, if no other one
+// before has them.
+func (m *matcher) cover(p ast.Expr, vals *values) {
+	for _, before := range m.seen {
+		if before.have(vals) {
+			err := m.check.newError(DuplicateCase)
+			err.addf(p, "duplicate pattern %s in match expression", vals)
+			err.addf(atPos(before.expr.Pos()), "previous pattern")
+			err.report()
+			return
+		}
+	}
+	if m.arm.Guard == nil {
+		m.seen = append(m.seen, vals)
+	}
+}
+
+// pattern checks the pattern p for x, and returns the values that it has, or nil
+// if there is an error.
+func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 	check := m.check
 	switch p := p.(type) {
 	case *ast.BadExpr:
-		m.broken = true
-		return
+		return nil
 
 	case *ast.Ident:
-		if p.Name == "_" {
-			check.recordDef(p, nil)
-			check.recordPattern(p, &Pattern{Kind: AnyPattern})
-			m.coverAll(p.Pos())
-			return
+		if m.isVariable(p, x) {
+			return m.variable(p, p, x.varType(), x.valid)
 		}
-		if v := m.variant(p.Name); v != nil {
-			m.variantPattern(p, p, v, nil)
-			return
+		if v := x.variant(p.Name); v != nil {
+			return m.variantPattern(p, p, v, nil, x)
 		}
-		switch obj := check.lookup(p.Name); obj.(type) {
+		switch check.lookup(p.Name).(type) {
 		case *Const, *Nil:
 		default:
-			if !token.IsExported(p.Name) {
-				m.variable(p)
-				return
+			if x.enum != nil {
+				return m.noVariant(p, x)
 			}
-			if m.enum != nil {
-				m.noVariant(p)
-				return
-			}
-			if !m.valid {
-				return
+			if !x.valid {
+				return nil
 			}
 		}
 
 	case *ast.SelectorExpr:
 		if v := check.variantOf(p); v != nil {
-			if m.qualified(p) {
-				m.variantPattern(p, p.Sel, v, nil)
+			if !m.qualified(p, x) {
+				return nil
 			}
-			return
+			return m.variantPattern(p, p.Sel, v, nil, x)
 		}
-		if m.enum != nil && check.denotesEnum(p.X) == m.enum {
-			m.qualified(p)
-			m.noVariant(p.Sel)
-			return
+		if x.enum != nil && check.denotesEnum(p.X) == x.enum {
+			m.qualified(p, x)
+			return m.noVariant(p.Sel, x)
 		}
+
+	case *ast.PatternVar:
+		typs := []Type{x.varType()}
+		m.types(p.Type, []ast.Expr{p}, typs)
+		return m.variable(p, p.Name, typs[0], x.valid)
 
 	case *ast.ParenExpr:
 		if v, ok := p.X.(*ast.PatternVar); ok {
-			m.typedVariable(p, v)
-			return
+			typs := []Type{x.varType()}
+			m.types(v.Type, []ast.Expr{v}, typs)
+			return m.variable(p, v.Name, typs[0], x.valid)
 		}
 
 	case *ast.CallExpr:
 		switch fun := p.Fun.(type) {
 		case *ast.Ident:
-			if v := m.variant(fun.Name); v != nil {
-				m.variantPattern(p, fun, v, p)
-				return
+			if v := x.variant(fun.Name); v != nil {
+				return m.variantPattern(p, fun, v, p, x)
 			}
-			if (m.enum != nil || !m.valid) && check.lookup(fun.Name) == nil && token.IsExported(fun.Name) {
-				if m.valid {
-					m.noVariant(fun)
+			if (x.enum != nil || !x.valid) && check.lookup(fun.Name) == nil && token.IsExported(fun.Name) {
+				if x.valid {
+					m.noVariant(fun, x)
 				}
-				m.variables(p.Args, nil)
-				return
+				m.data(p.Args, nil, nil)
+				return nil
 			}
 		case *ast.SelectorExpr:
 			if v := check.variantOf(fun); v != nil {
-				if m.qualified(fun) {
-					m.variantPattern(p, fun.Sel, v, p)
-				} else {
-					m.variables(p.Args, nil)
+				if m.qualified(fun, x) {
+					return m.variantPattern(p, fun.Sel, v, p, x)
 				}
-				return
+				m.data(p.Args, nil, nil)
+				return nil
 			}
-			if m.enum != nil && check.denotesEnum(fun.X) == m.enum {
-				m.qualified(fun)
-				m.noVariant(fun.Sel)
-				m.variables(p.Args, nil)
-				return
+			if x.enum != nil && check.denotesEnum(fun.X) == x.enum {
+				m.qualified(fun, x)
+				m.noVariant(fun.Sel, x)
+				m.data(p.Args, nil, nil)
+				return nil
 			}
 		}
-		if len(p.Args) > 0 {
-			if _, ok := p.Args[0].(*ast.PatternVar); ok {
-				if m.valid {
-					check.errorf(p, InvalidPattern, "%s is not a variant of an enum, so it cannot have variables", p.Fun)
-				}
-				m.variables(p.Args, nil)
-				m.broken = true
-				return
+		if hasVariables(p) {
+			if x.valid {
+				check.errorf(p, InvalidPattern, "%s is not a variant of an enum, so it cannot have variables", p.Fun)
 			}
+			m.data(p.Args, nil, nil)
+			return nil
 		}
 	}
-	m.value(p)
+	return m.value(p, x)
 }
 
-// variant returns the variant of the enum of the value with the given name, or
-// nil.
-func (m *matcher) variant(name string) *Variant {
-	if m.enum == nil {
-		return nil
-	}
-	return m.enum.Variant(name)
-}
-
-// noVariant reports that the enum of the value does not have the variant name.
-func (m *matcher) noVariant(name *ast.Ident) {
-	m.check.errorf(name, MissingFieldOrMethod, "enum %s has no variant %s", m.enum.obj.name, name.Name)
-	m.broken = true
-}
-
-// qualified checks the type before the name of a variant, and reports whether
-// it is the one of the value.
-func (m *matcher) qualified(sel *ast.SelectorExpr) bool {
-	check := m.check
-	var t operand
-	check.exprOrType(&t, sel.X, true)
-	if !t.isValid() || !m.valid {
-		m.broken = true
+// isVariable reports whether p, a pattern for x, is the name of a variable without
+// its type, or "_".
+func (m *matcher) isVariable(p ast.Expr, x *subject) bool {
+	id, ok := p.(*ast.Ident)
+	if !ok {
 		return false
 	}
-	if EnumOf(t.typ()) != m.enum || !isGeneric(t.typ()) && !Identical(t.typ(), m.x.typ()) {
-		check.errorf(sel, MismatchedTypes, "%s is not a variant of %s, the type of %s", ast.Expr(sel), m.x.typ(), m.x.expr)
-		m.broken = true
+	if id.Name == "_" {
+		return true
+	}
+	if token.IsExported(id.Name) || x.variant(id.Name) != nil {
+		return false
+	}
+	switch m.check.lookup(id.Name).(type) {
+	case *Const, *Nil:
 		return false
 	}
 	return true
 }
 
-// variantPattern checks the pattern p, the variant v of the enum of the value.
-// Its data are the arguments of call, if it is not nil.
-func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *ast.CallExpr) {
+// hasVariables reports whether there is a variable with its type in the pattern
+// p.
+func hasVariables(p ast.Expr) bool {
+	call, ok := p.(*ast.CallExpr)
+	if !ok {
+		_, ok := p.(*ast.PatternVar)
+		return ok
+	}
+	for _, arg := range call.Args {
+		if hasVariables(arg) {
+			return true
+		}
+	}
+	return false
+}
+
+// noVariant reports that the enum of x does not have the variant name.
+func (m *matcher) noVariant(name *ast.Ident, x *subject) *values {
+	m.check.errorf(name, MissingFieldOrMethod, "enum %s has no variant %s", x.enum.obj.name, name.Name)
+	return nil
+}
+
+// qualified checks the type before the name of a variant, and reports whether
+// it is the one of x.
+func (m *matcher) qualified(sel *ast.SelectorExpr, x *subject) bool {
+	check := m.check
+	var t operand
+	check.exprOrType(&t, sel.X, true)
+	if !t.isValid() || !x.valid {
+		return false
+	}
+	if EnumOf(t.typ()) != x.enum || !isGeneric(t.typ()) && !Identical(t.typ(), x.typ()) {
+		check.errorf(sel, MismatchedTypes, "%s is not a variant of %s, the type of %s", ast.Expr(sel), x.typ(), x.expr)
+		return false
+	}
+	return true
+}
+
+// variantPattern checks the pattern p, the variant v of the enum of x. Its data
+// are the arguments of call, if it is not nil.
+func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *ast.CallExpr, x *subject) *values {
 	check := m.check
 	check.objDecl(v.obj)
 	check.recordUse(name, v.obj)
 	check.addDeclDep(v.obj)
 
-	var args []ast.Expr
-	if call != nil {
-		args = call.Args
-	}
 	if call != nil && len(v.params) == 0 {
 		check.errorf(inNode(call, call.Lparen), WrongArgCount, "%s has no data: write it without ()", v)
-		m.variables(args, nil)
-		m.broken = true
-		return
+		m.data(call.Args, nil, nil)
+		return nil
 	}
 
 	if c, _ := v.obj.(*Const); c != nil {
 		if !isValid(c.typ) || c.val.Kind() == constant.Unknown {
-			m.broken = true
-			return
+			return nil
 		}
-		x := operand{mode_: constant_, expr: p, typ_: c.typ, val: c.val}
-		check.record(&x)
+		check.record(&operand{mode_: constant_, expr: p, typ_: c.typ, val: c.val})
 		check.recordPattern(p, &Pattern{Kind: ValuePattern, Variant: v})
-		if m.arm.Guard != nil {
-			m.guarded[v] = true
-		}
-		m.coverConst(&x, v.Name())
-		return
+		return constValues(p, v, c.typ, c.val)
 	}
 
-	check.recordPattern(p, &Pattern{Kind: VariantPattern, Variant: v, Struct: check.variantType(v, m.x.typ())})
+	check.recordPattern(p, &Pattern{Kind: VariantPattern, Variant: v, Struct: check.variantType(v, x.typ())})
+	vals := &values{expr: p, kind: VariantPattern, variant: v}
 	if call != nil {
-		if len(args) != len(v.params) {
-			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(args), v.usage())
-			m.variables(args, nil)
-			m.broken = true
-			return
+		if len(call.Args) != len(v.params) {
+			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(call.Args), v.usage())
+			m.data(call.Args, nil, nil)
+			return nil
 		}
-		m.variables(args, check.variantFields(v, m.x.typ()))
+		vals.data = m.data(call.Args, v, check.variantFields(v, x.typ()))
+		for _, d := range vals.data {
+			if d == nil {
+				return nil
+			}
+		}
 	}
-	if pos := m.variants[v]; pos.IsValid() {
-		m.duplicate(p, pos, v.Name())
-	} else if m.arm.Guard == nil {
-		m.variants[v] = p.Pos()
-	} else {
-		m.guarded[v] = true
-	}
+	return vals
 }
 
-// variables declares the variables that a pattern gives to the data of a
-// variant, in fields. It can be nil after an error.
-func (m *matcher) variables(args []ast.Expr, fields []*Var) {
+// data checks the patterns for the data of the variant v, which are in fields. It
+// returns the values that each one has. v and fields are nil after an error.
+func (m *matcher) data(args []ast.Expr, v *Variant, fields []*Var) []*values {
 	check := m.check
-	typs := make([]Type, len(args))
-	for i := range args {
-		typs[i] = Typ[Invalid]
-		if fields != nil {
-			typs[i] = fields[i].typ
-		}
-	}
-	// As in a function, a variable can have the name of a type.
-	for i, start := 0, 0; i < len(args); i++ {
-		if v, ok := args[i].(*ast.PatternVar); ok && v.Type != nil {
-			m.types(v.Type, args[start:i+1], typs[start:i+1])
-			start = i + 1
-		}
-	}
+	xs := make([]*subject, len(args))
 	for i, arg := range args {
-		id := ast.PatternName(arg)
-		if _, ok := arg.(*ast.ParenExpr); ok {
-			id = nil
+		if fields == nil {
+			xs[i] = new(subject)
+			continue
 		}
-		switch {
-		case id == nil:
-			if _, ok := arg.(*ast.BadExpr); !ok {
-				check.error(arg, InvalidPattern, "a pattern can only give names to the data of a variant: to compare them, use a guard")
-			}
-		case id.Name == "_":
-			check.recordDef(id, nil)
-		default:
-			v := m.declare(id, typs[i])
-			if fields == nil {
-				check.usedVars[v] = true // avoid follow-on errors
-			}
+		name := &ast.Ident{NamePos: arg.Pos(), Name: v.params[i]}
+		xs[i] = check.subject(operand{mode_: variable, expr: name, typ_: fields[i].typ})
+	}
+	typs := make([]Type, len(args))
+	for i, x := range xs {
+		typs[i] = x.varType()
+	}
+	// The type after some names is that of them all. As in a function, a variable
+	// can have the name of a type.
+	first := 0
+	for i, arg := range args {
+		if v, ok := arg.(*ast.PatternVar); ok {
+			m.types(v.Type, args[first:i+1], typs[first:i+1])
+			first = i + 1
+		} else if !m.isVariable(arg, xs[i]) {
+			first = i + 1
 		}
 	}
+	list := make([]*values, len(args))
+	for i, arg := range args {
+		if v, ok := arg.(*ast.PatternVar); ok {
+			list[i] = m.variable(arg, v.Name, typs[i], xs[i].valid)
+		} else if m.isVariable(arg, xs[i]) {
+			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid)
+		} else {
+			list[i] = m.pattern(arg, xs[i])
+		}
+	}
+	return list
 }
 
 // types checks the type that the pattern says for vars, which must be the ones
@@ -328,6 +383,9 @@ func (m *matcher) types(e ast.Expr, vars []ast.Expr, typs []Type) {
 	}
 	wrong := false
 	for i, typ := range typs {
+		if id, ok := vars[i].(*ast.Ident); ok && id.Name == "_" {
+			continue // it needs none
+		}
 		if isValid(typ) && !Identical(T, typ) && !wrong {
 			check.errorf(e, MismatchedTypes, "%s has type %s, not %s", ast.PatternName(vars[i]), typ, T)
 			wrong = true
@@ -338,129 +396,154 @@ func (m *matcher) types(e ast.Expr, vars []ast.Expr, typs []Type) {
 	}
 }
 
-// variable checks the pattern p, a variable for the value.
-func (m *matcher) variable(p *ast.Ident) {
-	m.check.recordPattern(p, &Pattern{Kind: VarPattern})
-	m.declare(p, m.typ())
-	m.coverAll(p.Pos())
-}
-
-// typedVariable checks the pattern p, the variable v for the value with its
-// type.
-func (m *matcher) typedVariable(p ast.Expr, v *ast.PatternVar) {
+// variable checks the pattern p, the variable id, which can be "_", with the
+// given type. If it is not valid, an error was reported for its value.
+func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *values {
 	check := m.check
-	typs := []Type{m.typ()}
-	if v.Type != nil {
-		m.types(v.Type, []ast.Expr{v}, typs)
-	}
-	if v.Name.Name == "_" {
-		check.recordDef(v.Name, nil)
+	vals := &values{expr: p, kind: VarPattern}
+	if id.Name == "_" {
+		vals.kind = AnyPattern
+		check.recordDef(id, nil)
 		check.recordPattern(p, &Pattern{Kind: AnyPattern})
-	} else {
-		check.recordPattern(p, &Pattern{Kind: VarPattern})
-		m.declare(v.Name, typs[0])
+		return vals
 	}
-	m.coverAll(p.Pos())
-}
-
-// typ returns the type of the value.
-func (m *matcher) typ() Type {
-	if !m.valid {
-		return Typ[Invalid]
-	}
-	return m.x.typ()
-}
-
-func (m *matcher) declare(id *ast.Ident, typ Type) *Var {
-	check := m.check
+	check.recordPattern(p, &Pattern{Kind: VarPattern})
 	if len(m.arm.Patterns) > 1 {
 		check.errorf(id, InvalidPattern, "a pattern with variables must be the only one of its arm: %s", id.Name)
 	}
 	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, typ)
-	if !isValid(typ) {
+	if !valid {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
 	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
-	return v
+	return vals
 }
 
-// value checks the pattern p, a constant or nil.
-func (m *matcher) value(p ast.Expr) {
+// value checks the pattern p for x, a constant or nil.
+func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
 	var v operand
 	check.expr(nil, &v, p)
-	if !v.isValid() || !m.valid {
-		m.broken = true
-		return
+	if !v.isValid() || !x.valid {
+		return nil
 	}
 	if v.mode() != constant_ && !v.isNil() {
 		check.errorf(p, InvalidPattern, "%s is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == %s", p, p)
-		m.broken = true
-		return
+		return nil
 	}
 	isNil := v.isNil()
-	check.convertUntyped(&v, m.x.typ())
+	check.convertUntyped(&v, x.typ())
 	if !v.isValid() {
-		m.broken = true
-		return
+		return nil
 	}
-	res := v
+	res, y := v, x.operand
 	check.inMatch = true
-	check.comparison(&res, &m.x, token.EQL, true)
+	check.comparison(&res, &y, token.EQL, true)
 	check.inMatch = false
 	if !res.isValid() {
-		m.broken = true
-		return
+		return nil
 	}
 	check.recordPattern(p, &Pattern{Kind: ValuePattern})
-	if !isNil {
-		m.coverConst(&v, check.sprintf("%s", p))
-	} else if m.isNil.IsValid() {
-		m.duplicate(p, m.isNil, "nil")
-	} else if m.arm.Guard == nil {
-		m.isNil = p.Pos()
+	if isNil {
+		return &values{expr: p, kind: ValuePattern, isNil: true}
 	}
+	return constValues(p, nil, v.typ(), v.val)
 }
 
-// coverConst records that the arm has the constant in v.
-func (m *matcher) coverConst(v *operand, name string) {
-	val := matchVal(v.val)
-	if val == nil {
-		return
+// The values that the patterns have.
+
+// values are those that a pattern has.
+type values struct {
+	expr    ast.Expr // the pattern; nil for one that is missing
+	kind    PatternKind
+	variant *Variant // if it is the name of one, also for a ValuePattern
+	// For a ValuePattern.
+	isNil bool
+	val   any // the constant, as the key of a map; nil if it cannot be one
+	typ   Type
+	// For a VariantPattern, what each one of its data can be, or nil if they can
+	// be anything.
+	data []*values
+}
+
+var anyValue = &values{kind: AnyPattern}
+
+// constValues returns the only value of the pattern p, a constant, or that of
+// the variant v if it is not nil.
+func constValues(p ast.Expr, v *Variant, typ Type, val constant.Value) *values {
+	vals := &values{expr: p, kind: ValuePattern, variant: v, typ: typ}
+	if val.Kind() == constant.Bool {
+		vals.val = constant.BoolVal(val)
+	} else {
+		vals.val = goVal(val)
 	}
-	for _, vt := range m.constant[val] {
-		if Identical(v.typ(), vt.typ) {
-			m.duplicate(v, vt.pos, name)
-			return
+	return vals
+}
+
+// any reports whether v has all the values that can be there.
+func (v *values) any() bool { return v.kind == AnyPattern || v.kind == VarPattern }
+
+// same reports whether v and w are the same constant, or the same variant with
+// any data.
+func (v *values) same(w *values) bool {
+	switch {
+	case v.kind != w.kind:
+		return false
+	case v.kind == VariantPattern:
+		return v.variant == w.variant
+	case v.kind == ValuePattern:
+		return v.isNil && w.isNil || v.val != nil && v.val == w.val && Identical(v.typ, w.typ)
+	}
+	return true
+}
+
+// have reports whether v has all the values of w. It does not see that some
+// values together are all that there can be, because an enum can have others
+// when the program runs.
+func (v *values) have(w *values) bool {
+	if v.any() {
+		return true
+	}
+	if !v.same(w) {
+		return false
+	}
+	for i, d := range v.data {
+		if w.data == nil && !d.any() || w.data != nil && !d.have(w.data[i]) {
+			return false
 		}
 	}
-	if m.arm.Guard == nil {
-		m.constant[val] = append(m.constant[val], valueType{v.Pos(), v.typ()})
-	}
+	return true
 }
 
-// matchVal returns the constant as a key of the map of the ones seen, or nil if
-// it cannot be one.
-func matchVal(val constant.Value) any {
-	if val.Kind() == constant.Bool {
-		return constant.BoolVal(val)
-	}
-	return goVal(val)
-}
+// String returns v as a pattern, with a variant alone if its data can be
+// anything.
+func (v *values) String() string { return v.pattern(false) }
 
-// coverAll records that the arm has all the values, for the pattern at pos.
-func (m *matcher) coverAll(pos token.Pos) {
-	if m.arm.Guard == nil {
-		m.all = pos
+// pattern returns v as a pattern. If full is set, all the variants have their
+// data.
+func (v *values) pattern(full bool) string {
+	switch {
+	case v.any():
+		return "_"
+	case v.kind == ValuePattern && v.variant == nil:
+		if v.expr == nil { // a boolean
+			return constant.MakeBool(v.val.(bool)).String()
+		}
+		return ExprString(v.expr)
 	}
-}
-
-// duplicate reports that the pattern at p repeats the one at pos.
-func (m *matcher) duplicate(p positioner, pos token.Pos, name string) {
-	err := m.check.newError(DuplicateCase)
-	err.addf(p, "duplicate pattern %s in match expression", name)
-	err.addf(atPos(pos), "previous pattern")
-	err.report()
+	data := make([]string, len(v.variant.params))
+	same := true
+	for i := range data {
+		data[i] = "_"
+		if v.data != nil {
+			data[i] = v.data[i].pattern(full)
+			same = same && v.data[i].any()
+		}
+	}
+	if len(data) == 0 || same && !full {
+		return v.variant.Name()
+	}
+	return v.variant.Name() + "(" + strings.Join(data, ", ") + ")"
 }
 
 // exhaustive checks that every value has an arm.
@@ -469,57 +552,146 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 		return
 	}
 	check := m.check
-	typ := m.x.typ()
+	s := &search{check: check, limit: 100}
+	if m.x.enum != nil {
+		s.limit = max(s.limit, len(m.x.enum.variants))
+	}
+	rows := make([][]*values, len(m.seen))
+	for i, v := range m.seen {
+		rows[i] = []*values{v}
+	}
+	found := s.missing(rows, []Type{m.x.typ()}, true)
+	at := posSpan{e.Match, e.Match, e.X.End()}
+	if s.steps > maxSteps {
+		check.errorf(at, NonExhaustiveMatch, "match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _")
+		return
+	}
+	if found == nil {
+		return
+	}
 	var missing, patterns []string
-	switch {
-	case m.enum != nil:
-		for _, v := range m.missingVariants() {
-			name := v.Name()
-			if m.guarded[v] {
+	for _, row := range found {
+		v := row[0]
+		name := v.String()
+		for _, g := range m.guarded {
+			if m.x.enum != nil && !g.any() && g.have(v) {
 				name += " (without a guard)"
-			}
-			missing = append(missing, name)
-			p := v.Name()
-			if n := len(v.params); n > 0 {
-				p += "(_" + strings.Repeat(", _", n-1) + ")"
-			}
-			patterns = append(patterns, p)
-		}
-	case isBoolean(typ) && !isTypeParam(typ):
-		for _, b := range []bool{true, false} {
-			if m.constant[b] == nil {
-				missing = append(missing, constant.MakeBool(b).String())
+				break
 			}
 		}
-		patterns = missing
-	default:
-		missing = []string{"_"}
-		patterns = missing
+		missing = append(missing, name)
+		patterns = append(patterns, v.pattern(true))
 	}
-	if missing != nil {
-		if check.Missing != nil {
-			check.Missing[e] = patterns
-		}
-		at := posSpan{e.Match, e.Match, e.X.End()}
-		check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s", strings.Join(missing, ", "))
+	if s.more {
+		missing = append(missing, "...")
 	}
+	if check.Missing != nil {
+		check.Missing[e] = patterns
+	}
+	check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s", strings.Join(missing, ", "))
 }
 
-// missingVariants returns the variants without an arm.
-func (m *matcher) missingVariants() []*Variant {
-	var missing []*Variant
-	for _, v := range m.enum.variants {
-		if c, _ := v.obj.(*Const); c != nil {
-			m.check.objDecl(c)
-			if c.val.Kind() == constant.Unknown || m.constant[matchVal(c.val)] != nil {
+// A search looks for the values that no pattern has.
+type search struct {
+	check *Checker
+	steps int
+	limit int  // how many to look for
+	more  bool // there can be others
+}
+
+// maxSteps is how many steps a search can have. Each one is a type and some rows
+// of patterns.
+const maxSteps = 100_000
+
+// missing returns the values that no row has. Each row has the values for each one
+// of the types typs, and so do those that it returns, with the variants that are
+// missing one by one, also if nothing tells them from each other, if all is set.
+func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
+	if len(typs) == 0 {
+		if len(rows) > 0 {
+			return nil
+		}
+		return [][]*values{nil}
+	}
+	if s.steps++; s.steps > maxSteps {
+		return nil
+	}
+	for _, row := range rows {
+		all = all || !row[0].any()
+	}
+	var options []*values
+	if all {
+		options = s.options(typs[0])
+	}
+	if options == nil {
+		options = []*values{anyValue}
+	}
+	var found [][]*values
+	for _, v := range options {
+		var fields []Type
+		if v.kind == VariantPattern {
+			for _, f := range s.check.variantFields(v.variant, typs[0]) {
+				fields = append(fields, f.typ)
+			}
+		}
+		var rest [][]*values
+		for _, row := range rows {
+			data := row[0].data
+			if row[0].any() {
+				data = nil
+			} else if !row[0].same(v) {
 				continue
 			}
-		} else if m.variants[v].IsValid() {
-			continue
+			next := make([]*values, 0, len(fields)+len(row)-1)
+			for i := range fields {
+				if data != nil {
+					next = append(next, data[i])
+				} else {
+					next = append(next, anyValue)
+				}
+			}
+			rest = append(rest, append(next, row[1:]...))
 		}
-		missing = append(missing, v)
+		for _, row := range s.missing(rest, append(fields, typs[1:]...), false) {
+			if len(found) == s.limit {
+				s.more = true
+				return found
+			}
+			w := *v
+			if len(fields) > 0 {
+				w.data = row[:len(fields):len(fields)]
+			}
+			found = append(found, append([]*values{&w}, row[len(fields):]...))
+		}
 	}
-	return missing
+	return found
+}
+
+// options returns all the values of the type typ, with any data, or nil if that
+// is not possible: if it is not an enum or a boolean.
+func (s *search) options(typ Type) []*values {
+	if enum := EnumOf(typ); enum != nil {
+		list := make([]*values, 0, len(enum.variants))
+		for _, v := range enum.variants {
+			c, _ := v.obj.(*Const)
+			if c == nil {
+				list = append(list, &values{kind: VariantPattern, variant: v})
+				continue
+			}
+			s.check.objDecl(c)
+			if c.val.Kind() != constant.Unknown {
+				list = append(list, constValues(nil, v, c.typ, c.val))
+			}
+		}
+		return list
+	}
+	if isBoolean(typ) && !isTypeParam(typ) {
+		return []*values{
+			constValues(nil, nil, typ, constant.MakeBool(true)),
+			constValues(nil, nil, typ, constant.MakeBool(false)),
+		}
+	}
+	return nil
 }
 
 // matchExpr type-checks a match expression that is used as a value.

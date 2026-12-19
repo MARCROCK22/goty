@@ -78,8 +78,9 @@ type MatchExpr struct {
 //
 //	Patterns if Guard => X
 //
-// A variable with its type is a PatternVar: in parentheses if it is for the
-// value, or else one of the arguments of a CallExpr, which all are then.
+// A variant with data is a CallExpr, whose arguments are patterns too. A variable
+// with its type is a PatternVar: one of those arguments, or in parentheses if it
+// is for the value.
 type Arm struct {
 	Patterns []Expr
 	If       token.Pos  // position of "if"; or token.NoPos
@@ -94,7 +95,7 @@ type Arm struct {
 //	Name Type
 type PatternVar struct {
 	Name *Ident
-	Type Expr // or nil if it is that of the next one, as in w, h float64
+	Type Expr // also of the names alone before it, as in w, h float64
 }
 
 // A LambdaExpr node represents a short function literal:
@@ -179,12 +180,7 @@ func (a *Arm) End() token.Pos {
 	return a.X.End()
 }
 
-func (x *PatternVar) End() token.Pos {
-	if x.Type != nil {
-		return x.Type.End()
-	}
-	return x.Name.End()
-}
+func (x *PatternVar) End() token.Pos { return x.Type.End() }
 func (x *LambdaExpr) End() token.Pos {
 	if x.Body != nil {
 		return x.Body.End()
@@ -211,8 +207,8 @@ func (d *EnumDecl) HasData() bool {
 	return false
 }
 
-// PatternName returns the name of the variable that x is, in a pattern or as all
-// of it, if it has the form of one, or nil.
+// PatternName returns the name of the variable that x is, a pattern or a part of
+// one, if it has the form of a variable, or nil.
 func PatternName(x Expr) *Ident {
 	if paren, ok := x.(*ParenExpr); ok {
 		x, _ = paren.X.(*PatternVar)
@@ -291,9 +287,7 @@ func walkGoty(v Visitor, node Node) bool {
 
 	case *PatternVar:
 		Walk(v, n.Name)
-		if n.Type != nil {
-			Walk(v, n.Type)
-		}
+		Walk(v, n.Type)
 
 	case *LambdaExpr:
 		Walk(v, n.Params)

@@ -292,10 +292,8 @@ func (p *printer) lambda(x *ast.LambdaExpr) {
 // patternVar prints a variable of a pattern with its type.
 func (p *printer) patternVar(x *ast.PatternVar) {
 	p.expr(x.Name)
-	if x.Type != nil {
-		p.print(blank)
-		p.expr(stripParensAlways(x.Type))
-	}
+	p.print(blank)
+	p.expr(stripParensAlways(x.Type))
 }
 
 // arrow is the token "=>", for which go/token has no token.

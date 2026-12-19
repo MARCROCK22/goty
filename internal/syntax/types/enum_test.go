@@ -48,6 +48,10 @@ func (*MyErr) Error() string { return "" }
 
 enum Vec[T Num] { One(x T), Two(x, y T) }
 
+enum Pair { Levels(a, b Level), Both(x Shape, on bool), Any(v any) }
+
+const limit = 3
+
 var (
 	c, d bool
 	i    int
@@ -63,6 +67,9 @@ var (
 	oi   Option[int]
 	of   Option[float64]
 	os   Option[string]
+	osh  Option[Shape]
+	oo   Option[Option[int]]
+	pair Pair
 )
 
 func id[T any](x T) T                       { return x }
@@ -424,6 +431,21 @@ func TestMatchType(t *testing.T) {
 		{`i = match i { (int int) => int }`, "int | int int"},
 		{`match l { (Debug Level) => { _ = Debug } }`, "novalue | Debug Level"},
 
+		// Nested patterns.
+		{`f = match osh { Some(Circle(r)) => r; Some(Rect(w, h)) => w * h; Some(Empty), None => 0 }`, "float64 | r float64 | w float64 | h float64"},
+		{`i = match oi { Some(1), Some(limit) => 1; Some(-2) => 2; Some(x) => x; None => 0 }`, "int | x int"},
+		{`i = match oo { Some(Some(0)) => 0; Some(Option.Some(x)) if x > 1 => x; Some(Option[int].Some(x)) => x; Some(None) => 1; Option[Option[int]].None => 2 }`, "int | x int | x int"},
+		{`i = match osh { Some(nil) => 0; Some(Circle) => 1; Some(x) => int(x.Area()); None => 2 }`, "int | x Shape"},
+		{`i = match pair { Levels(Debug, Level.Info) => 0; Levels(LevelWarn, x) => int(x); Levels(_, 3) => 1; _ => 2 }`, "int | x Level"},
+		{`i = match pair { Levels => 0; Both(Circle(r), true) => int(r); Both(_, true) => 1; Both(_, false) => 2; Any(1), Any("a"), Any(nil) => 3; Any(x) => x.(int) }`, "int | r float64 | x any"},
+		{`i = match pair { Levels(Debug, _), Levels(_, Debug) => 0; Levels(Info, Info), Levels(Info, Warn), Levels(Info, Error) => 1; Levels(Warn, _) => 2; Levels(Error, Info), Levels(Error, Warn), Levels(Error, Error) => 3; Both, Any => 4 }`, "int"},
+		// Each variable has its type or not, and it is also that of the ones before it.
+		{`f = match osh { Some(Circle(r float64)) => r; Some(Rect(w, h float64)) if h > 1 => w * h; Some(Rect(_, h float64)) => h; Some(Empty) => 0; None => 0 }`, "float64 | r float64 | w float64 | h float64 | h float64"},
+		{`f = match pair { Both(Rect(w float64, h), on bool) if on => w * h; Both(x Shape, on) if on => x.Area(); Both(Circle(Circle float64), _) => Circle; Both(_, on bool) if on => 1; _ => 0 }`,
+			"float64 | w float64 | h float64 | on bool | x Shape | on bool | Circle float64 | on bool"},
+		{`i = match pair { Levels(Debug, b Level) => int(b); Levels(a, Info) => int(a); Levels(a, b Level) => int(a + b); _ => 2 }`, "int | b Level | a Level | a Level | b Level"},
+		{`i = match oi { Some(limit int) => limit; None => 0 }`, "int | limit int"},
+
 		// Blocks that return the value.
 		{`x := match l { Debug => { return 1 }; _ => { if c { return 2.5 }; return 3 } }; f = x`, "float64"},
 		{`e = match i { 0 => { return nil }; 1 => { return me }; _ => { panic("no") } }`, "error"},
@@ -492,7 +514,6 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match sh { Level.Debug => 1; _ => 2 }`, `1:16: Level.Debug is not a variant of Shape, the type of sh`},
 		{`i = match oi { Option[string].Some(x) => x; _ => 2 }`, `1:16: Option[string].Some is not a variant of Option[int], the type of oi`},
 		{`i = match i { Shape.Circle(r) => r; _ => 2 }`, `1:15: Shape.Circle is not a variant of int, the type of i`},
-		{`i = match sh { Circle(1) => 1; _ => 2 }`, `1:23: a pattern can only give names to the data of a variant: to compare them, use a guard`},
 		{`i = match sh { Rect(w) => 1; _ => 2 }`, `1:22: Shape.Rect has 2 data, not 1: Shape.Rect(w, h)`},
 		{`i = match sh { Empty() => 1; _ => 2 }`, `1:21: Shape.Empty has no data: write it without ()`},
 		{`i = match l { Debug(x) => 1; _ => 2 }`, `1:20: Level.Debug has no data: write it without ()`},
@@ -511,6 +532,36 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match sh { Rect(w, h float32) => 1; _ => 2 }`, `1:26: w has type float64, not float32; 1:21: declared and not used: w; 1:24: declared and not used: h`},
 		{`i = match sh { Circle(r nope) => int(r); _ => 2 }`, `1:25: undefined: nope`},
 		{`i = match sh { Circle(r f) => int(r); _ => 2 }`, `1:25: f (package-level variable) is not a type`},
+		{`i = match osh { Some(Circle(r)) => int(r); None => 1 }`, `1:5: match is not exhaustive: missing Some(Rect), Some(Empty)`},
+		{`i = match osh { Some(Circle(r)) if r > 1 => 1 }`, `1:5: match is not exhaustive: missing Some, None`},
+		{`i = match osh { Some(Circle(r)) if r > 1 => 1; Some(Rect), Some(Empty), None => 2 }`, `1:5: match is not exhaustive: missing Some(Circle) (without a guard)`},
+		{`i = match osh { Some(Circle(1)) => 1; Some(Rect(_, 2)), Some(Empty) => 2; None => 3 }`, `1:5: match is not exhaustive: missing Some(Circle), Some(Rect)`},
+		{`i = match oo { Some(Some(1)) => 1; None => 2 }`, `1:5: match is not exhaustive: missing Some(Some), Some(None)`},
+		{`i = match pair { Both(Circle, true) => 1; Both(Rect, _) => 2; Levels, Any(1) => 3 }`, `1:5: match is not exhaustive: missing Both(Circle, false), Both(Empty, _), Any`},
+		{`i = match pair { Levels(Debug, _) => 1; Levels(_, Info) => 2; Both, Any => 3 }`, `1:5: match is not exhaustive: missing Levels(Info, Debug), Levels(Info, Warn), Levels(Info, Error), Levels(Warn, Debug), Levels(Warn, Warn), Levels(Warn, Error), Levels(Error, Debug), Levels(Error, Warn), Levels(Error, Error)`},
+		{`i = match osh { Some(_) => 1; Some(Circle) => 2; None => 3 }`, `1:31: duplicate pattern Some(Circle) in match expression; 1:17: 	previous pattern`},
+		{`i = match osh { Some(Circle(1)), Some(Circle(r)) => 1; Some(Circle(_)) => 2; _ => 3 }`, `1:46: a pattern with variables must be the only one of its arm: r; 1:56: duplicate pattern Some(Circle) in match expression; 1:34: 	previous pattern; 1:46: declared and not used: r`},
+		{`i = match oi { Some(3) => 1; Some(limit) => 2; _ => 3 }`, `1:30: duplicate pattern Some(limit) in match expression; 1:16: 	previous pattern`},
+		{`i = match oi { Some("a") => 1; _ => 3 }`, `1:21: cannot convert "a" (untyped string constant) to type int`},
+		{`i = match oi { Some(s) => 1; _ => 3 }`, `1:21: declared and not used: s`},
+		{`i = match oi { Some(i + 1) => 1; _ => 3 }`, `1:21: i + 1 is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == i + 1`},
+		{`i = match oi { Some(Nope) => 1; _ => 3 }`, `1:21: undefined: Nope`},
+		{`i = match osh { Some(Nope) => 1; _ => 3 }`, `1:22: enum Shape has no variant Nope`},
+		{`i = match osh { Some(Nope(x, _)) => 1; _ => 3 }`, `1:22: enum Shape has no variant Nope`},
+		{`i = match osh { Some(Shape.Nope(1)) => 1; _ => 3 }`, `1:28: enum Shape has no variant Nope`},
+		{`i = match osh { Some(Debug) => 1; _ => 3 }`, `1:22: enum Shape has no variant Debug`},
+		{`i = match osh { Some(Level.Debug) => 1; _ => 3 }`, `1:22: Level.Debug is not a variant of Shape, the type of value`},
+		{`i = match osh { Some(Level.Debug(x int)) => x; _ => 3 }`, `1:22: Level.Debug is not a variant of Shape, the type of value`},
+		{`i = match osh { Some(Rect(1)) => 1; _ => 3 }`, `1:28: Shape.Rect has 2 data, not 1: Shape.Rect(w, h)`},
+		{`i = match osh { Some(Empty()) => 1; _ => 3 }`, `1:27: Shape.Empty has no data: write it without ()`},
+		{`i = match osh { Some(1) => 1; _ => 3 }`, `1:22: cannot convert 1 (untyped int constant) to type interface{Area() float64; Scale(by float64) Shape; isShape()}`},
+		{`i = match sh { Rect(w, _ int) => int(w); _ => 2 }`, `1:26: w has type float64, not int`},
+		{`i = match sh { Rect(limit, _ int) => 1; _ => 2 }`, `1:30: _ has type float64, not int`},
+		{`i = match sh { Rect(W, h float64) => int(h); _ => 2 }`, `1:21: undefined: W`},
+		{`i = match pair { Levels(a, Debug, b Level) => 1; _ => 2 }`, `1:42: Pair.Levels has 2 data, not 3: Pair.Levels(a, b)`},
+		{`i = match pair { Both(Circle(r, x Shape), on bool) => 1; _ => 2 }`, `1:40: Shape.Circle has 1 data, not 2: Shape.Circle(r); 1:43: declared and not used: on`},
+		{`i = match osh { Some(nope(x int)) => x; _ => 2 }`, `1:22: nope is not a variant of an enum, so it cannot have variables`},
+		{`i = match osh { Some(Circle(Circle(r))) => 1; _ => 2 }`, `1:29: undefined: Circle; 1:36: undefined: r`},
 		{`i = match sh { Circle(r, s float64) => 1; _ => 2 }`, `1:35: Shape.Circle has 1 data, not 2: Shape.Circle(r)`},
 		{`i = match sh { Nope(x int) => x; _ => 2 }`, `1:16: enum Shape has no variant Nope`},
 		{`i = match i { nope(x int) => x; _ => 2 }`, `1:15: nope is not a variant of an enum, so it cannot have variables`},

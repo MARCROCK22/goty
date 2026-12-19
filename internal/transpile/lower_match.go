@@ -97,6 +97,12 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	switch {
 	case l.mode == reference:
 		m.sequence()
+	case m.data && m.hasNested():
+		if l.mode == Editor {
+			m.sequence()
+		} else {
+			m.nested()
+		}
 	case m.data && !guards:
 		for _, a := range m.arms {
 			groups = append(groups, []*matchArm{a})
@@ -189,12 +195,27 @@ func (m *matcher) sharedVariable() *ast.Ident {
 func (m *matcher) typeSwitch(groups [][]*matchArm) {
 	l := m.l
 	// The variable of the switch is only there if something needs it.
-	needsVar := false
+	needsVar := m.v == nil && !m.covered()
 	for _, a := range m.arms {
 		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && a.variable != nil
 	}
+	m.typeHeader(needsVar)
+	m.body(groups, func(a *matchArm) {
+		for i, p := range a.Patterns {
+			if i > 0 {
+				l.copy(a.Patterns[i-1].End(), p.Pos())
+			}
+			m.typeCase(p, a.patterns[i])
+		}
+	})
+}
+
+// typeHeader writes a type switch up to its brace, with a variable if needsVar is
+// set.
+func (m *matcher) typeHeader(needsVar bool) {
+	l := m.l
 	l.gen("switch ", m.e.Match)
-	if needsVar || m.v == nil && !m.covered() {
+	if needsVar {
 		name := l.newName()
 		l.gen(name+" := ", m.e.Match)
 		m.inCase = l.ref(name, m.e.X)
@@ -211,14 +232,6 @@ func (m *matcher) typeSwitch(groups [][]*matchArm) {
 	}
 	l.add(l.inHeader(m.e.X, x))
 	l.gen(".(type) {", m.e.X.End())
-	m.body(groups, func(a *matchArm) {
-		for i, p := range a.Patterns {
-			if i > 0 {
-				l.copy(a.Patterns[i-1].End(), p.Pos())
-			}
-			m.typeCase(p, a.patterns[i])
-		}
-	})
 }
 
 // typeCase writes the pattern p in a case of a type switch.
@@ -277,33 +290,48 @@ func (m *matcher) value(p ast.Expr, known *types.Pattern) code {
 	return m.expr(p)
 }
 
+// operand returns the code for the pattern p, a constant or nil, as an operand
+// of a comparison.
+func (m *matcher) operand(p ast.Expr, known *types.Pattern) code {
+	c := m.value(p, known)
+	if _, ok := ast.Unparen(p).(*ast.BinaryExpr); ok {
+		c = slices.Concat(gen("(", m.l.offset(p.Pos())), c, gen(")", m.l.offset(p.End())))
+	}
+	return c
+}
+
 // expr returns the code for the pattern p as an expression. If p has the types
 // of its variables, there is an error in it, and it goes without them: see
 // useTypes.
 func (m *matcher) expr(p ast.Expr) code {
 	l := m.l
-	var vars []ast.Expr
-	if call, ok := p.(*ast.CallExpr); ok {
-		vars = call.Args
-	} else if paren, ok := p.(*ast.ParenExpr); ok {
-		vars = []ast.Expr{paren.X}
-	}
-	if len(vars) == 0 {
-		return l.expr(p)
-	}
-	if _, ok := vars[0].(*ast.PatternVar); !ok {
+	vars := typedVars(p)
+	if vars == nil {
 		return l.expr(p)
 	}
 	var c code
 	from := p.Pos()
 	for _, v := range vars {
-		v := v.(*ast.PatternVar)
-		if v.Type != nil {
-			c = append(c, l.source(from, v.Name.End())...)
-			from = v.End()
-		}
+		c = append(c, l.source(from, v.Name.End())...)
+		from = v.End()
 	}
 	return append(c, l.source(from, p.End())...)
+}
+
+// typedVars returns the variables with their type that the pattern p has.
+func typedVars(p ast.Expr) []*ast.PatternVar {
+	var list []*ast.PatternVar
+	switch p := p.(type) {
+	case *ast.PatternVar:
+		return []*ast.PatternVar{p}
+	case *ast.ParenExpr:
+		return typedVars(p.X)
+	case *ast.CallExpr:
+		for _, arg := range p.Args {
+			list = append(list, typedVars(arg)...)
+		}
+	}
+	return list
 }
 
 // simpleGuards reports whether conditions can write the arms.
@@ -374,11 +402,7 @@ func (m *matcher) test(a *matchArm, or string, and bool) {
 		}
 		l.add(m.v.repeat())
 		l.gen(" == ", p.Pos())
-		c := m.value(p, a.patterns[i])
-		if _, ok := ast.Unparen(p).(*ast.BinaryExpr); ok {
-			c = slices.Concat(gen("(", l.offset(p.Pos())), c, gen(")", l.offset(p.End())))
-		}
-		l.add(c)
+		l.add(m.operand(p, a.patterns[i]))
 	}
 	l.gen(end, a.Pos())
 }
@@ -484,7 +508,9 @@ func (m *matcher) panic(pos token.Pos) {
 		return
 	}
 	verb := "%d" // it does not call the String method, which can be what has the match
-	if m.data {
+	if m.hasNested() {
+		verb = "%#v"
+	} else if m.data {
 		verb = "%T"
 	}
 	name := types.TypeString(m.typ, func(p *types.Package) string {
@@ -507,19 +533,16 @@ type binding struct {
 	field string
 }
 
+// bindings returns the variables that the arm gives to the data of its variant,
+// but not those of the patterns in them.
 func (m *matcher) bindings(a *matchArm) []binding {
-	if len(a.Patterns) != 1 || a.patterns[0] == nil || a.patterns[0].Variant == nil {
-		return nil
-	}
-	call, ok := a.Patterns[0].(*ast.CallExpr)
-	if !ok {
+	if len(a.Patterns) != 1 {
 		return nil
 	}
 	var list []binding
-	params := a.patterns[0].Variant.Params()
-	for i, arg := range call.Args {
-		if id := ast.PatternName(arg); id != nil && id.Name != "_" && i < len(params) {
-			list = append(list, binding{id, exported(params[i])})
+	for _, d := range m.l.data(a.Patterns[0], a.patterns[0]) {
+		if d.is(types.VarPattern) {
+			list = append(list, binding{ast.PatternName(d.Expr), d.field})
 		}
 	}
 	return list
@@ -548,19 +571,9 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 // patternTypes returns the types that the patterns of a say.
 func patternTypes(a *ast.Arm) []ast.Expr {
 	var list []ast.Expr
-	add := func(e ast.Expr) {
-		if v, ok := e.(*ast.PatternVar); ok && v.Type != nil {
-			list = append(list, v.Type)
-		}
-	}
 	for _, p := range a.Patterns {
-		switch p := p.(type) {
-		case *ast.CallExpr:
-			for _, arg := range p.Args {
-				add(arg)
-			}
-		case *ast.ParenExpr:
-			add(p.X)
+		for _, v := range typedVars(p) {
+			list = append(list, v.Type)
 		}
 	}
 	return list
@@ -719,11 +732,8 @@ func (m *matcher) isVoid(a *matchArm) bool {
 // pattern again, so that it must be a block in Go too.
 func (m *matcher) redeclares(a *matchArm) bool {
 	names := make(map[string]bool)
-	for _, b := range m.bindings(a) {
-		names[b.id.Name] = true
-	}
-	if p := ast.PatternName(a.Patterns[0]); p != nil {
-		names[p.Name] = true // the variable, which can be that of the switch statement
+	for _, id := range patternVars(a.Arm) {
+		names[id.Name] = true
 	}
 	for _, s := range a.Body.List {
 		for {
@@ -920,28 +930,42 @@ func (m *matcher) sequence() {
 	m.end(pos, !m.covered(), "")
 }
 
-func (m *matcher) sequenceArm(a *matchArm, last bool) {
+// guarded writes what the arm does, if its guard is true, after the declaration
+// of its variables. At the end of it, if it is not the last one, a break statement
+// leaves the switch statement around.
+func (m *matcher) guarded(a *matchArm, vars code, last bool) {
 	l := m.l
+	inHeader := vars != nil && a.Guard != nil && !l.hoists[a.Guard]
+	if vars != nil && !inHeader {
+		l.add(vars)
+		l.gen("; ", a.arrow)
+	}
 	body := func() {
 		m.arm(a)
 		if !last && !m.terminates(a) {
 			l.gen("; break", a.End())
 		}
 	}
-	// guarded writes the rest of the arm once the pattern has the value.
-	guarded := func() {
-		if a.Guard == nil {
-			body()
-			return
-		}
-		c := l.inHeader(a.Guard, l.cond(a.Guard))
-		l.gen("if ", a.If)
-		l.comments(a.If+2, a.Guard.Pos())
-		l.add(c)
-		l.gen(" { ", a.arrow)
+	if a.Guard == nil {
 		body()
-		l.gen(" }", a.End())
+		return
 	}
+	c := l.inHeader(a.Guard, l.cond(a.Guard))
+	l.gen("if ", a.If)
+	if inHeader {
+		l.add(vars)
+		l.gen("; ", a.If)
+	}
+	l.comments(a.If+2, a.Guard.Pos())
+	l.add(c)
+	l.gen(" { ", a.arrow)
+	body()
+	l.gen(" }", a.End())
+}
+
+func (m *matcher) sequenceArm(a *matchArm, last bool) {
+	l := m.l
+	guarded := func() { m.guarded(a, nil, last) }
 
 	m.useTypes(a)
 	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
@@ -954,12 +978,11 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		m.bind(a)
 		guarded()
 		l.gen(" }", a.End())
+	case m.isNested(a):
+		m.armIf(m.rows([]*matchArm{a}, &place{typ: m.typ}), last)
 	case variant && len(a.Patterns) == 1:
 		v := code(nil)
-		ok := "ok"
-		if l.mode == Editor || l.names[ok] {
-			ok = l.newName()
-		}
+		ok := l.okName()
 		l.gen("if ", a.Pos())
 		d := len(m.bindings(a)) > 0
 		if d {
@@ -1008,9 +1031,30 @@ func (m *matcher) terminates(a *matchArm) bool {
 	case a.block != nil:
 		return m.to.returns || a.block.inPlace && len(a.block.last) == 0
 	case m.stmt:
-		return m.l.types.Info.Terminating[a.Arm] && !m.l.reachesEnd(a.Arm)
+		return (m.l.types.Info.Terminating[a.Arm] || leaves(a.Body)) && !m.l.reachesEnd(a.Arm)
 	case m.isVoid(a):
 		return m.l.types.Info.Terminating[a.Arm]
 	}
 	return m.to.returns
+}
+
+// leaves reports whether s ends in statements such as break and continue, which
+// are not terminating ones but go somewhere else too.
+func leaves(s ast.Stmt) bool {
+	switch s := s.(type) {
+	case *ast.BlockStmt:
+		return s != nil && len(s.List) > 0 && leaves(s.List[len(s.List)-1])
+	case *ast.BranchStmt:
+		return s.Tok != token.FALLTHROUGH
+	case *ast.ReturnStmt:
+		return true
+	case *ast.LabeledStmt:
+		return leaves(s.Stmt)
+	case *ast.IfStmt:
+		return s.Else != nil && leaves(s.Body) && leaves(s.Else)
+	case *ast.ExprStmt:
+		m, ok := s.X.(*ast.MatchExpr)
+		return ok && len(m.Arms) > 0 && !slices.ContainsFunc(m.Arms, func(a *ast.Arm) bool { return !leaves(a.Body) })
+	}
+	return false
 }
