@@ -1,0 +1,91 @@
+package transpile_test
+
+import (
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strings"
+	"testing"
+
+	"github.com/MARCROCK22/goty/internal/transpile"
+)
+
+// TestUnfinished checks that code that somebody has not finished does not hide
+// from gopls what comes next, in the translation for the editor.
+func TestUnfinished(t *testing.T) {
+	const enums = "enum Level { Debug, Info }\n\n"
+	for _, src := range []string{
+		// Enums.
+		"enum E {}",
+		"enum E {\n\tA(r)\n\tB\n}",
+		"enum E {\n\tA(r, b\n\tB\n}",
+		"enum E {\n\tA(r float64\n\tB(\n}",
+		"enum E {\n\tA(r float64,\n\tB\n}",
+		"enum E {\n\tA(r []\n\tB\n}",
+		"enum E {\n\tA(r.)\n\tB = \n}",
+		"enum E {\n\tA(r struct {\n}",
+		"enum E {\n\tA(",
+		"enum E {\n\tA,\n",
+		"enum E",
+
+		// Statements, which go before another one.
+		"func f(n int) {\n\tx := if n > 0 { } else { 1 }\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := if n > 0 { 1 } else {}\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := if n > 0 { 1 }\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := if { 1 } else { 2 }\n\tlast(x)\n}",
+		enums + "func f(l Level) {\n\tx := match l {\n\t\tDebug => ,\n\t\tInfo => 1,\n\t}\n\tlast(x)\n}",
+		enums + "func f(l Level) {\n\tx := match l {\n\t\tDebug\n\t}\n\tlast(x)\n}",
+		enums + "func f(l Level) {\n\tx := match l {}\n\tlast(x)\n}",
+		enums + "func f(l Level) {\n\tx := match l {\n\t\tDebug => {}\n\t\tInfo => {\n\t\t\treturn\n\t\t}\n\t}\n\tlast(x)\n}",
+		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? \"a\n\tlast(x)\n\treturn nil\n}",
+		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? \"a\\\n\tlast(x)\n\treturn nil\n}",
+		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? $\"a {\n\tlast(x)\n\treturn nil\n}",
+		"func f(n int) {\n\tx := $\"a {} {n}\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"a {n\n\tlast(x)\n}",
+		"func g(f func(int) int) int\n\nfunc f() {\n\tx := g((a) => )\n\tlast(x)\n}",
+		"func g(a int, b int = ) int\n\nfunc f() {\n\tx := g(1)\n\tlast(x)\n}",
+	} {
+		text := "package p\n\n" + src + "\n\n// after has a comment.\nfunc after() {}\n\ntype T int\n\nvar v = 1\n"
+		res, _, err := translate("x.gty", []byte(text), transpile.Editor)
+		if res == nil {
+			t.Errorf("%s:\n%v", src, err)
+			continue
+		}
+		if errors.Is(err, transpile.ErrTypes) {
+			t.Errorf("%s: no translation: %v", src, err)
+			continue
+		}
+		file, _ := parser.ParseFile(token.NewFileSet(), "", res.Go, parser.ParseComments|parser.SkipObjectResolution)
+		found := make(map[string]bool)
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				if n.Name.Name == "after" && n.Doc.Text() == "after has a comment.\n" {
+					found["after"] = true
+				}
+			case *ast.TypeSpec:
+				found[n.Name.Name] = true
+			case *ast.ValueSpec:
+				found[n.Names[0].Name] = true
+			case *ast.ExprStmt:
+				if call, ok := n.X.(*ast.CallExpr); ok {
+					if id, ok := call.Fun.(*ast.Ident); ok {
+						found[id.Name] = true
+					}
+				}
+			}
+			return true
+		})
+		want := []string{"after", "T", "v"}
+		if strings.Contains(src, "last(") {
+			want = append(want, "last")
+		}
+		for _, name := range want {
+			if !found[name] {
+				t.Errorf("%s:\ngo/parser does not find %s in the translation:\n%s", src, name, res.Go)
+				break
+			}
+		}
+	}
+}

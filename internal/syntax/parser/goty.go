@@ -158,6 +158,25 @@ func (p *parser) atDecl() bool {
 	return false
 }
 
+// atNextDecl reports whether the current token seems to start a declaration after
+// an enum.
+func (p *parser) atNextDecl() bool {
+	switch p.tok {
+	case token.CONST, token.VAR:
+		return p.file.PositionFor(p.pos, false).Column == 1
+	case token.IDENT:
+		return p.file.PositionFor(p.pos, false).Column == 1 && p.startsEnum()
+	}
+	return p.atDecl()
+}
+
+// nextDecl goes on to the next declaration, after an error in an enum.
+func (p *parser) nextDecl() {
+	for p.tok != token.EOF && !p.atNextDecl() {
+		p.next()
+	}
+}
+
 // isQuestion reports whether the current token is a "?", for which go/token
 // has no token.
 func (p *parser) isQuestion() bool { return p.tok == token.ILLEGAL && p.lit == "?" }
@@ -1062,7 +1081,7 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 	}
 	if p.tok != token.LBRACE {
 		p.errorExpected(p.pos, "'{' before the variants")
-		p.advance(declStart)
+		p.nextDecl()
 		return d
 	}
 	d.Lbrace = p.pos
@@ -1070,12 +1089,12 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 	if p.tok == token.RBRACE {
 		p.error(d.Lbrace, "an enum must have variants")
 	}
-	for p.tok != token.RBRACE && p.tok != token.EOF && !p.atDecl() {
+	for p.tok != token.RBRACE && p.tok != token.EOF && !p.atNextDecl() {
 		d.Variants = append(d.Variants, p.parseVariant())
 	}
 	if p.tok != token.RBRACE {
 		p.errorExpected(p.pos, "'}' after the variants")
-		p.advance(declStart)
+		p.nextDecl()
 		return d
 	}
 	d.Rbrace = p.pos
@@ -1131,18 +1150,37 @@ func (p *parser) parseData() *ast.FieldList {
 	list := &ast.FieldList{Opening: p.pos}
 	p.next()
 	if p.tok != token.RPAREN {
+		p.data = true
 		list.List = p.parseParameterList(nil, nil, token.RPAREN, false)
+		p.data = false
 	}
-	list.Closing = p.expect(token.RPAREN)
+	if p.dataEnds() {
+		p.errorExpected(p.pos, "')' after the data of the variant")
+	} else {
+		list.Closing = p.expect(token.RPAREN)
+	}
 	switch {
 	case len(list.List) == 0:
-		p.error(list.Opening, "a variant without data cannot have ()")
+		if list.Closing.IsValid() {
+			p.error(list.Opening, "a variant without data cannot have ()")
+		}
 		return nil
 	case list.List[0].Names == nil:
 		p.error(list.List[0].Pos(), "the data of a variant must have names")
 		return nil
 	}
 	return list
+}
+
+// dataEnds reports whether the data of a variant ends before the current token
+// without its closing parenthesis. What comes next are the other variants.
+func (p *parser) dataEnds() bool {
+	if p.tok == token.SEMICOLON && p.lit == "\n" {
+		for tok := range p.ahead {
+			return tok != token.RPAREN // what is missing there is a comma
+		}
+	}
+	return p.tok == token.RBRACE || p.tok == token.EOF || p.atNextDecl()
 }
 
 // startsEnum reports whether the current token, at the beginning of a
