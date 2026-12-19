@@ -13,6 +13,17 @@ const namesPrelude = defaultPrelude + `
 enum Figure { Circle(r int); Rect(w, h int); Line(from, to int, by int) }
 enum Pair[A, B any] { Both(left A, right B) }
 
+func (f Figure) Scale(x, y int, z int = 3) int { return x }
+func (p Pair[A, B]) Or(left A, right B, n int = 1) A { return left }
+
+type holder struct{ Figure }
+
+var (
+	fig  Figure
+	both = Pair.Both("a", 1)
+	held holder
+)
+
 func sort[E any](xs []E, less func(E, E) bool, stable bool = false) []E { return xs }
 func blank(_ int, b int)               {}
 func noNames(int, string)              {}
@@ -36,6 +47,12 @@ func TestArgNames(t *testing.T) {
 		{`blank(1, b: 2)`, "1 2"},
 		{`t.N(b: 1, a: 2)`, "2 1"},
 		{`tp?.N(b: 1, a: 2)`, "2 1"},
+		{`_ = fig.Scale(1, y: 2)`, "1 2 =3"},
+		{`_ = fig.Scale(z: 1, y: 2, x: 3)`, "3 2 1"},
+		{`_ = held.Scale(y: 2, x: 3)`, "3 2 =3"},
+		{`_ = Figure.Circle(1).Scale(y: 2, x: 3)`, "3 2 =3"},
+		{`_ = both.Or(right: 2, left: "b")`, `"b" 2 =1`},
+		{`_ = Pair.Both(1, 2).Or(3, n: 4, right: 5)`, "3 5 4"},
 		{`g.Put(x: "a")`, `"a" =nil`},
 		{`g.Put(ys: []string{"a"}, x: "a")`, `"a" []string{…}`},
 		{`_ = gen("a", n: 4)`, `"a" =nil 4`},

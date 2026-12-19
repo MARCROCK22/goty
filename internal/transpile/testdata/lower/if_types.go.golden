@@ -130,10 +130,11 @@ func returns(a bool, m map[string]int) (int, error) {
 		}
 	}
 	fmt.Println(f())
+	tmp1 := len(m)
 	if v, ok := m["a"]; ok && v > 0 {
-		return len(m), nil
+		return tmp1, nil
 	} else {
-		return len(m), errors.New(f())
+		return tmp1, errors.New(f())
 	}
 }
 

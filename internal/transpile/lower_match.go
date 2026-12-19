@@ -126,7 +126,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 // guardsRun reports whether some guard does more than read variables, so that
 // the value could change.
 func (m *matcher) guardsRun() bool {
-	return slices.ContainsFunc(m.e.Arms, func(a *ast.Arm) bool { return a.Guard != nil && m.l.ordered(a.Guard) })
+	return slices.ContainsFunc(m.e.Arms, func(a *ast.Arm) bool { return a.Guard != nil && m.l.runs(a.Guard) })
 }
 
 // variable writes, for the header of a statement, the declaration of a variable
@@ -920,7 +920,7 @@ func (m *matcher) shareBindings(group []*matchArm) bool {
 		return false
 	}
 	for _, a := range group {
-		if names(a) != first || a.Guard != nil && m.l.ordered(a.Guard) {
+		if names(a) != first || a.Guard != nil && m.l.runs(a.Guard) {
 			return false
 		}
 	}

@@ -774,6 +774,9 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("<-c(%d, %s)", g.call(), i()) },
 		1, func() string { return fmt.Sprintf("sum(%s, %s, %s)", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("min(%s, %s)", i(), i()) },
+		4, func() string { // the calls that ran before
+			return pick[string](g, 2, "(len(log)&7)", 1, "max(len(log)&3, "+i()+")", 1, "int(real(complex(float64(len(log)&3), 1)))")
+		},
 		1, func() string { return fmt.Sprintf("int(float64(%s))", i()) },
 		1, func() string { return fmt.Sprintf("any(%s).(int)", i()) },
 		1, func() string { return fmt.Sprintf("ptr(%d).m(%s)", g.call(), i()) },

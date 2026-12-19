@@ -34,9 +34,11 @@ func inOrder() {
 	Dial("a", retry: false)
 	Dial("a", port: 1, retry: false) // no timeout
 	Dial("a" /* the host */, timeout: /* much */ 1 /* more */)
+	Dial("a", port /* the port */ : 1, timeout /* a */ /* b */ : /* c */ 2)
 	Dial(
 		"a",
-		timeout: 1, // the timeout
+		timeout /* d */ : // e
+			1, // the timeout
 		retry:   false,
 	)
 	Dial(
@@ -69,6 +71,13 @@ func reordered() {
 	Dial(port: 1, /* b */ host: "a" /* c */)
 	Dial(port: 1,
 		host: "a")
+	Dial(port /* the port */ : 1, host: /* the host */ "a")
+	Dial(
+		port: // the port
+			1,
+		host /* a */ : /* b */ // c
+			"a",
+	)
 	draw(scale: 2, y: 1, x: 2)
 }
 

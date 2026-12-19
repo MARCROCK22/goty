@@ -234,7 +234,8 @@ func (t *translation) toText(r textRange, enc encoding) (textRange, bool) {
 	}
 	if n := t.nameIn(from, to); n != nil {
 		a, b, exact = n.src, n.srcEnd, true
-	} else if i := slices.IndexFunc(t.marks, func(m transpile.Mark) bool { return m.Out == from }); i >= 0 && from == to && !exact {
+	} else if i := slices.IndexFunc(t.marks, func(m transpile.Mark) bool { return m.Out == from }); i >= 0 && from == to {
+		// The name of the argument, which the translation does not have, can be before it.
 		if _, ok := t.missingValue(t.marks[i].Src); ok {
 			a, b, exact = t.marks[i].Src, t.marks[i].Src, true
 		}
