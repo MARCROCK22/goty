@@ -712,3 +712,8 @@ that does the same.
   returns a value and an error, or a bool as `os.LookupEnv`. The hover says that the error is
   lost. The operands with a `?.` needed care: if a nil skips the call there is no error, and
   no value either.
+- 2026-12-19: the review of milestone 23 found that the `err` and `ok` of the translation could
+  hide those of the package, if the code that goty adds needs them: in the default value of a
+  parameter, or in the type of a lambda. One program compiled and gave another value. It could
+  happen before with the `?` for errors. Now those names are taken if the package has them.
+- 2026-12-19: the user chose to publish v0.4.0, with milestones 21, 22 and 23.
