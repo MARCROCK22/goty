@@ -359,7 +359,7 @@ func (f *EnumFinder) vendored() []string {
 func (f *EnumFinder) functionsIn(root string) []*transpile.Names {
 	var names []*transpile.Names
 	last := ""
-	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 		case d.IsDir():

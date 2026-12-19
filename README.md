@@ -226,8 +226,9 @@ files. There are two ways:
 
   The next time, it changes only what is not the same, and removes what is not necessary
   anymore. Do not edit what is there: change the project, and do it again. goty and go do
-  not take it for a part of the project; `.gitignore` can have it. If the module is in a workspace, the copy is of all
-  of it; `GOWORK=off goty export -o dist` copies the module alone.
+  not take it for a part of the project; `.gitignore` can have it. If the module is in a
+  workspace, the copy is of all of it; `GOWORK=off goty export -o dist` copies the module
+  alone. [The specification](docs/spec.md#a-copy-for-go--o) says which files it has.
 - `goty export` writes each `.go` file next to its `.gty` file. It is the one for a library
   that others import.
 

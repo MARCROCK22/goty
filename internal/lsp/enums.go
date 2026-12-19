@@ -295,7 +295,7 @@ func (e *enumNames) scan() {
 	e.scanned = true
 	for _, f := range e.p.folders {
 		for _, root := range f.roots {
-			filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			load.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 				switch {
 				case err != nil:
 				case d.IsDir():

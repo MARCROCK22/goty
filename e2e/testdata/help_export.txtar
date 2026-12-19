@@ -17,8 +17,9 @@ module that go builds without goty. It has the translations of the .gty files in
 their place, and all the other files of the module, but for those whose names
 begin with "." and the ones that git ignores, unless a package needs them. In a
 workspace, it is a copy of all its modules. The next time, goty export -o changes
-what it wrote in dir, and removes what is not necessary anymore. It never touches
-another file. If it finds errors in a .gty file, it writes nothing.
+what it wrote in dir, and removes what is not necessary anymore. It does not
+touch the files that it did not write. If it finds errors in a .gty file, it
+writes nothing.
 
 With -check, it writes nothing: it prints what is not up to date, and exits with
 1 if there is something. goty vet says it too.

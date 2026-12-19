@@ -208,9 +208,10 @@ const fmtListTemplate = `{{printf "P%q" .Dir}}
 	`{{range .TestGoFiles}}{{printf "F%q\n" .}}{{end}}` +
 	`{{range .XTestGoFiles}}{{printf "F%q\n" .}}{{end}}`
 
-// exportListTemplate has go list print besides the other files of each package.
+// exportListTemplate has go list print besides the other files of each package, and
+// again those that are not for the platform.
 var exportListTemplate = func() string {
-	text := fmtListTemplate
+	text := fmtListTemplate + `{{range .IgnoredGoFiles}}{{printf "I%q\n" .}}{{end}}`
 	for _, field := range strings.Fields("IgnoredOtherFiles CFiles CXXFiles MFiles HFiles FFiles SFiles SwigFiles SwigCXXFiles SysoFiles EmbedFiles TestEmbedFiles XTestEmbedFiles") {
 		text += "{{range ." + field + `}}{{printf "F%q\n" .}}{{end}}`
 	}
@@ -284,6 +285,7 @@ type goPackage struct {
 	dependency bool     // of a module that is not a main one
 	errText    string   // what is wrong with it, if go fmt cares
 	files      []string // sorted absolute paths, with the .go name for .gty files
+	ignored    []string // those that are not for the platform, with exportListTemplate
 }
 
 // listPackages returns the packages that the patterns names say, for a go
@@ -330,6 +332,8 @@ func listPackages(goBin, workDir, overlay, template string, flags, names, env []
 			if errType != "*load.NoGoError" {
 				p.errText = value
 			}
+		case 'I':
+			p.ignored = append(p.ignored, filepath.Join(p.dir, value))
 		case 'F':
 			p.files = append(p.files, filepath.Join(p.dir, value))
 			if errType == "*load.EmbedError" {

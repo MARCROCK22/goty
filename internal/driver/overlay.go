@@ -538,7 +538,7 @@ func moduleDirs(goBin, workDir string, env []string) []string {
 // skips what the go command skips when it expands ./... : directories whose
 // names begin with "." or "_", testdata, vendor and nested modules.
 func findFiles(root string, user userOverlay, match func(name string) bool, files map[string]bool) error {
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := load.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
 				return err
