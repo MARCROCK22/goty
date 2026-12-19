@@ -674,3 +674,10 @@ that does the same.
   link to the project passed the check; and a file that became a directory stopped all the
   next copies. It also found an older one, in all the commands: goty did not see the `.gty`
   files of a project whose directory is reached by a link.
+- 2026-12-19: a second review of milestone 19, of the code that was new after the first one,
+  found no way to lose a file, but copies without what only the tests embed, or what a
+  replaced module has and git ignores, and with packages that git ignores and nobody imports.
+  All came from asking `go list`, which knows one platform and the packages of `./...`. Now
+  goty reads the packages itself, with the files for all platforms, and follows what they
+  import in the modules of the copy. Another old mistake: with `-mod=mod` because `vendor` is
+  old, no command found the `.gty` files.

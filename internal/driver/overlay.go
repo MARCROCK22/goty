@@ -517,10 +517,19 @@ func (u userOverlay) source(path string) string {
 // module, or if the go command cannot load the module; the real go command
 // then reports the problem itself.
 func moduleDirs(goBin, workDir string, env []string) []string {
-	cmd := exec.Command(goBin, "list", "-m", "-f", "{{.Dir}}")
-	cmd.Dir = workDir
-	cmd.Env = load.EnvIn(env, workDir)
-	out, err := cmd.Output()
+	list := func(flags ...string) ([]byte, error) {
+		cmd := exec.Command(goBin, append([]string{"list", "-m", "-f", "{{.Dir}}"}, flags...)...)
+		cmd.Dir = workDir
+		cmd.Env = load.EnvIn(env, workDir)
+		return cmd.Output()
+	}
+	out, err := list()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && bytes.Contains(exit.Stderr, []byte("vendor")) {
+		// The vendor directory is old. It does not matter for this, and the command can
+		// have a flag not to use it.
+		out, err = list("-mod=readonly")
+	}
 	if err != nil {
 		return nil
 	}

@@ -6,10 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"go/ast"
 	gobuild "go/build"
 	"go/build/constraint"
-	"go/parser"
 	"go/token"
 	"go/version"
 	"io"
@@ -24,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -290,7 +289,7 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 			e.targets = append(e.targets, goName(filepath.Clean(name)))
 		}
 	} else {
-		pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, exportListTemplate, e.flags.list, names, e.env, e.stderr)
+		pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, e.flags.list, names, e.env, e.stderr)
 		if err != nil {
 			return nil, err
 		}
@@ -547,31 +546,26 @@ func (r typed) found() bool { return r.Result != nil || r.Errors != nil }
 // typer returns what translates files in the build b. If named is not nil, those
 // with these .go names make up a package, as if they were on the command line.
 func (e *exporter) typer(b build, named []string) *typer {
-	flags, env := e.inBuild(b)
-	inv := &invocation{sub: "export", args: flags}
+	inv := &invocation{sub: "export", args: slices.Clone(e.flags.list)}
+	if b.tags != nil {
+		tags := append(e.tags(), b.tags...)
+		inv.args = append(inv.args, "-tags="+strings.Join(tags, ","))
+	}
 	for _, path := range named {
 		inv.gotyFiles = append(inv.gotyFiles, len(inv.args))
 		inv.args = append(inv.args, gotyName(path))
 	}
-	return &typer{
-		goBin: e.goBin, workDir: e.workDir, inv: inv, env: env, set: e.set, stderr: e.stderr,
-		overlay: e.ov.path, files: e.files, fset: e.fset, export: true,
-	}
-}
-
-// inBuild returns the flags and the environment for a go command in the build b.
-func (e *exporter) inBuild(b build) (flags, env []string) {
-	flags, env = slices.Clone(e.flags.list), slices.Clone(e.env)
-	if b.tags != nil {
-		flags = append(flags, "-tags="+strings.Join(append(e.tags(), b.tags...), ","))
-	}
+	env := slices.Clone(e.env)
 	if b.goos != "" {
 		env = append(env, "GOOS="+b.goos, "GOARCH="+b.goarch)
 	}
 	if b.cgo != "" {
 		env = append(env, "CGO_ENABLED="+b.cgo)
 	}
-	return flags, env
+	return &typer{
+		goBin: e.goBin, workDir: e.workDir, inv: inv, env: env, set: e.set, stderr: e.stderr,
+		overlay: e.ov.path, files: e.files, fset: e.fset, export: true,
+	}
 }
 
 // tags returns the build tags that the user gives to the command.
@@ -617,8 +611,10 @@ func (e *exporter) platforms() ([]gobuild.Context, error) {
 		ctxt.ReleaseTags = append(ctxt.ReleaseTags, "go1."+strconv.Itoa(n))
 	}
 	ctxt.OpenFile = func(path string) (io.ReadCloser, error) {
-		text, err := e.text(path)
-		return io.NopCloser(bytes.NewReader(text)), err
+		if f := e.files[path]; f != nil {
+			return io.NopCloser(bytes.NewReader(f.text)), nil
+		}
+		return os.Open(path)
 	}
 	list := []gobuild.Context{ctxt}
 	for _, platform := range strings.Fields(knownPlatforms) {
@@ -641,27 +637,12 @@ const knownPlatforms = `
 	openbsd/amd64 openbsd/386 openbsd/arm openbsd/arm64 openbsd/ppc64 openbsd/riscv64 dragonfly/amd64 solaris/amd64 illumos/amd64
 	aix/ppc64 plan9/amd64 plan9/386 plan9/arm android/amd64 android/386 android/arm ios/amd64`
 
-// text returns the contents of the file with the .go name path.
-func (e *exporter) text(path string) ([]byte, error) {
-	if f := e.files[path]; f != nil {
-		return f.text, nil
-	}
-	return e.set.read(path)
-}
-
 // buildWith returns a build that has the file with the .go name path, as close to
 // the user's as it can be. platforms are those of the method with that name.
 func (e *exporter) buildWith(path string, platforms []gobuild.Context) (build, bool) {
-	text, err := e.text(path)
-	if err != nil {
-		return build{}, false
-	}
-	usesC := false
-	if bytes.Contains(text, []byte(`"C"`)) { // the imports of a .gty file are Go
-		f, _ := parser.ParseFile(token.NewFileSet(), path, text, parser.ImportsOnly)
-		usesC = f != nil && slices.ContainsFunc(f.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == `"C"` })
-	}
-	for _, tags := range subsets(constraintTags(text)) {
+	f := e.files[path]
+	usesC := bytes.Contains(f.text, []byte(`"C"`)) && slices.ContainsFunc(f.parse().AST.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == `"C"` })
+	for _, tags := range subsets(constraintTags(f.text)) {
 		for i, ctxt := range platforms {
 			ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), tags...)
 			user := ctxt.CgoEnabled

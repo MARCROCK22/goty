@@ -205,6 +205,9 @@ func (t *tree) compare(root *os.Root) (*treeUpdate, error) {
 			if err != nil {
 				return nil, err
 			}
+			if t.files[name].from == "" { // git can write it with others on Windows
+				old, text = withoutCR(old), withoutCR(text)
+			}
 			if bytes.Equal(old, text) {
 				if !ours[name] {
 					continue // it is right, but not of goty
@@ -248,6 +251,9 @@ func (u *treeUpdate) sort() {
 	slices.SortFunc(u.write, order)
 	slices.SortFunc(u.remove, func(a, b string) int { return order(b, a) })
 }
+
+// withoutCR returns text with the line breaks of Unix.
+func withoutCR(text []byte) []byte { return bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n")) }
 
 // lookUp returns what there is in root with a name, and the name. If one of the directories
 // that it is in is not a directory, or is a link to one, it returns that. If there is
@@ -298,7 +304,11 @@ func writeRoot(root *os.Root, name string, text []byte, mode fs.FileMode) error 
 	_, err = f.Write(text)
 	err = cmp.Or(err, f.Close())
 	if err == nil {
-		err = root.Rename(tmpName, filepath.FromSlash(name))
+		file := filepath.FromSlash(name)
+		if err = root.Rename(tmpName, file); err != nil {
+			root.Remove(file) // Windows does not replace the files that cannot be written
+			err = root.Rename(tmpName, file)
+		}
 	}
 	if err != nil {
 		root.Remove(tmpName)
