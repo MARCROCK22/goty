@@ -393,3 +393,8 @@ see the `.gty` files.
   other names for the same files. In an editor, goty-lsp did not find the types of the
   project, and `goty export -C link/p main.gty` failed. goty now gives `PWD` to go, like
   gopls does.
+- 2026-12-19: the fuzz test found that `goty fmt` changed `f()? func() string(g)()`, as
+  go/printer puts a function type that is called in parentheses, and what comes after a
+  `?` in parentheses is the arguments of another call. The context of a `?` cannot begin
+  with a function type any more: it has to be a string, so only a conversion like that
+  one, which nobody writes, could have it there.
