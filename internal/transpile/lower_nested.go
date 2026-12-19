@@ -505,12 +505,25 @@ func (m *matcher) then(d *decision) {
 	l.gen("}", pos)
 }
 
-// at returns the code for the value at p, to write it at pos.
+// at returns the code for the value at p, to write it at pos. The debugger does
+// not go back to the value for each pattern.
 func (m *matcher) at(p *place, pos token.Pos) code {
+	l := m.l
 	if p.of == nil {
-		return m.v.repeat()
+		v := m.v.repeat()
+		if l.mode == Editor {
+			return v
+		}
+		for i, c := range v {
+			if c.kind == again {
+				c.kind, c.text = generated, string(l.Src[c.start:c.end])
+			}
+			c.start, c.end = l.offset(pos), l.offset(pos)
+			v[i] = c
+		}
+		return v
 	}
-	return append(p.of.name.repeat(), gen("."+p.field, m.l.offset(pos))...)
+	return append(p.of.name.repeat(), gen("."+p.field, l.offset(pos))...)
 }
 
 // armIf writes an arm in if statements that test its rows. At the end of it, a

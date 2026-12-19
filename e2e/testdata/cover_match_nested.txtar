@@ -1,0 +1,69 @@
+# The profile has the arms of a match whose patterns have others, each one once, although
+# the translation is a switch in another, or several if statements. go vet, which
+# runs before the tests, finds nothing wrong in it.
+goty test -coverprofile=c.out ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- tree/tree.gty --
+// Package tree has expressions as trees.
+package tree
+
+// An Expr is an expression.
+enum Expr {
+	Num(value int)
+	Add(x, y Expr)
+	Mul(x, y Expr)
+	Neg(x Expr)
+}
+
+// Simplify returns x without what does nothing.
+func Simplify(x Expr) Expr {
+	return match x {
+		Add(Num(0), y Expr)          => Simplify(y),
+		Add(x Expr, Num(0))          => Simplify(x),
+		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
+		Mul(Num(1), y) => Simplify(y),
+		Mul(x, Num(1)) => Simplify(x),
+		Neg(Neg(x)) => Simplify(x),
+		Neg(Num(n)) if n < 0 => Expr.Num(-n),
+		Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
+		Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
+		Num, Neg                     => x,
+	}
+}
+-- tree/tree_test.gty --
+package tree
+
+import "testing"
+
+func TestSimplify(t *testing.T) {
+	two := Expr.Num(2)
+	for _, x := range []Expr{
+		Expr.Add(Expr.Num(0), two),
+		Expr.Mul(Expr.Num(1), two),
+		Expr.Neg(Expr.Neg(two)),
+		Expr.Neg(Expr.Num(-2)),
+		two,
+	} {
+		if got := Simplify(x); got != two {
+			t.Errorf("Simplify(%v) = %v", x, got)
+		}
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m/tree\t.*\tcoverage: 54\.5% of statements$
+-- after/c.out --
+mode: set
+example.com/m/tree/tree.gty:14.2,14.17 1 1
+example.com/m/tree/tree.gty:15.35,15.46 1 1
+example.com/m/tree/tree.gty:16.35,16.46 1 0
+example.com/m/tree/tree.gty:17.37,17.48 1 0
+example.com/m/tree/tree.gty:18.21,18.32 1 1
+example.com/m/tree/tree.gty:19.21,19.32 1 0
+example.com/m/tree/tree.gty:20.18,20.29 1 1
+example.com/m/tree/tree.gty:21.27,21.39 1 1
+example.com/m/tree/tree.gty:22.35,22.69 1 0
+example.com/m/tree/tree.gty:23.35,23.69 1 0
+example.com/m/tree/tree.gty:24.35,24.36 1 1

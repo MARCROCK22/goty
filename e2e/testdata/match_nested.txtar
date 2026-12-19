@@ -1,0 +1,131 @@
+# The data of the variants in the patterns of a match can be patterns too, with
+# variants of enums in other packages.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- tree/tree.gty --
+// Package tree has expressions as trees.
+package tree
+
+// An Expr is an expression.
+enum Expr {
+	Num(value int)
+	Add(x, y Expr)
+	Mul(x, y Expr)
+	Neg(x Expr)
+}
+
+// Simplify returns x without what does nothing.
+func Simplify(x Expr) Expr {
+	return match x {
+		Add(Num(0), y Expr)          => Simplify(y),
+		Add(x Expr, Num(0))          => Simplify(x),
+		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
+		Mul(Num(1), y) => Simplify(y),
+		Mul(x, Num(1)) => Simplify(x),
+		Neg(Neg(x)) => Simplify(x),
+		Neg(Num(n)) if n < 0 => Expr.Num(-n),
+		Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
+		Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
+		Num, Neg                     => x,
+	}
+}
+-- tree/tree_test.gty --
+package tree
+
+import "testing"
+
+func TestSimplify(t *testing.T) {
+	two := Expr.Num(2)
+	for _, x := range []Expr{
+		Expr.Add(Expr.Num(0), two),
+		Expr.Mul(Expr.Num(1), two),
+		Expr.Neg(Expr.Neg(two)),
+		Expr.Neg(Expr.Num(-2)),
+		two,
+	} {
+		if got := Simplify(x); got != two {
+			t.Errorf("Simplify(%v) = %v", x, got)
+		}
+	}
+}
+-- main.gty --
+package main
+
+import (
+	"fmt"
+
+	. "example.com/m/tree"
+	"example.com/m/wire"
+)
+
+func text(x Expr) string {
+	return match x {
+		Num(n) if n < 0 => fmt.Sprintf("(%d)", n)
+		Num(n) => fmt.Sprint(n)
+		Mul(Add(a, b), y) => "(" + text(Expr.Add(a, b)) + ") * " + text(y)
+		Mul(x, Add(a, b)) => text(x) + " * (" + text(Expr.Add(a, b)) + ")"
+		Mul(x, y) => text(x) + " * " + text(y)
+		Add(x, Neg(y)) => text(x) + " - " + text(y)
+		Add(x, y) => text(x) + " + " + text(y)
+		Neg(x) => "-" + text(x)
+	}
+}
+
+const quit = "q"
+
+func press(e wire.Event) (bool, string) {
+	var last string
+	match e {
+		Key(quit, _), Closed => { return true, "bye" }
+		Key(name, wire.Mod.Shift) => { last = "shift " + name }
+		Key(name, _) => { last = name }
+		wire.Event.Click(wire.Button.Left, _) => {}
+		Click(b, p) if p.X < 0 => { last = fmt.Sprint(b, " out") }
+		Click(b, _) => { last = fmt.Sprint(b) }
+	}
+	return false, last
+}
+
+func main() {
+	n := func(i int) Expr { return Expr.Num(i) }
+	x := Expr.Mul(Expr.Add(n(0), n(2)), Expr.Add(n(1), Expr.Neg(Expr.Mul(n(1), n(-3)))))
+	fmt.Println(text(x), "=", text(Simplify(x)))
+
+	for _, e := range []wire.Event{
+		wire.Event.Key("a", wire.Mod.Shift),
+		wire.Event.Key("b", wire.Mod.None),
+		wire.Event.Click(wire.Button.Right, wire.Point{-1, 2}),
+		wire.Event.Click(wire.Button.Left, wire.Point{1, 2}),
+		wire.Event.Closed,
+	} {
+		fmt.Println(press(e))
+	}
+	defer func() { fmt.Println(recover()) }()
+	text(Expr.Neg(Expr.Add(n(1), nil)))
+}
+-- wire/wire.gty --
+// Package wire has events.
+package wire
+
+enum Mod { None, Shift }
+
+enum Button { Left, Right }
+
+type Point struct{ X, Y int }
+
+enum Event {
+	Key(name string, mod Mod)
+	Click(button Button, at Point)
+	Closed
+}
+-- want/stdout --
+(0 + 2) * 1 - 1 * (-3) = 2 * (1 - 1 * (-3))
+false shift a
+false b
+false Right out
+false 
+true bye
+goty: match does not cover tree.Expr(<nil>)
