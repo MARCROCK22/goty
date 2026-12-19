@@ -29,6 +29,7 @@ import (
 
 const (
 	exportUsageLine = `usage: goty export [-check] [build flags] [packages or files]
+       goty export -o dir [-check] [build flags]
 `
 	exportUsage = exportUsageLine + `
 goty export writes next to each .gty file of the packages, X.gty, its
@@ -39,6 +40,14 @@ tests, and those for other platforms, have theirs too.
 It only writes the files of the packages without errors, and it never writes over
 a .go file that does not come from it. goty does not use those files, so there is
 no need to run it before other commands.
+
+With -o, it does not write in the project: it makes in dir a copy of the whole
+module that go builds without goty. It has the translations of the .gty files in
+their place, and all the other files of the module, but for the ones that git
+ignores and those whose names begin with ".". In a workspace, it is a copy of all
+its modules. The next time, goty export -o changes what it wrote in dir, and
+removes what is not necessary anymore. It never touches another file. If a
+package has errors, it writes nothing.
 
 With -check, it writes nothing: it prints what is not up to date, and exits with
 1 if there is something. goty vet says it too.
@@ -51,6 +60,7 @@ packages to use, such as -tags, -mod and -modfile.
 // exportFlags are the flags of goty export.
 type exportFlags struct {
 	check   bool
+	out     string // -o
 	chdir   string
 	overlay string
 	list    []string // those that matter to list and load packages
@@ -63,6 +73,7 @@ func parseExport(args, goflags []string) (*exportFlags, []string, error) {
 	fs := flag.NewFlagSet("goty export", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&f.check, "check", false, "")
+	fs.StringVar(&f.out, "o", "", "")
 	fs.StringVar(&f.chdir, "C", "", "")
 	fs.StringVar(&f.overlay, "overlay", goflagsValue(goflags, "overlay"), "")
 	for name := range loadFlags {
@@ -85,6 +96,9 @@ func parseExport(args, goflags []string) (*exportFlags, []string, error) {
 			return nil, nil, errors.New("-C flag must be first flag on command line")
 		}
 	}
+	if f.out != "" && fs.NArg() > 0 {
+		return nil, nil, fmt.Errorf("-o copies the whole module: there can be no packages or files, such as %s", fs.Arg(0))
+	}
 	return f, fs.Args(), nil
 }
 
@@ -105,6 +119,9 @@ func runExport(goBin string, args, goflags, env []string, stdout, stderr io.Writ
 		return 1
 	}
 	e := &exporter{goBin: goBin, workDir: workDir, flags: f, goflags: goflags, env: env, stderr: stderr}
+	if f.out != "" {
+		return e.exportTree(stdout)
+	}
 	files, err := e.export(names)
 	if err != nil {
 		fmt.Fprintf(stderr, "goty: %v\n", err)
@@ -213,6 +230,8 @@ type exporter struct {
 	targets []string               // the .go names of the files to export
 	known   []gobuild.Context      // see platforms
 	failed  bool                   // it has printed errors
+
+	packageFiles []string // of the packages, with the .go names of the .gty files
 }
 
 // export returns the files of the packages, or the .gty files, called names. It
@@ -257,7 +276,7 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 			e.targets = append(e.targets, goName(filepath.Clean(name)))
 		}
 	} else {
-		pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, e.flags.list, names, e.env, e.stderr)
+		pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, exportListTemplate, e.flags.list, names, e.env, e.stderr)
 		if err != nil {
 			return nil, err
 		}
@@ -275,6 +294,7 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 				fmt.Fprintln(e.stderr, p.errText)
 				e.failed = true
 			default:
+				e.packageFiles = append(e.packageFiles, p.files...)
 				for _, path := range p.files {
 					if e.files[path] != nil {
 						e.targets = append(e.targets, path)
