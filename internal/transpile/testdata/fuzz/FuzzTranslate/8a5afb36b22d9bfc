@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum y[[A00%x 0]{0(A A)},enum F[A y]{C(A(A00 0)00000}var x={0[)00F.C(0)0000000000000000000000000000000000000000")
