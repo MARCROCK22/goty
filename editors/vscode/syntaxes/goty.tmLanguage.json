@@ -8,8 +8,14 @@
 		}
 	],
 	"injections": {
-		"L:source.goty - string - comment": {
+		"L:source.goty - string - comment - meta.interpolated, L:meta.interpolated meta.template - string - comment": {
 			"patterns": [
+				{
+					"include": "#double"
+				},
+				{
+					"include": "#raw"
+				},
 				{
 					"comment": "The declaration of an enum: enum Name",
 					"match": "^\\s*(enum)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
@@ -123,7 +129,7 @@
 				}
 			]
 		},
-		"R:source.goty - string - comment": {
+		"R:source.goty - string - comment - meta.interpolated, R:meta.interpolated meta.template - string - comment": {
 			"patterns": [
 				{
 					"comment": "The operator that returns the error of a call",
@@ -182,6 +188,282 @@
 				{
 					"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
 					"name": "entity.name.type.go"
+				}
+			]
+		},
+		"double": {
+			"comment": "A string with values inside. Its text has the scope of a string, and the values do not, so that they have the colors of any code.",
+			"name": "meta.interpolated.gty",
+			"begin": "\\$\"",
+			"beginCaptures": {
+				"0": {
+					"name": "string.quoted.double.gty punctuation.definition.string.begin.gty"
+				}
+			},
+			"end": "\"|$",
+			"endCaptures": {
+				"0": {
+					"name": "string.quoted.double.gty punctuation.definition.string.end.gty"
+				}
+			},
+			"patterns": [
+				{
+					"match": "\\\\(?:[0-7]{3}|[abfnrtv\\\\\"]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})",
+					"name": "string.quoted.double.gty constant.character.escape.gty"
+				},
+				{
+					"match": "\\{\\{|\\}\\}",
+					"name": "string.quoted.double.gty constant.character.escape.gty"
+				},
+				{
+					"comment": "A value",
+					"name": "meta.template.expression.gty",
+					"begin": "\\{",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.begin.gty"
+						}
+					},
+					"end": "\\}|$",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.end.gty"
+						}
+					},
+					"patterns": [
+						{
+							"comment": "Its format, as in {x:.2f}",
+							"match": ":(?!=)[^{}\"`]*(?=\\})",
+							"name": "string.quoted.double.gty constant.other.placeholder.gty"
+						},
+						{
+							"comment": "A name before the format, which for Go would be the key of a value",
+							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*(?=(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s*:(?!=))",
+							"name": "variable.other.go"
+						},
+						{
+							"include": "#double_value"
+						}
+					]
+				},
+				{
+					"match": "\\\\",
+					"name": "string.quoted.double.gty invalid.illegal.unknown-escape.gty"
+				},
+				{
+					"match": "[^\"{}\\\\]+",
+					"name": "string.quoted.double.gty"
+				}
+			]
+		},
+		"double_value": {
+			"comment": "What can be in a value. A colon in brackets does not begin a format, nor do their braces end the value. The string ends with its line.",
+			"patterns": [
+				{
+					"comment": "This one too",
+					"name": "string.quoted.double.go",
+					"begin": "\"",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.string.begin.go"
+						}
+					},
+					"end": "\"|$",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.string.end.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "source.go#string_escaped_char"
+						},
+						{
+							"include": "source.go#string_placeholder"
+						}
+					]
+				},
+				{
+					"begin": "\\{",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.curly.go"
+						}
+					},
+					"end": "\\}|$",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.curly.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#double_value"
+						}
+					]
+				},
+				{
+					"begin": "\\(",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.round.go"
+						}
+					},
+					"end": "\\)|$",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.round.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#double_value"
+						}
+					]
+				},
+				{
+					"begin": "\\[",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.square.go"
+						}
+					},
+					"end": "\\]|$",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.square.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#double_value"
+						}
+					]
+				},
+				{
+					"include": "$self"
+				}
+			]
+		},
+		"raw": {
+			"comment": "A string with values inside. Its text has the scope of a string, and the values do not, so that they have the colors of any code.",
+			"name": "meta.interpolated.gty",
+			"begin": "\\$`",
+			"beginCaptures": {
+				"0": {
+					"name": "string.quoted.raw.gty punctuation.definition.string.begin.gty"
+				}
+			},
+			"end": "`",
+			"endCaptures": {
+				"0": {
+					"name": "string.quoted.raw.gty punctuation.definition.string.end.gty"
+				}
+			},
+			"patterns": [
+				{
+					"match": "\\{\\{|\\}\\}",
+					"name": "string.quoted.raw.gty constant.character.escape.gty"
+				},
+				{
+					"comment": "A value",
+					"name": "meta.template.expression.gty",
+					"begin": "\\{",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.begin.gty"
+						}
+					},
+					"end": "\\}",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.end.gty"
+						}
+					},
+					"patterns": [
+						{
+							"comment": "Its format, as in {x:.2f}",
+							"match": ":(?!=)[^{}\"`]*(?=\\})",
+							"name": "string.quoted.raw.gty constant.other.placeholder.gty"
+						},
+						{
+							"comment": "A name before the format, which for Go would be the key of a value",
+							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*(?=(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s*:(?!=))",
+							"name": "variable.other.go"
+						},
+						{
+							"include": "#raw_value"
+						}
+					]
+				},
+				{
+					"match": "[^`{}]+",
+					"name": "string.quoted.raw.gty"
+				}
+			]
+		},
+		"raw_value": {
+			"comment": "What can be in a value. A colon in brackets does not begin a format, nor do their braces end the value.",
+			"patterns": [
+				{
+					"begin": "\\{",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.curly.go"
+						}
+					},
+					"end": "\\}",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.curly.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#raw_value"
+						}
+					]
+				},
+				{
+					"begin": "\\(",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.round.go"
+						}
+					},
+					"end": "\\)",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.round.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#raw_value"
+						}
+					]
+				},
+				{
+					"begin": "\\[",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.begin.bracket.square.go"
+						}
+					},
+					"end": "\\]",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.end.bracket.square.go"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#raw_value"
+						}
+					]
+				},
+				{
+					"include": "$self"
 				}
 			]
 		}
