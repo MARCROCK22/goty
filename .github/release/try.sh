@@ -50,11 +50,16 @@ goty vet ./...
 goty build -o hello.exe .
 check "0 <nil>" "$(./hello.exe "")"
 
-# The language server starts, and gopls with it: it installs it the first time.
+# The language server starts, and gopls with it. It installs gopls the first time,
+# so the answer takes a while.
+touch lsp.out
 message() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 {
 	message '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'
-	sleep "${GOTY_LSP_WAIT:-5}"
+	for _ in $(seq 600); do
+		if grep -q '"serverInfo"' lsp.out; then break; fi
+		sleep 1
+	done
 	message '{"jsonrpc":"2.0","method":"initialized","params":{}}'
 	message '{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
 	message '{"jsonrpc":"2.0","method":"exit"}'

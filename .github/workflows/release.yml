@@ -108,7 +108,7 @@ jobs:
         run: |
           mkdir bin
           case ${{ matrix.target }} in
-          windows_*) unzip -q dist/goty_*_${{ matrix.target }}.zip -d bin ;;
+          windows_*) powershell -Command "Expand-Archive dist/goty_*_${{ matrix.target }}.zip bin" ;;
           *) tar -C bin -xzf dist/goty_*_${{ matrix.target }}.tar.gz ;;
           esac
           .github/release/try.sh bin
