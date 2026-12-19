@@ -239,7 +239,7 @@ func TestExportTree(t *testing.T) {
 				"more/ext/go.mod": "module example.com/ext\n\ngo 1.22\n\nrequire example.com/z v0.0.0\n\nreplace example.com/z => ../z\n",
 				"more/ext/ext.go": "package ext\n\nimport \"example.com/z\"\n\nfunc Text() string { return z.Text }\n",
 				"more/z/go.mod":   "module example.com/z\n\ngo 1.22\n", "more/z/z.go": "package z\n\nconst Text = \"ok\"\n",
-				"ws/vendor/modules.txt":        "## workspace\n# example.com/z v0.0.0 => ../more/z\n## explicit; go 1.22\nexample.com/z\n# example.com/z => ../more/z\n",
+				"ws/vendor/modules.txt":        strings.ReplaceAll("## workspace\n# example.com/z v0.0.0 => DIR\n## explicit; go 1.22\nexample.com/z\n# example.com/z => DIR\n", "DIR", filepath.FromSlash("../more/z")),
 				"ws/vendor/example.com/z/z.go": "package z\n\nconst Text = \"ok\"\n",
 			},
 			want: []string{"_modules/ext/ext.go", "_modules/ext/go.mod", "app/go.mod", "app/main.go", "go.work", "vendor/example.com/z/z.go", "vendor/modules.txt"},
