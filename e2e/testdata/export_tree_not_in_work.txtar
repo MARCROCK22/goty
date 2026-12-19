@@ -1,0 +1,23 @@
+# The module of the directory has to be one of those of go.work: goty build does not take
+# it either.
+goty export -C b -o ../dist
+exit 1
+absent dist/go.work
+-- go.work --
+go 1.21
+
+use ./a
+-- a/go.mod --
+module example.com/a
+
+go 1.21
+-- a/a.go --
+package a
+-- b/go.mod --
+module example.com/b
+
+go 1.21
+-- b/b.gty --
+package b
+-- want/stderr --
+goty: the module of go.mod is not in ../go.work: add it with go work use, or set GOWORK=off to copy it alone

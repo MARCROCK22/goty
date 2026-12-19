@@ -317,7 +317,14 @@ that does the same.
   `testdata`; `go:embed`, whatever it names. What git ignores is out unless a package uses
   it, and modules that a `replace` takes from the disk go in the copy too. It only replaces
   and removes files that it wrote, which it knows by a list inside the copy. All the programs
-  of the examples run with `go` from their copy and write the same.
+  of the examples run with `go` from their copy and write the same. An independent review
+  found 15 problems, all fixed with a test but for `//go:embed *`, which is in the
+  specification. The worst ones: the `.gty` files of packages that `./...` leaves out (for
+  other platforms, or in a directory called `_examples`) were copied without a translation,
+  because goty asked `go list` for them and not for what it finds itself; a `DIR` that is a
+  link to the project passed the check; and a file that became a directory stopped all the
+  next copies. It also found an older one, in all the commands: goty did not see the `.gty`
+  files of a project whose directory is reached by a link.
 
 ## Out of the plan
 

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
 	gobuild "go/build"
 	"go/build/constraint"
+	"go/parser"
 	"go/token"
 	"go/version"
 	"io"
@@ -22,7 +24,6 @@ import (
 	"sync"
 
 	"github.com/MARCROCK22/goty/internal/load"
-	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -46,8 +47,9 @@ module that go builds without goty. It has the translations of the .gty files in
 their place, and all the other files of the module, but for those whose names
 begin with "." and the ones that git ignores, unless a package needs them. In a
 workspace, it is a copy of all its modules. The next time, goty export -o changes
-what it wrote in dir, and removes what is not necessary anymore. It never touches
-another file. If it finds errors in a .gty file, it writes nothing.
+what it wrote in dir, and removes what is not necessary anymore. It does not
+touch the files that it did not write. If it finds errors in a .gty file, it
+writes nothing.
 
 With -check, it writes nothing: it prints what is not up to date, and exits with
 1 if there is something. goty vet says it too.
@@ -235,8 +237,29 @@ type exporter struct {
 	targets []string               // the .go names of the files to export
 	known   []gobuild.Context      // see platforms
 	failed  bool                   // it has printed errors
+}
 
-	packageFiles []string // of the packages, with the .go names of the .gty files
+// open reads the .gty files of the main modules and those called fileArgs, and writes the
+// overlay with them. The caller must remove it.
+func (e *exporter) open(fileArgs []string) error {
+	var err error
+	if e.set, err = findSources(e.goBin, e.workDir, fileArgs, e.flags.overlay, e.env); err != nil {
+		return err
+	}
+	e.fset = token.NewFileSet()
+	e.ov, err = e.set.write(e.workDir, func(f *translated) error {
+		source, text := f.source, f.text
+		f.parse = sync.OnceValue(func() *transpile.Source { return transpile.Parse(e.fset, source, text) })
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	e.files = make(map[string]*translated)
+	for i := range e.ov.files {
+		e.files[goName(e.ov.files[i].goty)] = &e.ov.files[i]
+	}
+	return nil
 }
 
 // export returns the files of the packages, or the .gty files, called names. It
@@ -253,24 +276,10 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 		return nil, fmt.Errorf("goty export takes packages or .gty files, not both: %s", names[i])
 	}
 
-	var err error
-	if e.set, err = findSources(e.goBin, e.workDir, fileArgs, e.flags.overlay, e.env); err != nil {
-		return nil, err
-	}
-	e.fset = token.NewFileSet()
-	e.ov, err = e.set.write(e.workDir, func(f *translated) error {
-		source, text := f.source, f.text
-		f.parse = sync.OnceValue(func() *transpile.Source { return transpile.Parse(e.fset, source, text) })
-		return nil
-	})
-	if err != nil {
+	if err := e.open(fileArgs); err != nil {
 		return nil, err
 	}
 	defer e.ov.remove()
-	e.files = make(map[string]*translated)
-	for i := range e.ov.files {
-		e.files[goName(e.ov.files[i].goty)] = &e.ov.files[i]
-	}
 
 	var stale []*exportedFile
 	if onlyFiles {
@@ -299,7 +308,6 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 				fmt.Fprintln(e.stderr, p.errText)
 				e.failed = true
 			default:
-				e.packageFiles = append(e.packageFiles, p.files...)
 				for _, path := range p.files {
 					if e.files[path] != nil {
 						e.targets = append(e.targets, path)
@@ -539,26 +547,31 @@ func (r typed) found() bool { return r.Result != nil || r.Errors != nil }
 // typer returns what translates files in the build b. If named is not nil, those
 // with these .go names make up a package, as if they were on the command line.
 func (e *exporter) typer(b build, named []string) *typer {
-	inv := &invocation{sub: "export", args: slices.Clone(e.flags.list)}
-	if b.tags != nil {
-		tags := append(e.tags(), b.tags...)
-		inv.args = append(inv.args, "-tags="+strings.Join(tags, ","))
-	}
+	flags, env := e.inBuild(b)
+	inv := &invocation{sub: "export", args: flags}
 	for _, path := range named {
 		inv.gotyFiles = append(inv.gotyFiles, len(inv.args))
 		inv.args = append(inv.args, gotyName(path))
 	}
-	env := slices.Clone(e.env)
+	return &typer{
+		goBin: e.goBin, workDir: e.workDir, inv: inv, env: env, set: e.set, stderr: e.stderr,
+		overlay: e.ov.path, files: e.files, fset: e.fset, export: true,
+	}
+}
+
+// inBuild returns the flags and the environment for a go command in the build b.
+func (e *exporter) inBuild(b build) (flags, env []string) {
+	flags, env = slices.Clone(e.flags.list), slices.Clone(e.env)
+	if b.tags != nil {
+		flags = append(flags, "-tags="+strings.Join(append(e.tags(), b.tags...), ","))
+	}
 	if b.goos != "" {
 		env = append(env, "GOOS="+b.goos, "GOARCH="+b.goarch)
 	}
 	if b.cgo != "" {
 		env = append(env, "CGO_ENABLED="+b.cgo)
 	}
-	return &typer{
-		goBin: e.goBin, workDir: e.workDir, inv: inv, env: env, set: e.set, stderr: e.stderr,
-		overlay: e.ov.path, files: e.files, fset: e.fset, export: true,
-	}
+	return flags, env
 }
 
 // tags returns the build tags that the user gives to the command.
@@ -604,10 +617,8 @@ func (e *exporter) platforms() ([]gobuild.Context, error) {
 		ctxt.ReleaseTags = append(ctxt.ReleaseTags, "go1."+strconv.Itoa(n))
 	}
 	ctxt.OpenFile = func(path string) (io.ReadCloser, error) {
-		if f := e.files[path]; f != nil {
-			return io.NopCloser(bytes.NewReader(f.text)), nil
-		}
-		return os.Open(path)
+		text, err := e.text(path)
+		return io.NopCloser(bytes.NewReader(text)), err
 	}
 	list := []gobuild.Context{ctxt}
 	for _, platform := range strings.Fields(knownPlatforms) {
@@ -630,12 +641,27 @@ const knownPlatforms = `
 	openbsd/amd64 openbsd/386 openbsd/arm openbsd/arm64 openbsd/ppc64 openbsd/riscv64 dragonfly/amd64 solaris/amd64 illumos/amd64
 	aix/ppc64 plan9/amd64 plan9/386 plan9/arm android/amd64 android/386 android/arm ios/amd64`
 
+// text returns the contents of the file with the .go name path.
+func (e *exporter) text(path string) ([]byte, error) {
+	if f := e.files[path]; f != nil {
+		return f.text, nil
+	}
+	return e.set.read(path)
+}
+
 // buildWith returns a build that has the file with the .go name path, as close to
 // the user's as it can be. platforms are those of the method with that name.
 func (e *exporter) buildWith(path string, platforms []gobuild.Context) (build, bool) {
-	f := e.files[path]
-	usesC := bytes.Contains(f.text, []byte(`"C"`)) && slices.ContainsFunc(f.parse().AST.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == `"C"` })
-	for _, tags := range subsets(constraintTags(f.text)) {
+	text, err := e.text(path)
+	if err != nil {
+		return build{}, false
+	}
+	usesC := false
+	if bytes.Contains(text, []byte(`"C"`)) { // the imports of a .gty file are Go
+		f, _ := parser.ParseFile(token.NewFileSet(), path, text, parser.ImportsOnly)
+		usesC = f != nil && slices.ContainsFunc(f.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == `"C"` })
+	}
+	for _, tags := range subsets(constraintTags(text)) {
 		for i, ctxt := range platforms {
 			ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), tags...)
 			user := ctxt.CgoEnabled

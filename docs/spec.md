@@ -1685,13 +1685,19 @@ same.
 `goty export -o DIR` does not write in the project: it makes in `DIR` a copy of it that
 does not need goty. It has the files of the main module, at the same place:
 
-- For each `.gty` file of its packages, its translation, in its place. The `.gty` file is
-  there too only if a package embeds it. Those that are not of a package, such as the ones
-  in `testdata`, are copied as they are.
+- For each `.gty` file that goty can use, its translation, in its place: also for those of
+  packages that `./...` leaves out, such as the ones for other platforms, or in an `ignore`
+  directory of `go.mod`. The `.gty` file is there too only if a package embeds it. Those that
+  goty does not use, such as the ones in `testdata` or in a directory whose name begins with
+  `_`, are copied as they are.
 - All the other files, but for those whose names, or the ones of their directories, begin
-  with `.`; those of other modules in its directory; and those that git ignores. The ones
-  that a package needs, by `go list`, are there in any case: its source files and what it
-  embeds. Without git, or outside a repository, there is nothing ignored.
+  with `.`; those of other modules in its directory; the `go.work` file of the module; and
+  those that git ignores. In `testdata`, only git says. The ones that a package needs, by
+  `go list`, are there in any case: its source files and what it embeds, on any platform.
+  Outside of a repository, there is nothing ignored. In one, it is an error if git does not
+  work. If git ignores the whole directory of a module, it is copied whole.
+- What a link leads to, in the place of the link, be it a file or a directory. A link to a
+  directory that has the link is left out, and goty says it.
 - `go.mod` and `go.sum`, or the files of `-modfile` with those names.
 - The modules in other directories that a `replace` of `go.mod` names. Those inside the
   directory of the module are at the same place, and the others in
@@ -1700,18 +1706,22 @@ does not need goty. It has the files of the main module, at the same place:
 
 In a workspace, it is a copy of the directory of `go.work`: all its modules, `go.work` and
 `go.work.sum`. Those outside that directory, and the ones that a `replace` names, go to
-`_modules` too. `GOWORK=off` makes a copy of the module of the current directory alone.
+`_modules` too. `GOWORK=off` makes a copy of the module of the current directory alone. As
+for go, it is an error if that module is not one of those of `go.work`.
 
 The translations are the same as those of `goty export`, with the same first line. If there
 are errors in a `.gty` file, nothing is written, and it exits with 1.
 
 `DIR/.goty-export` has the names of the files that goty wrote. The next time, goty writes
-the ones that are not the same, removes those that are not necessary anymore, with the
-directories that are left empty, and prints their names. What somebody changed in them is
-lost. It never touches other files: if there is one with the name of a file to write, and
-other contents, or if `DIR` has files and no `.goty-export`, it is an error. `DIR` cannot
-be the directory of a module of the copy, or have it inside. It can be in one: for go and
-goty, what is in `DIR` is another module.
+the ones that are not the same, or that do not have the permission to run of the original,
+removes those that are not necessary anymore, with the directories that are left empty, and
+prints their names. What somebody changed in them is lost. It never touches other files, not
+even through a link: if there is one with the name of a file to write, and other contents,
+or if `DIR` has files and no `.goty-export`, it is an error. `DIR` cannot be the directory of
+a module of the copy, or have it inside, by whatever name. It can be in one: for go and
+goty, what is in `DIR` is another module. But then go does not let a package embed the
+directory that has it, as `//go:embed *` does; and in the copy, that pattern in the directory
+of the module embeds `.goty-export` too.
 
 With `-check`, it writes nothing, prints what would change, and exits with 1 if there is
 something. There can be no packages in the command line.
