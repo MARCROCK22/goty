@@ -958,10 +958,13 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		typ0 = nil  // 1st typ was consumed if present
 		// goty:
 		if p.tok == token.ASSIGN && !tparams {
-			if defaults == nil {
-				defaults = make(map[int]*ast.Default)
+			def := p.parseDefault(withDefaults, par.name != nil && par.typ != nil)
+			if par.name != nil || par.typ != nil {
+				if defaults == nil {
+					defaults = make(map[int]*ast.Default)
+				}
+				defaults[len(list)] = def
 			}
-			defaults[len(list)] = p.parseDefault(withDefaults, par.name != nil && par.typ != nil)
 		}
 		if par.name != nil || par.typ != nil {
 			list = append(list, par)
@@ -1025,6 +1028,10 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 					n.NamePos = errPos // correct position
 					par.name = n
 				}
+			} else if def := defaults[len(list)-i-1]; def != nil { // goty:
+				// The type of those that follow is after the value.
+				typ = &ast.BadExpr{From: def.Assign, To: def.Assign}
+				par.typ = typ
 			} else if typ != nil {
 				par.typ = typ
 			} else {

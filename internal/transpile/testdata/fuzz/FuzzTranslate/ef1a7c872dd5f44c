@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package p\nfunc f()(x int,x=f()?;x>0{f()\xff\x80for f()?>0rf")
