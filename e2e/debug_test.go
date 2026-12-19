@@ -404,7 +404,7 @@ func main() {
 
 // TestDebugNilCall does it with a "??" after a call that returns an error.
 func TestDebugNilCall(t *testing.T) {
-	out := debug(t, "break main.show", "continue", "next 4", "locals", "continue", "next 5")(`package main
+	out := debug(t, "break main.show", "continue", "next 3", "locals", "continue", "next 5")(`package main
 
 import "strconv"
 
