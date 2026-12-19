@@ -175,11 +175,12 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 		t.Fatal(err)
 	}
 
-	// Each round converts at most one thing of each declaration, the types of
-	// the rest of which are not right after that. The one that has the last uses of
-	// fmt in a file has a round of its own, because it removes the import.
+	// The first round converts all the calls with a format of each file, as when it
+	// is saved. Each of the others converts at most one thing of each declaration, the
+	// types of the rest of which are not right after that. The one that has the last
+	// uses of fmt in a file has a round of its own, because it removes the import.
 	files = map[string][]byte{}
-	for {
+	for saved := false; ; saved = true {
 		edits := map[string][]offsetEdit{}
 		for _, p := range list {
 			info := packages.Check(p)
@@ -192,6 +193,18 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 				src := source(path)
 				if src.Err != nil {
 					t.Fatal(src.Err)
+				}
+				if !saved {
+					calls := slices.DeleteFunc(formatCalls(src.AST), func(c *formatCall) bool {
+						return noErrors && c.title() == `Convert fmt.Errorf to $"..."`
+					})
+					edits[path] = convertFormats(calls, src.File, src.Src, &info.Types)
+					for _, e := range edits[path] {
+						if strings.Contains(e.text, `$"`) || strings.Contains(e.text, "$`") {
+							strs++
+						}
+					}
+					continue
 				}
 				uses, fmtDone := 0, false // of fmt
 				for id, obj := range info.Info.Uses {
@@ -237,10 +250,13 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 		if t.Failed() {
 			t.FailNow()
 		}
-		if len(edits) == 0 {
+		if saved && len(edits) == 0 {
 			return files, checks, strs
 		}
 		for path, list := range edits {
+			if len(list) == 0 {
+				continue
+			}
 			slices.SortStableFunc(list, func(a, b offsetEdit) int { return a.start - b.start })
 			list = slices.Compact(list) // two conversions can drop the same import
 			text := string(texts[path])

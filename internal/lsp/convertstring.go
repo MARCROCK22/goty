@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"go/token"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -54,30 +55,69 @@ func findFormatCall(file *ast.File, start, end token.Pos) *formatCall {
 		if n != file && (end < n.Pos() || n.End() < start) {
 			return false
 		}
-		call, ok := n.(*ast.CallExpr)
-		if !ok || start < call.Pos() || call.End() < end || len(call.Args) < 2 || call.Ellipsis.IsValid() || call.Names != nil {
-			return true
+		if c := formatCallOf(file, n, stack); c != nil && c.call.Pos() <= start && end <= c.call.End() {
+			found = c
 		}
-		fun, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !formatFuncs[fun.Sel.Name] {
-			return true
-		}
-		around := len(stack) - 1
-		for around > 0 && isParen(stack[around]) {
-			around--
-		}
-		switch stack[around].(type) {
-		case *ast.GoStmt, *ast.DeferStmt:
-			return true // the values would get their format before
-		case *ast.ExprStmt:
-			if fun.Sel.Name == "Sprintf" {
-				return true // a string is not a statement
-			}
-		}
-		found = &formatCall{call, fun, file}
 		return true
 	})
 	return found
+}
+
+// formatCalls returns the calls with a format of a file that are to be converted
+// when it is saved, by their form alone, in order: the outer ones first. Those that
+// would have a string in another one are not there, which are hard to read, but the
+// calls in them are.
+func formatCalls(file *ast.File) []*formatCall {
+	var list []*formatCall
+	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+		if _, isString := n.(*ast.StringExpr); isString {
+			return false
+		}
+		if c := formatCallOf(file, n, stack); c != nil && !slices.ContainsFunc(c.call.Args, func(arg ast.Expr) bool { return makesString(file, arg) }) {
+			list = append(list, c)
+		}
+		return true
+	})
+	return list
+}
+
+// makesString reports whether there is a string with values in an expression, or a
+// call that could be one.
+func makesString(file *ast.File, x ast.Expr) (makes bool) {
+	ast.PreorderStack(x, nil, func(n ast.Node, stack []ast.Node) bool {
+		_, isString := n.(*ast.StringExpr)
+		makes = makes || isString || formatCallOf(file, n, stack) != nil
+		return !makes
+	})
+	return makes
+}
+
+// formatCallOf returns n, which is in stack, as a call with a format, or nil if it
+// does not have the form of one.
+func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 || call.Ellipsis.IsValid() || call.Names != nil {
+		return nil
+	}
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !formatFuncs[fun.Sel.Name] {
+		return nil
+	}
+	around := len(stack) - 1
+	for around > 0 && isParen(stack[around]) {
+		around--
+	}
+	if around >= 0 {
+		switch stack[around].(type) {
+		case *ast.GoStmt, *ast.DeferStmt:
+			return nil // the values would get their format before
+		case *ast.ExprStmt:
+			if fun.Sel.Name == "Sprintf" {
+				return nil // a string is not a statement
+			}
+		}
+	}
+	return &formatCall{call, fun, file}
 }
 
 func isParen(n ast.Node) bool {
@@ -97,6 +137,36 @@ func (c *formatCall) title() string {
 // convert returns the edits that put a string with values inside in the place of
 // the call, or of its format and what follows, or nil if it would not be the same.
 func (c *formatCall) convert(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+	return convertFormats([]*formatCall{c}, file, src, t)
+}
+
+// convertFormats returns the edits of all the calls in list, which are of a file and
+// in order, that can be converted. A call in another one stays if that one is.
+func convertFormats(list []*formatCall, file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+	var edits []offsetEdit
+	var imports stringImports
+	end := token.NoPos
+	for _, c := range list {
+		if c.call.Pos() < end {
+			continue
+		}
+		if e := c.edits(file, src, t, &imports); e != nil {
+			edits, end = append(edits, e...), c.call.End()
+		}
+	}
+	if edits == nil {
+		return nil
+	}
+	first, ok := imports.edits(list[0].file, file, src, t)
+	if !ok {
+		return nil
+	}
+	return append(first, edits...)
+}
+
+// edits returns the edits of the call, without those of the imports, which it adds
+// to imports, or nil if it cannot be converted.
+func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imports *stringImports) []offsetEdit {
 	f, ok := t.Info.Uses[c.fun.Sel].(*types.Func)
 	if !ok || f.Pkg() == nil {
 		return nil
@@ -147,20 +217,19 @@ func (c *formatCall) convert(file *token.File, src []byte, t *transpile.Types) [
 		if hasComment(src[start:end]) {
 			return nil
 		}
-		if name == "Sprint" {
-			if pkg, ok := c.fun.X.(*ast.Ident); ok {
-				if drop, ok := unusedImport(c.file, pkg, t.Info, file, src); ok {
-					return []offsetEdit{drop, edit}
-				}
+		pkg, isIdent := c.fun.X.(*ast.Ident)
+		if name == "Error" {
+			errors, has, ok := c.errorsPackage(t)
+			if !ok || !isIdent {
+				return nil
 			}
-			return []offsetEdit{edit}
+			imports.addErrors = imports.addErrors || !has
+			edit.text = errors + ".New(" + text + ")"
 		}
-		pkg, imports, ok := c.errorsPackage(file, src, t)
-		if !ok {
-			return nil
+		if isIdent {
+			imports.unused = append(imports.unused, pkg)
 		}
-		edit.text = pkg + ".New(" + text + ")"
-		return append(imports, edit)
+		return []offsetEdit{edit}
 	}
 
 	// What there is before the format stays as it is.
@@ -175,17 +244,13 @@ func (c *formatCall) convert(file *token.File, src []byte, t *transpile.Types) [
 	return []offsetEdit{sel, {from, to, text}}
 }
 
-// errorsPackage returns the name that package errors has at the call, and the edits
-// of the imports for that: one that adds it, if the file does not import it, and
-// removes the one of fmt, if nothing else uses it. ok is false if the name is of
-// something else.
-func (c *formatCall) errorsPackage(file *token.File, src []byte, t *transpile.Types) (name string, edits []offsetEdit, ok bool) {
-	pkg, isIdent := c.fun.X.(*ast.Ident)
+// errorsPackage returns the name that package errors has at the call, and whether the
+// file imports it. ok is false if the name is of something else.
+func (c *formatCall) errorsPackage(t *transpile.Types) (name string, has, ok bool) {
 	scope := t.Info.Scopes[c.file]
-	if !isIdent || scope == nil {
-		return "", nil, false
+	if scope == nil {
+		return "", false, false
 	}
-	var add, remove []transpile.Import
 	name = "errors"
 	for _, spec := range c.file.Imports {
 		if imp, ok := transpile.ImportOf(spec); ok && imp.Path == "errors" && imp.Name != "_" && imp.Name != "." {
@@ -196,41 +261,49 @@ func (c *formatCall) errorsPackage(file *token.File, src []byte, t *transpile.Ty
 	if in := scope.Innermost(c.call.Pos()); in != nil {
 		scope = in
 	}
-	switch _, obj := scope.LookupParent(name, c.call.Pos()); obj := obj.(type) {
-	case nil:
+	_, obj := scope.LookupParent(name, c.call.Pos())
+	if obj == nil {
+		return name, false, true
+	}
+	pkg, ok := obj.(*types.PkgName)
+	return name, true, ok && pkg.Imported().Path() == "errors"
+}
+
+// A stringImports is what some conversions change in the imports of a file.
+type stringImports struct {
+	unused    []*ast.Ident // the names of packages that are not used there anymore
+	addErrors bool         // package errors is used, and the file does not import it
+}
+
+// edits returns the edits of the imports of f: those that remove the packages that
+// nothing else uses, and the one that adds errors.
+func (c *stringImports) edits(f *ast.File, file *token.File, src []byte, t *transpile.Types) (edits []offsetEdit, ok bool) {
+	var remove []transpile.Import
+	cut := true
+	for _, spec := range unusedImports(f, c.unused, t.Info) {
+		if c.addErrors && len(f.Imports) == 1 {
+			return []offsetEdit{{file.Offset(spec.Pos()), file.Offset(spec.End()), `"errors"`}}, true // in its place
+		}
+		imp, ok := transpile.ImportOf(spec)
+		if !ok {
+			return nil, false
+		}
+		remove = append(remove, imp)
+		edit, ok := cutImport(f, spec, file, src)
+		edits, cut = append(edits, edit), cut && ok
+	}
+	if !c.addErrors && cut {
+		return edits, true
+	}
+	var add []transpile.Import
+	if c.addErrors {
 		add = append(add, transpile.Import{Path: "errors"})
-	case *types.PkgName:
-		if obj.Imported().Path() != "errors" {
-			return "", nil, false
-		}
-	default:
-		return "", nil, false
-	}
-	if drop, ok := unusedImport(c.file, pkg, t.Info, file, src); ok {
-		if add == nil {
-			return name, []offsetEdit{drop}, true
-		}
-		for _, spec := range c.file.Imports {
-			start, end := file.Offset(spec.Pos()), file.Offset(spec.End())
-			if start < drop.start || drop.end <= start {
-				continue
-			}
-			if len(c.file.Imports) == 1 {
-				return name, []offsetEdit{{start, end, `"errors"`}}, true // in its place
-			}
-			if imp, ok := transpile.ImportOf(spec); ok {
-				remove = append(remove, imp)
-			}
-		}
-	}
-	if add == nil {
-		return name, nil, true
 	}
 	text, ok := transpile.EditImports(src, remove, add)
 	if !ok {
-		return "", nil, false
+		return nil, false
 	}
-	return name, []offsetEdit{diffSpan(src, text)}, true
+	return []offsetEdit{diffSpan(src, text)}, true
 }
 
 // cutNewline returns the literal of a string without the line break at its end.

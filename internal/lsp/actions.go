@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/token"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,10 @@ const convertKind = "refactor.rewrite.convertToTry"
 // string with values inside, or the format of another function: see
 // convertstring.go.
 const stringKind = "refactor.rewrite.convertToString"
+
+// allStringsKind is the kind of the action that does that with all the calls of a
+// file. VS Code asks for it when it saves one.
+const allStringsKind = "source.convertToString"
 
 // casesKind is the kind of the action that adds the missing arms to a match
 // expression: see cases.go.
@@ -52,6 +57,16 @@ func (c actionContext) wants(kind string) bool {
 	return false
 }
 
+// asks reports whether the editor names a kind, or one that has it: the actions for
+// all the file are not among the ones for the code at the cursor.
+func (c actionContext) asks(kind string) bool {
+	return !slices.Contains(c.Only, "") && len(c.Only) > 0 && c.wants(kind)
+}
+
+// saveTimeout is how long an action that runs when a file is saved waits for the
+// types. Without them it does nothing until the next time.
+const saveTimeout = 3 * time.Second
+
 // ownActions looks for the actions that goty-lsp has for a codeAction request.
 // It can take a while, if it has to load the types.
 func (p *proxy) ownActions(m message) {
@@ -63,7 +78,7 @@ func (p *proxy) ownActions(m message) {
 		Context actionContext `json:"context"`
 	}
 	if json.Unmarshal(m.Params, &params) != nil ||
-		!params.Context.wants(convertKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) {
+		!params.Context.wants(convertKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) && !params.Context.asks(allStringsKind) {
 		return
 	}
 	p.mu.Lock()
@@ -114,6 +129,16 @@ func (p *proxy) ownActions(m message) {
 			})
 		}
 	}
+	timeout := loadTimeout
+	if params.Context.asks(allStringsKind) && src.Err == nil {
+		if list := formatCalls(src.AST); list != nil {
+			timeout = saveTimeout
+			possible = append(possible, ownAction{
+				map[string]any{"title": `Convert all the calls with a format to $"..."`, "kind": allStringsKind},
+				func(t *transpile.Types) []offsetEdit { return convertFormats(list, src.File, src.Src, t) },
+			})
+		}
+	}
 	if possible == nil {
 		return
 	}
@@ -124,7 +149,7 @@ func (p *proxy) ownActions(m message) {
 	p.mu.Unlock()
 	go func() {
 		var list []any
-		p.withTypes(d, src, func(t *transpile.Types) {
+		p.withTypes(d, src, timeout, func(t *transpile.Types) {
 			for _, a := range possible {
 				var edits []textEdit
 				for _, e := range a.edits(t) {
@@ -146,10 +171,10 @@ func (p *proxy) ownActions(m message) {
 }
 
 // withTypes calls f with the types of src, the source of d, when they are known,
-// and with proxy.editing held. It does not if they cannot be known, or if the
-// document changes.
-func (p *proxy) withTypes(d *document, src *transpile.Source, f func(*transpile.Types)) {
-	timeout := time.After(loadTimeout)
+// and with proxy.editing held. It does not if they cannot be known, or not in that
+// time, or if the document changes.
+func (p *proxy) withTypes(d *document, src *transpile.Source, wait time.Duration, f func(*transpile.Types)) {
+	timeout := time.After(wait)
 	p.editing.Lock()
 	defer p.editing.Unlock()
 	for p.parse(d) == src && p.isVirtual(d) {
@@ -209,4 +234,25 @@ func addActions(body []byte, actions []any) []byte {
 		return body
 	}
 	return encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": append(m.Result, actions...)}, body)
+}
+
+// addKinds returns body, gopls's answer to the initialize request, with the kinds of
+// the actions of goty-lsp that gopls does not have, if it says which ones there are.
+// An editor does not ask for others.
+func addKinds(body []byte) []byte {
+	var m map[string]any
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if dec.Decode(&m) != nil {
+		return body
+	}
+	result, _ := m["result"].(map[string]any)
+	caps, _ := result["capabilities"].(map[string]any)
+	provider, _ := caps["codeActionProvider"].(map[string]any)
+	kinds, ok := provider["codeActionKinds"].([]any)
+	if !ok {
+		return body
+	}
+	provider["codeActionKinds"] = append(kinds, allStringsKind)
+	return encode(m, body)
 }

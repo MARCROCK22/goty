@@ -310,6 +310,7 @@ that does the same.
 18. [x] **Named arguments** (issue #44, PR #50).
 19. [x] **`goty export -o`** (issue #46, PR #52).
 20. [x] **Converting `Printf` and the like** (issue #47, PR #55).
+21. [x] **Converting them on save** (issue #57, PR #58).
 
 ## Out of the plan
 
@@ -691,3 +692,9 @@ that does the same.
 - 2026-12-19: the user chose to publish v0.3.0, which is phase 3. A test of gopls that counts
   how many times it loads a file failed sometimes with goty-lsp, as in the versions before:
   it is a known difference now, for the same reason as the other tests that count loads.
+- 2026-12-19: milestone 21. The user expected that saving a `.gty` file converted its
+  `fmt.Printf`, and there was only an action for the one at the cursor. Now VS Code asks
+  goty-lsp for an action for all of them when it saves, which can be turned off, as with the
+  one that organizes the imports. It is not in `goty fmt`, which changes how the code looks
+  and not which functions it calls. The test that converts the standard library begins with
+  this action in each file.

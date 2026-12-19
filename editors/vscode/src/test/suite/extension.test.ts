@@ -221,12 +221,12 @@ suite('goty', () => {
 
 	// savesFormatted adds a declaration without format to the file, saves it,
 	// and checks that its text is want.
-	async function savesFormatted(uri: vscode.Uri, want: string): Promise<void> {
+	async function savesFormatted(uri: vscode.Uri, want: string, declaration = 'var  _ = 1'): Promise<void> {
 		const before = await vscode.workspace.fs.readFile(uri);
 		try {
 			const editor = await vscode.window.showTextDocument(uri);
 			const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
-			await editor.edit((e) => e.insert(end, '\nvar  _ = 1\n'));
+			await editor.edit((e) => e.insert(end, `\n${declaration}\n`));
 			await waitFor(`${uri.path} saved with its format`, async () => {
 				await vscode.commands.executeCommand('workbench.action.files.save');
 				return editor.document.getText().replaceAll('\r\n', '\n') === want ? true : undefined;
@@ -256,6 +256,14 @@ suite('goty', () => {
 		} finally {
 			await config.update('defaultFormatter', undefined, vscode.ConfigurationTarget.Global);
 		}
+	});
+
+	test('saving a .gty file puts the values inside its strings', async () => {
+		await savesFormatted(
+			file('unformatted.gty'),
+			'package m\n\nimport "fmt"\n\nfunc unformatted() int { return 1 }\n\nfunc say(n int) { fmt.Print($"as {n}") }\n',
+			'func say(n int) { fmt.Printf("as %v", n) }',
+		);
 	});
 
 	test('saving a .go file formats it', async function () {

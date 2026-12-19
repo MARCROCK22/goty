@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -357,4 +358,104 @@ func TestStringHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	mt.check("inlay hints", got, []obj{hint(mt.src("a, b)}"), "x:"), hint(mt.src("b)}"), "y:")})
+}
+
+// TestGoplsSaveStrings checks the action that an editor asks for when it saves a
+// file, which converts all the calls with a format.
+func TestGoplsSaveStrings(t *testing.T) {
+	const name = "x.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func find(name string) error { return fmt.Errorf("no %q", name) }
+
+func main() {
+	xd := os.Args
+	fmt.Printf("as %v", xd)
+	fmt.Printf("%d\n", len(xd))
+	defer fmt.Printf("%v", find("a"))
+}
+`, "x_test.go": "package main\n"})
+	s.open(name)
+	s.wait(name)
+	save := func(only ...string) (actions []json.RawMessage) {
+		json.Unmarshal(s.call("textDocument/codeAction", map[string]any{
+			"textDocument": map[string]any{"uri": s.uri(name)},
+			"range":        textRange{},
+			"context":      map[string]any{"diagnostics": []any{}, "only": only, "triggerKind": 2},
+		}), &actions)
+		return actions
+	}
+	if got := save("source.organizeImports"); len(got) > 0 {
+		t.Errorf("actions to organize the imports: %s", got)
+	}
+	if list := s.actions(name, "func m|ain", "func m|ain"); list[`Convert all the calls with a format to $"..."`] != nil {
+		t.Error("the action is there without asking for it")
+	}
+	for _, kind := range []string{"source", allStringsKind} {
+		found := slices.ContainsFunc(save(kind), func(a json.RawMessage) bool { return strings.Contains(string(a), allStringsKind) })
+		if !found {
+			t.Errorf("no action for %s", kind)
+		}
+	}
+	actions := save(allStringsKind)
+	if len(actions) != 1 {
+		t.Fatalf("actions: %s", actions)
+	}
+	s.apply(actions[0])
+	s.wait(name)
+	const want = `package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func find(name string) error { return errors.New($"no {name:q}") }
+
+func main() {
+	xd := os.Args
+	fmt.Print($"as {xd}")
+	fmt.Println($"{len(xd)}")
+	defer fmt.Printf("%v", find("a"))
+}
+`
+	if got := s.texts[name]; got != want {
+		t.Errorf("after the action:\n%s", got)
+	}
+	if got := save(allStringsKind); len(got) > 0 {
+		t.Errorf("actions after it: %s", got)
+	}
+
+	// Nothing changes in a file with errors of syntax, nor where a type is not known.
+	s.edit(name, "fmt.Println($\"{len(xd)}\")", "fmt.Printf(\"%d\", lem(xd))")
+	s.wait(name, "x.gty:14:lem: undefined: lem")
+	if got := save(allStringsKind); len(got) > 0 {
+		t.Errorf("actions with a name that is not defined: %s", got)
+	}
+	s.edit(name, "lem(xd))", "len(xd)")
+	if got := save(allStringsKind); len(got) > 0 {
+		t.Errorf("actions with a syntax error: %s", got)
+	}
+	s.stop(served)
+}
+
+// TestAddKinds checks the kinds of actions that goty-lsp says that it has.
+func TestAddKinds(t *testing.T) {
+	for _, test := range []struct{ body, want string }{
+		{`{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true}}}}`,
+			`{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":{"codeActionKinds":["quickfix","source.convertToString"],"resolveProvider":true}}}}`},
+		{`{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true}}}`, ""},
+		{`{"id":1,"jsonrpc":"2.0","result":{"capabilities":{}}}`, ""},
+		{`{"id":1,"jsonrpc":"2.0","error":{"code":0,"message":"no"}}`, ""},
+	} {
+		if got := string(addKinds([]byte(test.body))); got != cmp.Or(test.want, test.body) {
+			t.Errorf("got  %s\nwant %s", got, test.want)
+		}
+	}
 }
