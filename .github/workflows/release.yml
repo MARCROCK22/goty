@@ -118,7 +118,11 @@ jobs:
         shell: pwsh
         run: |
           Get-MpPreference | ForEach-Object ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
-          Update-MpSignature
+          # The service that updates fails at times: it may be starting.
+          for ($try = 1; ; $try++) {
+            try { Update-MpSignature -ErrorAction Stop; break }
+            catch { if ($try -eq 5) { throw }; Write-Host "try ${try}: $_"; Start-Sleep -Seconds 20 }
+          }
           $found = $false
           foreach ($f in Get-ChildItem bin -Filter *.exe) {
             & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $f.FullName -DisableRemediation

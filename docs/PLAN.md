@@ -688,3 +688,6 @@ that does the same.
   `defer` or `go` statement, which would format the values before. The test that converts
   the standard library does it with all of them, and another one compares what a program and
   a test write before and after.
+- 2026-12-19: the user chose to publish v0.3.0, which is phase 3. A test of gopls that counts
+  how many times it loads a file failed sometimes with goty-lsp, as in the versions before:
+  it is a known difference now, for the same reason as the other tests that count loads.
