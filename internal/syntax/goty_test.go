@@ -514,6 +514,11 @@ func TestParseEnum(t *testing.T) {
 		{src: `enum Shape { Circle(r ...float64) }`, err: "2:23: invalid use of ..."},
 		{src: `enum Shape { Circle(r float64) = 1 }`, err: "2:32: a variant with data cannot have a value"},
 		{src: "enum Shape {\n\tCircle(r float64)\n\nfunc f() {}", err: "5:1: expected '}' after the variants, found 'func'"},
+		{src: "enum Shape {\n\tCircle(r float64\n\tEmpty\n}", err: "3:18: expected ')' after the data of the variant, found newline"},
+		{src: "enum Shape {\n\tRect(\n\t\tw float64,\n\t\th float64\n\t)\n}", err: "5:12: missing ',' before newline in parameter list"},
+		{src: "enum Shape { Circle(r float64 }", err: "2:31: expected ')' after the data of the variant, found '}'"},
+		{src: "enum Shape {\n\tCircle(r float64)\n\nvar x = 1", err: "5:1: expected '}' after the variants, found 'var'"},
+		{src: "enum Shape {\n\tCircle(\n\nenum Level { Debug }", err: "5:1: expected ')' after the data of the variant, found enum"},
 		{src: "func f() {\n\tenum Level { Debug }\n}", err: "3:2: enums can only be declared outside functions"},
 	} {
 		checkParseFile(t, tt.src, tt.err, true)

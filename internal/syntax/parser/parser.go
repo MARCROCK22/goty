@@ -76,6 +76,7 @@ type parser struct {
 	valueLev int               // goty: see isString
 	valueEnd bool              // goty: see isString
 	defaults bool              // goty: the next parameters can have default values
+	data     bool              // goty: the next parameters are the data of a variant
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -919,6 +920,8 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 
 	withDefaults := p.defaults        // goty:
 	p.defaults = false                // goty:
+	inData := p.data                  // goty:
+	p.data = false                    // goty:
 	var defaults map[int]*ast.Default // goty: by index in list
 
 	pos0 := p.pos
@@ -939,6 +942,9 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 	var typed int // number of parameters that have an explicit type
 
 	for name0 != nil || p.tok != closing && p.tok != token.EOF {
+		if inData && p.dataEnds() { // goty:
+			break
+		}
 		var par field
 		if typ0 != nil {
 			if tparams {
@@ -965,6 +971,9 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 			if par.typ != nil {
 				typed++
 			}
+		}
+		if inData && p.dataEnds() { // goty:
+			break
 		}
 		if !p.atComma("parameter list", closing) {
 			break

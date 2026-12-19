@@ -3,6 +3,7 @@ package transpile
 import (
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -11,7 +12,7 @@ import (
 // expr returns the code for e. It writes the statements that must run before.
 func (l *lowerer) expr(e ast.Expr) code {
 	if !l.changes[e] {
-		return l.source(e.Pos(), e.End())
+		return append(l.source(e.Pos(), e.End()), l.rest(e)...)
 	}
 	if l.isVariant(e) {
 		return l.variant(e, l.values(variantData(e)))
@@ -65,6 +66,42 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.source(e.Pos(), e.End()) // see inTypes
 	}
 	return l.operands(e.Pos(), e.End(), operandsOf(e))
+}
+
+// rest returns what e lacks in an Editor translation: all of it, or the quotes at
+// the end of a string. Without it, gopls would not understand the code that comes
+// next.
+func (l *lowerer) rest(e ast.Expr) code {
+	if l.mode != Editor {
+		return nil
+	}
+	switch e := e.(type) {
+	case *ast.BadExpr:
+		if e.Pos() == e.End() {
+			at := l.offset(e.Pos())
+			return append(mark(at), gen(" nil", at)...)
+		}
+	case *ast.BasicLit:
+		if e.Kind != token.STRING && e.Kind != token.CHAR {
+			break
+		}
+		text := e.Value
+		quote := text[:1]
+		if len(text) > 1 && strings.HasSuffix(text, quote) && (quote == "`" || !endsInEscape(text[1:len(text)-1])) {
+			break
+		}
+		if quote != "`" && endsInEscape(text[1:]) {
+			quote = `\` + quote
+		}
+		return gen(quote, l.offset(e.End()))
+	}
+	return nil
+}
+
+// endsInEscape reports whether text, in quotes, ends in a backslash that changes
+// the meaning of what comes next.
+func endsInEscape(text string) bool {
+	return (len(text)-len(strings.TrimRight(text, `\`)))%2 == 1
 }
 
 // operands returns the code from from to to, in which the expressions of list

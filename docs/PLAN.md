@@ -305,7 +305,7 @@ that does the same.
 ### Milestones of phase 3
 
 16. [x] **`?.` and `??`** (issue #42, PR #45).
-17. [ ] **Default parameters** (issue #43).
+17. [x] **Default parameters** (issue #43, PR #48).
 18. [ ] **Named arguments** (issue #44).
 19. [ ] **`goty export -o`** (issue #46).
 20. [ ] **Converting `Printf` and the like** (issue #47).
@@ -632,3 +632,12 @@ that does the same.
   number of arguments, in the package, in what it imports, or in the modules that go.mod
   has. In the editor, the first argument that goty adds is in parentheses: gopls
   completes nothing next to a literal, and there is where the user goes on writing.
+- 2026-12-19: the user reported twice that completions were missing in files with new
+  syntax, so a test (`TestGoplsSame`) now compares what the editor says about some Go code
+  with and without each feature elsewhere in the file. The cause was one: gopls answers
+  about the translation, and goty-lsp drops an answer that is not about the source. For a
+  string with values the translation imports `fmt` with another name, and gopls wrote that
+  name in what it completes, in hovers and in signatures. goty-lsp now gives each package
+  the name that it has in the source, and adds its import if it has none. The test found
+  that code that is not finished could hide the rest of the file too: a variant without its
+  `)`, a branch or an arm without a value, and a message without its last quote.
