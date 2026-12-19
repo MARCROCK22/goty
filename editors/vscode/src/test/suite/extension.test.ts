@@ -1,4 +1,6 @@
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { file, waitFor } from './util';
 
@@ -72,6 +74,28 @@ suite('goty', () => {
 			['{match n { 1 => "one", _ => "many" }', ':5s', 'constant.other.placeholder.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
+		}
+	});
+
+	// If the grammar does not see where something ends, it gives its color to the
+	// comments that follow.
+	test('the comments and the strings with values of the examples have their colors', async () => {
+		const examples = path.resolve(__dirname, '..', '..', '..', '..', '..', 'examples');
+		const names = fs.readdirSync(examples, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.gty'));
+		assert.ok(names.length > 30, `${names.length} examples`);
+		for (const name of names) {
+			const uri = vscode.Uri.file(path.join(examples, name));
+			const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>('_workbench.captureSyntaxTokens', uri);
+			const got = tokens.filter(({ t }) => t.includes(' comment.')).map(({ c }) => c).join('');
+			const text = fs.readFileSync(uri.fsPath, 'utf8');
+			const want = text.split('\n').map((line) => /(^|[\t ])\/\/(\s.*)?$/.exec(line)?.[0].trim() ?? '').join('');
+			assert.strictEqual(got.replace(/\s/g, ''), want.replace(/\s/g, ''), name);
+
+			const strings = text.replace(/^\/\/.*/gm, '').match(/\$["`]/g) ?? [];
+			for (const end of ['begin', 'end']) {
+				const found = tokens.filter(({ t }) => t.endsWith(`punctuation.definition.string.${end}.gty`));
+				assert.strictEqual(found.length, strings.length, `${end} of the strings with values of ${name}`);
+			}
 		}
 	});
 
