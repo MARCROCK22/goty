@@ -581,6 +581,101 @@ func TestConvertErrorf(t *testing.T) {
 	}
 }
 
+// TestConvertFile checks the conversion of all the calls with a format of a file, as
+// when it is saved.
+func TestConvertFile(t *testing.T) {
+	const fmtOnly = "import \"fmt\"\n\n"
+	const both = "import (\n\t\"fmt\"\n\t\"log\"\n)\n\n"
+	for _, test := range []struct{ name, src, want string }{
+		{"several", both + `func f(s string, n int) {
+	fmt.Printf("as %v", n)
+	if n > 1 {
+		log.Printf("%s: %d", s, n)
+	}
+	fmt.Printf("%s\n", s)
+	fmt.Println(fmt.Sprintf("%03d", n), s)
+}
+`, both + `func f(s string, n int) {
+	fmt.Print($"as {n}")
+	if n > 1 {
+		log.Print($"{s}: {n}")
+	}
+	fmt.Println($"{s}")
+	fmt.Println($"{n:03d}", s)
+}
+`},
+		{"the last uses of fmt", fmtOnly + `func f(n int) string { return fmt.Sprintf("%d", n) + fmt.Sprintf("%x", n) }
+`, `func f(n int) string { return $"{n}" + $"{n:x}" }
+`},
+		{"the last uses of fmt, with errors", fmtOnly + `func f(n int) (string, error) { return fmt.Sprintf("%d", n), fmt.Errorf("%x", n) }
+
+func g(n int) error { return fmt.Errorf("g %d", n) }
+`, `import "errors"
+
+func f(n int) (string, error) { return $"{n}", errors.New($"{n:x}") }
+
+func g(n int) error { return errors.New($"g {n}") }
+`},
+		{"errors in a block", both + `func f(n int) error { log.Printf("%d", n); return fmt.Errorf("%x", n) }
+`, "import (\n\t\"errors\"\n\t\"log\"\n)\n\n" + `func f(n int) error { log.Print($"{n}"); return errors.New($"{n:x}") }
+`},
+		{"an import with a comment", "import \"fmt\" // c\n\n" + `func f(n int) string { return fmt.Sprintf("%d", n) }
+`, `func f(n int) string { return $"{n}" }
+`},
+		{"one in another", fmtOnly + `func f(n int) { fmt.Printf("%s %d\n", fmt.Sprintf("%03d", n), n) }
+`, fmtOnly + `func f(n int) { fmt.Printf("%s %d\n", $"{n:03d}", n) }
+`},
+		{"one in a function in another", fmtOnly + `func f(n int) {
+	fmt.Printf("%v %d\n", func() string {
+		return fmt.Sprintf("%d", n)
+	}(), n)
+}
+`, fmtOnly + `func f(n int) {
+	fmt.Printf("%v %d\n", func() string {
+		return $"{n}"
+	}(), n)
+}
+`},
+		{"some cannot", fmtOnly + `func f(n int, err error) error {
+	defer fmt.Printf("%d", n)
+	fmt.Printf("%[1]d %[1]x\n", n)
+	fmt.Printf("%d\n" /* c */, n)
+	fmt.Printf("%x\n", n)
+	return fmt.Errorf("n: %w", err)
+}
+`, fmtOnly + `func f(n int, err error) error {
+	defer fmt.Printf("%d", n)
+	fmt.Printf("%[1]d %[1]x\n", n)
+	fmt.Printf("%d\n" /* c */, n)
+	fmt.Println($"{n:x}")
+	return fmt.Errorf("n: %w", err)
+}
+`},
+		{"none", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Println($\"{fmt.Sprintf(\"%d\", n)}\") }\n", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			convert := func(src string) string {
+				return editAt(t, src, func(f *transpile.Source, _ token.Pos, info *transpile.Types) []offsetEdit {
+					return convertFormats(formatCalls(f.AST), f.File, f.Src, info)
+				})
+			}
+			want := ""
+			if test.want != "" {
+				want = "package p\n\n" + test.want
+			}
+			got := convert("|package p\n\n" + test.src)
+			if got != want {
+				t.Errorf("got\n%s\nwant\n%s", got, want)
+			}
+			if got != "" {
+				if again := convert("|" + got); again != "" {
+					t.Errorf("saving it again changes it:\n%s", again)
+				}
+			}
+		})
+	}
+}
+
 // squeeze removes the space and the semicolons of src.
 func squeeze(src string) string {
 	return strings.Join(strings.FieldsFunc(src, func(r rune) bool { return strings.ContainsRune(" \t\n;", r) }), " ")

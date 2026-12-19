@@ -580,40 +580,65 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 // unusedImport returns the edit that removes the import of a package if name is
 // the only use of it in the file f.
 func unusedImport(f *ast.File, name *ast.Ident, info *types.Info, file *token.File, src []byte) (edit offsetEdit, ok bool) {
-	pkg := info.Uses[name]
-	for id, obj := range info.Uses {
-		if obj == pkg && id != name {
-			return edit, false
+	for _, spec := range unusedImports(f, []*ast.Ident{name}, info) {
+		return cutImport(f, spec, file, src)
+	}
+	return edit, false
+}
+
+// unusedImports returns the imports of f that only names use, which are uses of
+// packages.
+func unusedImports(f *ast.File, names []*ast.Ident, info *types.Info) (unused []*ast.ImportSpec) {
+	left := make(map[types.Object]int) // the uses of each package that are not in names
+	for _, name := range names {
+		if pkg, ok := info.Uses[name].(*types.PkgName); ok {
+			left[pkg]--
 		}
 	}
+	for _, obj := range info.Uses {
+		if _, ok := left[obj]; ok {
+			left[obj]++
+		}
+	}
+	for _, spec := range f.Imports {
+		pkg := info.Implicits[spec]
+		if spec.Name != nil {
+			pkg = info.Defs[spec.Name]
+		}
+		if n, ok := left[pkg]; ok && n == 0 {
+			unused = append(unused, spec)
+		}
+	}
+	return unused
+}
+
+// cutImport returns the edit that removes the lines of an import of f. ok is false if
+// there is something else in them.
+func cutImport(f *ast.File, spec *ast.ImportSpec, file *token.File, src []byte) (edit offsetEdit, ok bool) {
 	for _, d := range f.Decls {
 		d, isGen := d.(*ast.GenDecl)
 		if !isGen || d.Tok != token.IMPORT {
 			break
 		}
-		for _, s := range d.Specs {
-			spec := s.(*ast.ImportSpec)
-			if info.Implicits[spec] != pkg && (spec.Name == nil || info.Defs[spec.Name] != pkg) {
-				continue
-			}
-			var n ast.Node = spec
-			if len(d.Specs) == 1 {
-				n = d
-			}
-			// Take the lines, if there is nothing else in them.
-			before, after := src[:file.Offset(n.Pos())], src[file.Offset(n.End()):]
-			start := bytes.LastIndexByte(before, '\n') + 1
-			rest, _, isLine := bytes.Cut(after, []byte("\n"))
-			if !isLine || len(bytes.TrimSpace(before[start:])) > 0 || len(bytes.TrimSpace(rest)) > 0 ||
-				hasComment(src[len(before):len(src)-len(after)]) || d.Doc != nil && n == ast.Node(d) || spec.Doc != nil {
-				return edit, false
-			}
-			end := len(src) - len(after) + len(rest) + 1
-			if n == ast.Node(d) && bytes.HasPrefix(src[end:], []byte("\n")) {
-				end++
-			}
-			return offsetEdit{start, end, ""}, true
+		if !slices.Contains(d.Specs, ast.Spec(spec)) {
+			continue
 		}
+		var n ast.Node = spec
+		if len(d.Specs) == 1 {
+			n = d
+		}
+		before, after := src[:file.Offset(n.Pos())], src[file.Offset(n.End()):]
+		start := bytes.LastIndexByte(before, '\n') + 1
+		rest, _, isLine := bytes.Cut(after, []byte("\n"))
+		if !isLine || len(bytes.TrimSpace(before[start:])) > 0 || len(bytes.TrimSpace(rest)) > 0 ||
+			hasComment(src[len(before):len(src)-len(after)]) || d.Doc != nil && n == ast.Node(d) || spec.Doc != nil {
+			return edit, false
+		}
+		end := len(src) - len(after) + len(rest) + 1
+		if n == ast.Node(d) && bytes.HasPrefix(src[end:], []byte("\n")) {
+			end++
+		}
+		return offsetEdit{start, end, ""}, true
 	}
 	return edit, false
 }

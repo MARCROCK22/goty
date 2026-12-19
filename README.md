@@ -354,8 +354,12 @@ code --install-extension goty.vsix
 - It gives `.gty` files the language `goty` (with highlighting) and starts
   `goty-lsp` for `.go` and `.gty` files, `go.mod` and `go.work`. `.gty` files
   are formatted on save, also when `editor.defaultFormatter` names another
-  extension, and indented with tabs, as vscode-go does with `.go` files. It
-  looks for `goty-lsp` and `goty` in PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`,
+  extension, and indented with tabs, as vscode-go does with `.go` files.
+  Saving also organizes their imports, and writes `fmt.Printf("as %v", x)` and
+  the like as `fmt.Print($"as {x}")`
+  ([which ones](docs/spec.md#strings-with-values-inside)). To turn that off:
+  `"[goty]": {"editor.codeActionsOnSave": {"source.convertToString": "never"}}`.
+  The extension looks for `goty-lsp` and `goty` in PATH, `GOBIN`, `GOPATH/bin` and `~/go/bin`,
   or where the settings `goty.lspPath` and `goty.path` say. The settings of
   gopls go in `"gopls"`, as with vscode-go.
 - In a workspace with `.gty` files, it turns off the language server of

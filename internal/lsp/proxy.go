@@ -399,6 +399,7 @@ func (p *proxy) fromServer() error {
 					p.enc = parseEncoding(r.Capabilities.PositionEncoding)
 					p.mu.Unlock()
 				}
+				body = addKinds(body)
 			}
 			var later func() []byte
 			if body, later = p.mapResponse(m, body); later != nil {

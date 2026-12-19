@@ -1563,6 +1563,11 @@ there is an empty line after it. There is no action for `fmt.Errorf` with `%w`, 
 the error and is not only a string, nor in a `defer` or `go` statement, where the values would
 get their format before the call. It changes the imports if they have to.
 
+The editor can do it with all the calls of a `.gty` file when it saves it, as VS Code does:
+goty-lsp has an action of the kind `source.convertToString` for that. It leaves a call where
+one string would be in another, as in `fmt.Printf("%s\n", fmt.Sprintf("%d", n))`: there it
+converts the one inside. `goty fmt` does not change any of them.
+
 ## Types that `goty fmt` writes
 
 The types that goty infers are optional. `goty fmt` writes them where the syntax has a
