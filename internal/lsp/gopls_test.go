@@ -240,7 +240,7 @@ func (c *lspClient) initialize(dirs ...string) {
 		},
 		// By default, gopls answers what it knows after 100ms, which is not all if the
 		// machine is slow or the cache is empty.
-		"initializationOptions": map[string]any{"semanticTokens": true, "completionBudget": "30s"},
+		"initializationOptions": map[string]any{"semanticTokens": true, "completionBudget": "30s", "hints": map[string]any{"parameterNames": true}},
 	}), &res)
 	c.tokenTypes = res.Capabilities.SemanticTokensProvider.Legend.TokenTypes
 	c.notify("initialized", map[string]any{})

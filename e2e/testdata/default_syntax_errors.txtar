@@ -1,0 +1,44 @@
+# The syntax errors about default values are at their place.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.gty --
+package bad
+
+func a(n int =) {}
+
+func b(int = 1) {}
+
+func c(n ...int = 1) {}
+
+func d() (n int = 1) { return }
+
+func (r T = 1) e() {}
+
+type I interface{ M(n int = 1) }
+
+var g = func(n int = 1) {}
+
+func h(a, b int = 1) {}
+
+var i = (n int = 1) => n
+
+func k(n = 1) {}
+
+enum E { A(n int = 1) }
+-- want/stderr --
+# example.com/m
+./bad.gty:3:15: syntax error: expected operand, found ')'
+./bad.gty:5:12: syntax error: a default value must come after the name and the type of its parameter
+./bad.gty:9:17: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:11:11: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:13:27: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:15:20: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:17:17: syntax error: a default value is for one parameter, which needs its own type
+./bad.gty:19:16: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:21:10: syntax error: a default value must come after the name and the type of its parameter
+./bad.gty:23:18: syntax error: only the parameters of a declared function or method can have default values
+./bad.gty:23:18: too many errors

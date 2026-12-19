@@ -50,3 +50,7 @@ func owner(a *account, names map[string]string) string {
 }
 
 func find(a *account) *account { return a?.owner ?? a }
+
+const depth = 3
+
+func visit(a *account, max int = depth, mark rune = '-', by *user = nil) bool { return a == nil }

@@ -195,11 +195,11 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 		if _, after, ok := t.m.OutRange(start-1, start); ok {
 			a, b, exact = after, after, true
 		}
+	} else if at, ok := t.missingValue(start); ok && start == end {
+		a, b, exact = at, at, true
 	}
 	if !exact && ok1 && ok2 {
-		if at, ok := t.missingValue(start); ok && start == end {
-			a, b, exact = at, at, true
-		} else if n := t.nameAround(start, end); n != nil {
+		if n := t.nameAround(start, end); n != nil {
 			if a = n.out; start > n.src {
 				a = n.outEnd - (n.srcEnd - start)
 			}

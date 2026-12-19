@@ -34,6 +34,21 @@
 					"name": "keyword.control.match.gty"
 				},
 				{
+					"comment": "The default value of a parameter, where Go's rules only expect types: name Type = value, or the same at the end of a line",
+					"begin": "(?<=[\\p{L}\\p{Nd}_\\])}] )=(?= (?:[^=,(){}]|\\([^()]*\\))+[,)])",
+					"beginCaptures": {
+						"0": {
+							"name": "keyword.operator.assignment.go"
+						}
+					},
+					"end": "(?=[,)]|$)",
+					"patterns": [
+						{
+							"include": "source.go"
+						}
+					]
+				},
+				{
 					"comment": "The parameters of a lambda, or the variable of a pattern, with types: (a, b T), with a => after them, or after a result or a guard",
 					"begin": "(?<![\\p{L}\\p{Nd}_])\\((?=\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s+[\\p{L}_*\\[(<](?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)\\s*(?:if\\b.*|(?:[\\p{L}\\p{Nd}_.*\\s]|<-|\\[[^\\[\\]]*\\]|\\g<parens>)*)=>)",
 					"beginCaptures": {

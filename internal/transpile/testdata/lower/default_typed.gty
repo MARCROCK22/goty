@@ -1,0 +1,174 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"math/bits"
+	"strings"
+	"time"
+)
+
+const (
+	port     = 8080
+	half     = 0.5
+	name     = "goty"
+	debug    = false
+	letter   = 'ñ'
+	complexN = 1 - 2i
+)
+
+enum Level int { Debug, Info, Warn }
+
+enum Shape {
+	Dot
+	Square(side float64)
+}
+
+func (s Shape) Area(scale float64 = half) float64 {
+	return match s {
+		Shape.Dot          => 0,
+		Shape.Square(side) => side * side * scale,
+	}
+}
+
+type Conn struct{ host string }
+
+// Dial has all of them.
+func Dial(
+	host string,
+	port int = port, // the port
+	timeout time.Duration /* how long */ = 30*time.Second,
+) (*Conn, error) {
+	if port == 0 {
+		return nil, errors.New("no port")
+	}
+	return &Conn{$"{host}:{port} {timeout}"}, nil
+}
+
+func (c *Conn) Send(msg string, level Level = Level.Info, args ...any) int {
+	return len(msg) + int(level) + len(args)
+}
+func (c Conn) Close(now bool = debug) error { return nil }
+
+func Max(n int = math.MaxInt64, size int = bits.UintSize) int { return n + size } // these packages are not used elsewhere
+
+func kinds(b bool = true, s string = name+"\n", r rune = letter, f float64 = half, g float32 = 1/3.0, u uint8 = 1<<8-1, c complex128 = complexN, t time.Duration = 1.5e9) {
+	fmt.Println(b, s, r, f, g, u, c, t)
+}
+
+func anys(values any = nil, b any = debug, s any = name, r any = letter, f any = 2.0, n any = port, c any = complexN, e error = nil) {
+	fmt.Println(values, b, s, r, f, n, c, e)
+}
+
+func convs(n int64 = int64(port)/2, d time.Duration = time.Duration(port), l int = len(name), m int = min(port, 3), i any = -'a', b bool = !debug, f float32 = float32(math.Pi)) {
+	fmt.Println(n, d, l, m, i, b, f)
+}
+
+func Join[T any](list []T, sep string = ", ", text func(T) string = nil, seen map[string]T = nil) string {
+	var b strings.Builder
+	for i, v := range list {
+		if i > 0 {
+			b.WriteString(sep)
+		}
+		b.WriteString(if text != nil { text(v) } else { fmt.Sprint(v) })
+	}
+	return b.String()
+}
+
+type Box[T any] struct{ v T }
+
+func (b Box[T]) Or(other *T = nil, n int = 1) T { return b.v }
+
+var conn, _ = Dial("global")
+var first int = if port > 1 { Max() } else { Max(1) }
+
+func calls(ok bool, c *Conn) (err error) {
+	Dial("a")
+	Dial("a", 1)
+	Dial("a", 1, 2)
+	Dial( /* host */ "a" /* no port */)
+	Dial(
+		"a", // the host
+	)
+	Dial(
+		"a",
+		1, /* no timeout */
+	)
+	Max()
+	Max()
+	_ = (Max)()
+	go Max()
+	defer Max()
+	Max(Max(Max()))
+
+	c.Send("a")
+	c.Send("a", Level.Warn)
+	c.Send("a", Level.Warn, 1, 2)
+	c.Close()
+	struct{ *Conn }{c}.Close()
+	Shape.Square(2).Area()
+	_ = Join([]int{1, 2})
+	_ = Join([]int{1, 2}, "; ")
+	_ = Join([]int{1, 2}, "; ", (n int) string => $"<{n}>")
+	_ = Join[int](nil)
+	_ = Box[int]{}.Or()
+	convs()
+	return nil
+}
+
+func goty(ok bool, c *Conn) error {
+	d := Dial("a")?
+	d = Dial("a")? "dialing"
+	Dial(Dial("a", 1)?.host)?
+	_ = c?.Send("a") ?? Max()
+	var n int = if ok { Max() } else { d.Send("b") }
+	var m int = match n {
+		1 => Max(),
+		_ => { return Max(2) },
+	}
+	fmt.Println(Max(), if ok { m } else { Max(m) }, Max())
+	f := (x int) int => Max(x)
+	f(1)
+	fmt.Println($"{Max()} {Join([]string{"a"})}")
+	return nil
+}
+
+var pads = [...]string{pad("a"), "b"}
+
+// pad is in the value of a variable whose length it uses.
+func pad(s string, n int = len(pads)) string { return s }
+
+func signs(a int = - -5, b int = + +5, c int = ^ ^5, d int = -+-5, e int = -(-5)) {}
+
+func callSigns() { signs() }
+
+func hidden(ok bool) {
+	port := 1
+	{
+		time := port
+		Dial("a")
+		_ = time
+	}
+	math, name, debug, letter, half, complexN := 1, 2, 3, 4, 5, 6
+	kinds()
+	anys()
+	convs()
+	true, false, len, int64 := "true", "false", 7, 8
+	kinds()
+	anys()
+	convs()
+	Max()
+	fmt.Println(math, name, debug, letter, half, complexN, true, false, len, int64)
+}
+
+func declares(ok bool) int {
+	var port int = if ok { 1 } else { hostLen() }
+	var name int = match hostLen() {
+		1 => hostLen(),
+		_ => { return hostLen() },
+	}
+	return port + name
+}
+
+func hostLen(host string = name, port int = port) int { return len(host) + port }

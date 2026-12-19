@@ -35,7 +35,7 @@ func TestExportedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := regexp.MustCompile(`^(enum|hidden_types|if_expr|lambda|match|try)`)
+	named := regexp.MustCompile(`^(default|enum|hidden_types|if_expr|lambda|match|nil|try)`)
 	var exported atomic.Int32
 	t.Cleanup(func() {
 		if n := exported.Load(); n < 10 && !t.Failed() {
@@ -93,13 +93,17 @@ func TestExportedModules(t *testing.T) {
 	}
 }
 
-// library is a module with an enum of each kind.
+// library is a module with an enum of each kind, and with default values of
+// parameters.
 var library = map[string]string{
 	"go.mod": "module example.com/shapes\n\ngo 1.21\n",
 	"shapes.gty": `// Package shapes has shapes.
 package shapes
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // A Shape is a shape.
 enum Shape {
@@ -138,6 +142,19 @@ func Biggest(list []Shape) Option[Shape] {
 
 // How says how big s is.
 func How(s Shape) Level { return if Area(s) > 10 { Level.High } else { Level.Low } }
+
+const mark = ">"
+
+// Quote returns text between two marks.
+func Quote(text string, open string = "<", end string = mark) string { return open + text + end }
+
+// A Writer writes lines.
+type Writer struct{ Indent string }
+
+// Line returns text, indented some times.
+func (w *Writer) Line(text string, level Level = Level.High, times int = int(Level.High) * 2) string {
+	return strings.Repeat(w.Indent, times) + text
+}
 `,
 }
 
@@ -236,7 +253,8 @@ func main() {
 	}
 }
 
-// consumer is a module of goty that uses the enums of the library.
+// consumer is a module of goty that uses the enums and the default values of the
+// library.
 var consumer = map[string]string{
 	"go.mod": "module example.com/user\n\ngo 1.21\n\nrequire example.com/shapes v1.0.0\n",
 	"main.gty": `package main
@@ -253,7 +271,7 @@ func main() {
 	fmt.Println(match shapes.Biggest(list) {
 		Some(s) => describe(s)
 		None => "none"
-	}, high(), names.Small)
+	}, high(), names.Small, quoted(), line())
 }
 
 func describe(s shapes.Shape) string {
@@ -284,11 +302,26 @@ import "example.com/shapes"
 
 func lucky() shapes.Option[int] { return shapes.Option.Some(7) }
 `,
+	"quoted.gty": `package main
+
+import "example.com/shapes"
+
+func quoted() string { return shapes.Quote("a") + shapes.Quote("b", "[") + shapes.Quote("c", "[", "]") }
+`,
+	// This one does not even import the package of the method.
+	"line.gty": `package main
+
+import "example.com/user/names"
+
+func line() string { return names.Writer.Line("line") }
+`,
 	"names/names.go": `package names
 
 import "example.com/shapes"
 
 type Figure = shapes.Shape
+
+var Writer = shapes.Writer{Indent: "."}
 `,
 	"names/small.gty": `package names
 
@@ -298,11 +331,11 @@ const Small = shapes.Level.Low
 `,
 }
 
-// TestEnumsOfLibrary uses the enums of a library from a module of goty, for each
+// TestLibraryInGoty uses a library written in goty from a module of goty, for each
 // way in which go can find the library.
-func TestEnumsOfLibrary(t *testing.T) {
+func TestLibraryInGoty(t *testing.T) {
 	lib, env := published(t)
-	const want = "rectangle 2 3 High Low\n"
+	const want = "rectangle 2 3 High Low <a>[b>[c] ..line\n"
 	for _, test := range []struct {
 		name    string
 		prepare func(t *testing.T, dir string)

@@ -1,0 +1,169 @@
+# A parameter with a default value can be left out of a call: in other files, in other
+# packages, and in files that have no syntax of goty.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- server/server.gty --
+// Package server has servers.
+package server
+
+import (
+	"fmt"
+	"strings"
+	t "time"
+)
+
+// DefaultPort is the port of the servers.
+const DefaultPort = 8080
+
+const scheme = "http"
+
+enum Level { Debug, Info, Error }
+
+enum Shape { Circle(r float64), Empty }
+
+type Options struct{ Retries int }
+
+// A Server is at an address.
+type Server struct {
+	Address string
+	Wait    t.Duration
+	Level   Level
+	Options *Options
+}
+
+func (s *Server) String() string {
+	return fmt.Sprint(s.Address, " ", s.Wait, " ", s.Level, " ", s.Options != nil)
+}
+
+// Connect returns a server.
+func Connect(host string, port int = DefaultPort, wait t.Duration = 2 * t.Second, level Level = Level.Info, options *Options = nil) *Server {
+	return &Server{scheme + "://" + host + ":" + fmt.Sprint(port), wait, level, options}
+}
+
+// Log writes a line.
+func (s *Server) Log(message string, level Level = Level.Debug, sep rune = '|', args ...any) *Server {
+	fmt.Print(level, string(sep), message)
+	for _, a := range args {
+		fmt.Print(" ", a)
+	}
+	fmt.Println()
+	return s
+}
+
+// Times returns s some times.
+func (s Shape) Times(n int = 2, sep string = ",") string {
+	return strings.Repeat(fmt.Sprint(match s { Circle(r) => r, Empty => 0 })+sep, n)
+}
+
+// Next returns the level after l.
+func (l Level) Next(by Level = 1) Level { return l + by }
+-- server/more.go --
+package server
+
+// Local has all the arguments, as any call in Go.
+func Local() *Server { return Connect("local", 1, 2, LevelDebug, nil) }
+
+var Default = Local()
+-- pairs/pairs.gty --
+package pairs
+
+type Pair[K comparable, V any] struct { Key K; Value V }
+
+func Make[K comparable, V any](key K, value V, times int = 3, sep string = "-") string {
+	return "m" + sep + string(rune('0'+times))
+}
+
+func (p Pair[K, V]) Show(all bool = true, skip ...K) (K, bool, int) { return p.Key, all, len(skip) }
+
+func Only(a int = 1, b float64 = 1, c complex128 = 1i, d any = nil, e error = nil, f []int = nil, g uint8 = 'a') (int, float64, complex128, any, error, []int, uint8) {
+	return a, b, c, d, e, f, g
+}
+-- main.gty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/server"
+)
+
+// helper is in the same package as plain.gty, which has nothing of goty.
+func helper(a int, b int = limit, c string = "c") string { return fmt.Sprint(a, b, c) }
+
+const limit = 1 << 10
+
+// rec calls itself with one argument less.
+func rec(n int, acc int = 1) int { return if n == 0 { acc } else { rec(n-1, acc*n) } }
+
+func two() (string, int) { return "two", 2 }
+
+func main() {
+	fmt.Println(server.Connect("a"))
+	fmt.Println(server.Connect(
+		"b",
+		80, // the port
+	))
+	fmt.Println(server.Connect("c", 1, 1, server.Level.Error, &server.Options{}))
+	server.Connect("d").Log("one").Log("two", server.Level.Info).Log("three", server.Level.Error, '/', 1, 2)
+	fmt.Println(rec(5), server.Level.Debug.Next(), server.Level.Debug.Next(2))
+	fmt.Println(server.Shape.Circle(1.5).Times(), server.Shape.Empty.Times(1), server.Shape.Empty.Times(1, ";"))
+	plain()
+
+	// Functions as values have all their parameters.
+	connect := server.Connect
+	log := server.Default.Log
+	fmt.Println(connect("e", 1, 2, 3, nil))
+	log("value", 1, ' ')
+	defer helper(1)
+	go helper(2, 3)
+	show := (s string) => helper(len(s))
+	fmt.Println(show("four"), $"{helper(1)} and {helper(2, 3)}")
+
+	// The names here do not change the values.
+	limit, scheme := "limit", "scheme"
+	{
+		server := server.Connect("f", 2)
+		fmt.Println(server, helper(3), limit, scheme)
+	}
+}
+-- plain.gty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/pairs"
+	"example.com/m/server"
+)
+
+func plain() {
+	fmt.Println(helper(1), helper(1, 2), helper(1, 2, "3"))
+	fmt.Println(pairs.Make("a", 1), pairs.Make[string, int]("a", 1, 4), pairs.Make("a", 1, 4, "+"))
+	fmt.Println(pairs.Pair[int, string]{1, "a"}.Show())
+	fmt.Println(pairs.Pair[int, string]{1, "a"}.Show(false, 1, 2))
+	fmt.Println(pairs.Only())
+	server.Default.Log("default")
+	func() { recover() }()
+}
+-- want/stdout --
+http://a:8080 2s Info false
+http://b:80 2s Info false
+http://c:1 1ns Error true
+Debug|one
+Info|two
+Error/three 1 2
+120 Info Error
+1.5,1.5, 0, 0;
+1 1024c 1 2c 1 23
+m-3 m-4 m+4
+1 true 0
+1 false 2
+1 1 (0+1i) <nil> <nil> [] 97
+Debug|default
+http://e:1 2ns Level(3) false
+Info value
+4 1024c 1 1024c and 2 3c
+http://f:2 2s Info false 3 1024c limit scheme

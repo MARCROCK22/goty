@@ -237,6 +237,36 @@ func EnvIn(env []string, dir string) []string {
 
 // goList runs go list.
 func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]listed, error) {
+	return runList[listed](cfg, args, overlay, patterns)
+}
+
+// listedModule is a module in the output of go list -m.
+type listedModule struct {
+	Path, Version, Dir string
+	Main               bool
+	Error              *struct{ Err string }
+	Replace            *listedModule
+}
+
+// listModules returns the modules with the given paths that the main ones use.
+func (cfg *Config) listModules(paths []string) ([]listedModule, error) {
+	return runList[listedModule](cfg, []string{"-m", "-json"}, "", paths)
+}
+
+// goEnv returns the value of a variable of the go command, or "".
+func (cfg *Config) goEnv(name string) string {
+	cmd := exec.Command(cfg.Go, "env", name)
+	cmd.Dir = cfg.Dir
+	cmd.Env = EnvIn(cfg.Env, cfg.Dir)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// runList runs go list, with -e and the flags args, and returns what it prints.
+func runList[T any](cfg *Config, args []string, overlay string, patterns []string) ([]T, error) {
 	args = append([]string{"list", "-e"}, args...)
 	args = append(args, cfg.Flags...)
 	if overlay != "" {
@@ -262,9 +292,9 @@ func (cfg *Config) goList(args []string, overlay string, patterns []string) ([]l
 		}
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	var list []listed
+	var list []T
 	for dec := json.NewDecoder(&stdout); ; {
-		var l listed
+		var l T
 		if err := dec.Decode(&l); err == io.EOF {
 			return list, nil
 		} else if err != nil {
@@ -480,6 +510,23 @@ func (p *Package) path() string {
 // package that it depends on. The go command will say what.
 func (ps *Packages) CgoFails(p *Package) bool {
 	return slices.ContainsFunc(ps.sources([]*Package{p}), func(p *Package) bool { return p.usesCgo && p.cgoTypes == "" })
+}
+
+// Broken returns the import path of a package that p depends on and has errors that the
+// type checker finds in its declarations, or "".
+func (ps *Packages) Broken(p *Package) string {
+	for _, dep := range ps.sources([]*Package{p}) {
+		if dep != p && len(ps.declarations(dep).Errors) > 0 {
+			return dep.path()
+		}
+	}
+	return ""
+}
+
+// declarations type-checks p without the bodies of its functions.
+func (ps *Packages) declarations(p *Package) *Info {
+	p.light.once.Do(func() { p.light.info = ps.check(p, true, ps.parse) })
+	return &p.light.info
 }
 
 // Inputs returns the directories whose .go and .gty files the types in p
@@ -731,8 +778,7 @@ func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
 		return nil, fmt.Errorf("package %s is not among the dependencies of %s", id, p.ID)
 	}
 	if dep.source {
-		dep.light.once.Do(func() { dep.light.info = ps.check(dep, true, ps.parse) })
-		return dep.light.info.Pkg, nil
+		return ps.declarations(dep).Pkg, nil
 	}
 	file := ps.exports[id]
 	if file == "" {

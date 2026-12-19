@@ -55,7 +55,7 @@ func TestPackageCache(t *testing.T) {
 	if _, got := find(); !slices.Equal(got, []string{"Level"}) {
 		t.Errorf("the enums are %q", got)
 	}
-	if n := cached(); n != 1 {
+	if n := cached(); n != 2 { // with the one for all the modules
 		t.Errorf("then there are %d packages", n)
 	}
 	writeTree(t, dir, level("Grade"))

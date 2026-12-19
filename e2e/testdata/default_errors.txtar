@@ -1,0 +1,34 @@
+# The errors about default values are at their place.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- decl.gty --
+package decl
+
+import "time"
+
+var port = 80
+
+type Doer interface{ Do(n int) }
+
+func a(a int = 1, b int) {}
+
+func b(host string, n int = port, m int = len("ab"), d time.Duration = time.Sleep) {}
+
+func c(n int = "a", m uint8 = 256, s string = 1, p *int = 0, i any = time.Second) {}
+
+func d[T any](x int = 1, y T = 1) {}
+-- want/stderr --
+# example.com/m
+./decl.gty:9:19: parameter b needs a default value, since the parameter before it has one
+./decl.gty:11:29: the default value of a parameter must be a constant or nil: port
+./decl.gty:11:72: the default value of a parameter must be a constant or nil: time.Sleep
+./decl.gty:13:16: cannot use "a" (untyped string constant) as int value in default value
+./decl.gty:13:31: cannot use 256 (untyped int constant) as uint8 value in default value (overflows)
+./decl.gty:13:47: cannot use 1 (untyped int constant) as string value in default value
+./decl.gty:13:59: cannot use 0 (untyped int constant) as *int value in default value
+./decl.gty:13:70: the default value of a parameter of an interface type must be an untyped constant or nil: time.Second (constant 1000000000 of int64 type time.Duration)
+./decl.gty:15:32: parameter y cannot have a default value: its type is a type parameter

@@ -80,6 +80,12 @@ suite('goty', () => {
 			['?? names["owner"] ?? $"no {', 'find', 'entity.name.function.support.go'],
 			['?? names["owner"] ?? $"no {find(a)', '?', 'keyword.operator.try.gty'],
 			['?? names["owner"] ?? $"no {find(a)?.named?.name ', '??', 'keyword.operator.coalesce.gty'],
+			['visit(a *account, ', 'max', 'variable.parameter.go'],
+			['visit(a *account, max ', 'int', 'storage.type.numeric.go'],
+			['visit(a *account, max int = ', 'depth', 'variable.other.go'],
+			['visit(a *account, max int = depth, ', 'mark', 'variable.parameter.go'],
+			["max int = depth, mark rune = '-', by *user = ", 'nil', 'constant.language.null.go'],
+			["max int = depth, mark rune = '-', by *user = nil) ", 'bool', 'storage.type.boolean.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

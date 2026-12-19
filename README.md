@@ -56,6 +56,15 @@ goty's own syntax, so far:
 	count := stock["milk"] ?? -1
   ```
 
+- **Default values of parameters**, constants or `nil`, for the last arguments of a call:
+
+  ```go
+	func Connect(host string, port int = 80, wait time.Duration = 5*time.Second) *Conn { ... }
+
+	Connect("localhost")
+	Connect("localhost", 8080)
+  ```
+
 - **Enums**, with data or without, and **`match`**, which checks that no variant is
   missing:
 
@@ -96,7 +105,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [42 small programs](examples/README.md) that show each feature, in
+There are [45 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -123,8 +132,8 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `?.`, `??`, enums, `match` and lambdas), goty
-type-checks the package with a fork of `go/types`, for which go compiles what the
+`?`, which returns zero values, and with `?.`, `??`, enums, `match`, lambdas and calls of
+functions with default values), goty type-checks the package with a fork of `go/types`, for which go compiles what the
 package imports, and keeps the translation in its cache until something in the
 package or its imports changes. Other files are translated on their own. The
 cache, which also remembers which files have no goty syntax so as not to parse
@@ -204,7 +213,7 @@ writes over another `.go` file. `goty help export` has the flags, and
 files for other platforms.
 
 Publish the `.gty` files too. The modules of go that import the library use the `.go`
-files, and those of goty also have [its enums as such](docs/spec.md#libraries-with-enums),
+files, and those of goty also have [its enums as such and the default values of its functions](docs/spec.md#libraries-with-enums-and-default-values),
 with `shapes.Shape.Circle(2)` and `match`.
 
 ## Editor: goty-lsp

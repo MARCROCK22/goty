@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"runtime/debug"
 	"slices"
+	"sort"
 	"strconv"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -86,14 +87,15 @@ type lowerer struct {
 	methods  map[*ast.FuncDecl]*types.EnumMethod
 	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
 	uses     []ast.Expr              // the variants of enums, in the order of the source
-	bare     map[ast.Expr]bool       // those that get their type from where they are
-	hiding   []string                // the names of the variables that the statement being written declares
+	defaults defaults
+	bare     map[ast.Expr]bool // those that get their type from where they are
+	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
 	fmtName  string                  // of the package that the strings with values use in an Editor translation
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
 	aliases  []string                // declarations to add at the end of the file
 	// elsewhere has the imports that the file uses in other places than the types
-	// in patterns; nil if it is not known yet.
+	// in patterns and the default values of parameters; nil if it is not known yet.
 	elsewhere map[types.Object]bool
 	added     []string // the names of functions and methods that are not in the source
 
@@ -166,7 +168,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 	}
 	l.out = new(code)
 	pos := l.File.Pos(f.skipFor(mode))
-	if len(l.changes) == 0 && len(l.uses) == 0 { // a Go file
+	if len(l.changes) == 0 && len(l.uses) == 0 && !l.hasDefaults() { // a Go file
 		l.copy(pos, l.File.Pos(l.File.Size()))
 		return *l.out, nil, nil, nil
 	}
@@ -179,6 +181,15 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 			l.copy(pos, d.Pos())
 			l.decl(d)
 			pos = d.End()
+		}
+		if fn, ok := d.(*ast.FuncDecl); ok && l.defaults.used[fn] != nil {
+			end := d.End()
+			if l.mode == Plain {
+				end = l.commentEnd(end)
+			}
+			l.copy(pos, end)
+			l.keepDefaults(fn)
+			pos = end
 		}
 	}
 	end := l.File.Pos(l.File.Size())
@@ -204,17 +215,38 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 
 func (l *lowerer) offset(pos token.Pos) int { return l.File.Offset(pos) }
 
+// lacks reports whether c, which the syntax wants at pos, is not there: there
+// is a syntax error.
+func (l *lowerer) lacks(pos token.Pos, c byte) bool {
+	off := l.offset(pos)
+	return off >= len(l.Src) || l.Src[off] != c
+}
+
 // source returns the code from from to to as it is in the source, but for the
-// variants of enums.
+// variants of enums and the default values of parameters.
 func (l *lowerer) source(from, to token.Pos) code {
 	if from >= to || !from.IsValid() {
+		return nil
+	}
+	var c code
+	removed := l.defaults.removed
+	for i := sort.Search(len(removed), func(i int) bool { return removed[i].from >= from }); i < len(removed) && removed[i].to <= to; i++ {
+		c = append(c, l.withoutDefaults(from, removed[i].from)...)
+		from = removed[i].to
+	}
+	return append(c, l.withoutDefaults(from, to)...)
+}
+
+// withoutDefaults is source for code where no parameter has a default value.
+func (l *lowerer) withoutDefaults(from, to token.Pos) code {
+	if from >= to {
 		return nil
 	}
 	var c code
 	all := l.inTypes
 	for i, e := range all { // in an Editor translation
 		if from <= e.Pos() && e.End() <= to {
-			c = append(c, l.source(from, e.Pos())...)
+			c = append(c, l.withoutDefaults(from, e.Pos())...)
 			l.inTypes = slices.Concat(all[:i], all[i+1:])
 			c = append(c, l.closure(e)...)
 			l.inTypes = all
@@ -222,16 +254,11 @@ func (l *lowerer) source(from, to token.Pos) code {
 		}
 	}
 	for _, e := range l.usesIn(from, to) {
-		if from < e.Pos() {
-			c = append(c, piece{kind: copied, start: l.offset(from), end: l.offset(e.Pos())})
-		}
+		c = append(c, l.copied(from, e.Pos())...)
 		c = append(c, l.variant(e, l.values(variantData(e)))...)
 		from = e.End()
 	}
-	if from >= to {
-		return c
-	}
-	return append(c, piece{kind: copied, start: l.offset(from), end: l.offset(to)})
+	return append(c, l.copied(from, to)...)
 }
 
 // add writes code.
@@ -347,6 +374,7 @@ func (l *lowerer) inspect() {
 			declare(n.Name)
 		case *ast.Field:
 			declare(n.Names...)
+			l.inspectDefaults(stack, n)
 		case *ast.AssignStmt:
 			declareExprs(n.Tok, n.Lhs...)
 		case *ast.RangeStmt:
@@ -425,6 +453,9 @@ func (l *lowerer) inspect() {
 			l.needTypes()
 			l.mark(stack)
 		case *ast.CallExpr, *ast.SelectorExpr:
+			if call, ok := n.(*ast.CallExpr); ok {
+				l.inspectCall(call)
+			}
 			if e := n.(ast.Expr); l.isVariant(e) {
 				l.uses = append(l.uses, e)
 				if l.types.Info.Variants[e].Struct != nil {
@@ -437,6 +468,7 @@ func (l *lowerer) inspect() {
 	for _, f := range labels {
 		f()
 	}
+	l.sortDefaults()
 }
 
 // enumMethodOf returns the method of an enum with data that d declares, or nil.
@@ -574,7 +606,13 @@ func (l *lowerer) mark(stack []ast.Node) {
 		switch n := stack[i].(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return
-		case *ast.ArrayType, *ast.Field, *ast.TypeSpec:
+		case *ast.ArrayType, *ast.TypeSpec:
+			inType()
+		case *ast.Field:
+			if n.Default != nil && child == n.Default.Value {
+				l.fail(n) // it is not a constant
+				return
+			}
 			inType()
 		case *ast.CompositeLit:
 			if child == n.Type {

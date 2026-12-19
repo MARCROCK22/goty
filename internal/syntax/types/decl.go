@@ -784,6 +784,7 @@ func (check *Checker) funcDecl(obj *Func, decl *declInfo) {
 
 	fdecl := decl.fdecl
 	check.funcType(sig, fdecl.Recv, fdecl.Type)
+	check.defaultValues(obj, sig, decl) // goty:
 
 	// types2 handles go:nointerface pragma here by setting obj.nointerface.
 	// go/types currently doesn't handle pragmas.

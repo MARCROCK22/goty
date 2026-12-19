@@ -1,0 +1,24 @@
+# A default value that is nil has no other way to be written where nil means something
+# else: the error is at the call.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func find(name string, next *int = nil) {}
+
+func use() {
+	find("a")
+	{
+		nil := 1
+		find("b")
+		find("c", &nil)
+	}
+}
+-- want/stderr --
+# example.com/m
+./m.gty:9:11: the default value of next is nil, which has another meaning here: rename what hides it

@@ -16,8 +16,10 @@ import (
 )
 
 // Names are the names in a file that tell whether its translation depends on
-// the enums of other files. Level.Warn can be in a file without goty's own
-// syntax, and only the declaration of Level says that it has to be translated.
+// the enums of other files, or on the default values of the parameters of their
+// functions. Level.Warn and connect("localhost") can be in a file without goty's
+// own syntax, and only the declarations of Level and connect say that it has to
+// be translated.
 //
 // Only the names count, not what they mean, so a file that seems to use an enum
 // may not do it. Type-checking it takes time, but changes nothing.
@@ -27,10 +29,19 @@ type Names struct {
 	Aliases []Alias
 	Uses    []string // those that may be of enums
 
+	// Funcs has the calls with fewer arguments than parameters that the functions
+	// and methods of the file can have, each one as their name and the number of
+	// arguments: connect/1. Calls has those that are in the file.
+	Funcs, Calls []string
+
 	// Imports are the paths of the packages that Uses and Aliases may name a
 	// type of.
 	Imports []string
 }
+
+// Matter reports whether the file declares something that the translation of
+// others can depend on.
+func (n *Names) Matter() bool { return len(n.Enums) > 0 || len(n.Funcs) > 0 }
 
 // An Alias is a declaration as type Name = Pkg.Type.
 type Alias struct {
@@ -51,7 +62,7 @@ func (f *Source) Names() *Names {
 			imports[name] = true // if it has another name, it is one use more
 		}
 	}
-	uses, pkgs := make(map[string]bool), make(map[string]bool)
+	uses, pkgs, calls := make(map[string]bool), make(map[string]bool), make(map[string]bool)
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.EnumDecl:
@@ -69,6 +80,11 @@ func (f *Source) Names() *Names {
 				_, name := typeName(node.Recv.List[0].Type)
 				uses[name] = true
 			}
+			n.Funcs = append(n.Funcs, shortCalls(node)...)
+		case *ast.CallExpr:
+			if name := calledName(node.Fun); name != "" {
+				calls[callName(name, len(node.Args))] = true
+			}
 		case *ast.SelectorExpr:
 			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
 				uses[name] = true
@@ -79,8 +95,49 @@ func (f *Source) Names() *Names {
 	})
 	delete(uses, "")
 	n.Uses = slices.Sorted(maps.Keys(uses))
+	n.Calls = slices.Sorted(maps.Keys(calls))
 	n.Imports = importsOf(f.AST.Imports, pkgs)
 	return n
+}
+
+// shortCalls returns the calls of the function or method d with fewer arguments
+// than it has parameters, as in Names.
+func shortCalls(d *ast.FuncDecl) []string {
+	var calls []string
+	args := 0
+	for _, f := range d.Type.Params.List {
+		if _, variadic := f.Type.(*ast.Ellipsis); variadic {
+			break
+		}
+		if f.Default != nil {
+			calls = append(calls, callName(d.Name.Name, args))
+		}
+		args += max(len(f.Names), 1)
+	}
+	return calls
+}
+
+func callName(name string, args int) string { return name + "/" + strconv.Itoa(args) }
+
+// calledName returns the name of the function or method that e denotes, if it
+// has one.
+func calledName(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			return x.Name
+		case *ast.SelectorExpr:
+			return x.Sel.Name
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.IndexListExpr:
+			e = x.X
+		default:
+			return ""
+		}
+	}
 }
 
 // importName returns the name that spec gives to a package, and whether it is
@@ -149,9 +206,10 @@ func typeName(e ast.Expr) (pkg, name string) {
 	}
 }
 
-// Enums returns the names that denote enums in the files with the given names.
+// Enums returns the names that denote enums in the files with the given names,
+// and the calls in Funcs: what Names.Use needs.
 func Enums(files []*Names) map[string]bool {
-	return enumNames(files, func(n *Names) []string { return n.Enums })
+	return enumNames(files, func(n *Names) []string { return slices.Concat(n.Enums, n.Funcs) })
 }
 
 // GenericEnums is Enums for those with type parameters.
@@ -180,9 +238,11 @@ func enumNames(files []*Names, declared func(*Names) []string) map[string]bool {
 	return enums
 }
 
-// Use reports whether the file uses one of the names of enums.
+// Use reports whether the file uses one of the names of enums, or has one of the
+// calls there.
 func (n *Names) Use(enums map[string]bool) bool {
-	return len(enums) > 0 && slices.ContainsFunc(n.Uses, func(name string) bool { return enums[name] })
+	in := func(name string) bool { return enums[name] }
+	return len(enums) > 0 && (slices.ContainsFunc(n.Uses, in) || slices.ContainsFunc(n.Calls, in))
 }
 
 // String returns n as ParseNames reads it.
@@ -192,7 +252,7 @@ func (n *Names) String() string {
 		aliases = append(aliases, a.Name, a.Pkg+"."+a.Type)
 	}
 	var lines []string
-	for _, list := range [][]string{n.Enums, n.Generic, aliases, n.Uses, n.Imports} {
+	for _, list := range [][]string{n.Enums, n.Generic, aliases, n.Uses, n.Imports, n.Funcs, n.Calls} {
 		lines = append(lines, strings.Join(list, " "))
 	}
 	return strings.Join(lines, "\n")
@@ -202,7 +262,7 @@ func (n *Names) String() string {
 func ParseNames(s string) *Names {
 	n := new(Names)
 	var aliases []string
-	for _, list := range []*[]string{&n.Enums, &n.Generic, &aliases, &n.Uses, &n.Imports} {
+	for _, list := range []*[]string{&n.Enums, &n.Generic, &aliases, &n.Uses, &n.Imports, &n.Funcs, &n.Calls} {
 		var line string
 		line, s, _ = strings.Cut(s, "\n")
 		if line != "" {
@@ -235,15 +295,12 @@ func GoAliases(src []byte) *Names {
 	return n
 }
 
-// Declared returns the names in src, a .gty file, that others can use: its enums
-// and its aliases, with the imports for these. It only parses the file if it may
-// have an enum.
+// Declared returns the names in src, a .gty file, that others can use: its enums,
+// its functions with default values, and its aliases, with the imports for these.
 func Declared(src []byte) *Names {
 	n := GoAliases(src)
-	if bytes.Contains(src, []byte("enum")) {
-		all := Parse(token.NewFileSet(), "", src).Names()
-		n.Enums, n.Generic = all.Enums, all.Generic
-	}
+	all := Parse(token.NewFileSet(), "", src).Names()
+	n.Enums, n.Generic, n.Funcs = all.Enums, all.Generic, all.Funcs
 	return n
 }
 

@@ -342,6 +342,10 @@ type Info struct {
 	// types from the lambda.
 	Lambdas map[*ast.LambdaExpr]*Signature
 
+	// goty: Defaults maps the calls without some of the arguments to the values
+	// that their parameters have by default, which are those of the last ones.
+	Defaults map[*ast.CallExpr][]*DefaultValue
+
 	// goty: Terminating has the arms of match expressions that are terminating
 	// statements.
 	Terminating map[*ast.Arm]bool

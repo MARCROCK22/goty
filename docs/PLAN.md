@@ -278,11 +278,37 @@ Shape.Rect(w: 2, h: 3)
 - The arguments are evaluated in the order in which they are written.
 - For Go, it is a call like any other.
 
+### Go projects with some goty
+
+A Go project can have `.gty` files already: in the packages that it has, next to its `.go`
+files, or in others, with imports in both directions. `goty build`, `goty test` and the
+others take both. What is missing is a way to give it to somebody who does not have goty
+without filling it with generated files:
+
+```
+goty export -o dist
+```
+
+- `dist/` is a copy of the module that go builds on its own: its `.go` files, the
+  translations of the `.gty` files, `go.mod` and the other files that the packages use.
+- The project does not change, and `dist/` is not a part of it for go or goty.
+- Doing it again brings `dist/` up to date. It never touches what it did not write.
+- The documentation says what a `.go` file can use of each feature, and what it cannot: the
+  syntax is only for `.gty` files. A test checks it.
+
+### Converting what has a format
+
+The action that converts `fmt.Sprintf` to `$"..."`, also for `Printf`, `Fprintf`, `Errorf`
+without `%w`, and those of `log` and `testing`, where there is a function without a format
+that does the same.
+
 ### Milestones of phase 3
 
-16. [ ] **`?.` and `??`** (issue #42).
+16. [x] **`?.` and `??`** (issue #42, PR #45).
 17. [ ] **Default parameters** (issue #43).
 18. [ ] **Named arguments** (issue #44).
+19. [ ] **`goty export -o`** (issue #46).
+20. [ ] **Converting `Printf` and the like** (issue #47).
 
 ## Out of the plan
 
@@ -589,3 +615,20 @@ Shape.Rect(w: 2, h: 3)
   copies from Go has changed since go1.27.4. The bug of Go on Windows that limits a test
   (go.dev/issue/81238) is not fixed yet.
 - 2026-12-19: phase 3 begins: `?.`, `??` and default parameters.
+- 2026-12-19: milestone 16, `?.` and `??`. The types tell a `f()?.name` that returns an
+  error, which was valid already, from the one that looks for a nil, so nothing that
+  compiled changes. A review by somebody who had not written it found ten things. The most
+  serious: a `??` whose value goes to an interface could have the wrong type in it, since
+  its other branch was an untyped constant, and `x /= p ?? 0` was an error of the compiler,
+  for which it was a division by the constant zero. `go vet` also complained of a
+  condition that looked twice at the same nil. Now the random programs have those conditions,
+  and the fuzz test found one more mistake, in the editor, with `x /= y ?? ""`.
+- 2026-12-19: the user added two more things to phase 3: to give a project of Go with some
+  goty to who does not have goty (`goty export -o`), and to convert `Printf` and the like
+  to strings with values.
+- 2026-12-19: milestone 17, default values of parameters. A call without an argument is not
+  syntax of goty, so a file with nothing else of it has to be type-checked to know it. goty
+  only does that if a function with a default value has the name of the call and takes that
+  number of arguments, in the package, in what it imports, or in the modules that go.mod
+  has. In the editor, the first argument that goty adds is in parentheses: gopls
+  completes nothing next to a literal, and there is where the user goes on writing.

@@ -15,15 +15,18 @@ import (
 // Documents that use the enums of others.
 //
 // The translation of Level.Warn depends on whether Level is an enum, which is in
-// another file. goty-lsp knows what the documents declare and use from their
-// names alone (see transpile.Names), so that most edits do not change it, and
-// those documents depend on types.
+// another file, and that of connect("localhost") on whether it has all the
+// arguments. goty-lsp knows what the documents declare and use from their names
+// alone (see transpile.Names), so that most edits do not change it, and those
+// documents depend on types.
 //
 // Who holds proxy.editing uses an enumNames.
 type enumNames struct {
 	p       *proxy
-	enums   map[string]bool // the names of enums and of their aliases
+	enums   map[string]bool // the names of enums and of their aliases, and the calls that need default values
 	missing map[string]bool // the packages that go does not find: see load.EnumFinder
+	// functions has the names of the functions and methods with default values.
+	functions map[string]bool
 	// goFiles has the aliases of the .go files of the workspace that goty-lsp has
 	// read, by path, and scanned tells that they are all there. It is nil until
 	// there is a document.
@@ -91,10 +94,11 @@ func (e *enumNames) update() (affected []*document, lookups []*lookup) {
 		found, unknown := deps.finder.Find(files)
 		names = append(names, found...)
 		var paths []string
+		outdated := deps.finder.Outdated()
 		for path := range unknown {
-			if answered, asked := deps.asked[path]; answered {
+			if answered, asked := deps.asked[path]; answered && !(outdated && path == load.AllModules) {
 				missing[path] = true
-			} else if !asked {
+			} else if !asked || answered {
 				deps.asked[path] = false
 				paths = append(paths, path)
 			}
@@ -106,12 +110,13 @@ func (e *enumNames) update() (affected []*document, lookups []*lookup) {
 
 	old, oldMissing := e.enums, e.missing
 	e.enums, e.missing = nil, missing
-	if slices.ContainsFunc(names, func(n *transpile.Names) bool { return len(n.Enums) > 0 }) {
+	if slices.ContainsFunc(names, (*transpile.Names).Matter) {
 		if !e.scanned {
 			e.scan()
 		}
 		e.enums = transpile.Enums(slices.AppendSeq(names, maps.Values(e.goFiles)))
 	}
+	e.functions = functionsIn(e.enums)
 	if maps.Equal(old, e.enums) && maps.Equal(oldMissing, e.missing) {
 		return nil, lookups
 	}
@@ -212,7 +217,7 @@ func (e *enumNames) changed(d *document) {
 	if names == nil {
 		names = new(transpile.Names)
 	}
-	if !slices.Equal(old.Enums, names.Enums) || !sameAliases(old, names) {
+	if !slices.Equal(old.Enums, names.Enums) || !slices.Equal(old.Funcs, names.Funcs) || !sameAliases(old, names) {
 		e.updated()
 	}
 }

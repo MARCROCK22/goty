@@ -428,7 +428,7 @@ func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
 }
 
 func (l *lowerer) branch(b *ast.Branch, to sink) {
-	if off := l.offset(b.Lbrace); off >= len(l.Src) || l.Src[off] != '{' { // it is missing
+	if l.lacks(b.Lbrace, '{') {
 		l.gen("{", b.Lbrace)
 	}
 	l.copy(b.Lbrace, b.X.Pos())

@@ -63,6 +63,20 @@ func (p *proxy) enumHover(m message) *enumHover {
 // goty-lsp does not know them, because the translation of the document does not
 // depend on them or because they are not there yet.
 func (p *proxy) typesAt(params json.RawMessage) (*document, *transpile.Types, token.Pos) {
+	d, src, at := p.sourceAt(params)
+	if d == nil || !p.types.needs(d) {
+		return nil, nil, token.NoPos
+	}
+	info, _ := p.types.info(d)
+	if info == nil || info.Info.Scopes[src.AST] == nil {
+		return nil, nil, token.NoPos
+	}
+	return d, &info.Types, at
+}
+
+// sourceAt returns the open document that a request with a position is about, if
+// it is a .gty file that gopls sees, its source and the position there.
+func (p *proxy) sourceAt(params json.RawMessage) (*document, *transpile.Source, token.Pos) {
 	var v struct {
 		TextDocument struct {
 			URI string `json:"uri"`
@@ -75,15 +89,14 @@ func (p *proxy) typesAt(params json.RawMessage) (*document, *transpile.Types, to
 	p.mu.Lock()
 	d := p.docs[pathFromURI(v.TextDocument.URI)]
 	p.mu.Unlock()
-	if d == nil || !p.isVirtual(d) || !p.types.needs(d) {
+	if d == nil || !p.isVirtual(d) {
 		return nil, nil, token.NoPos
 	}
 	src := p.parse(d)
-	info, _ := p.types.info(d)
-	if info == nil || info.Info.Scopes[src.AST] == nil {
+	if src.AST == nil || src.File == nil {
 		return nil, nil, token.NoPos
 	}
-	return d, &info.Types, src.File.Pos(offset(src.Src, v.Position, p.encoding()))
+	return d, src, src.File.Pos(offset(src.Src, v.Position, p.encoding()))
 }
 
 // sourceOf returns the source of n, a node in some .gty file.
