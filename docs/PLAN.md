@@ -178,7 +178,8 @@ match event {
   a constant, or else a variable if it begins with a lower case letter.
 - Each variable can have its type or not: `Pair(None, x int)`. It was all of them or none.
 - `match` is still exhaustive, and the error says which values are missing:
-  `missing Some(Circle), Some(Rect)`.
+  `missing Some(Circle), Some(Rect)`. It looks at the combinations of the data one by
+  one, as Rust does, with a limit of steps.
 - The translation is what a person would write: a switch in a case of another, or `if`
   statements one in another when an arm can leave the value for the next ones. A match
   without nested patterns has the same translation as before.
@@ -204,7 +205,7 @@ always work with the goty of the same commit.
 
 ### Milestones of phase 2
 
-13. [ ] **Nested patterns in `match`** (issue #32).
+13. [x] **Nested patterns in `match`** (issue #32).
 14. [ ] **Strings with values inside** (issue #33).
 15. [ ] **Examples of each feature** (issue #34).
 
@@ -464,3 +465,14 @@ always work with the goty of the same commit.
   says that it is an error. The tag stays where it is, because the Go proxy has it, and
   the user chose to publish v0.1.1, with the correction, and not v0.1.0.
 - 2026-12-19: phase 2 begins: nested patterns, strings with values inside, and examples.
+- 2026-12-19: milestone 13, nested patterns. Three things changed for code that was right
+  before: a name in the data of a variant that is the one of a constant is the constant,
+  and not a new variable (`Key(quit)`); a name that begins with an upper case letter is a
+  variable there only with its type, because otherwise it is a variant, or a wrong one;
+  and `goty fmt` writes no type for a `_` in a pattern, which is not a variable (those
+  that are written stay). The tests have an interpreter of patterns that does not share
+  code with the translation, which compares what random matches do and which values they
+  say that are missing. They found variables of the translation that nothing used, when
+  an arm has a pattern that covers another of its own. The errors of syntax on one line
+  are now in the order in which the parser finds them: only the first one is shown, and
+  it was the one that begins before, which could be a consequence of the other.
