@@ -48,6 +48,10 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.lambda(e)
 	case *ast.StringExpr:
 		return l.stringExpr(e)
+	case *ast.CallExpr:
+		if l.isReordered(e) {
+			return l.reorderedCall(e)
+		}
 	case *ast.ParenExpr:
 		x := ast.Unparen(e)
 		if l.chainOf(x) != nil {
@@ -82,12 +86,16 @@ func (l *lowerer) operands(from, to token.Pos, list []ast.Expr) code {
 
 // values returns the code for each of the expressions of list, which are
 // evaluated one after the other. It writes the statements that must run before.
-func (l *lowerer) values(list []ast.Expr) []code {
-	last := -1 // the last one that moves something out
+func (l *lowerer) values(list []ast.Expr) []code { return l.valuesAfter(list, 0) }
+
+// valuesAfter is values for a list whose first early expressions must run before the
+// rest, in statements.
+func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
+	last := early // the last one that moves something out
 	if !l.closures {
 		for i, e := range list {
 			if l.hoists[e] {
-				last = i
+				last = max(last, i)
 			}
 		}
 	}

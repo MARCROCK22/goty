@@ -88,6 +88,7 @@ type lowerer struct {
 	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
 	uses     []ast.Expr              // the variants of enums, in the order of the source
 	defaults defaults
+	named    [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
 	bare     map[ast.Expr]bool // those that get their type from where they are
 	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
@@ -219,42 +220,43 @@ func (l *lowerer) lacks(pos token.Pos, c byte) bool {
 }
 
 // source returns the code from from to to as it is in the source, but for the
-// variants of enums and the default values of parameters.
+// variants of enums, the default values of parameters and the names of arguments.
 func (l *lowerer) source(from, to token.Pos) code {
-	if from >= to || !from.IsValid() {
-		return nil
-	}
 	var c code
-	removed := l.defaults.removed
-	for i := sort.Search(len(removed), func(i int) bool { return removed[i].from >= from }); i < len(removed) && removed[i].to <= to; i++ {
-		c = append(c, l.withoutDefaults(from, removed[i].from)...)
-		from = removed[i].to
-	}
-	return append(c, l.withoutDefaults(from, to)...)
-}
-
-// withoutDefaults is source for code where no parameter has a default value.
-func (l *lowerer) withoutDefaults(from, to token.Pos) code {
-	if from >= to {
-		return nil
-	}
-	var c code
-	all := l.inTypes
-	for i, e := range all { // in an Editor translation
-		if from <= e.Pos() && e.End() <= to {
-			c = append(c, l.withoutDefaults(from, e.Pos())...)
-			l.inTypes = slices.Concat(all[:i], all[i+1:])
-			c = append(c, l.closure(e)...)
-			l.inTypes = all
-			from = e.End()
+	for from < to && from.IsValid() {
+		// Of those that are there, the first one has the others inside, or is before
+		// them.
+		next, end := to, to
+		write := func() code { return nil }
+		edits := l.defaults.edits
+		for i := sort.Search(len(edits), func(i int) bool { return edits[i].from >= from }); i < len(edits) && edits[i].from < next; i++ {
+			if e := edits[i]; e.to <= to {
+				next, end = e.from, e.to
+				write = func() code { return l.edited(e) }
+			}
 		}
+		for i, e := range l.inTypes { // in an Editor translation
+			if from <= e.Pos() && e.Pos() < next && e.End() <= to {
+				next, end = e.Pos(), e.End()
+				write = func() code {
+					all := l.inTypes
+					defer func() { l.inTypes = all }()
+					l.inTypes = slices.Concat(all[:i], all[i+1:])
+					return l.closure(e)
+				}
+			}
+		}
+		for i := sort.Search(len(l.uses), func(i int) bool { return l.uses[i].Pos() >= from }); i < len(l.uses) && l.uses[i].Pos() < next; i++ {
+			if e := l.uses[i]; e.End() <= to {
+				next, end = e.Pos(), e.End()
+				write = func() code { return l.variant(e, l.values(variantData(e))) }
+			}
+		}
+		c = append(c, l.copied(from, next)...)
+		c = append(c, write()...)
+		from = end
 	}
-	for _, e := range l.usesIn(from, to) {
-		c = append(c, l.copied(from, e.Pos())...)
-		c = append(c, l.variant(e, l.values(variantData(e)))...)
-		from = e.End()
-	}
-	return append(c, l.copied(from, to)...)
+	return c
 }
 
 // add writes code.
@@ -450,6 +452,7 @@ func (l *lowerer) inspect() {
 			l.mark(stack)
 		case *ast.CallExpr, *ast.SelectorExpr:
 			if call, ok := n.(*ast.CallExpr); ok {
+				l.inspectNames(stack, call)
 				l.inspectCall(call)
 			}
 			if e := n.(ast.Expr); l.isVariant(e) {
@@ -461,6 +464,7 @@ func (l *lowerer) inspect() {
 		}
 		return true
 	})
+	l.markNamed()
 	for _, f := range labels {
 		f()
 	}
@@ -580,13 +584,18 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 // becomes statements, or a lambda or a string with values inside, which do not:
 // see changes and hoists.
 func (l *lowerer) mark(stack []ast.Node) {
-	for _, n := range stack {
-		l.changes[n] = true
-	}
 	hoists := l.mode != reference
 	switch stack[len(stack)-1].(type) {
 	case *ast.LambdaExpr, *ast.StringExpr:
 		hoists = false
+	}
+	l.markAs(stack, hoists)
+}
+
+// markAs is mark for an expression that needs statements before it if hoists is set.
+func (l *lowerer) markAs(stack []ast.Node, hoists bool) {
+	for _, n := range stack {
+		l.changes[n] = true
 	}
 	if hoists {
 		l.hoists[stack[len(stack)-1]] = true
