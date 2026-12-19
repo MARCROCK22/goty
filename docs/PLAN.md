@@ -142,9 +142,10 @@ much goty adds to `go build`/`go test`.
 6. [x] **`?` with context** (PR #15), with the action "convert to `?`".
 7. [x] **`enum` + `match`** (PR #17), with the action "add the missing cases".
 8. [x] **Lambdas** (PR #19).
-9. [x] **Types in `goty fmt`** (issue #20): it writes the ones that goty infers, also
+9. [x] **Types in `goty fmt`** (PR #21, #24): it writes the ones that goty infers, also
    when the editor formats.
-10. [ ] **`goty export`** (issue #10).
+10. [x] **`goty export`** (PR #26): the `.go` files to publish a library, and the
+    enums of published libraries.
 
 ## Out of the plan
 
@@ -341,5 +342,21 @@ see the `.gty` files.
   two constants, and now it is a variable `a` with a pointer type. That can only be
   told apart by looking at the rest of the arm, and nobody writes the product of two
   constants in parentheses as the only pattern of an arm.
-- Pending for the next milestones: the `x.go`/`x.gty` conflict in `goty fmt`
-  changes with `goty export`.
+- 2026-12-18: milestone 10, first part: `goty export`. It writes all the `.gty` files of
+  the packages, also those without goty's syntax, as go does not read them, and those
+  of other platforms. The translation of these can need types that only their platform
+  has (`syscall.Handle`), so goty looks for one that their build constraints let in
+  and loads the package for it. `goty vet` type-checks again to compare, and only in
+  packages with exported files.
+- The editor can have open the `.go` file that `goty export` wrote, while gopls has the
+  virtual file with the same name. goty-lsp keeps the messages about it from gopls,
+  which would mix them.
+- 2026-12-18: milestone 10, second part: the enums of libraries. Their `.go` files do
+  not say what is an enum, and `match` has to know, so goty checks the packages of
+  other modules that declare some from their `.gty` files, which are next to the others
+  in the module. To know that `shapes.Shape.Circle(2)`, in a file without goty's syntax,
+  is an enum, it has to look at the library before it translates the file. It asks go
+  where the packages are only for the imports that can have one (`pkg.Name.Member`, or
+  an alias), without downloading anything, and remembers it until the module files
+  change. The files that import a module that is not there yet are type-checked, which
+  downloads it.

@@ -114,6 +114,9 @@ type Source struct {
 	// canonical is for an Editor translation to compare, which must be the same
 	// for the same code whether it says the types that goty infers or not.
 	canonical bool
+	// imports, if it is not nil, gets the imports that the translation adds,
+	// which are not in it then.
+	imports *[]Import
 }
 
 // Parse parses the goty source src. filename is the absolute path of the file:

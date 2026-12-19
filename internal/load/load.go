@@ -3,8 +3,9 @@
 //
 // The go command says which files make up each package and its dependencies. The
 // packages of the main modules are checked from source, because some of them
-// may not compile yet: they can have .gty files that are not translated. For
-// the rest, the go command has or makes export data, as for a build.
+// may not compile yet: they can have .gty files that are not translated. Those of
+// other modules that declare enums are too, as nothing else says it. For the rest,
+// the go command has or makes export data, as for a build.
 package load
 
 import (
@@ -16,6 +17,7 @@ import (
 	"go/token"
 	"go/version"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,8 +52,10 @@ type Config struct {
 	IsGoty     func(path string) bool
 	Source     func(path string) *transpile.Source
 	LoadSource func(path string) *transpile.Source
-	// ReadFile returns the contents of another file.
+	// ReadFile returns the contents of another file. ListFile is ReadFile for
+	// List, if it is not nil.
 	ReadFile func(path string) ([]byte, error)
+	ListFile func(path string) ([]byte, error)
 }
 
 // Packages are packages and their dependencies.
@@ -62,6 +66,10 @@ type Packages struct {
 	list     []*Package        // in the order of go list: dependencies first
 	exports  map[string]string // import path -> file with export data
 	sizes    types.Sizes
+
+	// published are the .gty files that declare what is in the .go files of the
+	// packages of other modules that have enums, by the names of these.
+	published map[string]string
 
 	mu       sync.Mutex // guards the rest
 	imported map[string]*types.Package
@@ -135,6 +143,17 @@ type listed struct {
 	CompiledGoFiles []string
 }
 
+// fixed reports whether the files of the package never change. mainDirs are the
+// directories of the main modules.
+func (l *listed) fixed(mainDirs []string) bool {
+	m := l.Module
+	if m == nil {
+		return l.Standard
+	}
+	inMain := slices.ContainsFunc(mainDirs, func(root string) bool { return within(root, l.Dir) })
+	return !m.Main && m.Version != "" && m.Replace == nil && !inMain
+}
+
 // List returns the packages that patterns name, in the syntax of the go
 // command, with their dependencies. tests adds the variants for tests.
 func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
@@ -146,26 +165,22 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile)}
+	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile)}
 	var mainDirs []string
 	for _, l := range list {
 		if l.Module != nil && l.Module.Main {
 			mainDirs = append(mainDirs, l.Module.Dir)
 		}
 	}
-	inMain := func(dir string) bool {
-		return slices.ContainsFunc(mainDirs, func(root string) bool { return within(root, dir) })
-	}
 	for _, l := range list {
 		p := &Package{ID: l.ImportPath, Dir: l.Dir, standard: l.Standard, imports: l.Imports, importMap: l.ImportMap, usesCgo: len(l.CgoFiles) > 0, full: new(check), light: new(check)}
 		if m := l.Module; m != nil {
 			p.goVersion = m.GoVersion
 			p.main = m.Main
-			p.fixed = !m.Main && m.Version != "" && m.Replace == nil && !inMain(l.Dir)
 		} else {
 			p.main = !l.Standard // files named on the command line
-			p.fixed = l.Standard
 		}
+		p.fixed = l.fixed(mainDirs)
 		p.source = p.main
 		for _, f := range append(l.GoFiles, l.CgoFiles...) {
 			if !filepath.IsAbs(f) {
@@ -175,6 +190,11 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 			p.source = p.source || cfg.IsGoty(f)
 		}
 		slices.Sort(p.GoFiles)
+		if !p.source && !p.standard {
+			sources := cfg.enumSources(p.GoFiles)
+			maps.Copy(ps.published, sources)
+			p.source = sources != nil
+		}
 		if p.usesCgo && p.source {
 			p.imports = append(p.imports, "runtime/cgo", "syscall") // in what cgo writes
 		}
@@ -555,8 +575,18 @@ func (ps *Packages) parse(path string) (*ast.File, error) {
 	if f == nil {
 		f = new(parsedFile)
 		var src []byte
-		if src, f.err = ps.cfg.ReadFile(path); f.err == nil {
-			f.ast, f.err = parser.ParseFile(ps.cfg.Fset, path, src, parser.SkipObjectResolution)
+		if gty := ps.published[path]; gty != "" {
+			if src, err := ps.cfg.ReadFile(gty); err == nil {
+				// With a mistake, the .go file says what there is to know.
+				if src := transpile.Parse(ps.cfg.Fset, gty, src); src.Err == nil {
+					f.ast = src.AST
+				}
+			}
+		}
+		if f.ast == nil {
+			if src, f.err = ps.cfg.ReadFile(path); f.err == nil {
+				f.ast, f.err = parser.ParseFile(ps.cfg.Fset, path, src, parser.SkipObjectResolution)
+			}
 		}
 		ps.mu.Lock()
 		ps.parsed[path] = f

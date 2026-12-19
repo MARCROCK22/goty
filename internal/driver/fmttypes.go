@@ -143,8 +143,11 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 		return
 	}
 	// Next to a .go file with its name, a .gty file is an error for other commands.
-	set.paths = slices.DeleteFunc(set.paths, func(path string) bool { return set.user.exists(goName(path), os.Lstat) })
-	if generic := set.genericEnums(); len(generic) > 0 {
+	set.paths = slices.DeleteFunc(set.paths, func(path string) bool {
+		goPath := goName(path)
+		return set.user.exists(goPath, os.Lstat) && !set.exported(goPath)
+	})
+	if generic := set.genericEnums(set.finder(goBin, dir, flags, overlayFile, env), rest); len(generic) > 0 {
 		for _, file := range rest {
 			if file.src.LacksTypes(generic) {
 				lacking = append(lacking, file)
@@ -196,7 +199,7 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 			}
 			return nil
 		},
-		ReadFile: func(path string) ([]byte, error) { return os.ReadFile(set.user.source(path)) },
+		ReadFile: set.read,
 	}, slices.Sorted(maps.Keys(patterns)), tests)
 	if err != nil {
 		return
@@ -218,18 +221,23 @@ func addTypes(goBin, dir string, flags []string, overlayFile string, files []*fm
 	})
 }
 
-// genericEnums returns the names of the generic enums that the files may use.
-func (set *sources) genericEnums() map[string]bool {
-	names := make([]*transpile.Names, len(set.paths))
+// genericEnums returns the names of the generic enums that files may use.
+func (set *sources) genericEnums(finder *load.EnumFinder, files []*fmtFile) map[string]bool {
+	list := make([]*transpile.Names, len(set.paths))
 	parallel(len(set.paths), func(i int) {
-		text, _ := os.ReadFile(set.user.source(set.paths[i]))
-		names[i] = transpile.GoAliases(text)
-		if bytes.Contains(text, []byte("enum")) {
-			names[i].Enums = transpile.Parse(token.NewFileSet(), set.paths[i], text).GenericEnums()
-		}
+		text, _ := set.read(set.paths[i])
+		list[i] = transpile.Declared(text)
 	})
-	if !slices.ContainsFunc(names, func(n *transpile.Names) bool { return len(n.Enums) > 0 }) {
+	names := make(map[string]*transpile.Names)
+	for i, n := range list {
+		names[set.paths[i]] = n
+	}
+	for _, file := range files {
+		names[file.path] = file.src.Names()
+	}
+	found, _ := set.findNames(finder, names)
+	if !slices.ContainsFunc(found, func(n *transpile.Names) bool { return len(n.Generic) > 0 }) {
 		return nil
 	}
-	return transpile.Enums(append(names, set.goAliases(nil)...))
+	return transpile.GenericEnums(append(found, set.goAliases(nil)...))
 }

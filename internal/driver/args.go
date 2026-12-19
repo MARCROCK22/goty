@@ -200,6 +200,24 @@ func (inv *invocation) fileArgs() []string {
 	return files
 }
 
+// packages returns the arguments of a command like vet, whose flags may follow
+// packages, that name packages or files.
+func (inv *invocation) packages() []string {
+	var names []string
+	for i := inv.chdirLen; i < len(inv.args); i++ {
+		a := inv.args[i]
+		if a == "--" {
+			continue
+		}
+		if name, _, hasValue, ok := splitFlag(a); !ok {
+			names = append(names, a)
+		} else if !hasValue && (buildValueFlags[name] || commandValueFlags[inv.sub][name]) {
+			i++
+		}
+	}
+	return names
+}
+
 // goName maps a .gty file name to the .go name the go command sees. Keeping
 // the base name intact preserves the _test, _GOOS and _GOARCH suffixes that
 // the go command reads from file names.

@@ -3,10 +3,12 @@ package lsp
 import (
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"goty/internal/load"
 	"goty/internal/transpile"
 )
 
@@ -19,19 +21,48 @@ import (
 //
 // Who holds proxy.editing uses an enumNames.
 type enumNames struct {
-	p     *proxy
-	enums map[string]bool // the names of enums and of their aliases
-	// goFiles has the aliases of the .go files of the workspace, by path. It is
-	// nil until there is an enum.
+	p       *proxy
+	enums   map[string]bool // the names of enums and of their aliases
+	missing map[string]bool // the packages that go does not find: see load.EnumFinder
+	// goFiles has the aliases of the .go files of the workspace that goty-lsp has
+	// read, by path, and scanned tells that they are all there. It is nil until
+	// there is a document.
 	goFiles map[string]*transpile.Names
+	scanned bool
+	// modules has what finds the enums of other modules, by the directory of the
+	// module that uses them.
+	modules map[string]*dependencies
+}
+
+// dependencies are the packages of other modules that the documents of a module
+// import. The go command says where they are, in the background.
+type dependencies struct {
+	finder *load.EnumFinder
+	asked  map[string]bool // the import paths; true if it has answered
+}
+
+// A lookup is a question for the go command.
+type lookup struct {
+	deps   *dependencies
+	finder *load.EnumFinder // for the answer
+	paths  []string
 }
 
 // used reports whether d uses an enum of another file.
-func (e *enumNames) used(d *document) bool { return d.names != nil && d.names.Use(e.enums) }
+func (e *enumNames) used(d *document) bool {
+	return d.names != nil && load.UsesEnums(d.names, e.enums, e.missing)
+}
+
+// known reports whether d uses an enum of another file that exists, and not only
+// a package that go does not find.
+func (e *enumNames) known(d *document) bool {
+	return d.names != nil && load.UsesEnums(d.names, e.enums, nil)
+}
 
 // update finds out which names are enums, and returns the documents that now
-// use one, or do not anymore.
-func (e *enumNames) update() []*document {
+// use one, or do not anymore, and what to ask about packages. After that there
+// has to be another update.
+func (e *enumNames) update() (affected []*document, lookups []*lookup) {
 	var docs []*document
 	e.p.mu.Lock()
 	for _, d := range e.p.docs {
@@ -42,29 +73,116 @@ func (e *enumNames) update() []*document {
 	e.p.mu.Unlock()
 
 	var names []*transpile.Names
-	declared := false
+	modules := make(map[string]map[string]*transpile.Names)
 	for _, d := range docs {
 		names = append(names, d.known)
-		declared = declared || len(d.known.Enums) > 0
+		root := e.p.types.root(filepath.Dir(d.goty))
+		if modules[root] == nil {
+			modules[root] = make(map[string]*transpile.Names)
+		}
+		modules[root][d.goty] = d.known
 	}
-	if declared && e.goFiles == nil {
-		e.scan()
+	if e.goFiles == nil && docs != nil {
+		e.goFiles = make(map[string]*transpile.Names)
 	}
-	old := e.enums
-	if e.enums = nil; declared {
+	missing := make(map[string]bool)
+	for root, files := range modules {
+		deps := e.dependencies(root)
+		found, unknown := deps.finder.Find(files)
+		names = append(names, found...)
+		var paths []string
+		for path := range unknown {
+			if answered, asked := deps.asked[path]; answered {
+				missing[path] = true
+			} else if !asked {
+				deps.asked[path] = false
+				paths = append(paths, path)
+			}
+		}
+		if paths != nil {
+			lookups = append(lookups, &lookup{deps, e.finder(root), paths})
+		}
+	}
+
+	old, oldMissing := e.enums, e.missing
+	e.enums, e.missing = nil, missing
+	if slices.ContainsFunc(names, func(n *transpile.Names) bool { return len(n.Enums) > 0 }) {
+		if !e.scanned {
+			e.scan()
+		}
 		e.enums = transpile.Enums(slices.AppendSeq(names, maps.Values(e.goFiles)))
 	}
-	if maps.Equal(old, e.enums) {
-		return nil
+	if maps.Equal(old, e.enums) && maps.Equal(oldMissing, e.missing) {
+		return nil, lookups
 	}
-	return slices.DeleteFunc(docs, func(d *document) bool { return d.known.Use(old) == d.known.Use(e.enums) })
+	return slices.DeleteFunc(docs, func(d *document) bool {
+		return load.UsesEnums(d.known, old, oldMissing) == load.UsesEnums(d.known, e.enums, e.missing)
+	}), lookups
+}
+
+// dependencies returns those of the module in the directory root.
+func (e *enumNames) dependencies(root string) *dependencies {
+	deps := e.modules[root]
+	if deps == nil {
+		deps = &dependencies{finder: e.finder(root), asked: make(map[string]bool)}
+		deps.finder.ReadFile = e.p.types.read
+		deps.finder.Aliases = e.aliases
+		if e.modules == nil {
+			e.modules = make(map[string]*dependencies)
+		}
+		e.modules[root] = deps
+	}
+	return deps
+}
+
+// finder returns what finds the enums of other modules for the one in root. It
+// only looks at the disk.
+func (e *enumNames) finder(root string) *load.EnumFinder {
+	cfg := e.p.types.config(root)
+	cfg.ReadFile = os.ReadFile
+	return &load.EnumFinder{
+		Config:   cfg,
+		Modules:  []string{root},
+		Packages: make(map[string]*load.EnumPackage),
+		Files: func(dir string) []string {
+			var names []string
+			entries, _ := os.ReadDir(dir)
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+			return names
+		},
+	}
+}
+
+// answer adds the answers to what l asks, if nobody has forgotten it.
+func (l *lookup) answer() {
+	maps.Copy(l.deps.finder.Packages, l.finder.Packages)
+	for _, path := range l.paths {
+		l.deps.asked[path] = true
+	}
 }
 
 // updated is update after a change in a document or in a .go file. The documents
-// that it affects, other than those in except, get another translation in a
-// moment.
-func (e *enumNames) updated(except map[*document]bool) {
-	for _, d := range e.update() {
+// that it affects get another translation in a moment.
+func (e *enumNames) updated() {
+	docs, lookups := e.update()
+	e.schedule(docs, nil)
+	for _, l := range lookups {
+		go func() {
+			l.finder.Resolve(l.paths)
+			e.p.editing.Lock()
+			defer e.p.editing.Unlock()
+			if l.answer(); !e.p.exited() {
+				e.updated()
+			}
+		}()
+	}
+}
+
+// schedule has docs translated again in a moment, other than those in except.
+func (e *enumNames) schedule(docs []*document, except map[*document]bool) {
+	for _, d := range docs {
 		if except[d] {
 			continue
 		}
@@ -89,13 +207,17 @@ func (e *enumNames) changed(d *document) {
 	if names == nil {
 		names = new(transpile.Names)
 	}
-	if !slices.Equal(old.Enums, names.Enums) || !slices.Equal(old.Aliases, names.Aliases) {
-		e.updated(nil)
+	if !slices.Equal(old.Enums, names.Enums) || !sameAliases(old, names) {
+		e.updated()
 	}
 }
 
+func sameAliases(a, b *transpile.Names) bool {
+	return slices.Equal(a.Aliases, b.Aliases) && slices.Equal(a.Imports, b.Imports)
+}
+
 // opened is changed for several documents, which get their first translation
-// after it.
+// after it. It waits for the go command.
 func (e *enumNames) opened(docs []*document) {
 	opened := make(map[*document]bool)
 	for _, d := range docs {
@@ -104,32 +226,63 @@ func (e *enumNames) opened(docs []*document) {
 			d.known = d.names
 		}
 	}
-	e.updated(opened)
+	for {
+		docs, lookups := e.update()
+		e.schedule(docs, opened)
+		if lookups == nil {
+			return
+		}
+		e.p.editing.Unlock()
+		for _, l := range lookups {
+			l.finder.Resolve(l.paths)
+		}
+		e.p.editing.Lock()
+		for _, l := range lookups {
+			l.answer()
+		}
+	}
 }
 
-// goChanged tells that the .go file at path is another one, or does not exist
-// anymore.
+// changedOnDisk tells that the file at path, a .go file or one that says what the
+// modules are, is another one or does not exist anymore.
+func (e *enumNames) changedOnDisk(path string) {
+	if strings.HasSuffix(path, ".go") {
+		e.goChanged(path)
+	} else if e.goFiles != nil {
+		e.modules = nil
+		e.updated()
+	}
+}
+
+// goChanged is changedOnDisk for a .go file, in the editor if it is open there.
 func (e *enumNames) goChanged(path string) {
 	if e.goFiles == nil || !strings.HasSuffix(path, ".go") {
 		return
 	}
-	var aliases []transpile.Alias
-	if old := e.goFiles[path]; old != nil {
-		aliases = old.Aliases
+	old := e.goFiles[path]
+	if old == nil {
+		old = new(transpile.Names)
 	}
-	if e.readGo(path); !slices.Equal(aliases, e.goFiles[path].Aliases) {
-		e.updated(nil)
+	delete(e.goFiles, path)
+	if !sameAliases(old, e.aliases(path)) {
+		e.updated()
 	}
 }
 
-func (e *enumNames) readGo(path string) {
-	text, _ := e.p.types.read(path)
-	e.goFiles[path] = transpile.GoAliases(text)
+// aliases returns the aliases in the .go file at path.
+func (e *enumNames) aliases(path string) *transpile.Names {
+	n := e.goFiles[path]
+	if n == nil {
+		text, _ := e.p.types.read(path)
+		n = transpile.GoAliases(text)
+		e.goFiles[path] = n
+	}
+	return n
 }
 
 // scan reads the .go files of the workspace.
 func (e *enumNames) scan() {
-	e.goFiles = make(map[string]*transpile.Names)
+	e.scanned = true
 	for _, f := range e.p.folders {
 		for _, root := range f.roots {
 			filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -140,13 +293,13 @@ func (e *enumNames) scan() {
 						return filepath.SkipDir
 					}
 				case strings.HasSuffix(path, ".go"):
-					e.readGo(path)
+					e.aliases(path)
 				}
 				return nil
 			})
 		}
 	}
 	for path := range e.p.types.files { // open, and maybe outside the workspace
-		e.readGo(path)
+		e.aliases(path)
 	}
 }

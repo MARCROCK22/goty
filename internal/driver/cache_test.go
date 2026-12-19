@@ -12,9 +12,16 @@ import (
 
 // ownCache gives the test an empty cache.
 func ownCache(t *testing.T) {
-	for _, env := range []string{"XDG_CACHE_HOME", "LocalAppData", "HOME"} { // see os.UserCacheDir
+	for _, env := range []string{"XDG_CACHE_HOME", "LocalAppData", "XDG_CONFIG_HOME", "AppData", "HOME"} { // see os.UserCacheDir and os.UserConfigDir
 		t.Setenv(env, t.TempDir())
 	}
+	// The go command writes its telemetry in the background, maybe while the test
+	// removes these directories.
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, filepath.Join(dir, "go", "telemetry"), map[string]string{"mode": "off"})
 }
 
 func TestKindCache(t *testing.T) {

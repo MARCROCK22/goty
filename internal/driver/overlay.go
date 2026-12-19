@@ -48,6 +48,9 @@ type translated struct {
 	broken bool                     // result is not the translation, but something for go to find the errors, or that it will not compile
 	path   string                   // the file with the translation
 
+	// exported tells whether there is a file of goty export next to it.
+	exported bool
+
 	// added is how many bytes the one in path has that result does not, all in
 	// the package clause: see writeForVet.
 	added int
@@ -123,7 +126,9 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 		return nil, err
 	}
 	kinds.save()
-	ov.findEnums(set, inv, workDir)
+	if inv.wantsTypes() {
+		ov.findEnums(set, set.finder(goBin, workDir, inv.loadArgs(), inv.userOverlay, env), inv, workDir)
+	}
 	if err := ov.finish(&typer{goBin: goBin, workDir: workDir, inv: inv, env: env, set: set, stderr: stderr, fset: fset}); err != nil {
 		ov.remove()
 		return nil, err
@@ -133,15 +138,12 @@ func prepareOverlay(goBin, workDir string, inv *invocation, env []string, stderr
 
 // findEnums marks the files that may use enums of others as files whose
 // translation needs types.
-func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
-	var names []*transpile.Names
-	any := false
-	for i := range ov.files {
-		names = append(names, ov.files[i].names)
-		any = any || len(ov.files[i].names.Enums) > 0
-	}
-	if !any {
-		return
+func (ov *overlay) findEnums(set *sources, finder *load.EnumFinder, inv *invocation, workDir string) {
+	names := make(map[string]*transpile.Names)
+	for _, f := range ov.files {
+		if inv.wantsTests() || !strings.HasSuffix(f.goty, "_test.gty") {
+			names[f.goty] = f.names
+		}
 	}
 	var args []string
 	for _, path := range inv.sourceArgs() {
@@ -150,9 +152,9 @@ func (ov *overlay) findEnums(set *sources, inv *invocation, workDir string) {
 		}
 		args = append(args, filepath.Clean(path))
 	}
-	enums := transpile.Enums(append(names, set.goAliases(args)...))
+	enums := set.findEnums(finder, names, args)
 	for i := range ov.files {
-		if f := &ov.files[i]; f.result != nil && f.names.Use(enums) {
+		if f := &ov.files[i]; f.result != nil && enums.usedIn(f.names) {
 			f.kind, f.result = typedKind, nil
 		}
 	}
@@ -171,7 +173,7 @@ func (set *sources) goAliases(more []string) []*transpile.Names {
 	paths := slices.Collect(maps.Keys(files))
 	aliases := make([]*transpile.Names, len(paths))
 	parallel(len(paths), func(i int) {
-		src, _ := os.ReadFile(set.user.source(paths[i]))
+		src, _ := set.read(paths[i])
 		aliases[i] = transpile.GoAliases(src)
 	})
 	return aliases
@@ -389,13 +391,14 @@ func parallel(n int, f func(i int)) {
 // to path: see write.
 func (set *sources) translateFile(workDir, gotyPath, path string, translate func(*translated) error) (translated, error) {
 	goPath := goName(gotyPath)
+	exported := set.exported(goPath)
 	if backing, ok := set.user[goPath]; ok {
-		if backing != "" {
+		if backing != "" && !exported {
 			return translated{}, fmt.Errorf("-overlay file also replaces %s, the translation of %s",
 				displayPath(workDir, goPath), displayPath(workDir, gotyPath))
 		}
 		// The overlay deletes goPath; the translation takes its place.
-	} else if _, err := os.Lstat(goPath); err == nil {
+	} else if _, err := os.Lstat(goPath); err == nil && !exported {
 		return translated{}, fmt.Errorf("both %s and %s exist; remove one of them",
 			displayPath(workDir, gotyPath), displayPath(workDir, goPath))
 	}
@@ -409,7 +412,7 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 	if err != nil {
 		return translated{}, err
 	}
-	f := translated{goty: gotyPath, source: source, text: src, path: path}
+	f := translated{goty: gotyPath, source: source, text: src, path: path, exported: exported}
 	if err := translate(&f); err != nil {
 		return translated{}, err
 	}
@@ -421,6 +424,18 @@ func (set *sources) translateFile(workDir, gotyPath, path string, translate func
 		return translated{}, err
 	}
 	return f, nil
+}
+
+// exported reports whether the .go file goPath is there and goty export has
+// written it: goty then uses the .gty file.
+func (set *sources) exported(goPath string) bool {
+	if set.user[goPath] == "" {
+		if _, deleted := set.user[goPath]; deleted {
+			return false
+		}
+	}
+	text, err := set.read(goPath)
+	return err == nil && transpile.IsExport(goPath, text)
 }
 
 // untranslated returns what stands for the translation of a .gty file where go

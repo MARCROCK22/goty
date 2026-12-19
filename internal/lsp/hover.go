@@ -3,6 +3,7 @@ package lsp
 import (
 	"encoding/json"
 	"go/token"
+	"os"
 	"regexp"
 	"strings"
 
@@ -85,7 +86,7 @@ func (p *proxy) typesAt(params json.RawMessage) (*document, *transpile.Types, to
 	return d, &info.Types, src.File.Pos(offset(src.Src, v.Position, p.encoding()))
 }
 
-// sourceOf returns the source of n, a node in some file of the workspace.
+// sourceOf returns the source of n, a node in some .gty file.
 func (p *proxy) sourceOf(n ast.Node) string {
 	f := p.types.fset.File(n.Pos())
 	if f == nil {
@@ -94,10 +95,16 @@ func (p *proxy) sourceOf(n ast.Node) string {
 	p.mu.Lock()
 	d := p.docs[f.Name()]
 	p.mu.Unlock()
-	if d == nil || d.parsed == nil || d.parsed.File != f {
+	var text []byte
+	if d == nil {
+		text, _ = os.ReadFile(f.Name()) // of another module
+	} else if d.parsed != nil && d.parsed.File == f {
+		text = d.parsed.Src
+	}
+	if len(text) != f.Size() {
 		return ""
 	}
-	return string(d.parsed.Src[f.Offset(n.Pos()):f.Offset(n.End())])
+	return string(text[f.Offset(n.Pos()):f.Offset(n.End())])
 }
 
 // identAt returns the name that has a position, or ends there, or nil.

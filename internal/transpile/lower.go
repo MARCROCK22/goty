@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
-	"path"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -175,17 +174,15 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 	l.copy(pos, end)
 
 	pieces = *l.out
-	if l.imports != nil {
-		var c code
-		for _, imp := range l.imports {
-			name := imp.name + " "
-			if imp.name == path.Base(imp.path) {
-				name = ""
-			}
-			c = append(c, gen("; import "+name+strconv.Quote(imp.path), l.offset(nameEnd))...)
+	var c code
+	for _, imp := range l.imports {
+		if f.imports != nil {
+			*f.imports = append(*f.imports, imp.imported())
+		} else {
+			c = append(c, gen("; import "+imp.imported().String(), l.offset(nameEnd))...)
 		}
-		pieces = append(pieces[:imports:imports], append(c, pieces[imports:]...)...)
 	}
+	pieces = append(pieces[:imports:imports], append(c, pieces[imports:]...)...)
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/format"
 	"go/token"
 	"io"
 	"os"
@@ -92,7 +91,7 @@ func translate(name string, src []byte, mode transpile.Mode) (res *transpile.Res
 }
 
 // TestLower translates every testdata/lower/NAME.gty file and compares the
-// result, formatted with gofmt, with testdata/lower/NAME.go.golden. The files
+// result, as goty export writes it, with testdata/lower/NAME.go.golden. The files
 // called *_typed.gty need types, and the others do not. The translations must
 // compile. The -update flag rewrites the expected files.
 func TestLower(t *testing.T) {
@@ -107,23 +106,30 @@ func TestLower(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, typed, err := translate(filepath.Base(in), src, transpile.Plain)
-			if err != nil {
+			fset := token.NewFileSet()
+			f := transpile.Parse(fset, filepath.Base(in), src)
+			got, err := f.Export(nil)
+			typed := errors.Is(err, transpile.ErrNeedTypes)
+			if typed {
+				types, err := typecheck(f, fset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err = f.Export(types); err != nil {
+					t.Fatal(err)
+				}
+			} else if err != nil {
 				t.Fatal(err)
 			}
 			if want := strings.HasSuffix(base, "_typed"); typed != want {
 				t.Errorf("the translation needs types: %v, want %v", typed, want)
-			}
-			got, err := format.Source(res.Go)
-			if err != nil {
-				t.Fatalf("%v\n%s", err, res.Go)
 			}
 			compare(t, base+".go.golden", got)
 
 			// The translation for a build has the same code, and the one for
 			// the editor does the same. Compile them.
 			for _, mode := range []transpile.Mode{transpile.Build, transpile.Editor} {
-				res, _, err = translate(filepath.Join(t.TempDir(), filepath.Base(in)), src, mode)
+				res, _, err := translate(filepath.Join(t.TempDir(), filepath.Base(in)), src, mode)
 				if err != nil {
 					t.Fatal(err)
 				}
