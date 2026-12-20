@@ -313,7 +313,7 @@ that does the same.
 21. [x] **Converting them on save** (issue #57, PR #58).
 22. [x] **Files that end in `.goty` too** (issue #59, PR #60).
 23. [x] **`??` after a call with an error or a bool** (issue #61, PR #62).
-24. [x] **Buttons to run and debug the tests in VS Code** (issue #54).
+24. [x] **Buttons to run and debug the tests in VS Code** (issue #54, PR #66).
 
 ## Out of the plan
 
@@ -725,3 +725,9 @@ that does the same.
   since goty-lsp gives it their translation, and the subtests with a constant name. `goty
   test -json` runs them, and vscode-go's debugger debugs them. The commands of vscode-go use
   goty with a setting of its own for the path of `go`.
+- 2026-12-19: the review of milestone 24 found 21 mistakes, in what nobody looks at while the
+  tests pass. A benchmark that failed was shown as passed, because it has the number of CPUs
+  after its name when it ends; so did the tests of a program that failed after them. Ending
+  the debugging of a test ended that of the other programs too. A package that is new in the
+  disk had no buttons, because gopls does not know it until it has loaded it. And the output
+  of the debugger is not read here any more: `go tool test2json` does it, as for `go test`.

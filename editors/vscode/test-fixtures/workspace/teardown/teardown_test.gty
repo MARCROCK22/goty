@@ -1,0 +1,15 @@
+package teardown
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	m.Run()
+	fmt.Println("something is still open")
+	os.Exit(1)
+}
+
+func TestOpen(t *testing.T) {}

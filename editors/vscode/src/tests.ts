@@ -2,8 +2,9 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { Writable } from 'stream';
 import * as vscode from 'vscode';
-import { Block, buildFailure, Failure, failures, includes, parseEnv, parseEvent, parseProfile, selection, skipping, TestEvent, TextEvents } from './gotest';
+import { Block, buildFailure, Failure, failures, includes, isBenchmark, isCrash, parseEnv, parseEvent, parseProfile, selection, skipping, TestEvent } from './gotest';
 
 // The tests of the workspace, in _test.go files and in _test.gty ones: the
 // buttons over each one, the icons beside them and the Testing view. vscode-go
@@ -12,20 +13,34 @@ import { Block, buildFailure, Failure, failures, includes, parseEnv, parseEvent,
 //
 // gopls says which ones there are, through goty-lsp, and goty test runs them.
 
-// A Package is one with tests. Those of package p_test are in that of p.
-interface Package {
+// A Place is where a test is.
+interface Place {
+	uri: vscode.Uri;
+	range: vscode.Range;
+}
+
+// A Directory has what gopls says about the packages of a directory with tests: p
+// and p_test are one here, as they are for go test. The same package can be in two
+// directories, as when the workspace has two copies of a repository.
+interface Directory {
 	path: string; // import path
 	dir: string;
 	module: string; // the path of its module, or that of the package if it has none
 	root: string; // the directory of module: goty runs there
+	tests: Map<string, Place>; // by name, such as TestPort/zero
+}
+
+interface Package extends Omit<Directory, 'tests'> {
 	item: vscode.TestItem;
-	tests: Map<string, vscode.TestItem>; // by name, such as TestPort/zero
+	// The subtests that gopls did not find, but a run did, have no range.
+	tests: Map<string, vscode.TestItem>;
 }
 
 // A Selection has what to run of a package.
 interface Selection {
 	pkg: Package;
-	names?: string[]; // all the tests, without the benchmarks, if there are none
+	tests?: string[]; // all if it is undefined
+	benchmarks: string[];
 	skip: string[];
 }
 
@@ -37,7 +52,6 @@ interface PackagesResult {
 		ForTest: string;
 		TestFiles?: { URI: string; Tests?: { Name: string; Loc: { uri: string; range: vscode.Range } }[] }[];
 	}[];
-	Module?: { [path: string]: { GoMod: string } };
 }
 
 type Kind = 'run' | 'debug' | 'coverage';
@@ -46,6 +60,10 @@ type Kind = 'run' | 'debug' | 'coverage';
 export type Results = { [id: string]: 'passed' | 'failed' | 'skipped' | 'errored' };
 
 const testFiles = '**/*_test.{go,gty,goty}';
+
+// Packages go by their directory, and their item has this id. That of a test has
+// its name after it, with a space between them: neither has any.
+const idOf = (dir: string): string => vscode.Uri.file(dir).toString();
 
 const isTestFile = (uri: vscode.Uri): boolean => uri.scheme === 'file' && /_test\.(go|gty|goty)$/.test(uri.path);
 
@@ -58,7 +76,8 @@ export interface Tools {
 
 export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 	readonly controller = vscode.tests.createTestController('goty', 'Goty');
-	private readonly packages = new Map<string, Package>();
+	private readonly packages = new Map<string, Package>(); // by idOf their directory
+	private readonly running = new Set<vscode.CancellationTokenSource>();
 	private readonly profiles: { [kind in Kind]: vscode.TestRunProfile };
 	private readonly changed = new vscode.EventEmitter<void>();
 	readonly onDidChangeCodeLenses = this.changed.event;
@@ -67,6 +86,7 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 	private stale = false;
 	private refreshing: Promise<void> | undefined;
 	private timer: NodeJS.Timeout | undefined;
+	private disposed = false;
 
 	constructor(private readonly tools: Tools) {
 		const profile = (label: string, kind: vscode.TestRunProfileKind, name: Kind): vscode.TestRunProfile =>
@@ -79,29 +99,40 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 		this.profiles.coverage.loadDetailedCoverage = (_run, file) => this.details(file);
 		this.controller.refreshHandler = () => this.refresh();
 
-		const soon = (uri: vscode.Uri, ms: number): void => {
-			if (isTestFile(uri)) {
-				clearTimeout(this.timer);
-				this.timer = setTimeout(() => void this.refresh(), ms);
-			}
+		const soon = (): void => {
+			clearTimeout(this.timer);
+			this.timer = setTimeout(() => void this.refresh(), 500);
 		};
 		const watcher = vscode.workspace.createFileSystemWatcher(testFiles);
+		// A directory that goes away is one event, only for it.
+		const deletions = vscode.workspace.createFileSystemWatcher('**', true, true, false);
 		this.disposables.push(
 			this.controller,
 			this.changed,
 			watcher,
-			watcher.onDidCreate((uri) => soon(uri, 500)),
-			watcher.onDidChange((uri) => soon(uri, 500)),
-			watcher.onDidDelete((uri) => soon(uri, 500)),
-			vscode.workspace.onDidOpenTextDocument((d) => soon(d.uri, 0)),
-			vscode.workspace.onDidChangeTextDocument((e) => e.contentChanges.length > 0 && soon(e.document.uri, 500)),
+			watcher.onDidCreate(soon),
+			watcher.onDidChange(soon),
+			watcher.onDidDelete(soon),
+			deletions,
+			deletions.onDidDelete((uri) => {
+				const id = uri.toString();
+				if ([...this.packages.keys()].some((dir) => dir === id || dir.startsWith(`${id}/`))) {
+					soon();
+				}
+			}),
+			vscode.workspace.onDidOpenTextDocument((d) => void this.opened(d.uri)),
+			vscode.workspace.onDidChangeTextDocument((e) => {
+				if (e.contentChanges.length > 0 && isTestFile(e.document.uri)) {
+					soon();
+				}
+			}),
 			vscode.languages.registerCodeLensProvider(
 				['go', 'goty'].map((language) => ({ scheme: 'file', language, pattern: testFiles })),
 				this,
 			),
 			// The buttons. They return the Results.
-			vscode.commands.registerCommand('goty.test', async (pkg: string, names?: string[], kind: Kind = 'run') => {
-				const p = this.packages.get(pkg);
+			vscode.commands.registerCommand('goty.test', async (dir: string, names?: string[], kind: Kind = 'run') => {
+				const p = this.packages.get(dir);
 				const items = names?.map((name) => p?.tests.get(name)).filter((item) => item !== undefined) ?? (p ? [p.item] : []);
 				if (items.length === 0) {
 					return {};
@@ -115,7 +146,9 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 	}
 
 	dispose(): void {
+		this.disposed = true;
 		clearTimeout(this.timer);
+		this.running.forEach((run) => run.cancel());
 		this.disposables.forEach((d) => d.dispose());
 	}
 
@@ -126,18 +159,35 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 		return (this.refreshing ??= this.find().finally(() => (this.refreshing = undefined)));
 	}
 
+	// opened finds the tests of a file that somebody opens. gopls does not know a
+	// package that is new in the disk until then, and it takes a while.
+	private async opened(uri: vscode.Uri): Promise<void> {
+		if (!isTestFile(uri)) {
+			return;
+		}
+		const id = uri.toString();
+		for (const ms of [0, 500, 2000, 5000]) {
+			await new Promise((resolve) => setTimeout(resolve, ms));
+			if (this.disposed) {
+				return;
+			}
+			await this.refresh();
+			const tests = this.packages.get(idOf(path.dirname(uri.fsPath)))?.tests.values() ?? [];
+			if ([...tests].some((item) => item.uri?.toString() === id)) {
+				return;
+			}
+		}
+	}
+
 	private async find(): Promise<void> {
 		while (this.stale) {
 			this.stale = false;
 			const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file');
-			try {
-				const arg = { Files: folders.map((f) => f.uri.toString()), Recursive: true, Mode: 1 /* with their tests */ };
-				const result = await this.tools.command('gopls.packages', arg);
-				if (result) {
-					this.update(result as PackagesResult);
-				}
-			} catch {
-				// The server stopped, or the workspace has errors: the ones there were stay.
+			const arg = { Files: folders.map((f) => f.uri.toString()), Recursive: true, Mode: 1 /* with their tests */ };
+			// If the server stopped, or the workspace has errors, the ones there were stay.
+			const result = await this.tools.command('gopls.packages', arg).catch(() => undefined);
+			if (result && !this.disposed) {
+				this.update(result as PackagesResult);
 			}
 		}
 	}
@@ -145,16 +195,18 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 	// update changes the items for what gopls found. Those that are still there
 	// keep what happened to them.
 	private update(result: PackagesResult): void {
-		const found = new Map<string, { module: string; root: string; dir: string; tests: Map<string, { uri: vscode.Uri; range: vscode.Range }> }>();
+		const found = new Map<string, Directory>();
 		for (const p of result.Packages ?? []) {
 			for (const file of p.TestFiles ?? []) {
 				const uri = vscode.Uri.parse(file.URI), dir = path.dirname(uri.fsPath);
-				const goMod = result.Module?.[p.ModulePath]?.GoMod;
+				if (!fs.existsSync(uri.fsPath)) {
+					continue; // gopls keeps the directories that went away for a while
+				}
 				const importPath = p.ForTest || p.Path;
-				let pkg = found.get(importPath);
+				let pkg = found.get(idOf(dir));
 				if (!pkg) {
-					const module = goMod ? { module: p.ModulePath, root: path.dirname(vscode.Uri.parse(goMod).fsPath) } : { module: importPath, root: dir };
-					found.set(importPath, (pkg = { ...module, dir, tests: new Map() }));
+					const root = p.ModulePath ? moduleRoot(dir) : undefined;
+					found.set(idOf(dir), (pkg = { path: importPath, dir, module: root ? p.ModulePath : importPath, root: root ?? dir, tests: new Map() }));
 				}
 				for (const { Name, Loc } of file.Tests ?? []) {
 					const { start, end } = Loc.range;
@@ -162,16 +214,16 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 				}
 			}
 		}
-		for (const name of this.packages.keys()) {
-			if (!found.has(name)) {
-				this.packages.delete(name);
+		this.keepUnfinished(found);
+		for (const id of this.packages.keys()) {
+			if (!found.has(id)) {
+				this.packages.delete(id);
 			}
 		}
-		for (const [name, { module, root, dir, tests }] of found) {
-			const old = this.packages.get(name);
-			const uri = vscode.Uri.file(dir);
-			const item = old?.item.uri?.toString() === uri.toString() ? old.item : this.controller.createTestItem(name, name, uri);
-			const pkg: Package = { path: name, module, root, dir, item, tests: new Map() };
+		for (const [id, { tests, ...dir }] of found) {
+			const old = this.packages.get(id);
+			const item = old?.path === dir.path ? old.item : this.controller.createTestItem(id, dir.path, vscode.Uri.file(dir.dir));
+			const pkg: Package = { ...dir, item, tests: new Map() };
 			const children = new Map<vscode.TestItem, vscode.TestItem[]>([[item, []]]);
 			for (const [test, at] of tests) { // a test comes before its subtests
 				const before = old?.tests.get(test);
@@ -196,16 +248,44 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 				}
 			}
 			children.forEach((list, parent) => parent.children.replace(list));
-			this.packages.set(name, pkg);
+			this.packages.set(id, pkg);
 		}
 		this.controller.items.replace([...this.packages.values()].map((p) => p.item));
 		this.changed.fire();
 	}
 
+	// keepUnfinished adds to found the tests that open documents still have.
+	// While somebody writes a statement, gopls does not see what is after it.
+	private keepUnfinished(found: Map<string, Directory>): void {
+		for (const document of vscode.workspace.textDocuments) {
+			const id = idOf(path.dirname(document.uri.fsPath)), uri = document.uri.toString();
+			const old = isTestFile(document.uri) && fs.existsSync(document.uri.fsPath) ? this.packages.get(id) : undefined;
+			for (const [name, { range, uri: file }] of old?.tests ?? []) {
+				if (!old || !range || name.includes('/') || file?.toString() !== uri || found.get(id)?.tests.has(name)) {
+					continue;
+				}
+				const declaration = new RegExp(`^func ${name}\\((\\w+ \\*testing\\.[TBF])?\\)`, 'm').exec(document.getText());
+				if (!declaration) {
+					continue;
+				}
+				let pkg = found.get(id);
+				if (!pkg) {
+					found.set(id, (pkg = { path: old.path, dir: old.dir, module: old.module, root: old.root, tests: new Map() }));
+				}
+				const lines = document.positionAt(declaration.index).line - range.start.line; // that it has moved
+				for (const [test, { range }] of old.tests) {
+					if (range && includes([name], test)) {
+						pkg.tests.set(test, { uri: document.uri, range: new vscode.Range(range.start.translate(lines), range.end.translate(lines)) });
+					}
+				}
+			}
+		}
+	}
+
 	// place returns the id of a test of pkg, the item where it goes, which is that
 	// of the test that it is in or that of the package, and its name in it.
 	private place(pkg: Package, name: string): { id: string; parent: vscode.TestItem; label: string } {
-		const id = `${pkg.path} ${name}`;
+		const id = `${pkg.item.id} ${name}`;
 		for (let i = name.lastIndexOf('/'); i > 0; i = name.lastIndexOf('/', i - 1)) {
 			const parent = pkg.tests.get(name.slice(0, i));
 			if (parent) {
@@ -222,18 +302,18 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 		}
 		const uri = document.uri.toString();
 		const lenses: vscode.CodeLens[] = [];
-		for (const pkg of this.packages.values()) {
+		for (const [id, pkg] of this.packages) {
 			const tests = [...pkg.tests].filter(([, item]) => item.range && item.uri?.toString() === uri);
 			if (tests.length === 0) {
 				continue;
 			}
 			const add = (range: vscode.Range, title: string, ...args: [names?: string[], kind?: Kind]): void => {
-				lenses.push(new vscode.CodeLens(range, { title, command: 'goty.test', arguments: [pkg.path, ...args] }));
+				lenses.push(new vscode.CodeLens(range, { title, command: 'goty.test', arguments: [id, ...args] }));
 			};
 			const clause = document.positionAt(Math.max(0, document.getText().search(/^package\b/m)));
 			add(new vscode.Range(clause, clause), 'run package tests');
 			const names = tests.map(([name]) => name).filter((name) => !name.includes('/'));
-			const inFile = names.filter((name) => !name.startsWith('Benchmark')), benchmarks = names.filter((name) => name.startsWith('Benchmark'));
+			const inFile = names.filter((name) => !isBenchmark(name)), benchmarks = names.filter(isBenchmark);
 			if (inFile.length > 0) {
 				add(new vscode.Range(clause, clause), 'run file tests', inFile);
 			}
@@ -241,7 +321,7 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 				add(new vscode.Range(clause, clause), 'run file benchmarks', benchmarks);
 			}
 			for (const [name, item] of tests) {
-				const what = name.startsWith('Benchmark') ? 'benchmark' : 'test';
+				const what = isBenchmark(name) ? 'benchmark' : 'test';
 				add(item.range!, `run ${what}`, [name]);
 				add(item.range!, `debug ${what}`, [name], 'debug');
 			}
@@ -264,13 +344,14 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 			if (!pkg || request.exclude?.includes(item)) {
 				continue;
 			}
-			const name = nameOf(item), s = list.get(pkg);
+			const name = nameOf(item), s: Selection = list.get(pkg) ?? { pkg, tests: [], benchmarks: [], skip: [] };
+			list.set(pkg, s);
 			if (name === undefined) {
-				list.set(pkg, { pkg, skip: [] });
-			} else if (!s) {
-				list.set(pkg, { pkg, skip: [], names: [name] });
+				s.tests = undefined;
+			} else if (isBenchmark(name)) {
+				s.benchmarks.push(name);
 			} else {
-				s.names?.push(name);
+				s.tests?.push(name);
 			}
 		}
 		for (const item of request.exclude ?? []) {
@@ -290,14 +371,17 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 		}
 		const run = this.controller.createTestRun(request);
 		const cancel = new vscode.CancellationTokenSource();
+		this.running.add(cancel);
 		const listeners = [token, run.token].map((t) => t?.onCancellationRequested(() => cancel.cancel()));
 		const results: Results = {};
 		try {
-			const reports = this.select(request).map((s) => new Report(run, s, results, (name) => this.subtest(s.pkg, name)));
+			const selections = this.select(request);
+			selections.forEach((s) => this.forget(s));
+			const reports = selections.map((s) => new Report(run, s, results, (name) => this.subtest(s.pkg, name)));
 			if (kind === 'debug') {
 				for (const r of reports) {
 					if (!cancel.token.isCancellationRequested) {
-						await debug(run, r, cancel.token);
+						await debug(goty, run, r, cancel.token);
 					}
 					r.end(cancel.token.isCancellationRequested);
 				}
@@ -306,28 +390,46 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 			// Whole packages of a module go together, so that they build and run at once.
 			const groups = new Map<string, Report[]>();
 			for (const r of reports) {
-				const { pkg, names, skip } = r.selection;
-				const key = names || skip.length > 0 ? `${pkg.root}\n${pkg.path}` : pkg.root;
+				const { pkg, tests, benchmarks, skip } = r.selection;
+				const key = tests || benchmarks.length > 0 || skip.length > 0 ? pkg.item.id : pkg.root;
 				groups.set(key, [...(groups.get(key) ?? []), r]);
 			}
-			const files = new Map<string, Map<string, Block>>();
+			const files = new Map<string, Map<string, Block>>(); // by path
 			for (const group of groups.values()) {
-				await goTest(goty, run, group, cancel.token, kind === 'coverage' ? files : undefined);
+				const blocksOf = (name: string): Map<string, Block> => {
+					const file = this.fileOf(name, group[0].selection.pkg);
+					const blocks = files.get(file ?? '') ?? new Map<string, Block>();
+					if (file) {
+						files.set(file, blocks);
+					}
+					return blocks;
+				};
+				await goTest(goty, run, group, cancel.token, kind === 'coverage' ? blocksOf : undefined);
 			}
-			for (const [name, blocks] of files) {
-				const file = this.fileOf(name);
-				if (file) {
-					const list = [...blocks.values()];
-					const count = (bs: Block[]): number => bs.reduce((n, b) => n + b.statements, 0);
-					const coverage = new vscode.FileCoverage(file, new vscode.TestCoverageCount(count(list.filter((b) => b.count > 0)), count(list)));
-					this.blocks.set(coverage, list);
-					run.addCoverage(coverage);
-				}
+			for (const [file, blocks] of files) {
+				const list = [...blocks.values()];
+				const count = (bs: Block[]): number => bs.reduce((n, b) => n + b.statements, 0);
+				const coverage = new vscode.FileCoverage(vscode.Uri.file(file), new vscode.TestCoverageCount(count(list.filter((b) => b.count > 0)), count(list)));
+				this.blocks.set(coverage, list);
+				run.addCoverage(coverage);
 			}
 			return results;
 		} finally {
+			this.running.delete(cancel);
 			listeners.forEach((l) => l?.dispose());
 			run.end();
+		}
+	}
+
+	// forget removes the subtests that only a run found, if they are going to run
+	// again: they can have other names now.
+	private forget(s: Selection): void {
+		for (const [name, item] of s.pkg.tests) {
+			const named = s.tests?.includes(name) || s.benchmarks.includes(name);
+			if (!item.range && !named && runs(s, name)) {
+				item.parent?.children.delete(item.id);
+				s.pkg.tests.delete(name);
+			}
 		}
 	}
 
@@ -339,7 +441,7 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 	// subtest adds the item of a subtest that gopls did not find, as its name is not
 	// a constant.
 	private subtest(of: Package, name: string): vscode.TestItem | undefined {
-		const pkg = this.packages.get(of.path) ?? of; // there can be a newer one
+		const pkg = this.packages.get(of.item.id) ?? of; // there can be a newer one
 		const item = pkg.tests.get(name);
 		const { id, parent, label } = this.place(pkg, name);
 		if (item || parent === pkg.item) {
@@ -352,17 +454,34 @@ export class Tests implements vscode.Disposable, vscode.CodeLensProvider {
 		return child;
 	}
 
-	// fileOf returns the file that a coverage profile names by its import path,
-	// which can be of a package without tests.
-	private fileOf(name: string): vscode.Uri | undefined {
+	// fileOf returns the path of a file that the coverage profile of pkg names by
+	// its import path. It can be of a package without tests.
+	private fileOf(name: string, pkg: Package): string | undefined {
 		let module = '', root = '';
-		for (const p of this.packages.values()) {
+		for (const p of [pkg, ...this.packages.values()]) {
 			if (name.startsWith(`${p.module}/`) && p.module.length > module.length) {
 				({ module, root } = p);
 			}
 		}
-		return module ? vscode.Uri.file(path.join(root, name.slice(module.length))) : undefined;
+		return module ? path.join(root, name.slice(module.length)) : undefined;
 	}
+}
+
+// moduleRoot returns the directory of the go.mod for the packages in dir.
+function moduleRoot(dir: string): string | undefined {
+	for (let d = dir; ; d = path.dirname(d)) {
+		if (fs.existsSync(path.join(d, 'go.mod'))) {
+			return d;
+		}
+		if (path.dirname(d) === d) {
+			return undefined;
+		}
+	}
+}
+
+// runs reports whether a test, or a benchmark, is one of a selection.
+function runs(s: Selection, name: string): boolean {
+	return (isBenchmark(name) ? includes(s.benchmarks, name) : !s.tests || includes(s.tests, name)) && !includes(s.skip, name);
 }
 
 // statements returns the statements of a file with its coverage blocks.
@@ -382,8 +501,10 @@ async function statements(uri: vscode.Uri, blocks: Block[]): Promise<vscode.Stat
 class Report {
 	private readonly waiting = new Map<string, vscode.TestItem>(); // those without a result
 	private readonly started = new Set<string>();
+	private readonly active = new Set<string>(); // those that have not stopped
+	private readonly failed = new Map<string, Failure[]>(); // also those around the ones to run
 	private readonly output = new Map<string, TestEvent[]>(); // by test; that of the package is in ""
-	private failed = false; // a test did
+	private crash: string | undefined; // what the program printed when it died
 
 	constructor(
 		private readonly run: vscode.TestRun,
@@ -391,74 +512,139 @@ class Report {
 		private readonly results: Results,
 		private readonly subtest: (name: string) => vscode.TestItem | undefined,
 	) {
-		for (const [name, item] of selection.pkg.tests) {
-			if (item.range && this.runs(name)) {
+		const { pkg, tests, benchmarks } = selection;
+		for (const [name, item] of pkg.tests) {
+			if (runs(selection, name) && (item.range || tests?.includes(name) || benchmarks.includes(name))) {
 				this.waiting.set(name, item);
 				run.enqueued(item);
 			}
 		}
 	}
 
-	private runs(name: string): boolean {
-		const { names, skip } = this.selection;
-		return (names ? includes(names, name) : !name.startsWith('Benchmark')) && !includes(skip, name);
+	// itemOf returns the item of a test that runs. The test around one that runs
+	// alone runs too, and only for that: it has none.
+	private itemOf(name: string): vscode.TestItem | undefined {
+		return name && runs(this.selection, name) ? (this.selection.pkg.tests.get(name) ?? this.subtest(name)) : undefined;
 	}
 
-	event(e: TestEvent, build: (importPath: string) => string | undefined): void {
+	// nameOf returns the name of the test of an event. When a benchmark ends, it has
+	// the number of CPUs after its name.
+	private nameOf(e: TestEvent): string {
 		const name = e.Test ?? '';
-		// The test around one that runs alone runs too, and only for that.
-		const item = name && this.runs(name) ? (this.selection.pkg.tests.get(name) ?? this.subtest(name)) : undefined;
+		if (isBenchmark(name) && e.Action !== 'run' && !this.started.has(name)) {
+			const without = name.replace(/-\d+$/, '');
+			return this.started.has(without) ? without : name;
+		}
+		return name;
+	}
+
+	// event tells VS Code of an event. build returns the output of a build that
+	// failed.
+	event(e: TestEvent, build?: (importPath: string) => string | undefined): void {
+		const name = this.nameOf(e);
+		const item = this.itemOf(name);
 		if (e.Output !== undefined) {
 			const list = this.output.get(name) ?? [];
 			list.push(e);
 			this.output.set(name, list);
+			if (e.OutputType !== 'frame' && (this.crash !== undefined || isCrash(e.Output))) {
+				this.crash = (this.crash ?? '') + e.Output;
+			}
 			print(this.run, e.Output, item);
 		}
-		const ms = e.Elapsed === undefined ? undefined : e.Elapsed * 1000;
 		if (!name) {
 			if (e.Action === 'pass' || e.Action === 'skip') {
 				this.end();
 			} else if (e.Action === 'fail') {
-				const text = e.FailedBuild === undefined ? undefined : build(e.FailedBuild);
-				if (text !== undefined) {
-					this.error(buildFailure(text));
-				} else if (this.failed) {
-					this.end();
+				const text = e.FailedBuild === undefined ? undefined : build?.(e.FailedBuild);
+				if (text === undefined) {
+					this.fail();
 				} else {
-					const text = (this.output.get('') ?? []).map((e) => e.Output).join('').trim();
-					this.error({ text: text || 'the tests did not end' });
+					this.error(buildFailure(text));
 				}
 			}
 			return;
 		}
-		if (!item) {
-			this.failed ||= e.Action === 'fail';
-			return;
-		}
+		const ms = e.Elapsed === undefined ? undefined : e.Elapsed * 1000;
 		switch (e.Action) {
 			case 'run':
+				if (isBenchmark(name)) { // one at a time, and nothing says that the others ended
+					[...this.active].filter((n) => !includes([n], name)).forEach((n) => this.active.delete(n));
+				}
 				this.started.add(name);
-				this.run.started(item);
+				this.active.add(name);
+				if (item) {
+					this.run.started(item);
+				}
+				break;
+			case 'pause':
+				this.active.delete(name);
+				break;
+			case 'cont':
+				this.active.add(name);
 				break;
 			case 'pass':
-				this.waiting.delete(name);
-				this.results[item.id] = 'passed';
-				this.run.passed(item, ms);
+			case 'bench':
+				this.result(name, 'passed', ms);
 				break;
 			case 'skip':
-				this.waiting.delete(name);
-				this.results[item.id] = 'skipped';
-				this.run.skipped(item);
+				this.result(name, 'skipped');
 				break;
 			case 'fail':
-				this.failed = true;
-				this.waiting.delete(name);
-				this.results[item.id] = 'failed';
-				this.run.failed(item, failures(this.output.get(name) ?? []).map((f) => this.message(f, item)), ms);
+				this.result(name, 'failed', ms, this.why(name, [...this.failed.keys()]));
 		}
 	}
 
-	// error says that the tests without a result could not run, or did not end.
+	private result(name: string, result: 'passed' | 'skipped' | 'failed', ms?: number, why: Failure[] = []): void {
+		this.active.delete(name);
+		this.waiting.delete(name);
+		if (result === 'failed') {
+			this.failed.set(name, why);
+		}
+		const item = this.itemOf(name);
+		if (!item) {
+			return;
+		}
+		this.results[item.id] = result;
+		if (result === 'failed') {
+			this.run.failed(item, why.map((f) => this.message(f, item)), ms);
+		} else if (result === 'passed') {
+			this.run.passed(item, ms);
+		} else {
+			this.run.skipped(item);
+		}
+	}
+
+	// why returns the messages of a test that failed, or of the program that died with
+	// it. If one in it failed too, that one has them.
+	private why(name: string, failed: string[], text = ''): Failure[] {
+		const own = failures(this.output.get(name) ?? []), last = this.crash?.trim() || text;
+		return own.length > 0 || !last || failed.some((n) => n !== name && includes([name], n)) ? own : [{ text: last }];
+	}
+
+	// fail gives their results to the tests that have none when those of the package
+	// fail and it is not for the build.
+	private fail(): void {
+		const output = (this.output.get('') ?? []).map((e) => e.Output ?? '');
+		const text = output.join('').trim() || 'the tests did not end';
+		if (!output.some((line) => /^(PASS|FAIL)\r?\n?$/.test(line))) {
+			// The program died, for example with a log.Fatal or for the time that it
+			// took, and the tests that were running did not fail before.
+			const list = [...this.active];
+			list.map((name) => [name, this.why(name, list, text)] as const).forEach(([name, why]) => this.result(name, 'failed', undefined, why));
+		}
+		if (this.failed.size === 0 && this.started.size === 0 && this.waiting.size > 0) {
+			this.error({ text });
+		} else if (this.failed.size === 0) {
+			// All of them passed, but a TestMain did not, for example.
+			const { item } = this.selection.pkg;
+			this.results[item.id] = 'errored';
+			this.run.errored(item, this.message({ text }, item));
+		}
+		this.end();
+	}
+
+	// error says that the tests without a result could not run.
 	error(f: Failure): void {
 		for (const [, item] of this.waiting) {
 			this.results[item.id] = 'errored';
@@ -467,20 +653,18 @@ class Report {
 		this.waiting.clear();
 	}
 
-	// end gives a result to the tests that have none. There is no event for the
-	// end of a benchmark, and the other ones did not run, such as an example
-	// without an output.
+	// end gives a result to the tests that have none. There is no event for the end
+	// of a benchmark. The other ones did not run: an example without an output, or a
+	// subtest if the test that it is in failed before it.
 	end(cancelled = false): void {
-		for (const [name, item] of this.waiting) {
-			const passed = !cancelled && this.started.has(name) && name.startsWith('Benchmark');
-			this.results[item.id] = passed ? 'passed' : 'skipped';
-			if (passed) {
-				this.run.passed(item);
+		for (const [name] of [...this.waiting]) {
+			const around = cancelled ? undefined : [...this.failed.keys()].find((n) => includes([n], name) && !runs(this.selection, n));
+			if (around !== undefined) {
+				this.result(name, 'failed', undefined, this.failed.get(around));
 			} else {
-				this.run.skipped(item);
+				this.result(name, !cancelled && this.started.has(name) && isBenchmark(name) ? 'passed' : 'skipped');
 			}
 		}
-		this.waiting.clear();
 	}
 
 	private message(f: Failure, item: vscode.TestItem): vscode.TestMessage {
@@ -502,16 +686,17 @@ function print(run: vscode.TestRun, text: string, item?: vscode.TestItem): void 
 	run.appendOutput(text.replace(/\r?\n/g, '\r\n'), undefined, item);
 }
 
-// goTest runs go test for packages of the same module, and adds to files the
-// coverage if there are any.
-async function goTest(goty: string, run: vscode.TestRun, reports: Report[], token: vscode.CancellationToken, files?: Map<string, Map<string, Block>>): Promise<void> {
-	const { pkg, names, skip } = reports[0].selection;
+// goTest runs goty test for packages of the same module. With blocksOf, it adds
+// their coverage to what it returns for each file.
+async function goTest(goty: string, run: vscode.TestRun, reports: Report[], token: vscode.CancellationToken, blocksOf?: (name: string) => Map<string, Block>): Promise<void> {
+	const { pkg, tests, benchmarks, skip } = reports[0].selection;
 	const { flags, args: own, timeout, env } = settings(pkg);
-	const args = ['test', '-json', ...flags, ...(names ? selection(names) : []), ...skipping(skip)];
-	if (timeout && !names?.some((name) => name.startsWith('Benchmark'))) {
+	const args = ['test', '-json', '-fullpath'];
+	if (timeout && benchmarks.length === 0) {
 		args.push(`-timeout=${timeout}`); // as vscode-go: the benchmarks take what they need
 	}
-	const dir = files && (await fs.promises.mkdtemp(path.join(os.tmpdir(), 'goty-cover-')));
+	args.push(...flags, ...selection(tests, benchmarks), ...skipping(skip));
+	const dir = blocksOf && (await fs.promises.mkdtemp(path.join(os.tmpdir(), 'goty-cover-')));
 	const profile = dir && path.join(dir, 'cover.out');
 	if (profile) {
 		args.push(`-coverprofile=${profile}`);
@@ -525,6 +710,9 @@ async function goTest(goty: string, run: vscode.TestRun, reports: Report[], toke
 		const report = e.Package === undefined ? undefined : byPath.get(e.Package);
 		if (e.ImportPath !== undefined && e.Output !== undefined) {
 			builds.set(e.ImportPath, (builds.get(e.ImportPath) ?? '') + e.Output);
+		}
+		if (token.isCancellationRequested && !e.Test && e.Output === undefined) {
+			return; // it fails because somebody ends it
 		}
 		if (report) {
 			report.event(e, (importPath) => builds.get(importPath));
@@ -541,8 +729,8 @@ async function goTest(goty: string, run: vscode.TestRun, reports: Report[], toke
 				print(run, text);
 			});
 		}
-		if (profile && files) {
-			parseProfile(await fs.promises.readFile(profile, 'utf8').catch(() => ''), files);
+		if (profile && blocksOf) {
+			parseProfile(await fs.promises.readFile(profile, 'utf8').catch(() => ''), blocksOf);
 		}
 	} catch (err) {
 		stderr += String(err);
@@ -562,12 +750,35 @@ async function goTest(goty: string, run: vscode.TestRun, reports: Report[], toke
 }
 
 // spawn runs a command up to its end, and calls line with each line of its
-// output. When token is cancelled, it ends the command and those that it ran.
-function spawn(command: string, args: string[], options: cp.SpawnOptions, token: vscode.CancellationToken, line: (s: string) => void, stderr: (s: string) => void): Promise<void> {
+// output. When token is cancelled, it ends the command and those that it ran. With
+// input, the command reads what others write to the stream that input gets.
+function spawn(
+	command: string,
+	args: string[],
+	options: cp.SpawnOptions,
+	token: vscode.CancellationToken | undefined,
+	line: (s: string) => void,
+	stderr: (s: string) => void,
+	input?: (w: Writable) => void,
+): Promise<void> {
 	return new Promise((resolve, reject) => {
 		// On Unix it has a group of its own, with the program of the tests.
-		const p = cp.spawn(command, args, { ...options, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-		const cancel = token.onCancellationRequested(() => {
+		const p = cp.spawn(command, args, { ...options, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+		p.stdin!.on('error', () => {}); // it ended without reading all
+		if (input) {
+			input(p.stdin!);
+		} else {
+			p.stdin!.end();
+		}
+		let timer: NodeJS.Timeout | undefined;
+		const signal = (name: NodeJS.Signals): void => {
+			try {
+				process.kill(-p.pid!, name);
+			} catch {
+				// it has ended
+			}
+		};
+		const cancel = token?.onCancellationRequested(() => {
 			if (p.pid === undefined) {
 				return;
 			}
@@ -575,12 +786,13 @@ function spawn(command: string, args: string[], options: cp.SpawnOptions, token:
 				cp.spawn('taskkill', ['/pid', String(p.pid), '/T', '/F']).on('error', () => p.kill());
 				return;
 			}
-			try {
-				process.kill(-p.pid, 'SIGKILL');
-			} catch {
-				// it has ended
-			}
+			signal('SIGINT'); // so that go removes its temporary files
+			timer = setTimeout(() => signal('SIGKILL'), 5000);
 		});
+		const close = (): void => {
+			clearTimeout(timer);
+			cancel?.dispose();
+		};
 		let rest = '';
 		p.stdout!.setEncoding('utf8').on('data', (text: string) => {
 			const lines = (rest + text).split('\n');
@@ -589,11 +801,11 @@ function spawn(command: string, args: string[], options: cp.SpawnOptions, token:
 		});
 		p.stderr!.setEncoding('utf8').on('data', stderr);
 		p.on('error', (err) => {
-			cancel.dispose();
+			close();
 			reject(err);
 		});
 		p.on('close', () => {
-			cancel.dispose();
+			close();
 			if (rest) {
 				line(rest);
 			}
@@ -635,72 +847,118 @@ function settings(pkg: Package): { flags: string[]; args: string[]; timeout?: st
 
 // debug runs the tests of a package with the debugger of vscode-go, up to the
 // end of the session. GoDebugConfigurationProvider makes it build with goty.
-async function debug(run: vscode.TestRun, report: Report, token: vscode.CancellationToken): Promise<void> {
+async function debug(goty: string, run: vscode.TestRun, report: Report, token: vscode.CancellationToken): Promise<void> {
 	if (!vscode.extensions.getExtension('golang.go')) {
 		const message = 'To debug, Goty needs the Go extension (golang.go), whose debugger is Delve.';
 		void vscode.window.showErrorMessage(`Goty: ${message}`);
 		report.error({ text: message });
 		return;
 	}
-	const { pkg, names, skip } = report.selection;
+	const { pkg, tests, benchmarks, skip } = report.selection;
 	const { flags, args, env } = settings(pkg);
-	const id = `${Date.now()} ${pkg.path}`;
-	const text = new TextEvents(pkg.path);
-	let rest = '', all = '';
+	const id = `${Date.now()} ${pkg.item.id}`;
+	let output = '', launched = false, problem: string | undefined;
 	let session: vscode.DebugSession | undefined;
 	let ended = (): void => {};
 	const end = new Promise<void>((resolve) => (ended = resolve));
 	const isOurs = (s: vscode.DebugSession): boolean => s.configuration.gotyTests === id;
+	const stop = (): void => {
+		if (session) { // without one, this would stop those of others
+			void vscode.debug.stopDebugging(session);
+		}
+	};
+
+	// go test -json runs the tests with -test.v=test2json, and this command, which is
+	// part of go, makes the events of what they print.
+	let events: Writable | undefined;
+	const reading = spawn(
+		goty,
+		['tool', 'test2json', '-p', pkg.path, '-t'],
+		{ cwd: pkg.root, env },
+		undefined,
+		(line) => {
+			const e = parseEvent(line);
+			if (e.Test || e.Output !== undefined) { // the program can fail after the last PASS
+				report.event(e);
+			}
+		},
+		(text) => print(run, text),
+		(w) => (events = w),
+	);
+	reading.catch(() => {}); // it is for later
+
 	const listeners = [
 		vscode.debug.registerDebugAdapterTrackerFactory('go', {
-			createDebugAdapterTracker: (s) =>
-				!isOurs(s) ? undefined : {
+			createDebugAdapterTracker: (s) => {
+				if (!isOurs(s)) {
+					return undefined;
+				}
+				return {
 					onDidSendMessage: (m) => {
-						if (m.type !== 'event' || m.event !== 'output' || typeof m.body?.output !== 'string') {
-							return;
+						if (m.type === 'event' && m.event === 'output' && typeof m.body?.output === 'string') {
+							output += m.body.output;
+							if (launched && m.body.category !== 'console') { // what Delve says is not of the program
+								events?.write(m.body.output);
+							}
+							m.body.output = m.body.output.replace(/[\x0e\x0f\x16]/g, ''); // the marks of test2json
+						} else if (m.type === 'response' && m.command === 'initialize') {
+							session = s; // it cannot stop before this
+							if (token.isCancellationRequested) {
+								stop();
+							}
+						} else if (m.type === 'event' && m.event === 'initialized') {
+							launched = true; // it is built
+						} else if (m.type === 'response' && m.command === 'launch' && m.success === false) {
+							problem = String(m.body?.error?.format ?? m.message);
 						}
-						all += m.body.output;
-						const lines = (rest + m.body.output).split(/\r?\n/);
-						rest = lines.pop()!;
-						lines.flatMap((line) => text.parse(line)).forEach((e) => report.event(e, () => undefined));
 					},
-				},
-		}),
-		vscode.debug.onDidStartDebugSession((s) => {
-			if (isOurs(s)) {
-				session = s;
-			}
+				};
+			},
 		}),
 		vscode.debug.onDidTerminateDebugSession((s) => {
 			if (isOurs(s)) {
 				ended();
 			}
 		}),
-		token.onCancellationRequested(() => {
-			void vscode.debug.stopDebugging(session);
-			ended();
-		}),
+		token.onCancellationRequested(stop),
 	];
 	try {
 		const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(pkg.dir));
 		const config: vscode.DebugConfiguration = {
 			type: 'go',
 			request: 'launch',
-			name: `Debug ${names?.join(', ') ?? pkg.path}`,
+			name: `Debug ${[...(tests ?? [pkg.path]), ...benchmarks].join(', ')}`,
 			mode: 'test',
 			program: pkg.dir,
-			args: ['-test.v', ...(names ? selection(names, 'test.') : []), ...skipping(skip, 'test.'), ...args],
+			args: ['-test.v=test2json', '-test.fullpath', ...selection(tests, benchmarks, 'test.'), ...skipping(skip, 'test.'), ...args],
 			env: Object.fromEntries(Object.entries(env).filter(([name, value]) => process.env[name] !== value)),
 			gotyTests: id,
 			buildFlags: flags.join(' '),
 		};
 		if (await vscode.debug.startDebugging(folder, config, { testRun: run })) {
 			await end;
+		} else {
+			problem ??= 'the debugger did not start';
 		}
-		if (!token.isCancellationRequested && !/^(=== RUN|PASS|FAIL)/m.test(all)) {
-			report.error({ ...buildFailure(all), text: all.trim() || 'the debugger did not start' });
+		events?.end();
+		await reading;
+		// Delve says how the program ended, if nobody stopped it before.
+		const status = /^Process \d+ has exited with status (-?\d+)/m.exec(output)?.[1];
+		if (token.isCancellationRequested) {
+			return;
+		}
+		if (problem !== undefined) {
+			const failure = buildFailure(output);
+			report.error({ ...failure, text: failure.line === undefined ? `${problem}\n${output}`.trim() : failure.text });
+		} else if (status !== undefined) {
+			report.event({ Action: status === '0' ? 'pass' : 'fail' });
+		}
+	} catch (err) {
+		if (!token.isCancellationRequested) {
+			report.error({ text: String(err) });
 		}
 	} finally {
+		events?.end();
 		listeners.forEach((l) => l.dispose());
 	}
 }

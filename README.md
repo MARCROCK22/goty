@@ -381,16 +381,19 @@ code --install-extension goty.vsix
 - Tests: "run test" and "debug test" over each test, example, benchmark and
   subtest whose name is a constant, the icons beside them, and the Testing view,
   in `_test.go` and `_test.gty` files. They run `goty test`, and "Run with
-  Coverage" colors the `.gty` files. They follow the settings of
-  vscode-go for its own (`go.testFlags`, `go.testTags`, `go.testTimeout`,
-  `go.testEnvVars`, `go.testEnvFile`, and `"go.enableCodeLens": {"runtest": false}`
-  to have no buttons over the tests), which finds no tests without its language
-  server. Only "debug" needs vscode-go. For its other commands and tasks, such as
-  "Go: Test Package", the workspace settings get
-  `"go.alternateTools": {"go": "goty"}` too, if vscode-go can find `goty`
-  (in PATH or `GOBIN`) and there is no other `go` there; and
-  `"go.testExplorer.enable": false`. The first time, those commands use goty after
-  a reload of the window.
+  Coverage" colors the `.gty` files. Only "debug" needs vscode-go. They follow the
+  settings that it has for its own tests: `go.testFlags`, `go.testTags`,
+  `go.testTimeout`, `go.testEnvVars`, `go.testEnvFile`, and
+  `"go.enableCodeLens": {"runtest": false}` to have no buttons over the tests. To
+  see those of files with a build tag, gopls needs it too:
+  `"gopls": {"build.buildFlags": ["-tags=integration"]}`.
+- vscode-go finds no tests without its language server, so its part of the Testing
+  view is turned off in the workspace settings (`"go.testExplorer.enable": false`).
+  They also get `"go.alternateTools": {"go": "goty"}`, if `goty` is in PATH or
+  `GOBIN`, where vscode-go looks for it. With that, its tasks, and its commands for
+  whole packages, such as "Go: Test Package", run goty (the first time, after a
+  reload of the window). For somebody who opens the project without goty, vscode-go
+  may find no `go` then: to keep the `go` of always, write `{"go": "go"}` there.
 - Debugging, with vscode-go and Delve: a normal launch configuration of
   vscode-go (`"type": "go"`) builds with goty. The extension puts first in
   Delve's PATH a directory of its own with a `go` that is goty (a link; a copy on

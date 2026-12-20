@@ -42,7 +42,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ test
 			}),
 		),
 	);
-	await turnOffGoLanguageServer();
+	try {
+		await turnOffGoLanguageServer();
+	} catch (err) {
+		// The file of the settings cannot be written, for example.
+		void vscode.window.showWarningMessage(`Goty: could not change the settings of the workspace for the Go extension: ${String(err)}`);
+	}
 	await startClient();
 	void tests.refresh();
 	return { tests };
@@ -204,8 +209,13 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	}
 	if (serves) {
 		await go.update('useLanguageServer', false, vscode.ConfigurationTarget.Workspace);
-		void vscode.window.showInformationMessage(
-			"Goty: turned off the Go extension's language server (go.useLanguageServer) and its checks on save in this workspace; goty-lsp serves the .go and .gty files, and Goty has the tests.",
-		);
+	}
+	const changes = [
+		...(serves ? ["turned off the Go extension's language server (go.useLanguageServer) and its checks on save, as goty-lsp serves the .go and .gty files"] : []),
+		...(explores ? ['turned off its tests (go.testExplorer.enable), as Goty has them'] : []),
+		...(runsGo ? ['made its commands run goty (go.alternateTools)'] : []),
+	];
+	if (changes.length > 0) {
+		void vscode.window.showInformationMessage(`Goty, in the settings of this workspace: ${changes.join('; ')}.`);
 	}
 }

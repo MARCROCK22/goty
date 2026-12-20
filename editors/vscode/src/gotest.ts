@@ -18,14 +18,16 @@ function pattern(names: string[]): string {
 	return names.map((name) => name.split('/').map(element).join('/')).join('|');
 }
 
-const isBenchmark = (name: string): boolean => name.startsWith('Benchmark');
+export const isBenchmark = (name: string): boolean => name.startsWith('Benchmark');
 
-// selection returns the flags for a run of only the tests and benchmarks with
-// these names, such as TestPort or TestPort/zero. In a program of tests, the
-// flags begin with "test.".
-export function selection(names: string[], prefix = ''): string[] {
-	const tests = names.filter((name) => !isBenchmark(name)), benchmarks = names.filter(isBenchmark);
-	const flags = [`-${prefix}run=${tests.length > 0 ? pattern(tests) : '^$'}`];
+// selection returns the flags for a run of the tests with these names, such as
+// TestPort or TestPort/zero, or of all of them if tests is undefined, and of these
+// benchmarks. In a program of tests, the flags begin with "test.".
+export function selection(tests: string[] | undefined, benchmarks: string[], prefix = ''): string[] {
+	const flags: string[] = [];
+	if (tests) {
+		flags.push(`-${prefix}run=${tests.length > 0 ? pattern(tests) : '^$'}`);
+	}
 	if (benchmarks.length > 0) {
 		flags.push(`-${prefix}bench=${pattern(benchmarks)}`);
 	}
@@ -58,38 +60,6 @@ export function parseEvent(line: string): TestEvent {
 	return { Action: 'output', Output: `${line}\n` };
 }
 
-// A TextEvents makes the events of the output of a program of tests with
-// -test.v, as that of the debugger, which has no JSON.
-export class TextEvents {
-	private test: string | undefined;
-
-	constructor(private readonly pkg: string) {}
-
-	parse(line: string): TestEvent[] {
-		const output: TestEvent = { Action: 'output', Package: this.pkg, Test: this.test, Output: `${line}\n` };
-		let m = /^=== (RUN|CONT|NAME|PAUSE) +(\S+)$/.exec(line);
-		if (m) {
-			this.test = output.Test = m[1] === 'PAUSE' ? undefined : m[2];
-			output.OutputType = 'frame';
-			return m[1] === 'RUN' ? [{ ...output, Action: 'run', Output: undefined, OutputType: undefined }, output] : [output];
-		}
-		m = /^ *--- (PASS|FAIL|SKIP): (\S+) \((\d+\.\d+)s\)$/.exec(line);
-		if (m) {
-			output.Test = m[2];
-			output.OutputType = 'frame';
-			return [output, { Action: m[1].toLowerCase(), Package: this.pkg, Test: m[2], Elapsed: Number(m[3]) }];
-		}
-		if (/^(PASS|FAIL)$/.test(line)) {
-			this.test = undefined;
-			return [{ ...output, Test: undefined }, { Action: line.toLowerCase(), Package: this.pkg }];
-		}
-		if (this.test && /^ +\S+\.\w+:\d+: /.test(line)) {
-			output.OutputType = 'error'; // or a log: there is no difference
-		}
-		return [output];
-	}
-}
-
 // A Failure is a message of a test, and the place in the code that it begins
 // with, if it does.
 export interface Failure {
@@ -113,13 +83,18 @@ export function failures(events: TestEvent[]): Failure[] {
 	for (const f of list) {
 		f.text = f.text.trimEnd();
 	}
-	if (list.length > 0) {
-		return list;
+	// A panic has no mark: it can come after an error. A benchmark prints its name.
+	const rest = events.filter((e) => e.OutputType !== 'frame').map((e) => e.Output ?? '').filter((line) => !/^Benchmark\S*\s*$/.test(line));
+	const text = rest.slice(list.length > 0 ? rest.findIndex(isCrash) : 0).join('').trim();
+	if (text && (list.length === 0 || rest.some(isCrash))) {
+		list.push({ text });
 	}
-	// A panic, for example.
-	const text = events.filter((e) => e.OutputType !== 'frame').map((e) => e.Output ?? '').join('').trim();
-	return text ? [{ text }] : [];
+	return list;
 }
+
+// isCrash reports whether a line of output is the first one of what a program
+// prints when it dies.
+export const isCrash = (line: string): boolean => /^(panic|fatal error): /.test(line);
 
 // buildFailure returns why a package does not build, from the output of the
 // build: its place is that of the first error.
@@ -139,20 +114,18 @@ export interface Block {
 	count: number;
 }
 
-// parseProfile adds to files the blocks of a coverage profile. The names of the
-// files have the import path of their package. A block can be in the profile
-// several times, one for each package that was tested.
-export function parseProfile(profile: string, files: Map<string, Map<string, Block>>): void {
+// parseProfile adds the blocks of a coverage profile to the ones of each file,
+// which blocksOf returns for its name: that of the file in its package, as
+// example.com/m/p/name.gty. A block can be in the profile several times, one for
+// each package that was tested.
+export function parseProfile(profile: string, blocksOf: (name: string) => Map<string, Block>): void {
 	for (const line of profile.split('\n')) {
 		const m = /^(.+):(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)\r?$/.exec(line);
 		if (!m) {
 			continue; // the mode
 		}
 		const [startLine, startColumn, endLine, endColumn, statements, count] = m.slice(2).map(Number);
-		let blocks = files.get(m[1]);
-		if (!blocks) {
-			files.set(m[1], (blocks = new Map()));
-		}
+		const blocks = blocksOf(m[1]);
 		const key = `${startLine}.${startColumn},${endLine}.${endColumn}`;
 		const block = blocks.get(key);
 		if (block) {

@@ -1,0 +1,33 @@
+package dies
+
+import (
+	"fmt"
+	"log"
+	"testing"
+)
+
+func TestBefore(t *testing.T) { fmt.Print("without a line break") }
+
+func TestSetup(t *testing.T) {
+	t.Fatal("there is no server")
+	t.Run("sub", func(t *testing.T) {})
+}
+
+func TestDies(t *testing.T) {
+	t.Run("in", func(t *testing.T) { log.Fatal("no more") })
+}
+
+func TestAfter(t *testing.T) {}
+
+func BenchmarkGood(b *testing.B) {
+	for b.Loop() {
+	}
+}
+
+func BenchmarkLate(b *testing.B) {
+	for i := range b.N {
+		if i == 50 {
+			b.Fatal("too many")
+		}
+	}
+}
