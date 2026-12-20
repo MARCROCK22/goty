@@ -1,0 +1,24 @@
+# The methods of an enum with flags do not need names that the file gives to others.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import tmp1 "strings"
+
+@[flag, json]
+enum _mode uint8 { Read, Write }
+
+func main() {
+	println(tmp1.ToUpper((_mode.Read | _mode.Write).String()))
+}
+-- other.go --
+package main
+
+// The translation of the enum does not use it.
+type int64 = int32
+-- want/stderr --
+READ|WRITE

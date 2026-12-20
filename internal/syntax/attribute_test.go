@@ -118,6 +118,8 @@ func TestFormatEnumAttributes(t *testing.T) {
 		{"@[flag] /* a */ enum Perm { Read }", "@[flag] /* a */\nenum Perm { Read }"},
 		{"type A int\n@[flag]\nenum Perm { Read }\n@[flag]\nenum B { Read }", "type A int\n\n@[flag]\nenum Perm { Read }\n\n@[flag]\nenum B { Read }"},
 		{"enum E { A   @[json:\"a\"],B, C=1 @[ x ] }", "enum E { A @[json: \"a\"], B, C = 1 @[x] }"},
+		{"enum E { A /* a */, Bad @[json: \"b\"], C = 1 /* c */,\nD }",
+			"enum E {\n\tA       /* a */\n\tBad     @[json: \"b\"]\n\tC   = 1 /* c */\n\tD\n}"},
 		{"enum E {\nAdmin @[json: \"admin\"]\nMe @[json:\"me\"]\nGuest\n}", "enum E {\n\tAdmin @[json: \"admin\"]\n\tMe    @[json: \"me\"]\n\tGuest\n}"},
 		{"enum E {\nAdmin = 1 @[json: \"admin\"] // a\nMe = 20 // b\nGuest // c\nX @[y] // d\n}", "enum E {\n\tAdmin = 1  @[json: \"admin\"] // a\n\tMe    = 20                  // b\n\tGuest                       // c\n\tX          @[y]             // d\n}"},
 		{"enum E {\n\t// Doc.\n\tA @[a]\n\n\t// Doc.\n\tBcd @[b]\n}", "enum E {\n\t// Doc.\n\tA @[a]\n\n\t// Doc.\n\tBcd @[b]\n}"},

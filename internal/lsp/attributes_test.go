@@ -144,6 +144,12 @@ func TestGoplsAttributes(t *testing.T) {
 			t.Errorf("rename at %s: %q", c.mark, got)
 		}
 	}
+	// Only the translation declares it.
+	params := s.params(name, "p.Ha|s(")
+	params["newName"] = "Contains"
+	if m := s.request("textDocument/rename", params); !strings.Contains(string(m.Error), "goty-lsp cannot rename Has: it is a method that the enum has without declaring it") {
+		t.Errorf("rename of Has: %s, %s", m.Result, m.Error)
+	}
 	if got := s.format(name); len(got) > 0 {
 		t.Errorf("format: %q", got)
 	}

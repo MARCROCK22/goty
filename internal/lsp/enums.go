@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/load"
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -354,4 +355,18 @@ func (t *translation) declared(r textRange, enc encoding) textRange {
 		}
 	}
 	return r
+}
+
+// isGiven reports whether the name at r in gopls's text is that of a method that only the
+// translation of an enum declares, for the enum.
+func (t *translation) isGiven(r textRange, enc encoding) bool {
+	decl := t.declared(r, enc)
+	if decl == r || t.file == nil || t.file.AST == nil {
+		return false
+	}
+	name, _ := t.out.slice(decl, enc)
+	return slices.ContainsFunc(t.file.AST.Decls, func(d ast.Decl) bool {
+		enum, ok := d.(*ast.EnumDecl) // the variants of one with data have the methods of the source
+		return ok && enum.Name.Name == string(name) && !enum.HasData()
+	})
 }

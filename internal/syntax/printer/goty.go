@@ -507,7 +507,11 @@ func (p *printer) enumDecl(d *ast.EnumDecl) {
 		p.setComment(v.Doc)
 		p.recordLine(&line)
 		p.variant(v, vtab)
-		if v.Comment != nil {
+		next := d.Rbrace
+		if i+1 < len(d.Variants) {
+			next = d.Variants[i+1].Pos()
+		}
+		if v.Comment != nil || p.hasLineComment(v.End(), next) {
 			if v.Value == nil && v.Attrs == nil {
 				p.print(vtab)
 			}
@@ -521,6 +525,13 @@ func (p *printer) enumDecl(d *ast.EnumDecl) {
 	p.print(unindent, formfeed)
 	p.setPos(d.Rbrace)
 	p.print(token.RBRACE)
+}
+
+// hasLineComment reports whether the next comment is between from and to, in the line of the
+// first: it will be in the column of the line comments, also if it is before a separator.
+func (p *printer) hasLineComment(from, to token.Pos) bool {
+	c := p.comment
+	return c != nil && from <= c.Pos() && c.End() <= to && p.lineFor(c.Pos()) == p.lineFor(from)
 }
 
 // hasAttributes reports whether d is an enum with attributes, which come before it as

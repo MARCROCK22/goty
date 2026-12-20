@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"cmp"
+	"fmt"
 	"go/constant"
 	"go/token"
 	"go/version"
@@ -55,6 +56,7 @@ type edit struct {
 	missing ast.Expr
 	// comments are those inside it, if the translation has them.
 	comments []comment
+	lost     string // see lostComments
 }
 
 // inspectDefaults looks for default values in f, a parameter of the function
@@ -64,12 +66,53 @@ func (l *lowerer) inspectDefaults(stack []ast.Node, f *ast.Field) {
 		return
 	}
 	l.needTypes()
-	l.defaults.edits = append(l.defaults.edits, edit{span: span{f.Type.End(), f.Default.Value.End()}})
+	l.defaults.edits = append(l.defaults.edits, l.removed(f.Type.End(), f.Default.Value.End()))
 	i := slices.IndexFunc(stack, func(n ast.Node) bool { _, ok := n.(*ast.FuncDecl); return ok })
 	if i < 0 || !l.canHaveNames(f.Default.Value) { // the first one is an error
 		return
 	}
 	l.useDefault(stack[i].(*ast.FuncDecl), f)
+}
+
+// removed returns the edit that removes what is between from and to, but its comments.
+func (l *lowerer) removed(from, to token.Pos) edit {
+	return edit{span: span{from, to}, lost: l.lostComments(from, to)}
+}
+
+// lostComments returns the comments from from to to, which are in something that the
+// translation does not have, such as the attributes of a field. Each one is between "/*" and
+// "*/", in one line, so that any code can follow. Only an exported translation has them.
+func (l *lowerer) lostComments(from, to token.Pos) string {
+	if l.mode != Plain {
+		return ""
+	}
+	text := string(l.Src[l.offset(from):l.offset(to)])
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		begin, end := text[i:i+1], ""
+		switch {
+		case strings.HasPrefix(text[i:], "//"):
+			begin, end = "//", "\n"
+		case strings.HasPrefix(text[i:], "/*"):
+			begin, end = "/*", "*/"
+		case begin == `"`, begin == "`", begin == "'":
+			end = begin
+		}
+		i += len(begin)
+		start := i
+		for i < len(text) && end != "" && !strings.HasPrefix(text[i:], end) {
+			if text[i] == '\\' && (begin == `"` || begin == "'") {
+				i++
+			}
+			i++
+		}
+		i = min(i, len(text))
+		if begin == "//" || begin == "/*" {
+			fmt.Fprintf(&b, " /* %s */", strings.ReplaceAll(strings.Join(strings.Fields(text[start:i]), " "), "*/", "* /"))
+		}
+		i = min(i+len(end), len(text))
+	}
+	return b.String()
 }
 
 // useDefault records that d has f, whose default value has names.
@@ -140,6 +183,9 @@ func (l *lowerer) edited(e edit) code {
 	end := l.rest(e.missing)
 	for _, c := range e.comments {
 		end = append(append(end, l.source(c.from, c.to)...), gen(" ", l.offset(c.to))...)
+	}
+	if e.lost != "" {
+		end = append(end, gen(e.lost, l.offset(e.to))...)
 	}
 	if e.values == nil {
 		return end

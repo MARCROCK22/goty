@@ -427,6 +427,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 	if w.badName != "" {
 		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
 	}
+	if w.given != "" {
+		return nil, fmt.Errorf("goty-lsp cannot rename %s: it is a method that the enum has without declaring it", w.given)
+	}
 	if err := w.refusal(); err != nil {
 		return nil, err
 	}
