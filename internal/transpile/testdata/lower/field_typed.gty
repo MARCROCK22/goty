@@ -129,3 +129,16 @@ func local() {
 		fmt.Println(more{})
 	}
 }
+
+// A comment next to what Go does not have stays in the code.
+type commented struct {
+	a int/* 1 */ @[required]                                // two
+	b int/* 3 */ `db:"b"` /* 4 */ @[ /* 5 */ required /* 6 */] // seven
+	c int                                                   @[ // eight
+		required, // nine
+	] // ten
+	d       int/* 11 */ = /* 12 */ 2 // thirteen
+	e, f, g int
+}
+
+func comments(a int, b int /* 1 */ = /* 2 */ 1 /* 3 */, c string = "/* no */" /* 4 */) {}

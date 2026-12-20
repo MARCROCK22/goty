@@ -1,0 +1,67 @@
+# The attributes of enums that cannot be where they are.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+@[flag]
+@[json]
+enum E { A }
+-- b/b.gty --
+package b
+
+@[flag]
+type E int
+-- c/c.gty --
+package c
+
+enum E {
+	@[json: "a"]
+	A
+}
+-- d/d.gty --
+package d
+
+@[json]
+enum E {
+	A @[json: "a"] = 1
+}
+-- e/e.gty --
+package e
+
+func f() {
+	@[json]
+	enum E { A }
+}
+-- f/f.gty --
+package f
+
+@[json]
+enum E {
+	A @[json: "a"] @[json: "b"]
+}
+-- g/g.gty --
+package g
+
+@[json
+enum E { A }
+-- h/h.gty --
+package h
+
+func f() {
+	@[json]
+	x := 1
+}
+-- match/stderr --
+^a/a\.gty:4:1: syntax error: all the attributes of an enum must be in one list: @\[a, b\]$
+^b/b\.gty:3:1: syntax error: attributes must come before an enum, or after a field or a variant, on its line$
+^c/c\.gty:4:2: syntax error: attributes must come after the variant, on its line$
+^d/d\.gty:5:17: syntax error: the value of a variant must come before its attributes$
+^e/e\.gty:5:2: syntax error: enums can only be declared outside functions$
+^f/f\.gty:5:17: syntax error: all the attributes of a variant must be in one list: @\[a, b\]$
+^g/g\.gty:3:7: syntax error: missing ',' or \] before newline in a list of attributes$
+^h/h\.gty:4:2: syntax error: attributes must come before an enum, or after a field or a variant, on its line$

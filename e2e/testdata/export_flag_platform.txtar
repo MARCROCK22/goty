@@ -1,0 +1,40 @@
+# The exported methods of an enum with flags, and the flags after one with a value, are for
+# the values of one platform. goty export says which values come from a file that others do
+# not have.
+env GOOS=linux
+env GOARCH=amd64
+env CGO_ENABLED=0
+goty export .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- base_linux.go --
+package m
+
+const Base = 1
+-- base_windows.gty --
+package m
+
+const Base = 8
+-- m.gty --
+package m
+
+const more = 16
+
+@[flag]
+enum Mode { A = Base, B, C = more, D, AB = Mode.A | Mode.B }
+
+// Plain has the value of each variant, as a constant has it.
+enum Plain { X = Base, Y = 100 }
+-- m_linux.gty --
+package m
+
+@[flag]
+enum Linux { A = Base, B }
+-- want/stdout --
+base_windows.go
+m.go
+m_linux.go
+-- want/stderr --
+goty: m.gty:6:17: the value of the flag A of Mode comes from base_linux.go, which is not for windows/amd64: if it is another one there, declare the enum in a file for each platform

@@ -457,9 +457,14 @@ func (p *printer) patternVar(x *ast.PatternVar) {
 type arrow struct{}
 
 // enumDecl prints the declaration of an enum: on one line if it is on one line
-// in the source, otherwise with each variant on a line of its own.
+// in the source, otherwise with each variant on a line of its own. Its attributes have
+// their own line.
 func (p *printer) enumDecl(d *ast.EnumDecl) {
 	p.setComment(d.Doc)
+	if d.Attrs != nil {
+		p.attributes(d.Attrs)
+		p.print(formfeed)
+	}
 	p.setPos(d.Enum)
 	p.print("enum", blank)
 	p.expr(d.Name)
@@ -493,6 +498,7 @@ func (p *printer) enumDecl(d *ast.EnumDecl) {
 	}
 
 	p.print(indent, formfeed)
+	hasAttrs := slices.ContainsFunc(d.Variants, func(v *ast.Variant) bool { return v.Attrs != nil })
 	var line int
 	for i, v := range d.Variants {
 		if i > 0 {
@@ -501,8 +507,15 @@ func (p *printer) enumDecl(d *ast.EnumDecl) {
 		p.setComment(v.Doc)
 		p.recordLine(&line)
 		p.variant(v, vtab)
-		if v.Comment != nil {
-			if v.Value == nil {
+		next := d.Rbrace
+		if i+1 < len(d.Variants) {
+			next = d.Variants[i+1].Pos()
+		}
+		if v.Comment != nil || p.hasLineComment(v.End(), next) {
+			if v.Value == nil && v.Attrs == nil {
+				p.print(vtab)
+			}
+			if hasAttrs && v.Attrs == nil {
 				p.print(vtab)
 			}
 			p.print(vtab)
@@ -514,8 +527,23 @@ func (p *printer) enumDecl(d *ast.EnumDecl) {
 	p.print(token.RBRACE)
 }
 
+// hasLineComment reports whether the next comment is between from and to, in the line of the
+// first: it will be in the column of the line comments, also if it is before a separator.
+func (p *printer) hasLineComment(from, to token.Pos) bool {
+	c := p.comment
+	return c != nil && from <= c.Pos() && c.End() <= to && p.lineFor(c.Pos()) == p.lineFor(from)
+}
+
+// hasAttributes reports whether d is an enum with attributes, which come before it as
+// its documentation.
+func hasAttributes(d ast.Decl) bool {
+	enum, ok := d.(*ast.EnumDecl)
+	return ok && enum.Attrs != nil
+}
+
 // variant prints a variant of an enum, without its comments. sep is the space
-// before the "=", which are aligned if each variant is on its line.
+// before the "=" and before the attributes, which are aligned if each variant is on
+// its line.
 func (p *printer) variant(v *ast.Variant, sep whiteSpace) {
 	p.setPos(v.Pos())
 	p.expr(v.Name)
@@ -527,6 +555,13 @@ func (p *printer) variant(v *ast.Variant, sep whiteSpace) {
 		p.setPos(v.Assign)
 		p.print(token.ASSIGN, blank)
 		p.expr(v.Value)
+	}
+	if v.Attrs != nil {
+		if v.Value == nil && sep == vtab {
+			p.print(sep)
+		}
+		p.print(sep)
+		p.attributes(v.Attrs)
 	}
 }
 

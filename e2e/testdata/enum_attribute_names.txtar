@@ -1,0 +1,48 @@
+# The methods of an enum do not mix their names with those of the file.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package main
+
+import (
+	"encoding/json"
+	names "fmt"
+	rest "strconv"
+	name "strings"
+)
+
+@[flag, json]
+enum flags { X, Y }
+
+@[flag, json]
+enum text { X, Y }
+
+@[flag, json]
+enum n { X, Y }
+
+func show[T any](v T) {
+	data, err := json.Marshal(v)
+	names.Println(string(data), err, v)
+	var back T
+	err = json.Unmarshal(data, &back)
+	names.Println(back, err)
+}
+
+func main() {
+	show(flags.X | flags.Y)
+	show(text.Y)
+	show(n.X | n.Y)
+	show(name.ToUpper(rest.Itoa(12)))
+}
+-- want/stdout --
+"X|Y" <nil> X|Y
+X|Y <nil>
+"Y" <nil> Y
+Y <nil>
+"X|Y" <nil> X|Y
+X|Y <nil>
+"12" <nil> 12
+12 <nil>

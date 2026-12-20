@@ -605,6 +605,13 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	if found == nil {
 		return
 	}
+	if enum := m.x.enum; enum != nil && enum.flag {
+		if check.Missing != nil {
+			check.Missing[e] = []string{"_"}
+		}
+		check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing _, since a value of %s can have several flags", enum.obj.name)
+		return
+	}
 	var missing, patterns []string
 	for _, row := range found {
 		v := row[0]
@@ -707,9 +714,13 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 }
 
 // options returns all the values of the type typ, with any data, or nil if that
-// is not possible: if it is not an enum or a boolean.
+// is not possible: if it is not an enum or a boolean, or it is one of flags, whose
+// values can have several.
 func (s *search) options(typ Type) []*values {
 	if enum := EnumOf(typ); enum != nil {
+		if enum.flag {
+			return nil
+		}
 		list := make([]*values, 0, len(enum.variants))
 		for _, v := range enum.variants {
 			c, _ := v.obj.(*Const)

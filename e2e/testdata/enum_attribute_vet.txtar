@@ -1,0 +1,19 @@
+# go vet has nothing to say about the code of the attributes of enums.
+goty vet ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.gty --
+package m
+
+@[flag, json]
+enum Perm uint8 { Read, Write @[json: "w"], Both = Perm.Read | Perm.Write }
+
+@[json]
+enum Role { Admin, Guest @[json: "g"] }
+
+@[flag]
+enum fmt { A }
+
+var _ = fmt.A.Has(fmt.A)

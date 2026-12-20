@@ -120,6 +120,21 @@ suite('goty', () => {
 			['return f is figure.Blank || m is Step(', 'of', 'variable.parameter.go'],
 			['return f is figure.Blank || m is Step(of, count ', 'int', 'storage.type.numeric.go'],
 			['return f is figure.Blank || m is Step(of, count int) && ', 'count', 'variable.other.go'],
+			['// What somebody can do. ', '@[', 'punctuation.definition.attribute.begin.gty'],
+			['// What somebody can do. @[', 'flag', 'entity.other.attribute-name.gty'],
+			['// What somebody can do. @[flag, ', 'json', 'entity.other.attribute-name.gty'],
+			['@[flag, json] ', 'enum', 'keyword.enum.gty'],
+			['@[flag, json] enum ', 'right', 'entity.name.type.gty'],
+			['Look = 1 << 0 @[', 'json', 'entity.other.attribute-name.gty'],
+			['Look = 1 << 0 @[json: "', 'look', 'string.quoted.double.go'],
+			['Look = 1 << 0 @[json: "look"] ', '//', 'punctuation.definition.comment.go'],
+			['Touch Break @[', 'json', 'entity.other.attribute-name.gty'],
+			['Touch Break @[json: `', 'break', 'string.quoted.raw.go'],
+			['Touch Break @[json: `break`] } ', '@[', 'punctuation.definition.attribute.begin.gty'],
+			['Touch Break @[json: `break`] } @[json] ', 'enum', 'keyword.enum.gty'],
+			['Touch Break @[json: `break`] } @[json] enum ', 'place', 'entity.name.type.gty'],
+			['enum place { Inside, Outside @[', 'json', 'entity.other.attribute-name.gty'],
+			['enum place { Inside, Outside @[json: "out"] } ', 'var', 'keyword.var.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

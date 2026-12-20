@@ -1,0 +1,63 @@
+// Flags has an enum whose variants are flags: each one is a bit, so that a value can
+// have several.
+package main
+
+import "fmt"
+
+@[flag]
+enum Style int {
+	Bold
+	Italic
+	Underline
+	Strike
+
+	// The others can be in the value of one, and zero can have a name too.
+	Link  = Style.Bold | Style.Underline
+	Plain = 0
+}
+
+// mark writes text with a style, as Markdown does.
+func (s Style) mark(text string) string {
+	if s.Has(Style.Bold) {
+		text = $"**{text}**"
+	}
+	if s.Has(Style.Italic) {
+		text = $"_{text}_"
+	}
+	return if s.Has(Style.Strike) { $"~~{text}~~" } else { text }
+}
+
+// about says what it knows of a style. The whole value is what match compares, and there
+// are more values than variants.
+func about(s Style) string {
+	return match s {
+		Plain                  => "without marks",
+		Bold                   => "only bold",
+		Link                   => "as a link",
+		_ if s.Has(Style.Link) => "a link with more",
+		_                      => "another one",
+	}
+}
+
+func main() {
+	for _, s := range []Style{Style.Plain, Style.Bold, Style.Bold | Style.Italic, Style.Link, Style.Link | Style.Strike} {
+		fmt.Printf("%-21v %2d  %-16s %s\n", s, int(s), about(s), s.mark("goty"))
+	}
+
+	s := Style.Bold
+	s |= Style.Italic // add one
+	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Bold)
+	s &^= Style.Bold // and take one out
+	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Italic)
+	fmt.Println(Style(16), Style.Bold|16) // a bit that is none of them
+}
+
+// Output:
+// Plain                  0  without marks    goty
+// Bold                   1  only bold        **goty**
+// Bold|Italic            3  another one      _**goty**_
+// Link                   5  as a link        **goty**
+// Bold|Underline|Strike 13  a link with more ~~**goty**~~
+// Bold|Italic true false
+// Italic false true
+// Style(16) Bold|Style(16)

@@ -1,0 +1,42 @@
+# The attributes of an enum have their line, and those of its variants are aligned.
+goty fmt
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+type T int
+@[ flag,json ] enum Perm uint8 {
+Read @[ json:"r" ] // one
+Write=8 @[json:"w"]
+Execute // three
+
+// Doc.
+Other @[json : `o`]
+}
+// Role is.
+@[json]
+
+
+enum Role { Admin @[json:"admin"],Guest }
+-- after/m.gty --
+package m
+
+type T int
+
+@[flag, json]
+enum Perm uint8 {
+	Read        @[json: "r"] // one
+	Write   = 8 @[json: "w"]
+	Execute     // three
+
+	// Doc.
+	Other @[json: `o`]
+}
+
+// Role is.
+@[json]
+enum Role int { Admin @[json: "admin"], Guest }
+-- want/stdout --
+m.gty

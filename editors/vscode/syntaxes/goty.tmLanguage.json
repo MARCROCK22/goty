@@ -17,8 +17,8 @@
 					"include": "#raw"
 				},
 				{
-					"comment": "The declaration of an enum: enum Name",
-					"match": "^\\s*(enum)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+					"comment": "The declaration of an enum: enum Name, at the beginning of a line or after its attributes",
+					"match": "(?:^|(?<=\\]))\\s*(enum)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.enum.gty"

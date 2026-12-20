@@ -365,6 +365,16 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		obj["items"] = kept
 		return addCompletions(obj, q.completions), nil
 
+	case "textDocument/definition":
+		for _, loc := range list {
+			uri, _ := object(loc)["uri"].(string)
+			if tr := q.find(uri); tr != nil {
+				if r, ok := rangeIn(object(object(loc)["range"])); ok {
+					object(loc)["range"] = tr.declared(r, enc).object()
+				}
+			}
+		}
+
 	case "textDocument/documentSymbol":
 		list := w.list(list, q.tr)
 		if q.tr != nil {
@@ -416,6 +426,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 	result, ok := w.value(result, q.tr)
 	if w.badName != "" {
 		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
+	}
+	if w.given != "" {
+		return nil, fmt.Errorf("goty-lsp cannot rename %s: it is a method that the enum has without declaring it", w.given)
 	}
 	if err := w.refusal(); err != nil {
 		return nil, err

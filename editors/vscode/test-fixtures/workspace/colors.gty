@@ -86,3 +86,15 @@ func turns(m move, f figure, moves map[string]move) bool {
 	}
 	return f is figure.Blank || m is Step(of, count int) && count > 1 && of is Point
 }
+
+// What somebody can do.
+@[flag, json]
+enum right uint8 {
+	Look = 1 << 0 @[json: "look"] // and no more
+	Touch
+	Break @[json: `break`]
+}
+
+@[json] enum place { Inside, Outside @[json: "out"] }
+
+var rights = right.Look | right.Touch

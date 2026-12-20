@@ -376,7 +376,7 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 			continue
 		}
 		texts[path] = r.Result.Go
-		e.warnDefaults(path, r.Defaults)
+		e.warnValues(path, r.Values)
 	}
 	if problems != nil {
 		e.failed = true
@@ -386,10 +386,10 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 	return texts, nil
 }
 
-// warnDefaults says which of uses, the default values in the translation of the file
-// with the .go name path, can be others on some platform that has the file: those that
-// come from files that it does not have. goty build knows it, but not a .go file.
-func (e *exporter) warnDefaults(path string, uses []transpile.DefaultUse) {
+// warnValues says which of uses, the values in the translation of the file with the .go
+// name path, can be others on some platform that has the file: those that come from files
+// that it does not have. goty build knows it, but not a .go file.
+func (e *exporter) warnValues(path string, uses []transpile.ValueUse) {
 	for _, use := range uses {
 		for _, file := range use.Files {
 			platforms, err := e.platforms()
@@ -401,12 +401,17 @@ func (e *exporter) warnDefaults(path string, uses []transpile.DefaultUse) {
 				continue
 			}
 			use.Pos.Filename = shortPath(e.workDir, use.Pos.Filename)
-			what := "argument"
-			if use.Field {
-				what = "field"
+			from := fmt.Sprintf("comes from %s, which is not for %s/%s", filepath.Base(file), platforms[other].GOOS, platforms[other].GOARCH)
+			switch use.Kind {
+			case transpile.FlagValue:
+				fmt.Fprintf(e.stderr, "goty: %v: the value of the flag %s of %s %s: if it is another one there, declare the enum in a file for each platform\n", use.Pos, use.Name, use.Of, from)
+			default:
+				what := "argument"
+				if use.Kind == transpile.FieldValue {
+					what = "field"
+				}
+				fmt.Fprintf(e.stderr, "goty: %v: the default value of %s in %s %s: write the %s if it has another value there\n", use.Pos, use.Name, use.Of, from, what)
 			}
-			fmt.Fprintf(e.stderr, "goty: %v: the default value of %s in %s comes from %s, which is not for %s/%s: write the %s if it has another value there\n",
-				use.Pos, use.Param, use.Func, filepath.Base(file), platforms[other].GOOS, platforms[other].GOARCH, what)
 			break
 		}
 	}

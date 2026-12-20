@@ -69,6 +69,8 @@ func addSeeds(f *testing.F) {
 		"package p\ntype T struct { a int = 1 `t` @[required]; b, c string @[a: 1, b]; U; *V @[x] }\ntype U struct { d = 2; e, f int = 3; g L = \"\" }\nvar t = []T{{}, {a: 1, \n}, {1, 2}}; var u = T{d: 1,}\n",
 		"package p\nimport \"math\"\nfunc f() { const n = 1; type T struct { a int = n + m; b float64 = math.Pi; c struct { d int = math.MaxInt8 } }; n := T{}; _ = struct { T; e int = 2 }{} ; switch { case true: type W struct { x int = n } } }\nconst m = 1\n",
 		"package p\ntype A [if func() A { return 1 }; true { 1 } else { 2 }]int\ntype B struct { x [if func(B); true { 1 } else { 2 }]int }\nenum C([if func(C); true { 1 } else { 2 }]int)\n",
+		"package p\n@[flag, json]\nenum P uint8 { No = 0 @[json: \"-\"]; A; B @[json: `b`]; AB = P.A | P.B; C }\n@[json] enum R { X, Y @[json: \"y\"] }\nvar p = P.A.Has(P.B); func f(p P) int { return match p { A => 1, _ if p is AB => 2, _ => 3 } }\n",
+		"package p\n@[flag]\n@[json]\nenum P { @[a]; A @[; B = P.C @[json]; C = 1 << 70 @[json: 1] @[json: \"\"] }\n@[\nenum Q { D(x int) @[json: \"d\"] }\n@[flag, json] enum R { A, B }; func (R) Has() {}; func (r *R) String() string { return r. }\n",
 		"package p\ntype T struct { a int @[\nrequired,\n]; b int @[; c int = ; @[a]; d int @[a] @[b] }\n@[c]\nfunc f(a int @[b]) { @[c]; _ = T{ }; T{a: \n",
 		"package p\nfunc f(a int, b = 1) int { return f(1, b: 2) }\nfunc g(a = 1, b ...int, c = f(1), d int) (x int, y = 2; z\n",
 		"package p\nfunc f() { if ~(0); 0()? {}; switch ~a = 1; 0()? {} }\n",

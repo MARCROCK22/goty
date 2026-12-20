@@ -998,7 +998,7 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		if inData && p.dataEnds() { // goty:
 			break
 		}
-		p.misplacedAttributes("after a field of a struct, on its line") // goty:
+		p.misplacedAttributes(attributesPlace) // goty:
 		if !p.atComma("parameter list", closing) {
 			break
 		}
@@ -2652,6 +2652,9 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		// a semicolon may be omitted before a closing "}"
 		s = &ast.EmptyStmt{Semicolon: p.pos, Implicit: true}
 	default:
+		if p.isAttributes() { // goty:
+			return p.parseLocalAttributes()
+		}
 		// no statement found
 		pos := p.pos
 		p.errorExpected(pos, "statement")
@@ -3024,7 +3027,9 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 			return p.parseEnumDecl()
 		}
 		if p.isAttributes() { // goty:
-			p.misplacedAttributes("after a field of a struct, on its line")
+			if d := p.parseEnumAttributes(); d != nil {
+				return d
+			}
 			if p.tok != token.EOF {
 				return p.parseDecl(sync)
 			}

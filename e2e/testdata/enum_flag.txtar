@@ -1,0 +1,88 @@
+# Enums whose variants are flags: their values, their names and Has.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- perm.go --
+package main
+
+// Both is what a .go file has of the enum.
+var Both = PermRead | PermWrite
+
+func canRead(p Perm) bool { return p.Has(PermRead) }
+-- main.gty --
+package main
+
+import "fmt"
+
+@[flag]
+enum Perm { Read, Write, Exec }
+
+@[flag]
+enum Mode uint8 {
+	None = 0
+	Fast
+	Safe
+	Both = Mode.Fast | Mode.Safe
+	Debug
+	Last = 1 << 7
+}
+
+@[flag]
+enum Signed int8 { A, B = 1 << iota, C }
+
+// Own has its own text.
+@[flag]
+enum Own { A, B }
+
+func (o Own) String() string { return if o.Has(Own.B) { "with B" } else { "without B" } }
+
+func text(m Mode) string {
+	return match m {
+		None         => "nothing",
+		Fast, Safe   => "one",
+		Both         => "both",
+		_ if m.Has(Mode.Debug) => $"debug and more: {m}",
+		_            => "others",
+	}
+}
+
+func main() {
+	p := Perm.Read | Perm.Exec
+	fmt.Println(p, int(p), p.Has(Perm.Read), p.Has(Perm.Write), p.Has(Perm.Read|Perm.Exec), p.Has(Perm.Read|Perm.Write))
+	p &^= Perm.Read
+	fmt.Println(p, p is Exec, p == Perm.Exec, Perm(0), p | 64, Perm(-1))
+	fmt.Println(Both, canRead(Both), canRead(p))
+
+	fmt.Println(Mode.None, Mode.Fast, Mode.Both, Mode.Both|Mode.Debug, Mode.Debug, Mode.Last, uint8(Mode.Debug), Mode(64), Mode.Last|64)
+	fmt.Println(Mode.None.Has(Mode.None), Mode.None.Has(Mode.Fast), Mode.Both.Has(Mode.None))
+	for _, m := range []Mode{Mode.None, Mode.Safe, Mode.Both, Mode.Both | Mode.Debug, Mode.Last} {
+		fmt.Println(text(m))
+	}
+	fmt.Println(int8(Signed.A), int8(Signed.B), int8(Signed.C), Signed.C|Signed.A, Signed(-128))
+	fmt.Println(Own.A, Own.A|Own.B)
+	fmt.Printf("%v %d %s %q\n", p, p, p, p)
+
+	const all = Perm.Read | Perm.Write | Perm.Exec
+	has := Perm.Has
+	fmt.Println(all, has(all, Perm.Write), [all]int{}[all-1])
+	var f fmt.Stringer = all
+	fmt.Println(f)
+}
+-- want/stdout --
+Read|Exec 5 true false true false
+Exec true true Perm(0) Exec|Perm(64) Read|Write|Exec|Perm(-8)
+Read|Write true false
+None Fast Both Fast|Safe|Debug Debug Last 4 Mode(64) Last|Mode(64)
+true false true
+nothing
+one
+both
+debug and more: Fast|Safe|Debug
+others
+1 2 4 A|C Signed(-128)
+without B with B
+Exec 4 Exec "Exec"
+Read|Write|Exec true 0
+Read|Write|Exec

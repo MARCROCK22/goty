@@ -76,48 +76,83 @@ func (f *Source) Export(t *Types) ([]byte, error) {
 	return append([]byte(ExportHeader(f.Name)+"\n\n"), text...), nil
 }
 
-// A DefaultUse is a default value in an exported translation.
-type DefaultUse struct {
-	Pos   token.Position // of the call or composite literal
-	Param string         // the name of the parameter or field
-	Func  string         // and that of the function or type
-	Field bool           // whether it is a field
+// A ValueUse is a value that an exported translation has for one platform: a default value
+// of a parameter or field, or that of a flag, which says where the flags after it are and
+// what the methods of the enum do.
+type ValueUse struct {
+	Pos  token.Position // of the call, the composite literal or the value of the flag
+	Name string         // of the parameter, the field or the flag
+	Of   string         // the name of the function, the struct or the enum
+	Kind ValueKind
 
 	// Files has the names of the files that the value comes from: the one that
 	// declares the function or type, and those that declare the constants that the
-	// translation cannot name.
+	// translation cannot name. For a flag, those that declare its constants.
 	Files []string
 }
 
-// DefaultUses returns the default values that the calls and composite literals of f get.
-// fset has the positions of t.
-func (f *Source) DefaultUses(fset *token.FileSet, t *Types) []DefaultUse {
-	var list []DefaultUse
+type ValueKind int
+
+const (
+	ArgumentValue ValueKind = iota
+	FieldValue
+	FlagValue
+)
+
+// ValueUses returns the default values that the calls and composite literals of f get, and
+// the values of its flags. fset has the positions of t.
+func (f *Source) ValueUses(fset *token.FileSet, t *Types) []ValueUse {
+	var list []ValueUse
+	add := func(use *ValueUse, obj types.Object) {
+		if file := fset.PositionFor(obj.Pos(), false).Filename; !slices.Contains(use.Files, file) {
+			use.Files = append(use.Files, file)
+		}
+	}
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		var values []*types.DefaultValue
-		what, isField := "", false
+		what, kind := "", ArgumentValue
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			values = t.Info.DefaultsOf(n)
 			what = types.ExprString(n.Fun)
 		case *ast.CompositeLit:
 			if values = t.Info.Fields[n]; values != nil {
-				what, isField = types.TypeString(t.Info.TypeOf(n), func(p *types.Package) string { return p.Name() }), true
+				what, kind = types.TypeString(t.Info.TypeOf(n), func(p *types.Package) string { return p.Name() }), FieldValue
+			}
+		case *ast.EnumDecl:
+			obj := t.Info.Defs[n.Name]
+			if obj == nil {
+				break
+			}
+			if enum := types.EnumOf(obj.Type()); enum == nil || !enum.IsFlag() {
+				break
+			}
+			for _, v := range n.Variants {
+				if v.Value == nil {
+					continue
+				}
+				use := ValueUse{Pos: f.position(f.File.Offset(v.Value.Pos())), Name: v.Name.Name, Of: n.Name.Name, Kind: FlagValue}
+				ast.Inspect(v.Value, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok {
+						if c, ok := t.Info.Uses[id].(*types.Const); ok && c.Pkg() != nil {
+							add(&use, c)
+						}
+					}
+					return true
+				})
+				if use.Files != nil {
+					list = append(list, use)
+				}
 			}
 		}
 		for _, d := range values {
-			use := DefaultUse{Pos: f.position(f.File.Offset(n.Pos())), Param: d.Param.Name(), Func: what, Field: isField}
-			add := func(obj types.Object) {
-				if file := fset.PositionFor(obj.Pos(), false).Filename; !slices.Contains(use.Files, file) {
-					use.Files = append(use.Files, file)
-				}
-			}
-			add(d.Param)
+			use := ValueUse{Pos: f.position(f.File.Offset(n.Pos())), Name: d.Param.Name(), Of: what, Kind: kind}
+			add(&use, d.Param)
 			if d.Expr != nil {
 				ast.Inspect(d.Expr, func(n ast.Node) bool {
 					if id, ok := n.(*ast.Ident); ok {
 						if c, ok := d.Lookup(id.Name).(*types.Const); ok && c.Pkg() != nil && c.Pkg() != t.Pkg && !c.Exported() {
-							add(c)
+							add(&use, c)
 						}
 					}
 					return true

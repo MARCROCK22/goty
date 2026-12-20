@@ -1,0 +1,48 @@
+# What is wrong about the attributes of enums, at its place: the names in JSON,
+# the methods and match.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Level {
+	Debug @[json: "debug"]
+	Info  @[flag]
+}
+
+@[json, json]
+enum Role {
+	Admin @[json: name]
+	Guest @[json: "guest"]
+	Other @[json: "guest"]
+}
+
+const name = "admin"
+
+func (Perm) Has(p Perm) bool { return false }
+
+func (r Role) MarshalText() ([]byte, error) { return nil, nil }
+
+@[flag]
+enum Small int8 { A = 64, B }
+
+func f(p Small) int {
+	return match p { A => 1 }
+}
+-- want/stderr --
+# example.com/m
+./m.gty:4:10: the attribute json of a variant needs another one before the enum: @[json]
+./m.gty:5:10: unknown attribute flag: a variant can have json
+./m.gty:8:9: the attribute json is there twice
+./m.gty:10:16: the name of a variant in JSON must be a literal of a string, not name
+./m.gty:12:16: variants Guest and Other have the same name in JSON, "guest"
+./m.gty:17:7: undefined: Perm
+./m.gty:17:19: undefined: Perm
+./m.gty:19:15: method Role.MarshalText already declared: the attribute json of the enum gives it one
+./m.gty:22:27: the flag B does not fit in int8: it is the bit 7
+./m.gty:25:9: match is not exhaustive: missing _, since a value of Small can have several flags
+./m.gty:25:9: too many errors

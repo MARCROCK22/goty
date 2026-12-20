@@ -1,0 +1,71 @@
+// Json has enums with names in JSON, in the place of numbers.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// The names are those of the variants, or the ones that they say.
+@[json]
+enum Status int {
+	Pending @[json: "pending"]
+	Paid    @[json: "paid"]
+	Sent    @[json: "on its way"]
+	Lost
+}
+
+// The names of several flags have | between them.
+@[flag, json]
+enum Extra int {
+	Gift   @[json: "gift"]
+	Fast   @[json: "fast"]
+	Signed @[json: "signed"]
+}
+
+type Order struct {
+	ID     int    `json:"id"`
+	Status Status `json:"status"`
+	Extra  Extra  `json:"extra,omitempty"`
+}
+
+func run() error {
+	orders := []Order{
+		{ID: 1, Status: Status.Sent, Extra: Extra.Gift | Extra.Signed},
+		{ID: 2, Status: Status.Lost},
+	}
+	text := json.Marshal(orders)?
+	fmt.Println(string(text))
+
+	// What comes from somewhere else can have any name.
+	for _, text := range []string{
+		`{"id": 3, "status": "paid", "extra": "fast|gift"}`,
+		`{"id": 4, "status": "stolen"}`,
+		`{"id": 5, "status": "paid", "extra": "fast|big"}`,
+	} {
+		var o Order
+		if err := json.Unmarshal([]byte(text), &o); err != nil {
+			fmt.Println("error:", err)
+			continue
+		}
+		fmt.Println(o.ID, o.Status, o.Extra, o.Status is Paid && o.Extra.Has(Extra.Fast))
+	}
+
+	// They are the keys of a map too.
+	count := map[Status]int{Status.Paid: 3, Status.Pending: 1}
+	fmt.Println(string(json.Marshal(count)?))
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("error:", err)
+	}
+}
+
+// Output:
+// [{"id":1,"status":"on its way","extra":"gift|signed"},{"id":2,"status":"Lost"}]
+// 3 Paid Gift|Fast true
+// error: unknown Status "stolen"
+// error: unknown Extra "big"
+// {"paid":3,"pending":1}
