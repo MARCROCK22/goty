@@ -240,7 +240,9 @@ func (w *enumWriter) unmarshal() {
 		var b strings.Builder
 		b.WriteString("switch " + x + " { ")
 		for _, v := range w.enum.Variants() {
-			b.WriteString("case " + strconv.Quote(v.JSON()) + ": " + do + v.Obj().Name() + "; ")
+			if v.JSON() != "" || !w.enum.IsFlag() { // no flags is the empty text
+				b.WriteString("case " + strconv.Quote(v.JSON()) + ": " + do + v.Obj().Name() + "; ")
+			}
 		}
 		b.WriteString("default: return " + fmtName + ".Errorf(" + strconv.Quote("unknown "+w.name+" %q") + ", " + unknown + ") }")
 		return b.String()

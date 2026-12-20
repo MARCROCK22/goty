@@ -363,13 +363,29 @@ enum Sh { Ci(r int), Re(w, h int), Em }
 
 enum Op[T any] { So(v T), No }
 
+@[flag, json]
+enum Fl uint8 { X, Y = 8, XY = Fl.X | Fl.Y @[json: "xy"], Z }
+
 func (s Sh) Size() int { return match s { Ci(r) => r, Re(w, h) => w * h, Em => 0, nil => 9 } }
 
 func (o Op[T]) Or(def T) T { return match o { So(v) => v, No => def } }
 
-// l and sh are calls that leave a trace. Sometimes they return a value that no
+// l, fl and sh are calls that leave a trace. Sometimes they return a value that no
 // variant has.
 func l(id, v int) L { return L(t(id, v) & 3) }
+
+func fl(id, v int) Fl { return Fl(t(id, v) & 57) }
+
+// js returns v as text, and that as a value, which are the same.
+func js(v Fl) string {
+	text, err := v.MarshalText()
+	var back Fl
+	if err == nil {
+		err = back.UnmarshalText(text)
+	}
+	check(err == nil || v > 25, back == v || v > 25)
+	return string(text)
+}
 
 func sh(id, v int) Sh {
 	return match t(id, v) & 3 { 0 => Sh.Ci(v), 1 => Sh.Re(v, id & 3), 2 => Sh.Em, _ => nil }
@@ -597,10 +613,13 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 // of its pattern, if it can have some: first the integers, and then the others.
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
-	switch g.IntN(4) {
+	switch g.IntN(5) {
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"A", "L.C", "B"}[g.IntN(3)]
+	case 4:
+		subject = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"X", "Fl.XY", "Z"}[g.IntN(3)]
 	case 1:
 		subject = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Ci(%)", "Sh.Re(%, %)", "Re(1, %)", "Em", "Sh.Em"}[g.IntN(5)]
@@ -679,8 +698,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		sep = "\n"
 	}
 	subject, patterns := "", []string(nil)
-	isInt, inOrder := false, false
-	switch g.IntN(6) {
+	isInt, isFlag, inOrder := false, false, false
+	switch g.IntN(7) {
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -698,6 +717,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) }), []string{"So(%)", "No"}
 	case 5:
 		subject, patterns, inOrder = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1)), g.nested(), true
+	case 6:
+		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"X", "Fl.Y", "Fl.Y | Fl.Z", "XY"}, true
 	}
 	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
 
@@ -796,7 +817,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		arm(p, false)
 	}
-	if len(left) > 0 || isInt {
+	if len(left) > 0 || isInt || isFlag {
 		if isInt && g.IntN(2) == 0 {
 			arm("%", false)
 		} else {
@@ -1162,6 +1183,8 @@ func (g *generator) text(d int) string {
 			2, func() string { return g.bool(d-1) + pick[string](g, 2, "", 1, ":5t", 1, ":-6v") },
 			1, func() string { return g.ifExpr(d-1, g.int) },
 			1, func() string { return fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)) },
+			1, func() string { return fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)) + pick[string](g, 1, "", 1, ":d") },
+			1, func() string { return fmt.Sprintf("js(fl(%d, %s))", g.call(), g.int(d-1)) },
 			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)? %s", g.call(), g.int(d-1), g.string(d-1)) },
 			1, func() string {
 				if d <= 1 {
@@ -1226,6 +1249,9 @@ func (g *generator) bool(d int) string {
 		4, func() string { return g.ifExpr(d, g.bool) },
 		2, func() string { return "(" + g.matchExpr(d, g.bool) + ")" },
 		1, func() string { return fmt.Sprintf("l(%d, %s) == L.B", g.call(), g.int(d-1)) },
+		1, func() string {
+			return fmt.Sprintf("fl(%d, %s).Has(%s)", g.call(), g.int(d-1), []string{"Fl.X", "flags: Fl.XY", "FlZ | Fl.X"}[g.IntN(3)])
+		},
 		1, func() string { return fmt.Sprintf("sh(%d, %s) == Sh.Ci(%s)", g.call(), g.int(d-1), g.int(d-1)) },
 		3, func() string { is, _, _ := g.isExpr(d, false); return is },
 		2, func() string {
