@@ -593,6 +593,25 @@ func messages(t *testing.T, u *user, i int, names []string) {
 	if i != 1 {
 		t.Fatalf("%s: assert i == 1\ni = %v", "a"+names[0], i)
 	}
+	// The code of the message is there once for each condition.
+	if i != 2 {
+		t.Fatalf("%s: assert i == 2 && u != nil\ni = %v", fmt.Sprint(func() int {
+			tmp3 := strings.Fields(names[0])
+			if len(tmp3) != 1 {
+				t.Fatalf("assert len(strings.Fields(names[0])) == 1\nlen(strings.Fields(names[0])) = %v\nstrings.Fields(names[0]) = %q", len(tmp3), tmp3)
+			}
+			return 1
+		}()), i)
+	}
+	if u == nil {
+		t.Fatalf("%s: assert i == 2 && u != nil\nu = %+v", fmt.Sprint(func() int {
+			tmp4 := strings.Fields(names[0])
+			if len(tmp4) != 1 {
+				t.Fatalf("assert len(strings.Fields(names[0])) == 1\nlen(strings.Fields(names[0])) = %v\nstrings.Fields(names[0]) = %q", len(tmp4), tmp4)
+			}
+			return 1
+		}()), u)
+	}
 }
 
 func comments(t *testing.T, u *user) {

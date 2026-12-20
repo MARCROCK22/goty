@@ -45,6 +45,7 @@ type assertion struct {
 	stmt *ast.AssertStmt
 	test string    // what makes the test fail
 	done token.Pos // the code has the comments of the condition up to here
+	said bool      // the code has the message
 	skip ast.Expr  // an operand that a failure does not show
 }
 
@@ -130,6 +131,8 @@ func (l *lowerer) assert(s *ast.AssertStmt) {
 	if t == nil {
 		l.fail(s) // there is none, or it is not a test
 	}
+	defer func(m map[ast.Expr]code) { l.evaluated = m }(l.evaluated) // the code for s can be in more places
+	l.evaluated = make(map[ast.Expr]code)
 	a := &assertion{lowerer: l, stmt: s, test: t.Name(), done: after}
 	if l.hidesTest(s, t) {
 		a.test = l.testNames[t]
@@ -159,7 +162,12 @@ func (l *lowerer) assertForEditor(s *ast.AssertStmt, after token.Pos) {
 	}
 	l.gen("var _ "+typ+" =", s.Assert)
 	l.markAt(after)
-	l.add(l.afterBlanks(s.Cond, c))
+	if isName(c) { // the statements before it can have the blanks
+		c = append(gen(" ", l.offset(s.Cond.Pos())), c...)
+	} else {
+		c = l.afterBlanks(s.Cond, c)
+	}
+	l.add(c)
 	if s.Message != nil {
 		l.gen("; ", s.Cond.End())
 		c := l.expr(s.Message)
@@ -736,6 +744,16 @@ func (a *assertion) fatal(values []shownValue) {
 		write(format, nil)
 		return
 	}
+	c := a.capture(func() { a.message(m, format, write) })
+	if a.said {
+		c = c.repeat()
+	}
+	a.add(c)
+	a.said = true
+}
+
+// message calls write with the format and the code for the message m, with format after it.
+func (a *assertion) message(m ast.Expr, format string, write func(format string, message code)) {
 	if text, ok := literalText(m); ok {
 		write(strings.ReplaceAll(text, "%", "%%")+": "+format, nil)
 		return

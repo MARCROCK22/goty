@@ -251,7 +251,8 @@ func checkAddTypes(t *testing.T, src []byte) []byte {
 
 // withoutVarTypes formats src, Go code, without the types of the variables that
 // are declared with the value of a name or of a call of a function literal, and
-// with all of them declared with "var": x := tmp1 is the same as var x int = tmp1.
+// with all of them declared with "var": x := tmp1 is the same as var x int = tmp1. It does
+// not have the messages of the asserts, where the source is.
 func withoutVarTypes(t *testing.T, src []byte) string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -274,6 +275,10 @@ func withoutVarTypes(t *testing.T, src []byte) string {
 		case *goast.ValueSpec:
 			if len(n.Names) == 1 && len(n.Values) == 1 && added(n.Values[0]) {
 				n.Type = nil
+			}
+		case *goast.CallExpr:
+			if sel, ok := n.Fun.(*goast.SelectorExpr); ok && sel.Sel.Name == "Fatalf" && len(n.Args) > 0 {
+				n.Args[0] = goast.NewIdent("message")
 			}
 		case *goast.BlockStmt:
 			for i, s := range n.List {

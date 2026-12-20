@@ -162,7 +162,6 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
 
-		evaluated:   make(map[ast.Expr]code),
 		testNames:   make(map[*types.Var]string),
 		hiddenTests: make(map[*ast.BlockStmt][]*types.Var),
 	}

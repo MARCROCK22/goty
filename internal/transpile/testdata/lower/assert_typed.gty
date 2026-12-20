@@ -183,6 +183,8 @@ func messages(t *testing.T, u *user, i int, names []string) {
 	assert i == 1, fmt.Sprint("a", i)
 	assert i == 1, if i > 1 { "big" } else { $"it is {i}" }
 	assert i == 1, "a" + names[0]
+	// The code of the message is there once for each condition.
+	assert i == 2 && u != nil, fmt.Sprint(func() int { assert len(strings.Fields(names[0])) == 1; return 1 }())
 }
 
 func comments(t *testing.T, u *user) {
