@@ -205,7 +205,8 @@ type Field struct {
 	Tag     *BasicLit     // field tag; or nil
 	Comment *CommentGroup // line comments; or nil
 
-	Default *Default // goty: the value of a parameter for the calls without it; or nil
+	Default *Default    // goty: the value of a parameter for the calls without it, or of a field for the literals; or nil
+	Attrs   *Attributes // goty: those of a field, after its tag; or nil
 }
 
 func (f *Field) Pos() token.Pos {
@@ -219,11 +220,14 @@ func (f *Field) Pos() token.Pos {
 }
 
 func (f *Field) End() token.Pos {
-	if f.Default != nil { // goty:
-		return f.Default.Value.End()
+	if f.Attrs != nil { // goty:
+		return f.Attrs.End()
 	}
 	if f.Tag != nil {
 		return f.Tag.End()
+	}
+	if f.Default != nil { // goty:
+		return f.Default.Value.End()
 	}
 	if f.Type != nil {
 		return f.Type.End()

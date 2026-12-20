@@ -140,7 +140,7 @@ func errString(err error) string {
 
 // equalTrees compares two syntax trees built by different packages with the
 // same shape (goty's fork of go/ast and go/ast itself): types must have the
-// same names and fields, except for File.Goty and Field.Default, which go/ast
+// same names and fields, except for File.Goty, Field.Default and Field.Attrs, which go/ast
 // does not have, and every value must be equal. A pair of pointers is compared
 // once: the resolver's objects and scopes point back into the tree.
 func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
@@ -175,8 +175,10 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "File", "Field", "CallExpr":
-			fields-- // the last one: Goty, Default, Names
+		case "File", "CallExpr":
+			fields-- // the last one: Goty, Names
+		case "Field":
+			fields -= 2 // Default and Attrs
 		}
 		if fields != b.NumField() {
 			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())

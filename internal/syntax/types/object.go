@@ -298,6 +298,10 @@ type Var struct {
 	origin   *Var // if non-nil, the Var from which this one was instantiated
 	kind     VarKind
 	embedded bool // if set, the variable is an embedded struct field, and name is the type name
+
+	// goty: of a field
+	required bool          // has @[required]
+	value    *DefaultValue // in the literals without it; or nil
 }
 
 // A VarKind discriminates the various kinds of variables.

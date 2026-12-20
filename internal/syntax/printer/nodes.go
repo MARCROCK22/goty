@@ -475,7 +475,7 @@ func (p *printer) isOneLineFieldList(list []*ast.Field) bool {
 		return false // allow only one field
 	}
 	f := list[0]
-	if f.Tag != nil || f.Comment != nil {
+	if f.Tag != nil || f.Comment != nil || f.Default != nil || f.Attrs != nil { // goty: the last two
 		return false // don't allow tags or comments
 	}
 	// only name(s) and type
@@ -576,12 +576,12 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct, isIncomplete bool) 
 				p.expr(f.Type)
 				extraTabs = 2
 			}
-			if f.Tag != nil {
+			if f.Tag != nil || f.Default != nil || f.Attrs != nil { // goty: the last two
 				if len(f.Names) > 0 && sep == vtab {
 					p.print(sep)
 				}
 				p.print(sep)
-				p.expr(f.Tag)
+				p.fieldEnd(f) // goty:
 				extraTabs = 0
 			}
 			if f.Comment != nil {

@@ -20,13 +20,23 @@ import (
 //	func connect(host string, port int = 80) {}; connect("localhost")
 //
 //	func connect(host string, port int) {}; connect("localhost", 80)
+//
+// Those of fields are the same, for composite literals: see lower_field.go.
 
 // defaults are the changes in the code that is copied, in the order of the
 // source.
 type defaults struct {
 	edits []edit
-	calls []*ast.CallExpr                // those that get some after their last argument
-	used  map[*ast.FuncDecl][]*ast.Field // those with a default value that has names
+	ends  []listEnd
+	used  map[ast.Decl][]*ast.Field // those with a default value that has names
+	local map[ast.Stmt][]*ast.Field // those of the types that are inside the statement
+}
+
+// A listEnd is where the arguments of a call end, or the elements of a composite
+// literal, if it gets some after them.
+type listEnd struct {
+	pos token.Pos // of the ")" or "}"
+	add func() code
 }
 
 // A span is the source from from to to.
@@ -59,10 +69,14 @@ func (l *lowerer) inspectDefaults(stack []ast.Node, f *ast.Field) {
 	if i < 0 || !hasNames(f.Default.Value) { // the first one is an error
 		return
 	}
+	l.useDefault(stack[i].(*ast.FuncDecl), f)
+}
+
+// useDefault records that d has f, whose default value has names.
+func (l *lowerer) useDefault(d ast.Decl, f *ast.Field) {
 	if l.defaults.used == nil {
-		l.defaults.used = make(map[*ast.FuncDecl][]*ast.Field)
+		l.defaults.used = make(map[ast.Decl][]*ast.Field)
 	}
-	d := stack[i].(*ast.FuncDecl)
 	l.defaults.used[d] = append(l.defaults.used[d], f)
 }
 
@@ -84,9 +98,14 @@ func (l *lowerer) inspectCall(call *ast.CallExpr) {
 		return
 	}
 	if l.trailing(call) != nil && !l.lacks(call.Rparen, ')') {
-		l.defaults.calls = append(l.defaults.calls, call)
+		l.defaults.ends = append(l.defaults.ends, listEnd{call.Rparen, func() code { return l.defaultArgs(call) }})
 	}
-	for _, d := range l.types.Info.DefaultsOf(call) {
+	l.nameDefaults(l.types.Info.DefaultsOf(call))
+}
+
+// nameDefaults records the names in values, which can be there in the code.
+func (l *lowerer) nameDefaults(values []*types.DefaultValue) {
+	for _, d := range values {
 		if d.Expr != nil {
 			ast.Inspect(d.Expr, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok {
@@ -102,12 +121,12 @@ func (l *lowerer) inspectCall(call *ast.CallExpr) {
 
 func (l *lowerer) sortDefaults() {
 	slices.SortFunc(l.defaults.edits, func(x, y edit) int { return cmp.Compare(x.from, y.from) })
-	slices.SortFunc(l.defaults.calls, func(x, y *ast.CallExpr) int { return cmp.Compare(x.Rparen, y.Rparen) })
+	slices.SortFunc(l.defaults.ends, func(x, y listEnd) int { return cmp.Compare(x.pos, y.pos) })
 }
 
-// hasDefaults reports whether the file declares or uses default values, or has names of
-// arguments.
-func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defaults.calls != nil }
+// hasDefaults reports whether the file declares or uses default values, or has
+// attributes or names of arguments.
+func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defaults.ends != nil }
 
 // edited returns the code that takes the place of e.
 func (l *lowerer) edited(e edit) code {
@@ -132,16 +151,16 @@ func (l *lowerer) edited(e edit) code {
 }
 
 // copied returns the code from from to to as it is in the source, with the
-// arguments that the calls do not have.
+// arguments that the calls do not have, and the fields that the literals do not.
 func (l *lowerer) copied(from, to token.Pos) code {
 	var c code
-	calls := l.defaults.calls
-	for i := sort.Search(len(calls), func(i int) bool { return calls[i].Rparen >= from }); i < len(calls) && calls[i].Rparen < to; i++ {
-		if from < calls[i].Rparen {
-			c = append(c, piece{kind: copied, start: l.offset(from), end: l.offset(calls[i].Rparen)})
+	ends := l.defaults.ends
+	for i := sort.Search(len(ends), func(i int) bool { return ends[i].pos >= from }); i < len(ends) && ends[i].pos < to; i++ {
+		if from < ends[i].pos {
+			c = append(c, piece{kind: copied, start: l.offset(from), end: l.offset(ends[i].pos)})
 		}
-		c = append(c, l.defaultArgs(calls[i])...)
-		from = calls[i].Rparen
+		c = append(c, ends[i].add()...)
+		from = ends[i].pos
 	}
 	if from < to {
 		c = append(c, piece{kind: copied, start: l.offset(from), end: l.offset(to)})
@@ -393,33 +412,62 @@ func (l *lowerer) commentEnd(pos token.Pos) token.Pos {
 	return pos
 }
 
-// keepDefaults writes, after the function d, a use of the default values of its
-// parameters, for which the code has no place any more. The necessary ones are
-// those that use a package that nothing else in the file does, since it would be
+// keepDefaults writes, after the declaration d, a use of the default values of its
+// parameters or fields, for which the code has no place any more. The necessary ones
+// are those that use a package that nothing else in the file does, since it would be
 // an error to import it. The editor needs them all, to know what is in them.
-func (l *lowerer) keepDefaults(d *ast.FuncDecl) {
-	if l.canonical {
+func (l *lowerer) keepDefaults(d ast.Decl) {
+	fn, _ := d.(*ast.FuncDecl)
+	if fn != nil && (fn.Body == nil || l.lacks(d.End()-1, '}')) && l.mode == Editor { // an error
 		return
 	}
 	for _, f := range l.defaults.used[d] {
 		value := f.Default.Value
-		switch {
-		case l.mode == Editor:
-			if l.changes[value] || d.Body == nil || l.lacks(d.End()-1, '}') { // an error
-				continue
+		if !l.keeps(value) {
+			continue
+		}
+		l.nextDecl(d.End())
+		typed := l.mode == Editor && !hasTypeParams(d)
+		if fn != nil && typed {
+			obj, ok := l.types.Info.Defs[fn.Name].(*types.Func)
+			typed = ok && obj.Signature().TypeParams() == nil && obj.Signature().RecvTypeParams() == nil
+		}
+		l.keepDefault(f, d.End(), typed)
+	}
+}
+
+// keeps reports whether the code needs a use of value, a default value.
+func (l *lowerer) keeps(value ast.Expr) bool {
+	if l.mode == Editor {
+		return !l.canonical && !l.changes[value] // the second one is an error
+	}
+	return l.onlyThere(value)
+}
+
+// keepDefault writes a declaration that uses the default value of f. typed tells that
+// it can have the type of f.
+func (l *lowerer) keepDefault(f *ast.Field, pos token.Pos, typed bool) {
+	value := f.Default.Value
+	if l.mode == Editor {
+		l.gen("var _ ", f.Type.Pos())
+		if typed { // the editor knows better what can be there
+			l.add(l.source(f.Type.Pos(), f.Type.End()).repeat())
+		}
+		l.gen(" = ", f.Default.Assign)
+	} else {
+		l.gen("const _ = ", pos)
+	}
+	l.copy(value.Pos(), value.End())
+}
+
+// hasTypeParams reports whether d declares a type with type parameters.
+func hasTypeParams(d ast.Decl) bool {
+	if d, ok := d.(*ast.GenDecl); ok {
+		for _, s := range d.Specs {
+			if s, ok := s.(*ast.TypeSpec); ok && s.TypeParams != nil {
+				return true
 			}
-			// With its type, the editor knows better what can be there.
-			l.nextDecl(d.End())
-			l.gen("var _ ", f.Type.Pos())
-			if obj, ok := l.types.Info.Defs[d.Name].(*types.Func); ok && obj.Signature().TypeParams() == nil && obj.Signature().RecvTypeParams() == nil {
-				l.add(l.source(f.Type.Pos(), f.Type.End()).repeat())
-			}
-			l.gen(" = ", f.Default.Assign)
-			l.copy(value.Pos(), value.End())
-		case l.onlyThere(value):
-			l.nextDecl(d.End())
-			l.gen("const _ = ", d.End())
-			l.copy(value.Pos(), value.End())
 		}
 	}
+	return false
 }

@@ -36,6 +36,7 @@ func NewInfo() *types.Info {
 		Chains:      make(map[ast.Expr][]*ast.TryExpr),
 		Lambdas:     make(map[*ast.LambdaExpr]*types.Signature),
 		Defaults:    make(map[*ast.CallExpr][]*types.DefaultValue),
+		Fields:      make(map[*ast.CompositeLit][]*types.DefaultValue),
 		Arguments:   make(map[*ast.CallExpr][]types.Argument),
 		Terminating: make(map[*ast.Arm]bool),
 	}

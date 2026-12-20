@@ -155,7 +155,9 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 
 	switch u, _ := commonUnder(base, nil); utyp := u.(type) {
 	case *Struct:
+		var given [][]int // goty: the fields with a value, if they have names
 		if len(e.Elts) == 0 {
+			check.addFields(e, base, utyp, given) // goty:
 			break
 		}
 		// Convention for error messages on invalid struct literals:
@@ -199,6 +201,7 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 					continue
 				}
 				check.recordUse(key, fld)
+				given = append(given, index) // goty:
 				etyp := fld.typ
 				check.assignment(x, etyp, "struct literal")
 				if alt, n := visited.insert(index, fld); n != 0 {
@@ -211,6 +214,7 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 					}
 				}
 			}
+			check.addFields(e, base, utyp, given) // goty:
 		} else {
 			// no element must have a key
 			for i, e := range e.Elts {

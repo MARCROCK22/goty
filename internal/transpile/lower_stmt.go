@@ -16,6 +16,7 @@ import (
 func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 	for _, s := range list {
 		l.copy(from, s.Pos())
+		l.keepLocals(s)
 		l.stmt(s)
 		from = s.End()
 	}

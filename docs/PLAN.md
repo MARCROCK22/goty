@@ -1,7 +1,7 @@
 # goty's plan
 
-Phase 1 was agreed with the user on 2026-12-18, and [phase 2](#phase-2) and
-[phase 3](#phase-3) on 2026-12-19. This file is the source of truth of the plan: each
+Phase 1 was agreed with the user on 2026-12-18, [phase 2](#phase-2) and
+[phase 3](#phase-3) on 2026-12-19, and [phase 4](#phase-4) on 2026-12-20. This file is the source of truth of the plan: each
 milestone is ticked here when it is finished, with its PR. The open ones have a GitHub issue
 each.
 
@@ -314,6 +314,117 @@ that does the same.
 22. [x] **Files that end in `.goty` too** (issue #59, PR #60).
 23. [x] **`??` after a call with an error or a bool** (issue #61, PR #62).
 24. [x] **Buttons to run and debug the tests in VS Code** (issue #54, PR #66).
+
+## Phase 4
+
+On 2026-12-20 the user asked which features of other languages would fit in goty, V's
+`@[required]` among them, and chose these, in this order; `assert` and `in` a bit later. The
+details of each one are decided while working on it, as in phase 2. The way of working and
+[when a feature is done](#when-it-is-done) are those of phase 1, and each feature also has its
+highlighting and examples. Others were proposed and not chosen: `Server{...base, Port: 0}` and
+`[u.Name for u in users]`.
+
+### Attributes
+
+```go
+@[flag, json]
+enum Perm uint8 { Read, Write, Exec }
+
+@[json]
+enum Role {
+	Admin @[json: "admin"]
+	Guest @[json: "guest"]
+}
+```
+
+- One list for each thing, separated by commas, before an enum and after a field or a
+  variant. No Go program has a `@`.
+- An attribute can have a value, after a `:`, as an argument with a name. The order does not
+  matter.
+- An attribute that goty does not know, or that is there twice, or that contradicts another
+  one, is an error.
+
+### Required fields, and their default values
+
+```go
+type Server struct {
+	Host    string        @[required]
+	Port    int           = 8080
+	Timeout time.Duration = 30 * time.Second
+}
+
+s := Server{Host: "localhost"} // Server{Host: "localhost", Port: 8080, Timeout: 30 * time.Second}
+bad := Server{Port: 80}        // an error: Host is missing
+```
+
+- They are for the literals `Server{...}` in the files of goty, in any package. `var s Server`,
+  `new(Server)`, `json.Unmarshal` and the `.go` files give and get what they do in Go: the
+  user agreed to it, because those are ways to have a value that is not complete yet.
+- A default value is a constant or `nil`, as those of parameters, because it is written in
+  each literal.
+
+### `is`: one variant of an enum
+
+```go
+if shape is Circle(r) {
+	fmt.Println("radius", r)
+}
+```
+
+- A condition, with a pattern of `match` at its right. Its variables are there where the
+  condition holds.
+
+### Enums in JSON, and those that are flags
+
+- **`@[json]`** gives an enum without data the methods `MarshalText` and `UnmarshalText`, with
+  the names of its variants, or others that the variants say. A name that no variant has is an
+  error. Those with data cannot have it: they are interfaces for Go, and `encoding/json`
+  cannot read one.
+- **`@[flag]`** makes the variants of an enum without data the bits 1, 2, 4... so that a value
+  can have several: `Perm.Read | Perm.Write`. Its `String` says `Read|Write`, and it has a
+  method `Has`.
+
+### `errdefer`
+
+```go
+func Create(path string, data []byte) (*os.File, error) {
+	f := os.Create(path)?
+	errdefer f.Close()
+	f.Write(data)?
+	return f, nil
+}
+```
+
+- As `defer`, but the call only happens if the function returns an error.
+
+### `assert` in tests
+
+```go
+func TestAdd(t *testing.T) {
+	assert Add(2, 3) == 5
+}
+```
+
+- Only in test files: Go has no assertions [on purpose](https://go.dev/doc/faq#assertions), and
+  what they say here is what a test has to say. If the condition is false, the test fails with
+  the code of the assertion and the values at both sides of the comparison.
+
+### `in`
+
+```go
+if role in ["admin", "owner"] { ... } // role == "admin" || role == "owner"
+if "dark" in prefs { ... }            // a key of a map
+if id in ids { ... }                  // an element of a slice
+```
+
+### Milestones of phase 4
+
+25. [ ] **Required fields and default values of fields** (issue #68).
+26. [ ] **`is`** (issue #69).
+27. [ ] **`@[json]` and `@[flag]` in enums** (issue #70).
+28. [ ] **`errdefer`** (issue #71).
+29. [ ] **`assert` in tests** (issue #72).
+30. [ ] **`in`** (issue #73).
 
 ## Out of the plan
 

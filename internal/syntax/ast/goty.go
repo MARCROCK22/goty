@@ -53,12 +53,65 @@ type CoalesceExpr struct {
 	Y     Expr
 }
 
-// A Default is the value of a parameter in the calls that do not say it:
+// A Default is the value of a parameter in the calls that do not say it, or of a
+// field in the composite literals that do not:
 //
 //	Name Type = Value
 type Default struct {
 	Assign token.Pos // position of "="
 	Value  Expr
+}
+
+// An Attributes node represents a list of attributes, which say something more of
+// what is before or after them:
+//
+//	@[List]
+type Attributes struct {
+	At     token.Pos // position of "@["
+	List   []*Attribute
+	Rbrack token.Pos // position of "]", if any (may be missing due to syntax error)
+}
+
+// An Attribute node represents an attribute:
+//
+//	Name: Value
+//
+// Its name is not a name of the program, so [Walk] does not visit it.
+type Attribute struct {
+	Name  *Ident
+	Colon token.Pos // position of ":"; or token.NoPos
+	Value Expr      // or nil
+}
+
+func (a *Attributes) Pos() token.Pos { return a.At }
+func (a *Attributes) End() token.Pos {
+	switch n := len(a.List); {
+	case a.Rbrack.IsValid():
+		return a.Rbrack + 1
+	case n > 0:
+		return a.List[n-1].End()
+	}
+	return a.At + 2
+}
+
+func (a *Attribute) Pos() token.Pos { return a.Name.Pos() }
+func (a *Attribute) End() token.Pos {
+	if a.Value != nil {
+		return a.Value.End()
+	}
+	return a.Name.End()
+}
+
+// Get returns the attribute called name, or nil. a can be nil.
+func (a *Attributes) Get(name string) *Attribute {
+	if a != nil {
+		for _, attr := range a.List {
+			if attr.Name.Name == name {
+				return attr
+			}
+		}
+	}
+	return nil
 }
 
 // An ArgName node is the name of the parameter that an argument of a call is for:
@@ -388,6 +441,14 @@ func walkGoty(v Visitor, node Node) bool {
 
 	case *ArgName:
 		Walk(v, n.Name)
+
+	case *Attributes:
+		walkList(v, n.List)
+
+	case *Attribute:
+		if n.Value != nil {
+			Walk(v, n.Value)
+		}
 
 	case *PatternVar:
 		Walk(v, n.Name)

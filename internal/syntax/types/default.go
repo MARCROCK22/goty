@@ -9,12 +9,12 @@ import (
 )
 
 // This file type-checks the default values of parameters and the calls that use
-// them.
+// them. Those of fields are in field.go.
 
 // A DefaultValue is the value of a parameter in the calls without an argument
-// for it.
+// for it, or of a field in the composite literals without it.
 type DefaultValue struct {
-	Param *Var
+	Param *Var     // or the field
 	Expr  ast.Expr // what the declaration says, or nil if it lacks one, an error
 
 	// Value is the value and Type its type, which is the one of the parameter
@@ -22,7 +22,10 @@ type DefaultValue struct {
 	Value constant.Value
 	Type  Type
 
-	scope *Scope // of the file with the declaration
+	// What its names mean: those of scope, which is the one of the file with the
+	// declaration, or of the block of a local type, at pos.
+	scope *Scope
+	pos   token.Pos
 }
 
 // Defaults returns the default values that the declaration of the function gives
@@ -85,6 +88,9 @@ func (check *Checker) defaultValues(obj *Func, sig *Signature, decl *declInfo) {
 }
 
 func paramName(param *Var) string {
+	if param.IsField() {
+		return "field " + param.name
+	}
 	if param.name == "" {
 		return "this parameter"
 	}
@@ -93,6 +99,10 @@ func paramName(param *Var) string {
 
 // defaultValue type-checks one default value: a constant or nil.
 func (check *Checker) defaultValue(d *DefaultValue) {
+	of := "a parameter"
+	if d.Param.IsField() {
+		of = "a field"
+	}
 	T := d.Param.typ
 	var x operand
 	check.expr(newTarget(T, "default value"), &x, d.Expr)
@@ -102,7 +112,7 @@ func (check *Checker) defaultValue(d *DefaultValue) {
 	switch isNil := x.isNil(); {
 	case !isNil && x.mode() != constant_:
 		check.skipOpenExpr(&x)
-		check.errorf(d.Expr, InvalidConstVal, "the default value of a parameter must be a constant or nil: %s", d.Expr)
+		check.errorf(d.Expr, InvalidConstVal, "the default value of %s must be a constant or nil: %s", of, d.Expr)
 		return
 	case !isValid(T):
 		return // an error was reported
@@ -115,7 +125,7 @@ func (check *Checker) defaultValue(d *DefaultValue) {
 	case IsInterface(T):
 		// So that a call can have it as a literal.
 		if isTyped(x.typ()) {
-			check.errorf(d.Expr, InvalidConstVal, "the default value of a parameter of an interface type must be an untyped constant or nil: %s", &x)
+			check.errorf(d.Expr, InvalidConstVal, "the default value of %s of an interface type must be an untyped constant or nil: %s", of, &x)
 			return
 		}
 		check.convertUntyped(&x, Default(x.typ()))
@@ -189,6 +199,12 @@ func defaultOperand(call *ast.CallExpr, sig *Signature, param *Var, d *DefaultVa
 
 // Lookup returns what name means in Expr, outside a selector, or nil.
 func (d *DefaultValue) Lookup(name string) Object {
-	_, obj := d.scope.LookupParent(name, token.NoPos)
+	_, obj := d.scope.LookupParent(name, d.pos)
 	return obj
+}
+
+// IsNil reports whether the value is nil.
+func (d *DefaultValue) IsNil() bool {
+	id, ok := ast.Unparen(d.Expr).(*ast.Ident)
+	return ok && id.Name == "nil" && d.Lookup("nil") == Universe.Lookup("nil")
 }
