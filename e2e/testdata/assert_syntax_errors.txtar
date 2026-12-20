@@ -47,6 +47,6 @@ func f() {
 ^a/a_test\.gty:4:16: syntax error: expected ';', found '\{'$
 ^b/b_test\.gty:4:20: syntax error: expected ';', found ','$
 ^c/c_test\.gty:4:11: syntax error: expected '==', found '='$
-^d/d_test\.gty:4:12: expected ';', found x$
+^d/d_test\.gty:4:5: syntax error: assert is a keyword of goty, so it cannot be a name$
 ^e/e_test\.gty:4:16: syntax error: expected ';', found y$
 ^g/g_test\.go:4:9: expected ';', found x$

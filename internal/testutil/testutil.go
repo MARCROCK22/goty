@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	goscanner "go/scanner"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -13,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // AbsPath returns an absolute path of this system for one with slashes, such as
@@ -22,6 +26,23 @@ func AbsPath(path string) string {
 		path = "C:" + path
 	}
 	return filepath.FromSlash(path)
+}
+
+// UsesKeywords reports whether src, the source of a .go file, has a name that is a
+// keyword of goty, such as a variable called in. A .gty file cannot have it, so the
+// suites that turn .go files into .gty files leave such a file as it is.
+func UsesKeywords(src []byte) bool {
+	var s goscanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, func(token.Position, string) {}, 0)
+	for {
+		_, tok, lit := s.Scan()
+		if tok == token.EOF {
+			return false
+		}
+		if tok == token.IDENT && scanner.IsKeyword(lit) {
+			return true
+		}
+	}
 }
 
 // NotExist returns what the system says of a file that does not exist.

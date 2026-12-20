@@ -2,7 +2,10 @@ package parser
 
 import (
 	"go/token"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -64,24 +67,31 @@ func (p *parser) parseIfExpr() *ast.IfExpr {
 
 // elseFollows reports whether the token after the current one is an "else".
 func (p *parser) elseFollows() bool {
-	for tok := range p.ahead {
-		return tok == token.ELSE
-	}
-	return false
+	tok, _ := p.peek()
+	return tok == token.ELSE
 }
 
-// ahead calls yield with the tokens after the current one, without comments,
-// until it returns false or the file ends.
-func (p *parser) ahead(yield func(tok token.Token, lit string) bool) {
+// peek returns the token after the current one, without comments.
+func (p *parser) peek() (tok token.Token, lit string) {
 	// Scanning ahead adds errors that the parser will get again.
 	defer func(errors scanner.ErrorList) { p.errors = errors }(p.errors)
 	s := p.scanner
-	for {
-		_, tok, lit := s.Scan()
-		if tok != token.COMMENT && !yield(tok, lit) || tok == token.EOF {
-			return
+	for tok = token.COMMENT; tok == token.COMMENT; {
+		_, tok, lit = s.Scan()
+	}
+	return tok, lit
+}
+
+// peek2 is peek for the token after the next one.
+func (p *parser) peek2() (tok token.Token, lit string) {
+	defer func(errors scanner.ErrorList) { p.errors = errors }(p.errors)
+	s := p.scanner
+	for range 2 {
+		for tok = token.COMMENT; tok == token.COMMENT; {
+			_, tok, lit = s.Scan()
 		}
 	}
+	return tok, lit
 }
 
 // parseBranch parses an expression in braces.
@@ -164,10 +174,8 @@ func (p *parser) atNextDecl() bool {
 	switch p.tok {
 	case token.CONST, token.VAR:
 		return p.file.PositionFor(p.pos, false).Column == 1
-	case token.IDENT:
-		return p.file.PositionFor(p.pos, false).Column == 1 && p.startsEnum()
 	case token.ILLEGAL:
-		return p.file.PositionFor(p.pos, false).Column == 1 && p.isAttributes()
+		return p.file.PositionFor(p.pos, false).Column == 1 && (p.isAttributes() || p.isKeyword("enum"))
 	}
 	return p.atDecl()
 }
@@ -177,6 +185,100 @@ func (p *parser) nextDecl() {
 	for p.tok != token.EOF && !p.atNextDecl() {
 		p.next()
 	}
+}
+
+// isKeyword reports whether the current token is word, a keyword of goty, for which go/token
+// has no token.
+func (p *parser) isKeyword(word string) bool { return p.tok == token.ILLEGAL && p.lit == word }
+
+// atKeyword reports whether the current token is a keyword of goty.
+func (p *parser) atKeyword() bool { return p.tok == token.ILLEGAL && scanner.IsKeyword(p.lit) }
+
+// atStart reports whether the current token is a keyword of goty that begins one of the
+// things that the tokens of to do, those of advance.
+func (p *parser) atStart(to map[token.Token]bool) bool {
+	return to[token.TYPE] && p.isKeyword("enum") ||
+		to[token.DEFER] && (p.isKeyword("assert") || p.isKeyword("errdefer") || p.isKeyword("match"))
+}
+
+// isBadName reports whether the current token, which is where a name can be, is a keyword of
+// goty. It is an error, after which the token is a name: so the editor still knows the rest.
+func (p *parser) isBadName() bool {
+	if !p.atKeyword() {
+		return false
+	}
+	msg := p.lit + " is a keyword of goty, so it cannot be a name"
+	if tok, _ := p.peek(); tok == token.PERIOD && slices.ContainsFunc(p.imports, func(s *ast.ImportSpec) bool { return s.Name == nil && importName(s) == p.lit }) {
+		msg += ": import the package with another one" // as testify's assert
+	}
+	p.error(p.pos, msg)
+	p.tok = token.IDENT
+	return true
+}
+
+// badName reports that the keyword at pos is not a name.
+func (p *parser) badName(pos token.Pos, keyword string) {
+	p.error(pos, keyword+" is a keyword of goty, so it cannot be a name")
+}
+
+// importName returns the name that the package that s imports seems to have, as goimports
+// guesses it: the last element of the path, without a major version (x/in/v2), a prefix
+// "go-" or what cannot be in a name (gopkg.in/in.v2).
+func importName(s *ast.ImportSpec) string {
+	path, _ := strconv.Unquote(s.Path.Value)
+	elems := strings.Split(path, "/")
+	name := elems[len(elems)-1]
+	if _, err := strconv.Atoi(strings.TrimPrefix(name, "v")); err == nil && strings.HasPrefix(name, "v") && len(elems) > 1 {
+		name = elems[len(elems)-2]
+	}
+	name = strings.TrimPrefix(name, "go-")
+	if i := strings.IndexFunc(name, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }); i >= 0 {
+		name = name[:i]
+	}
+	return name
+}
+
+// isMisused is isBadName for a keyword that goes before an operand, where there cannot be
+// one after it.
+func (p *parser) isMisused() bool {
+	switch tok, lit := p.peek(); {
+	case tok.IsLiteral(), tok == token.LPAREN, startsOperand[tok], startsSubject[tok], beginsString(tok, lit),
+		tok == token.LBRACE && p.isKeyword("match") && p.exprLev >= 0:
+		return false
+	case tok == token.ILLEGAL && (lit == "in" || lit == "is"):
+		// An operator, after a name: return match in xs. Unless nothing follows it, as in
+		// assert in, where in is the name.
+		if tok, lit := p.peek2(); tok == token.SEMICOLON && lit == "\n" || tok == token.RBRACE || tok == token.EOF {
+			return false
+		}
+	case tok == token.ILLEGAL && scanner.IsKeyword(lit):
+		return false // match begins an operand; the error of another one is its own: assert enum
+	case tok == token.SEMICOLON && lit == "\n", tok == token.RBRACE, tok == token.EOF:
+		p.error(p.pos+token.Pos(len(p.lit)), "expected an expression after "+p.lit)
+		p.tok = token.IDENT
+		return true
+	}
+	return p.isBadName()
+}
+
+// parseKeywordStmt parses the statement that begins with the current token if it is a
+// keyword of goty that only begins statements. Otherwise it returns nil, and the statement
+// begins with "match" or it is one of Go.
+func (p *parser) parseKeywordStmt() ast.Stmt {
+	switch {
+	case p.isKeyword("enum"):
+		if tok, lit := p.peek(); tok == token.IDENT || tok == token.ILLEGAL && scanner.IsKeyword(lit) {
+			return p.parseLocalEnum()
+		}
+	case p.isKeyword("errdefer") && !p.isMisused():
+		return p.parseErrdefer()
+	case p.isKeyword("assert") && !p.isMisused():
+		return p.parseAssert()
+	}
+	if !p.isKeyword("match") {
+		p.isBadName()
+	}
+	return nil
 }
 
 // isQuestion reports whether the current token is a "?", for which go/token
@@ -202,28 +304,6 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 	return &ast.CoalesceExpr{X: x, OpPos: pos, Y: p.parseBinaryExpr(nil, coalescePrec)}
 }
 
-// isIs reports whether the current token is the operator "is", which is a name for
-// go/token. After an operand, nothing in Go begins with a name, but for the
-// constraint of a type parameter: see noIs.
-func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && p.canBeIs() }
-
-// isIn is isIs for the operator "in".
-func (p *parser) isIn() bool { return p.tok == token.IDENT && p.lit == "in" && p.canBeIs() }
-
-// canBeIs reports whether "is" and "in" can be operators here.
-func (p *parser) canBeIs() bool { return p.noIs == 0 || p.noIs != p.exprLev }
-
-// startsIs reports whether the current token, where an expression can begin too, is the
-// operator "is" or "in": what comes after it, on the same line, cannot be after a name.
-func (p *parser) startsIs() bool {
-	if p.isIs() || p.isIn() {
-		for tok := range p.ahead {
-			return tok == token.IDENT || p.lit == "in" && (tok.IsLiteral() || tok == token.LBRACK || startsSubject[tok])
-		}
-	}
-	return false
-}
-
 // isPrec is the precedence of "is" and "in", that of the comparisons.
 const isPrec = 3
 
@@ -237,9 +317,9 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		defer un(trace(p, "Is"))
 	}
 
-	p.goty = true
 	e := &ast.IsExpr{X: x, Is: p.pos}
 	p.next()
+	p.isBadName()
 	switch variant := p.look(); {
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
 		p.errorExpected(p.pos, "variant of an enum after is")
@@ -260,13 +340,15 @@ func (p *parser) parseIn(x ast.Expr) *ast.InExpr {
 		defer un(trace(p, "In"))
 	}
 
-	p.goty = true
 	e := &ast.InExpr{X: x, In: p.pos}
 	p.next()
+	if !p.isKeyword("match") {
+		p.isBadName()
+	}
 	switch {
 	case p.tok == token.LBRACK && p.startsList():
 		e.Y = p.parseInList()
-	case p.tok.IsLiteral() || p.tok == token.LPAREN || startsOperand[p.tok] || startsSubject[p.tok] || p.isString():
+	case p.tok.IsLiteral() || p.tok == token.LPAREN || startsOperand[p.tok] || startsSubject[p.tok] || p.isString() || p.isKeyword("match"):
 		e.Y = p.parseBinaryExpr(nil, isPrec+1)
 	default:
 		p.errorExpected(p.pos, "list, map, slice or array after in")
@@ -379,10 +461,9 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 //
 // Before a selector, x can be any operand.
 //
-// The expression is the context. It begins with a name, a literal, "func" or
-// "if", so that anything else after the "?" goes on with the expression that
-// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i]. The operator "is"
-// does too, as in f()? is Shape.Circle: see startsIs.
+// The expression is the context. It begins with a name, a literal, "func", "if" or
+// "match", so that anything else after the "?" goes on with the expression that
+// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i], f()? is Shape.Circle.
 //
 // What begins with "func" is a function literal. The conversion func() string(x)
 // cannot be there, because go/printer writes it as (func() string)(x), which would go
@@ -401,7 +482,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 			p.error(t.Question, "? must come after a function call, or before a selector")
 		}
 	}
-	if (p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString()) && !p.startsIs() {
+	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() || p.isKeyword("match") {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")
@@ -433,103 +514,6 @@ func beginsWithFuncType(x ast.Expr) bool {
 // isArrow reports whether the current token is a "=>", for which go/token has
 // no token.
 func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>" }
-
-// startsMatch reports whether the current token, a name, begins a match
-// expression. That is so if it is "match" and what follows, on the same line,
-// cannot come after a name in Go: another name, a literal, "!" or a keyword.
-// After a "(", it looks for a "{" after the ")" that closes it, which is only
-// possible in Go in the header of a statement:
-//
-//	if match(x) {
-//
-// After a token that can be a binary operator, such as the "*" in
-//
-//	match *p {
-//
-// it looks for the arms.
-//
-// In match is Shape.Circle, and in match in list, it is a variable.
-func (p *parser) startsMatch() bool {
-	if p.lit != "match" {
-		return false
-	}
-	if l := p.look(); p.canBeIs() {
-		if l.next(); l.tok == token.IDENT && (l.lit == "is" || l.lit == "in") {
-			isIn := l.lit == "in"
-			switch l.next(); {
-			case l.tok == token.IDENT, isIn && (l.tok.IsLiteral() || startsSubject[l.tok]):
-				return false
-			case isIn && (l.tok == token.LPAREN || startsOperand[l.tok]):
-				return p.armsFollow()
-			}
-		}
-	}
-	for tok, lit := range p.ahead {
-		switch {
-		case tok.IsLiteral() || startsSubject[tok] || beginsString(tok, lit):
-			return true
-		case p.exprLev < 0:
-			return false
-		case tok == token.LPAREN:
-			return p.braceFollows() || p.armsFollow()
-		case startsOperand[tok]:
-			return p.armsFollow()
-		}
-		return false
-	}
-	return false
-}
-
-// braceFollows reports whether there is a "{" after the parentheses that follow
-// the current token.
-func (p *parser) braceFollows() bool {
-	depth, closed := 0, false
-	for tok := range p.ahead {
-		switch {
-		case tok == token.LPAREN:
-			depth++
-		case tok == token.RPAREN:
-			depth--
-			closed = depth == 0
-		case closed:
-			return tok == token.LBRACE
-		}
-	}
-	return false
-}
-
-// armsFollow reports whether there is a "=>" in the braces of an expression
-// that follows the current token.
-func (p *parser) armsFollow() bool {
-	var open []token.Token
-	for tok, lit := range p.ahead {
-		switch tok {
-		case token.LPAREN, token.LBRACK, token.LBRACE:
-			open = append(open, tok)
-		case token.RPAREN, token.RBRACK, token.RBRACE:
-			if len(open) == 0 {
-				return false
-			}
-			open = open[:len(open)-1]
-		case token.SEMICOLON, token.COMMA, token.COLON:
-			if len(open) == 0 {
-				return false
-			}
-		case token.ILLEGAL:
-			switch n := len(open); {
-			case lit == "=>" && n == 0:
-				return false
-			case lit == "=>" && n == 1 && open[0] != token.ILLEGAL:
-				return open[0] == token.LBRACE
-			case beginsString(tok, lit) && lit[len(lit)-1] == '{':
-				open = append(open, tok)
-			case n > 0 && open[n-1] == tok && goesOnWithString(tok, lit) && (lit == "" || lit[len(lit)-1] != '{'):
-				open = open[:n-1]
-			}
-		}
-	}
-	return false
-}
 
 // startsOperand has the tokens that begin an operand, but can come after one
 // too.
@@ -567,7 +551,6 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 		defer un(trace(p, "MatchExpr"))
 	}
 
-	p.goty = true
 	x := &ast.MatchExpr{Match: p.pos}
 	p.next()
 
@@ -575,7 +558,11 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
 	x.X = p.parseRhs()
 	if p.tok != token.LBRACE {
-		p.errorExpected(p.pos, "'{' after the value to match")
+		if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
+			p.badName(x.Match, "match") // a call, as in Go
+		} else {
+			p.errorExpected(p.pos, "'{' after the value to match")
+		}
 		return x
 	}
 	x.Lbrace = p.pos
@@ -912,6 +899,9 @@ func (p *parser) look() *lookahead {
 }
 
 // next goes to the next token that is not a comment.
+//
+// A keyword of goty is like a name: what comes next does not change with that, and then the
+// parser gives the error in its place.
 func (l *lookahead) next() {
 	// Scanning ahead adds errors that the parser will get again.
 	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
@@ -919,6 +909,9 @@ func (l *lookahead) next() {
 		level := l.s.ValueLevel()
 		if l.pos, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
 			l.tok, l.valueEnd = token.EOF, true
+		}
+		if l.tok == token.ILLEGAL && scanner.IsKeyword(l.lit) {
+			l.tok = token.IDENT
 		}
 		if l.tok != token.COMMENT {
 			return
@@ -1025,8 +1018,8 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
 		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
 		isStmt = true
-	case token.IDENT:
-		isStmt = p.startsErrdefer()
+	case token.ILLEGAL:
+		isStmt = (p.isKeyword("assert") || p.isKeyword("errdefer")) && !p.isMisused()
 	}
 	if isStmt {
 		p.error(p.pos, "a statement in "+what+" must be in {}")
@@ -1280,7 +1273,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	list := &ast.Attributes{At: p.pos}
 	p.next()
 	p.exprLev++
-	for p.tok == token.IDENT && !p.startsEnum() {
+	for p.tok == token.IDENT {
 		a := &ast.Attribute{Name: p.parseIdent()}
 		list.List = append(list.List, a)
 		if p.tok == token.COLON {
@@ -1307,7 +1300,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 		p.errorExpected(p.pos, "',' or ] in a list of attributes")
 	}
 	for p.tok != token.RBRACK {
-		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF || p.tok == token.IDENT && p.startsEnum() {
+		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF || p.isKeyword("enum") {
 			return list
 		}
 		p.next()
@@ -1373,7 +1366,7 @@ func (p *parser) parseEnumAttributes() ast.Decl {
 		}
 		p.next()
 	}
-	if p.tok != token.IDENT || p.lit != "enum" {
+	if !p.isKeyword("enum") {
 		p.error(attrs.Pos(), "attributes must come "+attributesPlace)
 		if p.tok == token.SEMICOLON {
 			p.next()
@@ -1399,7 +1392,6 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 		defer un(trace(p, "EnumDecl"))
 	}
 
-	p.goty = true
 	d := &ast.EnumDecl{Doc: p.leadComment, Enum: p.pos}
 	p.next()
 	d.Name = p.parseIdent()
@@ -1523,23 +1515,10 @@ func (p *parser) parseData() *ast.FieldList {
 // without its closing parenthesis. What comes next are the other variants.
 func (p *parser) dataEnds() bool {
 	if p.tok == token.SEMICOLON && p.lit == "\n" {
-		for tok := range p.ahead {
-			return tok != token.RPAREN // what is missing there is a comma
-		}
+		tok, _ := p.peek()
+		return tok != token.RPAREN // what is missing there is a comma
 	}
 	return p.tok == token.RBRACE || p.tok == token.EOF || p.atNextDecl()
-}
-
-// startsEnum reports whether the current token, at the beginning of a
-// statement, begins the declaration of an enum.
-func (p *parser) startsEnum() bool {
-	if p.lit != "enum" {
-		return false
-	}
-	for tok := range p.ahead {
-		return tok == token.IDENT
-	}
-	return false
 }
 
 // parseLocalEnum parses the declaration of an enum inside a function, which is
@@ -1557,7 +1536,7 @@ func (p *parser) parseLocalAttributes() ast.Stmt {
 	if p.tok == token.SEMICOLON && p.lit == "\n" {
 		p.next()
 	}
-	if p.tok == token.IDENT && p.startsEnum() {
+	if p.isKeyword("enum") {
 		return p.parseLocalEnum()
 	}
 	p.error(attrs.Pos(), "attributes must come "+attributesPlace)
@@ -1745,26 +1724,6 @@ func (p *parser) parseArgName(list []ast.Expr, names []*ast.ArgName) []*ast.ArgN
 	return append(names, &ast.ArgName{Name: name, Colon: colon})
 }
 
-// startsErrdefer reports whether the current token, a name at the beginning of a
-// statement, begins one such as "errdefer f.Close()". After a name, Go has nothing that
-// begins with another one, or with "func".
-func (p *parser) startsErrdefer() bool {
-	if p.lit != errdefer {
-		return false
-	}
-	for tok := range p.ahead {
-		switch tok {
-		case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
-			token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE:
-			return true
-		}
-		return false
-	}
-	return false
-}
-
-const errdefer = "errdefer"
-
 // parseErrdefer parses a deferred call for when the function returns an error:
 //
 //	ErrdeferStmt = "errdefer" Expression
@@ -1773,46 +1732,14 @@ func (p *parser) parseErrdefer() ast.Stmt {
 		defer un(trace(p, "ErrdeferStmt"))
 	}
 
-	p.goty = true
 	pos := p.pos
 	p.next()
-	call := p.parseCallExpr(errdefer)
+	call := p.parseCallExpr("errdefer")
 	p.expectSemi()
 	if call == nil {
-		return &ast.BadStmt{From: pos, To: pos + token.Pos(len(errdefer))}
+		return &ast.BadStmt{From: pos, To: pos + token.Pos(len("errdefer"))}
 	}
 	return &ast.DeferStmt{Defer: pos, Call: call, OnError: true}
-}
-
-const assertWord = "assert"
-
-// startsAssert reports whether the current token, a name at the beginning of a
-// statement, begins one such as "assert a == b": what comes after it cannot be there in
-// Go. See asserted for the others.
-func (p *parser) startsAssert() bool {
-	if p.lit != assertWord {
-		return false
-	}
-	l := p.look()
-	switch l.next(); l.tok {
-	case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
-		token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, token.NOT, token.IF:
-		return true
-	case token.LBRACK: // assert [2]int{1, 2} == a
-		array := *l
-		if l.next(); l.tok == token.RBRACK || l.tok == token.ELLIPSIS {
-			return true
-		}
-		if !array.group() {
-			return false
-		}
-		switch array.tok { // what comes after an index cannot begin with a name
-		case token.IDENT, token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE:
-			return true
-		}
-		return false
-	}
-	return beginsString(l.tok, l.lit)
 }
 
 // parseAssert parses a condition that has to be true in a test:
@@ -1823,7 +1750,6 @@ func (p *parser) parseAssert() ast.Stmt {
 		defer un(trace(p, "AssertStmt"))
 	}
 
-	p.goty = true
 	s := &ast.AssertStmt{Assert: p.pos}
 	p.next()
 	s.Cond = p.parseRhs()
@@ -1833,189 +1759,4 @@ func (p *parser) parseAssert() ast.Stmt {
 	}
 	p.expectSemi()
 	return s
-}
-
-// asserted returns the assertion that the expressions of list, parsed as a statement of
-// Go, are, or nil. After "assert", a condition that begins with an operator or with a
-// parenthesis is an expression for Go's parser too, but its compiler never takes it as a
-// statement:
-//
-//	assert *p == 1           // (assert * p) == 1
-//	assert (a || b) && c     // assert(a || b) && c
-//	assert (a).b             // assert(a).b
-//	assert (a || b), "text"
-func (p *parser) asserted(list []ast.Expr) ast.Stmt {
-	if len(list) > 2 || p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF {
-		return nil
-	}
-	switch list[0].(type) {
-	case *ast.BinaryExpr, *ast.IsExpr, *ast.InExpr, *ast.CoalesceExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.TypeAssertExpr:
-	default:
-		if len(list) == 1 {
-			return nil
-		}
-	}
-	s := &ast.AssertStmt{Assert: list[0].Pos(), Cond: p.without(assertWord, list[0])}
-	if s.Cond == nil {
-		return nil
-	}
-	if len(list) == 2 {
-		s.Message = list[1]
-	}
-	p.goty = true
-	return s
-}
-
-// without returns x without word, the name that it begins with, or nil if it does not or
-// the rest is not an expression, as in word(a, b) or word(a,).
-func (p *parser) without(word string, x ast.Expr) ast.Expr {
-	isWord := func(x ast.Expr) bool {
-		id, ok := x.(*ast.Ident)
-		return ok && id.Name == word
-	}
-	set := func(x *ast.Expr) bool {
-		y := p.without(word, *x)
-		if y != nil {
-			*x = y
-		}
-		return y != nil
-	}
-	ok := false
-	switch e := x.(type) {
-	case *ast.BinaryExpr:
-		if !isWord(e.X) {
-			ok = set(&e.X)
-			break
-		}
-		switch e.Op {
-		case token.ADD, token.SUB, token.MUL, token.AND, token.XOR:
-			return unary(e.OpPos, e.Op, e.Y)
-		}
-	case *ast.IsExpr:
-		ok = set(&e.X)
-	case *ast.InExpr:
-		ok = set(&e.X)
-	case *ast.CoalesceExpr:
-		ok = set(&e.X)
-	case *ast.TryExpr:
-		ok = set(&e.X)
-	case *ast.SelectorExpr:
-		ok = set(&e.X)
-	case *ast.IndexExpr:
-		ok = set(&e.X)
-	case *ast.IndexListExpr:
-		ok = set(&e.X)
-	case *ast.SliceExpr:
-		ok = set(&e.X)
-	case *ast.TypeAssertExpr:
-		ok = set(&e.X)
-	case *ast.CallExpr:
-		if isWord(e.Fun) {
-			if len(e.Args) == 1 && e.Names == nil && !e.Ellipsis.IsValid() && !p.commas[e.Rparen] {
-				return &ast.ParenExpr{Lparen: e.Lparen, X: e.Args[0], Rparen: e.Rparen}
-			}
-			return nil
-		}
-		ok = set(&e.Fun)
-	}
-	if !ok {
-		return nil
-	}
-	return x
-}
-
-// unsureStmt returns the statement of goty that the expression in list is, after a word
-// that can be a name too, or nil. This is also a call in Go:
-//
-//	errdefer (f)()     // errdefer(f)()
-//	assert (a == b)    // assert(a == b)
-//	assert (a).b()     // assert(a).b()
-//
-// What decides is whether something has that name there, so the statement has both.
-func (p *parser) unsureStmt(list []ast.Expr) ast.Stmt {
-	if len(list) != 1 || p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF ||
-		strings.HasSuffix(p.file.Name(), ".go") {
-		return nil
-	}
-	x := list[0]
-	pos := x.Pos()
-	if base := ast.CallOf(errdefer, x); base != nil && !p.commas[base.Rparen] {
-		p.unsure = true
-		if call, ok := x.(*ast.CallExpr); ok && call != base {
-			asGo := &ast.ExprStmt{X: copyTo(base, x)}
-			return &ast.DeferStmt{Defer: pos, Call: p.without(errdefer, x).(*ast.CallExpr), OnError: true, AsGo: asGo}
-		}
-		return &ast.ExprStmt{X: x, NoCall: true}
-	}
-	if base := ast.CallOf(assertWord, x); base != nil && !p.commas[base.Rparen] {
-		p.unsure = true
-		asGo := &ast.ExprStmt{X: copyTo(base, x)}
-		return &ast.AssertStmt{Assert: pos, Cond: p.without(assertWord, x), AsGo: asGo}
-	}
-	return nil
-}
-
-// copyTo returns a copy of the expression x that begins with base, with the same arguments.
-func copyTo(base *ast.CallExpr, x ast.Expr) ast.Expr {
-	copies := make(map[ast.Expr]ast.Expr)
-	var tries []*ast.TryExpr
-	var visit func(x ast.Expr) ast.Expr
-	visit = func(x ast.Expr) ast.Expr {
-		y := x
-		switch e := x.(type) {
-		case *ast.CallExpr:
-			c := *e
-			if e != base {
-				c.Fun = visit(e.Fun)
-			}
-			y = &c
-		case *ast.IndexExpr:
-			c := *e
-			c.X = visit(e.X)
-			y = &c
-		case *ast.IndexListExpr:
-			c := *e
-			c.X = visit(e.X)
-			y = &c
-		case *ast.SelectorExpr:
-			c := *e
-			c.X = visit(e.X)
-			y = &c
-		case *ast.SliceExpr:
-			c := *e
-			c.X = visit(e.X)
-			y = &c
-		case *ast.TryExpr:
-			c := *e
-			c.X = visit(e.X)
-			tries = append(tries, &c)
-			y = &c
-		case *ast.TypeAssertExpr:
-			c := *e
-			c.X = visit(e.X)
-			y = &c
-		}
-		copies[x] = y
-		return y
-	}
-	y := visit(x)
-	for _, t := range tries {
-		if c := copies[t.Chain]; c != nil {
-			t.Chain = c
-		}
-	}
-	return y
-}
-
-// unary returns the expression that begins with the operator op, at pos, and goes on
-// with x, whose own operators bind less.
-func unary(pos token.Pos, op token.Token, x ast.Expr) ast.Expr {
-	if b, ok := x.(*ast.BinaryExpr); ok {
-		b.X = unary(pos, op, b.X)
-		return b
-	}
-	if op == token.MUL {
-		return &ast.StarExpr{Star: pos, X: x}
-	}
-	return &ast.UnaryExpr{OpPos: pos, Op: op, X: x}
 }

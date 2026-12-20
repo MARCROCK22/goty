@@ -33,12 +33,6 @@ func Test(t *testing.T) {
 	t.Run("method", t => { assert (l).empty() })
 	t.Run("text", t => { assert (l)[0] == 2, "first" })
 }
-
-func TestLocal(t *testing.T) {
-	assert (1 == 1)
-	assert := (ok bool) => { t.Log("assert is", ok) }
-	assert (1 == 2)
-}
 -- match/stdout --
 ^        m_test\.gty:23: assert \(add\(1, 2\) == 4\)$
 ^            add\(1, 2\) = 3$

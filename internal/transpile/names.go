@@ -388,7 +388,7 @@ func GoAliases(src []byte) *Names {
 		pkgs[a.Pkg] = true
 	}
 	if len(n.Aliases) > 0 {
-		if f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly|parser.SkipObjectResolution); f != nil {
+		if f, _ := parser.ParseFile(token.NewFileSet(), "a.go", src, parser.ImportsOnly|parser.SkipObjectResolution); f != nil {
 			n.Imports = importsOf(f.Imports, pkgs)
 		}
 	}

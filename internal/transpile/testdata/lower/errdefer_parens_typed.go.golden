@@ -37,10 +37,11 @@ func parentheses(path string, p **os.File, undo func(string)) (err error) {
 		}
 	}() // because
 	if path == "" {
-		errdefer := func(f func()) func() { return f }
-		errdefer(func() { os.Remove(path) })()
-		errdefer(func() { os.Remove(path) })()
-		errdefer(func() { undo(path) })
+		defer func() {
+			if err != nil {
+				(func() { undo(path) })()
+			}
+		}()
 		return errors.New("bad")
 	}
 	return nil

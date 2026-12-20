@@ -116,6 +116,11 @@ func Other(host string, timeout int) error { return nil }
 		if got := s.rename(test.file, test.mark, "other"); !slices.Equal(got, want) {
 			t.Errorf("rename at %s: %q, want %q", test.mark, got, want)
 		}
+		params = s.params(test.file, test.mark)
+		params["newName"] = "in"
+		if m := s.request("textDocument/rename", params); !strings.Contains(string(m.Error), "goty-lsp cannot use the name in: it is a keyword of goty") {
+			t.Errorf("rename at %s to in: %s, %s", test.mark, m.Result, m.Error)
+		}
 	}
 	for mark, want := range map[string]string{"time|out: 3": "timeout", "wid|th: 4": "width"} {
 		var r struct {

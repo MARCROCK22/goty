@@ -222,6 +222,16 @@ var replacements = []replacement{
 	},
 	{
 		"internal/test/integration/fake/workdir.go",
+		"\tfp := rel.AbsPath(path)\n\tif err := os.MkdirAll(filepath.Dir(fp), 0755); err != nil {\n",
+		"\tfp := rel.gotyPath(path, content) // goty: see goty_parity.go\n\tif err := os.MkdirAll(filepath.Dir(fp), 0755); err != nil {\n",
+	},
+	{
+		"internal/test/integration/fake/workdir.go",
+		"\toldAbs := w.AbsPath(oldPath)\n\tnewAbs := w.AbsPath(newPath)\n",
+		"\toldAbs := w.AbsPath(oldPath)\n\tnewAbs := gotyRenamed(oldAbs, w.AbsPath(newPath)) // goty: see goty_parity.go\n",
+	},
+	{
+		"internal/test/integration/fake/workdir.go",
 		"func (r RelativeTo) RelPath(fp string) string {",
 		"func (r RelativeTo) relPath(fp string) string { // goty: see goty_parity.go",
 	},

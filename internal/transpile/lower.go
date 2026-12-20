@@ -63,10 +63,6 @@ type lowerer struct {
 	// changes holds the nodes that have syntax of goty inside. The rest is
 	// copied.
 	changes map[ast.Node]bool
-	// calls holds the statements that begin with "errdefer" and are calls, as in Go: see asGo.
-	calls []ast.Stmt
-	// noCalls holds the words of the errdefers whose operands are not calls, as errdefer (f).
-	noCalls map[ast.Node]bool
 	// inTypes holds the expressions of goty in types, where Go wants constants,
 	// so there is an error in the file. They are in the order of the source.
 	inTypes []ast.Expr
@@ -404,8 +400,7 @@ func (l *lowerer) inspect() {
 	type jumps struct{ gotos, others map[string]bool }        // the labels used in a function
 	funcs := []*jumps{{map[string]bool{}, map[string]bool{}}} // the first one, for the code outside functions
 	var labels []func()                                       // to call at the end
-	var visit func(n ast.Node) bool
-	visit = func(n ast.Node) bool {
+	ast.Inspect(l.AST, func(n ast.Node) bool {
 		if n == nil {
 			switch n := stack[len(stack)-1].(type) {
 			case *ast.FuncDecl, *ast.FuncLit, *ast.LambdaExpr:
@@ -419,22 +414,6 @@ func (l *lowerer) inspect() {
 			return true
 		}
 		stack = append(stack, n)
-		if s, ok := n.(ast.Stmt); ok {
-			if call := l.asGo(s); call != nil {
-				if _, ok := s.(*ast.DeferStmt); ok {
-					l.calls = append(l.calls, s)
-				}
-				ast.Inspect(call, visit)
-				stack = stack[:len(stack)-1]
-				return false
-			}
-			if s, ok := s.(*ast.ExprStmt); ok && s.NoCall && l.needTypes() != nil && l.lookup(errdefer, s.Pos()) == nil {
-				if l.noCalls == nil {
-					l.noCalls = make(map[ast.Node]bool)
-				}
-				l.noCalls[ast.CallOf(errdefer, s.X).Fun] = true
-			}
-		}
 		declare := func(names ...*ast.Ident) {
 			for _, id := range names {
 				if id != nil {
@@ -452,11 +431,6 @@ func (l *lowerer) inspect() {
 		switch n := n.(type) {
 		case *ast.Ident:
 			l.names[n.Name] = true
-			if l.mode == Editor && l.noCalls[n] {
-				for _, n := range stack {
-					l.changes[n] = true
-				}
-			}
 		case *ast.ImportSpec:
 			declare(n.Name)
 		case *ast.ValueSpec:
@@ -589,24 +563,13 @@ func (l *lowerer) inspect() {
 			}
 		}
 		return true
-	}
-	ast.Inspect(l.AST, visit)
+	})
 	l.markNamed()
 	l.markIns()
 	for _, f := range labels {
 		f()
 	}
 	l.sortDefaults()
-}
-
-// asGo returns the call that s is, if s is an errdefer or an assert where something has that
-// name, as in Go. Otherwise, it returns nil.
-func (l *lowerer) asGo(s ast.Stmt) *ast.ExprStmt {
-	call := ast.AsGo(s)
-	if call == nil || !l.needTypes().AsGo[s] {
-		return nil
-	}
-	return call
 }
 
 // enumMethodOf returns the method of an enum with data that d declares, or nil.

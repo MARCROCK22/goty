@@ -43,7 +43,7 @@ import "example.com/m/shapes"
 
 type T struct{}
 
-func enum(s shapes.Shape) float64 { return match s { shapes.Circle(r) => r, shapes.Empty => 1, _ => 0 } }
+func bare(s shapes.Shape) float64 { return match s { shapes.Circle(r) => r, shapes.Empty => 1, _ => 0 } }
 
 func typo(s shapes.Shape) float64 {
 	return match s { shapes.Shap.Circle(r) => r, T.Circle(q) => q, Circl(p) => p, shapes.ShapeRect(w, h) => w * h, _ => 0 }

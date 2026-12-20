@@ -1,0 +1,35 @@
+# The types that goty fmt writes never have a keyword of goty as a name: it does not write
+# one with a field or a parameter called so.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- names.go --
+package m
+
+func F() struct{ in int } { return struct{ in int }{} }
+
+func G() func(is bool, match string) (enum int) { return nil }
+
+func H() func(in int) { return nil }
+-- m.gty --
+package m
+
+func a(ok bool) {
+	x := if ok { F() } else { F() }
+	g := if ok { G() } else { G() }
+	h := if ok { H() } else { (n) => {} }
+	_, _, _ = x, g, h
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+func a(ok bool) {
+	x := if ok { F() } else { F() }
+	g := if ok { G() } else { G() }
+	h := if ok { H() } else { (n int) => {} }
+	_, _, _ = x, g, h
+}

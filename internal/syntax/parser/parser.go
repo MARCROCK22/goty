@@ -71,7 +71,6 @@ type parser struct {
 	src      []byte            // goty:
 	text     string            // goty: src, if there are strings with values in it
 	goty     bool              // goty: the source uses goty's syntax
-	unsure   bool              // goty: see ast.File.Unsure
 	newLine  bool              // goty: the token before is the semicolon of a line break
 	armLev   int               // goty: see inPattern
 	valueLev int               // goty: see isString
@@ -79,13 +78,10 @@ type parser struct {
 	defaults bool              // goty: the next parameters can have default values
 	data     bool              // goty: the next parameters are the data of a variant
 	inField  bool              // goty: in the default value of a field
-	noIs     int               // goty: the exprLev of what can be the first type parameter and its constraint, which can be called "is", or 0
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
 	nestLev int
-
-	commas map[token.Pos]bool // goty: the ends of the calls with one argument and a comma after it
 }
 
 func (p *parser) init(file *token.File, src []byte, mode Mode) {
@@ -199,7 +195,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() || p.isAttributes() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() || p.isAttributes() || p.atKeyword() { // goty:
 			p.goty = true
 		}
 		break
@@ -348,6 +344,8 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 			msg += ", found '" + p.lit + "'"
 		case p.isString(): // goty:
 			msg += ", found a string"
+		case p.atKeyword(): // goty:
+			msg += ", found '" + p.lit + "', a keyword of goty"
 		case p.valueEnd: // goty:
 			msg += ", found " + p.foundInString()
 		default:
@@ -440,7 +438,7 @@ func assert(cond bool, msg string) {
 // is in the 'to' set, or token.EOF. For error recovery.
 func (p *parser) advance(to map[token.Token]bool) {
 	for ; p.tok != token.EOF; p.next() {
-		if to[p.tok] {
+		if to[p.tok] || p.atStart(to) { // goty: atStart
 			// Return only if parser made some progress since last
 			// sync or if it has not reached 10 advance calls without
 			// progress. Otherwise consume at least one token to
@@ -503,6 +501,7 @@ var exprEnd = map[token.Token]bool{
 // Identifiers
 
 func (p *parser) parseIdent() *ast.Ident {
+	p.isBadName() // goty:
 	pos := p.pos
 	name := "_"
 	if p.tok == token.IDENT {
@@ -803,8 +802,8 @@ func (p *parser) parseStructType() *ast.StructType {
 	pos := p.expect(token.STRUCT)
 	lbrace := p.expect(token.LBRACE)
 	var list []*ast.Field
-	p.misplacedAttributes("after the field, on its line") // goty:
-	for p.tok == token.IDENT || p.tok == token.MUL || p.tok == token.LPAREN {
+	p.misplacedAttributes("after the field, on its line")                                      // goty:
+	for p.isBadName() || p.tok == token.IDENT || p.tok == token.MUL || p.tok == token.LPAREN { // goty: isBadName
 		// a field declaration cannot start with a '(' but we accept
 		// it here for more robust parsing and better error messages
 		// (parseFieldDecl will check and complain if necessary)
@@ -865,6 +864,7 @@ func (p *parser) parseParamDecl(name *ast.Ident, typeSetsOK bool) (f field) {
 		return field{nil, p.embeddedElem(nil)}
 	}
 
+	p.isBadName() // goty:
 	switch p.tok {
 	case token.IDENT:
 		// name
@@ -874,6 +874,7 @@ func (p *parser) parseParamDecl(name *ast.Ident, typeSetsOK bool) (f field) {
 		} else {
 			f.name = p.parseIdent()
 		}
+		p.isBadName() // goty:
 		switch p.tok {
 		case token.IDENT, token.MUL, token.ARROW, token.FUNC, token.CHAN, token.MAP, token.STRUCT, token.INTERFACE, token.LPAREN:
 			// name type
@@ -1356,7 +1357,7 @@ func (p *parser) parseInterfaceType() *ast.InterfaceType {
 parseElements:
 	for {
 		switch {
-		case p.tok == token.IDENT:
+		case p.isBadName() || p.tok == token.IDENT: // goty: isBadName
 			f := p.parseMethodSpec()
 			if f.Names == nil {
 				f.Type = p.embeddedElem(f.Type)
@@ -1466,6 +1467,7 @@ func (p *parser) parseTypeInstance(typ ast.Expr) ast.Expr {
 func (p *parser) tryIdentOrType() ast.Expr {
 	defer decNestLev(incNestLev(p))
 
+	p.isBadName() // goty:
 	switch p.tok {
 	case token.IDENT:
 		typ := p.parseTypeName(nil)
@@ -1570,11 +1572,12 @@ func (p *parser) parseOperand() ast.Expr {
 		defer un(trace(p, "Operand"))
 	}
 
+	if p.isKeyword("match") && !p.isMisused() { // goty:
+		return p.parseMatchExpr()
+	}
+	p.isBadName() // goty:
 	switch p.tok {
 	case token.IDENT:
-		if p.startsMatch() { // goty:
-			return p.parseMatchExpr()
-		}
 		x := p.parseIdent()
 		if p.isArrow() && !p.inPattern() { // goty:
 			return p.parseLambda(&ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{x}}}})
@@ -1751,9 +1754,7 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	var list []ast.Expr
 	var names []*ast.ArgName // goty:
 	var ellipsis token.Pos
-	comma := false // goty:
 	for p.tok != token.RPAREN && p.tok != token.EOF && !ellipsis.IsValid() {
-		comma = false                       // goty:
 		list = append(list, p.parseRhs())   // builtins may expect a type: make(some type, ...)
 		names = p.parseArgName(list, names) // goty:
 		if p.tok == token.ELLIPSIS {
@@ -1767,16 +1768,9 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 			break
 		}
 		p.next()
-		comma = true // goty:
 	}
 	p.exprLev--
 	rparen := p.expectClosing(token.RPAREN, "argument list")
-	if comma && len(list) == 1 { // goty:
-		if p.commas == nil {
-			p.commas = make(map[token.Pos]bool)
-		}
-		p.commas[rparen] = true
-	}
 
 	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen, Names: names}
 }
@@ -1865,6 +1859,9 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 		case token.PERIOD:
 			dot := p.pos // goty:
 			p.next()
+			if p.lineFor(p.pos) == p.lineFor(dot) { // goty:
+				p.isBadName()
+			}
 			switch p.tok {
 			case token.IDENT:
 				if p.inField && p.lineFor(p.pos) > p.lineFor(dot) { // goty: it is the next field
@@ -1887,7 +1884,7 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 				//                pass with the new parsing logic introduced for type
 				//                parameters. Remove this once error recovery has been
 				//                more generally reconsidered.
-				if p.goty && (endsOperand(p.tok) || p.tok.IsKeyword()) { // goty:
+				if p.goty && (endsOperand(p.tok) || p.tok.IsKeyword() || p.atKeyword()) { // goty:
 					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: dot + 1}}
 					break
 				}
@@ -2049,11 +2046,11 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 			x = p.parseCoalesce(x)
 			continue
 		}
-		if p.isIs() && prec1 <= isPrec { // goty:
+		if p.isKeyword("is") && prec1 <= isPrec { // goty:
 			x = p.parseIs(x)
 			continue
 		}
-		if p.isIn() && prec1 <= isPrec { // goty:
+		if p.isKeyword("in") && prec1 <= isPrec { // goty:
 			x = p.parseIn(x)
 			continue
 		}
@@ -2125,15 +2122,6 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 			y = p.parseList(true)
 		}
 		return &ast.AssignStmt{Lhs: x, TokPos: pos, Tok: tok, Rhs: y}, isRange
-	}
-
-	if mode == labelOk { // goty:
-		if s := p.asserted(x); s != nil {
-			return s, false
-		}
-		if s := p.unsureStmt(x); s != nil {
-			return s, false
-		}
 	}
 
 	if len(x) > 1 {
@@ -2253,7 +2241,7 @@ func (p *parser) parseBranchStmt(tok token.Token) *ast.BranchStmt {
 
 	pos := p.expect(tok)
 	var label *ast.Ident
-	if tok == token.GOTO || ((tok == token.CONTINUE || tok == token.BREAK) && p.tok == token.IDENT) {
+	if tok == token.GOTO || ((tok == token.CONTINUE || tok == token.BREAK) && (p.isBadName() || p.tok == token.IDENT)) { // goty: isBadName
 		label = p.parseIdent()
 	}
 	p.expectSemi()
@@ -2630,8 +2618,11 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		defer un(trace(p, "Statement"))
 	}
 
+	if s := p.parseKeywordStmt(); s != nil { // goty:
+		return s
+	}
 	tok := p.tok
-	if p.isString() { // goty:
+	if p.isString() || p.isKeyword("match") { // goty:
 		tok = token.STRING
 	}
 	switch tok {
@@ -2642,15 +2633,6 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING, token.FUNC, token.LPAREN, // operands
 		token.LBRACK, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, // composite types
 		token.ADD, token.SUB, token.MUL, token.AND, token.XOR, token.ARROW, token.NOT: // unary operators
-		if p.tok == token.IDENT && p.startsEnum() { // goty:
-			return p.parseLocalEnum()
-		}
-		if p.tok == token.IDENT && p.startsErrdefer() { // goty:
-			return p.parseErrdefer()
-		}
-		if p.tok == token.IDENT && p.startsAssert() { // goty:
-			return p.parseAssert()
-		}
 		s, _ = p.parseSimpleStmt(labelOk)
 		// because of the required look-ahead, labeled statements are
 		// parsed by parseSimpleStmt - don't expect a semicolon after
@@ -2711,6 +2693,7 @@ func (p *parser) parseImportSpec(doc *ast.CommentGroup, _ token.Token, _ int) as
 	}
 
 	var ident *ast.Ident
+	p.isBadName() // goty:
 	switch p.tok {
 	case token.IDENT:
 		ident = p.parseIdent()
@@ -2817,7 +2800,7 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 		// array/slice type or type parameter list
 		lbrack := p.pos
 		p.next()
-		if p.tok == token.IDENT {
+		if p.isBadName() || p.tok == token.IDENT { // goty: isBadName
 			// We may have an array type or a type parameter list.
 			// In either case we expect an expression x (which may
 			// just be a name, or a more complex expression) which
@@ -2840,9 +2823,7 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 				// to parser.expr, and pass in name to parsePrimaryExpr.
 				p.exprLev++
 				lhs := p.parsePrimaryExpr(x)
-				p.noIs = p.exprLev // goty:
 				x = p.parseBinaryExpr(lhs, token.LowestPrec+1)
-				p.noIs = 0
 				p.exprLev--
 			}
 			// Analyze expression x. If we can split x into a type parameter
@@ -2852,6 +2833,14 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 			// array declaration; a type parameter type that could also be
 			// an ordinary expression but which is followed by a comma tilts
 			// the decision towards a type parameter list.
+			// goty: an array cannot have the length that is or in give, a bool, so
+			// T[P is C] has a constraint called is.
+			switch x := x.(type) {
+			case *ast.IsExpr:
+				p.badName(x.Is, "is")
+			case *ast.InExpr:
+				p.badName(x.In, "in")
+			}
 			if pname, ptype := extractName(x, p.tok == token.COMMA); pname != nil && (ptype != nil || p.tok != token.RBRACK) {
 				// spec.Name "[" pname ...
 				// spec.Name "[" pname ptype ...
@@ -3058,7 +3047,7 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 		return p.parseFuncDecl()
 
 	default:
-		if p.tok == token.IDENT && p.lit == "enum" { // goty:
+		if p.isKeyword("enum") { // goty:
 			return p.parseEnumDecl()
 		}
 		if p.isAttributes() { // goty:
@@ -3141,8 +3130,7 @@ func (p *parser) parseFile() *ast.File {
 		Imports:   p.imports,
 		Comments:  p.comments,
 		GoVersion: p.goVersion,
-		Goty:      p.goty,   // goty:
-		Unsure:    p.unsure, // goty:
+		Goty:      p.goty, // goty:
 	}
 	var declErr func(token.Pos, string)
 	if p.mode&DeclarationErrors != 0 {

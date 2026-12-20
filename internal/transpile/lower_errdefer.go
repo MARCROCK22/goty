@@ -38,7 +38,7 @@ func (l *lowerer) isErrdefer(s *ast.BadStmt) bool {
 func (l *lowerer) errdefers(body *ast.BlockStmt) (list []*ast.DeferStmt, all bool) {
 	direct := 0
 	for _, s := range body.List {
-		if s, ok := s.(*ast.DeferStmt); ok && s.OnError && !l.hoists[s.Call] && l.asGo(s) == nil {
+		if s, ok := s.(*ast.DeferStmt); ok && s.OnError && !l.hoists[s.Call] {
 			direct++
 		}
 	}
@@ -47,7 +47,7 @@ func (l *lowerer) errdefers(body *ast.BlockStmt) (list []*ast.DeferStmt, all boo
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.DeferStmt:
-			if n.OnError && l.asGo(n) == nil {
+			if n.OnError {
 				list = append(list, n)
 			}
 		}

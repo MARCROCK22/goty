@@ -307,8 +307,8 @@ func comments(n int, ns []int, m map[int]int) bool {
 
 func nested(n int, ns []int, m map[int]int, u *user) (string, error) {
 	has := func(k int) bool { _, tmp1 := m[k]; return tmp1 }
-	in := func(k int) bool { return tmpPkg1.Contains(ns, k) || k == 1 || k == 2 }
-	use(has, in, in(1))
+	either := func(k int) bool { return tmpPkg1.Contains(ns, k) || k == 1 || k == 2 }
+	use(has, either, either(1))
 	tmp2, err := find("a")
 	if err != nil {
 		return "", err
@@ -376,19 +376,5 @@ func generic[T comparable, S ~[]T, M ~map[T]int](x T, s S, m M, l []T) bool {
 	return tmp1 && tmpPkg1.Contains(l, x) && (x == l[0] || x == x)
 }
 
-// "in" is a name.
-func names_(in map[string]int, m []map[string]int) {
-	_, tmp1 := in["a"]
-	use(tmp1, in, in["a"])
-	for in := range m {
-		use(in)
-	}
-	for _, in := range m {
-		_, tmp2 := in["b"]
-		use(tmp2)
-	}
-	in = nil
-}
-
-// And the package can be a name too.
+// The package can be a name too.
 func hidden(slices int, ns []int) bool { return tmpPkg1.Contains(ns, slices) }

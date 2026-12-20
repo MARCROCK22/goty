@@ -27,10 +27,6 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.chainExpr(e, points)
 	}
 	switch e := e.(type) {
-	case *ast.Ident:
-		if l.noCalls[e] { // in an Editor translation, where the operand alone is a statement for Go's parser
-			return gen("", l.offset(e.Pos()))
-		}
 	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr:
 		if l.closures || l.mode == reference {
 			return l.closure(e)

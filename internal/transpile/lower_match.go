@@ -316,17 +316,31 @@ func (m *matcher) expr(p ast.Expr) code {
 		defer func(closures bool) { l.closures = closures }(l.closures)
 		l.closures = true
 	}
-	vars := typedVars(p)
-	if vars == nil {
+	return m.withoutTypes(p)
+}
+
+// withoutTypes returns the code for the pattern p as an expression, with its variables
+// without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
+func (m *matcher) withoutTypes(p ast.Expr) code {
+	l := m.l
+	if typedVars(p) == nil {
 		return l.expr(p)
 	}
-	var c code
-	from := p.Pos()
-	for _, v := range vars {
-		c = append(c, l.source(from, v.Name.End())...)
-		from = v.End()
+	switch p := p.(type) {
+	case *ast.PatternVar:
+		return l.source(p.Name.Pos(), p.Name.End())
+	case *ast.ParenExpr:
+		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), l.source(p.X.End(), p.End()))
+	case *ast.CallExpr:
+		c := l.expr(p.Fun)
+		from := p.Fun.End()
+		for _, arg := range p.Args {
+			c = slices.Concat(c, l.source(from, arg.Pos()), m.withoutTypes(arg))
+			from = arg.End()
+		}
+		return append(c, l.source(from, p.End())...)
 	}
-	return append(c, l.source(from, p.End())...)
+	return l.expr(p) // typedVars has no others
 }
 
 // typedVars returns the variables with their type that the pattern p has.

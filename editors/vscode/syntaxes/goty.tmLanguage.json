@@ -1,5 +1,5 @@
 {
-	"$comment": "Go's rules are right for if expressions. What Go does not have gets its own rules here: injections, because Go's rules for blocks include Go's, not these. Those on the left go before Go's rules.",
+	"$comment": "Go's rules are right for if expressions. What Go does not have gets its own rules here: injections, because Go's rules for blocks include Go's, not these. Those on the left go before Go's rules. In a string with values, the rules on the left are for the values, as deep as three strings inside them, and not for the text of a string inside a value.",
 	"name": "Goty",
 	"scopeName": "source.goty",
 	"patterns": [
@@ -8,7 +8,7 @@
 		}
 	],
 	"injections": {
-		"L:source.goty - string - comment - meta.interpolated, L:meta.interpolated meta.template - string - comment": {
+		"L:source.goty - string - comment - meta.interpolated, L:meta.interpolated meta.template - string - comment - meta.template meta.interpolated, L:meta.template meta.interpolated meta.template - string - comment - meta.template meta.interpolated meta.template meta.interpolated, L:meta.template meta.interpolated meta.template meta.interpolated meta.template - string - comment - meta.template meta.interpolated meta.template meta.interpolated meta.template meta.interpolated": {
 			"patterns": [
 				{
 					"include": "#double"
@@ -29,37 +29,34 @@
 					}
 				},
 				{
-					"comment": "A match expression: match, the beginning of its value, which cannot be next to a name in Go, and a brace after it. An operator next to what follows it has only that operand.",
-					"match": "\\b(?<!\\.)match(?=\\s+(?!struct\\b|interface\\b|is\\s+[\\p{L}_])(?:[\\p{L}\\p{Nd}_\"'`!(\\[]|(?:[*&^+-]|<-)+[\\p{L}\\p{Nd}_(]))(?=(?:[^(){}]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\{)",
+					"comment": "The keywords of goty, which are never names in a .gty file: match",
+					"match": "\\bmatch\\b",
 					"name": "keyword.control.match.gty"
 				},
 				{
-					"comment": "A call for when the function returns an error: errdefer at the beginning of a statement, and the beginning of the call in its line",
-					"match": "(?<=^|[;{}:])[ \\t]*(errdefer)(?=[ \\t]+[\\p{L}_\\p{Nd}\"'`(])",
-					"captures": {
-						"1": {
-							"name": "keyword.control.errdefer.gty"
-						}
-					}
+					"comment": "errdefer: a call for when the function returns an error",
+					"match": "\\berrdefer\\b",
+					"name": "keyword.control.errdefer.gty"
 				},
 				{
-					"comment": "A condition that has to be true in a test: assert at the beginning of a statement, and the beginning of the condition in its line. It is not the field assert *assert.Assertions of a struct.",
-					"match": "(?<=^|[;{}:])[ \\t]*(assert)(?=[ \\t]+(?:[\\p{L}_\\p{Nd}\"'`($]|!(?!=)|\\[(?:\\]|(?:\\.\\.\\.|[\\p{L}\\p{Nd}_.]+)\\][\\p{L}_])|\\.\\p{Nd}|/\\*|[*&^+-][\\p{L}_\\p{Nd}(*&^+-]))(?![ \\t]+\\*[\\p{L}\\p{Nd}_.]+[ \\t]*(?:$|[;}`@\"]|//))",
-					"captures": {
-						"1": {
-							"name": "keyword.control.assert.gty"
-						}
-					}
+					"comment": "assert: a condition that has to be true in a test",
+					"match": "\\bassert\\b",
+					"name": "keyword.control.assert.gty"
 				},
 				{
-					"comment": "The operator of value is Variant: after an operand, and before a name",
-					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:assert|case|chan|const|defer|else|errdefer|for|func|go|if|import|in|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})is(?=[ \\t]+[\\p{L}_])",
+					"comment": "The operator of value is Variant",
+					"match": "\\bis\\b",
 					"name": "keyword.operator.is.gty"
 				},
 				{
-					"comment": "The operator of x in y: after an operand, and before another one or a list",
-					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:assert|case|chan|const|defer|else|errdefer|for|func|go|goto|if|import|is|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})in(?=[ \\t]+[\\p{L}_(\\[*])",
+					"comment": "The operator of x in y",
+					"match": "\\bin\\b",
 					"name": "keyword.operator.in.gty"
+				},
+				{
+					"comment": "enum, where the rule of its declaration does not see it",
+					"match": "\\benum\\b",
+					"name": "keyword.enum.gty"
 				},
 				{
 					"comment": "Attributes: @[name, name: value]",
@@ -149,7 +146,7 @@
 				},
 				{
 					"comment": "Variables with their type in the data of a variant of a pattern, also in another: a, b T. The pattern is after is, or before =>.",
-					"begin": "(?<=\\(|,|, )((?:[\\p{Ll}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*(?!(?:case|chan|else|func|go|if|interface|map|match|range|return|struct)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+(?=(?:\\*|\\[[^\\[\\]]*\\]|<-(?=chan\\b))*[\\p{L}_](?:(?<=[ \\t]is[ \\t]+[\\p{L}_][^&|=;{}\"'`]*)|(?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)[)\\s]*(?:=>|(?:,|if\\b).*=>)))",
+					"begin": "(?<=\\(|,|, )((?:[\\p{Ll}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*(?!(?:assert|case|chan|else|enum|errdefer|func|go|if|in|interface|is|map|match|range|return|struct)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+(?=(?:\\*|\\[[^\\[\\]]*\\]|<-(?=chan\\b))*[\\p{L}_](?:(?<=[ \\t]is[ \\t]+[\\p{L}_][^&|=;{}\"'`]*)|(?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)[)\\s]*(?:=>|(?:,|if\\b).*=>)))",
 					"beginCaptures": {
 						"1": {
 							"patterns": [

@@ -59,6 +59,9 @@ func (o *Options) Args() []string {
 // Stdin is the file name that stands for the standard input.
 const Stdin = "-"
 
+// stdinName is the name of the standard input in the errors.
+const stdinName = "<standard input>"
+
 // A Formatter formats files as its options say. With none of List, Write and
 // Diff it prints the formatted source.
 type Formatter struct {
@@ -67,7 +70,7 @@ type Formatter struct {
 	Types func(filename string, src []byte) []byte
 
 	opts    Options
-	rewrite func(*token.FileSet, *ast.File) *ast.File // nil without -r
+	rewrite func(*token.FileSet, *ast.File) (*ast.File, error) // nil without -r
 }
 
 // New returns a formatter. It fails if the rewrite rule is not valid.
@@ -142,7 +145,7 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 		if f.opts.Write {
 			return errors.New("error: cannot use -w with standard input")
 		}
-		filename, in = "<standard input>", stdin
+		filename, in = stdinName, stdin
 	} else if info, err = os.Lstat(filename); err != nil {
 		return err
 	}
@@ -186,7 +189,22 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 
 // format returns the formatted source.
 func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []byte, warning string, err error) {
-	file, err := format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
+	var file *format.File
+	var goErr error
+	if filename == stdinName {
+		// It has no name. If it is Go, where goty's keywords are names, it is what gofmt
+		// writes, also with them: assert(x) is a call there.
+		var goFile *format.File
+		if goFile, goErr = format.Parse(stdinName+".go", src, fragmentOk, f.opts.AllErrors); goErr == nil && !goFile.AST.Goty {
+			file = goFile
+		}
+	}
+	if file == nil {
+		file, err = format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
+		if err != nil && goErr != nil && further(goErr, err) {
+			err = asStdin(goErr) // Go that has an error: those of gofmt
+		}
+	}
 	if strings.HasSuffix(filename, ".go") && (err != nil || file.AST.Goty) {
 		// goty's syntax is only for .gty files.
 		err = f.goErrors(filename, src)
@@ -196,7 +214,9 @@ func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []
 	}
 	if f.rewrite != nil {
 		if file.Complete() {
-			file.AST = f.rewrite(file.Fset, file.AST)
+			if file.AST, err = f.rewrite(file.Fset, file.AST); err != nil {
+				return nil, "", fmt.Errorf("%s: %v", filename, err)
+			}
 		} else {
 			warning = "rewrite ignored for incomplete programs"
 		}
@@ -208,6 +228,35 @@ func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []
 	}
 	res, err = file.Bytes()
 	return res, warning, err
+}
+
+// further reports whether the first error of a is after that of b.
+func further(a, b error) bool {
+	la, okA := a.(scanner.ErrorList)
+	lb, okB := b.(scanner.ErrorList)
+	if !okA || !okB || len(la) == 0 || len(lb) == 0 {
+		return false
+	}
+	pa, pb := la[0].Pos, lb[0].Pos
+	return pa.Line > pb.Line || pa.Line == pb.Line && pa.Column > pb.Column
+}
+
+// asStdin returns err, the errors of the standard input read as Go, with the name of
+// the standard input.
+func asStdin(err error) error {
+	list, ok := err.(scanner.ErrorList)
+	if !ok {
+		return err
+	}
+	var errs scanner.ErrorList
+	for _, e := range list {
+		pos := e.Pos
+		if pos.Filename == stdinName+".go" {
+			pos.Filename = stdinName
+		}
+		errs.Add(pos, e.Msg)
+	}
+	return errs
 }
 
 // goErrors returns the errors of go's parser in src.

@@ -6,15 +6,50 @@ translated to Go and what errors it gives. It grows with each feature of the
 
 ## Relation to Go
 
-Every valid Go program is a valid goty program and means the same. A `.gty`
-file that contains only Go compiles as if it were called `.go`. goty's own
-syntax only takes constructs that are syntax errors in Go, so it never changes
-the meaning of Go code.
+Every valid Go program that does not use goty's [keywords](#keywords) as names is a valid
+goty program and means the same. A `.gty` file that contains only such Go compiles as if it
+were called `.go`. Apart from its keywords, goty's own syntax only takes constructs that are
+syntax errors in Go, so it never changes the meaning of Go code.
 
 The files of goty can end in `.goty` too, which means the same: this document, the
 commands and the editor say `.gty` for both. A project can have files with one and with the
 other, but not two that only differ in that, because they would be the same file for go:
 `both NAME.goty and NAME.gty exist; remove one of them`.
+
+### Keywords
+
+goty has six keywords besides those of Go: `assert`, `enum`, `errdefer`, `in`, `is` and
+`match`. In a `.gty` file they are keywords as `defer` is: nothing there can have one of them as
+its name, neither a variable, a constant, a function, a type, a field, a method, a parameter, a
+label, a package nor the [name of an argument](#names-of-arguments). So `errdefer(f)()` and
+`assert(a == b)` are always the statements, and what follows `match` can begin with anything,
+as in `match -x {` and `match *p {`.
+
+In a `.go` file they are names, as in Go, also if its package has `.gty` files. But a `.gty`
+file cannot write them:
+
+- A package whose name is one of them, such as testify's `assert`, needs another one where a
+  `.gty` file imports it: `import check "github.com/stretchr/testify/assert"`.
+- What has such a name in Go, such as a function `match` in a `.go` file of the package, a field
+  `in` of a struct or a parameter `is`, cannot be used by its name from a `.gty` file. The
+  completions of the editor do not offer it there, and the editor refuses to rename something
+  to one of them if a `.gty` file has its name.
+- The [types that `goty fmt` writes](#types-that-goty-fmt-writes) never have them: it does not
+  write a type with a field or a parameter called so.
+- On the standard input, which has no name, `goty fmt` reads Go if the text is Go, and writes
+  what gofmt writes, also its errors: `assert(x)` is a call there. Otherwise it reads goty. So
+  a text whose only syntax of goty is `assert (x)` or `errdefer (f)()`, which is Go too, keeps
+  them as they are, without the blank; it means the same in goty. A rule of `-r` is read both
+  ways too, and changes the files where it is right: `in -> input` only changes `.go` files,
+  where `in` can be a name. A rule whose replacement cannot be in a file where its pattern
+  finds something is an error there, as `count -> in` in a `.gty` file that uses `count`.
+
+| Error | When |
+|---|---|
+| `in is a keyword of goty, so it cannot be a name` | A name, where something declares it or uses it. |
+| `assert is a keyword of goty, so it cannot be a name: import the package with another one` | The name of a package that the file imports without one, whose path ends in the keyword. |
+| `expected an expression after errdefer` | `errdefer`, `assert` or `match` at the end of a line, or before a `}`. |
+| `match is a keyword of goty, so it cannot be a name` | `match(x)` without a `{` after the value, which in Go would be a call. |
 
 ## Translation
 
@@ -292,7 +327,7 @@ Context     = Expression .
 - What is before the `?` is a function or method call, in parentheses or not. A
   conversion is not a call, nor is a `?` without one: `err?` is an error.
 - The context begins with a name, a literal, a [string with
-  values](#strings-with-values-inside), `func` or `if`, and takes all the
+  values](#strings-with-values-inside), `func`, `if` or `match`, and takes all the
   expression that follows, up to a comma, a closing parenthesis, bracket or
   brace, or the end of the statement: in `f()? "a" + b, c`, the context is
   `"a" + b`. Anything else after the `?` goes on with the expression that the call
@@ -421,17 +456,13 @@ ErrdeferStmt = "errdefer" Expression .
 ```
 
 - The expression is a function or method call, as that of `defer`.
-- `errdefer` is not a keyword. No statement of Go begins with two names in the same line, nor
-  with a name before a literal, `func`, `struct`, `map`, `chan` or `interface`: there it is the
-  statement, and a name in any other place, as in `errdefer := 1`.
-- Before a parenthesis, as in `errdefer (() => { f.Close() })()`, it is the statement if nothing
-  is called `errdefer` there. If something is, such as a function of the package or a variable of
-  the function, it is the call that it is in Go, `errdefer(...)()`. The call in parentheses,
-  `errdefer (f())`, is an error, as with `defer`.
+- `errdefer` is a [keyword](#keywords): before a parenthesis, as in
+  `errdefer (() => { f.Close() })()` or `errdefer(f)()`, it is the statement too. The call in
+  parentheses, `errdefer (f())`, is an error, as with `defer`.
 - The expression begins on the line of `errdefer`.
 
-`goty fmt` writes it as a `defer`. What has no blank before the parenthesis, `errdefer(f)()`,
-stays as it is, since a call is like that.
+`goty fmt` writes it as a `defer`, with a blank after the keyword: `errdefer(f)()` is
+`errdefer (f)()`.
 
 ### Type and value
 
@@ -1131,9 +1162,7 @@ Variant      = identifier [ Parameters | "=" Expression ] [ Attributes ] .
 Separator    = "," | ";" | newline .
 ```
 
-- An enum is declared outside functions. `enum` is not a keyword: it is one only
-  at the beginning of a declaration and before a name, where Go has an error, so
-  it can still be the name of anything.
+- An enum is declared outside functions. `enum` is a [keyword](#keywords).
 - The name of a variant begins with an upper case letter, because its name in Go
   has the name of the enum before: whether other packages see it depends on the
   enum.
@@ -1489,14 +1518,15 @@ Data      = Pattern | Name Type .
 Name      = identifier | "_" .
 ```
 
-- `match` is not a keyword: it begins a match expression if what comes after it, on
-  the same line, cannot come after a name in Go, such as another name or a
-  literal. Before something that can, as in `match (x) { ... }` or
-  `match *p { ... }`, what decides is the first arm. In the header of an `if`, `for`
-  or `switch`, where `match(x) {` is Go, such an expression needs parentheses
-  around it: `if (match *p { 0 => true, _ => false }) { ... }`.
-- As in the header of a `switch` statement, a composite literal such as `Point{}`
-  needs parentheses in the value.
+- `match` is a [keyword](#keywords), so the value can begin with anything: `match x {`,
+  `match *p {`, `match -n {`, `match <-ch {`. In the header of an `if`, `for` or `switch`, a
+  match expression does not need parentheses around it, but they make it easier to read, and
+  `goty fmt` keeps them: `if (match *p { 0 => true, _ => false }) { ... }`.
+- A composite literal such as `Point{}` or `Pair[int]{}` needs parentheses in the value, as in
+  the header of a `switch` statement, and `goty fmt` keeps them there. (In the header of an `if`
+  or a `switch`, it removes those of `Pair[int]{}`, as gofmt does.)
+- `goty fmt` removes the parentheses of the whole value, `match (*p) {`, and those of a whole
+  guard, `_ if (n > 2) =>`, as it does with the condition of an `if`.
 - It is an operand, like an if expression. As a statement it can be alone.
 - `goty fmt` leaves a match on one line if it is on one line and its arms fit in it,
   with `,` between the arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
@@ -1802,12 +1832,11 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
   what somebody wants to write is `!(x is Shape.Circle)`.
   In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
   [`??`](#syntax-3) goes before a comparison.
-- `is` is not a keyword. After an operand nothing in Go begins with a name, so it is the
-  operator there, and a name in any other place: `is := is is Is`. In
-  `type T[P is] struct{}` it is the constraint of a type parameter, as in Go.
+- `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
+  is an error, `is is a keyword of goty, so it cannot be a name`.
 - The variant begins on the line of `is`.
-- After the `?` of a call, `is` before a name is the operator, and not the
-  [context](#syntax-1) of the `?`: `find(id)? is Option.Some(user)`.
+- After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
+  `find(id)? is Option.Some(user)`.
 - `goty fmt` removes the parentheses of a whole condition, as in `if (x is Shape.Circle) {`, as
   it does in Go.
 
@@ -1965,13 +1994,11 @@ List   = "[" Expression { "," Expression } [ "," ] "]" .
 - A `[` after `in` is always a list, unless it is the type of a literal of a slice or an
   array: `x in []int{1, 2}`. There are lists only there: they are not values. Everywhere else,
   `[1, 2]` is the syntax error that it is in Go. A list has at least one value.
-- `in` is not a keyword. After an operand nothing in Go begins with a name, so it is the
-  operator there, and a name in any other place: `in := in in in`. In
-  `type T[P in] struct{}` it is the constraint of a type parameter, as in Go.
+- `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`
+  is an error, `in is a keyword of goty, so it cannot be a name`.
 - What follows begins on the line of `in`.
 - After the `?` of a call, `in` is the operator, and not the [context](#syntax-1) of the `?`:
-  `find(id)? in users`. But `(`, `*`, `&` and `<-` can come after a name, so it is the context
-  before them, and the call needs parentheses: `(find(id)?) in (users)`.
+  `find(id)? in users`, `find(id)? in (users)`.
 - `goty fmt` writes a list as the arguments of a call, in one line or in more.
 
 ### Type and value
@@ -2403,15 +2430,12 @@ AssertStmt = "assert" Expression [ "," Expression ] .
 ```
 
 - The first expression is the condition, and the second one the message that goes before it.
-- `assert` is not a keyword. It is the statement at the beginning of one, before what cannot come
-  after a name in Go, and a name in any other place. So `assert.Equal(t, a, b)` and `assert := 1`
-  are those of Go, and packages such as testify go on working.
-- The condition can begin with a parenthesis: `assert (a || b) && c`. What is also the call of a
-  function in Go, `assert (a == b)`, `assert(a == b)` or `assert (x).IsZero()`, is the statement if
-  nothing is called `assert` there. If something is, such as a function of the package or a
-  variable, as after `assert := assert.New(t)`, it is that call. With more than one value in the
-  parentheses, or a comma at the end, it can only be a call.
-- The condition cannot begin with `<-`, which would be a send: write `assert 1 == <-ch`.
+- `assert` is a [keyword](#keywords). A `.gty` file imports testify's `assert` with another
+  name: `import check "github.com/stretchr/testify/assert"`, and then `check.Equal(t, a, b)`.
+- The condition can begin with a parenthesis: `assert (a || b) && c`, `assert(a == b)`,
+  `assert (x).IsZero()`. `goty fmt` writes a blank after the keyword, and keeps the
+  parentheses, as Go keeps those of `return (x)`.
+- The condition can begin with anything, also with `<-`: `assert <-ch == 1`.
 - The condition begins on the line of `assert`.
 
 ### Type and value
@@ -2514,7 +2538,7 @@ Besides those of the condition, and of the message as an argument:
 | `non-boolean condition in assert statement` | |
 | `cannot use assert here: another variable hides t; rename it` | In a lambda without braces, whose value is an expression that has the `assert` inside. |
 | `cannot name the type of this operand of assert, T: ...; assign the condition to a variable before` | As with [`errdefer`](#errdefer-undo-after-an-error). |
-| `undefined: assert` | What is in the parentheses is not a condition, as in `assert(a, b)`. |
+| `expected ')', found ','` | What is in the parentheses is not a condition, as in `assert(a, b)`. |
 
 ### Coverage
 
@@ -2561,6 +2585,8 @@ written if:
   not add imports.
 - It would take several lines: a `struct` with some fields, or an `interface` with
   some methods, that has no name. Writing all of it again does not help to read.
+- It has a field or a parameter whose name is a [keyword](#keywords) of goty, such as
+  `func(in []byte)`.
 - With it, the code would be another. In an `any`, a lambda in a branch of an `if` can
   have the type `Op` of the other one, declared as `func(int) int`, and with its types
   it would be a `func(int) int`. goty checks the package again with the types and

@@ -1285,7 +1285,12 @@ func isTypeName(x ast.Expr) bool {
 	return false
 }
 
-func stripParens(x ast.Expr) ast.Expr {
+func stripParens(x ast.Expr) ast.Expr { return stripParensOf(x, isTypeName) }
+
+// goty: stripParensOf is stripParens, with a function that says which types of composite
+// literals need the parentheses. gofmt only knows the names of types, not those with type
+// arguments: see matchExpr.
+func stripParensOf(x ast.Expr, isTypeName func(ast.Expr) bool) ast.Expr {
 	if px, strip := x.(*ast.ParenExpr); strip {
 		// parentheses must not be stripped if there are any
 		// unparenthesized composite literals starting with
@@ -1308,7 +1313,7 @@ func stripParens(x ast.Expr) ast.Expr {
 			return true
 		})
 		if strip {
-			return stripParens(px.X)
+			return stripParensOf(px.X, isTypeName)
 		}
 	}
 	return x
@@ -1475,10 +1480,6 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 
 	case *ast.DeferStmt:
 		if s.OnError { // goty:
-			if ast.WrittenAsGo(s) {
-				p.stmt(s.AsGo, nextIsRBrace)
-				break
-			}
 			p.print("errdefer", blank)
 		} else {
 			p.print(token.DEFER, blank)
@@ -1486,10 +1487,6 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		p.expr(s.Call)
 
 	case *ast.AssertStmt: // goty:
-		if ast.WrittenAsGo(s) {
-			p.stmt(s.AsGo, nextIsRBrace)
-			break
-		}
 		p.print("assert", blank)
 		list := []ast.Expr{s.Cond}
 		if s.Message != nil {

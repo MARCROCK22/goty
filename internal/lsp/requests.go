@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -53,6 +54,11 @@ type pending struct {
 	// name it, and request is that request: see argnames.go.
 	symbol  *functionName
 	request message
+	// newName is the one that a rename gives.
+	newName string
+	// inGoty reports whether the document that the request is about is a .gty file, also
+	// if it has no syntax of goty and so no translation.
+	inGoty bool
 }
 
 // errBreaksString is the answer to a request for a change that puts a line break
@@ -101,7 +107,10 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			q.completions, q.place = append(q.completions, q.place.dataNames()...), nil
 		}
 	}
-	if len(q.all) == 0 && q.place == nil && len(q.completions) == 0 {
+	// A .gty file without syntax of goty has no translation, but it cannot have a keyword
+	// of goty as a name: see inGoty and keywordRename.
+	keywords := (m.Method == "textDocument/completion" || m.Method == "textDocument/rename") && p.hasDocs.Load()
+	if len(q.all) == 0 && q.place == nil && len(q.completions) == 0 && !keywords {
 		return body, nil, true
 	}
 	v, ok := decode(body)
@@ -110,10 +119,12 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	if !ok || params == nil {
 		return body, nil, true
 	}
+	q.newName, _ = params["newName"].(string)
 	for _, key := range []string{"textDocument", "item"} {
 		if doc, ok := params[key].(map[string]any); ok {
 			uri, _ := doc["uri"].(string)
 			q.tr = q.find(uri)
+			q.inGoty = q.tr != nil || p.isGotyFile(pathFromURI(uri))
 			if m.Method == "textDocument/completion" {
 				for path, tr := range q.all {
 					if filepath.Dir(path) == filepath.Dir(pathFromURI(uri)) {
@@ -231,7 +242,7 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		}
 		return respond(), nil
 	}
-	if q.tr == nil && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && len(q.completions) == 0 && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && !q.inGoty && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && len(q.completions) == 0 && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)
@@ -244,6 +255,9 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 	}
 	respond := func(result any, err error) []byte {
 		response := map[string]any{"jsonrpc": "2.0", "id": m.ID}
+		if err == nil && q.method == "textDocument/rename" {
+			err = p.keywordRename(q.newName, result)
+		}
 		if err != nil {
 			response["error"] = map[string]any{"code": 0, "message": err.Error()}
 		} else {
@@ -375,6 +389,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			}
 			name, _, _ := strings.Cut(label, "(")
 			name = name[strings.LastIndexByte(name, '.')+1:] // s.isShape, to call a method of s
+			if q.inGoty && scanner.IsKeyword(name) {
+				continue // a .gty file cannot have it
+			}
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)
 			}

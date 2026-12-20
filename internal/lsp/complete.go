@@ -231,7 +231,7 @@ func (p *proxy) variantSignature(m message) any {
 
 // callAt returns the innermost call that has at in its parentheses, or nil.
 func callAt(file *ast.File, at token.Pos) (call *ast.CallExpr) {
-	inspectCalls(file, func(n ast.Node) bool {
+	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			if n.Lparen < at && at <= n.Rparen {
@@ -275,11 +275,6 @@ func isAt(src *transpile.Source, at token.Pos) (is *ast.IsExpr) {
 		case *ast.IsExpr:
 			if e.Is+token.Pos(len("is")) < at && at <= e.Pattern.End() {
 				is = e
-			}
-		case *ast.TryExpr: // in f()? is, it is the context until there is a name after it
-			id, ok := e.Context.(*ast.Ident)
-			if ok && id.Name == "is" && id.End() < at && len(bytes.Trim(src.Src[src.File.Offset(id.End()):src.File.Offset(at)], " \t")) == 0 {
-				is = &ast.IsExpr{X: e, Is: id.Pos(), Pattern: &ast.BadExpr{From: at, To: at}}
 			}
 		}
 		return true

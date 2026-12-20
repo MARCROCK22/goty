@@ -113,9 +113,9 @@ func local() {
 	}
 	fmt.Println(options{}, Limits{}, Server{Host: "", Level: 0, Name: ""})
 	for _, test := range []struct {
-		in   string @[required]
+		src  string @[required]
 		want int    = port
-	}{{in: "a"}, {"b", 2}} {
+	}{{src: "a"}, {"b", 2}} {
 		const port = 3
 		fmt.Println(test, options{port: 2}, Server{Host: "", Level: 0, Name: ""})
 	}

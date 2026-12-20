@@ -73,7 +73,11 @@ func Node(dst io.Writer, fset *token.FileSet, node any) error {
 		if err != nil {
 			return err
 		}
-		file, err = parser.ParseFile(fset, "", buf.Bytes(), parserMode)
+		name := "" // goty: the name says if goty's keywords are names, in a .go file
+		if f := fset.File(file.FileStart); f != nil {
+			name = f.Name()
+		}
+		file, err = parser.ParseFile(fset, name, buf.Bytes(), parserMode)
 		if err != nil {
 			// We should never get here. If we do, provide good diagnostic.
 			return fmt.Errorf("format.Node internal error (%s)", err)
@@ -101,6 +105,11 @@ func Node(dst io.Writer, fset *token.FileSet, node any) error {
 func Source(src []byte) ([]byte, error) {
 	fset := token.NewFileSet()
 	file, sourceAdj, indentAdj, err := parse(fset, "", src, true, parserMode) // goty: the mode
+	if err != nil {                                                           // goty: it can be Go, where goty's keywords are names
+		if f, adj, indent, goErr := parse(fset, "source.go", src, true, parserMode); goErr == nil && !f.Goty {
+			file, sourceAdj, indentAdj, err = f, adj, indent, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

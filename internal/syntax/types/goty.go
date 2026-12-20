@@ -466,31 +466,6 @@ func (check *Checker) canReturnError(at positioner, what string) {
 	}
 }
 
-// asGo checks s, a statement that begins with word, as the call that it is in Go, if
-// something is called word there. Otherwise, it returns false.
-func (check *Checker) asGo(ctxt stmtContext, s ast.Stmt, word string, call *ast.ExprStmt) bool {
-	if call == nil || check.lookup(word) == nil {
-		return false
-	}
-	if check.AsGo != nil {
-		check.AsGo[s] = true
-	}
-	check.stmt(ctxt, call)
-	return true
-}
-
-// noCall reports an error for the statement x, an errdefer whose operand is not a call.
-func (check *Checker) noCall(x ast.Expr) {
-	base := ast.CallOf("errdefer", x)
-	check.use(base.Args...)
-	operand := &ast.ParenExpr{Lparen: base.Lparen, X: x, Rparen: x.End() - 1} // only for its place
-	if _, isCall := ast.Unparen(base.Args[0]).(*ast.CallExpr); isCall && x == base {
-		check.error(operand, InvalidDefer, "expression in errdefer must not be parenthesized")
-	} else {
-		check.error(operand, InvalidDefer, "expression in errdefer must be function call")
-	}
-}
-
 // errdefer checks s, a deferred call for when the function returns an error.
 func (check *Checker) errdefer(s *ast.DeferStmt) {
 	at := atPos(s.Defer)

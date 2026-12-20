@@ -85,18 +85,7 @@ func (p *printer) matchExpr(x *ast.MatchExpr) {
 
 	p.setPos(x.Match)
 	p.print("match", blank)
-	switch subject := stripParens(x.X); {
-	case startsSubject(subject):
-		p.expr(subject)
-	case subject != x.X: // it had parentheses
-		p.expr(&ast.ParenExpr{Lparen: x.X.Pos(), X: subject, Rparen: x.X.End() - 1})
-	default:
-		if _, ok := subject.(*ast.ParenExpr); ok {
-			p.expr(subject)
-		} else {
-			p.expr(&ast.ParenExpr{X: subject})
-		}
-	}
+	p.expr(stripParensOf(x.X, isTypeOrInstance))
 	p.print(blank)
 	p.setPos(x.Lbrace)
 	p.print(token.LBRACE)
@@ -360,49 +349,6 @@ func (p *printer) listExpr(x *ast.ListExpr) {
 	p.level--
 }
 
-// startsSubject reports whether x can come after "match" without parentheses:
-// see the method of the parser with this name.
-func startsSubject(x ast.Expr) bool {
-	for {
-		switch e := x.(type) {
-		case *ast.BinaryExpr:
-			x = e.X
-		case *ast.CoalesceExpr:
-			x = e.X
-		case *ast.IsExpr:
-			x = e.X
-		case *ast.InExpr:
-			x = e.X
-		case *ast.CallExpr:
-			x = e.Fun
-		case *ast.CompositeLit:
-			x = e.Type
-		case *ast.IndexExpr:
-			x = e.X
-		case *ast.IndexListExpr:
-			x = e.X
-		case *ast.SelectorExpr:
-			x = e.X
-		case *ast.SliceExpr:
-			x = e.X
-		case *ast.TryExpr:
-			x = e.X
-		case *ast.TypeAssertExpr:
-			x = e.X
-		case *ast.BasicLit, *ast.FuncLit, *ast.FuncType, *ast.Ident, *ast.IfExpr, *ast.InterfaceType, *ast.MapType, *ast.MatchExpr, *ast.StringExpr, *ast.StructType:
-			return true
-		case *ast.LambdaExpr:
-			return !e.Params.Opening.IsValid()
-		case *ast.ChanType:
-			return e.Dir != ast.RECV
-		case *ast.UnaryExpr:
-			return e.Op == token.NOT
-		default:
-			return false
-		}
-	}
-}
-
 // headSize returns the size of what an arm has before its arrow.
 func (p *printer) headSize(a *ast.Arm) int {
 	size := 0
@@ -413,7 +359,7 @@ func (p *printer) headSize(a *ast.Arm) int {
 		size += p.nodeSize(x, 100)
 	}
 	if a.Guard != nil {
-		size += len(" if ") + p.nodeSize(a.Guard, 100)
+		size += len(" if ") + p.nodeSize(stripParens(a.Guard), 100)
 	}
 	return size
 }
@@ -437,7 +383,7 @@ func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 		p.print(blank)
 		p.setPos(a.If)
 		p.print(token.IF, blank)
-		p.expr(a.Guard)
+		p.expr(stripParens(a.Guard))
 	}
 	p.print(sep)
 	p.setPos(a.Arrow)
@@ -632,4 +578,16 @@ func inInterpreted(x *ast.StringExpr, pos token.Pos) (is bool) {
 		return true
 	})
 	return is
+}
+
+// isTypeOrInstance is isTypeName, also for a generic type with its type arguments, such as
+// T[int]: match (T[int]{}) { needs its parentheses as match (T{}) {.
+func isTypeOrInstance(x ast.Expr) bool {
+	switch t := x.(type) {
+	case *ast.IndexExpr:
+		return isTypeName(t.X)
+	case *ast.IndexListExpr:
+		return isTypeName(t.X)
+	}
+	return isTypeName(x)
 }

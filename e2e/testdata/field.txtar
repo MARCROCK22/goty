@@ -105,8 +105,8 @@ func main() {
 		type server struct { limit int = len(limit); scheme string = scheme }
 		fmt.Println(options{name: "p"}.max, server{})
 	}
-	for _, test := range []struct { in string @[required]; want int = -1 }{{"a", 1}, {in: "b"}, {want: 3, in: "c"}} {
-		fmt.Println(test.in, test.want)
+	for _, test := range []struct { input string @[required]; want int = -1 }{{"a", 1}, {input: "b"}, {want: 3, input: "c"}} {
+		fmt.Println(test.input, test.want)
 	}
 }
 -- plain.gty --

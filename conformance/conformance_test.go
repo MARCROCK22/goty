@@ -3,7 +3,8 @@
 //
 // The suites run differentially. Each program or package is built and run
 // with go, then again with goty after renaming its .go files to .gty, and
-// the results (exit code, stdout, stderr) must match.
+// the results (exit code, stdout, stderr) must match. A file that has one of
+// goty's keywords as a name stays a .go file: see testutil.UsesKeywords.
 //
 // How much runs is controlled by the GOTY_CONFORMANCE environment variable:
 //

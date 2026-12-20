@@ -20,39 +20,83 @@ import (
 // exiting, and the rewrite is a value instead of a global variable.
 
 // parseRewrite returns the rewrite that rule, the argument of -r, stands for.
-func parseRewrite(rule string) (func(*token.FileSet, *ast.File) *ast.File, error) {
+func parseRewrite(rule string) (func(*token.FileSet, *ast.File) (*ast.File, error), error) {
 	f := strings.Split(rule, "->")
 	if len(f) != 2 {
 		return nil, errors.New("rewrite rule must be of the form 'pattern -> replacement'")
 	}
-	pattern, err := parseExpr(f[0], "pattern")
-	if err != nil {
+	gotyPattern, gotyReplace, err := parseRule(f, "")
+	// goty: in a .go file, goty's keywords are names. The rule can be only for one kind of
+	// files, and then there is nothing of it in the others, unless only its replacement
+	// cannot be written there.
+	goPattern, goReplace, goErr := parseRule(f, "rule.go")
+	if err != nil && goErr != nil {
+		if gotyPattern == nil && goPattern != nil { // the error of Go is further
+			return nil, goErr
+		}
 		return nil, err
 	}
-	replace, err := parseExpr(f[1], "replacement")
-	if err != nil {
-		return nil, err
-	}
-	return func(fset *token.FileSet, p *ast.File) *ast.File {
-		return rewriteFile(fset, pattern, replace, p)
+	return func(fset *token.FileSet, p *ast.File) (*ast.File, error) {
+		pattern, replace, ruleErr := gotyPattern, gotyReplace, err
+		if strings.HasSuffix(fset.File(p.FileStart).Name(), ".go") {
+			pattern, replace, ruleErr = goPattern, goReplace, goErr
+		}
+		switch {
+		case ruleErr == nil:
+			return rewriteFile(fset, pattern, replace, p), nil
+		case pattern != nil && matches(pattern, p):
+			return nil, ruleErr
+		}
+		return p, nil
 	}, nil
+}
+
+// goty: matches reports whether pattern matches something in p.
+func matches(pattern ast.Expr, p *ast.File) bool {
+	m := make(map[string]reflect.Value)
+	pat := reflect.ValueOf(pattern)
+	found := false
+	var visit func(val reflect.Value) reflect.Value
+	visit = func(val reflect.Value) reflect.Value {
+		if found || !val.IsValid() {
+			return val
+		}
+		val = apply(visit, val)
+		if !found {
+			clear(m)
+			found = match(m, pat, val)
+		}
+		return val
+	}
+	apply(visit, reflect.ValueOf(p))
+	return found
+}
+
+// parseRule parses the two sides of a rule for a file with the given name. If there is an
+// error in the replacement, it returns the pattern.
+func parseRule(rule []string, filename string) (pattern, replace ast.Expr, err error) {
+	pattern, err = parseExpr(rule[0], "pattern", filename)
+	if err == nil {
+		replace, err = parseExpr(rule[1], "replacement", filename)
+	}
+	return pattern, replace, err
 }
 
 // parseExpr parses s as an expression.
 // It might make sense to expand this to allow statement patterns,
 // but there are problems with preserving formatting and also
 // with what a wildcard for a statement looks like.
-func parseExpr(s, what string) (ast.Expr, error) {
-	x, err := parser.ParseExpr(s)
+func parseExpr(s, what, filename string) (ast.Expr, error) {
+	x, err := parser.ParseExprFrom(token.NewFileSet(), filename, []byte(s), 0)
 	if err != nil {
-		return nil, fmt.Errorf("parsing %s %s at %s", what, s, err)
+		// goty: the name of the file only says how to parse it.
+		return nil, fmt.Errorf("parsing %s %s at %s", what, s, strings.TrimPrefix(err.Error(), filename+":"))
 	}
 	return x, nil
 }
 
 // rewriteFile applies the rewrite rule 'pattern -> replace' to an entire file.
 func rewriteFile(fileSet *token.FileSet, pattern, replace ast.Expr, p *ast.File) *ast.File {
-	settle(p) // goty:
 	cmap := ast.NewCommentMap(fileSet, p, p.Comments)
 	m := make(map[string]reflect.Value)
 	pat := reflect.ValueOf(pattern)
@@ -75,43 +119,6 @@ func rewriteFile(fileSet *token.FileSet, pattern, replace ast.Expr, p *ast.File)
 	r := apply(rewriteVal, reflect.ValueOf(p)).Interface().(*ast.File)
 	r.Comments = cmap.Filter(r).Comments() // recreate comments list
 	return r
-}
-
-// settle makes each errdefer and assert of p that can be a call too, as in Go, only what the
-// printer writes: a rule goes to every field, and both of them have the same arguments.
-//
-// goty: it is not in gofmt.
-func settle(p *ast.File) {
-	one := func(s ast.Stmt) ast.Stmt {
-		if ast.WrittenAsGo(s) {
-			return ast.AsGo(s)
-		}
-		switch s := s.(type) {
-		case *ast.AssertStmt:
-			s.AsGo = nil
-		case *ast.DeferStmt:
-			s.AsGo = nil
-		}
-		return s
-	}
-	all := func(list []ast.Stmt) {
-		for i, s := range list {
-			list[i] = one(s)
-		}
-	}
-	ast.Inspect(p, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.BlockStmt:
-			all(n.List)
-		case *ast.CaseClause:
-			all(n.Body)
-		case *ast.CommClause:
-			all(n.Body)
-		case *ast.LabeledStmt:
-			n.Stmt = one(n.Stmt)
-		}
-		return true
-	})
 }
 
 // set is a wrapper for x.Set(y); it protects the caller from panics if x cannot be changed to y.

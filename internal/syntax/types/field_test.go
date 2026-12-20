@@ -85,7 +85,7 @@ func TestFields(t *testing.T) {
 		{`type S struct { A int = 1 }; _ = S{}`, "1"},
 		{`const n = 5; type S struct { A int = n }; _ = S{}`, "n"},
 		{`type S struct { next *S = nil; A int = 1 }; _ = S{}`, "1"},
-		{`_ = []struct{ in string @[required]; want int = 5 }{{in: "a"}, {"b", 1}, {in: "c", want: 2}}`, "5"},
+		{`_ = []struct{ src string @[required]; want int = 5 }{{src: "a"}, {"b", 1}, {src: "c", want: 2}}`, "5"},
 
 		{`_ = User{ID: "a"}`, "1"},
 		{`_ = User{ID: "a", Size: 2}`, ""},

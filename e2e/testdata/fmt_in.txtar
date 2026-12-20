@@ -18,8 +18,8 @@ func a(n int, name string, list []int, m map[string]int) {
 	ok = n in [1,
 		2]||n in /* all */ list[ 1: ]
 	ok = ok in [ n*2+1 == 3,true ]
-	in := (x)=>x in list
-	_ = in(n)
+	has := (x)=>x in list
+	_ = has(n)
 	switch { case n in [1,2],name in m: }
 }
 -- want/stdout --
@@ -39,8 +39,8 @@ func a(n int, name string, list []int, m map[string]int) {
 	ok = n in [1,
 		2] || n in /* all */ list[1:]
 	ok = ok in [n*2+1 == 3, true]
-	in := (x) => x in list
-	_ = in(n)
+	has := (x) => x in list
+	_ = has(n)
 	switch {
 	case n in [1, 2], name in m:
 	}

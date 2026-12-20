@@ -13,10 +13,7 @@ func parentheses(path string, p **os.File, undo func(string)) error {
 	errdefer(*p).Close()
 	errdefer (undo)(path /* why */) // because
 	if path == "" {
-		errdefer := (f func()) => f
-		errdefer (() => { os.Remove(path) })()
-		errdefer(() => { os.Remove(path) })()
-		errdefer (() => undo(path))
+		errdefer(() => undo(path))()
 		return errors.New("bad")
 	}
 	return nil

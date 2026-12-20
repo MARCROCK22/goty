@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"strconv"
+	"strings" // goty:
 	"unicode"
 	"unicode/utf8"
 )
@@ -42,6 +43,7 @@ type Scanner struct {
 	insertSemi bool      // insert a semicolon before next newline
 	nlPos      token.Pos // position of newline in preceding comment
 
+	isGo       bool   // goty: the source is that of a .go file, where goty's keywords are names
 	value      *value // goty: the one that the scanner is in, or nil
 	opensValue bool   // goty: see OpensValue
 
@@ -154,6 +156,8 @@ func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler, mode Mode
 		ch:          ' ',
 		endPosValid: true,
 		endPos:      token.NoPos,
+
+		isGo: strings.HasSuffix(file.Name(), ".go"), // goty:
 	}
 
 	s.next()
@@ -859,6 +863,9 @@ scanAgain:
 			switch tok {
 			case token.IDENT, token.BREAK, token.CONTINUE, token.FALLTHROUGH, token.RETURN:
 				insertSemi = true
+			}
+			if tok == token.IDENT && !s.isGo && IsKeyword(lit) { // goty:
+				tok = token.ILLEGAL
 			}
 		} else {
 			insertSemi = true

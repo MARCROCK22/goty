@@ -35,7 +35,8 @@ type importFile struct {
 
 func parseImports(src []byte) (*importFile, bool) {
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "", src, parser.ImportsOnly|parser.ParseComments|parser.SkipObjectResolution)
+	// It can be a file of Go, where goty's keywords are names.
+	f, err := parser.ParseFile(fset, "a.go", src, parser.ImportsOnly|parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil || f == nil || f.Name == nil {
 		return nil, false
 	}

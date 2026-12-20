@@ -227,7 +227,10 @@ func attributesAt(src []byte, start, end int) attributeList {
 		switch tok {
 		case token.COMMENT:
 			continue
-		case token.ILLEGAL:
+		case token.ILLEGAL: // also goty's keywords
+			if lit == "enum" && (prev == token.SEMICOLON || prev == token.RBRACK) {
+				inEnum = len(open) == 0
+			}
 			if lit != "@[" {
 				break
 			}
@@ -247,9 +250,6 @@ func attributesAt(src []byte, start, end int) attributeList {
 			if top() == ofAttributes && (prev == token.COMMA || prev == begin) {
 				list := &open[len(open)-1].list
 				list.names = append(list.names, lit)
-			}
-			if lit == "enum" && (prev == token.SEMICOLON || prev == token.RBRACK) {
-				inEnum = len(open) == 0
 			}
 		case token.SEMICOLON:
 			if len(open) == 0 {

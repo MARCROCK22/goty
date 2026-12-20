@@ -348,7 +348,7 @@ func values(s Shape, o Option[int], n Node) any {
 		}
 	}
 	fmt.Println(tmp21, tmp24)
-	is := func(o Option[int]) bool {
+	big3 := func(o Option[int]) bool {
 		var tmp31 bool
 		if tmp32, tmp33 := o.(OptionSome[int]); tmp33 {
 			v := tmp32.Value
@@ -361,7 +361,7 @@ func values(s Shape, o Option[int], n Node) any {
 		r := tmp35.R
 		tmp34 = r > 1
 	}
-	if !tmp34 && is(o) {
+	if !tmp34 && big3(o) {
 		return fmt.Sprint(ok, big, area, x)
 	}
 	var tmp37 bool

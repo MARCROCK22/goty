@@ -1,0 +1,57 @@
+# goty's keywords are names in the .go files of a package, and a .gty file imports a package
+# called like one of them with another name.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- assert/assert.go --
+package assert
+
+import "fmt"
+
+func Equal(a, b any) { fmt.Println("equal", a == b) }
+-- names.go --
+package main
+
+import "fmt"
+
+var in, is, match, enum = 1, 2, 3, 4
+
+func errdefer(f func()) func() { return f }
+
+func assert(ok bool) { fmt.Println("assert", ok) }
+
+func fromGo() int {
+	assert(in < is)
+	errdefer(func() {})()
+	return in + is + match + enum
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	check "example.com/m/assert"
+)
+
+enum Level { Low, High }
+
+func run() error {
+	errdefer fmt.Println("errdefer")
+	return errors.New("bad")
+}
+
+func main() {
+	check.Equal(1, 1)
+	fmt.Println(fromGo(), 2 in [1, 2], Level.Low is Level.Low, match Level.High { Level.Low => 1, Level.High => 2 })
+	fmt.Println(run())
+}
+-- want/stdout --
+equal true
+assert true
+10 true true 2
+errdefer
+bad
