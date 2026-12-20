@@ -668,7 +668,7 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 	operands := func(list ...ast.Expr) []shownValue {
 		codes, values := a.operands(list, 0, later)
 		for i, x := range list {
-			if !isName(codes[i]) { // the code of x, as it is
+			if !a.runs(x) && !isName(codes[i]) { // the code of x, as it is
 				continue
 			}
 			a.use(x, codes[i])

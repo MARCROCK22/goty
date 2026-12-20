@@ -733,25 +733,37 @@ func nested(t *testing.T, a, b, c bool, o Option[int], u *user, n int) {
 	if !b {
 		t.Fatalf("assert (n == 1 && a || ok()) && b")
 	}
-	var tmp7 bool
+	tmp7 := Add(1, 2)
+	if !(tmp7+1 == 4 && a) && !b {
+		t.Fatalf("assert Add(1, 2)+1 == 4 && a || b\nAdd(1, 2)+1 = %v", tmp7+1)
+	}
+	if !b {
+		tmp8 := Add(1, 2)
+		tmp9 := len(u.Name[tmp8:])
+		tmp10 := Add(3, 4)
+		if !(tmp9 == tmp10 && a) {
+			t.Fatalf("assert b || len(u.Name[Add(1, 2):]) == Add(3, 4) && a\nlen(u.Name[Add(1, 2):]) = %v\nu.Name[Add(1, 2):] = %q\nAdd(3, 4) = %v", tmp9, u.Name[tmp8:], tmp10)
+		}
+	}
+	var tmp11 bool
 	if n == 1 {
-		tmp7 = ok()
+		tmp11 = ok()
 	} else {
-		tmp7 = a
+		tmp11 = a
 	}
-	tmp8 := len(strings.Fields(u.Name))
-	if tmp7 != (tmp8 == 2) {
-		t.Fatalf("assert (if n == 1 { ok() } else { a }) == (len(strings.Fields(u.Name)) == 2)\nif n == 1 { ok() } else { a } = %v\nlen(strings.Fields(u.Name)) == 2 = %v", tmp7, (tmp8 == 2))
+	tmp12 := len(strings.Fields(u.Name))
+	if tmp11 != (tmp12 == 2) {
+		t.Fatalf("assert (if n == 1 { ok() } else { a }) == (len(strings.Fields(u.Name)) == 2)\nif n == 1 { ok() } else { a } = %v\nlen(strings.Fields(u.Name)) == 2 = %v", tmp11, (tmp12 == 2))
 	}
-	var tmp9 int
+	var tmp13 int
 	if a {
-		tmp9 = 1
+		tmp13 = 1
 	} else {
-		tmp9 = Add(1, 2)
+		tmp13 = Add(1, 2)
 	}
-	tmp10 := strings.Fields(u.Name)
-	if tmp9 == len(tmp10) {
-		t.Fatalf("assert (if a { 1 } else { Add(1, 2) }) != len(strings.Fields(u.Name))\nif a { 1 } else { Add(1, 2) } = %v\nlen(strings.Fields(u.Name)) = %v\nstrings.Fields(u.Name) = %q", tmp9, len(tmp10), tmp10)
+	tmp14 := strings.Fields(u.Name)
+	if tmp13 == len(tmp14) {
+		t.Fatalf("assert (if a { 1 } else { Add(1, 2) }) != len(strings.Fields(u.Name))\nif a { 1 } else { Add(1, 2) } = %v\nlen(strings.Fields(u.Name)) = %v\nstrings.Fields(u.Name) = %q", tmp13, len(tmp14), tmp14)
 	}
 }
 
