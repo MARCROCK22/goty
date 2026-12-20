@@ -773,7 +773,7 @@ func size() float64 {
 	}
 
 	s.open("other.gty")
-	s.wait("other.gty", 
+	s.wait("other.gty",
 		`other.gty:8:match shape: match is not exhaustive: missing "example.com/m/shapes".Shape.Rect, "example.com/m/shapes".Shape.Empty`,
 		"other.gty:9:Circle: Circle needs its enum: shapes.Shape.Circle")
 	s.apply(fix("other.gty", "|match shape", add, "NonExhaustiveMatch", "match is not exhaustive"))
