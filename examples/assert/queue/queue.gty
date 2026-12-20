@@ -2,6 +2,8 @@
 // benchmark and in lambdas.
 package queue
 
+import "slices"
+
 // A Queue gives its elements in the order in which they came.
 type Queue[T any] struct {
 	in, out []T
@@ -12,9 +14,8 @@ func (q *Queue[T]) Push(v T) { q.in = append(q.in, v) }
 // Pop returns the first element, and whether there is one.
 func (q *Queue[T]) Pop() (T, bool) {
 	if len(q.out) == 0 {
-		for i := len(q.in) - 1; i >= 0; i-- {
-			q.out = append(q.out, q.in[i])
-		}
+		q.out = append(q.out, q.in...)
+		slices.Reverse(q.out)
 		q.in = q.in[:0]
 	}
 	last := len(q.out) - 1

@@ -609,15 +609,16 @@ func catch2[T any](f func() (T, error)) (x T, err error) {
 // A generator writes random code.
 type generator struct {
 	*rand.Rand
-	id    int // of the last call
-	names int // the number of variables made
-	ints  []string
-	bools []string
-	depth int
-	loop  int // the number of loops around
-	label []string
-	try   bool          // the function around returns an error
-	value func() string // of the arm whose block is around, or nil
+	id     int // of the last call
+	names  int // the number of variables made
+	ints   []string
+	bools  []string
+	depth  int
+	loop   int // the number of loops around
+	label  []string
+	try    bool          // the function around returns an error
+	hidden bool          // tt is something else
+	value  func() string // of the arm whose block is around, or nil
 }
 
 func (g *generator) program(n int) string {
@@ -1469,10 +1470,16 @@ func (g *generator) lvalue(d int) string {
 
 // assert writes a condition that has to be true, with p.
 func (g *generator) assert(p func(format string, args ...any)) {
-	where, saved := g.IntN(6), g.try
-	if where == 1 { // in a function literal
+	where := g.IntN(6)
+	savedTry, savedHidden := g.try, g.hidden
+	defer func() { g.try, g.hidden = savedTry, savedHidden }()
+	switch {
+	case where == 0:
+		g.hidden = true
+	case where == 1 && g.hidden:
+		where = 2
+	case where == 1: // in a function literal
 		g.try = false
-		defer func() { g.try = saved }()
 	}
 	message := pick[string](g,
 		3, "", 1, `, "50%d"`,
