@@ -1,0 +1,43 @@
+# A file of goty cannot use the names that only the translation has.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+enum Level { Debug, Info }
+
+enum Shape { Circle(r float64), Empty }
+
+func (s Shape) Area() float64 { return match s { Circle(r) => r, Empty => 0 } }
+-- shapes/same.gty --
+package shapes
+
+// In the file of Go, the same is right.
+var level = LevelDebug
+
+var size = shapeArea(Shape.Empty)
+
+func radius(s Shape) float64 {
+	if c, ok := s.(ShapeCircle); ok {
+		return c.R
+	}
+	s.isShape()
+	return 0
+}
+-- shapes/named.go --
+package shapes
+
+var (
+	_ = LevelDebug
+	_ = ShapeCircle{R: 1}.Area()
+)
+-- want/stderr --
+# example.com/m/shapes
+shapes/same.gty:4:13: undefined: LevelDebug (in goty, it is Level.Debug)
+shapes/same.gty:6:12: undefined: shapeArea
+shapes/same.gty:9:17: undefined: ShapeCircle (in goty, it is Shape.Circle)
+shapes/same.gty:12:4: s.isShape undefined (type Shape has no field or method isShape)

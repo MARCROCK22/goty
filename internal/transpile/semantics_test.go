@@ -432,6 +432,17 @@ func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.
 
 enum N { Pr(a L, s Sh), Nx(o Op[Sh]), Bo(b bool, n int), An(x any), Ze }
 
+// These are the names that the translation of the enums would give to what it declares.
+type LB struct{ FlX_ int }
+
+type Taken interface { isSh(); isOp() }
+
+var ShEm, NBo, opOr, FlXY_, FlXY = LB{1}, 2, 3, 4, 5
+
+const OpSo, NAn = iota, ""
+
+func shSize() int { return ShEm.FlX_ + NBo + opOr + FlXY_ + FlXY + OpSo + len(NAn) }
+
 // nest is like l and sh, with variants in others.
 func nest(id, v int) N {
 	n := t(id, v) + id
@@ -960,7 +971,7 @@ func (g *generator) nested() []string {
 		pick[[]string](g,
 			1, func() []string { return some("Bo(true, 1)", "Bo(@, 2)", "!Bo(false, %)", "!Bo(true, %)") },
 			1, func() []string { return some("Bo(true, %)", "Bo(@, 1 + 2)", "!Bo(@, %)") }),
-		some("N.An(1)", "An(\"a\")", "An(LB)", "An(nil)", "An(true)", "!An(@)"),
+		some("N.An(1)", "An(\"a\")", "An(L.B)", "An(nil)", "An(true)", "!An(@)"),
 		{"Ze"},
 	}
 	if !slices.Contains(groups[1], "Nx(Op[Sh].No)") {
@@ -1388,7 +1399,7 @@ func (g *generator) bool(d int) string {
 		2, func() string { return "(" + g.matchExpr(d, g.bool) + ")" },
 		1, func() string { return fmt.Sprintf("l(%d, %s) == L.B", g.call(), g.int(d-1)) },
 		1, func() string {
-			return fmt.Sprintf("fl(%d, %s).Has(%s)", g.call(), g.int(d-1), []string{"Fl.X", "flags: Fl.XY", "FlZ | Fl.X"}[g.IntN(3)])
+			return fmt.Sprintf("fl(%d, %s).Has(%s)", g.call(), g.int(d-1), []string{"Fl.X", "flags: Fl.XY", "Fl.Z | Fl.X"}[g.IntN(3)])
 		},
 		1, func() string { return fmt.Sprintf("sh(%d, %s) == Sh.Ci(%s)", g.call(), g.int(d-1), g.int(d-1)) },
 		3, func() string { is, _, _ := g.isExpr(d, false); return is },

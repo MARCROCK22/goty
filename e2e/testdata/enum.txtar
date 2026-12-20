@@ -1,5 +1,5 @@
 # Enums and match, in a program of several packages. Only some of its files have
-# goty's own syntax: others name the variants, or declare methods.
+# goty's own syntax: others declare methods, and those of Go name the variants.
 goty run .
 -- go.mod --
 module example.com/m
@@ -40,10 +40,7 @@ func Find(list []Level, l Level) Option[int] {
 }
 
 func (o Option[T]) Or(v T) T {
-	if o, ok := o.(OptionSome[T]); ok {
-		return o.Value
-	}
-	return v
+	return match o { Some(value) => value, None => v }
 }
 -- alias/alias.go --
 package alias
@@ -94,10 +91,14 @@ func describe(n int) string {
 -- area.gty --
 package main
 
+// Area has no syntax of goty: that Shape is an enum is in another file.
+func (s Shape) Area() float64 { return area(s) }
+-- area_go.go --
+package main
+
 import "math"
 
-// Area has no syntax of goty: that Shape is an enum is in another file.
-func (s Shape) Area() float64 {
+func area(s Shape) float64 {
 	switch s := s.(type) {
 	case ShapeCircle:
 		return math.Pi * s.R * s.R

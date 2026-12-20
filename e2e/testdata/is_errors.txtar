@@ -9,6 +9,8 @@ go 1.27
 package level
 
 enum Level { Debug, Info, Warn }
+
+var Default = Level.Info
 -- m.gty --
 package m
 
@@ -19,7 +21,7 @@ enum Shape { Circle(r float64), Empty }
 func a(s Shape, n int, x any, l level.Level, p *Shape) {
 	_ = n is Circle(r)
 	_ = s is Square
-	_ = l is level.LevelWarn
+	_ = l is level.Default
 	_ = s is nil
 	_ = s is other
 	_ = p is Circle
@@ -31,7 +33,7 @@ func a(s Shape, n int, x any, l level.Level, p *Shape) {
 # example.com/m
 ./m.gty:8:6: n (variable of type int) is not of an enum, so it cannot be one of its variants
 ./m.gty:9:11: enum Shape has no variant Square
-./m.gty:10:11: a variant of level.Level must come after is: to compare with level.LevelWarn, use ==
+./m.gty:10:11: a variant of level.Level must come after is: to compare with level.Default, use ==
 ./m.gty:11:11: a variant of Shape must come after is: to compare with nil, use ==
 ./m.gty:12:11: enum Shape has no variant other
 ./m.gty:13:6: p (variable of type *Shape) is not of an enum, so it cannot be one of its variants
