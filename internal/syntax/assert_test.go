@@ -30,6 +30,8 @@ func TestParseAssert(t *testing.T) {
 		{src: `func() { assert (a || b) && c; assert (a).b == c; assert (a)[1] == c; assert (a)(1) != nil; assert (a), "text" }`},
 		{src: `func() { assert (a).b()?.c ?? d; assert *p is Circle(r); assert (a) is Empty }`},
 		{src: `func() { assert *p == 1 }`},
+		{src: `func() { assert (a).b; assert (a)[1]; assert (a).(bool), "text" }`},
+		{src: `func() { assert [2]int{1, 2} == a; assert [...]int{1} == a; assert [n]T{}[0] }`},
 
 		// "assert" is a name in Go.
 		{src: `func() { assert := 1; assert++; assert.Equal(t, a, b); assert(a); assert(a || b); assert(a).b(); goto assert; assert: for { break assert } }`, isGo: true},

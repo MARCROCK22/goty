@@ -146,7 +146,7 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	if l.keepsLeft(e, list) && !isName(x) {
 		x = l.keep(e.X, x)
 	}
-	x = l.compared(e.X, x)
+	x = l.inComparison(e.X, x)
 	equal := func(at token.Pos) code { return append(x.repeat(), gen(" == ", l.offset(at))...) }
 	name := ""                             // of the variable for the comparisons, if it has one
 	pos, end := list.Lbrack+1, list.Rbrack // of what comes next
@@ -166,7 +166,7 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 			}
 			c, n = nil, 0
 		}
-		value := l.inHeader(y, l.compared(y, l.expr(y)))
+		value := l.inHeader(y, l.inComparison(y, l.expr(y)))
 		switch {
 		case i == 0:
 			c = slices.Concat(x, l.source(e.X.End(), e.In), gen("==", l.offset(e.In)), l.source(e.In+token.Pos(len("in")), list.Lbrack))
@@ -230,8 +230,8 @@ func (l *lowerer) unfinishedList(x, c code, n int, from, to token.Pos) (code, in
 	return append(c, l.afterBlanks(missing, slices.Concat(mark(l.offset(to)), gen(" ", l.offset(to)), x.repeat()))...), n + 1
 }
 
-// compared returns c, the code for e, as an operand of a comparison.
-func (l *lowerer) compared(e ast.Expr, c code) code {
+// inComparison returns c, the code for e, as an operand of a comparison.
+func (l *lowerer) inComparison(e ast.Expr, c code) code {
 	switch e := e.(type) {
 	case *ast.BinaryExpr:
 		if e.Op.Precedence() > comparisonPrec {
@@ -300,7 +300,7 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 	elem, under := types.Elements(info.TypeOf(e.Y))
 	switch under.(type) {
 	case *types.Array, *types.Pointer:
-		if l.copiesArray(e) && l.mode != Editor {
+		if l.copiesArray(e) && l.mode != Editor && !isName(y) {
 			y = l.define(e.Y, y)
 		}
 		y = append(l.primary(e.Y, y), gen("[:]", l.offset(e.Y.End()))...)

@@ -47,14 +47,19 @@ type assertion struct {
 	done token.Pos // the code has the comments of the condition up to here
 	said bool      // the code has the message
 	skip ast.Expr  // an operand that a failure does not show
+	vars []string  // the names of the variables that the condition has declared around the code
+	had  []string  // the names of the values that the if statement shows already
 }
 
 // A shownValue is an operand that a failed assert shows.
 type shownValue struct {
 	name string // its code in the source, in one line
+	typ  types.Type
 	verb string // for its value
 	args []code
 	runs bool // the same code can give another value
+	same bool // no call can change it
+	when int  // if not, how many conditions that can are before it
 }
 
 // inspectAssert records what the last node of stack, an assert statement, needs.
@@ -92,6 +97,16 @@ func (l *lowerer) inspectAssert(stack []ast.Node) {
 // in s.
 func (l *lowerer) hidesTest(s *ast.AssertStmt, t *types.Var) bool {
 	return l.lookup(t.Name(), s.Pos()) != t || slices.ContainsFunc(isVars(s.Cond), func(v *ast.Ident) bool { return v.Name == t.Name() })
+}
+
+// needsPointer reports whether the other name of t, what makes the test fail, is for its
+// address: it can have another value later, or it would be a copy that fails.
+func (l *lowerer) needsPointer(t *types.Var) bool {
+	switch t.Type().Underlying().(type) {
+	case *types.Pointer, *types.Interface:
+		return l.changing()[t]
+	}
+	return true
 }
 
 // bodyOf returns the body of n, a function, or nil.
@@ -135,7 +150,9 @@ func (l *lowerer) assert(s *ast.AssertStmt) {
 	l.evaluated = make(map[ast.Expr]code)
 	a := &assertion{lowerer: l, stmt: s, test: t.Name(), done: after}
 	if l.hidesTest(s, t) {
-		a.test = l.testNames[t]
+		if a.test = l.testNames[t]; l.needsPointer(t) {
+			a.test = "(*" + a.test + ")"
+		}
 	}
 	if l.mode == reference {
 		c := l.expr(s.Cond)
@@ -190,6 +207,8 @@ func (l *lowerer) isSimpleAssert(s ast.Stmt) bool {
 			return false
 		case *ast.IsExpr:
 			simple = simple && l.isComparison(n)
+		case *ast.InExpr:
+			simple = simple && !l.inMoves(n)
 		case *ast.BinaryExpr: // see shiftsConstant
 			simple = simple && n.Op != token.SHL && n.Op != token.SHR
 		}
@@ -229,14 +248,22 @@ func (a *assertion) holding(list []ast.Expr) {
 
 	// The message is not in the if statement if its names could be those of the variables.
 	apart := a.stmt.Message != nil && slices.ContainsFunc(isVars(is), func(v *ast.Ident) bool { return hasIdent(a.stmt.Message, v.Name) })
-	codes, values := a.operands([]ast.Expr{is.X}, 0, apart && slices.ContainsFunc(list[1:], a.runs))
-	a.evaluated[is.X] = codes[0]
+	codes, values := a.operands([]ast.Expr{is.X}, 0, a.messageChanges() || apart && slices.ContainsFunc(list[1:], a.canChange))
+	a.use(is.X, codes[0])
 	steps, rest := a.steps(list[:1]), list[1:]
 	if apart {
 		steps, rest = a.steps(list), nil
 		a.done = list[len(list)-1].End()
-	} else if a.isOne(steps) {
-		a.hold(steps, func() { a.all(rest) })
+	}
+	all := func() {
+		defer func(vars []string) { a.vars = vars }(a.vars)
+		for _, v := range isVars(is) {
+			a.vars = append(slices.Clip(a.vars), v.Name)
+		}
+		a.all(rest)
+	}
+	if !apart && a.isOne(steps) {
+		a.hold(steps, all)
 		a.gen(" else { ", is.End())
 		a.fatal(values)
 		a.gen(" }", is.End())
@@ -248,7 +275,7 @@ func (a *assertion) holding(list []ast.Expr) {
 		a.gen(name+" = "+a.builtin("true", is.End()), is.End())
 		if rest != nil {
 			a.gen("; ", is.End())
-			a.all(rest)
+			all()
 		}
 	})
 	a.gen("; if !"+name+" { ", is.End())
@@ -258,7 +285,11 @@ func (a *assertion) holding(list []ast.Expr) {
 
 // check writes the code for the condition e, which has to be want.
 func (a *assertion) check(e ast.Expr, want bool) {
-	if isConstant, value := a.boolValue(e); isConstant && value != want {
+	if want && a.binds(e) {
+		a.all(conditions(e))
+		return
+	}
+	if isConstant, value := a.boolValue(e); isConstant && value != want && a.isBareBool(e) {
 		a.comments(e.Pos())
 		a.done = e.End()
 		a.fatal(nil)
@@ -282,14 +313,41 @@ func (a *assertion) check(e ast.Expr, want bool) {
 	// It fails if none of them is what it has to be.
 	var conds code
 	var values []shownValue
-	ends := 0
+	var holding []ast.Expr // those before that hold when it fails
+	ends, changes := 0, 0
 	claims := a.claims(e, want)
 	for i, o := range claims {
 		var c code
 		var shown []shownValue
-		later := slices.ContainsFunc(claims[i+1:], func(o claim) bool { return a.runs(o.e) })
-		before := a.capture(func() { c, shown = a.failure(o, later) })
+		later := a.messageChanges() || slices.ContainsFunc(claims[i+1:], a.claimChanges)
+		a.had = nil
+		for _, v := range values {
+			if v.when == changes || v.same {
+				a.had = append(a.had, v.name)
+			}
+		}
+		before := a.capture(func() { c, shown = a.failure(o, holding, later) })
+		if o.value == nil && !o.want {
+			holding = append(holding, o.e)
+		}
+		for i := range shown {
+			if !shown[i].same {
+				shown[i].when = changes
+			}
+		}
+		if a.claimChanges(o) {
+			changes++
+		}
+		if len(c) == 0 { // the others say it already
+			continue
+		}
+		if !o.want && len(claims) > 1 && isOr(ast.Unparen(o.e)) && !isName(c) {
+			c = slices.Concat(gen("(", a.offset(o.e.Pos())), c, gen(")", a.offset(o.e.End())))
+		}
 		at := o.e.Pos()
+		if o.value != nil && i > 0 && claims[i-1].e == o.e {
+			at = o.value.Pos()
+		}
 		if len(before) > 0 && i > 0 {
 			a.gen("if ", at)
 			a.add(conds)
@@ -320,10 +378,28 @@ func (a *assertion) boolValue(e ast.Expr) (isConstant, value bool) {
 	return true, tv.Value.String() == "true"
 }
 
-// A claim is one of the conditions of an || operation: e, which has to be want.
+// isBareBool reports whether e is true or false. The code has any other constant, since its
+// names may not be in another place.
+func (a *assertion) isBareBool(e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	return ok && a.types.Info.Uses[id].Parent() == types.Universe
+}
+
+// A claim is one of the conditions of an || operation: e, which has to be want. If e is an
+// "in" with a list that has to be true, there is one for each value of it.
 type claim struct {
-	e    ast.Expr
-	want bool
+	e     ast.Expr
+	want  bool
+	value ast.Expr // the one that e is compared with; or nil
+}
+
+// claimChanges is canChange for what o evaluates.
+func (a *assertion) claimChanges(o claim) bool {
+	if o.value == nil {
+		return a.canChange(o.e)
+	}
+	in := o.e.(*ast.InExpr)
+	return a.canChange(o.value) || o.value == in.Y.(*ast.ListExpr).Elts[0] && a.canChange(in.X)
 }
 
 // claims returns the conditions, one of which has to hold for e to be want.
@@ -337,8 +413,16 @@ func (a *assertion) claims(e ast.Expr, want bool) []claim {
 		if (x.Op == token.LOR && want || x.Op == token.LAND && !want) && !a.binds(x) {
 			return append(a.claims(x.X, want), a.claims(x.Y, want)...)
 		}
+	case *ast.InExpr:
+		if list, ok := x.Y.(*ast.ListExpr); ok && want {
+			var all []claim
+			for _, y := range list.Elts {
+				all = append(all, claim{x, true, y})
+			}
+			return all
+		}
 	}
-	return []claim{{e, want}}
+	return []claim{{e, want, nil}}
 }
 
 // opposite has the operators of the comparisons that are true when others are false.
@@ -348,14 +432,92 @@ var opposite = map[token.Token]token.Token{
 	token.GTR: token.LEQ, token.LEQ: token.GTR,
 }
 
+// canChange reports whether the evaluation of e can change the value of something else.
+func (l *lowerer) canChange(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.IsExpr: // its pattern has no calls
+			found = found || l.canChange(n.X)
+			return false
+		case *ast.CallExpr:
+			found = found || !l.isPure(n) && !l.onlyReads(n)
+		case *ast.StringExpr: // it can call methods of its values
+			found = found || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
+				t := l.types.Info.TypeOf(v.X)
+				_, isBasic := t.Underlying().(*types.Basic)
+				return !isBasic || hasMethod(t, "Error") || hasMethod(t, "String") || hasMethod(t, "Format")
+			})
+		case *ast.TryExpr:
+			found = found || !l.isNilSafe(n)
+		case *ast.UnaryExpr:
+			found = found || n.Op == token.ARROW
+		}
+		return !found
+	})
+	return found
+}
+
+// onlyReads reports whether e is the call of a function of the standard library that
+// changes nothing.
+func (l *lowerer) onlyReads(e *ast.CallExpr) bool {
+	sel, ok := withoutIndex(e.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	name, ok := l.types.Info.Uses[x].(*types.PkgName)
+	if _, isFunc := l.types.Info.Uses[sel.Sel].(*types.Func); !ok || !isFunc {
+		return false
+	}
+	ofLists := false
+	switch name.Imported().Path() {
+	case "math", "path", "path/filepath", "strconv", "strings", "unicode", "unicode/utf8":
+	case "bytes":
+		ofLists = true
+	case "slices":
+		switch sel.Sel.Name {
+		case "BinarySearch", "Compare", "Contains", "Equal", "Index", "IsSorted", "Max", "Min":
+			ofLists = true
+		}
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(e.Args, func(x ast.Expr) bool {
+		switch l.types.Info.TypeOf(x).Underlying().(type) {
+		case *types.Basic:
+			return false
+		case *types.Slice:
+			return !ofLists
+		}
+		return true
+	})
+}
+
+// messageChanges is canChange for the message.
+func (a *assertion) messageChanges() bool {
+	return a.stmt.Message != nil && a.canChange(a.stmt.Message)
+}
+
 // failure returns the code for the condition that is true when o.e is not o.want, for the
 // header of an if statement, and the values to show then. It writes the statements that
-// must run before. later tells whether something can change the values before the test
-// shows them.
-func (a *assertion) failure(o claim, later bool) (c code, values []shownValue) {
+// must run before. The conditions of before hold there, and the code is empty if they say
+// that too. later tells whether something can change the values before the test shows them.
+func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, values []shownValue) {
+	if o.value != nil {
+		return a.isOther(o.e.(*ast.InExpr), o.value, later)
+	}
 	e := ast.Unparen(o.e)
 	a.comments(e.Pos())
 	a.done = e.End()
+	if !o.want && a.isRepeated(e, before) {
+		return nil, nil
+	}
 	switch x := e.(type) {
 	case *ast.BinaryExpr:
 		op, ok := opposite[x.Op]
@@ -364,13 +526,7 @@ func (a *assertion) failure(o claim, later bool) (c code, values []shownValue) {
 		}
 		list := []ast.Expr{x.X, x.Y}
 		codes, values := a.operands(list, 0, later)
-		if isRune(x.X) || isRune(x.Y) {
-			for i := range values {
-				if values[i].verb == "%v" {
-					values[i].verb = "%q"
-				}
-			}
-		}
+		a.compared(x, values, o.want == (x.Op == token.NEQ))
 		for i := range codes {
 			codes[i] = a.inHeader(list[i], codes[i])
 		}
@@ -387,7 +543,7 @@ func (a *assertion) failure(o claim, later bool) (c code, values []shownValue) {
 	case *ast.IsExpr:
 		codes, values := a.operands([]ast.Expr{x.X}, 0, later)
 		if !a.isComparison(x) {
-			a.evaluated[x.X] = codes[0]
+			a.use(x.X, codes[0])
 			c := a.asked(x)
 			if o.want {
 				c = append(gen("!", a.offset(x.Pos())), c...)
@@ -399,6 +555,8 @@ func (a *assertion) failure(o claim, later bool) (c code, values []shownValue) {
 			op = token.NEQ
 		}
 		return a.comparison(x, a.inHeader(x.X, codes[0]), op), values
+	case *ast.InExpr:
+		return a.isIn(x, o.want, later)
 	case *ast.CallExpr:
 		if a.types.Info.Types[ast.Unparen(x.Fun)].IsType() || a.changesOperand(x) {
 			break
@@ -411,20 +569,184 @@ func (a *assertion) failure(o claim, later bool) (c code, values []shownValue) {
 		return c, values
 	}
 
-	c = a.inHeader(e, a.cond(e))
+	values = a.firstOperands(e, later)
 	if !o.want {
-		return c, nil
+		return a.inHeader(e, a.condAfter(e, before)), values
 	}
+	c = a.inHeader(e, a.cond(e))
 	switch e.(type) {
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.CallExpr, *ast.TypeAssertExpr:
 		if !a.changes[e] {
-			return append(gen("!", a.offset(e.Pos())), c...), nil
+			return append(gen("!", a.offset(e.Pos())), c...), values
 		}
 	}
 	if isName(c) {
-		return append(gen("!", a.offset(e.Pos())), c...), nil
+		return append(gen("!", a.offset(e.Pos())), c...), values
 	}
-	return slices.Concat(gen("!(", a.offset(e.Pos())), c, gen(")", a.offset(e.End()))), nil
+	return slices.Concat(gen("!(", a.offset(e.Pos())), c, gen(")", a.offset(e.End()))), values
+}
+
+// isOther returns the code for a comparison that is true if the left operand of e, an "in", is
+// not y, a value of its list, and the values to show then. It writes the statements that must
+// run before. The first one evaluates the operand.
+func (a *assertion) isOther(e *ast.InExpr, y ast.Expr, later bool) (code, []shownValue) {
+	list := e.Y.(*ast.ListExpr)
+	comparison := &ast.BinaryExpr{X: e.X, Op: token.EQL, Y: y}
+	var values []shownValue
+	isFirst := y == list.Elts[0]
+	if isFirst {
+		a.comments(e.Pos())
+		a.done = e.X.End()
+		values = a.leftOfIn(e, list, later || a.canChange(y))
+		a.compared(comparison, values, false)
+	}
+	a.comments(y.Pos())
+	a.done = y.End()
+	codes, more := a.operands([]ast.Expr{y}, 0, later)
+	a.compared(comparison, more, false)
+	x := a.evaluated[e.X]
+	if !isFirst {
+		x = x.repeat()
+	}
+	return slices.Concat(a.inHeader(e.X, a.inComparison(e.X, x)), gen(" != ", a.offset(y.Pos())), a.inHeader(y, a.inComparison(y, codes[0]))), append(values, more...)
+}
+
+// leftOfIn evaluates the left operand of e, and returns the value to show.
+func (a *assertion) leftOfIn(e *ast.InExpr, list *ast.ListExpr, later bool) []shownValue {
+	early := 0
+	if a.runs(e.X) {
+		early = 1
+	}
+	codes, values := a.operands([]ast.Expr{e.X}, early, later)
+	if !a.isShown(e.X) && !isName(codes[0]) && a.keepsLeft(e, list) {
+		codes[0] = a.keep(e.X, codes[0])
+	}
+	a.use(e.X, codes[0])
+	return values
+}
+
+// isIn returns the code for the condition that is true when e is not want, and the values to
+// show then. If it is a list, e must not be true. It writes the statements that must run before.
+func (a *assertion) isIn(e *ast.InExpr, want, later bool) (c code, values []shownValue) {
+	list, isList := e.Y.(*ast.ListExpr)
+	if isList {
+		values = a.leftOfIn(e, list, later || slices.ContainsFunc(list.Elts, a.canChange))
+		if !slices.ContainsFunc(list.Elts, a.runs) {
+			codes, more := a.operands(list.Elts, 0, later)
+			for i, y := range list.Elts {
+				a.use(y, codes[i])
+			}
+			values = append(values, more...)
+		}
+		a.compared(&ast.BinaryExpr{X: e.X, Y: list.Elts[0]}, values, true)
+		c, _ = a.inList(e, list)
+		return c, values
+	}
+	early := 0
+	if a.isLeftEarly(e) {
+		early = 1
+	}
+	codes, values := a.operands([]ast.Expr{e.X, e.Y}, early, later)
+	a.use(e.X, codes[0])
+	a.use(e.Y, codes[1])
+	if a.inMap(e) {
+		c = a.asked(e)
+	} else {
+		c = a.inElements(e)
+	}
+	if want {
+		c = append(gen("!", a.offset(e.Pos())), c...)
+	}
+	return c, values
+}
+
+// firstOperands returns the values to show of the first condition of e, an && or || operation:
+// the others may not be evaluated. It writes the statements that must run before.
+func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
+	var path []ast.Expr // where the operands are
+	// operands is for those that are in an expression whose code is written later.
+	operands := func(list ...ast.Expr) []shownValue {
+		codes, values := a.operands(list, 0, later)
+		for i, x := range list {
+			if !isName(codes[i]) { // the code of x, as it is
+				continue
+			}
+			a.use(x, codes[i])
+			for _, e := range append(path, x) {
+				a.changes[e], a.changes[ast.Unparen(e)] = true, true
+			}
+		}
+		return values
+	}
+	for {
+		path = append(path, e)
+		switch x := ast.Unparen(e).(type) {
+		case *ast.UnaryExpr:
+			if x.Op != token.NOT {
+				return nil
+			}
+			e = x.X
+			continue
+		case *ast.BinaryExpr:
+			if isLogical(x) {
+				later = later || a.canChange(x.Y)
+				e = x.X
+				continue
+			}
+			if _, ok := opposite[x.Op]; ok {
+				values := operands(x.X, x.Y)
+				a.compared(x, values, false)
+				return values
+			}
+		case *ast.IsExpr:
+			return operands(x.X)
+		case *ast.InExpr:
+			list, ok := x.Y.(*ast.ListExpr)
+			if !ok {
+				return operands(x.X, x.Y)
+			}
+			later = later || slices.ContainsFunc(list.Elts, a.canChange)
+			values := operands(x.X)
+			a.compared(&ast.BinaryExpr{X: x.X, Y: list.Elts[0]}, values, false)
+			return values
+		}
+		return nil
+	}
+}
+
+// compared changes how values, those of the operands of x, a comparison, are shown: with the
+// character of the number that x compares with one, with the type of what is not nil, and with
+// the address of the pointers that can point to equal values. equal tells whether the operands
+// are equal when the test fails.
+func (a *assertion) compared(x *ast.BinaryExpr, values []shownValue, equal bool) {
+	info := a.types.Info
+	withNil := info.Types[ast.Unparen(x.X)].IsNil() || info.Types[ast.Unparen(x.Y)].IsNil()
+	for i := range values {
+		v := &values[i]
+		t := v.typ
+		more := ""
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			if (isRune(x.X) || isRune(x.Y)) && v.verb == "%v" && u.Info()&types.IsInteger != 0 && !isTypeParam(t) && !hasText(types.NewPointer(t)) {
+				v.verb = "%q"
+			}
+		case *types.Interface:
+			if withNil && !equal && len(v.args) == 1 && !isTypeParam(t) && types.EnumOf(t) == nil {
+				more = " (%T)"
+			}
+		case *types.Pointer:
+			switch u.Elem().Underlying().(type) {
+			case *types.Struct, *types.Array, *types.Slice, *types.Map:
+				if !withNil && !equal {
+					more = " (%p)"
+				}
+			}
+		}
+		if more != "" {
+			v.verb += more
+			v.args = append(v.args, v.args[0].repeat())
+		}
+	}
 }
 
 // changesOperand reports whether the code for a call is not a call with the code for its
@@ -440,13 +762,22 @@ func (a *assertion) call(x *ast.CallExpr) (code, []shownValue) {
 	list := operandsOf(x)
 	fun, isMethod := withoutIndex(x.Fun).(*ast.SelectorExpr)
 	isMethod = isMethod && a.types.Info.Selections[fun] != nil && a.types.Info.Selections[fun].Kind() == types.MethodVal
-	if isMethod {
+	var receiver []shownValue
+	switch {
+	case !isMethod || !hasText(a.types.Info.TypeOf(fun.X)):
+		a.skip = x.Fun
+	case takesAddress(a.types.Info.Selections[fun]):
+		// The method is for the variable, and not for a copy of it.
+		isMethod, a.skip = false, x.Fun
+		if a.isShown(fun.X) && !a.runs(fun.X) && !slices.Contains(a.had, a.oneLine(fun.X)) {
+			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X)))}
+		}
+	default:
 		list[0] = fun.X
 	}
-	if !isMethod || !hasText(a.types.Info.TypeOf(fun.X)) {
-		a.skip = list[0]
-	}
-	codes, values := a.operands(list, a.early(x), true)
+	isMethod = isMethod && list[0] != x.Fun
+	codes, values := a.operands(list, a.early(x), a.canChange(x))
+	values = append(receiver, values...)
 	a.skip = nil
 	if isMethod {
 		codes[0] = slices.Concat(a.source(x.Pos(), fun.X.Pos()), codes[0], a.source(fun.X.End(), x.Fun.End()))
@@ -466,9 +797,22 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		}
 		return nil
 	}
-	if x := measured(list[0]); x != nil && a.runs(x) {
-		a.evaluated[x] = a.evaluate(x)
-		a.changes[ast.Unparen(list[0])], a.changes[list[0]] = true, true
+	for i, e := range list {
+		x := measured(e)
+		if x == nil || !a.runs(x) || i > 0 && a.skip != nil { // the first one is what it calls
+			continue
+		}
+		for _, e := range list[:i] { // they run before
+			if a.evaluated[e] == nil && !a.isLiteral(e) {
+				if c := a.evaluate(e); a.hasEffects(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
+					a.use(e, a.keep(e, c))
+				} else {
+					a.use(e, c)
+				}
+			}
+		}
+		a.use(x, a.evaluate(x))
+		a.changes[ast.Unparen(e)], a.changes[e] = true, true
 	}
 	for i, e := range list {
 		if x := measured(e); a.isShown(e) && a.runs(e) && (x == nil || a.evaluated[x] == nil) {
@@ -480,8 +824,8 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		if !a.isShown(e) {
 			continue
 		}
-		// The type of a shift depends on where it is.
-		if !isName(codes[i]) && (later && !a.isSame(e, a.callsChange()) || shiftsConstant(a.types.Info, e)) {
+		// The type of a shift depends on where it is, and &T{} is a new pointer in each place.
+		if !isName(codes[i]) && (later && !a.isSame(e, a.callsChange()) || shiftsConstant(a.types.Info, e) || isNewPointer(e)) {
 			codes[i] = a.keep(e, codes[i])
 		}
 		values = append(values, a.shown(e, codes[i]))
@@ -496,10 +840,15 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 	return codes, values
 }
 
+// use makes c the code for e, which is already evaluated.
+func (l *lowerer) use(e ast.Expr, c code) {
+	l.evaluated[e], l.evaluated[ast.Unparen(e)] = c, c
+}
+
 // shown returns how to show e, whose code is c.
 func (a *assertion) shown(e ast.Expr, c code) shownValue {
-	v := shownValue{name: a.oneLine(ast.Unparen(e)), args: []code{c.repeat()}, runs: a.runs(e)}
 	t := a.types.Info.TypeOf(e)
+	v := shownValue{name: a.oneLine(ast.Unparen(e)), typ: t, args: []code{c.repeat()}, runs: a.runs(e), same: a.isSame(e, a.callsChange())}
 	v.verb = verbFor(t)
 	if types.IsInterface(t) && !isTypeParam(t) && types.EnumOf(t) == nil && !hasText(t) {
 		v.verb += " (%T)"
@@ -609,6 +958,15 @@ func (a *assertion) canBeNaN(e ast.Expr) bool {
 func isRune(e ast.Expr) bool {
 	lit, ok := ast.Unparen(e).(*ast.BasicLit)
 	return ok && lit.Kind == token.CHAR
+}
+
+func isNewPointer(e ast.Expr) bool {
+	x, ok := ast.Unparen(e).(*ast.UnaryExpr)
+	if !ok || x.Op != token.AND {
+		return false
+	}
+	_, ok = ast.Unparen(x.X).(*ast.CompositeLit)
+	return ok
 }
 
 // shiftsConstant reports whether the value of e is a shift of a constant, whose type can
@@ -724,7 +1082,7 @@ func (a *assertion) fatal(values []shownValue) {
 	format := strings.ReplaceAll(assertWord+" "+a.oneLine(a.stmt.Cond), "%", "%%")
 	var args code
 	for i, v := range values {
-		if !v.runs && slices.ContainsFunc(values[:i], func(w shownValue) bool { return w.name == v.name }) {
+		if !v.runs && slices.ContainsFunc(values[:i], func(w shownValue) bool { return w.name == v.name && w.when == v.when }) {
 			continue
 		}
 		format += "\n" + strings.ReplaceAll(v.name, "%", "%%") + " = " + v.verb
@@ -754,6 +1112,9 @@ func (a *assertion) fatal(values []shownValue) {
 
 // message calls write with the format and the code for the message m, with format after it.
 func (a *assertion) message(m ast.Expr, format string, write func(format string, message code)) {
+	// The types in the code of the message cannot have the names of those variables.
+	defer func(hiding []string) { a.hiding = hiding }(a.hiding)
+	a.hiding = append(slices.Clip(a.hiding), a.vars...)
 	if text, ok := literalText(m); ok {
 		write(strings.ReplaceAll(text, "%", "%%")+": "+format, nil)
 		return
@@ -788,7 +1149,16 @@ func literalText(e ast.Expr) (string, bool) {
 
 // oneLine returns the code of e in the source, in one line and without comments.
 func (l *lowerer) oneLine(e ast.Expr) string {
-	text := string(l.Src[l.offset(e.Pos()):l.offset(e.End())])
+	start := l.offset(e.Pos())
+	text := string(l.Src[start:l.offset(e.End())])
+	withValues := make(map[int]*ast.StringExpr) // by where they begin in text
+	ast.Inspect(e, func(n ast.Node) bool {
+		x, ok := n.(*ast.StringExpr)
+		if ok {
+			withValues[l.offset(x.Pos())-start] = x
+		}
+		return !ok
+	})
 	var line []byte
 	var braces []int              // where those that are open end in line, or 0 if their line goes on
 	blank, broken := false, false // before the next token there are blanks, and a comment or a line break
@@ -807,7 +1177,10 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 			i += n
 			continue
 		}
-		if c == '`' || c == '"' || c == '\'' {
+		token := ""
+		if x := withValues[i]; x != nil { // the values can have strings inside
+			token, n = l.stringInLine(x), l.offset(x.End())-l.offset(x.Pos())
+		} else if c == '`' || c == '"' || c == '\'' {
 			for rest[n] != c {
 				if rest[n] == '\\' && c != '`' {
 					n++
@@ -835,7 +1208,10 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 				line = append(line, ' ')
 			}
 		}
-		line = append(line, rest[:n]...)
+		if token == "" {
+			token = rest[:n]
+		}
+		line = append(line, token...)
 		switch {
 		case c == '{':
 			braces = append(braces, 0)
@@ -846,6 +1222,22 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 		i += n
 	}
 	return string(line)
+}
+
+// stringInLine is oneLine for x: only the code of its values changes.
+func (l *lowerer) stringInLine(x *ast.StringExpr) string {
+	var line strings.Builder
+	from := l.offset(x.Pos())
+	for _, v := range x.Values {
+		line.Write(l.Src[from : l.offset(v.Lbrace)+1])
+		line.WriteString(l.oneLine(v.X))
+		from = l.offset(v.Rbrace)
+		if v.Colon.IsValid() {
+			from = l.offset(v.Colon)
+		}
+	}
+	line.Write(l.Src[from:l.offset(x.End())])
+	return line.String()
 }
 
 // endsStatement reports whether there is a semicolon at the end of a line of code whose

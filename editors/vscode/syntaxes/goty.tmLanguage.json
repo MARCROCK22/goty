@@ -44,7 +44,7 @@
 				},
 				{
 					"comment": "A condition that has to be true in a test: assert at the beginning of a statement, and the beginning of the condition in its line. It is not the field assert *assert.Assertions of a struct.",
-					"match": "(?<=^|[;{}:])[ \\t]*(assert)(?=[ \\t]+(?:[\\p{L}_\\p{Nd}\"'`($]|!(?!=)|\\[\\]|[*&^+-][\\p{L}_\\p{Nd}(*&^+-]))(?![ \\t]+\\*[\\p{L}\\p{Nd}_.]+[ \\t]*(?:$|[;}`@\"]|//))",
+					"match": "(?<=^|[;{}:])[ \\t]*(assert)(?=[ \\t]+(?:[\\p{L}_\\p{Nd}\"'`($]|!(?!=)|\\[(?:\\]|(?:\\.\\.\\.|[\\p{L}\\p{Nd}_.]+)\\][\\p{L}_])|\\.\\p{Nd}|/\\*|[*&^+-][\\p{L}_\\p{Nd}(*&^+-]))(?![ \\t]+\\*[\\p{L}\\p{Nd}_.]+[ \\t]*(?:$|[;}`@\"]|//))",
 					"captures": {
 						"1": {
 							"name": "keyword.control.assert.gty"

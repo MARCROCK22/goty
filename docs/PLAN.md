@@ -887,4 +887,7 @@ if id in ids { ... }                  // an element of a slice
   name. The message has the values of the operands of the condition that was false, and not those
   that the code says already. The random programs compare the translation with one that only has
   the condition: they found that the code of a message is there once for each condition, and so
-  are the `assert` in it.
+  are the `assert` in it. They do not look at the values, so the review found those that were
+  shown after something had changed them: now each one is kept before what can change it, and
+  the functions of the standard library that only read are known, for the code to go on
+  being what people write.

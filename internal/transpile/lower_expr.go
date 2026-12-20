@@ -222,6 +222,9 @@ func operandsOf(e ast.Expr) []ast.Expr {
 // have run, everything in e that has a place in the order of evaluation has
 // been evaluated: only variables are left to read.
 func (l *lowerer) evaluate(e ast.Expr) code {
+	if c, ok := l.evaluated[e]; ok {
+		return c
+	}
 	if !l.ordered(e) {
 		return l.expr(e)
 	}
