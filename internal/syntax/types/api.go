@@ -152,6 +152,10 @@ type Config struct {
 	// It is an error to set both FakeImportC and go115UsesCgo.
 	go115UsesCgo bool
 
+	// goty: IsTest reports whether the file with the given name, the one that the
+	// file set has, is for tests. If it is nil, the name says it.
+	IsTest func(file string) bool
+
 	// If _Trace is set, a debug trace is printed to stdout.
 	_Trace bool
 
@@ -362,6 +366,10 @@ type Info struct {
 	// goty: Terminating has the arms of match expressions, and the blocks of the if
 	// statements whose condition has "is", that are terminating statements.
 	Terminating map[ast.Node]bool
+
+	// goty: Asserts maps the assert statements to what makes the test fail: the
+	// parameter t of the function, or of one around it.
+	Asserts map[*ast.AssertStmt]*Var
 }
 
 func (info *Info) recordTypes() bool {

@@ -1475,6 +1475,14 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		}
 		p.expr(s.Call)
 
+	case *ast.AssertStmt: // goty:
+		p.print("assert", blank)
+		list := []ast.Expr{s.Cond}
+		if s.Message != nil {
+			list = append(list, s.Message)
+		}
+		p.exprList(token.NoPos, list, 1, 0, token.NoPos, false)
+
 	case *ast.ReturnStmt:
 		p.print(token.RETURN)
 		if s.Results != nil {

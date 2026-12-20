@@ -66,6 +66,15 @@ type IsExpr struct {
 	Pattern Expr      // *BadExpr if it is missing
 }
 
+// An AssertStmt node represents a condition that has to be true in a test:
+//
+//	assert Cond, Message
+type AssertStmt struct {
+	Assert  token.Pos // position of "assert"
+	Cond    Expr
+	Message Expr // what the test says before anything else if it is false; or nil
+}
+
 // A Default is the value of a parameter in the calls that do not say it, or of a
 // field in the composite literals that do not:
 //
@@ -278,6 +287,8 @@ func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 
+func (s *AssertStmt) Pos() token.Pos { return s.Assert }
+
 func (d *EnumDecl) Pos() token.Pos {
 	if d.Attrs != nil {
 		return d.Attrs.Pos()
@@ -307,6 +318,12 @@ func (x *TryExpr) End() token.Pos {
 }
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
+func (s *AssertStmt) End() token.Pos {
+	if s.Message != nil {
+		return s.Message.End()
+	}
+	return s.Cond.End()
+}
 func (d *EnumDecl) End() token.Pos {
 	switch n := len(d.Variants); {
 	case d.Rbrace.IsValid():
@@ -371,6 +388,8 @@ func (*StringExpr) exprNode() {}
 func (*CoalesceExpr) exprNode() {}
 func (*IsExpr) exprNode()       {}
 
+func (*AssertStmt) stmtNode() {}
+
 func (*EnumDecl) declNode() {}
 
 // HasData reports whether some variant of the enum has data.
@@ -429,6 +448,11 @@ func walkGoty(v Visitor, node Node) bool {
 			Walk(v, n.Context)
 		}
 
+	case *AssertStmt:
+		Walk(v, n.Cond)
+		if n.Message != nil {
+			Walk(v, n.Message)
+		}
 	case *CoalesceExpr:
 		Walk(v, n.X)
 		Walk(v, n.Y)

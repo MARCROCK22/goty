@@ -720,9 +720,16 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 			res.Errors = append(res.Errors, Error{Pos: token.Position{Filename: paths[i]}, Msg: err.Error()})
 		}
 	}
+	tests := make(map[string]bool) // the files with tests, which an overlay can have with any name
+	for i, f := range files {
+		if f != nil && strings.HasSuffix(paths[i], "_test.go") {
+			tests[ps.cfg.Fset.PositionFor(f.Package, false).Filename] = true
+		}
+	}
 	files = slices.DeleteFunc(files, func(f *ast.File) bool { return f == nil })
 
 	conf := types.Config{
+		IsTest:           func(file string) bool { return tests[file] },
 		GoVersion:        goVersion(p.goVersion),
 		IgnoreFuncBodies: light,
 		FakeImportC:      p.cgoTypes == "",

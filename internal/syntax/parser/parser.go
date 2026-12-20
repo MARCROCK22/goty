@@ -2111,6 +2111,12 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 		return &ast.AssignStmt{Lhs: x, TokPos: pos, Tok: tok, Rhs: y}, isRange
 	}
 
+	if mode == labelOk { // goty:
+		if s := p.asserted(x); s != nil {
+			return s, false
+		}
+	}
+
 	if len(x) > 1 {
 		p.errorExpected(x[0].Pos(), "1 expression")
 		// continue with first expression
@@ -2618,6 +2624,9 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		}
 		if p.tok == token.IDENT && p.startsErrdefer() { // goty:
 			return p.parseErrdefer()
+		}
+		if p.tok == token.IDENT && p.startsAssert() { // goty:
+			return p.parseAssert()
 		}
 		s, _ = p.parseSimpleStmt(labelOk)
 		// because of the required look-ahead, labeled statements are
