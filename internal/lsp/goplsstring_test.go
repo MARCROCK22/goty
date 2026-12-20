@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const stringSource = `package main
@@ -441,6 +442,42 @@ func main() {
 	s.edit(name, "lem(xd))", "len(xd)")
 	if got := save(allStringsKind); len(got) > 0 {
 		t.Errorf("actions with a syntax error: %s", got)
+	}
+	s.stop(served)
+}
+
+// TestGoplsSaveEdited checks that a file whose translation does not depend on types
+// has them when it is saved, although it changes while they load.
+func TestGoplsSaveEdited(t *testing.T) {
+	const name = "a/a.gty"
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": enumFiles["go.mod"],
+		"b.gty":  "package m\n\nfunc b(ok bool) int {\n\tn := if ok { 1 } else { 2 }\n\treturn n\n}\n", // depends on types
+		name:     "package a\n\nimport \"fmt\"\n\nfunc A(n int) string { return fmt.Sprintf(\"a %v\", n) }\n",
+	})
+	s.open("b.gty")
+	s.wait("b.gty")
+	s.hover("b.gty", "func |b")
+	s.open(name)
+	s.wait(name)
+	save := map[string]any{
+		"textDocument": map[string]any{"uri": s.uri(name)},
+		"range":        textRange{},
+		"context":      map[string]any{"diagnostics": []any{}, "only": []string{allStringsKind}, "triggerKind": 2},
+	}
+	ch := s.send("textDocument/codeAction", save)
+	time.Sleep(editDelay / 4) // the types are asked for, and do not load yet
+	s.edit(name, "a %v", "b %v")
+	s.answer("textDocument/codeAction", ch)
+	time.Sleep(3 * editDelay) // it has begun to load
+	var actions []json.RawMessage
+	json.Unmarshal(s.call("textDocument/codeAction", save), &actions)
+	if len(actions) != 1 {
+		t.Fatalf("actions: %s", actions)
+	}
+	s.apply(actions[0])
+	if got, want := s.texts[name], "package a\n\nfunc A(n int) string { return $\"b {n}\" }\n"; got != want {
+		t.Errorf("after the action:\n%s", got)
 	}
 	s.stop(served)
 }

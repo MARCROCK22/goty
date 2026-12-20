@@ -314,10 +314,12 @@ suite('goty', () => {
 		try {
 			const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
 			await editor.edit((e) => e.insert(end, `\n${declaration}\n`));
+			let text = '';
 			await waitFor(`${uri.path} saved with its format`, async () => {
 				await vscode.commands.executeCommand('workbench.action.files.save');
-				return editor.document.getText().replaceAll('\r\n', '\n') === want ? true : undefined;
-			}, 30_000);
+				text = editor.document.getText().replaceAll('\r\n', '\n');
+				return text === want ? true : undefined;
+			}, 30_000).catch((err) => assert.fail(`${err}; its text: ${JSON.stringify(text)}, saved: ${!editor.document.isDirty}`));
 		} finally {
 			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 		}

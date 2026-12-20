@@ -446,7 +446,10 @@ func (l *lowerer) canChange(e ast.Expr) bool {
 			found = found || !l.isPure(n) && !l.onlyReads(n)
 		case *ast.StringExpr: // it can call methods of its values
 			found = found || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
-				t := l.types.Info.TypeOf(v.X)
+				t := l.types.Info.TypeOf(v.X) // nil if there is an error
+				if t == nil {
+					return true
+				}
 				_, isBasic := t.Underlying().(*types.Basic)
 				return !isBasic || hasMethod(t, "Error") || hasMethod(t, "String") || hasMethod(t, "Format")
 			})
@@ -489,7 +492,11 @@ func (l *lowerer) onlyReads(e *ast.CallExpr) bool {
 		return false
 	}
 	return !slices.ContainsFunc(e.Args, func(x ast.Expr) bool {
-		switch l.types.Info.TypeOf(x).Underlying().(type) {
+		t := l.types.Info.TypeOf(x)
+		if t == nil {
+			return true
+		}
+		switch t.Underlying().(type) {
 		case *types.Basic:
 			return false
 		case *types.Slice:

@@ -185,7 +185,7 @@ func (p *proxy) withTypes(d *document, src *transpile.Source, wait time.Duration
 	p.editing.Lock()
 	defer p.editing.Unlock()
 	for p.parse(d) == src && p.isVirtual(d) {
-		if info, _ := p.types.info(d); info != nil {
+		if info, _ := p.types.ask(d); info != nil {
 			if info.Info.Scopes[src.AST] != nil {
 				f(&info.Types)
 			}

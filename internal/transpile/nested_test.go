@@ -97,6 +97,9 @@ const nestedPrelude = `package p
 
 import "fmt"
 
+// fatalf is given a value by the file that runs the functions.
+var fatalf func(format string, args []any)
+
 enum C { R, G, B }
 
 enum T { Leaf(n int), Node(l, r T), Col(c C, t T), On(b bool), Zero }
