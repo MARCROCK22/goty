@@ -910,11 +910,17 @@ func (l *lookahead) results() bool {
 // lambda: an expression or a block. A statement without braces is an error. The
 // statement can take the semicolon after it, which took reports.
 func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took bool) {
+	isStmt := false
 	switch p.tok {
 	case token.LBRACE:
 		return nil, p.parseBlockStmt(), false
 	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
 		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
+		isStmt = true
+	case token.IDENT:
+		isStmt = p.startsErrdefer()
+	}
+	if isStmt {
 		p.error(p.pos, "a statement in "+what+" must be in {}")
 		pos := p.pos
 		return nil, &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{p.parseStmt()}}, true

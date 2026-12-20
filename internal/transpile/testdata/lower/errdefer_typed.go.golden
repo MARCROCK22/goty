@@ -117,10 +117,10 @@ func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
 			tmp2(tmp3)
 		}
 	}()
-	tmp4 := s.value
+	tmp4 := *s
 	defer func() {
 		if err != nil {
-			tmp4()
+			tmp4.value()
 		}
 	}()
 	defer func() {
@@ -134,10 +134,10 @@ func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
 			tmp5.shut()
 		}
 	}()
-	tmp6 := s.next.value
+	tmp6 := *s.next
 	defer func() {
 		if err != nil {
-			tmp6()
+			tmp6.value()
 		}
 	}()
 	defer func() {
@@ -418,13 +418,13 @@ func (b *base2) pointer2() {}
 
 // What has the method is an embedded field.
 func embedded(x outer, p *outer, b base, c io.Closer, list [2]base, slice []base) (err error) {
-	tmp1 := x.value
+	tmp1 := *x.inner.base
 	defer func() {
 		if err != nil {
-			tmp1()
+			tmp1.value()
 		}
 	}()
-	tmp2 := x
+	tmp2 := x.inner.base
 	defer func() {
 		if err != nil {
 			tmp2.pointer()
@@ -435,22 +435,22 @@ func embedded(x outer, p *outer, b base, c io.Closer, list [2]base, slice []base
 			x.pointer2()
 		}
 	}()
-	tmp3 := x
+	tmp3 := x.Closer
 	defer func() {
 		if err != nil {
 			tmp3.Close()
 		}
 	}()
-	tmp4 := p.value
+	tmp4 := *p.inner.base
 	defer func() {
 		if err != nil {
-			tmp4()
+			tmp4.value()
 		}
 	}()
-	tmp5 := p.pointer
+	tmp5 := p.inner.base
 	defer func() {
 		if err != nil {
-			tmp5()
+			tmp5.pointer()
 		}
 	}()
 	defer func() {
@@ -458,10 +458,10 @@ func embedded(x outer, p *outer, b base, c io.Closer, list [2]base, slice []base
 			p.pointer2()
 		}
 	}()
-	tmp6 := p.Close
+	tmp6 := p.Closer
 	defer func() {
 		if err != nil {
-			tmp6()
+			tmp6.Close()
 		}
 	}()
 	tmp7 := p.inner.base
@@ -579,4 +579,164 @@ func (s ShapeEmpty) save(path string) error { return shapeSave(s, path) }
 func errdefer(errdefer func(...int) func()) {
 	errdefer(1)()
 	errdefer()
+}
+
+type locked struct {
+	mu sync.Mutex
+	io.Closer
+	*base
+	next *locked
+}
+
+func (b base) generic[X any](x X)       {}
+func (b *base) convert[X, Y any](x X) Y { return *new(Y) }
+
+// Go evaluates only what the method gets, and not the rest of the struct.
+func parts(l *locked, list []locked, b *base) (err error) {
+	tmp1 := list[0].Closer
+	defer func() {
+		if err != nil {
+			tmp1.Close()
+		}
+	}()
+	tmp2 := *list[0].base
+	defer func() {
+		if err != nil {
+			tmp2.value()
+		}
+	}()
+	tmp3 := list[0].base
+	defer func() {
+		if err != nil {
+			tmp3.pointer()
+		}
+	}()
+	tmp4 := &l.next.mu
+	defer func() {
+		if err != nil {
+			tmp4.Unlock()
+		}
+	}()
+	defer func() {
+		if err != nil {
+			l.mu.Unlock()
+		}
+	}()
+	tmp5 := *l.next.base
+	defer func() {
+		if err != nil {
+			tmp5.generic(1)
+		}
+	}()
+	tmp6 := *l.base
+	defer func() {
+		if err != nil {
+			tmp6.generic("a")
+		}
+	}()
+	tmp7 := *b
+	defer func() {
+		if err != nil {
+			tmp7.generic[int8](1)
+		}
+	}()
+	defer func() {
+		if err != nil {
+			b.convert[int, string](1)
+		}
+	}()
+	tmp8 := list[0].base
+	defer func() {
+		if err != nil {
+			tmp8.convert[string, int]("a")
+		}
+	}()
+	return nil
+}
+
+// The results of a function change when it returns.
+func results() {
+	var f func(int) error = func(n int) (err error) {
+		defer func() {
+			if err != nil {
+				println(n)
+			}
+		}()
+		return nil
+	}
+	g := func() (n int, e error) {
+		tmp1 := n
+		defer func() {
+			if e != nil {
+				println(tmp1)
+			}
+		}()
+		return 5, nil
+	}
+	_, _ = f, g
+}
+
+func arrays[A ~[3]int](a, b A, s []int) (err error) {
+	tmp1 := a[0]
+	tmp2 := b[0]
+	tmp3 := s[0]
+	tmp4 := len(b)
+	defer func() {
+		if err != nil {
+			println(tmp1, tmp2, tmp3, tmp4)
+		}
+	}()
+	a[0] = 1
+	s[0] = 1
+	c := b[:]
+	c[0] = 1
+	return nil
+}
+
+// The function does not return the error if the context panics.
+func contexts(path string, b base, p *locked) (err error) {
+	defer func() {
+		if err != nil {
+			println(path)
+		}
+	}()
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening %v of %v: %w", path, b.n, err)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("removing %v: %w", p.next, err)
+	}
+	if path != "" {
+		tmp1, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Name(), err)
+		}
+		f = tmp1
+	}
+	_ = f
+	return nil
+}
+
+func otherContext(path string, p *locked) (err error) {
+	defer func() {
+		if err != nil {
+			println(path)
+		}
+	}()
+	f, err2 := os.Open(path)
+	if err2 != nil {
+		return fmt.Errorf("opening %v: %w", p.next, err2)
+	}
+	return f.Close()
+}
+
+func comments(f *os.File) (err error) {
+	defer func() {
+		if err != nil { /* 1 */ /* 2 */ /* 3 */ /* 4 */ // 5
+			f.Close() // 6
+			/* 7 */ /* 8 */
+		}
+	}() // 9
+	return nil
 }

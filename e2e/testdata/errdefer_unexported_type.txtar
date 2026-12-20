@@ -1,0 +1,26 @@
+# An operand needs a variable, and its type has no name in the file.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- other/other.go --
+package other
+
+type hidden bool
+
+func Hidden(b hidden) {}
+-- m.gty --
+package m
+
+import "example.com/m/other"
+
+func f(a, b int) error {
+	errdefer other.Hidden(a == 1)
+	a = 2
+	return nil
+}
+-- want/stderr --
+# example.com/m
+./m.gty:6:24: cannot name the type of this operand of errdefer, example.com/m/other.hidden: hidden is not exported by package example.com/m/other; do the call in a function literal

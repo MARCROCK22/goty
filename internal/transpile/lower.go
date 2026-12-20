@@ -101,6 +101,7 @@ type lowerer struct {
 	elsewhere map[types.Object]bool
 	added     []string              // the names of functions and methods that are not in the source
 	changed   map[types.Object]bool // see changing; nil if it is not known yet
+	shared    map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
 
 	fn       *function // around the code; nil outside functions
 	arm      *armBlock // around the code in the function, or nil
@@ -743,6 +744,11 @@ func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 			what, advice = "cannot name the type of this operand with ?.", "use an if statement"
 		}
 	}
+	return l.typeNamed(e, pos, what, advice)
+}
+
+// typeNamed is typeAt with the error for when no code can name the type: see typeText.
+func (l *lowerer) typeNamed(e ast.Expr, pos token.Pos, what, advice string) code {
 	info := l.needTypes()
 	t := info.TypeOf(e)
 	if t == nil {

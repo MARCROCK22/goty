@@ -29,6 +29,7 @@ func NewInfo() *types.Info {
 		Uses:         make(map[*ast.Ident]types.Object),
 		Implicits:    make(map[ast.Node]types.Object),
 		Selections:   make(map[*ast.SelectorExpr]*types.Selection),
+		Instances:    make(map[*ast.Ident]types.Instance),
 		Scopes:       make(map[ast.Node]*types.Scope),
 		Variants:     make(map[ast.Expr]*types.VariantUse),
 		Patterns:     make(map[ast.Expr]*types.Pattern),

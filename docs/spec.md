@@ -446,7 +446,8 @@ ErrdeferStmt = "errdefer" Expression .
 - It cannot be in an arm of a `match` whose [block has a value](#blocks-with-a-value), because
   that value never is the error of the function. It can in a function literal there.
 - With a nil function, the panic comes when the call happens, as in a `defer`. It can also
-  come then with the method of a nil interface, and that of a `defer` comes at the statement.
+  come then, and not at the statement as in a `defer`, with the method of a nil interface and
+  with the address of a field through a nil pointer, as in `errdefer p.mu.Unlock()`.
 
 ### Translation
 
@@ -533,6 +534,7 @@ and `errdefer discards result of len(s) (value of type int)`:
 | `cannot use errdefer in a function whose last result is not error` | Also in a function literal inside of one that returns an error. |
 | `cannot use errdefer in a block with a value, which never is an error` | In an arm of a `match`. |
 | `errdefer cannot call recover, because a function that panics does not return an error` | |
+| `cannot name the type of this operand of errdefer, T: ...; do the call in a function literal` | The value of a comparison or a shift needs a variable, and its type has names that the file cannot write, such as a type that another package does not export. |
 
 ### Coverage
 
