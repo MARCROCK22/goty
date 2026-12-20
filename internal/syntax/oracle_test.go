@@ -295,6 +295,9 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nvar x = u?.a ?. b(1)?.c[2] ?? // no\n\td ?? f()??.g ?? h()???i + 1 == 2\n",
 		"package p\n\nfunc f() { if u?.a { u?.b() }; defer u?.\n\tb()?.\n\tc(); x := (a ?? b).c + -(d ??\n\te); switch u?.(type) {}; u?.; a ?? }\n",
 		"package p\n\nvar x = f(1, b: 2 /* no */, c: g(d: 1, // yes\n\te: (a, b *T) => a)...)(f /* a */ : 1, g: []int{1: 2}[a:b])\n",
+		"package p\n\nfunc f() { errdefer (f)(); assert (a); assert(a); errdefer(f) }\n",
+		"errdefer (f)(); assert (a)\n",
+		"func f() { assert (a) }\n",
 		"package p\n\nfunc f() { errdefer (f)(); assert (a).b?.c(); errdefer(a, b)(); { assert(a || /* b */ c) }; l: errdefer (*p).c[1]() }\n",
 		"package p\n\nfunc f() { x.f(\n\tlong: 1,\n\tb: 2, // c\n); go f(a:1,b :2); f(a: ); f(a: , b); f(: 1, a: b: c, a.b: 1); switch { case f(a: 1): } }\n",
 	} {
@@ -311,9 +314,9 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 			}
 			return
 		}
-		for _, before := range []string{"package p;", "package p; func _() {"} {
-			// format.Source takes declarations and statements too. It leaves the blank of assert (a).
-			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", parser.AllErrors); f.Goty || f.Unsure {
+		// format.Source leaves the blank of assert (a). It takes declarations and statements too.
+		for _, text := range []string{string(src), "package p;" + string(src), "package p; func _() {" + string(src) + "\n}"} {
+			if f, _ := parser.ParseFile(token.NewFileSet(), "", text, parser.AllErrors); f.Goty || f.Unsure {
 				return
 			}
 		}
