@@ -757,7 +757,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 					if !pkg.fake && isValidName(sel) {
 						// Try to give a better error message when selector matches an object name ignoring case.
 						exps := pkg.scope.lookupIgnoringCase(sel, true)
-						exps = slices.DeleteFunc(exps, check.isHidden) // goty:
+						exps = slices.DeleteFunc(exps, check.isHidden)      // goty:
 						if name := check.nameInGoty(pkg, sel); name != "" { // goty:
 							check.errorf(e.Sel, UndeclaredImportedName, "undefined: %s%s", ast.Expr(e), name)
 						} else if len(exps) >= 1 {
