@@ -421,7 +421,7 @@ if id in ids { ... }                  // an element of a slice
 
 25. [x] **Required fields and default values of fields** (issue #68, PR #74).
 26. [x] **`is`** (issue #69, PR #75).
-27. [ ] **`@[json]` and `@[flag]` in enums** (issue #70).
+27. [x] **`@[json]` and `@[flag]` in enums** (issue #70, PR #76).
 28. [ ] **`errdefer`** (issue #71).
 29. [ ] **`assert` in tests** (issue #72).
 30. [ ] **`in`** (issue #73).
@@ -870,3 +870,8 @@ if id in ids { ... }                  // an element of a slice
   `match` and `is` compare the whole value of a flag, as `==` does, so a `match` of flags always
   needs a `_`, and there is `Has` for one of them. JSON goes through `MarshalText`, and not
   `MarshalJSON`, because the former is also for the keys of maps and for other packages.
+  The review found that the code of `goty export` has the flags of one platform, if the value
+  of one is a constant that others do not have: now it says so, as for the default values. It
+  also found that the comments next to what Go does not have were not in that code, such as
+  those in a list of attributes or before the `=` of a default value: now each one stays. The
+  rename of `Has`, which no file declares, is an error in the editor.

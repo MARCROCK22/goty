@@ -25,14 +25,14 @@ func (l *lowerer) inspectField(stack []ast.Node, f *ast.Field) {
 	l.needTypes()
 	end := f.Type.End()
 	if f.Default != nil {
-		l.defaults.edits = append(l.defaults.edits, edit{span: span{end, f.Default.Value.End()}})
+		l.defaults.edits = append(l.defaults.edits, l.removed(end, f.Default.Value.End()))
 		end = f.Default.Value.End()
 	}
 	if f.Tag != nil {
 		end = f.Tag.End()
 	}
 	if f.Attrs != nil {
-		l.defaults.edits = append(l.defaults.edits, edit{span: span{end, f.Attrs.End()}})
+		l.defaults.edits = append(l.defaults.edits, l.removed(end, f.Attrs.End()))
 	}
 	if f.Default == nil || !l.canHaveNames(f.Default.Value) {
 		return

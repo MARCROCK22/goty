@@ -11,11 +11,10 @@ import (
 
 // Perm is what a user can do.
 //
-// bits
 // More.
 //
 //goty:is not a directive
-type Perm uint8
+type Perm uint8 // bits
 
 const (
 	PermNone  Perm = 0 // nothing
@@ -137,7 +136,7 @@ func (z Zero) String() string {
 
 func (z Zero) Has(flags Zero) bool { return z&flags == flags }
 
-type flags int64
+type flags int64 /* why */
 
 const (
 	flagsA flags = 1 << iota
@@ -375,4 +374,66 @@ func use(p Perm, r Role) string {
 	default:
 		return text.Sprintf("%v", p)
 	}
+}
+
+// A comment next to an attribute, which Go does not have, stays in the code.
+// Commented has comments.
+type Commented int /* nothing */ /* text */ // The end.
+
+const ( // all
+	CommentedA Commented = 1 /* 1 */     /* 2 */ /* 3 */ /* 4 */ /* 5 */ /* 6 */ // seven
+	CommentedB Commented = 2 /* first */ /* * / "second" */
+	CommentedC Commented = 0 /* not in the API */
+	CommentedD Commented = 4 /* in lines */
+	CommentedE Commented = 3
+)
+
+func (c Commented) String() string {
+	switch c {
+	case CommentedA:
+		return "A"
+	case CommentedB:
+		return "B"
+	case CommentedC:
+		return "C"
+	case CommentedD:
+		return "D"
+	case CommentedE:
+		return "E"
+	}
+	return "Commented(" + strconv.Itoa(int(c)) + ")"
+}
+
+func (c Commented) MarshalText() ([]byte, error) {
+	switch c {
+	case CommentedA:
+		return []byte("a/*"), nil
+	case CommentedB:
+		return []byte("b"), nil
+	case CommentedC:
+		return []byte("//c"), nil
+	case CommentedD:
+		return []byte("d"), nil
+	case CommentedE:
+		return []byte("E"), nil
+	}
+	return nil, text.Errorf("%d is not a Commented", c)
+}
+
+func (c *Commented) UnmarshalText(text_ []byte) error {
+	switch string(text_) {
+	case "a/*":
+		*c = CommentedA
+	case "b":
+		*c = CommentedB
+	case "//c":
+		*c = CommentedC
+	case "d":
+		*c = CommentedD
+	case "E":
+		*c = CommentedE
+	default:
+		return text.Errorf("unknown Commented %q", text_)
+	}
+	return nil
 }

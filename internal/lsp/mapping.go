@@ -371,6 +371,9 @@ type mapper struct {
 	// badName is a new name in the edits of a rename that cannot be the one of
 	// something that has another name in the source.
 	badName string
+	// given is the method in the edits of a rename that only the translation of an enum
+	// declares, if any.
+	given string
 	// enum is the enum that gets another name in the edits of a rename, if any.
 	// goNames is set for the edits of its variants.
 	enum    *enumRename
@@ -571,6 +574,9 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 		m["newText"] = tr.sourceNames(text)
 		switch {
 		case w.names && !exact && len(old) > 0:
+			if tr.isGiven(r, w.enc) {
+				w.given = string(old)
+			}
 			return false // the translation will have the new name
 		case !exact, !w.canEdit(old, same, start, text, tr):
 			w.inexact = true

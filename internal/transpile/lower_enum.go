@@ -49,9 +49,10 @@ func (l *lowerer) enumDecl(d *ast.EnumDecl) {
 		l.fail(d)
 	}
 	if d.Attrs != nil { // without them, the comments around are the documentation
-		between := l.Src[l.offset(d.Attrs.End()):l.offset(d.Enum)]
+		from := l.attributesEnd(d)
+		between := l.Src[l.offset(from):l.offset(d.Enum)]
 		if comments := bytes.TrimSpace(between); len(comments) > 0 {
-			l.copy(d.Attrs.End()+token.Pos(bytes.Index(between, comments)), d.Enum)
+			l.copy(from+token.Pos(bytes.Index(between, comments)), d.Enum)
 		}
 	}
 	l.gen("type ", d.Enum)
@@ -77,6 +78,16 @@ func (l *lowerer) variants(d *ast.EnumDecl, write func(int, *ast.Variant)) {
 		end = pos
 	}
 	l.between(pos, end)
+}
+
+// attributesEnd returns the position after the attributes of d and the comments in the rest
+// of their line, which are about them.
+func (l *lowerer) attributesEnd(d *ast.EnumDecl) token.Pos {
+	rest := l.Src[l.offset(d.Attrs.End()):l.offset(d.Enum)]
+	if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+		return d.Attrs.End() + token.Pos(i)
+	}
+	return d.Enum
 }
 
 // variantName writes the name of the variant v in Go.
@@ -148,6 +159,11 @@ func (l *lowerer) plainEnum(d *ast.EnumDecl, enum *types.Enum) {
 	} else {
 		l.gen(l.predeclared("int", d.Name), d.Name.End())
 	}
+	if d.Attrs != nil && l.mode == Plain {
+		l.gen(l.lostComments(d.Attrs.Pos(), d.Attrs.End())+" ", d.Name.End())
+		l.copy(d.Attrs.End(), l.attributesEnd(d))
+		l.gen("\n", d.Name.End())
+	}
 	if len(d.Variants) == 0 {
 		return
 	}
@@ -160,6 +176,11 @@ func (l *lowerer) plainEnum(d *ast.EnumDecl, enum *types.Enum) {
 	l.gen("const (", d.Lbrace)
 	last := ""
 	l.variants(d, func(i int, v *ast.Variant) {
+		lost := l.lostComments(v.Name.End(), v.End())
+		if v.Value != nil {
+			lost = l.lostComments(v.Name.End(), v.Value.Pos()) + l.lostComments(v.Value.End(), v.End())
+		}
+		defer l.gen(lost, v.End())
 		l.variantName(d, v)
 		if v.Value != nil {
 			l.gen(" "+name+" = ", v.Assign)

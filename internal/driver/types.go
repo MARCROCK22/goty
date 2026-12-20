@@ -106,7 +106,7 @@ type typed struct {
 	Errors   []load.Error // if it could not be translated
 	CgoFails bool         // the result is a sketch for cgo
 
-	Defaults []transpile.DefaultUse // in an exported translation
+	Values []transpile.ValueUse // in an exported translation
 }
 
 // typer translates files that need types.
@@ -245,7 +245,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			}
 		}
 		if t.export && r.Result != nil {
-			r.Defaults = src.DefaultUses(t.fset, &info.Types)
+			r.Values = src.ValueUses(t.fset, &info.Types)
 		}
 		results[path] = r
 		cache.put(src, r, pkgs.Inputs(p))
@@ -306,7 +306,7 @@ type cacheEntry struct {
 	Marks  []transpile.Mark
 	Errors []load.Error
 
-	Defaults []transpile.DefaultUse
+	Values []transpile.ValueUse
 }
 
 // openCache returns the cache for the files of a command. Without a directory
@@ -403,7 +403,7 @@ func (c *typeCache) get(src *transpile.Source) (typed, bool) {
 		}
 	}
 	touch(path)
-	r := typed{Errors: e.Errors, Defaults: e.Defaults}
+	r := typed{Errors: e.Errors, Values: e.Values}
 	if e.Map != nil {
 		r.Result = &transpile.Result{Go: []byte(e.Go), Map: e.Map, Marks: e.Marks}
 	}
@@ -416,7 +416,7 @@ func (c *typeCache) put(src *transpile.Source, r typed, dirs []string) {
 	if c.dir == "" {
 		return
 	}
-	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors, Defaults: r.Defaults}
+	e := cacheEntry{Dirs: make(map[string]string), Errors: r.Errors, Values: r.Values}
 	if r.Result != nil {
 		e.Go, e.Map, e.Marks = string(r.Result.Go), r.Result.Map, r.Result.Marks
 	}

@@ -100,7 +100,7 @@ func (w *enumWriter) local(name string) string {
 func (w *enumWriter) recv() string {
 	name := strings.ToLower(w.name[:firstLen(w.name)])
 	if !unicode.IsLetter([]rune(name)[0]) {
-		return w.l.prefix() + "1"
+		name = w.l.prefix() + "1"
 	}
 	return w.local(name)
 }
@@ -124,16 +124,16 @@ func (w *enumWriter) stringer() {
 	}
 	// number returns the code for a value that is not a variant.
 	number := func(x string) string {
-		text := strconvName + ".FormatInt(" + w.predeclared("int64") + "(" + x + "), 10)"
-		if b, ok := w.enum.Obj().Type().Underlying().(*types.Basic); ok {
-			switch {
-			case b.Info()&types.IsUnsigned != 0:
-				text = strconvName + ".FormatUint(" + w.predeclared("uint64") + "(" + x + "), 10)"
-			case b.Kind() == types.Int:
-				text = strconvName + ".Itoa(" + w.predeclared("int") + "(" + x + "))"
-			}
+		text := ""
+		switch b, ok := w.enum.Obj().Type().Underlying().(*types.Basic); {
+		case ok && b.Info()&types.IsUnsigned != 0:
+			text = ".FormatUint(" + w.predeclared("uint64") + "(" + x + "), 10)"
+		case ok && b.Kind() == types.Int:
+			text = ".Itoa(" + w.predeclared("int") + "(" + x + "))"
+		default:
+			text = ".FormatInt(" + w.predeclared("int64") + "(" + x + "), 10)"
 		}
-		return strconv.Quote(w.name+"(") + " + " + text + ` + ")"`
+		return strconv.Quote(w.name+"(") + " + " + strconvName + text + ` + ")"`
 	}
 	if !w.enum.IsFlag() {
 		w.method(false, "String() "+w.predeclared("string"), w.cases(w.enum.Variants(), (*types.Variant).Name, "return %s")+"return "+number(w.recv()))

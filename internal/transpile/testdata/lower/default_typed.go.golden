@@ -76,7 +76,7 @@ type Conn struct{ host string }
 func Dial(
 	host string,
 	port int, // the port
-	timeout time.Duration,
+	timeout time.Duration, /* how long */
 ) (*Conn, error) {
 	if port == 0 {
 		return nil, errors.New("no port")

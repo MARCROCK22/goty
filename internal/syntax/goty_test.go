@@ -710,6 +710,7 @@ func TestFormatEnum(t *testing.T) {
 		{"enum Option[T  any] {\n\tSome(value T) // with\n\tNone // without\n}", "enum Option[T any] {\n\tSome(value T) // with\n\tNone          // without\n}"},
 		{"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\nfunc f() {}",
 			"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\n\nfunc f() {}"},
+		{"enum Level { A /* a */, Bad = 1,\nC /* c */ }", "enum Level {\n\tA   /* a */\n\tBad = 1\n\tC   /* c */\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

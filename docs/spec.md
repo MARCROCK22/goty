@@ -1208,6 +1208,8 @@ Besides those of Go for what is in the declaration:
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
 | `unknown attribute x: an enum can have flag, json`, `unknown attribute x: a variant can have json` | |
 | `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json`, and one for its variants. |
+| `the attribute flag has no value`, `the attribute json of an enum has no value: its variants can have one` | In `@[flag: 1]`. |
+| `the value of a variant must come before its attributes` | |
 | `the attribute json of a variant needs another one before the enum: @[json]` | |
 | `the attribute json of a variant needs its name: @[json: "v"]`, `the name of a variant in JSON must be a literal of a string, not x` | |
 | `variants V and W have the same name in JSON, "v"` | |
@@ -1215,6 +1217,7 @@ Besides those of Go for what is in the declaration:
 | `method E.Has already declared: the attribute flag of the enum gives it one` | Or those of `json`. |
 | `the value of V has a bit that no flag is, ...`, `the value of V, a flag, cannot be negative` | |
 | `the flag V does not fit in T: it is the bit n` | |
+| `the declaration of an enum needs the predeclared int, but the package declares another int` | Or another name that its methods use, such as `string`, `append` or `error`. |
 
 ### Coverage
 
@@ -1232,7 +1235,7 @@ references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
 After `Level.`, completion offers the variants, and after `@[` the attributes that can
 be there. The definition of a method that only the translation has, such as `Has`, is
-the enum.
+the enum, and it cannot have another name.
 
 ## `match`
 
@@ -1518,6 +1521,7 @@ Besides those of Go for what is in it:
 | Error | When |
 |---|---|
 | `match is not exhaustive: missing Warn, Some(Rect), Circle (without a guard)` | |
+| `match is not exhaustive: missing _, since a value of Perm can have several flags` | In an enum with `@[flag]`. |
 | `match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _` | |
 | `expected '=>', found ...` | |
 | `a statement in an arm of match must be in {}` | |
@@ -2161,6 +2165,12 @@ code can notice it:
   file that is not for all the platforms of the code; the solution is to write the argument,
   or the field. It says nothing of those that depend on the size of a word, such as
   `unsafe.Sizeof(uintptr(0))`, if their names are not exported.
+- Enums with `@[flag]` that have a variant whose value is another one in each platform: the
+  flags after it, and what the methods take for a flag, are those of that platform.
+  `goty export` says it in the same way; the solution is an enum for each platform, in its file.
+
+The same goes for tags: the translation is for those that `goty export` gets, and it says
+nothing of the values that others change.
 
 `GOOS=windows goty export -check` tells whether the translation for another one is the
 same.
