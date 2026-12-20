@@ -347,7 +347,7 @@ func (n *enumNames) fields(v *Variant, params []string) []string {
 // LevelDebug in the source has nothing to do with Level.Debug.
 func (check *Checker) declareVariants() {
 	if check.variants == nil {
-		return
+		return // there are no enums
 	}
 	check.names = check.chooseNames()
 	for _, v := range check.variants {
