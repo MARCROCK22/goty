@@ -548,6 +548,10 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("go", s.Call)
 
 	case *ast.DeferStmt:
+		if s.OnError { // goty:
+			check.errdefer(s)
+			return
+		}
 		check.suspendedCall("defer", s.Call)
 
 	case *ast.ReturnStmt:

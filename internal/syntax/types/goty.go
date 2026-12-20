@@ -428,7 +428,7 @@ func (check *Checker) kindOfBranch(v *operand) string {
 // that can be nil: see nilSafe.
 func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	if e.Chain == nil {
-		check.canReturnError(e)
+		check.canReturnError(atPos(e.Question), "?")
 	}
 	kind := check.rawExpr(nil, x, e.X, nil, false)
 	if e.Chain != nil {
@@ -436,7 +436,7 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 			check.nilSafe(x, e)
 			return
 		}
-		check.canReturnError(e)
+		check.canReturnError(atPos(e.Question), "?")
 	}
 	if x.isValid() {
 		check.tryResults(x, kind)
@@ -449,19 +449,34 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	}
 }
 
-// canReturnError reports an error if the function around e, a call with a "?",
-// cannot return the one of the call.
-func (check *Checker) canReturnError(e *ast.TryExpr) {
-	at := atPos(e.Question)
+// canReturnError reports an error if the function around what is at at, a "?" or an
+// "errdefer", cannot return one.
+func (check *Checker) canReturnError(at positioner, what string) {
 	if check.sig == nil {
-		check.error(at, InvalidCall, "cannot use ? outside a function")
+		check.errorf(at, InvalidCall, "cannot use %s outside a function", what)
 	} else if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
 		if !r.quiet {
-			check.error(at, InvalidCall, "cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one")
+			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
 		}
 	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
-		check.error(at, InvalidCall, "cannot use ? in a function whose last result is not error")
+		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
 	}
+}
+
+// errdefer checks s, a deferred call for when the function returns an error.
+func (check *Checker) errdefer(s *ast.DeferStmt) {
+	at := atPos(s.Defer)
+	if check.arm != nil {
+		check.error(at, InvalidDefer, "cannot use errdefer in a block with a value, which never is an error")
+	} else {
+		check.canReturnError(at, "errdefer")
+	}
+	if id, ok := ast.Unparen(s.Call.Fun).(*ast.Ident); ok {
+		if b, ok := check.lookup(id.Name).(*Builtin); ok && b.id == _Recover {
+			check.error(s.Call, InvalidDefer, "errdefer cannot call recover, because a function that panics does not return an error")
+		}
+	}
+	check.suspendedCall("errdefer", s.Call)
 }
 
 // tryResults takes the last result, the error, out of x, the value of a call.

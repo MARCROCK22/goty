@@ -42,8 +42,9 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.tryExpr(e)
 	case *ast.FuncLit:
 		return l.capture(func() {
-			l.copy(e.Pos(), e.Body.Pos())
-			l.body(newFunction(e.Type), e.Body)
+			fn := l.newFunction(e.Type, e.Body)
+			l.add(l.results(fn, e.Pos(), e.Body.Pos()))
+			l.body(fn, e.Body)
 		})
 	case *ast.LambdaExpr:
 		return l.lambda(e)

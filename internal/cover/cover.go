@@ -448,6 +448,13 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		}
 		f.addCounters(n.Y.Pos(), n.OpPos+2, n.Y.End(), []ast.Stmt{&ast.ExprStmt{X: n.Y}}, false)
 
+	// goty: so is the call of an errdefer. The body of a function literal is one
+	// already.
+	case *ast.DeferStmt:
+		if n.OnError && !callsFuncLit(n.Call) {
+			f.addCounters(n.Call.Pos(), n.Defer+token.Pos(len("errdefer")), n.Call.End(), []ast.Stmt{&ast.ExprStmt{X: n.Call}}, false)
+		}
+
 	// goty: a lambda is a function literal. If its body is an expression, that
 	// is a block.
 	case *ast.LambdaExpr:
@@ -1017,8 +1024,22 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 			*f = funcLitFinder(n.Y.Pos())
 		}
 		return nil
+	case *ast.DeferStmt:
+		// goty: and the call of an errdefer.
+		if n.OnError && !callsFuncLit(n.Call) {
+			*f = funcLitFinder(n.Call.Pos())
+			return nil
+		}
 	}
 	return f
+}
+
+// callsFuncLit reports whether what call calls is a function literal.
+//
+// goty: it is not in cmd/cover.
+func callsFuncLit(call *ast.CallExpr) bool {
+	_, ok := ast.Unparen(call.Fun).(*ast.FuncLit)
+	return ok
 }
 
 // findChains makes nil the Chain of the "?" that are for the error of a call. The

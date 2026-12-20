@@ -63,6 +63,8 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	switch s := s.(type) {
 	case *ast.AssignStmt:
 		l.assign(s)
+	case *ast.BadStmt: // an errdefer, in an Editor translation
+		l.add(code{{kind: generated, start: l.offset(s.From), end: l.offset(s.To), text: "defer"}})
 	case *ast.BlockStmt:
 		l.block(s)
 	case *ast.BranchStmt:
@@ -159,6 +161,9 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	case *ast.AssignStmt:
 		list = append(append(list, s.Lhs...), s.Rhs...)
 	case *ast.DeferStmt:
+		if s.OnError {
+			return l.errdefer(s)
+		}
 		list = append(list, s.Call)
 	case *ast.ExprStmt:
 		switch x := ast.Unparen(s.X).(type) { // in the header of a statement

@@ -1,0 +1,232 @@
+// Calls for when the function returns an error.
+package p
+
+import (
+	"io"
+	"os"
+	"sync"
+)
+
+func create(path string, data []byte) (*os.File, error) {
+	f := os.Create(path)?
+	errdefer f.Close()
+	errdefer os.Remove(path) // it is not whole
+	f.Write(data)?
+	return f, nil
+}
+
+// one result, without parentheses.
+func one(f *os.File) error {
+	errdefer f.Close()
+	return nil
+}
+
+// A function literal without parameters.
+func literal(path string) (f *os.File, _ error) {
+	f = os.Create(path)?
+	errdefer func() {
+		f.Close() // now f has another value
+
+		// The path is a parameter.
+		os.Remove(path)
+	}()
+	errdefer func() { recover() }()
+	errdefer func(name string) { os.Remove(name) }(f.Name())
+	errdefer func() error { return nil }()
+	errdefer f.Close()
+	return f, nil
+}
+
+type store struct {
+	gate gate
+	file *os.File
+	undo func(string)
+	next *store
+	path string
+}
+
+type gate struct{ isOpen bool }
+
+func (g *gate) open() { g.isOpen = true }
+func (g *gate) shut() { g.isOpen = false }
+
+func (s store) value()    {}
+func (s *store) pointer() {}
+
+func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
+	s.gate.open()
+	errdefer s.gate.shut()
+	errdefer s.file.Close()
+	errdefer s.undo(s.path + ".tmp")
+	errdefer s.value()
+	errdefer s.pointer()
+	errdefer s.next.gate.shut()
+	errdefer s.next.value()
+	errdefer hook()
+	errdefer os.Remove(paths[i] + ".tmp")
+	errdefer println(i, n, len(paths), i < n, 1<<i, "a"+"b", nil == hook, -i*2, string(rune(i)))
+	errdefer pair(two())
+	errdefer pair(failing()?, "")
+	errdefer generic(i, paths...)
+	errdefer generic[int](1)
+	errdefer store.value(*s)
+	errdefer close(make(chan int))
+	errdefer global.Unlock()
+	errdefer hooks()
+	i++
+	return 0, nil
+}
+
+var global sync.Mutex
+
+var hooks = func() {}
+
+func two() (int, string)              { return 1, "" }
+func failing() (int, error)           { return 1, nil }
+func pair(n int, s string)            {}
+func generic[T any](x T, y ...string) {}
+
+// The error of each call hides the result in a loop.
+func loop(paths []string) ([]*os.File, error) {
+	var files []*os.File
+	for i, path := range paths {
+		f := os.Open(path)?
+		errdefer f.Close()
+		errdefer println(i, path)
+		files = append(files, f)
+	}
+	for i := 0; i < 3; i++ {
+		errdefer println(i)
+	}
+	return files, nil
+}
+
+// The result has a name that others hide.
+func hidden(paths []string) (files []*os.File, err error) {
+	errdefer println("first")
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		errdefer f.Close()
+	}
+	return
+}
+
+func jump(n int) error {
+	errdefer println(n)
+again:
+	errdefer println(n, two)
+	if n++; n < 3 {
+		goto again
+	}
+	return nil
+}
+
+func nested() (int, error) {
+	open := (path string) (*os.File, error) => {
+		f := os.Open(path)?
+		errdefer f.Close()
+		return f, nil
+	}
+	var check func(*os.File) error = (f *os.File) error => {
+		errdefer f.Close()
+		return nil
+	}
+	typed := (f *os.File) (int, error) => {
+		errdefer f.Close()
+		return 1, nil
+	}
+	f := open("a")?
+	errdefer f.Close()
+	check(f)?
+	return typed(f)
+}
+
+func maybe(f *os.File, s *store, err1 error) error {
+	errdefer f?.Close()
+	errdefer s?.next?.file.Close()
+	errdefer named(b: f.Name(), a: len(f.Name()))
+	errdefer named(1)
+	errdefer f.WriteString($"bye {s.path}")
+	errdefer println(if err1 == nil { 1 } else { 2 })
+	return err1
+}
+
+func named(a int, b string = "b") {}
+
+type base struct{ n int }
+
+func (b base) value()    {}
+func (b *base) pointer() {}
+
+type inner struct{ *base }
+
+type outer struct {
+	inner
+	base2
+	io.Closer
+}
+
+type base2 struct{ n int }
+
+func (b *base2) pointer2() {}
+
+// What has the method is an embedded field.
+func embedded(x outer, p *outer, b base, c io.Closer, list [2]base, slice []base) error {
+	errdefer x.value()
+	errdefer x.pointer()
+	errdefer x.pointer2()
+	errdefer x.Close()
+	errdefer p.value()
+	errdefer p.pointer()
+	errdefer p.pointer2()
+	errdefer p.Close()
+	errdefer p.inner.base.pointer()
+	errdefer b.value()
+	errdefer b.pointer()
+	errdefer b.pointer()
+	errdefer c.Close()
+	errdefer list[0].pointer()
+	errdefer slice[0].pointer()
+	errdefer slice[0].value()
+	c = nil
+	return nil
+}
+
+// The error of the source, which is another variable.
+func shared(path string) (*os.File, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	errdefer f.Close()
+	err = f.Sync()
+	return f, err
+}
+
+func sharedInBlock(paths []string) (*os.File, error) {
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		errdefer f.Close()
+	}
+	return nil, nil
+}
+
+enum Shape { Circle(r float64); Empty }
+
+func (s Shape) save(path string) error {
+	errdefer os.Remove(path)
+	errdefer s.save(path)
+	return nil
+}
+
+// It is still a name.
+func errdefer(errdefer func(...int) func()) {
+	errdefer(1)()
+	errdefer()
+}

@@ -32,16 +32,17 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 		l.gen("func", e.Pos())
 		fn := &function{sig: sig}
 		if hasResults(e) {
-			fn = newFunction(&ast.FuncType{Params: e.Params, Results: e.Results})
-			l.copy(e.Params.Pos(), e.Results.End())
+			fn = l.newFunction(&ast.FuncType{Params: e.Params, Results: e.Results}, e.Body)
+			l.add(l.results(fn, e.Params.Pos(), e.Results.End()))
 		} else {
+			l.nameError(fn, e.Body)
 			l.lambdaParams(e)
 		}
 		if hasResults(e) {
 			l.gen(" ", e.Arrow)
 		} else if sig != nil {
 			fn.results = sig.Results().Len()
-			l.lambdaResults(e, sig)
+			l.lambdaResults(e, sig, fn)
 		} else if e.X != nil { // in an Editor translation
 			fn.results = 1
 			l.gen("any ", e.Arrow)
@@ -136,15 +137,16 @@ func (l *lowerer) lambdaType(t types.Type, pos token.Pos, what string) string {
 }
 
 // lambdaResults writes the results of e, whose type is sig, and a space.
-func (l *lowerer) lambdaResults(e *ast.LambdaExpr, sig *types.Signature) {
+func (l *lowerer) lambdaResults(e *ast.LambdaExpr, sig *types.Signature, fn *function) {
 	var texts []string
 	for v := range sig.Results().Variables() {
 		texts = append(texts, l.lambdaType(v.Type(), e.Pos(), "cannot name the type that the lambda returns"))
 	}
-	switch len(texts) {
-	case 0:
+	texts = fn.withName(texts)
+	switch {
+	case len(texts) == 0:
 		l.gen(" ", e.Arrow)
-	case 1:
+	case len(texts) == 1 && fn.failure == "":
 		l.gen(" "+texts[0]+" ", e.Arrow)
 	default:
 		l.gen(" ("+strings.Join(texts, ", ")+") ", e.Arrow)

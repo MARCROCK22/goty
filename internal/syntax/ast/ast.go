@@ -700,8 +700,9 @@ type (
 
 	// A DeferStmt node represents a defer statement.
 	DeferStmt struct {
-		Defer token.Pos // position of "defer" keyword
-		Call  *CallExpr
+		Defer   token.Pos // position of "defer" keyword
+		Call    *CallExpr
+		OnError bool // goty: it is errdefer, whose call is only for when the function returns an error
 	}
 
 	// A ReturnStmt node represents a return statement.

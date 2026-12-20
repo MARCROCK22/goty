@@ -1,0 +1,84 @@
+# The call of an errdefer is a block of the profile, or the body of the function literal
+# that it calls.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "errors"
+
+var log []string
+
+func add(s string) { log = append(log, s) }
+
+func get(fail bool) (string, error) {
+	if fail { return "", errors.New("get") }
+	return "got", nil
+}
+
+func Run(fail, late bool) (string, error) {
+	errdefer add("run"); errdefer add(get(fail)?)
+	errdefer func() {
+		add("a")
+		if late { add("late") }
+	}()
+	for i := range 2 {
+		errdefer func(s string) { add(s) }($"{i}")
+	}
+	if late { return "", errors.New("late") }
+	return "ok", nil
+}
+
+func Never() error {
+	errdefer add(if len(log) > 100 { "many" } else { "few" })
+	return nil
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if s, err := Run(false, false); s != "ok" || err != nil || len(log) > 0 {
+		t.Error(s, err, log)
+	}
+	if _, err := Run(true, false); err == nil || $"{log}" != "[run]" {
+		t.Error(err, log)
+	}
+	if _, err := Run(false, true); err == nil || $"{log}" != "[run 1 0 a late got run]" {
+		t.Error(err, log)
+	}
+	if err := Never(); err != nil {
+		t.Error(err)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:7.22,7.44 1 1
+example.com/m/m.gty:10.2,10.10 1 1
+example.com/m/m.gty:10.12,10.42 1 1
+example.com/m/m.gty:11.2,11.19 1 1
+example.com/m/m.gty:15.2,15.11 1 1
+example.com/m/m.gty:15.11,15.21 1 1
+example.com/m/m.gty:15.23,15.32 1 1
+example.com/m/m.gty:15.32,15.45 1 1
+example.com/m/m.gty:15.45,15.46 1 1
+example.com/m/m.gty:16.2,16.18 1 1
+example.com/m/m.gty:17.3,18.11 2 1
+example.com/m/m.gty:18.13,18.26 1 1
+example.com/m/m.gty:20.2,20.19 1 1
+example.com/m/m.gty:21.3,21.27 1 1
+example.com/m/m.gty:21.29,21.37 1 1
+example.com/m/m.gty:23.2,23.10 1 1
+example.com/m/m.gty:23.12,23.43 1 1
+example.com/m/m.gty:24.2,24.18 1 1
+example.com/m/m.gty:28.2,28.11 1 1
+example.com/m/m.gty:28.11,28.33 1 0
+example.com/m/m.gty:28.35,28.43 1 0
+example.com/m/m.gty:28.51,28.58 1 1
+example.com/m/m.gty:29.2,29.12 1 1

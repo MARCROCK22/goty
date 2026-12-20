@@ -268,6 +268,10 @@ type S struct {
 
 func (s S) m(x int) int { return s.f*3 + x }
 
+func (s S) vs(x ...int) { say("vs", s.f, s.g); say(x) }
+
+func (s *S) ps(x int) int { say("ps", s.f, s.g); return x }
+
 // df, dm and dg are calls with some arguments for the parameters with a default
 // value, given, and check the others.
 func df(id, v, given int, x int = Lim + 1, s string = "),", p *Nd = nil) int {
@@ -485,7 +489,44 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 // panic with a tryError.
 const semanticsCatch = `package p
 
+import "reflect"
+
 type tryError struct{ error }
+
+// An onErr is for an errdefer.
+type onErr struct {
+	err    *error // the one that the function returns
+	failed bool
+}
+
+func onError(err *error) *onErr { return &onErr{err: err} }
+
+// onCall returns f, if it is for the call of an errdefer.
+func onCall[F any](e *onErr, f F) F {
+	v := reflect.ValueOf(f)
+	return reflect.MakeFunc(v.Type(), func(args []reflect.Value) []reflect.Value {
+		switch {
+		case !e.failed:
+			results := make([]reflect.Value, v.Type().NumOut())
+			for i := range results {
+				results[i] = reflect.Zero(v.Type().Out(i))
+			}
+			return results
+		case v.Type().IsVariadic():
+			return v.CallSlice(args)
+		}
+		return v.Call(args)
+	}).Interface().(F)
+}
+
+// look looks at whether the function returns an error.
+func (e *onErr) look() {
+	r := recover()
+	_, failed := r.(tryError)
+	if e.failed = failed || *e.err != nil; r != nil {
+		panic(r)
+	}
+}
 
 func catch1[T any](f func() T) (x T) {
 	defer func() {
@@ -549,7 +590,8 @@ func (g *generator) program(n int) string {
 		g.names = 0
 		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
 		g.try = true
-		fmt.Fprintf(&b, "func F%d(n int, p bool) (int, error) {\n", i)
+		results := []string{"int, error", "res int, err error", "_ int, err error", "res int, _ error"}[g.IntN(4)]
+		fmt.Fprintf(&b, "func F%d(n int, p bool) (%s) {\n", i, results)
 		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
 		if i%3 == 0 {
 			b.WriteString("\tLim, Lb := q, y\n\t_, _ = Lim, Lb\n")
@@ -1370,6 +1412,62 @@ func (g *generator) lvalue(d int) string {
 	)
 }
 
+// errdefer writes a call for when the function returns an error, with p.
+func (g *generator) errdefer(p func(format string, args ...any)) {
+	// call returns one of those that f returns that errdefer can be before: if it begins
+	// with "(", errdefer is the name of a function, and one that is generic has no type in
+	// the reference.
+	call := func(f func() string) string {
+		for {
+			s := f()
+			if s[0] != '(' && !strings.HasPrefix(s, "dg(") && !strings.HasPrefix(s, "ng(") {
+				return s
+			}
+		}
+	}
+	receiver := func() string {
+		return pick[string](g, 2, "s", 1, "s.p", 1, func() string { return fmt.Sprintf("ptr(%d)", g.call()) })
+	}
+	pick[string](g,
+		3, func() string { p("errdefer say(%s, %s)", g.int(2), g.int(1)); return "" },
+		1, func() string { p("errdefer say(%s, %s)", g.bool(2), g.leaf()); return "" },
+		2, func() string {
+			p("errdefer %s", call(func() string { return g.chain(2, "do(%)", "add(%)", "do(%, %)") }))
+			return ""
+		},
+		2, func() string { p("errdefer %s.vs(%s, %s)", receiver(), g.leaf(), g.int(1)); return "" },
+		1, func() string { p("errdefer %s.vs()", receiver()); return "" },
+		2, func() string { p("errdefer %s.ps(%s)", receiver(), g.int(1)); return "" },
+		1, func() string { p("errdefer S.vs(s, xs...)"); return "" },
+		4, func() string {
+			p("errdefer %s", call(func() string { return pick[string](g, 1, g.defaults(2), 1, g.named(2)) }))
+			return ""
+		},
+		1, func() string { p("errdefer pair(f2(%d, %s)?)", g.call(), g.int(1)); return "" },
+		3, func() string {
+			lit := g.funcLit(3, "func() int")
+			p("errdefer %s()", lit)
+			return ""
+		},
+		4, func() string {
+			// The body of one with neither parameters nor results.
+			saved, savedLoop, savedLabel := len(g.ints), g.loop, g.label
+			g.try, g.loop, g.label = false, 0, nil
+			var b strings.Builder
+			g.depth++
+			g.block(&b, 1+g.IntN(2), "\t\t")
+			g.depth--
+			g.ints, g.try, g.loop, g.label = g.ints[:saved], true, savedLoop, savedLabel
+			p("errdefer func() {\n%s\t\tsay(x, y, q, xs, m, s, d)\n\t}()", b.String())
+			return ""
+		},
+		1, func() string {
+			p("{\n\t\terr := %s\n\t\t_ = err\n\t\terrdefer say(err, %s)\n\t\terr++\n\t}", g.int(1), g.leaf())
+			return ""
+		},
+	)
+}
+
 // block writes n statements.
 func (g *generator) block(b *strings.Builder, n int, indent string) {
 	ints, bools := len(g.ints), len(g.bools)
@@ -1462,6 +1560,9 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 				return ""
 			},
 		)
+	}
+	if g.try && g.value == nil {
+		simple = append(simple, 5, func() string { g.errdefer(p); return "" })
 	}
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {
