@@ -133,11 +133,11 @@ func TestSuite(t *testing.T) {
 	assert shape.Shape.Rect(2, 3) is shape.Shape.Rect(w, h) && w * h == 6
 }
 
-// The assert fails the test of t, not of its variables.
+// An example has no t for an assert.
 func ExampleParse() {
-	assert := func(x bool) { fmt.Println(x) }
+	check := func(x bool) { fmt.Println(x) }
 	s, _ := shape.Parse("circle 1")
-	assert(s.Area() == 3)
+	check(s.Area() == 3)
 	// Output: true
 }
 -- match/stdout --

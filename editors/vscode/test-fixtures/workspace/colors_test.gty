@@ -4,7 +4,7 @@ import "testing"
 
 type suite struct {
 	*testing.T
-	assert *testing.T
+	check *testing.T
 	ok bool
 }
 
@@ -22,9 +22,6 @@ func (s suite) colors(n *int, list []rune) {
 	assert [2]int{1, 2} == [...]int{1, 10}
 	assert /* why */ *n == 11
 	assert (s.ok)
-	s.assert.Log(9)
-	assert := s.assert
-	assert.Log(10)
-	assert = nil
-	_ = assert
+	assert(s.ok || *n == 12)
+	s.check.Log(9)
 }

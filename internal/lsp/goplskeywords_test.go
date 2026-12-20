@@ -129,6 +129,45 @@ func TestGoplsKeywords(t *testing.T) {
 		t.Errorf("the keywords after a string are %q", s.keywords)
 	}
 
+	// What has the name of a keyword in Go is not among the completions in a .gty file.
+	s.edit("y.go", "func y() {", "var in, matching = 1, 2\n\nfunc y() {")
+	s.edit("y.go", "\t// here", "\t_ = i\n\t// here")
+	for range 100 {
+		if _, all := s.items("y.go", "_ = i|\n"); slices.Contains(all, "in") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, all := s.items("y.go", "_ = i|\n"); !slices.Contains(all, "in") {
+		t.Errorf("the completions in Go are %q", all)
+	}
+	s.edit(name, "\t// here", "\t_ = i\n\t_ = mat\n\t// here")
+	if _, all := s.items(name, "_ = i|\n"); slices.Contains(all, "in") {
+		t.Errorf("the completions in goty are %q", all)
+	}
+	if _, all := s.items(name, "_ = mat|\n"); !slices.Contains(all, "matching") || !slices.Contains(all, "match") {
+		t.Errorf("the completions in goty are %q", all)
+	}
+	s.edit(name, "\t_ = i\n\t_ = mat\n\t// here", "\t// here")
+
+	// A rename to a keyword, where a .gty file would have it.
+	s.edit("y.go", "\t_ = i\n", "")
+	s.edit(name, "\t// here", "\t_ = matching\n\t// here")
+	s.wait(name)
+	for _, c := range []struct{ file, mark, to, err string }{
+		{name, "err, na|mes :=", "in", "goty-lsp cannot use the name in: it is a keyword of goty, which cannot be a name in a .gty file"},
+		{"y.go", "var in, matchi|ng", "match", "goty-lsp cannot use the name match: it is a keyword of goty, which cannot be a name in a .gty file"},
+		{"y.go", "var i|n, matching", "is", ""},
+	} {
+		params := s.params(c.file, c.mark)
+		params["newName"] = c.to
+		m := s.request("textDocument/rename", params)
+		if c.err == "" && (len(m.Error) > 0 || !strings.Contains(string(m.Result), `"newText":"is"`)) || c.err != "" && !strings.Contains(string(m.Error), c.err) {
+			t.Errorf("rename at %s to %s: %s, %s", c.mark, c.to, m.Result, m.Error)
+		}
+	}
+	s.edit(name, "\t_ = matching\n\t// here", "\t// here")
+
 	// At the top of the file.
 	s.edit(name, "func main", "en\n\nfunc main")
 	if _, all := s.items(name, "en|\n\nfunc main"); !slices.Contains(all, "enum") {

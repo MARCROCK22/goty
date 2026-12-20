@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,8 +22,40 @@ import (
 // the harness keeps naming it .go, while files on disk and the URIs the
 // editor and the server exchange name it .gty. Files in vendor directories
 // stay .go files: the go command builds vendored packages from .go files
-// only, and goty leaves them alone.
+// only, and goty leaves them alone. So do the files that have one of goty's
+// keywords as a name, which a .gty file cannot have: see gotyPath.
 var gotyMode = os.Getenv("GOTY_PARITY") == "goty"
+
+// gotyPath returns the file where content goes for the workdir-relative path:
+// that of AbsPath, but a .go file whose content has one of goty's keywords as a
+// name stays a .go file. The .gty file that it was before, if any, goes away.
+func (r RelativeTo) gotyPath(path string, content []byte) string {
+	fp := r.AbsPath(path)
+	if !gotyMode || !strings.HasSuffix(fp, ".gty") || !usesKeywords(content) {
+		return fp
+	}
+	os.Remove(fp)
+	return strings.TrimSuffix(fp, ".gty") + ".go"
+}
+
+// keywords are goty's own, which are names in Go: those of its scanner.
+var keywords = []string{"assert", "enum", "errdefer", "in", "is", "match"}
+
+// usesKeywords reports whether src, the source of a .go file, has one of
+// goty's keywords as a name.
+func usesKeywords(src []byte) bool {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, func(token.Position, string) {}, 0)
+	for {
+		_, tok, lit := s.Scan()
+		if tok == token.EOF {
+			return false
+		}
+		if tok == token.IDENT && slices.Contains(keywords, lit) {
+			return true
+		}
+	}
+}
 
 // AbsPath returns an absolute filesystem path for the workdir-relative path.
 func (r RelativeTo) AbsPath(path string) string {

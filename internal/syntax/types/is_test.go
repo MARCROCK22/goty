@@ -43,7 +43,6 @@ func TestIs(t *testing.T) {
 		{`g := (o Option[int]) => o is Option.Some(x) && x > 1; c = g(oi)`, "x int"},
 		{`switch { case oi is Option.Some(x) && x > 1: i = 2 }`, "x int"},
 		{`c = [1]Option[int]{oi}[0] is Option.Some(_) && id(oi) is Option[int].Some(_)`, ""},
-		{`is := oi; c = is is Option.Some(is) && is > 1`, "is int"},
 		{`c = oi is Option.Some(1) && oi is Option.Some(limit) && oi is Option.Some(-1)`, ""},
 		{`takesAny(sh is Shape.Circle)`, ""},
 	} {

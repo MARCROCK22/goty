@@ -25,7 +25,7 @@ enum Event { At(t time.Time, n int), Never }
 
 type P struct{ v int }
 
-func is[T ~bool](x Option[int], t T) T { return x is Option.Some(_) && t }
+func both[T ~bool](x Option[int], t T) T { return x is Option.Some(_) && t }
 
 func isSome[T ~bool](x Option[int]) T { return x is Option.Some(_) }
 
@@ -61,7 +61,7 @@ func booleans(b B, c C) {
 		x = Option[int].None
 	}
 	var r B = x is Option.None && b
-	fmt.Println(r, is(x, b), isSome[C](Option.Some(1)), isOne[B](Option.Some(2)))
+	fmt.Println(r, both(x, b), isSome[C](Option.Some(1)), isOne[B](Option.Some(2)))
 	for _, e := range []E{E.A(true), E.A(false), E.Two(true, false), E.Z} {
 		fmt.Println(e is E.A(true), e is E.A(false), e is E.Two(true, false), match e { E.A(true) => 1, E.Two(_, false) if b => 2, _ => 3 })
 	}

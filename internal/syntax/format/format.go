@@ -101,6 +101,11 @@ func Node(dst io.Writer, fset *token.FileSet, node any) error {
 func Source(src []byte) ([]byte, error) {
 	fset := token.NewFileSet()
 	file, sourceAdj, indentAdj, err := parse(fset, "", src, true, parserMode) // goty: the mode
+	if err != nil {                                                           // goty: it can be Go, where goty's keywords are names
+		if f, adj, indent, goErr := parse(fset, "source.go", src, true, parserMode); goErr == nil && !f.Goty {
+			file, sourceAdj, indentAdj, err = f, adj, indent, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

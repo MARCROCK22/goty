@@ -164,7 +164,7 @@ func (t *translation) missingValue(off int) (out int, ok bool) {
 		return 0, false
 	}
 	at := t.file.File.Pos(off)
-	inspectCalls(t.file.AST, func(n ast.Node) bool {
+	ast.Inspect(t.file.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.StringExpr:
 			ok = ok || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool { return v.X.Pos() == at && v.X.End() == at })

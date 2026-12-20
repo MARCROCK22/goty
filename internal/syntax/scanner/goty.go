@@ -1,9 +1,23 @@
 package scanner
 
-import "go/token"
+import (
+	"go/token"
+	"slices"
+)
 
 // This file has the tokens of goty that go/token does not have, but for the
 // arrow: each one is a [token.ILLEGAL].
+
+// Keywords has the keywords that goty adds to those of Go. Nothing can have one as its name
+// in a file of goty, but they are names for the scanner in the source of a file whose name
+// ends in .go.
+var Keywords = []string{"assert", "enum", "errdefer", "in", "is", "match"}
+
+// IsKeyword reports whether name is one of the Keywords.
+func IsKeyword(name string) bool {
+	_, found := slices.BinarySearch(Keywords, name)
+	return found
+}
 
 // scanQuestion returns the token that the "?" before the current character
 // begins, "?" or "??". In several of them together, the ones that come first are

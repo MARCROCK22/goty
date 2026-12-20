@@ -8,7 +8,40 @@ import (
 	"time"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
+
+// keywordRename returns an error if edit, the changes of a rename to name, puts that name
+// in a .gty file and it is a keyword of goty. all are the translations, by the names that
+// gopls knows.
+func keywordRename(name string, edit any, all map[string]*translation) error {
+	if !scanner.IsKeyword(name) {
+		return nil
+	}
+	var e struct { // its maps and lists can have several types
+		Changes         map[string]json.RawMessage `json:"changes"`
+		DocumentChanges []struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+		} `json:"documentChanges"`
+	}
+	data, _ := json.Marshal(edit)
+	json.Unmarshal(data, &e)
+	var uris []string
+	for uri := range e.Changes {
+		uris = append(uris, uri)
+	}
+	for _, c := range e.DocumentChanges {
+		uris = append(uris, c.TextDocument.URI)
+	}
+	for _, uri := range uris {
+		if all[pathFromURI(uri)] != nil {
+			return fmt.Errorf("goty-lsp cannot use the name %s: it is a keyword of goty, which cannot be a name in a .gty file", name)
+		}
+	}
+	return nil
+}
 
 // Renaming an enum.
 //

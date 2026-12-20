@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -53,6 +54,8 @@ type pending struct {
 	// name it, and request is that request: see argnames.go.
 	symbol  *functionName
 	request message
+	// newName is the one that a rename gives.
+	newName string
 }
 
 // errBreaksString is the answer to a request for a change that puts a line break
@@ -110,6 +113,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	if !ok || params == nil {
 		return body, nil, true
 	}
+	q.newName, _ = params["newName"].(string)
 	for _, key := range []string{"textDocument", "item"} {
 		if doc, ok := params[key].(map[string]any); ok {
 			uri, _ := doc["uri"].(string)
@@ -244,6 +248,9 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 	}
 	respond := func(result any, err error) []byte {
 		response := map[string]any{"jsonrpc": "2.0", "id": m.ID}
+		if err == nil && q.method == "textDocument/rename" {
+			err = keywordRename(q.newName, result, q.all)
+		}
 		if err != nil {
 			response["error"] = map[string]any{"code": 0, "message": err.Error()}
 		} else {
@@ -375,6 +382,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			}
 			name, _, _ := strings.Cut(label, "(")
 			name = name[strings.LastIndexByte(name, '.')+1:] // s.isShape, to call a method of s
+			if q.tr != nil && scanner.IsKeyword(name) {
+				continue // a .gty file cannot have it
+			}
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)
 			}

@@ -59,6 +59,9 @@ func (o *Options) Args() []string {
 // Stdin is the file name that stands for the standard input.
 const Stdin = "-"
 
+// stdinName is the name of the standard input in the errors.
+const stdinName = "<standard input>"
+
 // A Formatter formats files as its options say. With none of List, Write and
 // Diff it prints the formatted source.
 type Formatter struct {
@@ -142,7 +145,7 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 		if f.opts.Write {
 			return errors.New("error: cannot use -w with standard input")
 		}
-		filename, in = "<standard input>", stdin
+		filename, in = stdinName, stdin
 	} else if info, err = os.Lstat(filename); err != nil {
 		return err
 	}
@@ -187,6 +190,11 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 // format returns the formatted source.
 func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []byte, warning string, err error) {
 	file, err := format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
+	if err != nil && filename == stdinName { // it can be Go, where goty's keywords are names
+		if goFile, goErr := format.Parse(stdinName+".go", src, fragmentOk, f.opts.AllErrors); goErr == nil && !goFile.AST.Goty {
+			file, err = goFile, nil
+		}
+	}
 	if strings.HasSuffix(filename, ".go") && (err != nil || file.AST.Goty) {
 		// goty's syntax is only for .gty files.
 		err = f.goErrors(filename, src)

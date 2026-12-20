@@ -55,7 +55,8 @@ var sampleGOROOTPackages = []string{
 const copyModule = "example.com/stdcopy"
 
 // TestStdPackagesAsGoty copies standard library packages into a module, once
-// as they are and once with every .go file renamed to .gty, and runs their
+// as they are and once with every .go file renamed to .gty (but for those that
+// have one of goty's keywords as a name), and runs their
 // own tests: go test on the plain copy, goty test on the goty copy. Both must
 // pass and run the same tests with the same outcomes.
 //
@@ -313,8 +314,8 @@ const markerTest = "TestGotyOverlayMarker"
 // gotyOverlay writes into tmp a -overlay file that turns the package in dir,
 // whose name is pkgName, into a goty package: it deletes each NAME.go file and
 // adds NAME.gty in its place, backed by NAME.go itself. Files go ignores
-// (names beginning with "." or "_") and subdirectories (testdata, other
-// packages) stay as they are. It also adds zz_goty_overlay_marker_test.gty,
+// (names beginning with "." or "_"), those that have one of goty's keywords as a
+// name and subdirectories (testdata, other packages) stay as they are. It also adds zz_goty_overlay_marker_test.gty,
 // an external test file with markerTest. It returns the overlay's path and the
 // number of files turned into .gty files.
 func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
@@ -330,6 +331,11 @@ func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 			continue
 		}
 		goPath := filepath.Join(dir, name)
+		if src, err := os.ReadFile(goPath); err != nil {
+			return "", 0, err
+		} else if testutil.UsesKeywords(src) {
+			continue
+		}
 		replace[goPath] = ""
 		replace[strings.TrimSuffix(goPath, ".go")+".gty"] = goPath
 		n++
@@ -353,7 +359,8 @@ func gotyOverlay(dir, pkgName, tmp string) (string, int, error) {
 // subdirectories (other packages) except testdata, which tests read. In the
 // .go files, imports of the package itself (from external test packages) are
 // rewritten from oldPath to newPath. With rename, .go files become .gty
-// files; files under testdata keep their names because tests read them.
+// files, but for those that have one of goty's keywords as a name; files under
+// testdata keep their names because tests read them.
 func copyStdPackage(src, dst, oldPath, newPath string, rename bool) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
@@ -384,7 +391,7 @@ func copyStdPackage(src, dst, oldPath, newPath string, rename bool) error {
 			if data, err = rewriteImport(data, oldPath, newPath); err != nil {
 				return fmt.Errorf("%s: %v", from, err)
 			}
-			if rename {
+			if rename && !testutil.UsesKeywords(data) {
 				name = strings.TrimSuffix(name, ".go") + ".gty"
 			}
 		}

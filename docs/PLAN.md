@@ -9,7 +9,9 @@ each.
 
 ### Syntax
 
-All valid Go is still valid goty. Each feature is translated to readable Go,
+All valid Go is still valid goty, but for the words that goty adds: `assert`, `enum`,
+`errdefer`, `in`, `is` and `match` are keywords in a `.gty` file, as `defer`, so nothing there
+can have one of them as a name (a `.go` file still can). Each feature is translated to readable Go,
 without a runtime package, respecting Go's order of evaluation and
 short-circuit. All of them work in any expression position (arguments, `for`
 conditions, `a && f()?`, ...).
@@ -926,3 +928,19 @@ if id in ids { ... }                  // an element of a slice
   goty, unless something has that name there. So testify's `assert := assert.New(t)` and a
   function `assert(ok bool)` go on working, and the rest means what it seems to.
 - 2026-12-20: the user chose to publish v0.6.0, with phase 4 and what came after it.
+- 2026-12-20: the user asked that `goty fmt` write the blank of `errdefer (f)()`, and then that
+  all the words of goty be keywords, as `defer` (issue #89). So nothing in a `.gty` file can
+  have one of them as a name: the error says that it is a keyword of goty, and, for a package
+  imported without a name, as testify's `assert`, to import it with another one. A `.go` file
+  is as before, also in a package with `.gty` files, but what it declares with those names
+  cannot be used from goty. What told the name from the word went away: the two readings of
+  `errdefer (f)()`, the guesses about `match(x)` and about the names before `in` and `is`, in
+  the parser, the type checker, the translation, the editor and the grammar of VS Code. The
+  value of a `match` can begin with anything now, as `match -x {`. `goty fmt` writes the blank
+  of `errdefer` and `assert`, and removes the parentheses of the whole value of a `match` and
+  of a whole guard, as those of the condition of an `if`; the standard input and the rules of
+  `-r` are read as Go when they are not goty, so that they are what gofmt takes. The editor
+  does not offer the completions of gopls that have those names in a `.gty` file, and a rename
+  to one of them is an error if a `.gty` file has what is renamed. About one in thirteen files
+  of the standard library has such a name, so the conformance and parity suites leave those as
+  `.go` files.

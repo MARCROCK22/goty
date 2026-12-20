@@ -86,8 +86,7 @@ func isOperator(n ast.Node, at token.Pos) bool {
 	return !isBad && e.X.Pos() < e.X.End()
 }
 
-// beforeOperand are the words after which an operand goes, although the parser can take some
-// of them for a variable.
+// beforeOperand are the words after which an operand goes.
 var beforeOperand = []string{"assert", "else", "errdefer", "in", "is", "match"}
 
 // hasNone reports whether none of the words can be at at although the parser takes it,
@@ -232,6 +231,10 @@ func keywordsAt(filename string, source *transpile.Source, start, end int, prefi
 			}
 		case "else":
 			if len(line) == 0 { // it goes on the line of the }
+				continue
+			}
+		case "errdefer", "assert":
+			if len(line) > 0 && !bytes.ContainsAny(line[len(line)-1:], "{;:") { // they begin statements
 				continue
 			}
 		case "is", "in":

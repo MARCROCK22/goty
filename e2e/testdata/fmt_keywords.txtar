@@ -1,0 +1,58 @@
+# goty fmt writes a blank after errdefer and assert, and removes the parentheses of a guard
+# and of the value of a match.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f(p *int) (n int, err error) {
+	errdefer(func() {})()
+	errdefer(println)("a")
+	n = match (*p) { 1 => 1, _ if (n == 2) => 2, _ => 3 }
+	n = match *p {
+		1 if (n == 1 || n == 2) && n > 0 => 1
+		_ if (n > 3) => 2
+		_ => 0
+	}
+	return
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n := 1
+	assert(n == 1)
+	assert(n) == 1, "one"
+}
+-- want/stdout --
+m.gty
+m_test.gty
+-- after/m.gty --
+package m
+
+func f(p *int) (n int, err error) {
+	errdefer (func() {})()
+	errdefer (println)("a")
+	n = match *p { 1 => 1, _ if n == 2 => 2, _ => 3 }
+	n = match *p {
+		1 if (n == 1 || n == 2) && n > 0 => 1,
+		_ if n > 3                       => 2,
+		_                                => 0,
+	}
+	return
+}
+-- after/m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n := 1
+	assert (n == 1)
+	assert (n) == 1, "one"
+}

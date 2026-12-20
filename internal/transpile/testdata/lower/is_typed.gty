@@ -126,8 +126,8 @@ func values(s Shape, o Option[int], n Node) any {
 		_ => 2,
 	}
 	fmt.Println(o is Option.Some(v) && v > 1, n is Node.Pair(Node.Leaf(1), Node.Leaf(v)) && v > 2)
-	is := (o Option[int]) => o is Option.Some(v) && v > 3
-	if !(s is Shape.Circle(r) && r > 1) && is(o) {
+	big3 := (o Option[int]) => o is Option.Some(v) && v > 3
+	if !(s is Shape.Circle(r) && r > 1) && big3(o) {
 		return fmt.Sprint(ok, big, area, x)
 	}
 	return s is Shape.Circle(r) && func() bool { return r > 2 }()

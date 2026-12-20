@@ -40,6 +40,7 @@ func TestParseIn(t *testing.T) {
 		{src: `x in [a] in [true]`},
 		{src: `x in [a] is True`},
 		{src: `x in if a { xs } else { ys }`},
+		{src: `x in match a { 1 => xs, _ => ys }`},
 		{src: `x in [if a { 1 } else { 2 }, match b { _ => 3 }, y => y]`},
 		{src: `if x in [1, 2] { 1 } else if x in xs { 2 } else { 3 }`},
 		{src: `match x in [1, 2] { true => 1; false => 2 }`},
@@ -50,27 +51,13 @@ func TestParseIn(t *testing.T) {
 		{src: `a?.b in [1, 2] && m["a"] ?? b in xs`},
 		{src: `func() { return x in xs }`},
 		{src: `f()? in [1, 2] || g()? in xs || h()? in map[int]bool{} || i()? in "abc"`},
-		{src: `func() { if f()? in [1] { }; x := f()? in; x = f()? in + "a"; x = f()? in(1); x = f()? "a" in xs }`},
+		{src: `func() { if f()? in [1] { }; x := f()? in(xs); x = f()? "a" in xs; x = f()? in *p; x = f()? in <-c }`},
 		{src: `func() { _ = f()? in if a { xs } else { ys }; _ = f()? in func() []int { return xs }() }`},
-		{src: `func() { in in in; in := in in [in, in] && in }`},
-		{src: `match in xs && match in [1, 2] && enum in xs`},
-		{src: `func() { if match in xs { }; if match in [1] { }; if match in (xs) { }; if match in *p { } }`},
-		{src: `match in (xs) && match in *p && match in &a && match in <-c && match in if a { xs } else { ys }`},
-		{src: `match in { 1 => 2, _ => 3 } + match in[0] { 1 => 2, _ => 3 } + match in(0) { _ => 1 } + match in.x { _ => 1 }`},
+		{src: `x in(xs) && x in*p && x in&a && x in<-c && x in"abc"`},
 		{src: `[]bool{x in xs, y in [1]}`},
 		{src: `x in /* a */ [ /* b */ 1 /* c */, 2 /* d */ ] /* e */ && c`},
-		{src: `func() { type A [n + f(x in xs, [1]bool{y in [1]})]int; type B [f(match in xs) + n]int }`},
-		{src: `func() { assert x in xs; assert *p in [1, 2]; assert (a) in xs, "text"; assert in in xs; assert -a in [1] }`},
-
-		// "in" is a name in Go.
-		{src: `func() { in := 1; in++; in.x = in(in); goto in; in: for { break in } }`, isGo: true},
-		{src: "func() { x = y\nin = 2 }", isGo: true},
-		{src: `func(in int, x in, y, z in) (in in) { return in }`, isGo: true},
-		{src: `struct{ in int; x in; in.T }{in: 1}.in`, isGo: true},
-		{src: `func() { type in interface { in() in }; type T[P in] struct{}; type U[P, Q in, R *in] []P; type V[in in] []in }`, isGo: true},
-		{src: `func() { type A [n * in]int; type T[P *in,] []P }`, isGo: true},
-		{src: `func() { var x in = y; var x, in in }`, isGo: true},
-		{src: `func() { var x in; for in := range in { in <- in } }`, isGo: true},
+		{src: `func() { type A [n + f(x in xs, [1]bool{y in [1]})]int; type B [f(m in xs) + n]int }`},
+		{src: `func() { assert x in xs; assert *p in [1, 2]; assert (a) in xs, "text"; assert -a in [1] }`},
 
 		// Line 1 is before the expression.
 		{src: `x in`, err: "2:5: expected list, map, slice or array after in, found newline"},
@@ -88,27 +75,9 @@ func TestParseIn(t *testing.T) {
 		{src: `func() { if x in { } }`, err: "2:18: expected list, map, slice or array after in, found '{'"},
 		{src: `func() { for i, x in xs { } }`, err: "2:19: expected range clause (to loop over values, use for i, x := range)"},
 		{src: `[1, 2]`, err: "2:3: unexpected comma; expecting ]", isGo: true},
+		{src: `x in in`, err: "2:6: in is a keyword of goty, so it cannot be a name"},
 	} {
 		checkParse(t, tt.src, tt.err, !tt.isGo)
-	}
-}
-
-// TestParseInTypes checks that "in" can be the constraint of a type parameter, as in Go.
-func TestParseInTypes(t *testing.T) {
-	for _, src := range []string{
-		"type in any\ntype T[P in] struct{}\n",
-		"type T[P, Q in] struct{}\n",
-		"type T[P in, Q any] struct{}\n",
-		"type T[P *in, Q any] struct{}\n",
-		"type T[P in.C] struct{}\n",
-		"type T[P in[int]] struct{}\n",
-		"func f[P in](x P) {}\n",
-		"type T [n]in\n",
-	} {
-		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\n\n"+src, parser.SkipObjectResolution)
-		if err != nil || f.Goty {
-			t.Errorf("%s: goty %t, error %v", src, f.Goty, err)
-		}
 	}
 }
 
@@ -186,7 +155,6 @@ func TestFormatIn(t *testing.T) {
 		{"x := match n { v if v in [1,2] => 1, _ => 2 }", "x := match n { v if v in [1, 2] => 1, _ => 2 }"},
 		{"f(a in xs, !(b in [1]))", ""},
 		{"x := a in []int{1, 2}", ""},
-		{"match in xs", ""},
 		{"if f()?  in xs {\n}", "if f()? in xs {\n}"},
 		{"assert  x  in[1,2]", "assert x in [1, 2]"},
 	} {

@@ -11,9 +11,8 @@ import (
 
 func TestParseIs(t *testing.T) {
 	for _, tt := range []struct {
-		src  string // an expression
-		err  string // "" if it is valid
-		isGo bool   // it has no syntax of goty, even if it seems so
+		src string // an expression
+		err string // "" if it is valid
 	}{
 		{src: `s is Circle`},
 		{src: `s is Shape.Circle(r)`},
@@ -31,24 +30,10 @@ func TestParseIs(t *testing.T) {
 		{src: `a?.b is Circle(r) && m["a"] ?? b is Empty`},
 		{src: `func() { return s is Circle }`},
 		{src: `f()? is Circle(r) && r > 2 || g()? is shape.Empty`},
-		{src: `func() { if f()? is Circle { }; x := f()? is; x = f()? is + "a"; x = f()? "a" is Circle }`},
-		{src: "func() { f()? is\nCircle() }"},
-		{src: `func() { is is Is; is := is is Is(is) && is }`},
-		{src: `match is Circle && enum is Circle`},
-		{src: `func() { if match is Circle(r) { } }`},
+		{src: `func() { if f()? is Circle { }; x := f()? "a" is Circle }`},
 		{src: `[]bool{s is Circle, o is None}`},
 		{src: `s is /* a */ Circle /* b */ && c`},
-		{src: `func() { type A [n + f(l is Low, [1]bool{o is None})]int; type B [f(match is Low) + n]int }`},
-
-		// "is" is a name in Go.
-		{src: `func() { is := 1; is++; is.x = is(is); goto is; is: for { break is } }`, isGo: true},
-		{src: "func() { x = y\nis = 2 }", isGo: true},
-		{src: `func(is int, x is, y, z is) (is is) { return is }`, isGo: true},
-		{src: `struct{ is int; x is; is.T }{is: 1}.is`, isGo: true},
-		{src: `func() { type is interface { is() is }; type T[P is] struct{}; type U[P, Q is, R *is] []P; type V[is is] []is }`, isGo: true},
-		{src: `func() { type A [n * is]int; type T[P *is,] []P }`, isGo: true},
-		{src: `func() { var x is = y; var x, is is }`, isGo: true},
-		{src: `func(x is.T, is ...is) {}`, isGo: true},
+		{src: `func() { type A [n + f(l is Low, [1]bool{o is None})]int; type B [f(m is Low) + n]int }`},
 
 		// Line 1 is before the expression.
 		{src: `s is`, err: "2:5: expected variant of an enum after is, found newline"},
@@ -57,27 +42,10 @@ func TestParseIs(t *testing.T) {
 		{src: `s is Circle(r`, err: "2:14: missing ',' before newline in argument list"},
 		{src: `func() { if s is { } }`, err: "2:18: expected variant of an enum after is, found '{'"},
 		{src: "s is\nCircle", err: "2:5: expected variant of an enum after is, found newline"},
+		{src: `s is match`, err: "2:6: match is a keyword of goty, so it cannot be a name"},
 		{src: `s is Circle is Circle`},
 	} {
-		checkParse(t, tt.src, tt.err, !tt.isGo)
-	}
-}
-
-// TestParseIsTypes checks that "is" can be the constraint of a type parameter, as in Go.
-func TestParseIsTypes(t *testing.T) {
-	for _, src := range []string{
-		"type is any\ntype T[P is] struct{}\n",
-		"type T[P, Q is] struct{}\n",
-		"type T[P is, Q any] struct{}\n",
-		"type T[P *is, Q any] struct{}\n",
-		"type T[P is.C] struct{}\n",
-		"func f[P is](x P) {}\n",
-		"type T [n]is\n",
-	} {
-		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\n\n"+src, parser.SkipObjectResolution)
-		if err != nil || f.Goty {
-			t.Errorf("%s: goty %t, error %v", src, f.Goty, err)
-		}
+		checkParse(t, tt.src, tt.err, true)
 	}
 }
 
@@ -145,7 +113,6 @@ func TestFormatIs(t *testing.T) {
 		{"x := T{1} is Some(_)", ""},
 		{"if (T{1}) is Some(_) {\n}", "if (T{1}) is Some(_) {\n}"},
 		{"if (T{1} is Some(_)) {\n}", ""},
-		{"match is Circle(r)", ""},
 		{"if f()?  is Circle(r) {\n}", "if f()? is Circle(r) {\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)

@@ -322,8 +322,6 @@ func Test(t *testing.T) {
 	var d time.Duration
 	assert (d).Round(1).String() == "0s"
 	assert (d).Abs() == d
-	assert := (ok bool) => d
-	assert(1 == 2)
-	assert (ok())
-	assert (ok()).Round(1)
+	assert(d) == d
+	assert!ok()
 }

@@ -108,7 +108,8 @@ func collectCorpus(t *testing.T) []corpusCase {
 //
 //  1. go run (or go build) on the .go file: the reference;
 //  2. goty on the same .go file: goty as a plain go replacement;
-//  3. goty on a copy renamed to .gty: the goty translation path.
+//  3. goty on a copy renamed to .gty: the goty translation path. A program
+//     that has one of goty's keywords as a name is not renamed.
 //
 // For the .gty copy, mentions of NAME.gty in the output are compared as
 // NAME.go: reporting the .gty name is the intended difference.
@@ -155,9 +156,13 @@ func checkCorpusCase(t *testing.T, c corpusCase, known map[string]string) {
 		t.Fatal(err)
 	}
 	base := strings.TrimSuffix(filepath.Base(c.path), ".go")
+	gotyName := base + ".gty"
+	if testutil.UsesKeywords(src) {
+		gotyName = base + ".go"
+	}
 	tmp := t.TempDir()
 	goDir, gotyDir := filepath.Join(tmp, "go"), filepath.Join(tmp, "goty")
-	for _, f := range []string{filepath.Join(goDir, base+".go"), filepath.Join(gotyDir, base+".gty")} {
+	for _, f := range []string{filepath.Join(goDir, base+".go"), filepath.Join(gotyDir, gotyName)} {
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -177,7 +182,7 @@ func checkCorpusCase(t *testing.T, c corpusCase, known map[string]string) {
 	}
 	want = normalizeCorpus(want, goDir, base)
 	passthrough := normalizeCorpus(run(t, timeout, goDir, gotyBin, sub, base+".go"), goDir, base)
-	translated := normalizeCorpus(run(t, timeout, gotyDir, gotyBin, sub, base+".gty"), gotyDir, base)
+	translated := normalizeCorpus(run(t, timeout, gotyDir, gotyBin, sub, gotyName), gotyDir, base)
 
 	passDiff := diff(passthrough, want)
 	transDiff := diff(translated, want)

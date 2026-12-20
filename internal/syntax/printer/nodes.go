@@ -1475,10 +1475,6 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 
 	case *ast.DeferStmt:
 		if s.OnError { // goty:
-			if ast.WrittenAsGo(s) {
-				p.stmt(s.AsGo, nextIsRBrace)
-				break
-			}
 			p.print("errdefer", blank)
 		} else {
 			p.print(token.DEFER, blank)
@@ -1486,10 +1482,6 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		p.expr(s.Call)
 
 	case *ast.AssertStmt: // goty:
-		if ast.WrittenAsGo(s) {
-			p.stmt(s.AsGo, nextIsRBrace)
-			break
-		}
 		p.print("assert", blank)
 		list := []ast.Expr{s.Cond}
 		if s.Message != nil {

@@ -4,9 +4,27 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
+
+// TestKeywords checks that the patch of gopls's harness knows goty's keywords.
+func TestKeywords(t *testing.T) {
+	data, err := patchFiles.ReadFile("patch/fake.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := make([]string, len(scanner.Keywords))
+	for i, k := range scanner.Keywords {
+		quoted[i] = strconv.Quote(k)
+	}
+	if want := "var keywords = []string{" + strings.Join(quoted, ", ") + "}\n"; !strings.Contains(string(data), want) {
+		t.Errorf("patch/fake.go.txt does not have %q", want)
+	}
+}
 
 // TestWorkflowPackages checks that the parity jobs of the CI workflow run
 // exactly the default packages, each once.

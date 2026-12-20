@@ -64,17 +64,10 @@ func TestAssert(t *testing.T) {
 		{`func _() { var t *T; assert c; _ = t }`, `1:22: ` + missing},
 		{`var _ = func() { assert c }`, `1:18: ` + missing},
 		{`func _(t *T) { _ = match i { 1 => { assert c; return 1 }, _ => 2 } }`, ``},
-
-		// Before a parenthesis it is the statement, if there is nothing with that name.
 		{`func _(t *T) { assert (c); assert(i == 1); assert (sh is Sh.Circle(r) && r > 1); assert (b1)() }; func b1() bool { return c }`, ``},
 		{`func _(t *T) { assert (s) }`, `1:23: non-boolean condition in assert statement`},
 		{`func _() { assert (c) }`, `1:12: ` + missing},
 		{`func _(t *T) { assert (nope) }`, `1:24: undefined: nope`},
-		{`func _(t *T) { assert (c, s) }`, `1:16: undefined: assert`},
-		{`func _(t *T) { assert (c); assert := (ok bool) => ok; assert (c); assert (s) }`,
-			`1:75: cannot use s (variable of type string) as bool value in argument to assert`},
-		{`func _() { assert (c); assert(ok: c); assert(c, "a") }; func assert(ok bool, text string = "b") {}`, ``},
-		{`func _() { assert (c).b() }; func assert(ok bool) *MyErr { return nil }`, `1:23: assert(c).b undefined (type *MyErr has no field or method b)`},
 	} {
 		_, errs := checkGotyFile(t, "p_test.gty", assertPrelude+"//line f:1:1\n"+test.decl+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {

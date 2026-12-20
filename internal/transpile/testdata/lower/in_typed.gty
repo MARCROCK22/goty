@@ -151,8 +151,8 @@ func comments(n int, ns []int, m map[int]int) bool {
 
 func nested(n int, ns []int, m map[int]int, u *user) (string, error) {
 	has := (k int) => k in m
-	in := (k int) => k in ns || k in [1, 2]
-	use(has, in, in(1))
+	either := (k int) => k in ns || k in [1, 2]
+	use(has, either, either(1))
 	if find("a")?.Name in ["a", "b"] { use(1) }
 	if u?.Name in u?.Roles { use(2) }
 	x := match n {
@@ -177,13 +177,5 @@ func generic[T comparable, S ~[]T, M ~map[T]int](x T, s S, m M, l []T) bool {
 	return x in s && x in m && x in l && x in [l[0], x]
 }
 
-// "in" is a name.
-func names_(in map[string]int, m []map[string]int) {
-	use("a" in in, in, in["a"])
-	for in := range m { use(in) }
-	for _, in := range m { use("b" in in) }
-	in = nil
-}
-
-// And the package can be a name too.
+// The package can be a name too.
 func hidden(slices int, ns []int) bool { return slices in ns }

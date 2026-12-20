@@ -89,8 +89,8 @@ func main() {
 	case n in primes, n in []int{9}: fmt.Println("prime")
 	}
 	var any1 any = 'a'
-	in := any1 in ['a', "a"] // a name too
-	fmt.Println($"{in}, {'a' in ['b']}, {2 in primes}")
+	isA := any1 in ['a', "a"]
+	fmt.Println($"{isA}, {'a' in ['b']}, {2 in primes}")
 	func() {
 		defer func() { fmt.Println("recovered:", recover()) }()
 		var list any = []int{1}

@@ -1,0 +1,42 @@
+# goty's keywords cannot be names in a .gty file, also if something of Go has them.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- assert/assert.go --
+package assert
+
+func Equal(a, b any) {}
+-- a/a.gty --
+package a
+
+var in = 1
+
+func is(match int) {}
+
+type enum struct{ errdefer int }
+
+func f(x struct{ assert bool }) bool { return x.assert }
+-- b/b.gty --
+package b
+
+import "example.com/m/assert"
+
+func f() { assert.Equal(1, 1) }
+-- c/names.go --
+package c
+
+func match(x int) int { return x }
+-- c/c.gty --
+package c
+
+var x = match(1)
+-- match/stderr --
+^a/a\.gty:3:5: syntax error: in is a keyword of goty, so it cannot be a name$
+^a/a\.gty:5:6: syntax error: is is a keyword of goty, so it cannot be a name$
+^a/a\.gty:7:6: syntax error: enum is a keyword of goty, so it cannot be a name$
+^a/a\.gty:9:18: syntax error: assert is a keyword of goty, so it cannot be a name$
+^b/b\.gty:5:12: syntax error: assert is a keyword of goty, so it cannot be a name: import the package with another one$
+^c/c\.gty:3:9: syntax error: match is a keyword of goty, so it cannot be a name$

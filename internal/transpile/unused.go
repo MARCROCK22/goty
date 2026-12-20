@@ -29,7 +29,7 @@ func (l *lowerer) withoutUnused(pieces code) code {
 	if specs == nil {
 		return pieces
 	}
-	file, err := parser.ParseFile(token.NewFileSet(), "", l.render(pieces, Plain).Go, 0)
+	file, err := parser.ParseFile(token.NewFileSet(), "a.go", l.render(pieces, Plain).Go, 0)
 	if err != nil {
 		return pieces // go says what is wrong
 	}

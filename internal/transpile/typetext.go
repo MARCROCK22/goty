@@ -14,6 +14,7 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
@@ -51,7 +52,6 @@ func NewInfo() *types.Info {
 		Arguments:    make(map[*ast.CallExpr][]types.Argument),
 		Terminating:  make(map[ast.Node]bool),
 		Asserts:      make(map[*ast.AssertStmt]*types.Var),
-		AsGo:         make(map[ast.Stmt]bool),
 	}
 }
 
@@ -266,12 +266,22 @@ func (n *typeNamer) list(l *types.TypeList) {
 
 func (n *typeNamer) tuple(t *types.Tuple) {
 	for v := range t.Variables() {
+		n.keyword(v.Name())
 		n.visit(v.Type())
+	}
+}
+
+// keyword looks at a name that goes in the code as it is. If that is of goty, the name cannot
+// be one of its keywords.
+func (n *typeNamer) keyword(name string) {
+	if n.source && scanner.IsKeyword(name) {
+		n.problem = name + " is a keyword of goty"
 	}
 }
 
 // member looks at a field or method of a type literal.
 func (n *typeNamer) member(obj types.Object) {
+	n.keyword(obj.Name())
 	if !obj.Exported() && obj.Pkg() != n.l.types.Pkg {
 		n.problem = fmt.Sprintf("%s is not exported by package %s", obj.Name(), obj.Pkg().Path())
 	}
@@ -322,6 +332,7 @@ func (n *typeNamer) cType(name string) string {
 
 // object looks at the name of a type or constant.
 func (n *typeNamer) object(obj types.Object) {
+	n.keyword(obj.Name())
 	pkg := obj.Pkg()
 	if n.source && types.VariantOf(obj) != nil {
 		n.problem = "it has no name in goty"
@@ -395,6 +406,7 @@ func (n *typeNamer) qualifier(pkg *types.Package) string {
 		return ""
 	}
 	if name != "" {
+		n.keyword(name)
 		return name
 	}
 	if !canImport(l.types.Pkg.Path(), pkg.Path()) {

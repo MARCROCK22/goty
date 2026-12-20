@@ -145,24 +145,18 @@ suite('goty', () => {
 			['errdefer s.stop()\n\terrdefer ', 'func', 'keyword.function.go'],
 			['if path == "" { ', 'errdefer', 'keyword.control.errdefer.gty'],
 			['case "a": ', 'errdefer', 'keyword.control.errdefer.gty'],
-			['case "a": errdefer ', 'is', 'entity.name.function.support.go'],
-			['errdefer is(path)\n\t}\n\t', 'errdefer', 'keyword.control.errdefer.gty'],
-			['= nil })()\n\t', 'errdefer', 'entity.name.function.support.go'],
-			['return s, nil } func ', 'errdefer', 'entity.name.function.go'],
-			['errdefer int) { ', 'errdefer', 'variable.other.assignment.go'],
-			['func roles(', 'in', 'variable.parameter.go'],
+			['case "a": errdefer s.stop()\n\t}\n\t', 'errdefer', 'keyword.control.errdefer.gty'],
+			['= nil })()\n\t', 'errdefer', 'keyword.control.errdefer.gty'],
+			['func roles(', 'n', 'variable.parameter.go'],
 			['for "a" ', 'in', 'keyword.operator.in.gty'],
-			['for "a" in all && ', 'in', 'variable.other.go'],
-			['for "a" in all && in ', 'in', 'keyword.operator.in.gty'],
-			['for "a" in all && in in [1, 2, ', 'n', 'variable.other.go'],
-			['if !(', 'in', 'variable.other.go'],
-			['if !(in ', 'in', 'keyword.operator.in.gty'],
-			['&& n ', 'in', 'keyword.operator.in.gty'],
+			['for "a" in all && n ', 'in', 'keyword.operator.in.gty'],
+			['for "a" in all && n in [1, 2, ', 'n', 'variable.other.go'],
+			['if !(n ', 'in', 'keyword.operator.in.gty'],
+			['if !(n in seen) && n ', 'in', 'keyword.operator.in.gty'],
 			['|| all[0] ', 'in', 'keyword.operator.in.gty'],
-			['{ n = ', 'in', 'variable.other.go'],
-			['in, n := ', 'in', 'variable.other.go'],
-			['in + 1, ', 'in', 'variable.other.go'],
-			['goto in }\nin:\n\treturn ', 'in', 'variable.other.go'],
+			['ok := n ', 'in', 'keyword.operator.in.gty'],
+			['ok = n ', 'in', 'keyword.operator.in.gty'],
+			['ok = n in(seen) && ', 'match', 'keyword.control.match.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}
@@ -172,7 +166,7 @@ suite('goty', () => {
 		const scope = await scopes('colors_test.gty');
 		const keyword = 'keyword.control.assert.gty';
 		for (const [after, word, want] of [
-			['struct { *testing.T ', 'assert', 'variable.other.property.go'],
+			['struct { *testing.T ', 'check', 'variable.other.property.go'],
 			['list []rune) { ', 'assert', keyword],
 			['assert s.ok\n', 'assert', keyword],
 			['if s.ok { ', 'assert', keyword],
@@ -186,10 +180,7 @@ suite('goty', () => {
 			['at.name == "c" } ', 'assert', keyword],
 			['[...]int{1, 10} ', 'assert', keyword],
 			['*n == 11 ', 'assert', keyword],
-			['assert (s.ok) s.', 'assert', 'variable.other.go'],
-			['s.assert.Log(9)', 'assert', 'variable.other.assignment.go'],
-			['assert := s.assert', 'assert', 'variable.other.go'],
-			['assert.Log(10)', 'assert', 'variable.other.assignment.go'],
+			['assert (s.ok) ', 'assert', keyword],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

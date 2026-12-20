@@ -90,9 +90,9 @@ func main() {
 	two := List.Node(2, &last)
 	fmt.Println(sum(List.Node(1, &two)), sum(List.Node(1, nil)), sum(List.End))
 
-	is := s is shape.Shape.Empty // a name too
-	if is || s is shape.Shape.Rect(w, h) && w*h > 1 {
-		fmt.Println("is", is)
+	empty := s is shape.Shape.Empty
+	if empty || s is shape.Shape.Rect(w, h) && w*h > 1 {
+		fmt.Println("is", empty)
 	}
 	var missing shape.Shape
 	fmt.Println(missing is shape.Shape.Empty, missing is shape.Shape.Circle(_))

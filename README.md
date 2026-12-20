@@ -3,9 +3,10 @@
 # goty
 
 goty is Go with some more syntax, and a drop-in replacement for the `go` command
-that understands it. All Go code is goty code and means the same; what is new
-goes in `.gty` files (or `.goty`, which is the same), which live next to `.go` files in
-the same packages:
+that understands it. Go code is goty code and means the same, but for six words that are
+keywords in goty and cannot be names there: `assert`, `enum`, `errdefer`, `in`, `is` and
+`match`. What is new goes in `.gty` files (or `.goty`, which is the same), which live next to
+`.go` files in the same packages, where those words are still names:
 
 ```go
 // main.gty
@@ -181,6 +182,10 @@ goty's own syntax, so far:
 	    Add(2, 3) = 5
 	    want = 6
   ```
+
+The new words are keywords in `.gty` files, so a package such as testify's `assert` gets
+another name there: `import check "github.com/stretchr/testify/assert"`. The
+[specification](docs/spec.md#keywords) says what else that means.
 
 The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Shape.Circle(r) => r * r`, `s is Shape.Circle(r)` or
@@ -506,9 +511,9 @@ code --install-extension goty.vsix
 | `internal/driver` | Reading arguments as `go` does (`-C`, `-overlay`, `-toolexec`, `-args`, files of `go run`), `GOFLAGS`, finding `.gty` files, conflicts, the stderr filter, goty's cache, which files `goty fmt` formats and for which it knows the types, how `goty export` finds a platform for each file, and what it copies with `-o`, and where the packages of other modules are | `go test ./internal/driver` |
 | `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes, also with `-o`, works the same with go, also as a published module, whose enums a module of goty uses from the module cache, `vendor`, a `replace` and a workspace | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestGoplsSame` checks that each feature of goty leaves the completions, hovers and signatures of the Go code around it as they are. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, the same with `TestGoplsSame` for all its places, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
-| `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
+| `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file (but those that have a keyword of goty as a name), and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
 | `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, the tests of `.go` and `.gty` files (their buttons, results, coverage and debugging), and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
-| `conformance` | goty against go with real code: the compiler's test corpus (`$GOROOT/test`) and the tests of the standard library packages with their `.go` files turned into `.gty` files, in two ways: copied out of GOROOT (`TestStdPackagesAsGoty`) and in place, with an `-overlay` that deletes each `NAME.go` and adds `NAME.gty` without writing into GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (a sample) or `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
+| `conformance` | goty against go with real code: the compiler's test corpus (`$GOROOT/test`) and the tests of the standard library packages with their `.go` files turned into `.gty` files (but those that have a keyword of goty as a name, about one in thirteen), in two ways: copied out of GOROOT (`TestStdPackagesAsGoty`) and in place, with an `-overlay` that deletes each `NAME.go` and adds `NAME.gty` without writing into GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (a sample) or `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
 `go test ./...` runs everything with the conformance sample (about a minute on 4
 cores; somewhat more the first time, while the cache of the suites fills up).

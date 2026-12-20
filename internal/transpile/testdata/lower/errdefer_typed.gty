@@ -225,12 +225,6 @@ func (s Shape) save(path string) error {
 	return nil
 }
 
-// It is still a name.
-func errdefer(errdefer func(...int) func()) {
-	errdefer(1)()
-	errdefer()
-}
-
 type locked struct {
 	mu sync.Mutex
 	io.Closer

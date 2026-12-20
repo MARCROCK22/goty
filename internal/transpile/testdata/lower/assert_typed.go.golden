@@ -1064,8 +1064,10 @@ func Test(t *testing.T) {
 	if tmp6 != d {
 		t.Fatalf("assert (d).Abs() == d\n(d).Abs() = %v\nd = %v", tmp6, d)
 	}
-	assert := func(ok bool) time.Duration { return d }
-	assert(1 == 2)
-	assert(ok())
-	assert(ok()).Round(1)
+	if (d) != d {
+		t.Fatalf("assert (d) == d\nd = %v", (d))
+	}
+	if ok() {
+		t.Fatalf("assert !ok()")
+	}
 }

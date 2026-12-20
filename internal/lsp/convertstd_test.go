@@ -29,7 +29,8 @@ var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "e
 // the standard library, and to strings with values the calls with a format, with
 // the edits of the code actions, and runs their own tests with goty: they must
 // pass as they do with go. The files are .gty files
-// of an overlay, since nothing can write into GOROOT.
+// of an overlay, since nothing can write into GOROOT. A file that has a keyword
+// of goty as a name is left as it is.
 func TestConvertStd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow")
@@ -158,7 +159,14 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 	}
 	for line := range strings.Lines(string(out)) {
 		if dir, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && !strings.Contains(dir, "vendor") { // goty does not look there
-			targets[filepath.Join(dir, name)] = true
+			path := filepath.Join(dir, name)
+			text, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !testutil.UsesKeywords(text) { // a .gty file cannot have it
+				targets[path] = true
+			}
 		}
 	}
 	packages, err := load.List(cfg, patterns, false)
@@ -190,6 +198,9 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 			// There is no data of the packages that nothing imports.
 			noErrors := !slices.ContainsFunc(info.Pkg.Imports(), func(pkg *types.Package) bool { return pkg.Path() == "errors" })
 			for _, path := range p.GoFiles {
+				if !targets[path] {
+					continue
+				}
 				src := source(path)
 				if src.Err != nil {
 					t.Fatal(src.Err)

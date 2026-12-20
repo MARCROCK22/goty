@@ -47,7 +47,7 @@ func TestIn(t *testing.T) {
 		{`if i in [1] && c { i = 2 } else if c || i in [3] { i = 3 }`, "int, int | int, int"},
 		{`for i in [1, 2] { i++ }; for x := 1; x in [1]; x++ { }`, "int, int int | int, int"},
 		{`c = !(i in [1]) && (c in [false]) == (s in m)`, "int, int | bool, bool | string, map[string]int"},
-		{`in := []int{1}; c = i in in`, "int, []int"},
+		{`xs := []int{1}; c = i in xs`, "int, []int"},
 		{`c = i in if c { []int{1} } else { nil }`, "int, []int"},
 		{`c = f in [if c { 1 } else { 2 }, match i { 1 => 2.5, _ => 3 }]`, "float64, float64 float64"},
 		{`c = i in [1] in [true, false]`, "bool, bool bool | int, int"},
