@@ -389,7 +389,9 @@ func (l *lowerer) keyIndex(e *ast.InExpr) code {
 // primary returns c, the code for e, for something to go after it: a dot or an index.
 func (l *lowerer) primary(e ast.Expr, c code) code {
 	switch e.(type) {
-	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr:
+	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr,
+		// A type where a value must be, in an Editor translation.
+		*ast.ArrayType, *ast.ChanType, *ast.FuncType, *ast.MapType:
 		if !isName(c) {
 			return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 		}
