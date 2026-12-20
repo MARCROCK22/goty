@@ -1,0 +1,36 @@
+# assert, in the tests of a package with C code.
+requires cgo
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+// typedef struct { int x, y; } point;
+// static int sum(point p) { return p.x + p.y; }
+import "C"
+
+type Point = C.point
+
+func Sum(x, y int) C.int { return C.sum(Point{C.int(x), C.int(y)}) }
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	p := &Point{x: 1}
+	assert Sum(1, 2) == 3 && p.x == 1
+	assert Sum(1, 2) == p.y, "the sum"
+}
+-- match/stdout --
+^--- FAIL: Test
+^    m_test\.gty:8: the sum: assert Sum\(1, 2\) == p\.y$
+^        Sum\(1, 2\) = 3$
+^        p\.y = 0$
+^FAIL$
+^FAIL\texample\.com/m\t
+^FAIL$

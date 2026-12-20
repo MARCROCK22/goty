@@ -1,0 +1,151 @@
+# The message of an assert that fails has its condition and the values of its operands, and
+# the line of the assert.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Shape { Circle(r float64), Empty }
+
+enum Color { Red, Green }
+
+type Point struct{ X, Y int; next *Point }
+
+func Add(a, b int) int { return a + b }
+-- m_test.gty --
+package m
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func Test(t *testing.T) {
+	want, list := 6, []string{"a", "b c"}
+	shape, p := Shape.Circle(1), &Point{X: 1}
+	var v any = "5"
+	var err error
+	calls := 0
+	next := () => { calls++; return calls }
+
+	t.Run("comparison", t => { assert Add(2, 3) == want, "small numbers" })
+	t.Run("text", t => { assert list[1] == $"b {want}" })
+	t.Run("not", t => { assert !(want > 5) })
+	t.Run("and", t => { assert want == 6 && len(list) == 3 })
+	t.Run("or", t => { assert want < 6 || list[0] == "b" || err != nil })
+	t.Run("call", t => { assert slices.Equal(list, []string{"a"}) })
+	t.Run("method", t => { assert time.Duration(1500 * time.Millisecond).Round(time.Second) == 1 * time.Second })
+	t.Run("literals", t => { assert strings.Contains("100%", "%d") })
+	t.Run("is", t => { assert shape is Empty, $"shape {calls}" })
+	t.Run("is_with_variables", t => { assert shape is Circle(r) && r > 2 })
+	t.Run("not_that_variant", t => { shape := Shape.Empty; assert shape is Circle(r) && r > 2 })
+	t.Run("enums", t => { assert Color.Red == Color(want - 5) })
+	t.Run("structs", t => { assert *p == Point{Y: 2} })
+	t.Run("any", t => { assert v == 5 })
+	t.Run("error", t => { err := errors.New("bad"); assert err == nil })
+	t.Run("once", t => { assert next() == next() })
+	t.Run("rune", t => { assert list[0][0] == 'b' })
+	t.Run("variable", t => { ok := false; assert ok })
+	t.Run("match", t => { assert match want { 6 => "six", _ => "other" } == "other" })
+	t.Run("message_of_a_call", t => { assert want == 7, strings.Repeat("a", 3) })
+	t.Run("lines", t => {
+		assert want == 6 && // the first one
+			len(slices.DeleteFunc(slices.Clone(list), s => {
+				return s == "a"
+			})) == 2,
+			"in lines"
+	})
+	t.Run("helper", t => { positive(t, -want) })
+	t.Run("hidden", t => { for _, t := range list { assert t == "a" } })
+}
+
+func positive(t testing.TB, n int) {
+	t.Helper()
+	assert n > 0
+}
+-- match/stdout --
+^--- FAIL: Test
+^    --- FAIL: Test/comparison
+^        m_test\.gty:19: small numbers: assert Add\(2, 3\) == want$
+^            Add\(2, 3\) = 5$
+^            want = 6$
+^    --- FAIL: Test/text
+^        m_test\.gty:20: assert list\[1\] == \$"b \{want\}"$
+^            list\[1\] = "b c"$
+^            \$"b \{want\}" = "b 6"$
+^    --- FAIL: Test/not
+^        m_test\.gty:21: assert !\(want > 5\)$
+^            want = 6$
+^    --- FAIL: Test/and
+^        m_test\.gty:22: assert want == 6 && len\(list\) == 3$
+^            len\(list\) = 2$
+^            list = \["a" "b c"\]$
+^    --- FAIL: Test/or
+^        m_test\.gty:23: assert want < 6 \|\| list\[0\] == "b" \|\| err != nil$
+^            want = 6$
+^            list\[0\] = "a"$
+^            err = <nil>$
+^    --- FAIL: Test/call
+^        m_test\.gty:24: assert slices\.Equal\(list, \[\]string\{"a"\}\)$
+^            list = \["a" "b c"\]$
+^    --- FAIL: Test/method
+^        m_test\.gty:25: assert time\.Duration\(1500 \* time\.Millisecond\)\.Round\(time\.Second\) == 1 \* time\.Second$
+^            time\.Duration\(1500 \* time\.Millisecond\)\.Round\(time\.Second\) = 2s$
+^    --- FAIL: Test/literals
+^        m_test\.gty:26: assert strings\.Contains\("100%", "%d"\)$
+^    --- FAIL: Test/is
+^        m_test\.gty:27: shape 0: assert shape is Empty$
+^            shape = m\.ShapeCircle\{R:1\}$
+^    --- FAIL: Test/is_with_variables
+^        m_test\.gty:28: assert shape is Circle\(r\) && r > 2$
+^            r = 1$
+^    --- FAIL: Test/not_that_variant
+^        m_test\.gty:29: assert shape is Circle\(r\) && r > 2$
+^            shape = m\.ShapeEmpty\{\}$
+^    --- FAIL: Test/enums
+^        m_test\.gty:30: assert Color\.Red == Color\(want - 5\)$
+^            Color\(want - 5\) = Green$
+^    --- FAIL: Test/structs
+^        m_test\.gty:31: assert \*p == Point\{Y: 2\}$
+^            \*p = \{X:1 Y:0 next:<nil>\}$
+^    --- FAIL: Test/any
+^        m_test\.gty:32: assert v == 5$
+^            v = 5 \(string\)$
+^    --- FAIL: Test/error
+^        m_test\.gty:33: assert err == nil$
+^            err = bad$
+^    --- FAIL: Test/once
+^        m_test\.gty:34: assert next\(\) == next\(\)$
+^            next\(\) = 1$
+^            next\(\) = 2$
+^    --- FAIL: Test/rune
+^        m_test\.gty:35: assert list\[0\]\[0\] == 'b'$
+^            list\[0\]\[0\] = 'a'$
+^    --- FAIL: Test/variable
+^        m_test\.gty:36: assert ok$
+^    --- FAIL: Test/match
+^        m_test\.gty:37: assert match want \{ 6 => "six", _ => "other" \} == "other"$
+^            match want \{ 6 => "six", _ => "other" \} = "six"$
+^    --- FAIL: Test/message_of_a_call
+^        m_test\.gty:38: aaa: assert want == 7$
+^            want = 6$
+^    --- FAIL: Test/lines
+^        m_test\.gty:40: in lines: assert want == 6 && len\(slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\)\) == 2$
+^            len\(slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\)\) = 1$
+^            slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\) = \["b c"\]$
+^    --- FAIL: Test/helper
+^        m_test\.gty:46: assert n > 0$
+^            n = -6$
+^    --- FAIL: Test/hidden
+^        m_test\.gty:47: assert t == "a"$
+^            t = "b c"$
+^FAIL$
+^FAIL\texample\.com/m\t
+^FAIL$

@@ -53,6 +53,7 @@ type shownValue struct {
 	name string // its code in the source, in one line
 	verb string // for its value
 	args []code
+	runs bool // the same code can give another value
 }
 
 // inspectAssert records what the last node of stack, an assert statement, needs.
@@ -489,7 +490,7 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 
 // shown returns how to show e, whose code is c.
 func (a *assertion) shown(e ast.Expr, c code) shownValue {
-	v := shownValue{name: a.oneLine(ast.Unparen(e)), args: []code{c.repeat()}}
+	v := shownValue{name: a.oneLine(ast.Unparen(e)), args: []code{c.repeat()}, runs: a.runs(e)}
 	t := a.types.Info.TypeOf(e)
 	v.verb = verbFor(t)
 	if types.IsInterface(t) && !isTypeParam(t) && types.EnumOf(t) == nil && !hasText(t) {
@@ -714,12 +715,10 @@ func (a *assertion) fatal(values []shownValue) {
 	at := a.stmt.Assert
 	format := strings.ReplaceAll(assertWord+" "+a.oneLine(a.stmt.Cond), "%", "%%")
 	var args code
-	var names []string
-	for _, v := range values {
-		if slices.Contains(names, v.name) {
+	for i, v := range values {
+		if !v.runs && slices.ContainsFunc(values[:i], func(w shownValue) bool { return w.name == v.name }) {
 			continue
 		}
-		names = append(names, v.name)
 		format += "\n" + strings.ReplaceAll(v.name, "%", "%%") + " = " + v.verb
 		for _, c := range v.args {
 			args = slices.Concat(args, gen(", ", a.offset(at)), c)

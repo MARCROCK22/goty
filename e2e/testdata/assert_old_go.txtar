@@ -1,0 +1,28 @@
+# The translation of assert is for the version of Go that the module asks for.
+goty test .
+-- go.mod --
+module example.com/m
+
+go 1.13
+-- m_test.gty --
+package m
+
+import (
+	"strings"
+	"testing"
+)
+
+enum Shape { Circle(r int), Empty }
+
+func Test(t *testing.T) {
+	var v interface{} = 1
+	s := Shape.Circle(2)
+	assert v == 1, $"v is {v}"
+	assert s is Circle(r) && r == 2
+	for _, n := range []int{1, 2} {
+		defer func() { assert n == 2 }() // before Go 1.22, the variable is the same
+	}
+	assert strings.ToUpper("a") == "A"
+}
+-- match/stdout --
+^ok  \texample\.com/m\t

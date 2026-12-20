@@ -1,0 +1,57 @@
+# goty fmt writes assert as a statement of Go.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n,list:=1,[]int{ 1,2 }
+	assert   n==1
+	assert n+1==2&&len( list )==2 ,"two"   // why
+	assert /* this */ !( n==2 )
+	assert(n == 1||n==2)&&list[0]==1
+	assert -n==-1
+	if n==1 { assert list[1]==2 ; return }
+
+
+	assert n==1||
+	n==2||
+		n==3,
+	$"n is {n+1}"
+	assert []int{ 1 }[0]==1;assert func() bool { return true }()
+	assert len(list)==2 &&
+	list[0]==1 // the first one
+}
+-- want/stdout --
+m_test.gty
+-- after/m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n, list := 1, []int{1, 2}
+	assert n == 1
+	assert n+1 == 2 && len(list) == 2, "two" // why
+	assert /* this */ !(n == 2)
+	assert (n == 1 || n == 2) && list[0] == 1
+	assert -n == -1
+	if n == 1 {
+		assert list[1] == 2
+		return
+	}
+
+	assert n == 1 ||
+		n == 2 ||
+		n == 3,
+		$"n is {n+1}"
+	assert []int{1}[0] == 1
+	assert func() bool { return true }()
+	assert len(list) == 2 &&
+		list[0] == 1 // the first one
+}

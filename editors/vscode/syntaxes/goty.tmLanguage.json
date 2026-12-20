@@ -43,8 +43,17 @@
 					}
 				},
 				{
+					"comment": "A condition that has to be true in a test: assert at the beginning of a statement, and the beginning of the condition in its line. It is not the field assert *assert.Assertions of a struct.",
+					"match": "(?<=^|[;{}:])[ \\t]*(assert)(?=[ \\t]+(?:[\\p{L}_\\p{Nd}\"'`($]|!(?!=)|\\[\\]|[*&^+-][\\p{L}_\\p{Nd}(*&^+-]))(?![ \\t]+\\*[\\p{L}\\p{Nd}_.]+[ \\t]*(?:$|[;}`@\"]|//))",
+					"captures": {
+						"1": {
+							"name": "keyword.control.assert.gty"
+						}
+					}
+				},
+				{
 					"comment": "The operator of value is Variant: after an operand, and before a name",
-					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:case|chan|const|defer|else|errdefer|for|func|go|if|import|in|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})is(?=[ \\t]+[\\p{L}_])",
+					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:assert|case|chan|const|defer|else|errdefer|for|func|go|if|import|in|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})is(?=[ \\t]+[\\p{L}_])",
 					"name": "keyword.operator.is.gty"
 				},
 				{

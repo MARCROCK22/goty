@@ -4,6 +4,25 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { file, waitFor } from './util';
 
+// scopes returns a function that says what each word of a file is, the first time that
+// it comes after a text. The tokens do not say where the lines end.
+async function scopes(name: string): Promise<(after: string, word: string) => string> {
+	const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>(
+		'_workbench.captureSyntaxTokens',
+		file(name),
+	);
+	return (after, word) => {
+		let text = '';
+		for (const { c, t } of tokens) {
+			if (text.includes(after.replace(/\s/g, '')) && c.trim() === word) {
+				return t.split(' ').at(-1) ?? '';
+			}
+			text += c.replace(/\s/g, '');
+		}
+		return '';
+	};
+}
+
 suite('goty', () => {
 	suiteSetup(async () => {
 		const ext = vscode.extensions.getExtension('goty.goty');
@@ -19,22 +38,7 @@ suite('goty', () => {
 	});
 
 	test('the syntax of goty has its colors', async () => {
-		const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>(
-			'_workbench.captureSyntaxTokens',
-			file('colors.gty'),
-		);
-		// What each word is, the first time that it comes after a text. The
-		// tokens do not say where the lines end.
-		const scope = (after: string, word: string): string => {
-			let text = '';
-			for (const { c, t } of tokens) {
-				if (text.includes(after.replace(/\s/g, '')) && c.trim() === word) {
-					return t.split(' ').at(-1) ?? '';
-				}
-				text += c.replace(/\s/g, '');
-			}
-			return '';
-		};
+		const scope = await scopes('colors.gty');
 		for (const [after, word, want] of [
 			['enum', 'event', 'entity.name.type.gty'],
 			['event', 'int', 'storage.type.numeric.go'],
@@ -144,6 +148,30 @@ suite('goty', () => {
 			['case "a": errdefer ', 'is', 'entity.name.function.support.go'],
 			['return s, nil } func ', 'errdefer', 'entity.name.function.go'],
 			['errdefer int) { ', 'errdefer', 'variable.other.assignment.go'],
+		]) {
+			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
+		}
+	});
+
+	test('assert has its color', async () => {
+		const scope = await scopes('colors_test.gty');
+		const keyword = 'keyword.control.assert.gty';
+		for (const [after, word, want] of [
+			['struct { *testing.T ', 'assert', 'variable.other.property.go'],
+			['list []rune) { ', 'assert', keyword],
+			['assert s.ok\n', 'assert', keyword],
+			['if s.ok { ', 'assert', keyword],
+			['} else { ', 'assert', keyword],
+			['== $"{n}" }', 'assert', keyword],
+			['&& len(list) == 4', 'assert', keyword],
+			['assert *n == 5', 'assert', keyword],
+			['-*n == 6, "negative"', 'assert', keyword],
+			['switch *n { case 8: ', 'assert', keyword],
+			['case 8: assert figure.Blank ', 'is', 'keyword.operator.is.gty'],
+			['at.name == "c" } s.', 'assert', 'variable.other.go'],
+			['s.assert.Log(9)', 'assert', 'variable.other.assignment.go'],
+			['assert := s.assert', 'assert', 'variable.other.go'],
+			['assert.Log(10)', 'assert', 'variable.other.assignment.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

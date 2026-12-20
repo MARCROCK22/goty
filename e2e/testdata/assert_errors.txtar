@@ -1,0 +1,97 @@
+# What is wrong about assert, at its place.
+goty test ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "testing"
+
+func Check(t testing.TB, x int) {
+	assert x > 0
+}
+-- a/a_test.gty --
+package a
+
+func helper(n int) {
+	assert n > 0
+}
+-- b/b_test.gty --
+package b
+
+func logger(l interface{ Fatalf(string, ...any) }, n int) {
+	assert n > 0
+}
+-- c/c_test.gty --
+package c
+
+import "testing"
+
+func Test(t *testing.T) {
+	assert len("a")
+}
+-- d/d_test.gty --
+package d
+
+import "testing"
+
+func Test(t *testing.T) {
+	assert len("a") > 0, len("a")
+}
+-- e/e_test.gty --
+package e
+
+import "testing"
+
+func Test(t *testing.T) {
+	assert (len("a") > 0)
+}
+-- f/f_test.gty --
+package f
+
+import "testing"
+
+func Test(t *testing.T) {
+	assert len("a") == "a"
+}
+-- g/g_test.gty --
+package g
+
+import "testing"
+
+func Test(t *testing.T) {
+	var err error
+	assert err is nil
+}
+-- h/h_test.gty --
+package h
+
+import "testing"
+
+func Test(t *testing.T) {
+	go func(t int) { assert t > n }(1)
+}
+-- match/stderr --
+^# example\.com/m/a$
+^a/a_test\.gty:4:2: cannot use assert here: no function around has a parameter such as t \*testing\.T$
+^# example\.com/m/b$
+^b/b_test\.gty:4:2: cannot use assert here: no function around has a parameter such as t \*testing\.T$
+^# example\.com/m/c$
+^c/c_test\.gty:6:9: non-boolean condition in assert statement$
+^# example\.com/m/d$
+^d/d_test\.gty:6:23: cannot use len\("a"\) \(constant 1 of type int\) as string value in the message of assert$
+^# example\.com/m/f$
+^f/f_test\.gty:6:21: invalid operation: len\("a"\) == "a" \(mismatched types int and untyped string\)$
+^# example\.com/m/g$
+^g/g_test\.gty:7:9: err \(variable of interface type error\) is not of an enum, so it cannot be one of its variants$
+^# example\.com/m/h$
+^h/h_test\.gty:6:30: undefined: n$
+^# example\.com/m$
+^\./m\.gty:6:2: assert is only for tests, in files such as x_test
+^# example\.com/m/e \[example\.com/m/e\.test\]$
+^e/e_test\.gty:6:2: undefined: assert$
+-- match/stdout --
+^FAIL	example\.com/m/a \[setup failed\]$

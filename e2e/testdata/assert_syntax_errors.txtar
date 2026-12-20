@@ -1,0 +1,52 @@
+# What cannot come after assert.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a_test.gty --
+package a
+
+func f() {
+	assert x == 1 {
+	}
+}
+-- b/b_test.gty --
+package b
+
+func f() {
+	assert x == 1, "a", "b"
+}
+-- c/c_test.gty --
+package c
+
+func f() {
+	assert x = 1
+}
+-- d/d_test.gty --
+package d
+
+func f() {
+	if assert x == 1 {
+	}
+}
+-- e/e_test.gty --
+package e
+
+func f() {
+	assert x == 1 y
+}
+-- g/g_test.go --
+package g
+
+func f() {
+	assert x == 1
+}
+-- match/stderr --
+^a/a_test\.gty:4:16: syntax error: expected ';', found '\{'$
+^b/b_test\.gty:4:20: syntax error: expected ';', found ','$
+^c/c_test\.gty:4:11: syntax error: expected '==', found '='$
+^d/d_test\.gty:4:12: expected ';', found x$
+^e/e_test\.gty:4:16: syntax error: expected ';', found y$
+^g/g_test\.go:4:9: expected ';', found x$

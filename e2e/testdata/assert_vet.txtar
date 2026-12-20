@@ -1,0 +1,58 @@
+# go vet finds the problems of the source, at their place, and none in the code for assert.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sync"
+	"testing"
+)
+
+type store struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (s *store) get() (int, error) { return s.n, nil }
+func (s *store) same(t *store) bool { return s == t }
+
+func Test(t *testing.T) {
+	s, want, list := &store{}, 100, []string{"%d", "a"}
+	n, err := s.get()
+	assert err == nil && n == want, $"100% of {n}"
+	assert list[0] == "%d", "%d"
+	assert list[1] == "%s", list[0]
+	assert len(list) == 2, fmt.Sprintf("%d", want)
+	assert s.same(s) || s.n == 0
+	assert n == 1<<want
+	assert !errors.Is(err, fs.ErrNotExist)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	assert ctx.Err() == nil
+	for i, s := range list {
+		assert i == len(s) && s != ""
+	}
+	go func() {
+		assert s.n == 1
+	}()
+}
+
+func bad(t *testing.T, err error) {
+	assert err == err
+	assert fmt.Sprintf("%d", "a") == "a"
+	copied := *new(store)
+	assert copied.n == 1
+}
+-- match/stderr --
+^m_test\.gty:43:22: fmt\.Sprintf format %d has arg "a" of wrong type string$
+^m_test\.gty:37:21: call to \(\*testing\.T\)\.Fatalf from a non-test goroutine$
+^(m_test\.gty.*\n){2}\z
