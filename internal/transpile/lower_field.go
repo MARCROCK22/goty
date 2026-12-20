@@ -34,7 +34,7 @@ func (l *lowerer) inspectField(stack []ast.Node, f *ast.Field) {
 	if f.Attrs != nil {
 		l.defaults.edits = append(l.defaults.edits, edit{span: span{end, f.Attrs.End()}})
 	}
-	if f.Default == nil || !hasNames(f.Default.Value) {
+	if f.Default == nil || !l.canHaveNames(f.Default.Value) {
 		return
 	}
 	if s := stack[len(stack)-3]; l.lacks(s.End()-1, '}') { // in an Editor translation, the struct goes on

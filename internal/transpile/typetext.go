@@ -37,6 +37,7 @@ func NewInfo() *types.Info {
 		Lambdas:     make(map[*ast.LambdaExpr]*types.Signature),
 		Defaults:    make(map[*ast.CallExpr][]*types.DefaultValue),
 		Fields:      make(map[*ast.CompositeLit][]*types.DefaultValue),
+		Required:    make(map[*ast.CompositeLit][]*types.Var),
 		Arguments:   make(map[*ast.CallExpr][]types.Argument),
 		Terminating: make(map[*ast.Arm]bool),
 	}

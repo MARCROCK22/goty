@@ -66,7 +66,7 @@ func (l *lowerer) inspectDefaults(stack []ast.Node, f *ast.Field) {
 	l.needTypes()
 	l.defaults.edits = append(l.defaults.edits, edit{span: span{f.Type.End(), f.Default.Value.End()}})
 	i := slices.IndexFunc(stack, func(n ast.Node) bool { _, ok := n.(*ast.FuncDecl); return ok })
-	if i < 0 || !hasNames(f.Default.Value) { // the first one is an error
+	if i < 0 || !l.canHaveNames(f.Default.Value) { // the first one is an error
 		return
 	}
 	l.useDefault(stack[i].(*ast.FuncDecl), f)
@@ -78,6 +78,13 @@ func (l *lowerer) useDefault(d ast.Decl, f *ast.Field) {
 		l.defaults.used = make(map[ast.Decl][]*ast.Field)
 	}
 	l.defaults.used[d] = append(l.defaults.used[d], f)
+}
+
+// canHaveNames reports whether value, a default value, has names, or is going to: in
+// an Editor translation, it can be missing.
+func (l *lowerer) canHaveNames(value ast.Expr) bool {
+	_, bad := value.(*ast.BadExpr)
+	return bad && l.mode == Editor || hasNames(value)
 }
 
 // hasNames reports whether e uses names that are not predeclared.
@@ -452,6 +459,12 @@ func (l *lowerer) keepDefault(f *ast.Field, pos token.Pos, typed bool) {
 		l.gen("var _ ", f.Type.Pos())
 		if typed { // the editor knows better what can be there
 			l.add(l.source(f.Type.Pos(), f.Type.End()).repeat())
+		}
+		if _, bad := value.(*ast.BadExpr); bad {
+			l.gen(" ", f.Default.Assign)
+			l.copy(f.Default.Assign, value.Pos())
+			l.gen(" _", value.Pos())
+			return
 		}
 		l.gen(" = ", f.Default.Assign)
 	} else {

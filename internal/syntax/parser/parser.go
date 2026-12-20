@@ -77,6 +77,7 @@ type parser struct {
 	valueEnd bool              // goty: see isString
 	defaults bool              // goty: the next parameters can have default values
 	data     bool              // goty: the next parameters are the data of a variant
+	inField  bool              // goty: in the default value of a field
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -766,6 +767,9 @@ func (p *parser) parseFieldDecl() *ast.Field {
 	var def *ast.Default
 	if p.tok == token.ASSIGN {
 		def = p.parseFieldDefault(names)
+		if p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.lineFor(p.pos) > p.lineFor(def.Value.End()) { // it is not finished
+			return &ast.Field{Doc: doc, Names: names, Type: typ, Default: def}
+		}
 	}
 
 	var tag *ast.BasicLit
@@ -1850,6 +1854,11 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 			p.next()
 			switch p.tok {
 			case token.IDENT:
+				if p.inField && p.lineFor(p.pos) > p.lineFor(dot) { // goty: it is the next field
+					p.error(dot+1, "expected selector")
+					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: dot + 1}}
+					break
+				}
 				x = p.parseSelector(x)
 			case token.LPAREN:
 				if n := len(chains); n > 0 && x == chains[n-1] { // goty:

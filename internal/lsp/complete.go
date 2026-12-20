@@ -36,10 +36,8 @@ func (p *proxy) enumCompletions(m message) []any {
 	for start > 0 && isNameByte(src.Src[start-1]) {
 		start--
 	}
-	for _, g := range src.AST.Comments {
-		if g.Pos() < at && at <= g.End() {
-			return nil
-		}
+	if inComment(src, at) {
+		return nil
 	}
 
 	var place patternPlace

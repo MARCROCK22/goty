@@ -33,7 +33,7 @@ type Names struct {
 	// Funcs has the calls with fewer arguments than parameters that the functions
 	// and methods of the file can have, each one as their name and the number of
 	// arguments: connect/1. Calls has those that are in the file. Both can have
-	// fieldsCall too.
+	// FieldsCall too.
 	Funcs, Calls []string
 
 	// Imports are the paths of the packages that Uses and Aliases may name a
@@ -41,12 +41,12 @@ type Names struct {
 	Imports []string
 }
 
-// fieldsCall is in Names.Funcs if the file declares a field that is required, or has a
+// FieldsCall is in Names.Funcs if the file declares a field that is required, or has a
 // default value, and in Names.Calls if it has a composite literal where such a field can
 // be missing. There is no name in it because the literal can be of another type with
 // the same fields, declared in a .go file: one that has the struct embedded, or a slice
 // of it, whose elements need no type.
-const fieldsCall = "{}"
+const FieldsCall = "{}"
 
 // Matter reports whether the file declares something that the translation of
 // others can depend on.
@@ -99,7 +99,7 @@ func (f *Source) Names() *Names {
 			marked = marked || hasMarks(node)
 		case *ast.CompositeLit:
 			if canHaveMarks(node.Type) {
-				calls[fieldsCall] = true
+				calls[FieldsCall] = true
 			}
 		case *ast.SelectorExpr:
 			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
@@ -110,7 +110,7 @@ func (f *Source) Names() *Names {
 		return true
 	})
 	if marked {
-		n.Funcs = append(n.Funcs, fieldsCall)
+		n.Funcs = append(n.Funcs, FieldsCall)
 	}
 	delete(uses, "")
 	n.Uses = slices.Sorted(maps.Keys(uses))

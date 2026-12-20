@@ -350,6 +350,10 @@ type Info struct {
 	// struct to the values that these have by default, in the order of the struct.
 	Fields map[*ast.CompositeLit][]*DefaultValue
 
+	// goty: Required maps the composite literals without some of the required fields
+	// to these, if they can have them all with their names.
+	Required map[*ast.CompositeLit][]*Var
+
 	// goty: Arguments maps the calls of functions that have some argument with a
 	// name to what each parameter gets, in their order and without the last one if
 	// it has a "...".

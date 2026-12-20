@@ -1021,6 +1021,9 @@ func (p *parser) parseDefault(allowed, typed bool) *ast.Default {
 // parseFieldDefault parses the default value of a field with the given names:
 //
 //	FieldDecl = /* those of Go */ | identifier Type "=" Expression [ Tag ] [ Attributes ]
+//
+// The value begins on the line of the "=", so that what is on the next one is another
+// field while somebody writes it.
 func (p *parser) parseFieldDefault(names []*ast.Ident) *ast.Default {
 	p.goty = true
 	d := &ast.Default{Assign: p.pos}
@@ -1032,8 +1035,18 @@ func (p *parser) parseFieldDefault(names []*ast.Ident) *ast.Default {
 		p.error(p.pos, "a default value is for one field, which needs its own type")
 	}
 	p.next()
-	defer func(lev int) { p.exprLev = lev }(p.exprLev)
+	if p.lineFor(p.pos) > p.lineFor(d.Assign) {
+		p.error(d.Assign+1, "missing the default value, which must be on the line of the '='")
+		end := d.Assign + 1
+		for c := p.src[p.file.Offset(end):]; len(c) > 0 && (c[0] == ' ' || c[0] == '\t'); c = c[1:] {
+			end++
+		}
+		d.Value = &ast.BadExpr{From: end, To: end}
+		return d
+	}
+	defer func(lev int, inField bool) { p.exprLev, p.inField = lev, inField }(p.exprLev, p.inField)
 	p.exprLev = 0 // the field is in braces
+	p.inField = true
 	d.Value = p.parseRhs()
 	return d
 }

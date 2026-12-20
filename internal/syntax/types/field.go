@@ -90,6 +90,7 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 		return
 	}
 	var missing []string // the required ones
+	var required []*Var  // and those of them that the literal can have with their names
 	var defaults []*DefaultValue
 	old := "" // a promoted one with a default value that this version of Go cannot write
 	// visit looks for those of t, which is at path in s, inside the types around. It
@@ -107,10 +108,10 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 				continue
 			}
 			d := f.Default()
-			required := f.IsRequired() && !some
-			if required || d != nil && !d.IsNil() {
+			needed := f.IsRequired() && !some
+			if needed || d != nil && !d.IsNil() {
 				what := "which is required"
-				if !required {
+				if !needed {
 					what = "which has a default value"
 				}
 				_, at, _ := lookupFieldOrMethod(s, false, check.pkg, f.name, false)
@@ -121,8 +122,11 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 				case !f.Exported() && f.pkg != check.pkg:
 					check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing field %s in struct literal of type %s: its field %s, %s, is not exported by package %s", fieldPath(s, path), typ, f.name, what, f.pkg.name)
 					return false
-				case required:
+				case needed:
 					missing = append(missing, fieldPath(s, index))
+					if path == nil || slices.Equal(at, index) && check.allowVersion(go1_27) {
+						required = append(required, f)
+					}
 					continue
 				case !slices.Equal(at, index):
 					check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing field %s in struct literal of type %s: its field %s, %s, is hidden by another with the same name", fieldPath(s, path), typ, f.name, what)
@@ -150,6 +154,9 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 		check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing required field %s in struct literal of type %s", missing[0], typ)
 	default:
 		check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing required fields %s in struct literal of type %s", strings.Join(missing, ", "), typ)
+	}
+	if len(missing) > 0 && len(missing) == len(required) && check.Required != nil {
+		check.Required[lit] = required
 	}
 	if defaults != nil && check.Fields != nil {
 		check.Fields[lit] = defaults
