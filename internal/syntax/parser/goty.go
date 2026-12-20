@@ -218,7 +218,7 @@ func (p *parser) canBeIs() bool { return p.noIs == 0 || p.noIs != p.exprLev }
 func (p *parser) startsIs() bool {
 	if p.isIs() || p.isIn() {
 		for tok := range p.ahead {
-			return tok == token.IDENT || p.lit == "in" && (tok.IsLiteral() || tok == token.LBRACK || tok == token.MAP)
+			return tok == token.IDENT || p.lit == "in" && (tok.IsLiteral() || tok == token.LBRACK || startsSubject[tok])
 		}
 	}
 	return false
@@ -457,9 +457,9 @@ func (p *parser) startsMatch() bool {
 		if l.next(); l.tok == token.IDENT && (l.lit == "is" || l.lit == "in") {
 			isIn := l.lit == "in"
 			switch l.next(); {
-			case l.tok == token.IDENT, isIn && (l.tok.IsLiteral() || l.tok == token.MAP):
+			case l.tok == token.IDENT, isIn && (l.tok.IsLiteral() || startsSubject[l.tok]):
 				return false
-			case isIn && l.tok == token.LBRACK:
+			case isIn && (l.tok == token.LPAREN || startsOperand[l.tok]):
 				return p.armsFollow()
 			}
 		}

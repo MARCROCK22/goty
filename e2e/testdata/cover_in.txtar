@@ -43,4 +43,4 @@ example.com/m/m.gty:11.2,11.34 1 1
 example.com/m/m.gty:11.36,11.45 1 0
 example.com/m/m.gty:11.53,11.62 1 1
 -- match/stdout --
-^ok  	example\.com/m	0\.003s	coverage: 83\.3% of statements$
+^ok  	example\.com/m	[0-9.]+s	coverage: 83\.3% of statements$

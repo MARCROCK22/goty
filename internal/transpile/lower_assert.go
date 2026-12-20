@@ -3,6 +3,7 @@ package transpile
 import (
 	"bytes"
 	"go/token"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ import (
 //	}
 
 const assertWord = "assert"
+
+// adviceForAssert says what to do when the type of an operand has no name.
+const adviceForAssert = "assign the condition to a variable before"
 
 // An assertion is an assert statement while its code is written.
 type assertion struct {
@@ -618,7 +622,7 @@ func (a *assertion) isOther(e *ast.InExpr, y ast.Expr, later bool) (code, []show
 	if !isFirst {
 		x = x.repeat()
 	}
-	return slices.Concat(a.inHeader(e.X, a.inComparison(e.X, x)), gen(" != ", a.offset(y.Pos())), a.inHeader(y, a.inComparison(y, codes[0]))), append(values, more...)
+	return slices.Concat(a.inHeader(e.X, a.leftOf(e.X, x, y)), gen(" != ", a.offset(y.Pos())), a.inHeader(y, a.inComparison(y, codes[0]))), append(values, more...)
 }
 
 // leftOfIn evaluates the left operand of e, and returns the value to show.
@@ -629,7 +633,7 @@ func (a *assertion) leftOfIn(e *ast.InExpr, list *ast.ListExpr, later bool) []sh
 	}
 	codes, values := a.operands([]ast.Expr{e.X}, early, later)
 	if !a.isShown(e.X) && !isName(codes[0]) && a.keepsLeft(e, list) {
-		codes[0] = a.keep(e.X, codes[0])
+		codes[0] = a.keep(e.X, codes[0], "in", adviceForIn)
 	}
 	a.use(e.X, codes[0])
 	return values
@@ -683,7 +687,7 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 			}
 			a.use(x, codes[i])
 			for _, e := range append(path, x) {
-				a.changes[e], a.changes[ast.Unparen(e)] = true, true
+				a.change(e)
 			}
 		}
 		return values
@@ -780,7 +784,7 @@ func (a *assertion) call(x *ast.CallExpr) (code, []shownValue) {
 		// The method is for the variable, and not for a copy of it.
 		isMethod, a.skip = false, x.Fun
 		if a.isShown(fun.X) && !a.runs(fun.X) && !slices.Contains(a.had, a.oneLine(fun.X)) {
-			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X).repeat()))}
+			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X).repeat(), "assert", adviceForAssert))}
 		}
 	default:
 		list[0] = fun.X
@@ -815,14 +819,14 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		for _, e := range list[:i] { // they run before
 			if a.evaluated[e] == nil && !a.isLiteral(e) {
 				if c := a.evaluate(e); a.canChange(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
-					a.use(e, a.keep(e, c))
+					a.use(e, a.keep(e, c, "assert", adviceForAssert))
 				} else {
 					a.use(e, c)
 				}
 			}
 		}
 		a.use(x, a.evaluate(x))
-		a.changes[ast.Unparen(e)], a.changes[e] = true, true
+		a.change(e)
 	}
 	for i, e := range list {
 		if x := measured(e); a.isShown(e) && a.runs(e) && (x == nil || a.evaluated[x] == nil) {
@@ -836,7 +840,7 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		}
 		// The type of a shift depends on where it is, and &T{} is a new pointer in each place.
 		if !isName(codes[i]) && (later && !a.isSame(e, a.callsChange()) || shiftsConstant(a.types.Info, e) || isNewPointer(e)) {
-			codes[i] = a.keep(e, codes[i])
+			codes[i] = a.keep(e, codes[i], "assert", adviceForAssert)
 		}
 		values = append(values, a.shown(e, codes[i]))
 		if x := measured(e); x != nil {
@@ -852,7 +856,29 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 
 // use makes c the code for e, which is already evaluated.
 func (l *lowerer) use(e ast.Expr, c code) {
-	l.evaluated[e], l.evaluated[ast.Unparen(e)] = c, c
+	for e := range inParens(e) {
+		l.evaluated[e] = c
+	}
+}
+
+// change notes that the code of e is not the one of the source.
+func (l *lowerer) change(e ast.Expr) {
+	for e := range inParens(e) {
+		l.changes[e] = true
+	}
+}
+
+// inParens returns e, and what is in each of its parentheses.
+func inParens(e ast.Expr) iter.Seq[ast.Expr] {
+	return func(yield func(ast.Expr) bool) {
+		for yield(e) {
+			p, ok := e.(*ast.ParenExpr)
+			if !ok {
+				return
+			}
+			e = p.X
+		}
+	}
 }
 
 // shown returns how to show e, whose code is c.

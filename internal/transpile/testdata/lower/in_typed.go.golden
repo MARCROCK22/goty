@@ -124,6 +124,24 @@ func lists(role string, n int, l Level, s Shape, p point, v any, err error, u *u
 
 func (u *user) Age() int { return 1 }
 
+// An untyped left operand has the type of the first value with one that is not an interface.
+func untyped(n id, v any, err error, u *user, b isDone, i int) {
+	const c = 7
+	const typed id = 7
+	ok := c == n || id(c) == v
+	ok = id(c) == v || c == n || c == 8
+	ok = c == v || c == 8
+	ok = typed == n || typed == v
+	var tmp1 id = 7 << i
+	ok = tmp1 == n || tmp1 == v
+	ok = isDone(i == 1) == v || (i == 1) == b
+	ok = isDone((i == 1)) == v || (i == 1) == b
+	ok = nil == err || nil == u
+	use(ok)
+}
+
+func oneLine(s Shape, m map[int]int) bool { _, ok := s.(ShapeCircle); _, ok = m[1]; return ok }
+
 func precedence(a, b int, ok bool) {
 	use((a == 1 || a == 2) && ok, a == 1 || a == 2 || ok, ok && a == 1 || b == 1 || b == 2)
 	use((a == 1 || a == 2) == ok, (a == 1 || a == 2) == ok, a|b == 1 || a|b == 2, (a == b) == true || (a == b) == ok, (a == 1 || a == 2) == true)
