@@ -63,8 +63,8 @@ func (l *lowerer) nameError(fn *function, body *ast.BlockStmt) {
 		return
 	}
 	list, direct := l.errdefers(body)
-	if len(list) == 0 {
-		return
+	if len(list) == 0 || fn.typ == nil || fn.typ.Results.NumFields() == 0 {
+		return // none, or it cannot have them: see errdefer
 	}
 	if id := fn.lastResult(); id != nil && id.Name != "_" {
 		fn.failure, fn.isNamed = id.Name, true
