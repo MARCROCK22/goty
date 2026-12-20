@@ -85,7 +85,7 @@ func (p *printer) matchExpr(x *ast.MatchExpr) {
 
 	p.setPos(x.Match)
 	p.print("match", blank)
-	p.expr(stripParens(x.X))
+	p.expr(stripParensOf(x.X, isTypeOrInstance))
 	p.print(blank)
 	p.setPos(x.Lbrace)
 	p.print(token.LBRACE)
@@ -578,4 +578,16 @@ func inInterpreted(x *ast.StringExpr, pos token.Pos) (is bool) {
 		return true
 	})
 	return is
+}
+
+// isTypeOrInstance is isTypeName, also for a generic type with its type arguments, such as
+// T[int]: match (T[int]{}) { needs its parentheses as match (T{}) {.
+func isTypeOrInstance(x ast.Expr) bool {
+	switch t := x.(type) {
+	case *ast.IndexExpr:
+		return isTypeName(t.X)
+	case *ast.IndexListExpr:
+		return isTypeName(t.X)
+	}
+	return isTypeName(x)
 }

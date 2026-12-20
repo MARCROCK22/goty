@@ -119,8 +119,11 @@ func TestFormatMatchesGofmt(t *testing.T) {
 			return nil
 		}
 		want, wantErr := stdformat.Source(src)
-		got, gotErr := formatSource(path, src)
-		if g, w := strings.TrimPrefix(errString(gotErr), path+":"), errString(wantErr); g != w {
+		// As a .go file, where goty's keywords are names. go/format gives the file no name: this
+		// one has no directory either, and comes before any other, so that the errors of a file
+		// with //line directives have the same names and order.
+		got, gotErr := formatSource(".go", src)
+		if g, w := strings.TrimPrefix(errString(gotErr), ".go:"), errString(wantErr); g != w {
 			return fmt.Errorf("errors differ:\ngoty: %s\ngo:   %s", g, w)
 		}
 		if !bytes.Equal(got, want) {

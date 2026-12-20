@@ -70,7 +70,7 @@ type Formatter struct {
 	Types func(filename string, src []byte) []byte
 
 	opts    Options
-	rewrite func(*token.FileSet, *ast.File) *ast.File // nil without -r
+	rewrite func(*token.FileSet, *ast.File) (*ast.File, error) // nil without -r
 }
 
 // New returns a formatter. It fails if the rewrite rule is not valid.
@@ -189,11 +189,16 @@ func (f *Formatter) process(filename string, stdin io.Reader, out, warnings io.W
 
 // format returns the formatted source.
 func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []byte, warning string, err error) {
-	file, err := format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
-	if err != nil && filename == stdinName { // it can be Go, where goty's keywords are names
+	var file *format.File
+	if filename == stdinName {
+		// It has no name. If it is Go, where goty's keywords are names, it is what gofmt
+		// writes, also with them: assert(x) is a call there.
 		if goFile, goErr := format.Parse(stdinName+".go", src, fragmentOk, f.opts.AllErrors); goErr == nil && !goFile.AST.Goty {
-			file, err = goFile, nil
+			file = goFile
 		}
+	}
+	if file == nil {
+		file, err = format.Parse(filename, src, fragmentOk, f.opts.AllErrors)
 	}
 	if strings.HasSuffix(filename, ".go") && (err != nil || file.AST.Goty) {
 		// goty's syntax is only for .gty files.
@@ -204,7 +209,9 @@ func (f *Formatter) format(filename string, src []byte, fragmentOk bool) (res []
 	}
 	if f.rewrite != nil {
 		if file.Complete() {
-			file.AST = f.rewrite(file.Fset, file.AST)
+			if file.AST, err = f.rewrite(file.Fset, file.AST); err != nil {
+				return nil, "", fmt.Errorf("%s: %v", filename, err)
+			}
 		} else {
 			warning = "rewrite ignored for incomplete programs"
 		}

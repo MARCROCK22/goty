@@ -12,9 +12,8 @@ import (
 )
 
 // keywordRename returns an error if edit, the changes of a rename to name, puts that name
-// in a .gty file and it is a keyword of goty. all are the translations, by the names that
-// gopls knows.
-func keywordRename(name string, edit any, all map[string]*translation) error {
+// in a .gty file and it is a keyword of goty.
+func (p *proxy) keywordRename(name string, edit any) error {
 	if !scanner.IsKeyword(name) {
 		return nil
 	}
@@ -36,7 +35,7 @@ func keywordRename(name string, edit any, all map[string]*translation) error {
 		uris = append(uris, c.TextDocument.URI)
 	}
 	for _, uri := range uris {
-		if all[pathFromURI(uri)] != nil {
+		if p.isGotyFile(pathFromURI(uri)) {
 			return fmt.Errorf("goty-lsp cannot use the name %s: it is a keyword of goty, which cannot be a name in a .gty file", name)
 		}
 	}

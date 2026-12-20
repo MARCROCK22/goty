@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -208,10 +209,21 @@ func (p *parser) badName(pos token.Pos, keyword string) {
 	p.error(pos, msg)
 }
 
-// importName returns the name that the package that s imports seems to have.
+// importName returns the name that the package that s imports seems to have, as goimports
+// guesses it: the last element of the path, without a major version (x/in/v2), a prefix
+// "go-" or what cannot be in a name (gopkg.in/in.v2).
 func importName(s *ast.ImportSpec) string {
 	path, _ := strconv.Unquote(s.Path.Value)
-	return path[strings.LastIndexByte(path, '/')+1:]
+	elems := strings.Split(path, "/")
+	name := elems[len(elems)-1]
+	if _, err := strconv.Atoi(strings.TrimPrefix(name, "v")); err == nil && strings.HasPrefix(name, "v") && len(elems) > 1 {
+		name = elems[len(elems)-2]
+	}
+	name = strings.TrimPrefix(name, "go-")
+	if i := strings.IndexFunc(name, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }); i >= 0 {
+		name = name[:i]
+	}
+	return name
 }
 
 // isMisused is isBadName for a keyword that goes before an operand, where there cannot be
@@ -219,8 +231,10 @@ func importName(s *ast.ImportSpec) string {
 func (p *parser) isMisused() bool {
 	switch tok, lit := p.peek(); {
 	case tok.IsLiteral(), tok == token.LPAREN, startsOperand[tok], startsSubject[tok], beginsString(tok, lit),
-		tok == token.ILLEGAL && lit == "match", tok == token.LBRACE && p.isKeyword("match") && p.exprLev >= 0:
+		tok == token.LBRACE && p.isKeyword("match") && p.exprLev >= 0:
 		return false
+	case tok == token.ILLEGAL && scanner.IsKeyword(lit):
+		return false // match begins an operand; the error of another one is its own: assert in
 	case tok == token.SEMICOLON && lit == "\n", tok == token.RBRACE, tok == token.EOF:
 		p.error(p.pos+token.Pos(len(p.lit)), "expected an expression after "+p.lit)
 		p.tok = token.IDENT

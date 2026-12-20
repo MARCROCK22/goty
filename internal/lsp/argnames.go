@@ -206,7 +206,7 @@ func (p *proxy) withArgNames(m message, result any, decl *goDecl, param string, 
 		more["documentChanges"] = documents
 	}
 	addEdits(object(result), more)
-	return result, keywordRename(params.NewName, result, all)
+	return result, p.keywordRename(params.NewName, result)
 }
 
 // hasArgNames reports whether a call in one of the files has names.

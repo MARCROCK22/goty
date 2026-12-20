@@ -36,15 +36,17 @@ file cannot write them:
   to one of them if a `.gty` file has its name.
 - The [types that `goty fmt` writes](#types-that-goty-fmt-writes) never have them: it does not
   write a type with a field or a parameter called so.
-- On the standard input, which has no name, `goty fmt` reads Go if the text is not goty only
-  because it has those names. A rule of `-r` is read both ways too, and changes the files where
-  it is right: `in -> input` only changes `.go` files, where `in` can be a name.
+- On the standard input, which has no name, `goty fmt` reads Go if the text is Go, and writes
+  what gofmt writes: `assert(x)` is a call there. Otherwise it reads goty. A rule of `-r` is
+  read both ways too, and changes the files where it is right: `in -> input` only changes `.go`
+  files, where `in` can be a name. A rule whose replacement cannot be in a file where its
+  pattern finds something is an error there, as `x -> in` in a `.gty` file.
 
 | Error | When |
 |---|---|
 | `in is a keyword of goty, so it cannot be a name` | A name, where something declares it or uses it. |
 | `assert is a keyword of goty, so it cannot be a name: import the package with another one` | The name of a package that the file imports without one, whose path ends in the keyword. |
-| `expected an expression after errdefer` | `errdefer`, `assert` or `match` at the end of a line. |
+| `expected an expression after errdefer` | `errdefer`, `assert` or `match` at the end of a line, or before a `}`. |
 | `match is a keyword of goty, so it cannot be a name` | `match(x)` without a `{` after the value, which in Go would be a call. |
 
 ## Translation
@@ -323,7 +325,7 @@ Context     = Expression .
 - What is before the `?` is a function or method call, in parentheses or not. A
   conversion is not a call, nor is a `?` without one: `err?` is an error.
 - The context begins with a name, a literal, a [string with
-  values](#strings-with-values-inside), `func` or `if`, and takes all the
+  values](#strings-with-values-inside), `func`, `if` or `match`, and takes all the
   expression that follows, up to a comma, a closing parenthesis, bracket or
   brace, or the end of the statement: in `f()? "a" + b, c`, the context is
   `"a" + b`. Anything else after the `?` goes on with the expression that the call
@@ -1516,10 +1518,10 @@ Name      = identifier | "_" .
 
 - `match` is a [keyword](#keywords), so the value can begin with anything: `match x {`,
   `match *p {`, `match -n {`, `match <-ch {`. In the header of an `if`, `for` or `switch`, a
-  match expression needs parentheses around it, as a composite literal does:
-  `if (match *p { 0 => true, _ => false }) { ... }`.
-- As in the header of a `switch` statement, a composite literal such as `Point{}`
-  needs parentheses in the value.
+  match expression does not need parentheses around it, but they make it easier to read, and
+  `goty fmt` keeps them: `if (match *p { 0 => true, _ => false }) { ... }`.
+- As in the header of a `switch` statement, a composite literal such as `Point{}` or
+  `Pair[int]{}` needs parentheses in the value, and `goty fmt` keeps them.
 - `goty fmt` removes the parentheses of the whole value, `match (*p) {`, and those of a whole
   guard, `_ if (n > 2) =>`, as it does with the condition of an `if`.
 - It is an operand, like an if expression. As a statement it can be alone.
@@ -1827,7 +1829,8 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
   what somebody wants to write is `!(x is Shape.Circle)`.
   In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
   [`??`](#syntax-3) goes before a comparison.
-- `is` is a [keyword](#keywords).
+- `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
+  is an error, `is is a keyword of goty, so it cannot be a name`.
 - The variant begins on the line of `is`.
 - After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? is Option.Some(user)`.
@@ -1988,8 +1991,8 @@ List   = "[" Expression { "," Expression } [ "," ] "]" .
 - A `[` after `in` is always a list, unless it is the type of a literal of a slice or an
   array: `x in []int{1, 2}`. There are lists only there: they are not values. Everywhere else,
   `[1, 2]` is the syntax error that it is in Go. A list has at least one value.
-- `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in] struct{}`
-  is an error.
+- `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`
+  is an error, `in is a keyword of goty, so it cannot be a name`.
 - What follows begins on the line of `in`.
 - After the `?` of a call, `in` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? in users`, `find(id)? in (users)`.
@@ -2429,7 +2432,7 @@ AssertStmt = "assert" Expression [ "," Expression ] .
 - The condition can begin with a parenthesis: `assert (a || b) && c`, `assert(a == b)`,
   `assert (x).IsZero()`. `goty fmt` writes a blank after the keyword, and keeps the
   parentheses, as Go keeps those of `return (x)`.
-- The condition cannot begin with `<-`, which would be a send: write `assert 1 == <-ch`.
+- The condition can begin with anything, also with `<-`: `assert <-ch == 1`.
 - The condition begins on the line of `assert`.
 
 ### Type and value

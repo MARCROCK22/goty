@@ -943,4 +943,7 @@ if id in ids { ... }                  // an element of a slice
   does not offer the completions of gopls that have those names in a `.gty` file, and a rename
   to one of them is an error if a `.gty` file has what is renamed. About one in thirteen files
   of the standard library has such a name, so the conformance and parity suites leave those as
-  `.go` files.
+  `.go` files. The review found that the editor still let a `.gty` file without syntax of goty
+  have those names, because it has no translation; that `goty fmt -` wrote `assert (x)` for
+  Go, which is now always what gofmt writes when the input is Go; and that `match (T[int]{}) {`
+  lost the parentheses that it needs, as gofmt does with those of `switch`.

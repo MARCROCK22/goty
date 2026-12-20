@@ -38,6 +38,15 @@ func (r RelativeTo) gotyPath(path string, content []byte) string {
 	return strings.TrimSuffix(fp, ".gty") + ".go"
 }
 
+// gotyRenamed returns newAbs, where the file at oldAbs goes in a rename: a .go
+// file that stays one because of goty's keywords is still a .go file there.
+func gotyRenamed(oldAbs, newAbs string) string {
+	if gotyMode && strings.HasSuffix(oldAbs, ".go") && strings.HasSuffix(newAbs, ".gty") {
+		return strings.TrimSuffix(newAbs, ".gty") + ".go"
+	}
+	return newAbs
+}
+
 // keywords are goty's own, which are names in Go: those of its scanner.
 var keywords = []string{"assert", "enum", "errdefer", "in", "is", "match"}
 

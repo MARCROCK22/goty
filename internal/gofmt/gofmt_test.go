@@ -225,6 +225,8 @@ func TestStdin(t *testing.T) {
 // names in Go: a rule is parsed once for each, and does nothing in the files where it does not
 // parse.
 func TestRewriteKeywords(t *testing.T) {
+	const before, after = "package p\n\nfunc f() {\n\t", "\n}\n"
+	file := filepath.Join(t.TempDir(), "x.gty")
 	for _, test := range []struct{ rule, stmt, want string }{
 		{"inc(a) -> inc(a + 1)", "errdefer (func() { inc(3) })()", "errdefer (func() { inc(3 + 1) })()"},
 		{"inc(a) -> inc(a + 1)", "errdefer (get(inc(1))).close(inc(2)) // it", "errdefer (get(inc(1 + 1))).close(inc(2 + 1)) // it"},
@@ -242,16 +244,38 @@ func TestRewriteKeywords(t *testing.T) {
 		{"(a) -> a", "assert (x == y)", "assert x == y"},
 		{"(a) -> a", "errdefer (f)()", "errdefer f()"},
 		{"(a) -> a", "errdefer(f)()", "errdefer f()"},
-		// What is Go because it uses the keywords as names.
-		{"assert(a) -> check(a)", "x := assert(1)", "x := check(1)"},
-		{"in -> input", "in := is(1)", "input := is(1)"},
 		{"in -> input", "x := 1 in [1]", "x := 1 in [1]"},
 	} {
-		const before, after = "package p\n\nfunc f() {\n\t", "\n}\n"
-		got := run(t, before+test.stmt+after, Options{Rewrite: test.rule}, Stdin)
+		if err := os.WriteFile(file, []byte(before+test.stmt+after), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := run(t, "", Options{Rewrite: test.rule}, file)
 		if want := (outcome{stdout: before + test.want + after}); got != want {
 			t.Errorf("%s in %s: %+v", test.rule, test.stmt, got)
 		}
+	}
+
+	// The standard input is what gofmt makes of it if it is Go, where the keywords are names.
+	for _, test := range []struct{ rule, stmt, want string }{
+		{"assert(a) -> check(a)", "x := assert(1)", "x := check(1)"},
+		{"assert(a) -> check(a)", "assert(x)\n\terrdefer(f)()", "check(x)\n\terrdefer(f)()"},
+		{"inc(a) -> inc(a + 1)", "errdefer (f)(inc(1))", "errdefer(f)(inc(1 + 1))"},
+		{"in -> input", "in := is(1)", "input := is(1)"},
+		{"(a) -> a", "assert (x == y)", "assert(x == y)"},
+	} {
+		in := before + test.stmt + after
+		got := run(t, in, Options{Rewrite: test.rule}, Stdin)
+		if want := (outcome{stdout: before + test.want + after}); got != want {
+			t.Errorf("%s in %s: %+v", test.rule, test.stmt, got)
+		}
+		if want := runGofmt(t, in, "-r", test.rule); got != want {
+			t.Errorf("%s in %s: %+v, gofmt: %+v", test.rule, test.stmt, got, want)
+		}
+	}
+	// A replacement that cannot be written where its pattern has something.
+	in := before + "x := 1 in [1]" + after
+	if got := run(t, in, Options{Rewrite: "x -> in"}, Stdin); got.exit != 2 || got.stderr != "<standard input>: parsing replacement  in at 1:2: in is a keyword of goty, so it cannot be a name\n" {
+		t.Errorf("a replacement that is a keyword: %+v", got)
 	}
 
 	dir := t.TempDir()
@@ -265,6 +289,10 @@ func TestRewriteKeywords(t *testing.T) {
 		if got := run(t, "", Options{Rewrite: rule, List: true}, goFile, gotyFile); got != (outcome{stdout: want}) {
 			t.Errorf("%s: %+v, want %q", rule, got, want)
 		}
+	}
+	want := outcome{goFile + "\n", gotyFile + ": parsing replacement  in at 1:2: in is a keyword of goty, so it cannot be a name\n", 2}
+	if got := run(t, "", Options{Rewrite: "x -> in", List: true}, goFile, gotyFile); got != want {
+		t.Errorf("a replacement that is a keyword: %+v, want %+v", got, want)
 	}
 	if got := run(t, "", Options{Rewrite: "in -> "}, goFile); got.exit != 2 || got.stderr != "parsing replacement   at 1:2: expected operand, found 'EOF'\n" {
 		t.Errorf("a rule that parses in no file: %+v", got)

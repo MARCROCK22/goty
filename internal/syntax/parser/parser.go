@@ -2833,6 +2833,14 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 			// array declaration; a type parameter type that could also be
 			// an ordinary expression but which is followed by a comma tilts
 			// the decision towards a type parameter list.
+			// goty: an array cannot have the length that is or in give, a bool, so
+			// T[P is C] has a constraint called is.
+			switch x := x.(type) {
+			case *ast.IsExpr:
+				p.badName(x.Is, "is")
+			case *ast.InExpr:
+				p.badName(x.In, "in")
+			}
 			if pname, ptype := extractName(x, p.tok == token.COMMA); pname != nil && (ptype != nil || p.tok != token.RBRACK) {
 				// spec.Name "[" pname ...
 				// spec.Name "[" pname ptype ...

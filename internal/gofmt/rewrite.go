@@ -20,30 +20,56 @@ import (
 // exiting, and the rewrite is a value instead of a global variable.
 
 // parseRewrite returns the rewrite that rule, the argument of -r, stands for.
-func parseRewrite(rule string) (func(*token.FileSet, *ast.File) *ast.File, error) {
+func parseRewrite(rule string) (func(*token.FileSet, *ast.File) (*ast.File, error), error) {
 	f := strings.Split(rule, "->")
 	if len(f) != 2 {
 		return nil, errors.New("rewrite rule must be of the form 'pattern -> replacement'")
 	}
 	gotyPattern, gotyReplace, err := parseRule(f, "")
 	// goty: in a .go file, goty's keywords are names. The rule can be only for one kind of
-	// files, and then there is nothing of it in the others.
-	pattern, replace, goErr := parseRule(f, "rule.go")
+	// files, and then there is nothing of it in the others, unless only its replacement
+	// cannot be written there.
+	goPattern, goReplace, goErr := parseRule(f, "rule.go")
 	if err != nil && goErr != nil {
-		if gotyPattern == nil && pattern != nil { // the error of Go is further
+		if gotyPattern == nil && goPattern != nil { // the error of Go is further
 			return nil, goErr
 		}
 		return nil, err
 	}
-	return func(fset *token.FileSet, p *ast.File) *ast.File {
-		switch isGo := strings.HasSuffix(fset.File(p.FileStart).Name(), ".go"); {
-		case isGo && goErr == nil:
-			return rewriteFile(fset, pattern, replace, p)
-		case !isGo && err == nil:
-			return rewriteFile(fset, gotyPattern, gotyReplace, p)
+	return func(fset *token.FileSet, p *ast.File) (*ast.File, error) {
+		pattern, replace, ruleErr := gotyPattern, gotyReplace, err
+		if strings.HasSuffix(fset.File(p.FileStart).Name(), ".go") {
+			pattern, replace, ruleErr = goPattern, goReplace, goErr
 		}
-		return p
+		switch {
+		case ruleErr == nil:
+			return rewriteFile(fset, pattern, replace, p), nil
+		case pattern != nil && matches(pattern, p):
+			return nil, ruleErr
+		}
+		return p, nil
 	}, nil
+}
+
+// goty: matches reports whether pattern matches something in p.
+func matches(pattern ast.Expr, p *ast.File) bool {
+	m := make(map[string]reflect.Value)
+	pat := reflect.ValueOf(pattern)
+	found := false
+	var visit func(val reflect.Value) reflect.Value
+	visit = func(val reflect.Value) reflect.Value {
+		if found || !val.IsValid() {
+			return val
+		}
+		val = apply(visit, val)
+		if !found {
+			clear(m)
+			found = match(m, pat, val)
+		}
+		return val
+	}
+	apply(visit, reflect.ValueOf(p))
+	return found
 }
 
 // parseRule parses the two sides of a rule for a file with the given name. If there is an

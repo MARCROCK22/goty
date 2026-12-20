@@ -1319,6 +1319,15 @@ func (p *proxy) goNotification(method string, params json.RawMessage) (forward b
 	return !hidden
 }
 
+// isGotyFile reports whether the .go file at path, as gopls knows it, stands for a .gty
+// file, which the editor has with that name.
+func (p *proxy) isGotyFile(path string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := p.virtual[path]
+	return d != nil && d.rival == ""
+}
+
 // isHidden reports whether gopls has a virtual file in the place of the file at
 // path, which the editor can have too.
 func (p *proxy) isHidden(path string) bool {

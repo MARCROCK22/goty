@@ -188,8 +188,10 @@ func TestGoplsFirstKeyword(t *testing.T) {
 			s, served := startGotySession(t, map[string]string{
 				"go.mod": enumFiles["go.mod"],
 				name:     "package main\n\nfunc show(name string) error {\n\t// here\n\treturn nil\n}\n\n// top\n",
+				"y.go":   "package main\n\nvar in, matching = 1, 2\n",
 			})
 			s.open(name)
+			s.open("y.go")
 			for _, c := range []struct{ place, code, keyword string }{
 				{"\t// here", "\terrd|", "errdefer"},
 				{"\t// here", "\tx := mat|", "match"},
@@ -205,6 +207,32 @@ func TestGoplsFirstKeyword(t *testing.T) {
 					t.Errorf("%s: the keywords are %q", c.code, s.keywords)
 				}
 				s.edit(name, code+"\n"+c.place, c.place)
+			}
+
+			// Without a translation too, what has the name of a keyword in Go is not among the
+			// completions of the .gty file, and a rename cannot put one there.
+			s.edit(name, "\t// here", "\t_ = matching\n\t_ = i\n\t// here")
+			for range 100 {
+				if _, all := s.items(name, "_ = i|\n"); slices.Contains(all, "int") {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if _, all := s.items(name, "_ = i|\n"); slices.Contains(all, "in") || !slices.Contains(all, "int") {
+				t.Errorf("the completions in goty are %q", all)
+			}
+			s.edit(name, "\t_ = i\n", "")
+			for _, c := range []struct{ file, mark, to, err string }{
+				{name, "_ = matchi|ng", "match", "goty-lsp cannot use the name match: it is a keyword of goty, which cannot be a name in a .gty file"},
+				{"y.go", "var in, matchi|ng", "match", "goty-lsp cannot use the name match: it is a keyword of goty, which cannot be a name in a .gty file"},
+				{"y.go", "var i|n, matching", "is", ""},
+			} {
+				params := s.params(c.file, c.mark)
+				params["newName"] = c.to
+				m := s.request("textDocument/rename", params)
+				if c.err == "" && (len(m.Error) > 0 || !strings.Contains(string(m.Result), `"newText":"is"`)) || c.err != "" && !strings.Contains(string(m.Error), c.err) {
+					t.Errorf("rename at %s to %s: %s, %s", c.mark, c.to, m.Result, m.Error)
+				}
 			}
 			s.stop(served)
 		})
