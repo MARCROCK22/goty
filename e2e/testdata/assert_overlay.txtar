@@ -1,0 +1,22 @@
+# The files with tests of a -overlay can have any name.
+goty test -overlay ov.json .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func Add(a, b int) int { return a + b }
+-- test.txt --
+package m
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	assert Add(1, 2) == 3
+}
+-- ov.json --
+{"Replace": {"m_test.gty": "test.txt"}}
+-- match/stdout --
+^ok  \texample\.com/m\t

@@ -129,6 +129,14 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [page](strings/page/main.gty): HTML, in several lines.
 - [errors](strings/errors/main.gty): as what a `?` says about an error.
 
+## `assert` in tests
+
+These are packages with tests, for `goty test ./assert/...`:
+
+- [cart](assert/cart/cart_test.gty): comparisons, messages, and a function for tests.
+- [commands](assert/commands/commands_test.gty): with `is`, for what a parser returns.
+- [queue](assert/queue/queue_test.gty): in a lambda, in a fuzz test and in a benchmark.
+
 ## With Go
 
 - [both](mixed/both/main.go): what a `.go` file can use of

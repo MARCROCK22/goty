@@ -153,36 +153,35 @@ func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
 	}()
 	tmp8 := i
 	tmp9 := n
-	tmp10 := len(paths)
-	var tmp11 bool = i < n
-	var tmp12 int = 1 << i
-	var tmp13 bool = nil == hook
-	tmp14 := -i * 2
-	tmp15 := string(rune(i))
+	var tmp10 bool = i < n
+	var tmp11 int = 1 << i
+	var tmp12 bool = nil == hook
+	tmp13 := -i * 2
+	tmp14 := string(rune(i))
 	defer func() {
 		if err != nil {
-			println(tmp8, tmp9, tmp10, tmp11, tmp12, "a"+"b", tmp13, tmp14, tmp15)
+			println(tmp8, tmp9, len(paths), tmp10, tmp11, "a"+"b", tmp12, tmp13, tmp14)
 		}
 	}()
-	tmp16, tmp17 := two()
+	tmp15, tmp16 := two()
 	defer func() {
 		if err != nil {
-			pair(tmp16, tmp17)
+			pair(tmp15, tmp16)
 		}
 	}()
-	tmp18, err2 := failing()
+	tmp17, err2 := failing()
 	if err2 != nil {
 		return 0, err2
 	}
 	defer func() {
 		if err != nil {
-			pair(tmp18, "")
+			pair(tmp17, "")
 		}
 	}()
-	tmp19 := i
+	tmp18 := i
 	defer func() {
 		if err != nil {
-			generic(tmp19, paths...)
+			generic(tmp18, paths...)
 		}
 	}()
 	defer func() {
@@ -190,16 +189,16 @@ func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
 			generic[int](1)
 		}
 	}()
-	tmp20 := *s
+	tmp19 := *s
 	defer func() {
 		if err != nil {
-			store.value(tmp20)
+			store.value(tmp19)
 		}
 	}()
-	tmp21 := make(chan int)
+	tmp20 := make(chan int)
 	defer func() {
 		if err != nil {
-			close(tmp21)
+			close(tmp20)
 		}
 	}()
 	defer func() {
@@ -207,10 +206,10 @@ func (s *store) all(paths []string, i int, hook func()) (n int, err error) {
 			global.Unlock()
 		}
 	}()
-	tmp22 := hooks
+	tmp21 := hooks
 	defer func() {
 		if err != nil {
-			tmp22()
+			tmp21()
 		}
 	}()
 	i++

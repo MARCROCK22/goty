@@ -296,6 +296,39 @@ func main() {
 	}
 }
 
+// TestDebugAssert steps through a test: each assert is a line, or the lines of its
+// condition.
+func TestDebugAssert(t *testing.T) {
+	out := debug(t, "break main.Test", "continue", "next 7", "print r", "next 2", "print n", "continue")(`package main
+
+import "testing"
+
+enum Shape { Circle(r int), Empty }
+
+func double(n int) int { return n * 2 }
+
+func Test(t *testing.T) {
+	n, s := 2, Shape.Circle(3)
+	assert n == 2, "a number"
+	assert double(n) == 4 && double(n+1) == 6
+	assert n > 5 ||
+		double(n) == 4
+	assert s is Circle(r) &&
+		r == 3
+	n++
+	assert double(n) == 5, $"n is {n}"
+	n++
+}
+`)
+	checkSteps(t, out, "Test", "9 10 11 12 13 14 15 16 17 18")
+	if !strings.Contains(out, "\n3\n") || strings.Contains(out, "could not find symbol") {
+		t.Errorf("no value of r, or of n:\n%s", out)
+	}
+	if want := "main_test.gty:18: n is 3: assert double(n) == 5\n        double(n) = 6\n"; !strings.Contains(out, want) {
+		t.Errorf("no %q in the output:\n%s", want, out)
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {
@@ -330,8 +363,8 @@ func main() {
 	checkSteps(t, out, `(?:main|fold)(?:\.func\d+|\[.*\])?`, "14 14 5 4 7 17 5 4")
 }
 
-// debug returns a function that debugs the program of a source file with Delve,
-// with some commands, and returns what it prints. "next 3" is next three times.
+// debug returns a function that debugs the program of a source file with Delve, or its
+// tests if it has them, with some commands, and returns what it prints. "next 3" is next three times.
 // It needs dlv in the PATH.
 func debug(t *testing.T, commands ...string) func(source string) string {
 	dlv, err := exec.LookPath("dlv")
@@ -354,15 +387,19 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 		t.Helper()
 		work := t.TempDir()
 		writeFile(t, filepath.Join(work, "go.mod"), "module example.com/m\n\ngo 1.27\n")
-		writeFile(t, filepath.Join(work, "main.gty"), source)
-		writeFile(t, filepath.Join(work, "commands"), script.String())
-		build := exec.Command(gotyBin, "build", "-gcflags=all=-N -l", "-o", "app", ".")
-		build.Dir = work
-		build.Env = baseEnv()
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("goty build: %v\n%s", err, out)
+		name, build := "main.gty", []string{"build"}
+		if strings.Contains(source, `import "testing"`) {
+			name, build = "main_test.gty", []string{"test", "-c"}
 		}
-		cmd := exec.Command(dlv, "exec", "./app", "--init", "commands", "--allow-non-terminal-interactive")
+		writeFile(t, filepath.Join(work, name), source)
+		writeFile(t, filepath.Join(work, "commands"), script.String())
+		cmd := exec.Command(gotyBin, append(build, "-gcflags=all=-N -l", "-o", "app", ".")...)
+		cmd.Dir = work
+		cmd.Env = baseEnv()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("goty %s: %v\n%s", build[0], err, out)
+		}
+		cmd = exec.Command(dlv, "exec", "./app", "--init", "commands", "--allow-non-terminal-interactive")
 		cmd.Dir = work
 		cmd.Env = append(baseEnv(), "XDG_CONFIG_HOME="+work)
 		out, err := cmd.CombinedOutput()
@@ -373,11 +410,12 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 	}
 }
 
-// checkSteps checks the lines of a function of package main where Delve stops.
+// checkSteps checks the lines of a function of package main, or of its tests, where Delve
+// stops.
 func checkSteps(t *testing.T, out, function, want string) {
 	t.Helper()
 	var lines []string
-	for _, m := range regexp.MustCompile(`(?m)^> .*main\.`+function+`\(\) \./main\.gty:(\d+)`).FindAllStringSubmatch(out, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^> .*(?:main|example\.com/m)\.`+function+`\(\) \./main(?:_test)?\.gty:(\d+)`).FindAllStringSubmatch(out, -1) {
 		lines = append(lines, m[1])
 	}
 	if !slices.Equal(lines, strings.Fields(want)) {

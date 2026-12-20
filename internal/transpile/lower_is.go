@@ -50,9 +50,9 @@ func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
 
-// comparison returns the code for e, for which see isComparison. x is the one for its
-// left operand.
-func (l *lowerer) comparison(e *ast.IsExpr, x code) code {
+// comparison returns the code for e, for which see isComparison, or for its opposite if op
+// is !=. x is the one for its left operand.
+func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	m, _ := l.isMatcher(e)
 	var y code
 	if known := l.types.Info.Patterns[e.Pattern]; known.Kind == types.VariantPattern {
@@ -61,7 +61,7 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code) code {
 	} else {
 		y = m.operand(e.Pattern, known)
 	}
-	return slices.Concat(x, l.source(e.X.End(), e.Is), gen("==", l.offset(e.Is)), l.source(e.Is+token.Pos(len("is")), e.Pattern.Pos()), y)
+	return slices.Concat(x, l.source(e.X.End(), e.Is), gen(op.String(), l.offset(e.Is)), l.source(e.Is+token.Pos(len("is")), e.Pattern.Pos()), y)
 }
 
 // isMatcher returns what writes the code for e, whose left operand it has not
@@ -246,9 +246,10 @@ func (l *lowerer) isOtherBool(e ast.Expr) bool {
 }
 
 // afterBlanks returns c, the code for e, after the blanks that come before e in an
-// Editor translation, since somebody may be going to write it there.
+// Editor translation, since somebody may be going to write it there. Those before
+// l.moved are where the value is used.
 func (l *lowerer) afterBlanks(e ast.Expr, c code) code {
-	if l.mode != Editor {
+	if l.mode != Editor || e == l.moved {
 		return c
 	}
 	before := l.Src[:l.offset(e.Pos())]
@@ -417,6 +418,8 @@ func (l *lowerer) asked(e ast.Expr) code {
 		}
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())
+	defer func(old ast.Expr) { l.moved = old }(l.moved)
+	l.moved = list[0]
 	last := list[len(list)-1]
 	if l.asserts(last) {
 		l.hold(l.steps(list), func() { l.gen(name+" = "+l.builtin("true", e.End()), e.End()) })

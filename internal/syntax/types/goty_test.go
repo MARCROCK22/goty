@@ -401,9 +401,14 @@ func checkGotyDecl(t *testing.T, code string) (checkedFile, []string) {
 // checkGotySrc type-checks a file.
 func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
 	t.Helper()
+	return checkGotyFile(t, "p.gty", src)
+}
+
+func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
+	t.Helper()
 	fset := token.NewFileSet()
 	var errs []string
-	f, err := parser.ParseFile(fset, "p.gty", src, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
 	if err != nil {
 		return checkedFile{}, []string{err.Error()}
 	}
@@ -416,6 +421,7 @@ func checkGotySrc(t *testing.T, src string) (checkedFile, []string) {
 		Patterns: make(map[ast.Expr]*types.Pattern),
 		Matches:  make(map[*ast.MatchExpr]bool),
 		Chains:   make(map[ast.Expr][]*ast.TryExpr),
+		Asserts:  make(map[*ast.AssertStmt]*types.Var),
 	}
 	conf := types.Config{
 		Importer: unsafeImporter{},

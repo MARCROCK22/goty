@@ -1675,3 +1675,154 @@ func (p *parser) parseErrdefer() ast.Stmt {
 	}
 	return &ast.DeferStmt{Defer: pos, Call: call, OnError: true}
 }
+
+const assertWord = "assert"
+
+// startsAssert reports whether the current token, a name at the beginning of a
+// statement, begins one such as "assert a == b": what comes after it cannot be there in
+// Go. See asserted for the others.
+func (p *parser) startsAssert() bool {
+	if p.lit != assertWord {
+		return false
+	}
+	l := p.look()
+	switch l.next(); l.tok {
+	case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
+		token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, token.NOT, token.IF:
+		return true
+	case token.LBRACK: // assert [2]int{1, 2} == a
+		array := *l
+		if l.next(); l.tok == token.RBRACK || l.tok == token.ELLIPSIS {
+			return true
+		}
+		if !array.group() {
+			return false
+		}
+		switch array.tok { // what comes after an index cannot begin with a name
+		case token.IDENT, token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE:
+			return true
+		}
+		return false
+	}
+	return beginsString(l.tok, l.lit)
+}
+
+// parseAssert parses a condition that has to be true in a test:
+//
+//	AssertStmt = "assert" Expression [ "," Expression ]
+func (p *parser) parseAssert() ast.Stmt {
+	if p.trace {
+		defer un(trace(p, "AssertStmt"))
+	}
+
+	p.goty = true
+	s := &ast.AssertStmt{Assert: p.pos}
+	p.next()
+	s.Cond = p.parseRhs()
+	if p.tok == token.COMMA {
+		p.next()
+		s.Message = p.parseRhs()
+	}
+	p.expectSemi()
+	return s
+}
+
+// asserted returns the assertion that the expressions of list, parsed as a statement of
+// Go, are, or nil. After "assert", a condition that begins with an operator or with a
+// parenthesis is an expression for Go's parser too, but its compiler never takes it as a
+// statement:
+//
+//	assert *p == 1           // (assert * p) == 1
+//	assert (a || b) && c     // assert(a || b) && c
+//	assert (a).b             // assert(a).b
+//	assert (a || b), "text"
+func (p *parser) asserted(list []ast.Expr) ast.Stmt {
+	if len(list) > 2 || p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF {
+		return nil
+	}
+	switch list[0].(type) {
+	case *ast.BinaryExpr, *ast.IsExpr, *ast.CoalesceExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.TypeAssertExpr:
+	default:
+		if len(list) == 1 {
+			return nil
+		}
+	}
+	s := &ast.AssertStmt{Assert: list[0].Pos(), Cond: withoutAssert(list[0])}
+	if s.Cond == nil {
+		return nil
+	}
+	if len(list) == 2 {
+		s.Message = list[1]
+	}
+	p.goty = true
+	return s
+}
+
+// withoutAssert returns x without the "assert" that it begins with, or nil if it does not
+// or the rest is not an expression.
+func withoutAssert(x ast.Expr) ast.Expr {
+	isAssert := func(x ast.Expr) bool {
+		id, ok := x.(*ast.Ident)
+		return ok && id.Name == assertWord
+	}
+	set := func(x *ast.Expr) bool {
+		y := withoutAssert(*x)
+		if y != nil {
+			*x = y
+		}
+		return y != nil
+	}
+	ok := false
+	switch e := x.(type) {
+	case *ast.BinaryExpr:
+		if !isAssert(e.X) {
+			ok = set(&e.X)
+			break
+		}
+		switch e.Op {
+		case token.ADD, token.SUB, token.MUL, token.AND, token.XOR:
+			return unary(e.OpPos, e.Op, e.Y)
+		}
+	case *ast.IsExpr:
+		ok = set(&e.X)
+	case *ast.CoalesceExpr:
+		ok = set(&e.X)
+	case *ast.TryExpr:
+		ok = set(&e.X)
+	case *ast.SelectorExpr:
+		ok = set(&e.X)
+	case *ast.IndexExpr:
+		ok = set(&e.X)
+	case *ast.IndexListExpr:
+		ok = set(&e.X)
+	case *ast.SliceExpr:
+		ok = set(&e.X)
+	case *ast.TypeAssertExpr:
+		ok = set(&e.X)
+	case *ast.CallExpr:
+		if isAssert(e.Fun) {
+			if len(e.Args) == 1 && e.Names == nil && !e.Ellipsis.IsValid() {
+				return &ast.ParenExpr{Lparen: e.Lparen, X: e.Args[0], Rparen: e.Rparen}
+			}
+			return nil
+		}
+		ok = set(&e.Fun)
+	}
+	if !ok {
+		return nil
+	}
+	return x
+}
+
+// unary returns the expression that begins with the operator op, at pos, and goes on
+// with x, whose own operators bind less.
+func unary(pos token.Pos, op token.Token, x ast.Expr) ast.Expr {
+	if b, ok := x.(*ast.BinaryExpr); ok {
+		b.X = unary(pos, op, b.X)
+		return b
+	}
+	if op == token.MUL {
+		return &ast.StarExpr{Star: pos, X: x}
+	}
+	return &ast.UnaryExpr{OpPos: pos, Op: op, X: x}
+}

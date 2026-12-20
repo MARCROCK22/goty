@@ -547,6 +547,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	case *ast.GoStmt:
 		check.suspendedCall("go", s.Call)
 
+	case *ast.AssertStmt: // goty:
+		check.assertStmt(s)
+
 	case *ast.DeferStmt:
 		if s.OnError { // goty:
 			check.errdefer(s)

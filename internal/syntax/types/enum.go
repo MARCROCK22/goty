@@ -518,7 +518,7 @@ func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap,
 func (check *Checker) canDeclareMethod(enum *Enum, m *Func) bool {
 	file := func(obj Object) string { return check.fset.PositionFor(obj.Pos(), false).Filename }
 	switch {
-	case check.inTest(m) && !check.inTest(enum.obj):
+	case check.inTest(m.pos) && !check.inTest(enum.obj.pos):
 		check.errorf(m, InvalidRecv, "a method %s of %s cannot be in a test file: the declaration of the enum depends on it", m.name, enum.obj.name)
 		return false
 	case enum.HasData() && strings.HasSuffix(file(m), ".go") && gotyfile.Is(file(enum.obj)):
@@ -528,9 +528,12 @@ func (check *Checker) canDeclareMethod(enum *Enum, m *Func) bool {
 	return true
 }
 
-// inTest reports whether a test file declares obj.
-func (check *Checker) inTest(obj Object) bool {
-	name := check.fset.PositionFor(obj.Pos(), false).Filename
+// inTest reports whether pos is in a file with tests.
+func (check *Checker) inTest(pos token.Pos) bool {
+	name := check.fset.PositionFor(pos, false).Filename
+	if check.conf.IsTest != nil {
+		return check.conf.IsTest(name)
+	}
 	return strings.HasSuffix(name, "_test.go") || gotyfile.IsTest(name)
 }
 
@@ -613,7 +616,7 @@ func (check *Checker) nameEnumMethods() {
 			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
 			for {
 				other := check.pkg.scope.Lookup(m.name)
-				if other != nil && check.inTest(other) && !check.inTest(obj) {
+				if other != nil && check.inTest(other.Pos()) && !check.inTest(obj.pos) {
 					check.errorf(other, DuplicateDecl, "%s redeclared: in Go, it is the function for the method %s of %s", m.name, m.fun.name, obj.name)
 					break
 				}

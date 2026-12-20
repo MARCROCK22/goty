@@ -47,6 +47,9 @@ type module struct {
 	dir   string
 	inMod bool // has a go.mod file
 	docs  map[*document]bool
+	// asked has the documents whose types something asked for, such as an action.
+	// Their translation may not depend on them.
+	asked map[*document]bool
 
 	pkgs *load.Packages // nil if they are not loaded
 	err  error          // of the last load
@@ -104,17 +107,23 @@ func (t *typeLoader) module(d *document) *module {
 	m := t.modules[root]
 	if m == nil {
 		_, err := os.Stat(filepath.Join(root, "go.mod"))
-		m = &module{dir: root, inMod: err == nil, docs: make(map[*document]bool), unknown: make(map[string]bool)}
+		m = &module{dir: root, inMod: err == nil, docs: make(map[*document]bool), asked: make(map[*document]bool), unknown: make(map[string]bool)}
 		t.modules[root] = m
 	}
 	return m
 }
 
-// info returns what is known of the types in the package of d, or nil if it is
-// nothing yet, and what is wrong.
+// info returns what is known of the types in the package of d, whose translation
+// depends on them, or nil if it is nothing yet, and what is wrong.
 func (t *typeLoader) info(d *document) (*load.Info, error) {
+	t.module(d).docs[d] = true
+	return t.ask(d)
+}
+
+// ask is info for a document whose translation may not depend on types.
+func (t *typeLoader) ask(d *document) (*load.Info, error) {
 	m := t.module(d)
-	m.docs[d] = true
+	m.asked[d] = true
 	if m.pkgs == nil {
 		if m.err == nil {
 			t.load(m)
@@ -153,6 +162,39 @@ func (t *typeLoader) forget(d *document) {
 	for _, m := range t.modules {
 		delete(m.docs, d)
 	}
+}
+
+// closed tells that d is not a file for gopls anymore.
+func (t *typeLoader) closed(d *document) {
+	t.forget(d)
+	for _, m := range t.modules {
+		delete(m.asked, d)
+		delete(m.unknown, d.goPath)
+	}
+}
+
+// all returns the documents whose packages are to be loaded.
+func (m *module) all() map[*document]bool {
+	all := maps.Clone(m.asked)
+	maps.Copy(all, m.docs)
+	return all
+}
+
+// forgetKnown removes from m.unknown what the packages have now, or nobody asks
+// for: it can be unknown again later, in other packages.
+func (m *module) forgetKnown() {
+	unknown := make(map[string]bool)
+	for d := range m.all() {
+		pkg := m.pkgs.Find(d.goPath)
+		if pkg == nil {
+			unknown[d.goPath] = true
+			continue
+		}
+		for _, path := range m.pkgs.Unknown(pkg) {
+			unknown[path] = true
+		}
+	}
+	maps.DeleteFunc(m.unknown, func(path string, _ bool) bool { return !unknown[path] })
 }
 
 // edited tells that the contents of the file with the .go name path were old and
@@ -214,6 +256,11 @@ func (t *typeLoader) changedOnDisk(path string) {
 		}
 		old := t.modules
 		t.modules = make(map[string]*module)
+		for _, m := range old {
+			for d := range m.asked {
+				t.module(d).asked[d] = true
+			}
+		}
 		for _, d := range docs {
 			m := t.module(d)
 			m.docs[d] = true
@@ -269,7 +316,8 @@ func (t *typeLoader) load(m *module) {
 		return
 	}
 	m.reload = false
-	if len(m.docs) == 0 {
+	docs := m.all()
+	if len(docs) == 0 {
 		return
 	}
 	done := t.p.commands.start()
@@ -280,7 +328,7 @@ func (t *typeLoader) load(m *module) {
 
 	var paths, patterns []string
 	tests := false
-	for d := range m.docs {
+	for d := range docs {
 		paths = append(paths, d.goPath)
 		tests = tests || gotyfile.IsTest(d.goty)
 	}
@@ -355,6 +403,7 @@ func (t *typeLoader) load(m *module) {
 				pkgs.TakeFiles(m.pkgs)
 			}
 			m.pkgs = pkgs
+			m.forgetKnown()
 		} else {
 			fmt.Fprintf(t.p.log, "goty-lsp: loading the packages in %s: %v\n", m.dir, err)
 		}

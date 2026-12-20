@@ -1,0 +1,47 @@
+// Package cart has what somebody is going to buy. Its tests show assert with comparisons,
+// messages and a function for tests.
+package cart
+
+import "errors"
+
+// An Item is something to buy. Prices are in cents.
+type Item struct {
+	Name  string @[required]
+	Price int    @[required]
+	Count int    = 1
+}
+
+// A Cart is a list of items, with a discount in percent.
+type Cart struct {
+	Items    []Item
+	Discount int
+}
+
+var ErrEmpty = errors.New("the cart is empty")
+
+// Add adds an item, or more of one that is there already.
+func (c *Cart) Add(item Item) error {
+	if item.Count < 1 || item.Price < 0 {
+		return errors.New($"cannot add {item.Count} {item.Name} at {item.Price}")
+	}
+	for i, other := range c.Items {
+		if other.Name == item.Name && other.Price == item.Price {
+			c.Items[i].Count += item.Count
+			return nil
+		}
+	}
+	c.Items = append(c.Items, item)
+	return nil
+}
+
+// Total returns what all costs.
+func (c *Cart) Total() (int, error) {
+	if len(c.Items) == 0 {
+		return 0, ErrEmpty
+	}
+	sum := 0
+	for _, item := range c.Items {
+		sum += item.Price * item.Count
+	}
+	return sum - sum*c.Discount/100, nil
+}

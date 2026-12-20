@@ -28,7 +28,7 @@ type stdImporter struct {
 }
 
 var stdExports = sync.OnceValues(func() (map[string]string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "cmp", "errors", "fmt", "io", "net/http", "net/url", "os", "slices", "strconv", "strings")
+	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "cmp", "errors", "fmt", "io", "net/http", "net/url", "os", "slices", "strconv", "strings", "testing", "time")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -64,6 +64,7 @@ func typecheck(src *transpile.Source, fset *token.FileSet) (*transpile.Types, er
 	info := transpile.NewInfo()
 	var errs []error
 	conf := types.Config{
+		IsTest:   func(string) bool { return true }, // for assert
 		Importer: &stdImporter{fset, make(map[string]*types.Package)},
 		Sizes:    types.SizesFor("gc", runtime.GOARCH),
 		Error:    func(err error) { errs = append(errs, err) },

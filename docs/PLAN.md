@@ -423,7 +423,7 @@ if id in ids { ... }                  // an element of a slice
 26. [x] **`is`** (issue #69, PR #75).
 27. [x] **`@[json]` and `@[flag]` in enums** (issue #70, PR #76).
 28. [x] **`errdefer`** (issue #71, PR #77).
-29. [ ] **`assert` in tests** (issue #72).
+29. [x] **`assert` in tests** (issue #72, PR #78).
 30. [ ] **`in`** (issue #73).
 
 ## Out of the plan
@@ -882,3 +882,12 @@ if id in ids { ... }                  // an element of a slice
   to variables. The error of the function gets a name, `err` if it can be the same variable as
   that of the `?`s. A panic is not an error: a function that panics returns
   nothing, so an `errdefer` cannot call `recover`.
+- 2026-12-20: milestone 29. `assert` is a name too, as `errdefer`, so testify goes on working. What
+  fails is the parameter or the receiver around with the methods of a `testing.TB`, whatever its
+  name. The message has the values of the operands of the condition that was false, and not those
+  that the code says already. The random programs compare the translation with one that only has
+  the condition: they found that the code of a message is there once for each condition, and so
+  are the `assert` in it. They do not look at the values, so the review found those that were
+  shown after something had changed them: now each one is kept before what can change it, and
+  the functions of the standard library that only read are known, for the code to go on
+  being what people write.

@@ -1238,7 +1238,7 @@ func (p *proxy) syncOne(d *document, label string, reopen bool) (labeled bool, e
 	if !p.isVirtual(d) {
 		p.types.edited(d.goPath, d.seen, nil)
 		p.enums.changed(d)
-		p.types.forget(d)
+		p.types.closed(d)
 		p.dropParsed(d)
 		d.seen = nil
 		if d.inGopls {

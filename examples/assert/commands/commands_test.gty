@@ -1,0 +1,44 @@
+package commands
+
+import (
+	"strings"
+	"testing"
+)
+
+func parse(t *testing.T, line string) Command {
+	t.Helper()
+	c, err := Parse(line)
+	assert err == nil, $"reading {line:q}"
+	return c
+}
+
+func TestParse(t *testing.T) {
+	// The variables of the pattern are for the rest of the condition.
+	assert parse(t, "move 3 -4") is Move(x, y int) && x == 3 && y == -4
+	assert parse(t, "pen red 2") is Pen(Red, 2)
+	assert parse(t, "pen blue") is Pen(color Color, width int) && color != Color.Red && width == 1
+	assert parse(t, "undo") is Undo
+	assert !(parse(t, "undo") is Move(_, _))
+
+	// This would fail, and say what there is in its place:
+	//
+	//	assert parse(t, "pen red") is Move(x, _) && x == 1
+	//
+	//	commands_test.gty:23: assert parse(t, "pen red") is Move(x, _) && x == 1
+	//	    parse(t, "pen red") = commands.CommandPen{Color:1, Width:1}
+}
+
+func TestParseErrors(t *testing.T) {
+	for line, want := range map[string]string{
+		"":         "no command",
+		"move 1":   "2 numbers",
+		"move a 1": "invalid syntax",
+		"pen pink": $`unknown color "pink"`,
+		"jump":     $`unknown command "jump"`,
+	} {
+		t.Run(line, (t *testing.T) => {
+			_, err := Parse(line)
+			assert err != nil && strings.Contains(err.Error(), want)
+		})
+	}
+}

@@ -53,7 +53,7 @@ func TestSemantics(t *testing.T) {
 			write("go.mod", "module m\ngo 1.27\n")
 			write("main.go", semanticsMain)
 			for name, mode := range map[string]transpile.Mode{"real": transpile.Plain, "reference": transpile.Reference, "build": transpile.Build} {
-				res, _, err := translate("/src/p.gty", []byte(src), mode)
+				res, _, err := translate("/src/p_test.gty", []byte(src), mode)
 				if err != nil {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
 				}
@@ -78,7 +78,7 @@ func TestSemantics(t *testing.T) {
 // withCounters returns the translation of src with a call of count before each
 // statement and in each block, and the offset in the source as its argument.
 func withCounters(src string, res *transpile.Result) string {
-	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", []byte(src))
+	f := transpile.Parse(token.NewFileSet(), "/src/p_test.gty", []byte(src))
 	points := make(map[int]bool)
 	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
 	elses, ends := make(map[int]bool), make(map[int]int) // where to write braces, as cmd/cover does
@@ -89,6 +89,8 @@ func withCounters(src string, res *transpile.Result) string {
 	}
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncDecl:
+			return n.Name.Name != "String" // for the values of an assert, which the reference does not have
 		case *ast.BlockStmt:
 			for _, s := range n.List {
 				switch s.(type) {
@@ -229,9 +231,18 @@ func Run(i, n int) (s string) {
 		}
 		s = fmt.Sprint(log...)
 	}()
-	say("result", fmt.Sprint(Funcs[i](n, n&1 == 0)))
+	say("result", fmt.Sprint(Funcs[i](n, n&1 == 0, &Test{})))
 	return
 }
+
+// A Test is what an assert needs to fail: see semanticsCatch.
+type Test struct{}
+
+func (*Test) Helper() {}
+
+func (*Test) Fatalf(format string, args ...any) { fatalf(format, args) }
+
+var fatalf func(format string, args []any)
 
 var steps int
 
@@ -264,7 +275,15 @@ func pair(x, y int) (int, int) { return x, y }
 type S struct {
 	f, g int
 	p    *S
+	c    Ct
 }
+
+// A Ct is a number with a text, which a method changes.
+type Ct int
+
+func (c Ct) String() string { return "ct" }
+
+func (c *Ct) up(id int) bool { *c++; return t(id, int(*c))&3 != 0 }
 
 func (s S) m(x int) int { return s.f*3 + x }
 
@@ -486,10 +505,48 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 `
 
 // semanticsCatch is for the reference translation, which returns an error with a
-// panic with a tryError.
+// panic with a tryError. It also has what coverage must not count, as it is not the same
+// in all the translations.
 const semanticsCatch = `package p
 
-import "reflect"
+import (
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
+)
+
+func init() { fatalf = fail }
+
+// fail panics with the first line of the message: the reference does not have the values
+// that are in the others. If they are those of a comparison, they must make it false.
+func fail(format string, args []any) {
+	text := fmt.Sprintf(format, args...)
+	lines := strings.Split(text, "\n")
+	ok := !strings.Contains(text, "%!")
+	if op, found := strings.CutPrefix(lines[0], "values "); found && len(lines) == 3 {
+		var x, y int
+		for i, v := range []*int{&x, &y} {
+			_, err := fmt.Sscan(lines[i+1][strings.LastIndex(lines[i+1], " = ")+3:], v)
+			ok = ok && err == nil
+		}
+		switch op, _, _ := strings.Cut(op, ":"); op {
+		case "==":
+			ok = ok && x != y
+		case "!=":
+			ok = ok && x == y
+		case "<":
+			ok = ok && x >= y
+		default:
+			ok = false
+		}
+	}
+	if !ok {
+		fmt.Println("wrong values in the message of a test:", text)
+		os.Exit(3)
+	}
+	panic("failed: " + lines[0])
+}
 
 type tryError struct{ error }
 
@@ -560,15 +617,16 @@ func catch2[T any](f func() (T, error)) (x T, err error) {
 // A generator writes random code.
 type generator struct {
 	*rand.Rand
-	id    int // of the last call
-	names int // the number of variables made
-	ints  []string
-	bools []string
-	depth int
-	loop  int // the number of loops around
-	label []string
-	try   bool          // the function around returns an error
-	value func() string // of the arm whose block is around, or nil
+	id     int // of the last call
+	names  int // the number of variables made
+	ints   []string
+	bools  []string
+	depth  int
+	loop   int // the number of loops around
+	label  []string
+	try    bool          // the function around returns an error
+	hidden bool          // tt is something else
+	value  func() string // of the arm whose block is around, or nil
 }
 
 func (g *generator) program(n int) string {
@@ -583,7 +641,7 @@ func (g *generator) program(n int) string {
 		}
 	}
 	b.WriteString(prelude)
-	b.WriteString("var Funcs = []func(int, bool) (int, error){")
+	b.WriteString("var Funcs = []func(int, bool, *Test) (int, error){")
 	for i := range n {
 		fmt.Fprintf(&b, "F%d, ", i)
 	}
@@ -593,7 +651,7 @@ func (g *generator) program(n int) string {
 		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
 		g.try = true
 		results := []string{"int, error", "res int, err error", "_ int, err error", "res int, _ error"}[g.IntN(4)]
-		fmt.Fprintf(&b, "func F%d(n int, p bool) (%s) {\n", i, results)
+		fmt.Fprintf(&b, "func F%d(n int, p bool, tt *Test) (%s) {\n", i, results)
 		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
 		if i%3 == 0 {
 			b.WriteString("\tLim, Lb := q, y\n\t_, _ = Lim, Lb\n")
@@ -976,7 +1034,7 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("m[%s]", i()) },
 		1, func() string { return fmt.Sprintf("len(xs[%s&1:%s&1+2])", i(), i()) },
 		1, func() string { return fmt.Sprintf("(S{f: %s, g: %s}).g", i(), i()) },
-		1, func() string { return fmt.Sprintf("(&S{%s, %s, ptr(%d)}).p.f", i(), i(), g.call()) },
+		1, func() string { return fmt.Sprintf("(&S{%s, %s, ptr(%d), 0}).p.f", i(), i(), g.call()) },
 		1, func() string { return fmt.Sprintf("<-c(%d, %s)", g.call(), i()) },
 		1, func() string { return fmt.Sprintf("sum(%s, %s, %s)", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("min(%s, %s)", i(), i()) },
@@ -1418,6 +1476,80 @@ func (g *generator) lvalue(d int) string {
 	)
 }
 
+// assert writes a condition that has to be true, with p.
+func (g *generator) assert(p func(format string, args ...any)) {
+	where := g.IntN(6)
+	savedTry, savedHidden := g.try, g.hidden
+	defer func() { g.try, g.hidden = savedTry, savedHidden }()
+	switch {
+	case where == 0:
+		g.hidden = true
+	case where == 1 && g.hidden:
+		where = 2
+	case where == 1: // in a function literal
+		g.try = false
+	}
+	message := pick[string](g,
+		3, "", 1, `, "50%d"`,
+		1, func() string { return ", " + g.string(2) },
+		1, func() string { return ", " + g.text(2) },
+	)
+	cond := pick[string](g,
+		3, func() string { return g.bool(3) },
+		3, func() string {
+			saved := len(g.ints)
+			is, _ := g.holds(2)
+			g.ints = g.ints[:saved] // its variables are only for the condition
+			return is
+		},
+		3, func() string {
+			op := []string{"==", "<", "!="}[g.IntN(3)]
+			if g.IntN(2) == 0 {
+				message = fmt.Sprintf(", \"values %s\"", op)
+			}
+			return g.int(2) + " " + op + " " + g.int(2)
+		},
+		4, func() string { return g.logic(3) },
+		5, func() string { // more often true
+			return fmt.Sprintf("%s || b(%d, true)", g.boolUnary(2), g.call())
+		},
+	)
+	if strings.HasPrefix(cond, "<-") || cond[0] == '(' { // a send, and a call
+		cond = "x == x && " + cond
+	}
+	switch s := "assert " + cond + message; where {
+	case 0: // tt is the name of something else
+		p("{\n\t\ttt := %s\n\t\t_ = tt\n\t\t%s\n\t}", g.int(1), s)
+	case 1:
+		p("func(x int, test interface { Helper(); Fatalf(string, ...any) }) {\n\t\t%s\n\t}(%s, tt)", s, g.int(1))
+	default:
+		p("%s", s)
+	}
+}
+
+// logic returns a condition with others inside, with many "!" and parentheses.
+func (g *generator) logic(d int) string {
+	if d <= 0 {
+		return pick[string](g,
+			2, func() string { return fmt.Sprintf("s.c.up(%d)", g.call()) },
+			2, func() string { return fmt.Sprintf("s.c == %d", g.IntN(4)) },
+			3, func() string { return g.int(1) + []string{" == ", " < "}[g.IntN(2)] + g.int(g.IntN(2)) },
+			2, func() string { return g.boolUnary(1) },
+			2, func() string {
+				saved := len(g.ints)
+				is, _ := g.holds(1)
+				g.ints = g.ints[:saved]
+				return "(" + is + ")"
+			},
+		)
+	}
+	list := g.logic(d - 1)
+	for range g.IntN(3) {
+		list += []string{" && ", " || "}[g.IntN(2)] + g.logic(d-1-g.IntN(2))
+	}
+	return []string{"", "", "!", "!", "!!"}[g.IntN(5)] + "(" + list + ")"
+}
+
 // errdefer writes a call for when the function returns an error, with p.
 func (g *generator) errdefer(p func(format string, args ...any)) {
 	// call returns one of those that f returns that errdefer can be before: if it begins
@@ -1571,6 +1703,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 	if g.try && g.value == nil {
 		simple = append(simple, 5, func() string { g.errdefer(p); return "" })
 	}
+	simple = append(simple, 4, func() string { g.assert(p); return "" })
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {
 			word := []string{"break", "continue"}[g.IntN(2)]

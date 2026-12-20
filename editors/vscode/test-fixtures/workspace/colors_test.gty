@@ -1,0 +1,29 @@
+package m
+
+import "testing"
+
+type suite struct {
+	*testing.T
+	assert *testing.T
+	ok bool
+}
+
+func (s suite) colors(n *int, list []rune) {
+	assert s.ok
+	assert !s.ok || *n == 1, $"n is {*n}" // and why
+	if s.ok { assert 1 + *n == 2 } else { assert "a" == $"{n}" }
+	assert (s.ok || *n == 3) && len(list) == 4
+	assert *n == 5
+	assert -*n == 6, "negative"
+	assert []rune("b")[0] == list[7]
+	switch *n {
+	case 8: assert figure.Blank is figure.Point(_, at) && at.name == "c"
+	}
+	assert [2]int{1, 2} == [...]int{1, 10}
+	assert /* why */ *n == 11
+	s.assert.Log(9)
+	assert := s.assert
+	assert.Log(10)
+	assert = nil
+	_ = assert
+}

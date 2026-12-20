@@ -1,0 +1,153 @@
+# assert in the tests, benchmarks and fuzz tests of a package, and in its functions for tests.
+goty test -v -run . -bench . -benchtime 1x ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shape/shape.gty --
+package shape
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+)
+
+enum Shape { Circle(r int), Rect(w, h int), Empty }
+
+func Parse(text string) (Shape, error) {
+	name, size, _ := strings.Cut(text, " ")
+	switch name {
+	case "empty":
+		return Shape.Empty, nil
+	case "circle":
+		return Shape.Circle(strconv.Atoi(size)?), nil
+	}
+	return nil, errors.New("no such shape")
+}
+
+func (s Shape) Area() int {
+	return match s { Circle(r) => 3 * r * r, Rect(w, h) => w * h, Empty => 0 }
+}
+-- shape/shape_test.gty --
+package shape
+
+import (
+	"strings"
+	"testing"
+)
+
+// must is a function for tests.
+func must(t testing.TB, text string) Shape {
+	t.Helper()
+	s, err := Parse(text)
+	assert err == nil, $"parse {text:q}"
+	return s
+}
+
+func TestParse(t *testing.T) {
+	assert must(t, "circle 5") is Circle(r) && r == 5
+	assert must(t, "empty") is Empty
+	_, err := Parse("line 3")
+	assert err != nil && strings.Contains(err.Error(), "no such")
+	assert !(must(t, "circle 1") is Rect(_, _))
+}
+
+func TestArea(t *testing.T) {
+	for text, want := range map[string]int{"circle 2": 12, "empty": 0} {
+		t.Run(text, t => { assert must(t, text).Area() == want })
+	}
+}
+
+// What the test needs is called in its order, and only once.
+func TestOrder(t *testing.T) {
+	var calls []string
+	call := (name string, result int) int => { calls = append(calls, name); return result }
+	assert call("a", 1) < call("b", 2) && call("c", 3) == 3, $"after {call("no", 0)}"
+	assert call("d", 1) == 1 || call("no", 2) == 2
+	assert strings.Join(calls, "") == "abcd"
+	calls = nil
+	defer func() { assert len(calls) == 1 }()
+	calls = append(calls, "end")
+}
+
+type size int
+
+func (s *size) grow() bool { *s++; return *s == 2 }
+func (s size) String() string { return "a size" }
+
+enum Sized { Of(s size), Any }
+
+func show(sizes []size, f func(size) string) string { return f(sizes[0]) }
+
+// A method with a pointer receiver changes the variable, and the variable of a pattern can have
+// the name of a type that the message needs.
+func TestSize(t *testing.T) {
+	s := size(1)
+	assert s.grow() && s == 2
+	assert !(s == 2 && s.grow()) && s == 3
+	assert Sized.Of(s) is Of(size) && size == 3, show([]size{s}, s => s.String())
+	assert !(!(Sized.Of(s) is Of(size) && (size == 3 || size == 4)))
+}
+
+func BenchmarkArea(b *testing.B) {
+	s := must(b, "circle 2")
+	for b.Loop() {
+		assert s.Area() == 12
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add("circle 2")
+	f.Add("empty")
+	f.Add("line")
+	assert true, "in the function itself"
+	f.Fuzz((t *testing.T, text string) => {
+		s, err := Parse(text)
+		assert err != nil || s.Area() >= 0
+	})
+}
+-- shape/external_test.gty --
+package shape_test
+
+import (
+	"fmt"
+	"testing"
+
+	"example.com/m/shape"
+)
+
+type suite struct {
+	*testing.T
+	name string
+}
+
+func (s suite) check(want int) {
+	got, err := shape.Parse(s.name)
+	assert err == nil
+	assert got.Area() == want, "area of " + s.name
+}
+
+func TestSuite(t *testing.T) {
+	suite{t, "circle 1"}.check(3)
+	assert shape.Shape.Rect(2, 3) is shape.Shape.Rect(w, h) && w * h == 6
+}
+
+// The assert fails the test of t, not of its variables.
+func ExampleParse() {
+	assert := func(x bool) { fmt.Println(x) }
+	s, _ := shape.Parse("circle 1")
+	assert(s.Area() == 3)
+	// Output: true
+}
+-- match/stdout --
+^--- PASS: TestParse
+^--- PASS: TestArea
+^    --- PASS: TestArea/circle_2
+^--- PASS: TestOrder
+^--- PASS: TestSize
+^--- PASS: TestSuite
+^    --- PASS: FuzzParse/seed#2
+^--- PASS: ExampleParse
+^BenchmarkArea
+^ok  \texample\.com/m/shape\t
