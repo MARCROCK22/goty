@@ -63,8 +63,8 @@ func (l *lowerer) nameError(fn *function, body *ast.BlockStmt) {
 		return
 	}
 	list, direct := l.errdefers(body)
-	if len(list) == 0 {
-		return
+	if len(list) == 0 || fn.typ != nil && fn.typ.Results.NumFields() == 0 || fn.typ == nil && (fn.sig == nil || fn.sig.Results().Len() == 0) {
+		return // none, or it cannot have them: see errdefer
 	}
 	if id := fn.lastResult(); id != nil && id.Name != "_" {
 		fn.failure, fn.isNamed = id.Name, true
@@ -74,9 +74,10 @@ func (l *lowerer) nameError(fn *function, body *ast.BlockStmt) {
 		}
 		return
 	}
-	if direct && !hasGoto(body) {
+	if direct && !hasGoto(body) && !l.panics(body) {
 		// The errors of the calls with a "?" can be in the same variable, as in the code
-		// that people write: no block between them has another one with that name.
+		// that people write: no block between them has another one with that name, and the
+		// function returns them, whatever comes next.
 		fn.failure = l.errorName()
 		return
 	}
@@ -90,6 +91,54 @@ func (l *lowerer) nameError(fn *function, body *ast.BlockStmt) {
 			fn.failure = name
 		}
 	}
+}
+
+// panics reports whether the context of a call with a "?" can panic when the variable for
+// the errors of the function with the given body has the one of the call. Then the function
+// does not return it.
+func (l *lowerer) panics(body *ast.BlockStmt) bool {
+	var isSafe func(e ast.Expr) bool
+	isSafe = func(e ast.Expr) bool {
+		if l.types.Info.Types[e].Value != nil {
+			return true
+		}
+		switch e := ast.Unparen(e).(type) {
+		case *ast.BasicLit, *ast.Ident:
+			return true
+		case *ast.BinaryExpr:
+			return e.Op == token.ADD && isSafe(e.X) && isSafe(e.Y)
+		case *ast.SelectorExpr:
+			sel := l.types.Info.Selections[e]
+			if sel == nil { // a name of a package
+				return true
+			}
+			through, _ := pointers(sel)
+			return sel.Kind() == types.FieldVal && !through && isSafe(e.X)
+		case *ast.StringExpr:
+			return !slices.ContainsFunc(e.Values, func(v *ast.StringValue) bool { return !isSafe(v.X) })
+		}
+		return false
+	}
+	found := false
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.BlockStmt: // its variables are others
+			return n == body
+		case *ast.ExprStmt:
+			if try, ok := ast.Unparen(n.X).(*ast.TryExpr); ok { // and that of an if statement
+				ast.Inspect(try.X, visit)
+				return false
+			}
+		case *ast.TryExpr:
+			found = found || n.Context != nil && !isSafe(n.Context)
+		}
+		return !found
+	}
+	ast.Inspect(body, visit)
+	return found
 }
 
 // lastResult returns the name of the last result of the function in the source, or nil if
@@ -251,8 +300,19 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 	if recovers {
 		return nil
 	}
+	comments := func(from, to token.Pos) { // also between the tokens that there are
+		for _, c := range l.allComments(from, to) {
+			l.copy(c.from, c.to)
+			end := " "
+			if c.line {
+				end = "\n"
+			}
+			l.gen(end, c.to)
+		}
+	}
 	return l.capture(func() {
-		l.comments(lit.Type.End(), lit.Body.Lbrace)
+		comments(call.Pos(), lit.Body.Lbrace)
+		defer comments(lit.Body.End(), call.End())
 		l.markAt(lit.Body.Lbrace + 1)
 		l.inFunction(l.newFunction(lit.Type, lit.Body), lit.Body, func() {
 			l.stmts(lit.Body.List, lit.Body.Lbrace+1, lit.Body.Rbrace)
@@ -264,28 +324,32 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 // would do now. It writes the statements that keep in variables what can change.
 func (l *lowerer) later(call *ast.CallExpr) code {
 	list := operandsOf(call)
-	recv, address := l.receiver(call)
-	if recv != nil {
-		list[0] = recv
+	recv := l.receiver(call)
+	instances := make([]string, len(list))
+	for i, e := range list {
+		if recv != nil && i == 0 {
+			list[0] = recv.x
+		} else {
+			list[i], instances[i] = l.instance(e)
+		}
 	}
 	values := l.valuesAfter(list, l.early(call))
 	for i, e := range list {
 		switch {
-		case isName(values[i]):
 		case recv != nil && i == 0:
-			if address {
-				if !l.isFixed(recv) {
-					values[0] = l.define(recv, append(gen("&", l.offset(recv.Pos())), values[0]...))
-				}
-			} else if !l.isSettled(recv) {
-				values[0] = l.define(recv, values[0])
+			if !recv.settled && (recv.op+recv.path != "" || !isName(values[0])) {
+				at := l.offset(e.Pos())
+				values[0] = l.define(e, slices.Concat(gen(recv.op, at), values[0], gen(recv.path, l.offset(e.End()))))
 			}
+		case instances[i] != "":
+			values[i] = l.define(e, append(values[i], gen(instances[i], l.offset(e.End()))...))
+		case isName(values[i]):
 		case !l.isSettled(e):
 			values[i] = l.keep(e, values[i])
 		}
 	}
 	if recv != nil {
-		values[0] = slices.Concat(l.source(call.Pos(), recv.Pos()), values[0], l.source(recv.End(), call.Fun.End()))
+		values[0] = slices.Concat(l.source(call.Pos(), recv.x.Pos()), values[0], l.source(recv.x.End(), call.Fun.End()))
 	}
 	return l.withOperands(call, values)
 }
@@ -321,7 +385,7 @@ func (l *lowerer) keep(e ast.Expr, c code) code {
 	if !takesType(e) {
 		return l.define(e, c)
 	}
-	typ := l.typeOf(e)
+	typ := l.typeNamed(e, e.Pos(), "cannot name the type of this operand of errdefer", "do the call in a function literal")
 	name := l.newName()
 	l.gen("var "+name+" ", e.Pos())
 	l.add(typ)
@@ -329,6 +393,32 @@ func (l *lowerer) keep(e ast.Expr, c code) code {
 	l.add(c)
 	l.gen("; ", e.End())
 	return l.ref(name, e)
+}
+
+// instance returns the x.M of e, if it is a generic method, and the code for its type
+// arguments, that Go needs when there is no call. Otherwise, the code is empty.
+func (l *lowerer) instance(e ast.Expr) (method ast.Expr, args string) {
+	sel, ok := withoutIndex(e).(*ast.SelectorExpr)
+	if !ok || l.types.Info.Selections[sel] == nil {
+		return e, ""
+	}
+	list := l.types.Info.Instances[sel.Sel].TypeArgs
+	if list.Len() == 0 {
+		return e, ""
+	}
+	return sel, "[" + strings.Join(l.typeTexts(slices.Collect(list.Types()), e.Pos()), ", ") + "]"
+}
+
+// withoutIndex returns the x of e if it has the form x[y], with the type arguments of x.
+func withoutIndex(e ast.Expr) ast.Expr {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.IndexExpr:
+		return ast.Unparen(x.X)
+	case *ast.IndexListExpr:
+		return ast.Unparen(x.X)
+	default:
+		return x
+	}
 }
 
 // takesType reports whether the type of e may be that of the parameter it is for, and not
@@ -349,22 +439,57 @@ func takesType(e ast.Expr) bool {
 	return false
 }
 
-// receiver returns the x of call if it has the form x.M() and the method M gets the value
-// of x, or its address, whatever happens to other variables until the call; or nil. address
-// reports whether it needs the address of x, a variable.
-func (l *lowerer) receiver(call *ast.CallExpr) (x ast.Expr, address bool) {
-	fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+// A receiver is what a call with the form x.M(), where M is a method, needs of x.
+type receiver struct {
+	x       ast.Expr
+	settled bool // x is the same until the call
+	// Otherwise, what the method gets: op x path, where op can be "&" or "*", and path are
+	// the embedded fields up to the one that has the method.
+	op, path string
+}
+
+// receiver returns the one of call, or nil if it does not have that form. It is also nil if
+// the method is of an embedded field whose name cannot be in the code.
+func (l *lowerer) receiver(call *ast.CallExpr) *receiver {
+	fun, ok := withoutIndex(call.Fun).(*ast.SelectorExpr)
 	if !ok {
-		return nil, false
+		return nil
 	}
 	sel := l.types.Info.Selections[fun]
 	if sel == nil || sel.Kind() != types.MethodVal {
-		return nil, false
+		return nil
 	}
-	if through, twice := pointers(sel); twice || through && !hasPointerReceiver(sel) {
-		return nil, false // it gets something of what x points to
+
+	r := &receiver{x: fun.X}
+	t, named := sel.Recv(), true
+	before, twice := false, false // whether there is a pointer, or two, before the last type
+	for _, i := range sel.Index()[:len(sel.Index())-1] {
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			before, twice = true, before
+			t = p.Elem()
+		}
+		f := t.Underlying().(*types.Struct).Field(i)
+		named = named && (f.Exported() || f.Pkg() == l.types.Pkg)
+		r.path += "." + f.Name()
+		t = f.Type()
 	}
-	return fun.X, takesAddress(sel)
+	switch {
+	case !isPointer(t) && hasPointerReceiver(sel): // a variable
+		r.op = "&"
+		if before {
+			r.settled = !twice && l.isSettled(fun.X)
+		} else {
+			r.settled, r.path = l.isFixed(fun.X), ""
+		}
+	case isPointer(t) && !hasPointerReceiver(sel):
+		r.op = "*"
+	default:
+		r.settled = !before && l.isSettled(fun.X)
+	}
+	if !r.settled && r.path != "" && !named {
+		return nil
+	}
+	return r
 }
 
 // takesAddress reports whether sel, the x.M of a method, is for the address of x, which is
@@ -420,7 +545,7 @@ func (l *lowerer) isSettled(e ast.Expr) bool {
 		case *types.Func:
 			return true
 		case *types.Var:
-			return obj.Parent() != nil && obj.Parent() != l.types.Pkg.Scope() && !l.changing()[obj]
+			return obj.Parent() != nil && obj.Parent() != obj.Pkg().Scope() && !l.changing()[obj]
 		}
 	case *ast.SelectorExpr:
 		sel := info.Selections[e]
@@ -480,8 +605,9 @@ func (l *lowerer) isInstance(e ast.Expr) bool {
 func (l *lowerer) isFixed(e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.Ident:
-		_, ok := l.types.Info.Uses[e].(*types.Var)
-		return ok
+		v, ok := l.types.Info.Uses[e].(*types.Var)
+		l.changing()
+		return ok && !l.shared[v]
 	case *ast.SelectorExpr:
 		sel := l.types.Info.Selections[e]
 		if sel == nil { // a name of a package
@@ -496,6 +622,19 @@ func (l *lowerer) isFixed(e ast.Expr) bool {
 			return !twice && l.isSettled(e.X)
 		}
 		return l.isFixed(e.X)
+	}
+	return false
+}
+
+// hasElements reports whether the elements of a value of type t, if it has them, are part of
+// it: those of an array are, and those of a slice are not.
+func hasElements(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Underlying().(type) {
+	case *types.Array, *types.Interface: // a type parameter can be an array
+		return true
 	}
 	return false
 }
@@ -520,10 +659,8 @@ func (l *lowerer) changing() map[types.Object]bool {
 				change(e.X)
 			}
 		case *ast.IndexExpr:
-			if t := info.TypeOf(e.X); t != nil {
-				if _, ok := t.Underlying().(*types.Array); ok {
-					change(e.X)
-				}
+			if hasElements(info.TypeOf(e.X)) {
+				change(e.X)
 			}
 		}
 	}
@@ -532,12 +669,29 @@ func (l *lowerer) changing() map[types.Object]bool {
 			l.changed[info.Defs[id]] = true
 		}
 	}
-	// Until Go 1.22, all the iterations of a loop had the same variables.
+	results := func(list *ast.FieldList) { // a return statement gives them values
+		if list != nil {
+			for _, f := range list.List {
+				for _, id := range f.Names {
+					define(id)
+				}
+			}
+		}
+	}
+	// Until Go 1.22, all the iterations of a loop had the same variables. go vet does not
+	// like a function that has one of them, even if it is for its address.
 	v := l.types.Pkg.GoVersion()
 	if file := info.FileVersions[l.AST]; file != "" {
 		v = file
 	}
 	shared := v != "" && version.Compare(v, "go1.22") < 0
+	l.shared = make(map[types.Object]bool)
+	share := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && shared && info.Defs[id] != nil {
+			define(id)
+			l.shared[info.Defs[id]] = true
+		}
+	}
 	ast.Inspect(l.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
@@ -547,9 +701,9 @@ func (l *lowerer) changing() map[types.Object]bool {
 		case *ast.IncDecStmt:
 			change(n.X)
 		case *ast.ForStmt:
-			if s, ok := n.Init.(*ast.AssignStmt); ok && shared {
+			if s, ok := n.Init.(*ast.AssignStmt); ok {
 				for _, e := range s.Lhs {
-					define(e)
+					share(e)
 				}
 			}
 		case *ast.RangeStmt:
@@ -558,32 +712,24 @@ func (l *lowerer) changing() map[types.Object]bool {
 					continue
 				}
 				change(e)
-				if shared {
-					define(e)
-				}
+				share(e)
 			}
 		case *ast.UnaryExpr:
 			if n.Op == token.AND {
 				change(n.X)
 			}
 		case *ast.SliceExpr:
-			if t := info.TypeOf(n.X); t != nil {
-				if _, ok := t.Underlying().(*types.Array); ok {
-					change(n.X)
-				}
+			if hasElements(info.TypeOf(n.X)) {
+				change(n.X)
 			}
 		case *ast.SelectorExpr:
 			if sel := info.Selections[n]; sel != nil && sel.Kind() == types.MethodVal && takesAddress(sel) {
 				change(n.X)
 			}
-		case *ast.FuncType: // a return statement gives them values
-			if n.Results != nil {
-				for _, f := range n.Results.List {
-					for _, id := range f.Names {
-						define(id)
-					}
-				}
-			}
+		case *ast.FuncType:
+			results(n.Results)
+		case *ast.LambdaExpr:
+			results(n.Results)
 		}
 		return true
 	})

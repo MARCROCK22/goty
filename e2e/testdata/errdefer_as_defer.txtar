@@ -1,0 +1,160 @@
+# What the call needs is evaluated at the statement, as in a defer statement, and only that.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- other/other.go --
+package other
+
+import "fmt"
+
+type inner struct{ N int }
+
+func (i inner) Generic[X, Y any](x X, y Y) { fmt.Printf("%d %T %T\n", i.N, x, y) }
+func (i inner) Value()                     { fmt.Println("value", i.N) }
+func (i *inner) Pointer()                  { fmt.Println("pointer", i.N) }
+
+type Outer struct{ *inner }
+
+func New() *Outer { return &Outer{&inner{1}} }
+-- dot/dot.go --
+package dot
+
+import "fmt"
+
+var Global = 1
+var Print = func(s string) { fmt.Println("old", s) }
+
+func Set(n int) { Global, Print = n, func(s string) { fmt.Println("new", s) } }
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+
+	. "example.com/m/dot"
+	"example.com/m/other"
+)
+
+var E = errors.New("E")
+
+type closer string
+
+func (c closer) Close() error { fmt.Println("close", string(c)); return nil }
+
+type base struct{ n int }
+
+func (b base) show()               { fmt.Println("base", b.n) }
+func (b base) with[X any](x X)     { fmt.Printf("base %d %T\n", b.n, x) }
+func (b *base) two[X, Y any](x X, y Y) { fmt.Printf("base %d %T %T\n", b.n, x, y) }
+
+type conn struct {
+	mu sync.Mutex
+	io.Closer
+	*base
+}
+
+// The conn itself is not copied: somebody can be using its mutex.
+func parts(conns []conn) error {
+	c := &conns[0]
+	errdefer conns[0].Close()
+	errdefer conns[0].show()
+	errdefer conns[0].with(1)
+	errdefer conns[0].two[int8](1, "a")
+	errdefer c.Close()
+	errdefer c.with[string]("a")
+	conns[0].Closer = closer("another")
+	c.base.n = 2
+	c.base = &base{3}
+	return E
+}
+
+func take(f func(int, string)) { f(1, "a") }
+
+// The field that has the methods has no name here.
+func unnamed() error {
+	o := other.New()
+	errdefer o.Generic(1, "a")
+	errdefer o.Generic[int8](1, "a")
+	errdefer o.Value()
+	errdefer o.Pointer()
+	errdefer take(o.Generic)
+	errdefer take(o.Generic[int])
+	o.N = 2
+	*o = *other.New()
+	return E
+}
+
+func dots() error {
+	errdefer fmt.Println("global", Global)
+	errdefer Print("print")
+	Set(7)
+	return E
+}
+
+func arrays[A ~[3]int](a, b, c A, s []int) error {
+	errdefer fmt.Println(a, b[0], c, s)
+	a[0] = 9
+	b[0]++
+	x := c[:]
+	x[0] = 9
+	s[0] = 9
+	return E
+}
+
+func boom() string { panic("boom") }
+
+// With a panic in the context of a ?, the function does not return the error.
+func context() (int, error) {
+	defer func() { fmt.Println(recover()) }()
+	errdefer fmt.Println("not called")
+	n := fail()? $"reading {boom()}"
+	return n, nil
+}
+
+func fail() (int, error) { return 0, E }
+
+func main() {
+	fmt.Println(parts([]conn{{Closer: closer("first"), base: &base{1}}}))
+	fmt.Println(unnamed())
+	fmt.Println(dots())
+	fmt.Println(arrays([3]int{1, 2}, [3]int{3, 4}, [3]int{5, 6}, []int{7, 8}))
+	fmt.Println(context())
+	results := () (n int, e error) => {
+		errdefer fmt.Println("n is", n)
+		return 5, E
+	}
+	fmt.Println(results())
+	var typed func(int) error = n => { errdefer fmt.Println("typed", n); n++; return E }
+	fmt.Println(typed(1))
+}
+-- want/stdout --
+base 1 string
+close first
+base 2 int8 string
+base 1 int
+base 1
+close first
+E
+1 int string
+1 int string
+pointer 2
+value 1
+1 int8 string
+1 int string
+E
+old print
+global 1
+E
+[1 2 0] 3 [5 6 0] [9 8]
+E
+boom
+0 <nil>
+n is 0
+5 E
+typed 1
+E

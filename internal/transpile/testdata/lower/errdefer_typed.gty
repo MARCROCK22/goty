@@ -230,3 +230,75 @@ func errdefer(errdefer func(...int) func()) {
 	errdefer(1)()
 	errdefer()
 }
+
+type locked struct {
+	mu sync.Mutex
+	io.Closer
+	*base
+	next *locked
+}
+
+func (b base) generic[X any](x X)       {}
+func (b *base) convert[X, Y any](x X) Y { return *new(Y) }
+
+// Go evaluates only what the method gets, and not the rest of the struct.
+func parts(l *locked, list []locked, b *base) error {
+	errdefer list[0].Close()
+	errdefer list[0].value()
+	errdefer list[0].pointer()
+	errdefer l.next.mu.Unlock()
+	errdefer l.mu.Unlock()
+	errdefer l.next.base.generic(1)
+	errdefer l.generic("a")
+	errdefer b.generic[int8](1)
+	errdefer b.convert[int, string](1)
+	errdefer list[0].convert[string, int]("a")
+	return nil
+}
+
+// The results of a function change when it returns.
+func results() {
+	var f func(int) error = n => {
+		errdefer println(n)
+		return nil
+	}
+	g := () (n int, e error) => {
+		errdefer println(n)
+		return 5, nil
+	}
+	_, _ = f, g
+}
+
+func arrays[A ~[3]int](a, b A, s []int) error {
+	errdefer println(a[0], b[0], s[0], len(b))
+	a[0] = 1
+	s[0] = 1
+	c := b[:]
+	c[0] = 1
+	return nil
+}
+
+// The function does not return the error if the context panics.
+func contexts(path string, b base, p *locked) error {
+	errdefer println(path)
+	f := os.Open(path)? $"opening {path} of {b.n}"
+	os.Remove(path)? $"removing {p.next}"
+	if path != "" {
+		f = os.Open(path)? f.Name()
+	}
+	_ = f
+	return nil
+}
+
+func otherContext(path string, p *locked) error {
+	errdefer println(path)
+	f := os.Open(path)? $"opening {p.next}"
+	return f.Close()
+}
+
+func comments(f *os.File) error {
+	errdefer /* 1 */ func /* 2 */ ( /* 3 */ ) /* 4 */ { // 5
+		f.Close() // 6
+	} /* 7 */ ( /* 8 */ ) // 9
+	return nil
+}
