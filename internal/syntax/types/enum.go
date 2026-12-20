@@ -140,7 +140,19 @@ func (v *Variant) Params() []string   { return v.params }
 func (v *Variant) Fields() []string { return v.fields }
 
 // String returns the variant as in an expression: Level.Warn.
-func (v *Variant) String() string { return v.enum.obj.name + "." + v.Name() }
+func (v *Variant) String() string { return variantString(v, nil) }
+
+// variantString returns the code for the variant v where the names of the packages
+// are those that qf says, or with none if it is nil.
+func variantString(v *Variant, qf Qualifier) string {
+	name := v.enum.obj.name + "." + v.Name()
+	if qf != nil {
+		if pkg := qf(v.enum.obj.pkg); pkg != "" {
+			return pkg + "." + name
+		}
+	}
+	return name
+}
 
 func (m *EnumMethod) Func() *Func  { return m.fun }
 func (m *EnumMethod) Name() string { return m.name }
@@ -906,11 +918,11 @@ func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Va
 	}
 	switch {
 	case call == nil && want > 0:
-		check.errorf(e, WrongArgCount, "%s needs its data: %s", v, v.usage())
+		check.errorf(e, WrongArgCount, "%s needs its data: %s", v, check.variantUsage(v))
 	case call != nil && want == 0:
 		check.errorf(inNode(call, call.Lparen), WrongArgCount, "%s has no data: write it without ()", v)
 	case len(args) > want, len(args) < want && call.Names == nil:
-		check.errorf(at, WrongArgCount, "wrong number of data for %s: have %d, want %d, as in %s", v, len(args), want, v.usage())
+		check.errorf(at, WrongArgCount, "wrong number of data for %s: have %d, want %d, as in %s", v, len(args), want, check.variantUsage(v))
 	case call != nil && hasDots(call):
 		check.errorf(inNode(call, call.Ellipsis), NonVariadicDotDotDot, "cannot use ... in %s", v)
 	default:
@@ -947,15 +959,13 @@ func (check *Checker) variantExpr(x *operand, e ast.Expr, name *ast.Ident, v *Va
 	x.invalidate()
 }
 
-// usage returns the variant with the names of its data.
-func (v *Variant) usage() string { return v.enum.obj.name + "." + v.Pattern() }
-
-// Pattern returns the pattern for the variant that gives its data their names.
-func (v *Variant) Pattern() string {
-	if len(v.params) == 0 {
-		return v.Name()
+// variantUsage returns the code for the variant v, with the names of its data.
+func (check *Checker) variantUsage(v *Variant) string {
+	data := ""
+	if len(v.params) > 0 {
+		data = "(" + strings.Join(v.params, ", ") + ")"
 	}
-	return v.Name() + "(" + strings.Join(v.params, ", ") + ")"
+	return check.sprintf("%s", v) + data
 }
 
 // variantType returns the type of the variant v of T, an enum with data.

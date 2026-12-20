@@ -159,12 +159,13 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		if m.isVariable(p, x) {
 			return m.variable(p, p, x.varType(), x.valid)
 		}
-		if v := x.variant(p.Name); v != nil {
-			return m.variantPattern(p, p, v, nil, x)
-		}
 		switch check.lookup(p.Name).(type) {
 		case *Const, *Nil:
 		default:
+			if v := x.variant(p.Name); v != nil {
+				m.needsEnum(p, v)
+				return m.variantPattern(p, p, v, nil, x)
+			}
 			if x.enum != nil {
 				return m.noVariant(p, x)
 			}
@@ -200,12 +201,27 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			return m.variable(p, v.Name, typs[0], x.valid)
 		}
 		inner := ast.Unparen(p)
-		if call, ok := inner.(*ast.CallExpr); ok {
+		call, _ := inner.(*ast.CallExpr)
+		if call != nil {
 			inner = call.Fun
 		}
-		if name, ok := inner.(*ast.Ident); ok && x.variant(name.Name) != nil && check.lookup(name.Name) == nil {
+		var v *Variant
+		switch inner := inner.(type) {
+		case *ast.Ident:
+			if v = x.variant(inner.Name); v != nil {
+				if _, isConst := check.lookup(inner.Name).(*Const); isConst {
+					break
+				}
+				return m.pattern(ast.Unparen(p), x) // it needs its enum
+			}
+		case *ast.SelectorExpr:
+			if v = check.variantOf(inner); v != nil && !v.enum.HasData() {
+				v = nil // a constant can be in them
+			}
+		}
+		if v != nil {
 			check.error(p, InvalidPattern, "a variant in a pattern cannot be in parentheses")
-			if call, ok := ast.Unparen(p).(*ast.CallExpr); ok {
+			if call != nil {
 				m.data(call.Args, nil, nil)
 			}
 			return nil
@@ -215,6 +231,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		switch fun := p.Fun.(type) {
 		case *ast.Ident:
 			if v := x.variant(fun.Name); v != nil {
+				m.needsEnum(fun, v)
 				return m.variantPattern(p, fun, v, p, x)
 			}
 			if (x.enum != nil || !x.valid) && check.lookup(fun.Name) == nil && token.IsExported(fun.Name) {
@@ -286,6 +303,12 @@ func hasVariables(p ast.Expr) bool {
 	return false
 }
 
+// needsEnum reports that the name of the variant v is alone. The pattern is that
+// variant anyway, so that there are no other errors because of it.
+func (m *matcher) needsEnum(name *ast.Ident, v *Variant) {
+	m.check.errorf(name, InvalidPattern, "%s needs its enum: %s", name.Name, v)
+}
+
 // noVariant reports that the enum of x does not have the variant name.
 func (m *matcher) noVariant(name *ast.Ident, x *subject) *values {
 	m.check.errorf(name, MissingFieldOrMethod, "enum %s has no variant %s", x.enum.obj.name, name.Name)
@@ -329,7 +352,7 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 	}
 
 	if call != nil && call.Names != nil {
-		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", v.usage()))
+		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", check.variantUsage(v)))
 		m.data(call.Args, nil, nil)
 		return nil
 	}
@@ -347,7 +370,7 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 	vals := &values{expr: p, kind: VariantPattern, variant: v}
 	if call != nil {
 		if len(call.Args) != len(v.params) {
-			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(call.Args), v.usage())
+			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(call.Args), check.variantUsage(v))
 			m.data(call.Args, nil, nil)
 			return nil
 		}
@@ -554,13 +577,35 @@ func (v *values) have(w *values) bool {
 	return true
 }
 
-// String returns v as a pattern, with a variant alone if its data can be
-// anything and no pattern has only a part of them.
-func (v *values) String() string { return v.pattern(false) }
+// A MissingPattern is a pattern for some values that have no arm.
+type MissingPattern struct{ values *values }
 
-// pattern returns v as a pattern. If full is set, all the variants have their
-// data.
-func (v *values) pattern(full bool) string {
+// Text returns the code for the pattern where the names of the packages are those
+// that qf says.
+func (p MissingPattern) Text(qf Qualifier) string { return p.values.pattern(true, qf) }
+
+// Enums returns the enums whose names are in the pattern.
+func (p MissingPattern) Enums() (list []*Enum) {
+	var visit func(v *values)
+	visit = func(v *values) {
+		if v.variant != nil {
+			list = append(list, v.variant.enum)
+		}
+		for _, d := range v.data {
+			visit(d)
+		}
+	}
+	visit(p.values)
+	return list
+}
+
+// String returns v as a pattern without the names of packages.
+func (v *values) String() string { return v.pattern(false, nil) }
+
+// pattern returns v as a pattern, where the names of the packages are those that
+// qf says. A variant is alone if its data can be anything and no pattern has only
+// a part of them, but if full is set, all the variants have their data.
+func (v *values) pattern(full bool, qf Qualifier) string {
 	switch {
 	case v.any():
 		return "_"
@@ -575,14 +620,14 @@ func (v *values) pattern(full bool) string {
 	for i := range data {
 		data[i] = "_"
 		if v.data != nil {
-			data[i] = v.data[i].pattern(full)
+			data[i] = v.data[i].pattern(full, qf)
 			same = same && v.data[i].any()
 		}
 	}
 	if len(data) == 0 || same && !full && !v.part {
-		return v.variant.Name()
+		return variantString(v.variant, qf)
 	}
-	return v.variant.Name() + "(" + strings.Join(data, ", ") + ")"
+	return variantString(v.variant, qf) + "(" + strings.Join(data, ", ") + ")"
 }
 
 // exhaustive checks that every value has an arm.
@@ -610,15 +655,16 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	}
 	if enum := m.x.enum; enum != nil && enum.flag {
 		if check.Missing != nil {
-			check.Missing[e] = []string{"_"}
+			check.Missing[e] = []MissingPattern{{anyValue}}
 		}
 		check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing _, since a value of %s can have several flags", enum.obj.name)
 		return
 	}
-	var missing, patterns []string
+	var missing []string
+	var patterns []MissingPattern
 	for _, row := range found {
 		v := row[0]
-		name := v.String()
+		name := check.sprintf("%s", v)
 		for _, g := range m.guarded {
 			if m.x.enum != nil && !g.any() && g.have(v) {
 				name += " (without a guard)"
@@ -626,7 +672,7 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 			}
 		}
 		missing = append(missing, name)
-		patterns = append(patterns, v.pattern(true))
+		patterns = append(patterns, MissingPattern{v})
 	}
 	if s.more {
 		missing = append(missing, "...")

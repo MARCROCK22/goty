@@ -48,12 +48,27 @@ func (p *proxy) enumCompletions(m message) []any {
 		pattern, covered = true, place.covered(e, info, src.File.Pos(start))
 	}
 	var enum *types.Enum
-	if start > 0 && src.Src[start-1] == '.' {
-		enum = enumBefore(src.AST, info, src.File.Pos(start-1))
-	} else if pattern && place.typ != nil {
+	before := "" // what goes before the name of a variant
+	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	if pattern && place.typ != nil {
 		enum = types.EnumOf(place.typ)
 	}
-	if enum == nil {
+	if start > 0 && src.Src[start-1] == '.' {
+		dot := src.File.Pos(start - 1)
+		if e := enumBefore(src.AST, info, dot); e != nil {
+			enum = e
+		} else if enum != nil && isPackageBefore(src.AST, info, dot, enum.Obj().Pkg()) {
+			before = enum.Obj().Name() + "."
+		} else {
+			enum = nil
+		}
+	} else if enum != nil {
+		before = enum.Obj().Name() + "."
+		if name := names.name(enum.Obj().Pkg()); name != "" {
+			before = name + "." + before
+		}
+	}
+	if enum == nil || enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
 		return nil
 	}
 
@@ -63,18 +78,28 @@ func (p *proxy) enumCompletions(m message) []any {
 	}
 	enc := p.encoding()
 	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
+	imports, ok := names.edits(src)
+	if !ok {
+		return nil
+	}
+	var more []any // the edits for the imports
+	for _, e := range imports {
+		r := textRange{positionOf(src.Src, e.start, enc), positionOf(src.Src, e.end, enc)}
+		more = append(more, textEdit{Range: r, NewText: e.text})
+	}
 	var items []any
 	for i, v := range enum.Variants() {
 		if covered[v] {
 			continue
 		}
-		text, snippet := v.Name(), false
+		name := before + v.Name()
+		text, snippet := name, false
 		rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
 		if len(v.Params()) > 0 && !bytes.HasPrefix(rest, []byte("(")) {
-			text, snippet = p.withData(v, pattern)
+			text, snippet = p.withData(name, v.Params(), pattern)
 		}
 		item := map[string]any{
-			"label":            v.Name(),
+			"label":            name,
 			"kind":             20, // a member of an enum
 			"detail":           prefix + enum.Obj().Name() + "." + p.sourceOf(v.Decl()),
 			"sortText":         fmt.Sprintf(firstItems+"%05d", i),
@@ -83,6 +108,9 @@ func (p *proxy) enumCompletions(m message) []any {
 		}
 		if snippet {
 			item["insertTextFormat"] = 2
+		}
+		if more != nil {
+			item["additionalTextEdits"] = more
 		}
 		doc := v.Decl().Doc.Text()
 		if doc == "" {
@@ -96,22 +124,34 @@ func (p *proxy) enumCompletions(m message) []any {
 	return items
 }
 
-// withData returns the text to insert for a variant with data, in a pattern or
-// in an expression, and whether it is a snippet.
-func (p *proxy) withData(v *types.Variant, pattern bool) (text string, snippet bool) {
+// withData returns the text to insert for name, a variant with those data, in a
+// pattern or in an expression, and whether it is a snippet.
+func (p *proxy) withData(name string, data []string, pattern bool) (text string, snippet bool) {
 	switch {
 	case !p.features.snippets && pattern:
-		return v.Pattern(), false
+		return name + "(" + strings.Join(data, ", ") + ")", false
 	case !p.features.snippets:
-		return v.Name(), false
+		return name, false
 	case !pattern && !p.features.placeholders:
-		return v.Name() + "($1)", true
+		return name + "($1)", true
 	}
-	var data []string
-	for i, name := range v.Params() {
-		data = append(data, fmt.Sprintf("${%d:%s}", i+1, name))
+	var list []string
+	for i, d := range data {
+		list = append(list, fmt.Sprintf("${%d:%s}", i+1, d))
 	}
-	return v.Name() + "(" + strings.Join(data, ", ") + ")", true
+	return name + "(" + strings.Join(list, ", ") + ")", true
+}
+
+// isPackageBefore reports whether what is before the "." at dot is the name of pkg.
+func isPackageBefore(file *ast.File, info *transpile.Types, dot token.Pos, pkg *types.Package) (found bool) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && id.End() == dot {
+			name, _ := info.Info.Uses[id].(*types.PkgName)
+			found = name != nil && name.Imported() == pkg
+		}
+		return !found
+	})
+	return found
 }
 
 // enumBefore returns the enum whose name is before the "." at dot, or nil.

@@ -3,9 +3,11 @@ package lsp
 import (
 	"bytes"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -36,11 +38,35 @@ func matchHeader(file *ast.File, at token.Pos) (e *ast.MatchExpr, stmt bool) {
 	return e, stmt
 }
 
-// missingCases returns the edit that adds arms to e for the values that have
-// none, or nil if it has them all.
+// missingPatterns returns the code for the patterns of the arms that e needs, in a file
+// whose packages have those names.
+func missingPatterns(e *ast.MatchExpr, info *transpile.Types, names *packageNames) (list []string) {
+	rest := false
+	for _, p := range info.Info.Missing[e] {
+		if slices.ContainsFunc(p.Enums(), func(enum *types.Enum) bool {
+			return !enum.Obj().Exported() && enum.Obj().Pkg() != names.pkg
+		}) {
+			rest = true // only its package can name it
+			continue
+		}
+		list = append(list, p.Text(names.name))
+	}
+	if rest {
+		list = append(list, "_")
+	}
+	return list
+}
+
+// missingCases returns the edits that add arms to e for the values that have
+// none, and to the file the imports for them, or nil if it has them all.
 func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *transpile.Types) []offsetEdit {
-	missing := info.Info.Missing[e]
+	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	missing := missingPatterns(e, info, names)
 	if missing == nil || !e.Rbrace.IsValid() {
+		return nil
+	}
+	edits, ok := names.edits(src)
+	if !ok {
 		return nil
 	}
 	body := `panic("unimplemented")`
@@ -64,7 +90,7 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 			separator = ", "
 		}
 		at := open + 1 + len(bytes.TrimRight(src.Src[open+1:end], " \t"))
-		return []offsetEdit{{at, at, text.String()}}
+		return append(edits, offsetEdit{at, at, text.String()})
 	}
 
 	lineStart := bytes.LastIndexByte(src.Src[:end], '\n') + 1
@@ -87,5 +113,46 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 	if !ownLine {
 		text.WriteString(indent)
 	}
-	return []offsetEdit{{at, to, text.String()}}
+	return append(edits, offsetEdit{at, to, text.String()})
+}
+
+// needsEnum reports whether diag is the error of a variant without its enum.
+func needsEnum(diag diagnostic) bool {
+	return diag.Code == "InvalidPattern" && strings.Contains(diag.Message, " needs its enum: ")
+}
+
+// writeEnums returns the edits that write the enum before each variant of src that is
+// alone in a pattern, and the imports for them.
+func writeEnums(src *transpile.Source, info *transpile.Types) (edits []offsetEdit) {
+	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	ast.Inspect(src.AST, func(n ast.Node) bool {
+		e, ok := n.(ast.Expr)
+		if !ok {
+			return true
+		}
+		p := info.Info.Patterns[e]
+		if call, ok := e.(*ast.CallExpr); ok {
+			e = call.Fun
+		}
+		id, _ := e.(*ast.Ident)
+		if p == nil || p.Variant == nil || id == nil {
+			return true
+		}
+		enum := p.Variant.Enum().Obj()
+		if enum.Pkg() != info.Pkg && !enum.Exported() {
+			return true
+		}
+		before := enum.Name() + "."
+		if name := names.name(enum.Pkg()); name != "" {
+			before = name + "." + before
+		}
+		at := src.File.Offset(id.Pos())
+		edits = append(edits, offsetEdit{at, at, before})
+		return true
+	})
+	imports, ok := names.edits(src)
+	if !ok {
+		return nil
+	}
+	return append(imports, edits...)
 }

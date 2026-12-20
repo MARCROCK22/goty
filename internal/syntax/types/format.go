@@ -49,6 +49,10 @@ func sprintf(fset *token.FileSet, qf Qualifier, tpSubscripts bool, format string
 			arg = buf.String()
 		case Object:
 			arg = ObjectString(a, qf)
+		case *Variant: // goty:
+			arg = variantString(a, qf)
+		case *values: // goty:
+			arg = a.pattern(false, qf)
 		case Type:
 			var buf bytes.Buffer
 			w := newTypeWriter(&buf, qf)

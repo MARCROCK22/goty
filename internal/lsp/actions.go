@@ -116,6 +116,19 @@ func (p *proxy) ownActions(m message) {
 		if e, stmt := matchHeader(src.AST, start); e != nil {
 			add("Add the missing cases", "NonExhaustiveMatch", e.Match, func(t *transpile.Types) []offsetEdit { return missingCases(e, stmt, src, t) })
 		}
+		fixes := []json.RawMessage{}
+		for _, raw := range params.Context.Diagnostics {
+			var diag diagnostic
+			if json.Unmarshal(raw, &diag) == nil && needsEnum(diag) {
+				fixes = append(fixes, raw)
+			}
+		}
+		if len(fixes) > 0 {
+			possible = append(possible, ownAction{
+				map[string]any{"title": "Write the enum before its variants", "kind": casesKind, "diagnostics": fixes, "isPreferred": true},
+				func(t *transpile.Types) []offsetEdit { return writeEnums(src, t) },
+			})
+		}
 		if lit := literalAt(src.AST, start); lit != nil {
 			add("Add the required fields", "InvalidStructLit", lit.Pos(), func(t *transpile.Types) []offsetEdit { return missingFields(lit, src, t) })
 		}
