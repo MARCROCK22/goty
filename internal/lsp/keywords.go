@@ -164,6 +164,33 @@ func inBody(file *ast.File, at token.Pos) bool {
 	})
 }
 
+// returnsError reports whether the last result of the function around at is an error, as far
+// as the source says it: what a lambda returns is not there.
+func returnsError(file *ast.File, at token.Pos) bool {
+	is := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		var typ *ast.FuncType
+		var body *ast.BlockStmt
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			typ, body = n.Type, n.Body
+		case *ast.FuncLit:
+			typ, body = n.Type, n.Body
+		case *ast.LambdaExpr:
+			body = n.Body
+		}
+		if body == nil || at <= body.Lbrace || at > body.End() {
+			return true
+		}
+		if is = typ == nil; typ != nil && typ.Results.NumFields() > 0 {
+			id, ok := typ.Results.List[len(typ.Results.List)-1].Type.(*ast.Ident)
+			is = ok && id.Name == "error"
+		}
+		return true
+	})
+	return is
+}
+
 // A foundKeyword is a word that can be at a place of a source.
 type foundKeyword struct {
 	keyword
@@ -234,6 +261,9 @@ func keywordsAt(filename string, source *transpile.Source, start, end int, prefi
 			return !hasNone(n, at)
 		})
 		if found == nil || unlikely && k.name != "is" || isWrongAt(tree.Err, start) {
+			continue
+		}
+		if k.name == "errdefer" && !returnsError(tree.AST, at) {
 			continue
 		}
 		f := foundKeyword{keyword: k, unlikely: unlikely}
