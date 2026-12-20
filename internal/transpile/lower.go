@@ -375,9 +375,9 @@ func (l *lowerer) define(e ast.Expr, c code) code {
 	return l.ref(name, e)
 }
 
-// defineTyped is define for a value that can be of a type other than the one of c by itself.
-func (l *lowerer) defineTyped(e ast.Expr, c code) code {
-	typ, name := l.typeOf(e), l.newName()
+// defineTyped is define for a value whose type, typ, can be other than the one of c by itself.
+func (l *lowerer) defineTyped(e ast.Expr, typ, c code) code {
+	name := l.newName()
 	l.gen("var "+name+" ", e.Pos())
 	l.add(typ)
 	l.gen(" = ", e.Pos())

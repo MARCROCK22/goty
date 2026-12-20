@@ -37,16 +37,18 @@ func (check *Checker) inList(x *operand, list *ast.ListExpr) {
 	for i, e := range list.Elts {
 		check.expr(nil, &values[i], e)
 	}
-	// An untyped x takes the type of the first one that has a type.
+	// An untyped x takes the type of the first one that has a type. An interface can have any.
 	for i := range values {
-		if v := &values[i]; x.isValid() && isUntyped(x.typ()) && v.isValid() && isTyped(v.typ()) {
+		if v := &values[i]; x.isValid() && isUntyped(x.typ()) && v.isValid() && isTyped(v.typ()) && !isNonTypeParamInterface(v.typ()) {
 			y := *v
 			if check.matchTypes(x, &y); !x.isValid() {
 				return
 			}
 		}
 	}
-	check.assignment(x, nil, leftOfIn)
+	if !x.isNil() || check.openExprOf(x.expr) != nil {
+		check.assignment(x, nil, leftOfIn)
+	}
 	valid := x.isValid()
 	for i := range values {
 		v := &values[i]
@@ -106,6 +108,8 @@ func (check *Checker) inValue(x *operand, e *ast.InExpr) {
 	case elem != nil:
 	case allString(y.typ()):
 		check.errorf(&y, UndefinedOp, "cannot use in with %s: to look for something in a string, use package strings", &y)
+	case isTypeParam(y.typ()):
+		check.errorf(&y, UndefinedOp, "cannot use in with %s: the types that it can be do not have the same map, slice or array under them", &y)
 	default:
 		check.errorf(&y, UndefinedOp, "cannot use in with %s: it is not a list, a map, a slice or an array", &y)
 	}

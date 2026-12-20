@@ -447,7 +447,7 @@ func (l *lowerer) asked(e ast.Expr) code {
 			l.gen("var "+name+" "+text+"; _, "+name+" = ", e.Pos())
 		}
 	}
-	if l.assignsOk(e, assign) {
+	if l.assignsOk(e, assign, "; ") {
 		return l.ref(name, e)
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())
@@ -467,8 +467,8 @@ func (l *lowerer) asked(e ast.Expr) code {
 
 // assignsOk writes an assignment whose second value is that of e, a condition with "is" or
 // "in", if there is one: a type assertion, or the element of a map. start writes what is before
-// the operand.
-func (l *lowerer) assignsOk(e ast.Expr, start func()) bool {
+// the operand, and end is what goes after the assignment.
+func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
 	switch e := e.(type) {
 	case *ast.InExpr:
 		if !l.inMap(e) {
@@ -477,7 +477,7 @@ func (l *lowerer) assignsOk(e ast.Expr, start func()) bool {
 		c := l.keyIndex(e)
 		start()
 		l.add(c)
-		l.gen("; ", e.End())
+		l.gen(end, e.End())
 		return true
 	case *ast.IsExpr:
 		if l.isComparison(e) || l.binds(e) || l.isNested(e.Pattern, l.types.Info.Patterns[e.Pattern]) {
@@ -492,7 +492,7 @@ func (l *lowerer) assignsOk(e ast.Expr, start func()) bool {
 		l.add(x)
 		l.gen(".(", e.Is)
 		m.typeCase(e.Pattern, r.tests[0].known)
-		l.gen("); ", e.End())
+		l.gen(")"+end, e.End())
 		m.useTypes(m.arms[0])
 		return true
 	}
@@ -516,7 +516,7 @@ func (l *lowerer) assignOk(s *ast.AssignStmt) bool {
 	return l.assignsOk(ast.Unparen(s.Rhs[0]), func() {
 		l.gen("_, ", s.Pos())
 		l.copy(s.Pos(), s.Rhs[0].Pos())
-	})
+	}, "")
 }
 
 // asserted returns x, the code for the value of the match expression, for a type

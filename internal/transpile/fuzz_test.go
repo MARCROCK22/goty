@@ -66,6 +66,7 @@ func FuzzTranslate(f *testing.F) {
 // addSeeds adds code with goty's syntax.
 func addSeeds(f *testing.F) {
 	for _, s := range []string{
+		"package p\nfunc f(x int, ok bool, xs []int) error { errdefer g(nope(nope)); ok = x in [g(nope), len(nope)] && nil in [g, xs] && 1 in [any(x), x]; _ = h()? in if ok { xs } else { nil }; return nil }\nfunc g(int) int\nfunc h() (int, error)\n",
 		"package p\nimport (\"strings\"; \"testing\")\nfunc f(t *testing.T, i int, s []string) { assert i == 1 && s == nil, $\"{none(s)}\"; assert strings.Contains(none, s[0]) || i == 2 }\n",
 		"package p\ntype T struct { a int = 1 `t` @[required]; b, c string @[a: 1, b]; U; *V @[x] }\ntype U struct { d = 2; e, f int = 3; g L = \"\" }\nvar t = []T{{}, {a: 1, \n}, {1, 2}}; var u = T{d: 1,}\n",
 		"package p\nimport \"math\"\nfunc f() { const n = 1; type T struct { a int = n + m; b float64 = math.Pi; c struct { d int = math.MaxInt8 } }; n := T{}; _ = struct { T; e int = 2 }{} ; switch { case true: type W struct { x int = n } } }\nconst m = 1\n",

@@ -1,0 +1,26 @@
+# The type of an operand of in has no name in the file.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- other/other.go --
+package other
+
+type hidden int
+
+const Max hidden = 3
+
+var List []hidden
+-- m.gty --
+package m
+
+import "example.com/m/other"
+
+func f(v any, n int) bool {
+	return 1 in [other.Max, v] || 1<<n in [other.Max, 2]
+}
+-- want/stderr --
+# example.com/m
+./m.gty:6:9: cannot name the type of this operand of in, example.com/m/other.hidden: hidden is not exported by package example.com/m/other; use ==
