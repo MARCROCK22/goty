@@ -2041,6 +2041,10 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 			x = p.parseIs(x)
 			continue
 		}
+		if p.isIn() && prec1 <= isPrec { // goty:
+			x = p.parseIn(x)
+			continue
+		}
 		op, oprec := p.tokPrec()
 		if oprec < prec1 {
 			return x
@@ -2118,7 +2122,11 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 	}
 
 	if len(x) > 1 {
-		p.errorExpected(x[0].Pos(), "1 expression")
+		if in, ok := x[len(x)-1].(*ast.InExpr); ok && mode == rangeOk { // goty:
+			p.error(in.In, "expected range clause (to loop over values, use for i, x := range)")
+		} else {
+			p.errorExpected(x[0].Pos(), "1 expression")
+		}
 		// continue with first expression
 	}
 

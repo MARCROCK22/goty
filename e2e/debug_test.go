@@ -329,6 +329,39 @@ func Test(t *testing.T) {
 	}
 }
 
+// TestDebugIn steps through conditions with in: each one is a line, or the lines of its
+// values, where the steps go back as in an || operation of Go.
+func TestDebugIn(t *testing.T) {
+	out := debug(t, "break main.main", "continue", "next 14", "print known", "next 1", "continue")(`package main
+
+func double(n int) int { return n * 2 }
+
+func main() {
+	n, ns, ages := 2, []int{1, 2}, map[string]int{"ana": 1}
+	if n in [1, 2] {
+		println("a")
+	}
+	if n in ns && "bo" in ages {
+		println("b")
+	}
+	for n in ns { n++ }
+	known := "ana" in ages
+	if double(n) in [
+		5,
+		6,
+	] {
+		println(known)
+	}
+	known = "bo" in ages || n in [4]
+	println(known)
+}
+`)
+	checkSteps(t, out, "main", "5 6 7 8 10 13 14 15 16 17 15 17 19 21 22 23")
+	if !strings.Contains(out, "\ntrue\n") || strings.Contains(out, "could not find symbol") {
+		t.Errorf("no value of known:\n%s", out)
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {

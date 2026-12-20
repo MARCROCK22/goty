@@ -3,6 +3,7 @@ package transpile
 import (
 	"bytes"
 	"go/token"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ import (
 //	}
 
 const assertWord = "assert"
+
+// adviceForAssert says what to do when the type of an operand has no name.
+const adviceForAssert = "assign the condition to a variable before"
 
 // An assertion is an assert statement while its code is written.
 type assertion struct {
@@ -207,6 +211,8 @@ func (l *lowerer) isSimpleAssert(s ast.Stmt) bool {
 			return false
 		case *ast.IsExpr:
 			simple = simple && l.isComparison(n)
+		case *ast.InExpr:
+			simple = simple && !l.inMoves(n)
 		case *ast.BinaryExpr: // see shiftsConstant
 			simple = simple && n.Op != token.SHL && n.Op != token.SHR
 		}
@@ -317,7 +323,7 @@ func (a *assertion) check(e ast.Expr, want bool) {
 	for i, o := range claims {
 		var c code
 		var shown []shownValue
-		later := a.messageChanges() || slices.ContainsFunc(claims[i+1:], func(o claim) bool { return a.canChange(o.e) })
+		later := a.messageChanges() || slices.ContainsFunc(claims[i+1:], a.claimChanges)
 		a.had = nil
 		for _, v := range values {
 			if v.when == changes || v.same {
@@ -325,7 +331,7 @@ func (a *assertion) check(e ast.Expr, want bool) {
 			}
 		}
 		before := a.capture(func() { c, shown = a.failure(o, holding, later) })
-		if !o.want {
+		if o.value == nil && !o.want {
 			holding = append(holding, o.e)
 		}
 		for i := range shown {
@@ -333,16 +339,19 @@ func (a *assertion) check(e ast.Expr, want bool) {
 				shown[i].when = changes
 			}
 		}
-		if a.canChange(o.e) {
+		if a.claimChanges(o) {
 			changes++
 		}
 		if len(c) == 0 { // the others say it already
 			continue
 		}
-		if !o.want && len(claims) > 1 && isOr(o.e) && !isName(c) {
+		if !o.want && len(claims) > 1 && isOr(ast.Unparen(o.e)) && !isName(c) {
 			c = slices.Concat(gen("(", a.offset(o.e.Pos())), c, gen(")", a.offset(o.e.End())))
 		}
 		at := o.e.Pos()
+		if o.value != nil && i > 0 && claims[i-1].e == o.e {
+			at = o.value.Pos()
+		}
 		if len(before) > 0 && i > 0 {
 			a.gen("if ", at)
 			a.add(conds)
@@ -380,10 +389,21 @@ func (a *assertion) isBareBool(e ast.Expr) bool {
 	return ok && a.types.Info.Uses[id].Parent() == types.Universe
 }
 
-// A claim is one of the conditions of an || operation: e, which has to be want.
+// A claim is one of the conditions of an || operation: e, which has to be want. If e is an
+// "in" with a list that has to be true, there is one for each value of it.
 type claim struct {
-	e    ast.Expr
-	want bool
+	e     ast.Expr
+	want  bool
+	value ast.Expr // the one that e is compared with; or nil
+}
+
+// claimChanges is canChange for what o evaluates.
+func (a *assertion) claimChanges(o claim) bool {
+	if o.value == nil {
+		return a.canChange(o.e)
+	}
+	in := o.e.(*ast.InExpr)
+	return a.canChange(o.value) || o.value == in.Y.(*ast.ListExpr).Elts[0] && a.canChange(in.X)
 }
 
 // claims returns the conditions, one of which has to hold for e to be want.
@@ -397,8 +417,16 @@ func (a *assertion) claims(e ast.Expr, want bool) []claim {
 		if (x.Op == token.LOR && want || x.Op == token.LAND && !want) && !a.binds(x) {
 			return append(a.claims(x.X, want), a.claims(x.Y, want)...)
 		}
+	case *ast.InExpr:
+		if list, ok := x.Y.(*ast.ListExpr); ok && want {
+			var all []claim
+			for _, y := range list.Elts {
+				all = append(all, claim{x, true, y})
+			}
+			return all
+		}
 	}
-	return []claim{{e, want}}
+	return []claim{{e, want, nil}}
 }
 
 // opposite has the operators of the comparisons that are true when others are false.
@@ -422,8 +450,11 @@ func (l *lowerer) canChange(e ast.Expr) bool {
 			found = found || !l.isPure(n) && !l.onlyReads(n)
 		case *ast.StringExpr: // it can call methods of its values
 			found = found || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
-				t := l.types.Info.TypeOf(v.X) // nil if there is an error
-				if t == nil {
+				if l.types == nil {
+					return true
+				}
+				t := l.types.Info.TypeOf(v.X)
+				if t == nil { // there is an error
 					return true
 				}
 				_, isBasic := t.Underlying().(*types.Basic)
@@ -447,7 +478,7 @@ func (l *lowerer) onlyReads(e *ast.CallExpr) bool {
 		return false
 	}
 	x, ok := sel.X.(*ast.Ident)
-	if !ok {
+	if !ok || l.types == nil {
 		return false
 	}
 	name, ok := l.types.Info.Uses[x].(*types.PkgName)
@@ -487,17 +518,14 @@ func (a *assertion) messageChanges() bool {
 	return a.stmt.Message != nil && a.canChange(a.stmt.Message)
 }
 
-// isOr reports whether e is an || operation.
-func isOr(e ast.Expr) bool {
-	x, ok := ast.Unparen(e).(*ast.BinaryExpr)
-	return ok && x.Op == token.LOR
-}
-
 // failure returns the code for the condition that is true when o.e is not o.want, for the
 // header of an if statement, and the values to show then. It writes the statements that
 // must run before. The conditions of before hold there, and the code is empty if they say
 // that too. later tells whether something can change the values before the test shows them.
 func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, values []shownValue) {
+	if o.value != nil {
+		return a.isOther(o.e.(*ast.InExpr), o.value, later)
+	}
 	e := ast.Unparen(o.e)
 	a.comments(e.Pos())
 	a.done = e.End()
@@ -541,6 +569,8 @@ func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, val
 			op = token.NEQ
 		}
 		return a.comparison(x, a.inHeader(x.X, codes[0]), op), values
+	case *ast.InExpr:
+		return a.isIn(x, o.want, later)
 	case *ast.CallExpr:
 		if a.types.Info.Types[ast.Unparen(x.Fun)].IsType() || a.changesOperand(x) {
 			break
@@ -570,6 +600,80 @@ func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, val
 	return slices.Concat(gen("!(", a.offset(e.Pos())), c, gen(")", a.offset(e.End()))), values
 }
 
+// isOther returns the code for a comparison that is true if the left operand of e, an "in", is
+// not y, a value of its list, and the values to show then. It writes the statements that must
+// run before. The first one evaluates the operand.
+func (a *assertion) isOther(e *ast.InExpr, y ast.Expr, later bool) (code, []shownValue) {
+	list := e.Y.(*ast.ListExpr)
+	comparison := &ast.BinaryExpr{X: e.X, Op: token.EQL, Y: y}
+	var values []shownValue
+	isFirst := y == list.Elts[0]
+	if isFirst {
+		a.comments(e.Pos())
+		a.done = e.X.End()
+		values = a.leftOfIn(e, list, later || a.canChange(y))
+		a.compared(comparison, values, false)
+	}
+	a.comments(y.Pos())
+	a.done = y.End()
+	codes, more := a.operands([]ast.Expr{y}, 0, later)
+	a.compared(comparison, more, false)
+	x := a.evaluated[e.X]
+	if !isFirst {
+		x = x.repeat()
+	}
+	return slices.Concat(a.inHeader(e.X, a.leftOf(e.X, x, y)), gen(" != ", a.offset(y.Pos())), a.inHeader(y, a.inComparison(y, codes[0]))), append(values, more...)
+}
+
+// leftOfIn evaluates the left operand of e, and returns the value to show.
+func (a *assertion) leftOfIn(e *ast.InExpr, list *ast.ListExpr, later bool) []shownValue {
+	early := 0
+	if a.runs(e.X) {
+		early = 1
+	}
+	codes, values := a.operands([]ast.Expr{e.X}, early, later)
+	if !a.isShown(e.X) && !isName(codes[0]) && a.keepsLeft(e, list) {
+		codes[0] = a.keep(e.X, codes[0], "in", adviceForIn)
+	}
+	a.use(e.X, codes[0])
+	return values
+}
+
+// isIn returns the code for the condition that is true when e is not want, and the values to
+// show then. If it is a list, e must not be true. It writes the statements that must run before.
+func (a *assertion) isIn(e *ast.InExpr, want, later bool) (c code, values []shownValue) {
+	list, isList := e.Y.(*ast.ListExpr)
+	if isList {
+		values = a.leftOfIn(e, list, later || slices.ContainsFunc(list.Elts, a.canChange))
+		if !slices.ContainsFunc(list.Elts, a.runs) {
+			codes, more := a.operands(list.Elts, 0, later)
+			for i, y := range list.Elts {
+				a.use(y, codes[i])
+			}
+			values = append(values, more...)
+		}
+		a.compared(&ast.BinaryExpr{X: e.X, Y: list.Elts[0]}, values, true)
+		c, _ = a.inList(e, list)
+		return c, values
+	}
+	early := 0
+	if a.isLeftEarly(e) {
+		early = 1
+	}
+	codes, values := a.operands([]ast.Expr{e.X, e.Y}, early, later)
+	a.use(e.X, codes[0])
+	a.use(e.Y, codes[1])
+	if a.inMap(e) {
+		c = a.asked(e)
+	} else {
+		c = a.inElements(e)
+	}
+	if want {
+		c = append(gen("!", a.offset(e.Pos())), c...)
+	}
+	return c, values
+}
+
 // firstOperands returns the values to show of the first condition of e, an && or || operation:
 // the others may not be evaluated. It writes the statements that must run before.
 func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
@@ -583,7 +687,7 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 			}
 			a.use(x, codes[i])
 			for _, e := range append(path, x) {
-				a.changes[e], a.changes[ast.Unparen(e)] = true, true
+				a.change(e)
 			}
 		}
 		return values
@@ -610,6 +714,15 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 			}
 		case *ast.IsExpr:
 			return operands(x.X)
+		case *ast.InExpr:
+			list, ok := x.Y.(*ast.ListExpr)
+			if !ok {
+				return operands(x.X, x.Y)
+			}
+			later = later || slices.ContainsFunc(list.Elts, a.canChange)
+			values := operands(x.X)
+			a.compared(&ast.BinaryExpr{X: x.X, Y: list.Elts[0]}, values, false)
+			return values
 		}
 		return nil
 	}
@@ -671,7 +784,7 @@ func (a *assertion) call(x *ast.CallExpr) (code, []shownValue) {
 		// The method is for the variable, and not for a copy of it.
 		isMethod, a.skip = false, x.Fun
 		if a.isShown(fun.X) && !a.runs(fun.X) && !slices.Contains(a.had, a.oneLine(fun.X)) {
-			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X).repeat()))}
+			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X).repeat(), "assert", adviceForAssert))}
 		}
 	default:
 		list[0] = fun.X
@@ -705,15 +818,15 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		}
 		for _, e := range list[:i] { // they run before
 			if a.evaluated[e] == nil && !a.isLiteral(e) {
-				if c := a.evaluate(e); a.hasEffects(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
-					a.use(e, a.keep(e, c))
+				if c := a.evaluate(e); a.canChange(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
+					a.use(e, a.keep(e, c, "assert", adviceForAssert))
 				} else {
 					a.use(e, c)
 				}
 			}
 		}
 		a.use(x, a.evaluate(x))
-		a.changes[ast.Unparen(e)], a.changes[e] = true, true
+		a.change(e)
 	}
 	for i, e := range list {
 		if x := measured(e); a.isShown(e) && a.runs(e) && (x == nil || a.evaluated[x] == nil) {
@@ -727,7 +840,7 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		}
 		// The type of a shift depends on where it is, and &T{} is a new pointer in each place.
 		if !isName(codes[i]) && (later && !a.isSame(e, a.callsChange()) || shiftsConstant(a.types.Info, e) || isNewPointer(e)) {
-			codes[i] = a.keep(e, codes[i])
+			codes[i] = a.keep(e, codes[i], "assert", adviceForAssert)
 		}
 		values = append(values, a.shown(e, codes[i]))
 		if x := measured(e); x != nil {
@@ -743,7 +856,29 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 
 // use makes c the code for e, which is already evaluated.
 func (l *lowerer) use(e ast.Expr, c code) {
-	l.evaluated[e], l.evaluated[ast.Unparen(e)] = c, c
+	for e := range inParens(e) {
+		l.evaluated[e] = c
+	}
+}
+
+// change notes that the code of e is not the one of the source.
+func (l *lowerer) change(e ast.Expr) {
+	for e := range inParens(e) {
+		l.changes[e] = true
+	}
+}
+
+// inParens returns e, and what is in each of its parentheses.
+func inParens(e ast.Expr) iter.Seq[ast.Expr] {
+	return func(yield func(ast.Expr) bool) {
+		for yield(e) {
+			p, ok := e.(*ast.ParenExpr)
+			if !ok {
+				return
+			}
+			e = p.X
+		}
+	}
 }
 
 // shown returns how to show e, whose code is c.

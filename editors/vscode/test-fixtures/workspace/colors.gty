@@ -112,3 +112,12 @@ func opened(path string) (*server, error) {
 }
 
 func errdefer(errdefer int) { errdefer := errdefer; _ = errdefer }
+
+func roles(in int, all []string, seen map[int]bool) (n, in2 int) {
+	for "a" in all && in in [1, 2, n] { n++ }
+	if !(in in seen) && n in (seen) || all[0] in ["a"] { n = in * 2 }
+	in, n := in + 1, in
+	switch { case in > 2: goto in }
+in:
+	return in , n
+}

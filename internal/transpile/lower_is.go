@@ -93,14 +93,29 @@ func conditions(e ast.Expr) []ast.Expr {
 		}
 	case *ast.IsExpr:
 		return []ast.Expr{x}
+	case *ast.InExpr:
+		if _, isList := x.Y.(*ast.ListExpr); !isList { // the code for a list needs the parentheses
+			return []ast.Expr{x}
+		}
 	}
 	return []ast.Expr{e}
 }
 
-// asserts reports whether e is an "is" that is not a comparison.
+// asserts reports whether e is an "is" that is not a comparison, or an "in" that asks for a key
+// of a map or the opposite: its code goes in the header of an if statement, with a variable for
+// its value. In a reference translation, the second one is in a function, as any other
+// expression.
 func (l *lowerer) asserts(e ast.Expr) bool {
-	x, ok := ast.Unparen(e).(*ast.IsExpr)
-	return ok && !l.isComparison(x)
+	switch x := ast.Unparen(e).(type) {
+	case *ast.IsExpr:
+		return !l.isComparison(x)
+	case *ast.InExpr:
+		return l.mode != reference && l.inMap(x)
+	case *ast.UnaryExpr:
+		in, ok := ast.Unparen(x.X).(*ast.InExpr)
+		return ok && x.Op == token.NOT && l.mode != reference && l.inMap(in)
+	}
+	return false
 }
 
 // binds reports whether there are variables where e holds.
@@ -131,9 +146,11 @@ func isVars(e ast.Expr) []*ast.Ident {
 }
 
 // A step is an if statement of those for a condition: a type assertion, or more than
-// one if there are patterns in the pattern, and others after it; or only these.
+// one if there are patterns in the pattern, and others after it; or only these. What asks for
+// a key of a map is as a type assertion.
 type step struct {
-	is    *ast.IsExpr // or nil
+	is    ast.Expr       // an IsExpr or an InExpr; or nil
+	not   *ast.UnaryExpr // the operation with it, if it has to be false; or nil
 	conds []ast.Expr
 }
 
@@ -145,8 +162,11 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 		var s step
 		var vars []*ast.Ident
 		if l.asserts(list[0]) {
-			s.is, list = list[0].(*ast.IsExpr), list[1:]
-			vars = patternNames(s.is.Pattern)
+			s.is, list = ast.Unparen(list[0]), list[1:]
+			if x, ok := s.is.(*ast.UnaryExpr); ok {
+				s.is, s.not = ast.Unparen(x.X), x
+			}
+			vars = isVars(s.is)
 		}
 		for len(list) > 0 && !l.asserts(list[0]) {
 			c := list[0]
@@ -176,7 +196,7 @@ func (l *lowerer) isOne(steps []step) bool {
 			visit(d.Expr, d.known)
 		}
 	}
-	if e := steps[0].is; e != nil {
+	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern, l.types.Info.Patterns[e.Pattern])
 	}
 	return variants <= 1
@@ -219,7 +239,26 @@ func (l *lowerer) hold(steps []step, then func()) {
 		return
 	}
 
-	e := s.is
+	if in, ok := s.is.(*ast.InExpr); ok {
+		c, end, not := l.keyIndex(in), in.End(), ""
+		if s.not != nil {
+			end, not = s.not.End(), "!"
+			l.looseComments(s.not.OpPos+1, in.Pos())
+		}
+		l.comments(in.X.End(), in.In)
+		l.comments(in.In+token.Pos(len("in")), in.Y.Pos())
+		l.looseComments(in.End(), end)
+		ok := l.okName()
+		l.gen("if _, "+ok+" := ", in.Pos())
+		l.add(c)
+		l.gen("; "+not+ok, in.End())
+		and(0, end)
+		l.gen(" { ", end)
+		l.hold(steps[1:], then)
+		l.gen(" }", end)
+		return
+	}
+	e := s.is.(*ast.IsExpr)
 	m, r := l.isMatcher(e)
 	m.x = m.asserted(l.expr(e.X))
 	m.and = func() { and(0, e.End()) }
@@ -278,8 +317,11 @@ func (l *lowerer) takesMore(init ast.Stmt, cond ast.Expr, hasElse, hoists bool) 
 	if init != nil || hasElse && (l.mode == reference || !l.isOne(steps)) {
 		return true
 	}
-	if is := steps[0].is; is != nil {
+	switch is := steps[0].is.(type) {
+	case *ast.IsExpr:
 		return l.hoists[is.X]
+	case *ast.InExpr:
+		return l.hoists[is.X] || l.hoists[is.Y] || l.isLeftEarly(is)
 	}
 	return l.hoists[steps[0].conds[0]]
 }
@@ -390,32 +432,23 @@ func (l *lowerer) held(cond ast.Expr, b *ast.BlockStmt) {
 	l.stmts(b.List, b.Lbrace+1, end)
 }
 
-// asked returns the code for e, a condition with "is" that is not only comparisons,
-// as a variable. It writes the statements that must run before.
+// asked returns the code for e, a condition with "is" or "in" that is not only
+// comparisons, as a variable. It writes the statements that must run before.
 func (l *lowerer) asked(e ast.Expr) code {
 	e = ast.Unparen(e)
 	name := l.newName()
 	text, typ, set := l.condType(e)
 	list := conditions(e)
-	if is, ok := list[0].(*ast.IsExpr); ok && len(list) == 1 && !l.binds(is) && !l.isNested(is.Pattern, l.types.Info.Patterns[is.Pattern]) {
-		m, r := l.isMatcher(is)
-		if len(r.tests) == 1 && r.tests[0].isVariant() {
-			x := m.asserted(l.expr(is.X))
-			define := " := "
-			if types.Identical(typ, types.Typ[types.Bool]) {
-				l.gen("_, "+name, e.Pos())
-			} else {
-				l.gen("var "+name+" "+text+"; _, "+name, e.Pos())
-				define = " = "
-			}
-			l.gen(define, e.Pos())
-			l.add(x)
-			l.gen(".(", is.Is)
-			m.typeCase(is.Pattern, r.tests[0].known)
-			l.gen("); ", e.End())
-			m.useTypes(m.arms[0])
-			return l.ref(name, e)
+	// assign writes what is before the code for the second value of an assignment.
+	assign := func() {
+		if types.Identical(typ, types.Typ[types.Bool]) {
+			l.gen("_, "+name+" := ", e.Pos())
+		} else {
+			l.gen("var "+name+" "+text+"; _, "+name+" = ", e.Pos())
 		}
+	}
+	if l.assignsOk(e, assign, "; ") {
+		return l.ref(name, e)
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())
 	defer func(old ast.Expr) { l.moved = old }(l.moved)
@@ -432,15 +465,62 @@ func (l *lowerer) asked(e ast.Expr) code {
 	return l.ref(name, e)
 }
 
+// assignsOk writes an assignment whose second value is that of e, a condition with "is" or
+// "in", if there is one: a type assertion, or the element of a map. start writes what is before
+// the operand, and end is what goes after the assignment.
+func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
+	switch e := e.(type) {
+	case *ast.InExpr:
+		if !l.inMap(e) {
+			return false
+		}
+		c := l.keyIndex(e)
+		start()
+		l.add(c)
+		l.gen(end, e.End())
+		return true
+	case *ast.IsExpr:
+		if l.isComparison(e) || l.binds(e) || l.isNested(e.Pattern, l.types.Info.Patterns[e.Pattern]) {
+			return false
+		}
+		m, r := l.isMatcher(e)
+		if len(r.tests) != 1 || !r.tests[0].isVariant() {
+			return false
+		}
+		x := m.asserted(l.expr(e.X))
+		start()
+		l.add(x)
+		l.gen(".(", e.Is)
+		m.typeCase(e.Pattern, r.tests[0].known)
+		l.gen(")"+end, e.End())
+		m.useTypes(m.arms[0])
+		return true
+	}
+	return false
+}
+
+// assignOk writes the code for s, if the variable that gets its value can be the second one
+// of an assignment:
+//
+//	found := name in ages
+//
+//	_, found := ages[name]
+func (l *lowerer) assignOk(s *ast.AssignStmt) bool {
+	if len(s.Lhs) != 1 || len(s.Rhs) != 1 || s.Tok != token.DEFINE && s.Tok != token.ASSIGN || l.mode == reference {
+		return false
+	}
+	id, ok := s.Lhs[0].(*ast.Ident)
+	if !ok || id.Name == "_" || s.Tok == token.DEFINE && l.needTypes().Defs[id] == nil {
+		return false
+	}
+	return l.assignsOk(ast.Unparen(s.Rhs[0]), func() {
+		l.gen("_, ", s.Pos())
+		l.copy(s.Pos(), s.Rhs[0].Pos())
+	}, "")
+}
+
 // asserted returns x, the code for the value of the match expression, for a type
 // assertion: in the header of a statement, and before a dot.
 func (m *matcher) asserted(x code) code {
-	l := m.l
-	switch ast.Unparen(m.e.X).(type) {
-	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr:
-		if _, ok := m.e.X.(*ast.ParenExpr); !ok && !isName(x) {
-			x = slices.Concat(gen("(", l.offset(m.e.X.Pos())), x, gen(")", l.offset(m.e.X.End())))
-		}
-	}
-	return l.inHeader(m.e.X, x)
+	return m.l.inHeader(m.e.X, m.l.primary(m.e.X, x))
 }

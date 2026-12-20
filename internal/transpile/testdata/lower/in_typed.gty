@@ -1,0 +1,189 @@
+// Conditions that ask whether a value is one of others.
+package p
+
+import (
+	"os"
+	"strings"
+	"time"
+)
+
+enum Level { Low, High, Max }
+
+enum Shape { Circle(r float64), Empty }
+
+type point struct{ X, Y int }
+
+type user struct {
+	Name  string
+	Roles []string
+	Seen  map[string]bool
+	Next  *user
+}
+
+type (
+	names  []string
+	ages   map[string]int
+	id     int
+	isDone bool
+)
+
+func f(i int) int                  { return i }
+func list() []int                  { return nil }
+func find(s string) (*user, error) { return nil, nil }
+func use(x ...any)                 {}
+
+func lists(role string, n int, l Level, s Shape, p point, v any, err error, u *user, x float64) {
+	ok := role in ["admin", "owner"]
+	ok = role in ["admin"]
+	ok = n in [1, 2,]
+	ok = l in [Level.Low, Level.High]
+	ok = s in [Shape.Empty, Shape.Circle(2)]
+	ok = p in [point{1, 2}, point{X: n}]
+	ok = v in [1, "a", nil, n]
+	ok = err in [nil, os.ErrExist, os.ErrNotExist]
+	ok = u in [nil, u.Next]
+	ok = x in [1, 2.5]
+	ok = 1 in [n, f(1)]
+	ok = n+1 in [f(1)+1, n*2]
+	ok = u.Name in [role, u.Next.Name]
+	ok = u?.Next?.Name in ["a", "b"]
+	// The left operand runs once.
+	ok = f(1) in [1, 2]
+	ok = f(1) in [1]
+	ok = f(1)+1 in [f(2), f(3)]
+	ok = strings.ToLower(role) in ["a", "b", "c"]
+	// And those of the list, until one is equal.
+	ok = n in [1, if n > 1 { f(2) } else { 3 }, 4]
+	ok = n in [match n { 1 => 2, _ => f(3) }, 5]
+	ok = n in [u?.Age() ?? 0, 5]
+	use(ok, role in ["a", "b"], !(role in ["a"]), !(role in ["a", "b"]))
+}
+
+func (u *user) Age() int { return 1 }
+
+// An untyped left operand has the type of the first value with one that is not an interface.
+func untyped(n id, v any, err error, u *user, b isDone, i int) {
+	const c = 7
+	const typed id = 7
+	ok := c in [n, v]
+	ok = c in [v, n, 8]
+	ok = c in [v, 8]
+	ok = typed in [n, v]
+	ok = 7<<i in [n, v]
+	ok = i == 1 in [v, b]
+	ok = i in [1] in [v, b]
+	ok = nil in [err, u]
+	use(ok)
+}
+
+func oneLine(s Shape, m map[int]int) bool { ok := s is Circle; ok = 1 in m; return ok }
+
+func precedence(a, b int, ok bool) {
+	use(a in [1, 2] && ok, a in [1, 2] || ok, ok && a in [1] || b in [1, 2])
+	use(a in [1, 2] == ok, (a in [1, 2]) == ok, a|b in [1, 2], (a == b) in [true, ok], (a in [1, 2]) in [true])
+	use(a in [b, 1] && !(b in [a, 1, 2]) && (b in [3, 4]))
+}
+
+func maps(k string, m map[string]int, a ages, u *user, n int) (string, bool) {
+	if k in m { use(m[k]) }
+	if !(k in m) { m[k] = 1 }
+	if k in m && m[k] > 1 { use(1) } else { use(2) }
+	if n > 1 && k in m && !(k in a) { use(1) }
+	if k in m { use(1) } else if k in a { use(2) } else if n in [1, 2] { use(3) } else { use(4) }
+	if v := k + "a"; v in m { use(v) }
+	ok := k in m
+	ok = k in m && k in a
+	ok = k in m || k in a
+	ok = k + "b" in u.Seen && u.Seen[k]
+	ok = strings.ToLower(k) in u.Next.Seen
+	ok = k in (map[string]bool{"a": true})
+	ok = point{n, 1} in map[point]bool{{1, 2}: true}
+	ok = k in *(&m)
+	for k in m { k += "a" }
+	for !(k in m) { delete(m, k) }
+	for k in m && n > 1 { n-- }
+	switch {
+	case k in m: use(1)
+	case n in [1, 2], k in a: use(2, ok)
+	}
+	defer use(k in m)
+	return if k in m { "a" } else { "b" }, k in m
+}
+
+func elements(n int, ns []int, a [3]int, p *[3]int, vs []any, s names, u *user, d id, ts []time.Duration, fs []func() int, es []error) {
+	ok := n in ns
+	ok = !(n in ns)
+	ok = 1 in ns
+	ok = n in a
+	ok = n in p
+	ok = n in [3]int{1, 2, 3}
+	ok = n in []int{1, 2, 3}
+	ok = n in ns[1:]
+	ok = n in list()
+	ok = f(1) in list()
+	ok = f(n) in ns
+	ok = n in vs
+	ok = nil in vs
+	ok = "a" in vs
+	ok = "a" in s && u.Name in u.Roles
+	ok = 5 * time.Second in ts
+	ok = os.ErrExist in es
+	ok = d in [id(n), 3]
+	if n in ns { use(ok) }
+	for n in ns { n++ }
+}
+
+func comments(n int, ns []int, m map[int]int) bool {
+	ok := n /* a */ in /* b */ [ /* c */ 1 /* d */, /* e */ 2 /* f */ ] // g
+	ok = n in [
+		1, // one
+		// Not two.
+		3,
+	]
+	ok = n /* a */ in /* b */ ns /* c */
+	ok = n /* a */ in /* b */ m /* c */
+	if n /* a */ in /* b */ m /* c */ { // d
+		use(1)
+	}
+	if ! /* a */ ( /* b */ n in m /* c */) { use(1) }
+	return ok
+}
+
+func nested(n int, ns []int, m map[int]int, u *user) (string, error) {
+	has := (k int) => k in m
+	in := (k int) => k in ns || k in [1, 2]
+	use(has, in, in(1))
+	if find("a")?.Name in ["a", "b"] { use(1) }
+	if u?.Name in u?.Roles { use(2) }
+	x := match n {
+		k if k in m => 1
+		k if k in ns && k > 1 => 2
+		_ if n in [3, f(4)] => 3
+		_ => 4
+	}
+	use($"{n in ns} {n in [1, 2]} {n in m}", x)
+	go use(n in m)
+	var b isDone = n in m
+	b = n in [1, 2]
+	b = n in ns
+	use(b)
+	return "", nil
+}
+
+var everywhere = []int{1, 2}
+var isThere = 1 in everywhere && 1 in [1, 2] && 1 in map[int]bool{1: true}
+
+func generic[T comparable, S ~[]T, M ~map[T]int](x T, s S, m M, l []T) bool {
+	return x in s && x in m && x in l && x in [l[0], x]
+}
+
+// "in" is a name.
+func names_(in map[string]int, m []map[string]int) {
+	use("a" in in, in, in["a"])
+	for in := range m { use(in) }
+	for _, in := range m { use("b" in in) }
+	in = nil
+}
+
+// And the package can be a name too.
+func hidden(slices int, ns []int) bool { return slices in ns }

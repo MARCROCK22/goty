@@ -89,11 +89,13 @@ type lowerer struct {
 	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
 	uses     []ast.Expr              // the variants of enums, in the order of the source
 	defaults defaults
-	named    [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
-	bare     map[ast.Expr]bool // those that get their type from where they are
-	hiding   []string          // the names of the variables that the statement being written declares
+	ins      [][]ast.Node        // the nodes around the conditions with "in", and them
+	around   map[*ast.InExpr]int // the precedence of the operations that have them as operands
+	named    [][]ast.Node        // the nodes around the calls that have their arguments in another order, and them
+	bare     map[ast.Expr]bool   // those that get their type from where they are
+	hiding   []string            // the names of the variables that the statement being written declares
 	imports  []addedImport
-	fmtName  string                  // of the package that the strings with values use in an Editor translation
+	stdNames map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
 	aliases  []string                // declarations to add at the end of the file
 	// elsewhere has the imports that the file uses in other places than the types
@@ -162,6 +164,8 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
 		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
+		around:   make(map[*ast.InExpr]int),
+		stdNames: make(map[string]string),
 
 		testNames:   make(map[*types.Var]string),
 		hiddenTests: make(map[*ast.BlockStmt][]*types.Var),
@@ -370,6 +374,17 @@ func (l *lowerer) define(e ast.Expr, c code) code {
 	return l.ref(name, e)
 }
 
+// defineTyped is define for a value whose type, typ, can be other than the one of c by itself.
+func (l *lowerer) defineTyped(e ast.Expr, typ, c code) code {
+	name := l.newName()
+	l.gen("var "+name+" ", e.Pos())
+	l.add(typ)
+	l.gen(" = ", e.Pos())
+	l.add(c)
+	l.gen("; ", e.End())
+	return l.ref(name, e)
+}
+
 // Looking for the syntax to translate.
 
 // inspect fills in the maps of the lowerer.
@@ -490,6 +505,10 @@ func (l *lowerer) inspect() {
 			l.needTypes()
 			declare(patternNames(n.Pattern)...)
 			l.markAs(stack, l.mode != reference && !l.isComparison(n))
+		case *ast.InExpr:
+			l.needTypes()
+			l.around[n] = precAround(stack)
+			l.ins = append(l.ins, slices.Clone(stack))
 		case *ast.BlockStmt:
 			if l.blocks[n] {
 				funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
@@ -539,6 +558,7 @@ func (l *lowerer) inspect() {
 		return true
 	})
 	l.markNamed()
+	l.markIns()
 	for _, f := range labels {
 		f()
 	}

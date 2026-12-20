@@ -494,6 +494,9 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
 			return
 		}
+		if l.assignOk(s) {
+			return
+		}
 	}
 	if len(s.Lhs) == len(s.Rhs) {
 		switch s.Tok {
@@ -899,8 +902,15 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		return
 	}
 	if s.Cond != nil {
-		c := l.cond(s.Cond)
-		if isName(c) {
+		not, ok := s.Cond.(*ast.UnaryExpr)
+		if ok && not.Op == token.NOT {
+			if l.mode == Plain {
+				l.looseComments(not.OpPos+1, not.X.Pos())
+			}
+			c := l.inHeader(not.X, l.cond(not.X))
+			l.gen("if ", s.Cond.Pos())
+			l.add(c)
+		} else if c := l.cond(s.Cond); isName(c) {
 			l.gen("if !", s.Cond.Pos())
 			l.add(c)
 		} else {
@@ -1063,7 +1073,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 		v := l.inHeader(e, l.expr(e))
 		c := append(tag.repeat(), gen(" == ", l.offset(e.Pos()))...)
 		switch ast.Unparen(e).(type) {
-		case *ast.BinaryExpr, *ast.IsExpr:
+		case *ast.BinaryExpr, *ast.IsExpr, *ast.InExpr:
 			if !isName(v) {
 				c = append(c, gen("(", l.offset(e.Pos()))...)
 				v = append(v, gen(")", l.offset(e.End()))...)

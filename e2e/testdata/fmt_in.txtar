@@ -1,0 +1,47 @@
+# goty fmt writes in as an operator of Go, and its list as the arguments of a call.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func a(n int, name string, list []int, m map[string]int) {
+	ok:=n   in  [ 1,2 , 3,]
+	ok = n+1 in list&&!( name in m )
+	if (name in m) { }
+	ok = name in [
+	"a",// the first
+		"bcd", // the last
+	]
+	ok = n in [1,
+		2]||n in /* all */ list[ 1: ]
+	ok = ok in [ n*2+1 == 3,true ]
+	in := (x)=>x in list
+	_ = in(n)
+	switch { case n in [1,2],name in m: }
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+func a(n int, name string, list []int, m map[string]int) {
+	ok := n in [1, 2, 3]
+	ok = n+1 in list && !(name in m)
+	if name in m {
+	}
+	ok = name in [
+		"a",   // the first
+		"bcd", // the last
+	]
+	ok = n in [1,
+		2] || n in /* all */ list[1:]
+	ok = ok in [n*2+1 == 3, true]
+	in := (x) => x in list
+	_ = in(n)
+	switch {
+	case n in [1, 2], name in m:
+	}
+}

@@ -150,6 +150,7 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 	assert s is Circle
 	assert s is Empty
 	assert !(s is Circle)
+	assert !(!((Add(1, 2) == 3)) && s is Circle(r) && r > 1) // each call runs once
 	assert !(level is High)
 	assert s is Empty && level is High
 	assert level is High || s is Circle(_)

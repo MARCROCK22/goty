@@ -154,6 +154,14 @@ goty's own syntax, so far:
 	ready := state is Done || state is Failed
   ```
 
+- **`in`**, to ask whether a value is one of a list, a key of a map, or an element of a slice
+  or an array:
+
+  ```go
+	if role in ["admin", "owner"] && !(name in banned) { ... }
+	known := name in ages
+  ```
+
 - **Lambdas**: `slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))`,
   `(x int) int => x + 1` or `() => { ... }`.
 
@@ -179,7 +187,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [67 small programs](examples/README.md) that show each feature, in
+There are [70 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -206,7 +214,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`,
+`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`, `in`,
 `assert`, lambdas, calls of functions with default values and literals of structs that have
 them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its

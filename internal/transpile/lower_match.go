@@ -422,8 +422,8 @@ func (m *matcher) guard(a *matchArm, and bool) {
 	l := m.l
 	c := l.cond(a.Guard)
 	l.comments(a.If+2, a.Guard.Pos())
-	if b, ok := a.Guard.(*ast.BinaryExpr); ok && and && b.Op == token.LOR && !isName(c) {
-		c = slices.Concat(gen("(", l.offset(b.Pos())), c, gen(")", l.offset(b.End())))
+	if and && isOr(a.Guard) && !isName(c) {
+		c = slices.Concat(gen("(", l.offset(a.Guard.Pos())), c, gen(")", l.offset(a.Guard.End())))
 	}
 	l.add(c)
 }

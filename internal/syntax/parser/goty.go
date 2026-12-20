@@ -207,21 +207,24 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 // constraint of a type parameter: see noIs.
 func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && p.canBeIs() }
 
-// canBeIs reports whether "is" can be an operator here.
+// isIn is isIs for the operator "in".
+func (p *parser) isIn() bool { return p.tok == token.IDENT && p.lit == "in" && p.canBeIs() }
+
+// canBeIs reports whether "is" and "in" can be operators here.
 func (p *parser) canBeIs() bool { return p.noIs == 0 || p.noIs != p.exprLev }
 
 // startsIs reports whether the current token, where an expression can begin too, is the
-// operator "is": there is a name after it, on the same line.
+// operator "is" or "in": what comes after it, on the same line, cannot be after a name.
 func (p *parser) startsIs() bool {
-	if p.isIs() {
+	if p.isIs() || p.isIn() {
 		for tok := range p.ahead {
-			return tok == token.IDENT
+			return tok == token.IDENT || p.lit == "in" && (tok.IsLiteral() || tok == token.LBRACK || startsSubject[tok])
 		}
 	}
 	return false
 }
 
-// isPrec is the precedence of "is", that of the comparisons.
+// isPrec is the precedence of "is" and "in", that of the comparisons.
 const isPrec = 3
 
 // parseIs parses what follows x, the left operand of "is":
@@ -246,6 +249,106 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	default:
 		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
 	}
+	return e
+}
+
+// parseIn parses what follows x, the left operand of "in":
+//
+//	"in" ( List | Expression )
+func (p *parser) parseIn(x ast.Expr) *ast.InExpr {
+	if p.trace {
+		defer un(trace(p, "In"))
+	}
+
+	p.goty = true
+	e := &ast.InExpr{X: x, In: p.pos}
+	p.next()
+	switch {
+	case p.tok == token.LBRACK && p.startsList():
+		e.Y = p.parseInList()
+	case p.tok.IsLiteral() || p.tok == token.LPAREN || startsOperand[p.tok] || startsSubject[p.tok] || p.isString():
+		e.Y = p.parseBinaryExpr(nil, isPrec+1)
+	default:
+		p.errorExpected(p.pos, "list, map, slice or array after in")
+		e.Y = &ast.BadExpr{From: p.pos, To: p.pos}
+	}
+	return e
+}
+
+// startsList reports whether the current token, a "[" after "in", begins a list of values,
+// and not the type of a composite literal, as []int{1, 2}: no type can come after a list.
+func (p *parser) startsList() bool {
+	l := p.look()
+	depth := 0
+	for l.tok != token.EOF {
+		switch l.tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			depth++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			depth--
+		case token.COMMA:
+			if depth == 1 {
+				return true
+			}
+		}
+		if l.next(); depth == 0 {
+			break
+		}
+	}
+	switch l.tok {
+	case token.IDENT:
+		return l.lit == "is" || l.lit == "in"
+	case token.ARROW, token.CHAN, token.FUNC, token.INTERFACE, token.LBRACK, token.LPAREN, token.MAP, token.MUL, token.STRUCT:
+		return false
+	}
+	return true
+}
+
+// parseInList parses the values after "in":
+//
+//	List = "[" Expression { "," Expression } [ "," ] "]"
+//
+// If nothing closes it, somebody is writing it: it ends with the line.
+func (p *parser) parseInList() *ast.ListExpr {
+	if p.trace {
+		defer un(trace(p, "InList"))
+	}
+
+	e := &ast.ListExpr{Lbrack: p.pos}
+	isClosed := p.look().group()
+	// next goes to the next token, and reports whether it is in the list.
+	next := func() bool {
+		if l := p.look(); !isClosed {
+			if l.next(); l.tok == token.EOF || p.file.Line(l.pos) > p.file.Line(p.pos) {
+				if p.tok == token.COMMA {
+					e.Comma = p.pos
+				}
+				p.tok, p.lit = token.SEMICOLON, "\n"
+				return false
+			}
+		}
+		p.next()
+		return p.tok != token.RBRACK && p.tok != token.EOF
+	}
+
+	if isClosed { // otherwise, what comes after it can be a block
+		p.exprLev++
+		defer func() { p.exprLev-- }()
+	}
+	for next() {
+		e.Elts = append(e.Elts, p.parseRhs())
+		if p.tok != token.COMMA && !isClosed || !p.atComma("list", token.RBRACK) {
+			break
+		}
+	}
+	if !isClosed && p.tok != token.RBRACK {
+		p.errorExpected(p.pos, "']'")
+		return e
+	}
+	if len(e.Elts) == 0 && p.tok == token.RBRACK {
+		p.error(e.Lbrack, "the list after in is empty")
+	}
+	e.Rbrack = p.expectClosing(token.RBRACK, "list")
 	return e
 }
 
@@ -345,15 +448,19 @@ func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>"
 //
 // it looks for the arms.
 //
-// In match is Circle, it is a variable.
+// In match is Circle, and in match in list, it is a variable.
 func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
 	}
 	if l := p.look(); p.canBeIs() {
-		if l.next(); l.tok == token.IDENT && l.lit == "is" {
-			if l.next(); l.tok == token.IDENT {
+		if l.next(); l.tok == token.IDENT && (l.lit == "is" || l.lit == "in") {
+			isIn := l.lit == "in"
+			switch l.next(); {
+			case l.tok == token.IDENT, isIn && (l.tok.IsLiteral() || startsSubject[l.tok]):
 				return false
+			case isIn && (l.tok == token.LPAREN || startsOperand[l.tok]):
+				return p.armsFollow()
 			}
 		}
 	}
@@ -794,13 +901,14 @@ func (l *lookahead) skip() bool {
 type lookahead struct {
 	p        *parser
 	s        scanner.Scanner
+	pos      token.Pos
 	tok      token.Token
 	lit      string
 	valueEnd bool // as in the parser
 }
 
 func (p *parser) look() *lookahead {
-	return &lookahead{p, p.scanner, p.tok, p.lit, p.valueEnd}
+	return &lookahead{p, p.scanner, p.pos, p.tok, p.lit, p.valueEnd}
 }
 
 // next goes to the next token that is not a comment.
@@ -809,7 +917,7 @@ func (l *lookahead) next() {
 	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
 	for !l.valueEnd {
 		level := l.s.ValueLevel()
-		if _, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
+		if l.pos, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
 			l.tok, l.valueEnd = token.EOF, true
 		}
 		if l.tok != token.COMMENT {
@@ -1741,7 +1849,7 @@ func (p *parser) asserted(list []ast.Expr) ast.Stmt {
 		return nil
 	}
 	switch list[0].(type) {
-	case *ast.BinaryExpr, *ast.IsExpr, *ast.CoalesceExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.TypeAssertExpr:
+	case *ast.BinaryExpr, *ast.IsExpr, *ast.InExpr, *ast.CoalesceExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.TypeAssertExpr:
 	default:
 		if len(list) == 1 {
 			return nil
@@ -1784,6 +1892,8 @@ func withoutAssert(x ast.Expr) ast.Expr {
 			return unary(e.OpPos, e.Op, e.Y)
 		}
 	case *ast.IsExpr:
+		ok = set(&e.X)
+	case *ast.InExpr:
 		ok = set(&e.X)
 	case *ast.CoalesceExpr:
 		ok = set(&e.X)

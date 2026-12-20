@@ -114,6 +114,13 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [precedence](is/precedence/main.gty): a parser of arithmetic, which asks what the next
   token is.
 
+## `in`
+
+- [access](in/access/main.gty): lists of names, numbers and variants of an enum, also in the
+  arms of a `match`.
+- [words](in/words/main.gty): the keys of maps, whatever their values are, and a loop.
+- [draw](in/draw/main.gty): the elements of slices and arrays.
+
 ## Lambdas
 
 - [sorting](lambdas/sorting/main.gty): with the functions of `slices` and `strings`.

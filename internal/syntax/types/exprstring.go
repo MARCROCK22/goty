@@ -111,6 +111,16 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		buf.WriteString(" is ")
 		WriteExpr(buf, x.Pattern)
 
+	case *ast.InExpr: // goty:
+		WriteExpr(buf, x.X)
+		buf.WriteString(" in ")
+		WriteExpr(buf, x.Y)
+
+	case *ast.ListExpr: // goty:
+		buf.WriteByte('[')
+		writeExprList(buf, x.Elts)
+		buf.WriteByte(']')
+
 	case *ast.SelectorExpr:
 		WriteExpr(buf, x.X)
 		buf.WriteByte('.')

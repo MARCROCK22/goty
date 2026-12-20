@@ -1,0 +1,118 @@
+# goty run: in asks whether a value is one of others: those of a list, the keys of a map, or
+# the elements of a slice or an array.
+goty run ./cmd
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- access/access.gty --
+package access
+
+enum Role { Guest, Writer, Admin }
+
+type Set map[string]bool
+
+// Writers are who can write, besides the admins.
+var Writers = Set{"ana": true, "bo": false}
+
+// CanWrite reports whether a user can write.
+func CanWrite(name string, role Role) bool {
+	return role in [Role.Writer, Role.Admin] || name in Writers && Writers[name]
+}
+-- cmd/main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"example.com/m/access"
+)
+
+enum Shape { Circle(r float64), Empty }
+
+type point struct{ X, Y int }
+
+var calls []string
+
+func call[T any](name string, x T) T {
+	calls = append(calls, name)
+	return x
+}
+
+func word(n int) string {
+	return match n {
+		k if k in [1, 2] => "few"
+		k if k in map[int]bool{3: true} => "three"
+		_ => if n in [4, 5, 6] { "some" } else { "many" }
+	}
+}
+
+func read(err error) (string, error) {
+	if err in [nil, io.EOF] { return "end", nil }
+	return "", err
+}
+
+func main() {
+	fmt.Println(access.CanWrite("ana", access.Role.Guest), access.CanWrite("bo", access.Role.Guest), access.CanWrite("bo", access.Role.Admin))
+
+	// Maps: a key is in them whatever its value is.
+	ages := map[string]int{"ana": 0}
+	if "ana" in ages && !("bo" in ages) { fmt.Println("ana, and not bo") }
+	if name := "bo"; name in ages { fmt.Println("bo") } else { ages[name] = 2 }
+	for "bo" in ages { delete(ages, "bo") }
+	fmt.Println("bo" in ages, len(ages), "a" in map[string]int(nil))
+
+	// Slices and arrays.
+	primes := [...]int{2, 3, 5, 7}
+	fmt.Println(3 in primes, 4 in primes, 7 in primes[1:], 7 in &primes, 7 in primes[:3], 1 in []int(nil))
+	fmt.Println(1 in []any{"1", 1.0}, 1 in []any{1}, nil in []error{io.EOF, nil})
+	fmt.Println(point{1, 2} in []point{{2, 1}, {1, 2}}, Shape.Circle(2) in [Shape.Empty, Shape.Circle(2)])
+
+	// The left operand runs once, before the others. Those of a list run until one is equal.
+	fmt.Println(call("x", 2) in [call("1", 1), call("2", 2), call("3", 3)], calls)
+	calls = nil
+	fmt.Println(call("x", 2) in call("list", []int{1}), calls)
+	calls = nil
+	fmt.Println(call("x", "a") in call("map", map[string]bool{"a": false}), calls)
+	calls = nil
+	fmt.Println(call("x", 1) in [if len(calls) > 0 { call("then", 1) } else { call("else", 2) }, call("no", 1)], calls)
+
+	for n := range 8 { fmt.Print(word(n), " ") }
+	fmt.Println()
+	for _, err := range []error{nil, io.EOF, os.ErrExist, errors.New("bad")} { fmt.Println(read(err)) }
+
+	switch n := 5; {
+	case n in [1, 2]: fmt.Println("one or two")
+	case n in primes, n in []int{9}: fmt.Println("prime")
+	}
+	var any1 any = 'a'
+	in := any1 in ['a', "a"] // a name too
+	fmt.Println($"{in}, {'a' in ['b']}, {2 in primes}")
+	func() {
+		defer func() { fmt.Println("recovered:", recover()) }()
+		var list any = []int{1}
+		fmt.Println(list in [1, 2], list in [[]int{1}[0], any(primes[:])])
+	}()
+}
+-- want/stdout --
+true false true
+ana, and not bo
+false 1 false
+true false true true false false
+false true true
+true true
+true [x 1 2]
+false [x list]
+true [x map]
+true [x then]
+many few few three some some some many 
+end <nil>
+end <nil>
+ file already exists
+ bad
+prime
+true, false, true
+recovered: runtime error: comparing uncomparable type []int

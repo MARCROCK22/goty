@@ -335,7 +335,7 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 			values[i] = l.define(e, append(values[i], gen(instances[i], l.offset(e.End()))...))
 		case isName(values[i]):
 		case !l.isSettled(e):
-			values[i] = l.keep(e, values[i])
+			values[i] = l.keep(e, values[i], "errdefer", "do the call in a function literal")
 		}
 	}
 	if recv != nil {
@@ -359,8 +359,9 @@ func (l *lowerer) withOperands(call *ast.CallExpr, values []code) code {
 }
 
 // keep writes a statement that stores the values of e, whose code is c, in new variables,
-// and returns the code for them.
-func (l *lowerer) keep(e ast.Expr, c code) code {
+// and returns the code for them. If its type cannot be in the code, the error says that e is an
+// operand of of, and gives advice.
+func (l *lowerer) keep(e ast.Expr, c code, of, advice string) code {
 	if t, ok := l.types.Info.TypeOf(e).(*types.Tuple); ok && t.Len() > 1 { // f(g())
 		names := make([]string, t.Len())
 		for i := range names {
@@ -375,14 +376,7 @@ func (l *lowerer) keep(e ast.Expr, c code) code {
 	if !takesType(e) {
 		return l.define(e, c)
 	}
-	typ := l.typeNamed(e, e.Pos(), "cannot name the type of this operand of errdefer", "do the call in a function literal")
-	name := l.newName()
-	l.gen("var "+name+" ", e.Pos())
-	l.add(typ)
-	l.gen(" = ", e.Pos())
-	l.add(c)
-	l.gen("; ", e.End())
-	return l.ref(name, e)
+	return l.defineTyped(e, l.typeNamed(e, e.Pos(), "cannot name the type of this operand of "+of, advice), c)
 }
 
 // instance returns the x.M of e, if it is a generic method, and the code for its type
@@ -415,7 +409,7 @@ func withoutIndex(e ast.Expr) ast.Expr {
 // one that its operands have: a comparison or a shift.
 func takesType(e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {
-	case *ast.IsExpr:
+	case *ast.IsExpr, *ast.InExpr:
 		return true
 	case *ast.UnaryExpr:
 		return e.Op != token.AND && e.Op != token.ARROW && takesType(e.X)
@@ -568,12 +562,18 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.LAND, token.LOR:
 			return l.isSame(e.X, changing) && l.isSame(e.Y, changing)
 		}
+	case *ast.InExpr:
+		list, ok := e.Y.(*ast.ListExpr)
+		return ok && l.isSame(e.X, changing) && !slices.ContainsFunc(list.Elts, func(y ast.Expr) bool { return !l.isSame(y, changing) })
 	case *ast.CallExpr:
 		if len(e.Args) != 1 {
 			break
 		}
-		fun := ast.Unparen(e.Fun)
-		t := info.TypeOf(e.Args[0]).Underlying()
+		fun, t := ast.Unparen(e.Fun), info.TypeOf(e.Args[0])
+		if t == nil { // it has an error
+			break
+		}
+		t = t.Underlying()
 		_, isBasic := t.(*types.Basic)
 		_, isSlice := t.(*types.Slice)
 		id, ok := fun.(*ast.Ident)

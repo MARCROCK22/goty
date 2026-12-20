@@ -61,6 +61,8 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.closure(e)
 		}
 		return l.asked(e)
+	case *ast.InExpr:
+		return l.inExpr(e)
 	case *ast.CallExpr:
 		if l.isReordered(e) {
 			return l.reorderedCall(e)
@@ -73,8 +75,13 @@ func (l *lowerer) expr(e ast.Expr) code {
 		switch x := x.(type) {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr:
 			return l.expr(x)
-		case *ast.IsExpr, *ast.BinaryExpr:
+		case *ast.IsExpr, *ast.InExpr, *ast.BinaryExpr:
 			if l.asserts(x) || l.binds(x) {
+				return l.expr(x)
+			}
+			in, ok := x.(*ast.InExpr)
+			isCall := ok && l.mode == Plain && l.valuesOf(in) != nil && !l.isOtherBool(x)
+			if isCall && len(l.allComments(e.Pos(), x.Pos())) == 0 && len(l.allComments(x.End(), e.End())) == 0 {
 				return l.expr(x)
 			}
 		}
@@ -165,7 +172,7 @@ func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
 		if i >= early {
 			rest = list[i+1 : last+1]
 		}
-		return !l.runs(list[i]) && !slices.ContainsFunc(rest, l.hasEffects)
+		return !l.runs(list[i]) && !slices.ContainsFunc(rest, l.canChange)
 	}
 	codes := make([]code, len(list))
 	for i, e := range list {
@@ -257,6 +264,12 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 			return l.comparison(x, l.evaluate(x.X), token.EQL)
 		}
 		// Its parentheses are necessary: !(level is Low).
+	case *ast.InExpr:
+		if c := l.expr(x); isName(c) {
+			return c
+		} else {
+			return l.defineTyped(x, l.typeOf(x), c)
+		}
 	case *ast.BinaryExpr:
 		if l.binds(x) {
 			return l.expr(x)
@@ -265,15 +278,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 			if l.hoists[x.Y] {
 				return l.logical(x)
 			}
-			typ := l.typeOf(x) // its operands can be of a type other than bool
-			c := l.expr(x)
-			name := l.newName()
-			l.gen("var "+name+" ", x.Pos())
-			l.add(typ)
-			l.gen(" = ", x.Pos())
-			l.add(c)
-			l.gen("; ", x.End())
-			return l.ref(name, x)
+			return l.defineTyped(x, l.typeOf(x), l.expr(x)) // its operands can be of a type other than bool
 		}
 	}
 	var c code
@@ -290,16 +295,30 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 // of evaluation: a call, a receive operation or an expression of goty. A string
 // with values inside is a call, and those of some types have methods that it
 // calls.
-func (l *lowerer) ordered(e ast.Expr) bool { return contains(e, l.isCall) }
+func (l *lowerer) ordered(e ast.Expr) bool {
+	return contains(e, func(e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.CallExpr:
+			return l.isCall(e)
+		case *ast.InExpr: // in a slice, it is a call too
+			return l.mode != Editor && !l.inMap(e) && l.valuesOf(e) != nil
+		}
+		return false
+	})
+}
 
 // runs reports whether the evaluation of e does more than read variables.
 func (l *lowerer) runs(e ast.Expr) bool {
-	return contains(e, func(call *ast.CallExpr) bool { return !l.isPure(call) })
+	return contains(e, func(e ast.Expr) bool {
+		call, ok := e.(*ast.CallExpr)
+		return ok && !l.isPure(call)
+	})
 }
 
 // contains reports whether there is a receive operation, an expression of goty or
-// something for which isCall is true in e, but not in the functions that it has.
-func contains(e ast.Expr, isCall func(*ast.CallExpr) bool) bool {
+// something for which isCall, which gets what has the form of a call and what has an "in", is
+// true in e, but not in the functions that it has.
+func contains(e ast.Expr, isCall func(ast.Expr) bool) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -310,8 +329,8 @@ func contains(e ast.Expr, isCall func(*ast.CallExpr) bool) bool {
 		case *ast.IsExpr: // its pattern has no calls
 			found = found || contains(n.X, isCall)
 			return false
-		case *ast.CallExpr:
-			found = found || isCall(n)
+		case *ast.CallExpr, *ast.InExpr:
+			found = found || isCall(n.(ast.Expr))
 		case *ast.UnaryExpr:
 			found = found || n.Op == token.ARROW
 		}
@@ -520,6 +539,12 @@ func (l *lowerer) closure(e ast.Expr) code {
 			l.branches(e, sink{use: giveBack, returns: true, typ: l.placeOf(e)})
 		case *ast.IsExpr, *ast.BinaryExpr:
 			giveBack(e, l.asked(e))
+		case *ast.InExpr:
+			if l.mode == reference {
+				l.inReference(e)
+			} else {
+				giveBack(e, l.expr(e))
+			}
 		case *ast.TryExpr:
 			if results, ok := l.tryResults(e); ok && len(results) == 0 {
 				l.tryStmt(e)
@@ -757,6 +782,11 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 			return false
 		case *ast.IsExpr:
 			ast.Inspect(n.X, visit)
+			return false
+		case *ast.InExpr:
+			if _, isList := n.Y.(*ast.ListExpr); isList {
+				ast.Inspect(n.X, visit) // the others have their parentheses
+			}
 			return false
 		case *ast.TryExpr:
 			return n.Chain != nil && l.mode == Editor // with an error, its code can be n.X: see unguarded
