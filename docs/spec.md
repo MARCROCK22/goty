@@ -395,6 +395,161 @@ into ``data := os.ReadFile(path)? "reading"``. It is there only when the functio
 would do the same: the other results are zero values, the error is returned as it
 is or with a context in front of it, and nothing uses `err` later.
 
+## `errdefer`: undo after an error
+
+```go
+func Create(path string, data []byte) (*os.File, error) {
+	f := os.Create(path)?
+	errdefer os.Remove(path)
+	errdefer f.Close()
+	f.Write(data)?
+	return f, nil
+}
+```
+
+`errdefer f()` is as `defer f()`, but the call only happens if the function returns an
+error: after a `?`, or any other `return` with one.
+
+### Syntax
+
+```ebnf
+Statement    = /* those of Go */ | ErrdeferStmt .
+ErrdeferStmt = "errdefer" Expression .
+```
+
+- The expression is a function or method call, as that of `defer`.
+- `errdefer` is not a keyword. No statement of Go begins with two names in the same line, nor
+  with a name before a literal, `func`, `struct`, `map`, `chan` or `interface`: there it is the
+  statement, and a name in any other place, as in `errdefer := 1`. That is why the expression
+  cannot begin with a parenthesis: `errdefer (f)()` calls something called `errdefer`.
+- The expression begins on the line of `errdefer`.
+
+`goty fmt` writes it as a `defer`.
+
+### Type and value
+
+- The last result of the function, or function literal, that the statement is in must be of
+  type `error`, as for [`?`](#type-and-value-1). The call happens if that result is not nil when
+  its turn comes.
+- The calls of `errdefer` and those of `defer` are in the same list, and the last one goes
+  first. A function that an earlier `defer` has can still change the error, so a call sees
+  the error as the ones after it in the source have left it.
+- The function and the arguments of the call are evaluated when the statement runs, whether
+  there is an error later or not, as those of a `defer`. A function literal sees the variables as
+  they are at the end: also the error, if the result has a name, and it can change it.
+- It is for the whole function, and not for the block that it is in: in a loop, each turn
+  adds its call.
+- A panic is not an error. While the function panics, the call only happens if the error
+  result has a value already, which takes a result with a name, or a panic in a deferred
+  function after a `return` with an error. For that reason `errdefer recover()` is an error, and
+  `recover` gives nil in the functions that an `errdefer` calls.
+- It cannot be in an arm of a `match` whose [block has a value](#blocks-with-a-value), because
+  that value never is the error of the function. It can in a function literal there.
+- With a nil function, the panic comes when the call happens, as in a `defer`. It can also
+  come then, and not at the statement as in a `defer`, with the method of a nil interface and
+  with the address of a field through a nil pointer, as in `errdefer p.mu.Unlock()`.
+
+### Translation
+
+It is a `defer` of a function literal that looks at the error, which gets the name `err` if it
+has none. The example at the beginning becomes:
+
+```go
+func Create(path string, data []byte) (_ *os.File, err error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			os.Remove(path)
+		}
+	}()
+	defer func() {
+		if err != nil {
+			f.Close()
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+```
+
+- What the call needs stays in it if nothing can change it before: a constant, a function or a
+  variable that the file never gives another value. The rest goes into variables before the
+  `defer`:
+
+```go
+errdefer s.file.Close()
+errdefer fmt.Println("job", n, len(jobs))
+n++
+```
+```go
+tmp1 := s.file
+defer func() {
+	if err != nil {
+		tmp1.Close()
+	}
+}()
+tmp2 := n
+tmp3 := len(jobs)
+defer func() {
+	if err != nil {
+		fmt.Println("job", tmp2, tmp3)
+	}
+}()
+n++
+```
+
+- The statements of a function literal without parameters nor results are in the `if`:
+
+```go
+errdefer func() {
+	f.Close()
+	os.Remove(path)
+}()
+```
+```go
+defer func() {
+	if err != nil {
+		f.Close()
+		os.Remove(path)
+	}
+}()
+```
+
+- If `err` is another variable in the source, the result is `err1`, `err2`... If the result has
+  a name in the source and another variable hides it where the `errdefer` is, what the function
+  literal looks at is a pointer to it: `tmp1 := &err`, at the beginning of the function.
+
+### Errors
+
+Besides those of Go for a deferred call, such as `expression in errdefer must be function call`
+and `errdefer discards result of len(s) (value of type int)`:
+
+| Error | When |
+|---|---|
+| `cannot use errdefer in a function whose last result is not error` | Also in a function literal inside of one that returns an error. |
+| `cannot use errdefer in a block with a value, which never is an error` | In an arm of a `match`. |
+| `errdefer cannot call recover, because a function that panics does not return an error` | |
+| `cannot name the type of this operand of errdefer, T: ...; do the call in a function literal` | The value of a comparison or a shift needs a variable, and its type has names that the file cannot write, such as a type that another package does not export. |
+
+### Coverage
+
+With `-cover`, the call is a block with one statement, which tells whether the tests have caused an
+error after it. If it calls a function literal, its body is that block, as with `defer`.
+
+### Debugger and editor
+
+A step over the statement does not go into the call, which is among the deferred ones: a
+breakpoint in its line stops when the statement runs and when the function returns. In a
+function literal, the breakpoints go in its lines.
+
+In the editor, `errdefer` has the color of `defer`, and everything works in the call as in any
+other.
+
 ## `?.` and `??`: values that can be missing
 
 ```go
@@ -977,7 +1132,7 @@ Separator    = "," | ";" | newline .
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
 - The [attributes](#attributes) of an enum are in the line before it, after its comment, and
-  those of a variant in its line. Both are written as [those of a field](#syntax-5).
+  those of a variant in its line. Both are written as [those of a field](#syntax-6).
 
 ### Enums without data
 
@@ -1593,7 +1748,7 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
   `((a + b) is Some(1)) && c`, and `!x is Circle` is `(!x) is Circle`, so what somebody
   wants to write is `!(x is Circle)`.
   In the same way, `p ?? x is None` is `(p ?? x) is None`, because
-  [`??`](#syntax-2) goes before a comparison.
+  [`??`](#syntax-3) goes before a comparison.
 - `is` is not a keyword. After an operand nothing in Go begins with a name, so it is the
   operator there, and a name in any other place: `is := is is Is`. In
   `type T[P is] struct{}` it is the constraint of a type parameter, as in Go.
@@ -1703,7 +1858,7 @@ for {
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-7):
+[patterns of `match`](#errors-8):
 
 | Error | When |
 |---|---|

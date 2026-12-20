@@ -1,0 +1,71 @@
+// Services starts several things, each of which can fail. If one does, the ones before it
+// stop, the last one first. If all of them start, the caller stops them.
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type service struct {
+	name    string
+	running bool
+}
+
+func start(name string) (*service, error) {
+	if strings.Contains(name, "!") {
+		return nil, fmt.Errorf("%s does not work", name)
+	}
+	fmt.Println("  start", name)
+	return &service{name, true}, nil
+}
+
+func (s *service) stop() {
+	fmt.Println("  stop", s.name)
+	s.running = false
+}
+
+// startAll starts all the services or none.
+func startAll(names ...string) ([]*service, error) {
+	var list []*service
+	for _, name := range names {
+		s := start(name)?
+		errdefer s.stop() // each turn of the loop has another one
+		list = append(list, s)
+	}
+	return list, nil
+}
+
+func run(names ...string) error {
+	list := startAll(names...)? "starting"
+	fmt.Println("  running", len(list))
+	for _, s := range slices.Backward(list) {
+		s.stop()
+	}
+	return nil
+}
+
+func main() {
+	fmt.Println("all of them:")
+	fmt.Println(run("database", "cache", "web"))
+	fmt.Println("the last one fails:")
+	fmt.Println(run("database", "cache", "web!"))
+}
+
+// Output:
+// all of them:
+//   start database
+//   start cache
+//   start web
+//   running 3
+//   stop web
+//   stop cache
+//   stop database
+// <nil>
+// the last one fails:
+//   start database
+//   start cache
+//   stop cache
+//   stop database
+// starting: web! does not work

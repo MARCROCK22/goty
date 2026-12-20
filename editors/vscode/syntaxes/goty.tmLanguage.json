@@ -34,8 +34,17 @@
 					"name": "keyword.control.match.gty"
 				},
 				{
+					"comment": "A call for when the function returns an error: errdefer at the beginning of a statement, and the beginning of the call in its line",
+					"match": "(?<=^|[;{}:])[ \\t]*(errdefer)(?=[ \\t]+[\\p{L}_\\p{Nd}\"'`])",
+					"captures": {
+						"1": {
+							"name": "keyword.control.errdefer.gty"
+						}
+					}
+				},
+				{
 					"comment": "The operator of value is Variant: after an operand, and before a name",
-					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:case|chan|const|defer|else|for|func|go|if|import|in|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})is(?=[ \\t]+[\\p{L}_])",
+					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:case|chan|const|defer|else|errdefer|for|func|go|if|import|in|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})is(?=[ \\t]+[\\p{L}_])",
 					"name": "keyword.operator.is.gty"
 				},
 				{

@@ -448,10 +448,11 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 		l.copy(f.Pos(), f.End())
 		pos = f.End()
 	}
-	l.copy(pos, d.Type.End())
+	fn := l.newFunction(d.Type, d.Body)
+	l.add(l.results(fn, pos, d.Type.End()))
 	if d.Body != nil {
 		l.copy(d.Type.End(), d.Body.Pos())
-		l.body(newFunction(d.Type), d.Body)
+		l.body(fn, d.Body)
 	}
 
 	if l.mode == Editor {

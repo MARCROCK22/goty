@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -98,7 +99,9 @@ type lowerer struct {
 	// elsewhere has the imports that the file uses in other places than the types
 	// in patterns and the default values of parameters; nil if it is not known yet.
 	elsewhere map[types.Object]bool
-	added     []string // the names of functions and methods that are not in the source
+	added     []string              // the names of functions and methods that are not in the source
+	changed   map[types.Object]bool // see changing; nil if it is not known yet
+	shared    map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
 
 	fn       *function // around the code; nil outside functions
 	arm      *armBlock // around the code in the function, or nil
@@ -116,6 +119,11 @@ type function struct {
 	sig     *types.Signature // in a lambda; nil if it has errors
 	results int              // how many it has
 	hasGoto bool             // has goto statements
+
+	// For the errdefer statements: see nameError.
+	failure string // the name of the error that the function returns; empty if it needs none
+	isNamed bool   // it has that name in the source
+	pointer string // a variable with its address, for where another one hides it; or empty
 }
 
 // lower returns the pieces of the translation.
@@ -443,6 +451,23 @@ func (l *lowerer) inspect() {
 					l.renameGotos(body, name, l.starts[n])
 				}
 			})
+		case *ast.DeferStmt:
+			if !n.OnError {
+				break
+			}
+			for _, n := range stack {
+				l.changes[n] = true
+			}
+			if l.mode != Editor {
+				l.needTypes()
+				l.hoists[n] = l.mode != reference
+			}
+		case *ast.BadStmt:
+			if l.isErrdefer(n) {
+				for _, n := range stack {
+					l.changes[n] = true
+				}
+			}
 		case *ast.EnumDecl:
 			l.needTypes()
 			l.changes[n] = true
@@ -719,6 +744,11 @@ func (l *lowerer) typeAt(e ast.Expr, pos token.Pos) code {
 			what, advice = "cannot name the type of this operand with ?.", "use an if statement"
 		}
 	}
+	return l.typeNamed(e, pos, what, advice)
+}
+
+// typeNamed is typeAt with the error for when no code can name the type: see typeText.
+func (l *lowerer) typeNamed(e ast.Expr, pos token.Pos, what, advice string) code {
 	info := l.needTypes()
 	t := info.TypeOf(e)
 	if t == nil {
@@ -812,8 +842,9 @@ func (l *lowerer) decl(d ast.Decl) {
 			l.copy(d.Pos(), d.End())
 			return
 		}
-		l.copy(d.Pos(), d.Body.Pos())
-		l.body(newFunction(d.Type), d.Body)
+		fn := l.newFunction(d.Type, d.Body)
+		l.add(l.results(fn, d.Pos(), d.Body.Pos()))
+		l.body(fn, d.Body)
 	case *ast.GenDecl:
 		if d.Tok != token.VAR {
 			l.fail(d) // what has to be a constant is not
@@ -875,13 +906,14 @@ func (l *lowerer) knowTypes(s *ast.ValueSpec) {
 	}
 }
 
-// newFunction returns what the code in a function of type typ needs to know of
-// it.
-func newFunction(typ *ast.FuncType) *function {
+// newFunction returns what the code in a function of type typ and the given body, or
+// nil, needs to know of it.
+func (l *lowerer) newFunction(typ *ast.FuncType, body *ast.BlockStmt) *function {
 	fn := &function{typ: typ}
 	if typ.Results != nil {
 		fn.results = typ.Results.NumFields()
 	}
+	l.nameError(fn, body)
 	return fn
 }
 
@@ -914,14 +946,23 @@ func (l *lowerer) body(fn *function, body *ast.BlockStmt) {
 			// The test has a function that recovers from the panic of a "?".
 			l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), body.Lbrace)
 			if fn.typ != nil {
-				l.add(l.source(fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
+				l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
 			} else {
-				l.add(l.typeList(l.resultTypes(), body.Lbrace))
+				l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), body.Lbrace)), ", ")+")", body.Lbrace)
 			}
-			l.block(body)
+			l.funcBlock(fn, body)
 			l.gen(") }", body.End())
 			return
 		}
-		l.block(body)
+		l.funcBlock(fn, body)
 	})
+}
+
+// funcBlock writes body, that of the function fn.
+func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
+	l.copy(body.Lbrace, body.Lbrace+1)
+	if fn.pointer != "" {
+		l.gen(" "+fn.pointer+" := &"+fn.failure+"; ", body.Lbrace+1)
+	}
+	l.blockEnd(body)
 }

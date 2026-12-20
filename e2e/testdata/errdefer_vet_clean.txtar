@@ -1,0 +1,42 @@
+# go vet finds nothing in the code for errdefer that it does not find in that of defer: no
+# copies of a mutex, nor variables of a loop in a function.
+goty vet .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.gty --
+package m
+
+import (
+	"errors"
+	"io"
+	"sync"
+)
+
+type base struct{ n int }
+
+func (b base) value()    {}
+func (b *base) pointer() {}
+
+type conn struct {
+	mu sync.Mutex
+	io.Closer
+	*base
+	next *conn
+}
+
+func f(conns []conn, list []base) error {
+	errdefer conns[0].Close()
+	errdefer conns[0].value()
+	errdefer conns[0].pointer()
+	errdefer conns[0].next.mu.Unlock()
+	for _, b := range list {
+		errdefer b.value()
+		errdefer b.pointer()
+	}
+	for b := (base{}); b.n < 2; b.n++ {
+		errdefer b.pointer()
+	}
+	return errors.New("e")
+}

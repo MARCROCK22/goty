@@ -1,0 +1,43 @@
+# With the Go of the module, all the iterations of a loop have the same variables: the calls
+# of errdefer have the values of when the statement runs.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type name string
+
+func (n *name) print() { fmt.Println("name", *n) }
+
+func f(list []string) error {
+	for i, s := range list {
+		errdefer fmt.Println(i, s)
+	}
+	for i := 0; i < 2; i++ {
+		errdefer fmt.Println("for", i)
+	}
+	for _, n := range []name{"x", "y"} {
+		errdefer n.print() // of the only variable
+	}
+	return errors.New("e")
+}
+
+func main() {
+	fmt.Println(f([]string{"a", "b"}))
+}
+-- want/stdout --
+name y
+name y
+for 1
+for 0
+1 b
+0 a
+e

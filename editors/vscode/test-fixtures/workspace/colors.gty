@@ -98,3 +98,17 @@ enum right uint8 {
 @[json] enum place { Inside, Outside @[json: "out"] }
 
 var rights = right.Look | right.Touch
+
+func opened(path string) (*server, error) {
+	s := &server{Host: path}
+	errdefer s.stop()
+	errdefer func() { s.next = nil }() // and the next
+	if path == "" { errdefer println("empty"); return nil, nil }
+	switch path {
+	case "a":
+		errdefer is(path)
+	}
+	return s, nil
+}
+
+func errdefer(errdefer int) { errdefer := errdefer; _ = errdefer }

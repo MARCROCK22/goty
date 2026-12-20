@@ -2616,6 +2616,9 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		if p.tok == token.IDENT && p.startsEnum() { // goty:
 			return p.parseLocalEnum()
 		}
+		if p.tok == token.IDENT && p.startsErrdefer() { // goty:
+			return p.parseErrdefer()
+		}
 		s, _ = p.parseSimpleStmt(labelOk)
 		// because of the required look-ahead, labeled statements are
 		// parsed by parseSimpleStmt - don't expect a semicolon after

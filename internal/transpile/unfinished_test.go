@@ -45,6 +45,11 @@ func TestUnfinished(t *testing.T) {
 		"func f(n int) {\n\tx := $\"a {n\n\tlast(x)\n}",
 		"func g(f func(int) int) int\n\nfunc f() {\n\tx := g((a) => )\n\tlast(x)\n}",
 		"func g(a int, b int = ) int\n\nfunc f() {\n\tx := g(1)\n\tlast(x)\n}",
+		"func f(n int) error {\n\terrdefer\n\tlast(n)\n\treturn nil\n}",
+		"func f(n int) error {\n\terrdefer n\n\tlast(n)\n\treturn nil\n}",
+		"func f(n int) error {\n\terrdefer func() {\n\t}\n\tlast(n)\n\treturn nil\n}",
+		"func f(n int) error {\n\terrdefer func() {\n\t\tn.\n\t}()\n\tlast(n)\n\treturn nil\n}",
+		"func f(n int) {\n\terrdefer last(n)\n\tlast(n)\n}",
 	} {
 		text := "package p\n\n" + src + "\n\n// after has a comment.\nfunc after() {}\n\ntype T int\n\nvar v = 1\n"
 		res, _, err := translate("x.gty", []byte(text), transpile.Editor)

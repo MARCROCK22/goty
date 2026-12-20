@@ -1,0 +1,40 @@
+# errdefer, in files that import "C".
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+// #include <stdlib.h>
+// static int freed;
+// static void done(int n) { freed += n; }
+// static int total(void) { return freed; }
+import "C"
+import (
+	"errors"
+	"fmt"
+	"unsafe"
+)
+
+func copied(s string, fail bool) (*C.char, error) {
+	p := C.CString(s)
+	errdefer C.free(unsafe.Pointer(p))
+	n := C.int(len(s))
+	errdefer C.done(n)
+	n = 100
+	if fail { return nil, errors.New("fail") }
+	return p, nil
+}
+
+func main() {
+	p, err := copied("text", false)
+	fmt.Println(C.GoString(p), err, C.total())
+	_, err = copied("text", true)
+	fmt.Println(err, C.total())
+}
+-- want/stdout --
+text <nil> 0
+fail 4

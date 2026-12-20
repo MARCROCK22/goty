@@ -1,0 +1,56 @@
+# go vet finds the problems of the source, at their place, and none in the code for errdefer.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"sync"
+)
+
+type store struct {
+	mu   sync.Mutex
+	file *os.File
+}
+
+func (s *store) close(path string, times int = 1) {}
+
+func open(path string, s *store) (*store, error) {
+	errdefer fmt.Printf("%d\n", path)
+	f := os.Create(path)?
+	errdefer f.Close()
+	errdefer func() { s.mu.Lock(); fmt.Println(path); s.mu.Unlock() }()
+	errdefer s.mu.Unlock()
+	errdefer s.close(times: len(path), path: path)
+	errdefer s.close(f.Name())
+	for i := range 3 {
+		errdefer fmt.Println(i, path == "", 1<<i)
+	}
+	return &store{file: f}, nil
+}
+
+func wait(ctx context.Context) (context.Context, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	errdefer cancel()
+	ctx.Err()?
+	return ctx, nil
+}
+
+func copies(s store) error {
+	errdefer fmt.Println(s)
+	errdefer fmt.Println("%d", 1)
+	return nil
+}
+-- match/stderr --
+^m\.gty:18:23: fmt\.Printf format %d has arg path of wrong type string$
+^m\.gty:38:15: copies passes lock by value: example\.com/m\.store contains sync\.Mutex$
+^m\.gty:39:23: call of fmt\.Println copies lock value: example\.com/m\.store contains sync\.Mutex$
+^m\.gty:40:11: fmt\.Println call has possible Printf formatting directive %d$
+^(m\.gty.*\n){4}\z

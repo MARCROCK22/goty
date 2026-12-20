@@ -257,6 +257,45 @@ func main() {
 	}
 }
 
+// TestDebugErrdefer steps through a function that returns no error, and stops at the calls
+// of errdefer of one that does. The variables that they use are there.
+func TestDebugErrdefer(t *testing.T) {
+	out := debug(t, "break main.open", "continue", "next 7", "break main.gty:12", "break main.undo", "clear 1", "continue", "print n", "print err", "continue", "stack", "continue", "stack")(`package main
+
+import "errors"
+
+func undo(n int) { println("undo", n) }
+
+func open(n int) (int, error) {
+	m := n * 2
+	errdefer undo(m)
+	errdefer func() {
+		println("literal")
+		undo(n)
+	}()
+	if n > 1 {
+		return 0, errors.New("big")
+	}
+	return m, nil
+}
+
+func main() {
+	open(1)
+	open(2)
+}
+`)
+	checkSteps(t, out, "open", "7 8 9 10 14 17 18 17")
+	for _, want := range []string{
+		`(?m)^> \[Breakpoint 2\] main\.open\.func2\(\) \./main\.gty:12 `,
+		`(?m)^2\n(.*\n)?error\(\*errors\.errorString\) \*\{s: "big"\}`,
+		`(?s)\[Breakpoint 3\] main\.undo.*\./main\.gty:12\n.*\./main\.gty:18\n.*\[Breakpoint 3\] main\.undo.*\./main\.gty:9\n.*\./main\.gty:18\n`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {
@@ -330,7 +369,7 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 		if err != nil {
 			t.Fatalf("dlv: %v\n%s", err, out)
 		}
-		return string(out)
+		return regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(string(out), "") // without colors
 	}
 }
 

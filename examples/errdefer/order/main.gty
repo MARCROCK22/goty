@@ -1,0 +1,50 @@
+// Order shows when each thing happens: the calls of errdefer are among those of defer, the
+// last one first, with the values of when the statement ran.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func steps(failAt int) (n int, err error) {
+	defer func() { fmt.Println("  defer 1:", n, err) }()
+	errdefer fmt.Println("  errdefer 1: n was", n)
+	if n = 1; n == failAt {
+		return 0, errors.New("the first step")
+	}
+
+	defer fmt.Println("  defer 2")
+	errdefer fmt.Println("  errdefer 2: n was", n)
+	errdefer func() {
+		// A function literal sees the values of the end, and can change the error.
+		err = fmt.Errorf("steps: %w", err)
+	}()
+	if n = 2; n == failAt {
+		return -1, errors.New("the second step")
+	}
+	return n, nil
+}
+
+func main() {
+	for i := range 3 {
+		fmt.Printf("failing at %d:\n", i)
+		fmt.Println(steps(i))
+	}
+}
+
+// Output:
+// failing at 0:
+//   defer 2
+//   defer 1: 2 <nil>
+// 2 <nil>
+// failing at 1:
+//   errdefer 1: n was 0
+//   defer 1: 0 the first step
+// 0 the first step
+// failing at 2:
+//   errdefer 2: n was 1
+//   defer 2
+//   errdefer 1: n was 0
+//   defer 1: -1 steps: the second step
+// -1 steps: the second step

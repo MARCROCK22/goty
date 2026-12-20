@@ -1,0 +1,149 @@
+# The calls of errdefer run only if the function returns an error, in the order of defer.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+)
+
+type tx struct { name string; open bool }
+
+func (t *tx) rollback() { if t.open { fmt.Println("rollback", t.name) } }
+func (t tx) say(what string, times int = 1) { for range times { fmt.Println(what, t.name) } }
+
+func begin(name string) (*tx, error) {
+	if name == "" { return nil, errors.New("no name") }
+	fmt.Println("begin", name)
+	return &tx{name, true}, nil
+}
+
+// The statements before the error, the last one first.
+func move(from, to string, amount string) (int, error) {
+	t := begin(from)?
+	errdefer t.rollback()
+	n := strconv.Atoi(amount)? "amount"
+	errdefer fmt.Println("after the amount", n)
+	u := begin(to)?
+	errdefer u.rollback()
+	defer fmt.Println("always")
+	if n < 0 { return 0, fmt.Errorf("negative: %d", n) }
+	return n, nil
+}
+
+// What the call needs is that of when the statement runs.
+func now(fail bool) (n int, err error) {
+	t, list := tx{"a", true}, []string{"x", "y"}
+	for i, s := range list {
+		errdefer fmt.Println(i, s, n, len(list), t.name)
+		n += 10
+	}
+	errdefer t.say("value")
+	errdefer t.rollback() // of the variable
+	errdefer t.say(times: 2, what: $"{n}")
+	errdefer func() { fmt.Println("literal", n, t.name, err); err = fmt.Errorf("wrapped: %w", err) }()
+	t.name, n, list = "b", 5, nil
+	if fail { return 7, errors.New("fail") }
+	return
+}
+
+// A result that another variable hides, and one that a deferred function changes.
+func hidden(path string) (err error) {
+	defer func() { if err != nil { fmt.Println("the last:", err) } }()
+	errdefer fmt.Println("error of", filepath.Base(path))
+	defer func() { if path == "late" { err = errors.New("late") } }()
+	if path != "late" {
+		f, err := os.Open(path)
+		if err != nil { return errors.New("cannot open") }
+		errdefer f.Close()
+	}
+	return nil
+}
+
+func generic[T any](v T, f func(T) error) (_ T, _ error) {
+	errdefer fmt.Printf("%T\n", v)
+	f(v)?
+	return v, nil
+}
+
+func lambdas() error {
+	check := (n int) error => {
+		errdefer fmt.Println("check", n)
+		return if n > 1 { errors.New("big") } else { nil }
+	}
+	check(1)?
+	return check(2)
+}
+
+// The others run too when one panics, and a panic is not an error.
+func panics(early bool) (err error) {
+	defer func() { fmt.Println("recovered", recover(), err) }()
+	errdefer fmt.Println("with an error")
+	errdefer func() { panic("in errdefer") }()
+	if early { panic("early") }
+	return errors.New("e")
+}
+
+func main() {
+	fmt.Println(move("a", "b", "1"))
+	fmt.Println(move("a", "b", "x"))
+	fmt.Println(move("a", "", "2"))
+	fmt.Println(move("a", "b", "-3"))
+	fmt.Println(now(false))
+	fmt.Println(now(true))
+	fmt.Println(hidden("late"), hidden("none"), hidden(os.DevNull))
+	fmt.Println(generic(1, x => nil))
+	fmt.Println(generic("a", x => errors.New(x)))
+	fmt.Println(lambdas())
+	fmt.Println(panics(true), panics(false))
+}
+-- want/stdout --
+begin a
+begin b
+always
+1 <nil>
+begin a
+rollback a
+0 amount: strconv.Atoi: parsing "x": invalid syntax
+begin a
+after the amount 2
+rollback a
+0 no name
+begin a
+begin b
+always
+rollback b
+after the amount -3
+rollback a
+0 negative: -3
+5 <nil>
+literal 7 b fail
+20 a
+20 a
+rollback b
+value a
+1 y 10 2 a
+0 x 0 2 a
+7 wrapped: fail
+error of late
+the last: late
+error of none
+the last: cannot open
+late cannot open <nil>
+1 <nil>
+string
+ a
+check 2
+big
+recovered early <nil>
+with an error
+recovered in errdefer e
+<nil> e

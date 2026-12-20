@@ -1,0 +1,58 @@
+# What cannot come after errdefer.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+func f() error {
+	errdefer f
+	return nil
+}
+-- b/b.gty --
+package b
+
+func f() error {
+	errdefer func() {
+	}
+	return nil
+}
+-- c/c.gty --
+package c
+
+func f() error {
+	errdefer (f())
+	return nil
+}
+-- d/d.gty --
+package d
+
+func f() error {
+	errdefer
+	f()
+	return nil
+}
+-- e/e.gty --
+package e
+
+func f() error {
+	errdefer x := f()
+	return nil
+}
+-- g/g.go --
+package g
+
+func f() error {
+	errdefer f()
+	return nil
+}
+-- match/stderr --
+^a/a\.gty:4:12: syntax error: expression in errdefer must be function call$
+^b/b\.gty:5:3: syntax error: expression in errdefer must be function call$
+^c/c\.gty:4:2: undefined: errdefer$
+^d/d\.gty:4:2: undefined: errdefer$
+^e/e\.gty:4:12: syntax error: expression in errdefer must be function call$
+^g/g\.go:4:11: syntax error: unexpected name f at end of statement$

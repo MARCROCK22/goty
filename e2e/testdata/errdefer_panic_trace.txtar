@@ -1,0 +1,45 @@
+# The lines of a panic in the calls of errdefer are those of the source.
+goty run main.gty
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "errors"
+
+type list []int
+
+func (l list) at(i int) {
+	println(l[i])
+}
+
+func first(l list) error {
+	errdefer l.at(0)
+	errdefer func() {
+		println("literal")
+		if len(l) == 0 {
+			l.at(1)
+		}
+	}()
+
+	return errors.New("e")
+}
+
+func main() {
+	first(nil)
+}
+-- match/stderr --
+^literal$
+^panic: runtime error: index out of range \[1\] with length 0$
+^\tpanic: runtime error: index out of range \[0\] with length 0$
+^main\.first\.func1\(
+^\t\$WORK/main\.gty:12
+^main\.first\.func2\(
+^\t\$WORK/main\.gty:16
+^main\.first\(
+^\t\$WORK/main\.gty:20
+^main\.main\(
+^\t\$WORK/main\.gty:24

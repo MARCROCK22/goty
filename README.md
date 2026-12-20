@@ -48,6 +48,15 @@ goty's own syntax, so far:
   the function, if there is one, and `parse(data)? "parsing " + path` puts a
   context before it.
 
+- **`errdefer`**, a `defer` that only happens if the function returns an error:
+
+  ```go
+	f := os.Create(path)?
+	errdefer f.Close()
+	f.Write(data)?
+	return f, nil // open
+  ```
+
 - **`?.` and `??` for what can be missing**: `user?.Address?.City` is `""` if `user` or its
   address is nil, instead of a panic, and `a ?? b` is `b` if there is nothing in `a`: a nil,
   a key that is not in a map, or a call that returns an error, or a false after its value.
@@ -157,7 +166,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [60 small programs](examples/README.md) that show each feature, in
+There are [64 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -184,14 +193,14 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `?.`, `??`, enums, `match`, `is`, lambdas, calls of
-functions with default values and literals of structs that have them), goty type-checks the package with a fork of `go/types`, for which go compiles what the
-package imports, and keeps the translation in its cache until something in the
-package or its imports changes. Other files are translated on their own. The
-cache, which also remembers which files have no goty syntax so as not to parse
-them again, is in `goty/translations` inside the user's cache directory
-(`~/.cache/goty/translations` on Linux, `%LocalAppData%\goty\translations` on
-Windows); you can delete it at any time.
+`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`, lambdas,
+calls of functions with default values and literals of structs that have them), goty
+type-checks the package with a fork of `go/types`, for which go compiles what the package
+imports, and keeps the translation in its cache until something in the package or its
+imports changes. Other files are translated on their own. The cache, which also remembers
+which files have no goty syntax so as not to parse them again, is in `goty/translations`
+inside the user's cache directory (`~/.cache/goty/translations` on Linux,
+`%LocalAppData%\goty\translations` on Windows); you can delete it at any time.
 
 Errors in goty's syntax and type errors come out among those of go, in its format
 and order, and only if the package is part of what go builds: the overlay has a

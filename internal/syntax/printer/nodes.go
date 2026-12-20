@@ -1468,7 +1468,11 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		p.expr(s.Call)
 
 	case *ast.DeferStmt:
-		p.print(token.DEFER, blank)
+		if s.OnError { // goty:
+			p.print("errdefer", blank)
+		} else {
+			p.print(token.DEFER, blank)
+		}
 		p.expr(s.Call)
 
 	case *ast.ReturnStmt:

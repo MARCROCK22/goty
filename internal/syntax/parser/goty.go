@@ -910,11 +910,17 @@ func (l *lookahead) results() bool {
 // lambda: an expression or a block. A statement without braces is an error. The
 // statement can take the semicolon after it, which took reports.
 func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took bool) {
+	isStmt := false
 	switch p.tok {
 	case token.LBRACE:
 		return nil, p.parseBlockStmt(), false
 	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
 		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
+		isStmt = true
+	case token.IDENT:
+		isStmt = p.startsErrdefer()
+	}
+	if isStmt {
 		p.error(p.pos, "a statement in "+what+" must be in {}")
 		pos := p.pos
 		return nil, &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{p.parseStmt()}}, true
@@ -1629,4 +1635,43 @@ func (p *parser) parseArgName(list []ast.Expr, names []*ast.ArgName) []*ast.ArgN
 		names = append(names, nil)
 	}
 	return append(names, &ast.ArgName{Name: name, Colon: colon})
+}
+
+// startsErrdefer reports whether the current token, a name at the beginning of a
+// statement, begins one such as "errdefer f.Close()". After a name, Go has nothing that
+// begins with another one, or with "func".
+func (p *parser) startsErrdefer() bool {
+	if p.lit != errdefer {
+		return false
+	}
+	for tok := range p.ahead {
+		switch tok {
+		case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
+			token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE:
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+const errdefer = "errdefer"
+
+// parseErrdefer parses a deferred call for when the function returns an error:
+//
+//	ErrdeferStmt = "errdefer" Expression
+func (p *parser) parseErrdefer() ast.Stmt {
+	if p.trace {
+		defer un(trace(p, "ErrdeferStmt"))
+	}
+
+	p.goty = true
+	pos := p.pos
+	p.next()
+	call := p.parseCallExpr(errdefer)
+	p.expectSemi()
+	if call == nil {
+		return &ast.BadStmt{From: pos, To: pos + token.Pos(len(errdefer))}
+	}
+	return &ast.DeferStmt{Defer: pos, Call: call, OnError: true}
 }
