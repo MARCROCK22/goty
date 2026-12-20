@@ -78,6 +78,7 @@ type parser struct {
 	defaults bool              // goty: the next parameters can have default values
 	data     bool              // goty: the next parameters are the data of a variant
 	inField  bool              // goty: in the default value of a field
+	noIs     bool              // goty: in what can be the first type parameter and its constraint, which can be called "is"
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -2036,6 +2037,10 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 			x = p.parseCoalesce(x)
 			continue
 		}
+		if p.isIs() && prec1 <= isPrec { // goty:
+			x = p.parseIs(x)
+			continue
+		}
 		op, oprec := p.tokPrec()
 		if oprec < prec1 {
 			return x
@@ -2797,7 +2802,9 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 				// to parser.expr, and pass in name to parsePrimaryExpr.
 				p.exprLev++
 				lhs := p.parsePrimaryExpr(x)
+				p.noIs = true // goty:
 				x = p.parseBinaryExpr(lhs, token.LowestPrec+1)
+				p.noIs = false
 				p.exprLev--
 			}
 			// Analyze expression x. If we can split x into a type parameter

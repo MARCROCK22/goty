@@ -106,6 +106,11 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		buf.WriteString(" ?? ")
 		WriteExpr(buf, x.Y)
 
+	case *ast.IsExpr: // goty:
+		WriteExpr(buf, x.X)
+		buf.WriteString(" is ")
+		WriteExpr(buf, x.Pattern)
+
 	case *ast.SelectorExpr:
 		WriteExpr(buf, x.X)
 		buf.WriteByte('.')

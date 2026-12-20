@@ -448,6 +448,10 @@ func (l *lowerer) inspect() {
 			l.changes[n] = true
 		case *ast.Arm:
 			declare(patternVars(n)...)
+		case *ast.IsExpr:
+			l.needTypes()
+			declare(patternNames(n.Pattern)...)
+			l.markAs(stack, l.mode != reference && !l.isComparison(n))
 		case *ast.BlockStmt:
 			if l.blocks[n] {
 				funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})

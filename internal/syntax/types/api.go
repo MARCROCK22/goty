@@ -359,9 +359,9 @@ type Info struct {
 	// it has a "...".
 	Arguments map[*ast.CallExpr][]Argument
 
-	// goty: Terminating has the arms of match expressions that are terminating
-	// statements.
-	Terminating map[*ast.Arm]bool
+	// goty: Terminating has the arms of match expressions, and the blocks of the if
+	// statements whose condition has "is", that are terminating statements.
+	Terminating map[ast.Node]bool
 }
 
 func (info *Info) recordTypes() bool {

@@ -1,0 +1,370 @@
+package transpile
+
+import (
+	"go/token"
+	"slices"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+)
+
+// Conditions with "is". A variant without data is a comparison:
+//
+//	level is Low && shape is Empty
+//
+//	level == LevelLow && shape == (ShapeEmpty{})
+//
+// The others are type assertions, in the header of an if statement if they can:
+//
+//	if shape is Circle(r) && ready { a(r) } else { b() }
+//
+//	if tmp1, ok := shape.(ShapeCircle); ok && ready {
+//		r := tmp1.R
+//		a(r)
+//	} else {
+//		b()
+//	}
+//
+// The variables are only in the block of that statement, so a condition that has
+// them, or that comes before the "is", takes one more. If there is an "else", what
+// says that they were all true is another variable, unless the block leaves:
+//
+//	if shape is Circle(r) && r > 2 { a(r) } else { b() }
+//
+//	tmp1 := false
+//	if tmp2, ok := shape.(ShapeCircle); ok {
+//		r := tmp2.R
+//		if r > 2 {
+//			tmp1 = true
+//			a(r)
+//		}
+//	}
+//	if !tmp1 {
+//		b()
+//	}
+
+// isComparison reports whether e is a comparison in Go.
+func (l *lowerer) isComparison(e *ast.IsExpr) bool {
+	known := l.needTypes().Patterns[e.Pattern]
+	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
+}
+
+// comparison returns the code for e, for which see isComparison. x is the one for its
+// left operand.
+func (l *lowerer) comparison(e *ast.IsExpr, x code) code {
+	m, _ := l.isMatcher(e)
+	var y code
+	if known := l.types.Info.Patterns[e.Pattern]; known.Kind == types.VariantPattern {
+		off := l.offset(e.Pattern.End())
+		y = slices.Concat(gen("(", l.offset(e.Pattern.Pos())), l.capture(func() { m.typeCase(e.Pattern, known) }), gen("{})", off))
+	} else {
+		y = m.operand(e.Pattern, known)
+	}
+	return slices.Concat(x, l.source(e.X.End(), e.Is), gen("==", l.offset(e.Is)), l.source(e.Is+token.Pos(len("is")), e.Pattern.Pos()), y)
+}
+
+// isMatcher returns what writes the code for e, whose left operand it has not
+// evaluated, and what its pattern needs.
+func (l *lowerer) isMatcher(e *ast.IsExpr) (*matcher, *row) {
+	info := l.needTypes()
+	known := info.Patterns[e.Pattern]
+	if known == nil {
+		l.fail(e.Pattern)
+	}
+	end := &ast.BadExpr{From: e.End(), To: e.End()}
+	arm := &matchArm{Arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}, X: end}, arrow: e.End(), patterns: []*types.Pattern{known}}
+	m := &matcher{l: l, e: &ast.MatchExpr{Match: e.Is, X: e.X}, arms: []*matchArm{arm}}
+	if t := info.TypeOf(e.X); t != nil {
+		m.typ = types.Default(t)
+		m.enum = types.EnumOf(t)
+		m.data = m.enum != nil && m.enum.HasData()
+	}
+	return m, m.rows(m.arms, &place{typ: m.typ})[0]
+}
+
+// conditions returns the operands of the && operations that e is made of, which hold
+// if it does.
+func conditions(e ast.Expr) []ast.Expr {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		if x.Op == token.LAND {
+			return append(conditions(x.X), conditions(x.Y)...)
+		}
+	case *ast.IsExpr:
+		return []ast.Expr{x}
+	}
+	return []ast.Expr{e}
+}
+
+// asserts reports whether e is an "is" that is not a comparison.
+func (l *lowerer) asserts(e ast.Expr) bool {
+	x, ok := ast.Unparen(e).(*ast.IsExpr)
+	return ok && !l.isComparison(x)
+}
+
+// binds reports whether there are variables where e holds.
+func (l *lowerer) binds(e ast.Expr) bool {
+	found := false
+	for _, x := range conditions(e) {
+		if x, ok := x.(*ast.IsExpr); ok {
+			ast.Inspect(x.Pattern, func(n ast.Node) bool {
+				p, _ := n.(ast.Expr)
+				known := l.types.Info.Patterns[p]
+				found = found || known != nil && known.Kind == types.VarPattern
+				return !found
+			})
+		}
+	}
+	return found
+}
+
+// isVars returns the names of the variables that can be where e holds.
+func isVars(e ast.Expr) []*ast.Ident {
+	var list []*ast.Ident
+	for _, x := range conditions(e) {
+		if x, ok := x.(*ast.IsExpr); ok {
+			list = append(list, patternNames(x.Pattern)...)
+		}
+	}
+	return list
+}
+
+// A step is an if statement of those for a condition: a type assertion, or more than
+// one if there are patterns in the pattern, and others after it; or only these.
+type step struct {
+	is    *ast.IsExpr // or nil
+	conds []ast.Expr
+}
+
+// steps returns those for the conditions in list.
+func (l *lowerer) steps(list []ast.Expr) []step {
+	var all []step
+	for len(list) > 0 {
+		var s step
+		var vars []*ast.Ident
+		if l.asserts(list[0]) {
+			s.is, list = list[0].(*ast.IsExpr), list[1:]
+			vars = patternNames(s.is.Pattern)
+		}
+		for len(list) > 0 && !l.asserts(list[0]) {
+			c := list[0]
+			if l.mode == reference && s.is != nil || (s.is != nil || s.conds != nil) && !l.inlines(c) ||
+				slices.ContainsFunc(vars, func(v *ast.Ident) bool { return hasIdent(c, v.Name) }) {
+				break
+			}
+			s.conds, list = append(s.conds, c), list[1:]
+		}
+		all = append(all, s)
+	}
+	return all
+}
+
+// isOne reports whether the steps are one if statement, which can have an "else".
+func (l *lowerer) isOne(steps []step) bool {
+	if len(steps) != 1 {
+		return false
+	}
+	variants := 0
+	var visit func(p ast.Expr, known *types.Pattern)
+	visit = func(p ast.Expr, known *types.Pattern) {
+		if known != nil && known.Kind == types.VariantPattern {
+			variants++
+		}
+		for _, d := range l.data(p, known) {
+			visit(d.Expr, d.known)
+		}
+	}
+	if e := steps[0].is; e != nil {
+		visit(e.Pattern, l.types.Info.Patterns[e.Pattern])
+	}
+	return variants <= 1
+}
+
+// hold writes if statements for the steps, one in the other, with what then writes in
+// the last one.
+func (l *lowerer) hold(steps []step, then func()) {
+	if len(steps) == 0 {
+		then()
+		return
+	}
+	s := steps[0]
+	and := func(i int) {
+		c := s.conds[i]
+		l.add(l.inHeader(c, l.condAfter(c, s.conds[:i])))
+	}
+	if s.is == nil {
+		first := s.conds[0]
+		c := l.inHeader(first, l.cond(first))
+		l.gen("if ", first.Pos())
+		l.add(c)
+		for i, c := range s.conds[1:] {
+			l.gen(" &&", s.conds[i].End())
+			l.between(s.conds[i].End(), c.Pos())
+			and(i + 1)
+		}
+		l.gen(" { ", first.End())
+		l.hold(steps[1:], then)
+		l.gen(" }", first.End())
+		return
+	}
+
+	e := s.is
+	m, r := l.isMatcher(e)
+	m.x = m.asserted(l.expr(e.X))
+	m.and = func() {
+		end := e.End()
+		for i, c := range s.conds {
+			l.gen(" &&", end)
+			l.between(end, c.Pos())
+			and(i)
+			end = c.End()
+		}
+	}
+	l.comments(e.X.End(), e.Is)
+	l.comments(e.Is+token.Pos(len("is")), e.Pattern.Pos())
+	m.inside(r, func(vars code) {
+		m.useTypes(m.arms[0])
+		if vars != nil {
+			l.add(vars)
+			l.gen("; ", e.End())
+		}
+		l.hold(steps[1:], then)
+	})
+}
+
+// testsIs reports whether ifHolds writes the if statement or expression whose
+// condition is cond. hasElse tells whether it has an "else".
+func (l *lowerer) testsIs(cond ast.Expr, hasElse bool) bool {
+	if l.binds(cond) {
+		return true
+	}
+	list := conditions(cond)
+	return slices.ContainsFunc(list, l.asserts) && (!hasElse || l.isOne(l.steps(list)))
+}
+
+// An ifCode is what an if statement or expression has.
+type ifCode struct {
+	pos       token.Pos
+	init      ast.Stmt // or nil
+	cond      ast.Expr
+	then      func()    // writes what is in the braces
+	leaves    bool      // nothing runs after then
+	otherwise func()    // writes a block for the "else", or an if statement; or nil
+	chain     bool      // it is an if statement
+	from, to  token.Pos // where the "else" is
+}
+
+// ifHolds writes the code for s, for which testsIs is true. inBlock tells whether it
+// is alone in a block.
+func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
+	if s.init != nil {
+		if !inBlock {
+			l.gen("{ ", s.pos)
+			defer l.gen(" }", s.to)
+		}
+		l.stmt(s.init)
+		l.gen("; ", s.init.End())
+	}
+	steps := l.steps(conditions(s.cond))
+	switch {
+	case s.otherwise == nil:
+		l.hold(steps, s.then)
+	case l.isOne(steps) && l.mode != reference:
+		l.hold(steps, s.then)
+		l.copy(s.from, s.to)
+		s.otherwise()
+	case s.leaves:
+		l.hold(steps, s.then)
+		l.gen("; ", s.from)
+		l.between(s.from, s.to)
+		s.otherwise()
+	default:
+		name := l.newName()
+		l.gen(name+" := "+l.builtin("false", s.pos)+"; ", s.pos)
+		l.hold(steps, func() {
+			l.gen(name+" = "+l.builtin("true", s.cond.End())+"; ", s.cond.End())
+			s.then()
+		})
+		l.gen("; ", s.from)
+		l.between(s.from, s.to)
+		l.gen("if !"+name+" ", s.to)
+		if s.chain {
+			l.gen("{ ", s.to)
+			defer l.gen(" }", s.to)
+		}
+		s.otherwise()
+	}
+}
+
+// leaves reports whether nothing runs after the block b, of an if statement whose
+// condition has "is".
+func (l *lowerer) leaves(b *ast.BlockStmt) bool {
+	return (l.types.Info.Terminating[b] || leaves(b)) && !l.reachesEnd(b)
+}
+
+// held writes what is in the braces of b, the block of a statement whose condition is
+// cond. The variables of cond are in the same block, unless b declares them again.
+func (l *lowerer) held(cond ast.Expr, b *ast.BlockStmt) {
+	if redeclares(isVars(cond), b) {
+		l.block(b)
+		return
+	}
+	end := b.Rbrace
+	if !end.IsValid() {
+		end = b.End()
+	}
+	l.markAt(b.Lbrace + 1)
+	l.stmts(b.List, b.Lbrace+1, end)
+}
+
+// asked returns the code for e, a condition with "is" that is not only comparisons,
+// as a variable. It writes the statements that must run before.
+func (l *lowerer) asked(e ast.Expr) code {
+	e = ast.Unparen(e)
+	name := l.newName()
+	text, typ, set := l.condType(e)
+	list := conditions(e)
+	if is, ok := list[0].(*ast.IsExpr); ok && len(list) == 1 && !l.binds(is) && !l.isNested(is.Pattern, l.types.Info.Patterns[is.Pattern]) {
+		m, r := l.isMatcher(is)
+		if len(r.tests) == 1 && r.tests[0].isVariant() {
+			x := m.asserted(l.expr(is.X))
+			define := " := "
+			if types.Identical(typ, types.Typ[types.Bool]) {
+				l.gen("_, "+name, e.Pos())
+			} else {
+				l.gen("var "+name+" "+text+"; _, "+name, e.Pos())
+				define = " = "
+			}
+			l.gen(define, e.Pos())
+			l.add(x)
+			l.gen(".(", is.Is)
+			m.typeCase(is.Pattern, r.tests[0].known)
+			l.gen("); ", e.End())
+			return l.ref(name, e)
+		}
+	}
+	l.gen("var "+name+" "+text+"; ", e.Pos())
+	last := list[len(list)-1]
+	if l.asserts(last) {
+		l.hold(l.steps(list), func() { l.gen(name+" = "+l.builtin("true", e.End()), e.End()) })
+	} else {
+		l.hold(l.steps(list[:len(list)-1]), func() {
+			l.store(last, sink{typ: typ, zeroed: true, use: func(v ast.Expr, c code) { set(name, v, c) }})
+		})
+	}
+	l.gen("; ", e.End())
+	return l.ref(name, e)
+}
+
+// asserted returns x, the code for the value of the match expression, for a type
+// assertion: in the header of a statement, and before a dot.
+func (m *matcher) asserted(x code) code {
+	l := m.l
+	switch ast.Unparen(m.e.X).(type) {
+	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr:
+		if _, ok := m.e.X.(*ast.ParenExpr); !ok && !isName(x) {
+			x = slices.Concat(gen("(", l.offset(m.e.X.Pos())), x, gen(")", l.offset(m.e.X.End())))
+		}
+	}
+	return l.inHeader(m.e.X, x)
+}

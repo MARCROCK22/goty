@@ -83,7 +83,8 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 		check.simpleStmt(e.Init)
 	}
 	var cond operand
-	check.expr(nil, &cond, e.Cond)
+	scope := check.scope
+	check.condition(&cond, e.Cond)
 	if cond.isValid() && isValid(cond.typ()) && !allBoolean(cond.typ()) {
 		check.error(e.Cond, InvalidCond, "non-boolean condition in if expression")
 	}
@@ -97,6 +98,7 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 		v := new(operand)
 		check.expr(T, v, branch)
 		values = append(values, v)
+		check.closeScopes(scope, e.Then.End()) // those of the condition
 	}
 	check.branches(x, e, values)
 }

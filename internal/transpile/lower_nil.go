@@ -460,6 +460,9 @@ func (l *lowerer) hasEffects(e ast.Expr) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
+		case *ast.IsExpr: // its pattern has no calls
+			found = found || l.hasEffects(n.X)
+			return false
 		case *ast.CallExpr:
 			found = found || !l.isPure(n)
 		case *ast.StringExpr: // it can call methods

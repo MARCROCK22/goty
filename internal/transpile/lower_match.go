@@ -37,9 +37,10 @@ type matcher struct {
 	enum   *types.Enum // of the value, or nil
 	data   bool        // it is an enum with data
 	arms   []*matchArm
-	x      code // the value
-	v      code // the code to read the value again: a variable, or nil if it has none yet
-	inCase code // the variable of a type switch, which has the type of the case
+	x      code   // the value
+	v      code   // the code to read the value again: a variable, or nil if it has none yet
+	inCase code   // the variable of a type switch, which has the type of the case
+	and    func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
 }
 
 type matchArm struct {
@@ -223,14 +224,7 @@ func (m *matcher) typeHeader(needsVar bool) {
 			m.v = m.inCase
 		}
 	}
-	x := m.x
-	switch ast.Unparen(m.e.X).(type) {
-	case *ast.StarExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.FuncLit, *ast.LambdaExpr:
-		if _, ok := m.e.X.(*ast.ParenExpr); !ok && !isName(x) {
-			x = slices.Concat(gen("(", l.offset(m.e.X.Pos())), x, gen(")", l.offset(m.e.X.End())))
-		}
-	}
-	l.add(l.inHeader(m.e.X, x))
+	l.add(m.asserted(m.x))
 	l.gen(".(type) {", m.e.X.End())
 }
 
@@ -574,7 +568,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 		return
 	}
 	for _, a := range arms {
-		for _, t := range patternTypes(a.Arm) {
+		for _, t := range patternTypes(a.Patterns...) {
 			if l.mode == Editor || l.onlyThere(t) {
 				l.gen("var _ ", t.Pos())
 				l.copy(t.Pos(), t.End())
@@ -584,10 +578,10 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 	}
 }
 
-// patternTypes returns the types that the patterns of a say.
-func patternTypes(a *ast.Arm) []ast.Expr {
+// patternTypes returns the types that the patterns say.
+func patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
-	for _, p := range a.Patterns {
+	for _, p := range patterns {
 		for _, v := range typedVars(p) {
 			list = append(list, v.Type)
 		}
@@ -604,7 +598,11 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 		ast.Inspect(l.AST, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Arm:
-				for _, t := range patternTypes(n) {
+				for _, t := range patternTypes(n.Patterns...) {
+					removed[t] = true
+				}
+			case *ast.IsExpr:
+				for _, t := range patternTypes(n.Pattern) {
 					removed[t] = true
 				}
 			case *ast.Field:
@@ -712,7 +710,7 @@ func (m *matcher) arm(a *matchArm) {
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
 			return
 		}
-		if m.redeclares(a) {
+		if redeclares(patternVars(a.Arm), a.Body) {
 			l.block(a.Body)
 			return
 		}
@@ -749,14 +747,14 @@ func (m *matcher) isVoid(a *matchArm) bool {
 	return ok && tv.IsVoid()
 }
 
-// redeclares reports whether the block of the arm declares a variable of the
-// pattern again, so that it must be a block in Go too.
-func (m *matcher) redeclares(a *matchArm) bool {
+// redeclares reports whether body, a block with the variables vars of a pattern,
+// declares one again, so that it must be a block in Go too.
+func redeclares(vars []*ast.Ident, body *ast.BlockStmt) bool {
 	names := make(map[string]bool)
-	for _, id := range patternVars(a.Arm) {
+	for _, id := range vars {
 		names[id.Name] = true
 	}
-	for _, s := range a.Body.List {
+	for _, s := range body.List {
 		for {
 			labeled, ok := s.(*ast.LabeledStmt)
 			if !ok {
@@ -969,6 +967,15 @@ func (m *matcher) guarded(a *matchArm, vars code, last bool) {
 	}
 	if a.Guard == nil {
 		body()
+		return
+	}
+	if l.testsIs(a.Guard, false) {
+		if inHeader { // in the reference translation
+			l.add(vars)
+			l.gen("; ", a.If)
+		}
+		l.comments(a.If+2, a.Guard.Pos())
+		l.hold(l.steps(conditions(a.Guard)), body)
 		return
 	}
 	c := l.inHeader(a.Guard, l.cond(a.Guard))

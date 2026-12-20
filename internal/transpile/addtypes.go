@@ -35,6 +35,8 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 			lacks = lacks || !hasParamTypes(n) || n.Results == nil && mayReturn(n)
 		case *ast.Arm:
 			lacks = lacks || hasUntypedVars(n)
+		case *ast.IsExpr:
+			lacks = lacks || hasUntypedData(n.Pattern)
 		case *ast.ValueSpec:
 			lacks = lacks || untypedVar(n) != nil
 		case *ast.SelectorExpr:
@@ -274,6 +276,10 @@ func (f *Source) missingTypes(t *Types) []addition {
 				for _, a := range l.missingVars(n) {
 					add(a)
 				}
+			}
+		case *ast.IsExpr:
+			for _, a := range l.missingData(n.Pattern, t.Info.Patterns[n.Pattern], n.Pos()) {
+				add(a)
 			}
 		case *ast.ValueSpec:
 			if id := untypedVar(n); id != nil {

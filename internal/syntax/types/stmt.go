@@ -627,11 +627,18 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 
 		check.simpleStmt(s.Init)
 		var x operand
-		check.expr(nil, &x, s.Cond)
+		scope := check.scope                                         // goty:
+		check.condition(&x, s.Cond)                                  // goty: it was check.expr
 		if x.isValid() && isValid(x.typ()) && !allBoolean(x.typ()) { // goty: the type of an if expression can be invalid
 			check.error(s.Cond, InvalidCond, "non-boolean condition in if statement")
 		}
 		check.stmt(inner, s.Body)
+		if check.scope != scope { // goty:
+			check.closeScopes(scope, s.Body.End())
+			if check.isTerminating(s.Body, "") {
+				check.recordTerminating(s.Body)
+			}
+		}
 		// The parser produces a correct AST but if it was modified
 		// elsewhere the else branch may be invalid. Check again.
 		switch s.Else.(type) {
@@ -853,9 +860,13 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		defer check.closeScope()
 
 		check.simpleStmt(s.Init)
+		scope := check.scope // goty:
+		inBody := scope      // goty: with the variables of the condition
 		if s.Cond != nil {
 			var x operand
-			check.expr(nil, &x, s.Cond)
+			check.condition(&x, s.Cond) // goty: it was check.expr
+			inBody = check.scope        // goty:
+			check.closeScopes(scope, s.Body.End())
 			if x.isValid() && isValid(x.typ()) && !allBoolean(x.typ()) { // goty: the type of an if expression can be invalid
 				check.error(s.Cond, InvalidCond, "non-boolean condition in for statement")
 			}
@@ -870,7 +881,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			// these lhs variables being declared and not used.
 			check.use(s.Lhs...) // avoid follow-up errors
 		}
+		check.scope = inBody // goty:
 		check.stmt(inner, s.Body)
+		check.scope = scope // goty:
 
 	case *ast.RangeStmt:
 		inner |= breakOk | continueOk

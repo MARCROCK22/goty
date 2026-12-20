@@ -354,6 +354,9 @@ func declaredIn(e ast.Expr) map[string]bool {
 		case *ast.Branch:
 			add(e.X)
 		case *ast.IfExpr:
+			for _, id := range isVars(e.Cond) {
+				names[id.Name] = true
+			}
 			if s, ok := e.Init.(*ast.AssignStmt); ok && s.Tok == token.DEFINE {
 				for _, v := range s.Lhs {
 					if id, ok := v.(*ast.Ident); ok {
@@ -416,13 +419,20 @@ func addBlock(b *ast.BlockStmt, names map[string]bool) {
 			for _, id := range patternVars(n) {
 				add(id)
 			}
+		case *ast.IsExpr:
+			for _, id := range patternNames(n.Pattern) {
+				add(id)
+			}
 		}
 		return true
 	})
 }
 
 // patternVars returns the names in the patterns of a that can be variables.
-func patternVars(a *ast.Arm) []*ast.Ident {
+func patternVars(a *ast.Arm) []*ast.Ident { return patternNames(a.Patterns...) }
+
+// patternNames returns the names in the patterns that can be variables.
+func patternNames(patterns ...ast.Expr) []*ast.Ident {
 	var list []*ast.Ident
 	var add func(ast.Expr)
 	add = func(p ast.Expr) {
@@ -435,7 +445,7 @@ func patternVars(a *ast.Arm) []*ast.Ident {
 			}
 		}
 	}
-	for _, p := range a.Patterns {
+	for _, p := range patterns {
 		add(p)
 	}
 	return list
@@ -678,17 +688,29 @@ func (l *lowerer) varSpec(s *ast.ValueSpec, keyword code) {
 
 // ifStmt writes the code for s. inBlock tells whether it is alone in a block.
 func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
-	closing := l.ifHeader(s.If, s.Init, s.Cond, s.Body.Lbrace, inBlock)
-	l.block(s.Body)
-	if s.Else != nil {
-		l.copy(s.Body.End(), s.Else.Pos())
-		if e, ok := s.Else.(*ast.IfStmt); ok && l.hoists[e] {
+	otherwise := func() {
+		if e, ok := s.Else.(*ast.IfStmt); ok && (l.hoists[e] || l.binds(e.Cond)) {
 			l.gen("{ ", e.Pos())
 			l.ifStmt(e, true)
 			l.gen(" }", e.End())
 		} else {
 			l.stmt(s.Else)
 		}
+	}
+	if l.testsIs(s.Cond, s.Else != nil) {
+		c := &ifCode{pos: s.If, init: s.Init, cond: s.Cond, then: func() { l.held(s.Cond, s.Body) }, from: s.Body.End(), to: s.Body.End()}
+		if s.Else != nil {
+			c.leaves, c.otherwise, c.to = l.leaves(s.Body), otherwise, s.Else.Pos()
+			_, c.chain = s.Else.(*ast.IfStmt)
+		}
+		l.ifHolds(c, inBlock)
+		return
+	}
+	closing := l.ifHeader(s.If, s.Init, s.Cond, s.Body.Lbrace, inBlock)
+	l.block(s.Body)
+	if s.Else != nil {
+		l.copy(s.Body.End(), s.Else.Pos())
+		otherwise()
 	}
 	l.gen(closing, s.End())
 }
@@ -750,7 +772,8 @@ func (l *lowerer) keyword(pos token.Pos, tok token.Token) {
 }
 
 func (l *lowerer) forStmt(s *ast.ForStmt) {
-	condHoists := s.Cond != nil && l.hoists[s.Cond]
+	condBinds := s.Cond != nil && l.binds(s.Cond)
+	condHoists := s.Cond != nil && l.hoists[s.Cond] || condBinds
 	postHoists := s.Post != nil && l.hoists[s.Post]
 	if !condHoists && !postHoists {
 		var init code
@@ -819,6 +842,28 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		l.gen("if "+first+" { "+first+" = "+l.builtin("false", s.Post.Pos())+" } else { ", s.Post.Pos())
 		l.stmt(s.Post)
 		l.gen(" }; ", s.Post.End())
+	}
+	if condBinds {
+		// Its variables are in the if statements, and so is the body:
+		//
+		//	for {
+		//		if tmp1, ok := x.(T); ok { v := tmp1.V; ...; continue }
+		//		break
+		//	}
+		l.hold(l.steps(conditions(s.Cond)), func() {
+			l.held(s.Cond, s.Body)
+			if !l.leaves(s.Body) {
+				l.gen("; continue", s.Body.End())
+			}
+		})
+		l.gen("; break ", s.Body.End())
+		l.gen(end, s.Body.End())
+		if s.Body.Rbrace.IsValid() {
+			l.copy(s.Body.Rbrace, s.Body.End())
+		} else {
+			l.gen("}", s.Body.End())
+		}
+		return
 	}
 	if s.Cond != nil {
 		c := l.cond(s.Cond)

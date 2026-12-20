@@ -59,16 +59,18 @@ func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
 
 	for _, arm := range e.Arms {
 		check.openScope(arm, "arm")
+		scope := check.scope
 		m.arm = arm
 		m.patterns()
 		if arm.Guard != nil {
 			var g operand
-			check.expr(nil, &g, arm.Guard)
+			check.condition(&g, arm.Guard)
 			if g.isValid() && isValid(g.typ()) && !allBoolean(g.typ()) {
 				check.error(arm.Guard, InvalidCond, "non-boolean guard in match expression")
 			}
 		}
 		body(arm)
+		check.closeScopes(scope, arm.End()) // those of the guard
 		check.closeScope()
 	}
 	m.exhaustive(e)
@@ -871,10 +873,11 @@ func (check *Checker) recordPattern(p ast.Expr, pattern *Pattern) {
 	}
 }
 
-// recordTerminating records that arm is a terminating statement.
-func (check *Checker) recordTerminating(arm *ast.Arm) {
+// recordTerminating records that n, an arm of match or the block of an if statement
+// whose condition has "is", is a terminating statement.
+func (check *Checker) recordTerminating(n ast.Node) {
 	if check.Terminating != nil {
-		check.Terminating[arm] = true
+		check.Terminating[n] = true
 	}
 }
 

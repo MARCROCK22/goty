@@ -200,6 +200,39 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 	return &ast.CoalesceExpr{X: x, OpPos: pos, Y: p.parseBinaryExpr(nil, coalescePrec)}
 }
 
+// isIs reports whether the current token is the operator "is", which is a name for
+// go/token. After an operand, nothing in Go begins with a name, but for the
+// constraint of a type parameter: see noIs.
+func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && !p.noIs }
+
+// isPrec is the precedence of "is", that of the comparisons.
+const isPrec = 3
+
+// parseIs parses what follows x, the left operand of "is":
+//
+//	"is" Pattern
+//
+// The pattern is that of a variant of an enum.
+func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
+	if p.trace {
+		defer un(trace(p, "Is"))
+	}
+
+	p.goty = true
+	e := &ast.IsExpr{X: x, Is: p.pos}
+	p.next()
+	switch variant := p.look(); {
+	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
+		p.errorExpected(p.pos, "variant of an enum after is")
+		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
+	case variant.variant() != notTyped:
+		e.Pattern = p.parseVariantPattern()
+	default:
+		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
+	}
+	return e
+}
+
 // endChains says to the TryExprs in x that have a selector after them that they
 // skip up to the end of x.
 func endChains(chains []*ast.TryExpr, x ast.Expr) {
@@ -294,9 +327,18 @@ func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>"
 //	match *p {
 //
 // it looks for the arms.
+//
+// In match is Circle, it is a variable.
 func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
+	}
+	if l := p.look(); !p.noIs {
+		if l.next(); l.tok == token.IDENT && l.lit == "is" {
+			if l.next(); l.tok == token.IDENT {
+				return false
+			}
+		}
 	}
 	for tok, lit := range p.ahead {
 		switch {

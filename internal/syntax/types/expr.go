@@ -307,6 +307,8 @@ func (check *Checker) updateExprType(x ast.Expr, typ Type, final bool) {
 	case *ast.IfExpr, *ast.MatchExpr: // goty:
 		check.updateBranches(x, typ, final)
 
+	case *ast.IsExpr: // goty: as a comparison
+
 	case *ast.UnaryExpr:
 		// If x is a constant, the operands were constants.
 		// The operands don't need to be updated since they
@@ -797,7 +799,9 @@ func init() {
 func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token.Token, opPos token.Pos) {
 	var y operand
 
+	check.keepVars = op == token.LAND // goty: what is at the right of x is P(v) can use v
 	check.expr(nil, x, lhs)
+	check.keepVars = op == token.LAND // goty:
 	check.expr(nil, &y, rhs)
 	check.settle(x)  // goty:
 	check.settle(&y) // goty:
@@ -1001,6 +1005,11 @@ func (check *Checker) rawExpr(T *target, x *operand, e ast.Expr, hint Type, allo
 		}()
 	}
 
+	if keep := check.keepVars; !keep && declaresVars(e) { // goty:
+		defer check.closeScopes(check.scope, e.End())
+	}
+	check.keepVars = false // goty:
+
 	kind := check.exprInternal(T, x, e, hint)
 	if check.chains[e] { // goty:
 		check.endChain(x)
@@ -1085,6 +1094,7 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 
 	case *ast.ParenExpr:
 		// type inference doesn't go past parentheses (target type T = nil)
+		check.keepVars = declaresVars(e) // goty:
 		kind := check.rawExpr(nil, x, e.X, nil, false)
 		x.expr = e
 		return kind
@@ -1170,6 +1180,12 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 
 	case *ast.CoalesceExpr: // goty:
 		check.coalesceExpr(x, e)
+		if !x.isValid() {
+			goto Error
+		}
+
+	case *ast.IsExpr: // goty:
+		check.isExpr(x, e)
 		if !x.isValid() {
 			goto Error
 		}

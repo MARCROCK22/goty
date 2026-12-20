@@ -310,6 +310,23 @@ func (p *printer) coalesceExpr(x *ast.CoalesceExpr, prec1, depth int) {
 	}
 }
 
+// isExpr prints x is Pattern, as a comparison.
+func (p *printer) isExpr(x *ast.IsExpr, prec1, depth int) {
+	const prec = 3
+	if prec < prec1 {
+		// As in binaryExpr, the parser inserts an ast.ParenExpr.
+		p.print(token.LPAREN)
+		p.expr0(x, reduceDepth(depth))
+		p.print(token.RPAREN)
+		return
+	}
+	p.expr1(x.X, prec, depth+1)
+	p.print(blank)
+	p.setPos(x.Is)
+	p.print("is", blank)
+	p.expr1(x.Pattern, prec+1, depth+1)
+}
+
 // startsSubject reports whether x can come after "match" without parentheses:
 // see the method of the parser with this name.
 func startsSubject(x ast.Expr) bool {
@@ -318,6 +335,8 @@ func startsSubject(x ast.Expr) bool {
 		case *ast.BinaryExpr:
 			x = e.X
 		case *ast.CoalesceExpr:
+			x = e.X
+		case *ast.IsExpr:
 			x = e.X
 		case *ast.CallExpr:
 			x = e.Fun

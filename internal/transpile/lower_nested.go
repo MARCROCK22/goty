@@ -513,6 +513,9 @@ func (m *matcher) then(d *decision) {
 // not go back to the value for each pattern.
 func (m *matcher) at(p *place, pos token.Pos) code {
 	l := m.l
+	if p.of == nil && m.v == nil {
+		return m.x // only once: see hold
+	}
 	if p.of == nil {
 		v := m.v.repeat()
 		if l.mode == Editor {
@@ -634,6 +637,9 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			l.gen(and, t.Pos())
 			and = " && "
 			m.condition(t)
+		}
+		if next.tests == nil && m.and != nil {
+			m.and()
 		}
 		l.gen(" { ", pos)
 		r = &next
