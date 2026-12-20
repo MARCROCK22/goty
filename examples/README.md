@@ -35,6 +35,15 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.
 
+## `errdefer` to undo after an error
+
+- [files](errdefer/files/main.gty): a file that has all that it should, or is not there.
+- [transaction](errdefer/transaction/main.gty): money that moves between accounts, or does
+  not.
+- [services](errdefer/services/main.gty): in a loop, to stop the ones that had started.
+- [order](errdefer/order/main.gty): together with `defer`, and with the values of which
+  moment.
+
 ## `?.` and `??` for what can be missing
 
 - [profile](nil/profile/main.gty): JSON, where almost everything can be nil.

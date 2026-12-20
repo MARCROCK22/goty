@@ -1,0 +1,65 @@
+// Transaction moves money between accounts. What the function did before an error is undone
+// where it was done, and no return statement has to remember it.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrFunds = errors.New("not enough money")
+
+type bank struct {
+	accounts map[string]int
+	log      []string
+}
+
+func (b *bank) add(name string, amount int) error {
+	balance, ok := b.accounts[name]
+	if !ok {
+		return fmt.Errorf("no account %q", name)
+	}
+	if balance+amount < 0 {
+		return fmt.Errorf("%s: %w", name, ErrFunds)
+	}
+	b.accounts[name] = balance + amount
+	b.log = append(b.log, $"{name} {amount:+d}")
+	return nil
+}
+
+// move takes the money from an account and gives it to others, or does nothing.
+func (b *bank) move(amount int, from string, to ...string) error {
+	total := amount * len(to)
+	b.add(from, -total)?
+	errdefer b.add(from, total)
+
+	for _, name := range to {
+		b.add(name, amount)? $"moving {amount} from {from}"
+		errdefer b.add(name, -amount)
+	}
+	return nil
+}
+
+func main() {
+	b := &bank{accounts: map[string]int{"ana": 100, "luis": 20, "eva": 0}}
+
+	fmt.Println(b.move(30, "ana", "luis", "eva"))
+	fmt.Println(b.accounts, b.log)
+
+	b.log = nil
+	fmt.Println(b.move(10, "ana", "luis", "nobody", "eva"))
+	fmt.Println(b.accounts, b.log)
+
+	b.log = nil
+	err := b.move(50, "ana", "eva")
+	fmt.Println(err, errors.Is(err, ErrFunds))
+	fmt.Println(b.accounts, b.log)
+}
+
+// Output:
+// <nil>
+// map[ana:40 eva:30 luis:50] [ana -60 luis +30 eva +30]
+// moving 10 from ana: no account "nobody"
+// map[ana:40 eva:30 luis:50] [ana -30 luis +10 luis -10 ana +30]
+// ana: not enough money true
+// map[ana:40 eva:30 luis:50] []

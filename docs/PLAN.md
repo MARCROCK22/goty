@@ -422,7 +422,7 @@ if id in ids { ... }                  // an element of a slice
 25. [x] **Required fields and default values of fields** (issue #68, PR #74).
 26. [x] **`is`** (issue #69, PR #75).
 27. [x] **`@[json]` and `@[flag]` in enums** (issue #70, PR #76).
-28. [ ] **`errdefer`** (issue #71).
+28. [x] **`errdefer`** (issue #71, PR #77).
 29. [ ] **`assert` in tests** (issue #72).
 30. [ ] **`in`** (issue #73).
 
@@ -875,3 +875,10 @@ if id in ids { ... }                  // an element of a slice
   also found that the comments next to what Go does not have were not in that code, such as
   those in a list of attributes or before the `=` of a default value: now each one stays. The
   rename of `Has`, which no file declares, is an error in the editor.
+- 2026-12-20: milestone 28. `errdefer` is a name that only begins a statement before another
+  name or a literal, which Go never has, so it is no keyword. Its call is in a deferred function
+  that looks at the error, and what it needs is evaluated at the statement: a variable that
+  nothing changes stays in the call, so that the code is what people write, and the rest goes
+  to variables. The error of the function gets a name, `err` if it can be the same variable as
+  that of the `?`s. A panic is not an error, as Go says nothing else of a function that does
+  not return, so `recover` cannot be in one.
