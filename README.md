@@ -377,9 +377,10 @@ looks at which ones gopls adds and removes, and edits the source itself.
 
 A variant of an enum has another name in Go: `Level.Warn` is `LevelWarn` in a `.go`
 file. goty-lsp relates them, so that definitions, references and new names go
-from one to the other. It adds to what gopls offers the completion of variants,
-the names of the data of one while you write them, the declaration of an enum in
-goty when you hover over it, and code actions: "Convert error check to ?",
+from one to the other. It adds to what gopls offers the completion of variants, of the
+words of goty where they can be, such as `errdefer`, `match` or `in`, and of the names
+of the data of a variant, the declaration of an enum in goty when you hover over it,
+and code actions: "Convert error check to ?",
 `Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
 like, "Add the missing cases" to a match that does not have them all, and "Add the required
 fields" to the literal of a struct.

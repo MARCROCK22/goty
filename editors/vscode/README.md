@@ -10,8 +10,8 @@ Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
   the types that goty infers, as in `(u User) string => u.Name`.
 - The code actions "Convert error check to ?", `Convert fmt.Sprintf to $"..."` (also for
   `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the like), "Add the missing cases" (to
-  a `match`) and "Add the required fields" (to the literal of a struct), and the variants of
-  enums in completion.
+  a `match`) and "Add the required fields" (to the literal of a struct), and in
+  completion the variants of enums and the words of goty, such as `errdefer`.
 - Saving a `.gty` file converts all its `fmt.Sprintf` and the like. To turn that off:
   `"[goty]": {"editor.codeActionsOnSave": {"source.convertToString": "never"}}`.
 - Debugging of `.gty` files with the debugger of vscode-go (Delve).

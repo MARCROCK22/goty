@@ -393,12 +393,45 @@ func addCompletions(result any, items []any) any {
 	if obj != nil {
 		list, _ = obj["items"].([]any)
 	}
-	var before, after []any
+	isKeyword := func(item any, label any) bool {
+		return fmt.Sprint(object(item)["kind"]) == "14" && object(item)["label"] == label
+	}
+	var before, middle, after []any
 	for _, item := range items {
-		if order, _ := object(item)["sortText"].(string); strings.HasPrefix(order, lastItems) {
+		if label := object(item)["label"]; isKeyword(item, label) { // gopls can have it too: "if"
+			if i := slices.IndexFunc(list, func(other any) bool { return isKeyword(other, label) }); i >= 0 {
+				if !strings.HasPrefix(object(item)["sortText"].(string), firstItems) {
+					continue
+				}
+				list = slices.Delete(list, i, i+1)
+			}
+		}
+		switch order, _ := object(item)["sortText"].(string); {
+		case strings.HasPrefix(order, lastItems):
 			after = append(after, item)
-		} else {
+		case strings.HasPrefix(order, inScope):
+			middle = append(middle, item)
+		default:
 			before = append(before, item)
+		}
+	}
+	if len(middle) > 0 {
+		last := firstItems
+		i := slices.IndexFunc(list, needsImport)
+		if i < 0 {
+			i = len(list)
+		}
+		if i > 0 {
+			last, _ = object(list[i-1])["sortText"].(string)
+		}
+		for _, item := range middle {
+			obj := object(item)
+			obj["sortText"] = last + strings.Replace(obj["sortText"].(string), inScope, lastItems, 1)
+		}
+		if i == 0 {
+			before = append(before, middle...)
+		} else {
+			list = slices.Insert(list, i, middle...)
 		}
 	}
 	if len(before) > 0 {
@@ -417,9 +450,23 @@ func addCompletions(result any, items []any) any {
 	return map[string]any{"isIncomplete": false, "items": list}
 }
 
+// needsImport reports whether item, a completion, adds an import to the file. gopls gives
+// them after what the file has already.
+func needsImport(item any) bool {
+	edits, _ := object(item)["additionalTextEdits"].([]any)
+	return slices.ContainsFunc(edits, func(e any) bool {
+		text, _ := object(e)["newText"].(string)
+		if e, ok := e.(textEdit); ok { // of goty-lsp: see editImports
+			text = e.NewText
+		}
+		return strings.Contains(text, `"`)
+	})
+}
+
 // These begin the sortText of the completions of goty-lsp, for those of gopls,
 // which are numbers, to be after or before them.
 const (
 	firstItems = "!"
+	inScope    = "@" // after those that do not need an import
 	lastItems  = "~"
 )

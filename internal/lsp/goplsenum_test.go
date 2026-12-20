@@ -242,8 +242,13 @@ func (s *gotySession) items(name, mark string) (own []string, all []string) {
 	json.Unmarshal(s.call("textDocument/completion", s.params(name, mark)), &list)
 	before, _, _ := strings.Cut(mark, "|")
 	written := before[len(strings.TrimRightFunc(before, unicode.IsLetter)):]
+	s.sorts, s.keywords = nil, nil
 	for _, i := range list.Items {
 		all = append(all, i.Label)
+		s.sorts = append(s.sorts, i.Sort)
+		if i.Kind == 14 {
+			s.keywords = append(s.keywords, strings.TrimSpace(i.Label))
+		}
 		if strings.HasPrefix(i.Sort, "!") {
 			own = append(own, i.Label+": "+i.TextEdit.NewText)
 			if got := s.place(s.uri(name), i.TextEdit.Range); !strings.HasSuffix(got, ":"+written) {
