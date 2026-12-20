@@ -867,9 +867,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		defer check.closeScope()
 
 		check.simpleStmt(s.Init)
-		scope := check.scope // goty:
-		inBody := scope      // goty: with the variables of the condition
-		if s.Cond != nil {
+		scope := check.scope                       // goty:
+		inBody := scope                            // goty: with the variables of the condition
+		if s.Cond != nil && !check.lacksRange(s) { // goty:
 			var x operand
 			check.condition(&x, s.Cond) // goty: it was check.expr
 			inBody = check.scope        // goty:

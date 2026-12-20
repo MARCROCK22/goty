@@ -2041,6 +2041,10 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 			x = p.parseIs(x)
 			continue
 		}
+		if p.isIn() && prec1 <= isPrec { // goty:
+			x = p.parseIn(x)
+			continue
+		}
 		op, oprec := p.tokPrec()
 		if oprec < prec1 {
 			return x

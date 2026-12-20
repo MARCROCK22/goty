@@ -327,6 +327,39 @@ func (p *printer) isExpr(x *ast.IsExpr, prec1, depth int) {
 	p.expr1(x.Pattern, prec+1, depth+1)
 }
 
+// inExpr prints x in Y, as a comparison.
+func (p *printer) inExpr(x *ast.InExpr, prec1, depth int) {
+	const prec = 3
+	if prec < prec1 {
+		// As in binaryExpr, the parser inserts an ast.ParenExpr.
+		p.print(token.LPAREN)
+		p.expr0(x, reduceDepth(depth))
+		p.print(token.RPAREN)
+		return
+	}
+	p.expr1(x.X, prec, depth+1)
+	p.print(blank)
+	p.setPos(x.In)
+	p.print("in", blank)
+	p.expr1(x.Y, prec+1, depth+1)
+}
+
+// listExpr prints the values after "in", as those of a composite literal.
+func (p *printer) listExpr(x *ast.ListExpr) {
+	p.level++
+	p.setPos(x.Lbrack)
+	p.print(token.LBRACK)
+	p.exprList(x.Lbrack, x.Elts, 1, commaTerm, x.Rbrack, false)
+	mode := noExtraLinebreak
+	if len(x.Elts) > 0 {
+		mode |= noExtraBlank
+	}
+	p.print(indent, unindent, mode)
+	p.setPos(x.Rbrack)
+	p.print(token.RBRACK, mode)
+	p.level--
+}
+
 // startsSubject reports whether x can come after "match" without parentheses:
 // see the method of the parser with this name.
 func startsSubject(x ast.Expr) bool {
@@ -337,6 +370,8 @@ func startsSubject(x ast.Expr) bool {
 		case *ast.CoalesceExpr:
 			x = e.X
 		case *ast.IsExpr:
+			x = e.X
+		case *ast.InExpr:
 			x = e.X
 		case *ast.CallExpr:
 			x = e.Fun

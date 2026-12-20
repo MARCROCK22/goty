@@ -23,7 +23,7 @@ import (
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
 	args := l.stringArgs(e)
-	return slices.Concat(gen(l.fmtPackage(e.Pos())+".Sprintf(", l.offset(e.Pos())), args, gen(")", l.offset(e.End())))
+	return slices.Concat(gen(l.stdPackage("fmt", e.Pos())+".Sprintf(", l.offset(e.Pos())), args, gen(")", l.offset(e.End())))
 }
 
 // stringArgs returns the code for the format of e and its values. In any translation
@@ -52,18 +52,19 @@ func (l *lowerer) stringArgs(e *ast.StringExpr) code {
 	return c
 }
 
-// fmtPackage returns the name of package fmt for a string at pos.
-func (l *lowerer) fmtPackage(pos token.Pos) string {
+// stdPackage returns the name of a package of the standard library, such as fmt, for the code
+// that the translation adds at pos.
+func (l *lowerer) stdPackage(path string, pos token.Pos) string {
 	if l.mode != Editor {
-		return l.importName("fmt", "fmt", pos)
+		return l.importName(path, path, pos)
 	}
 	// With the name that the file has for the package, if any, an import that the
 	// file does not use would not be an error.
-	if l.fmtName == "" {
-		l.fmtName = l.unusedName(l.prefix() + "Pkg")
-		l.imports = append(l.imports, addedImport{l.fmtName, "fmt"})
+	if l.stdNames[path] == "" {
+		l.stdNames[path] = l.unusedName(l.prefix() + "Pkg")
+		l.imports = append(l.imports, addedImport{l.stdNames[path], path})
 	}
-	return l.fmtName
+	return l.stdNames[path]
 }
 
 // stringFormat returns the code for the format of e, a literal with a verb in

@@ -1063,7 +1063,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 		v := l.inHeader(e, l.expr(e))
 		c := append(tag.repeat(), gen(" == ", l.offset(e.Pos()))...)
 		switch ast.Unparen(e).(type) {
-		case *ast.BinaryExpr, *ast.IsExpr:
+		case *ast.BinaryExpr, *ast.IsExpr, *ast.InExpr:
 			if !isName(v) {
 				c = append(c, gen("(", l.offset(e.Pos()))...)
 				v = append(v, gen(")", l.offset(e.End()))...)

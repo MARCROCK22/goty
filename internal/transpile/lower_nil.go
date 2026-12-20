@@ -751,6 +751,8 @@ func (l *lowerer) untyped(e ast.Expr) types.Type {
 			return l.untyped(e.X)
 		}
 		return together(e.X, e.Y)
+	case *ast.InExpr, *ast.IsExpr:
+		return types.Typ[types.UntypedBool]
 	case *ast.CallExpr:
 		id, _ := ast.Unparen(e.Fun).(*ast.Ident)
 		if id == nil || l.types.Info.Types[e].Value == nil {

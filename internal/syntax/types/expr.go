@@ -307,7 +307,7 @@ func (check *Checker) updateExprType(x ast.Expr, typ Type, final bool) {
 	case *ast.IfExpr, *ast.MatchExpr: // goty:
 		check.updateBranches(x, typ, final)
 
-	case *ast.IsExpr: // goty: as a comparison
+	case *ast.IsExpr, *ast.InExpr: // goty: as a comparison
 
 	case *ast.UnaryExpr:
 		// If x is a constant, the operands were constants.
@@ -1186,6 +1186,12 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 
 	case *ast.IsExpr: // goty:
 		check.isExpr(x, e)
+		if !x.isValid() {
+			goto Error
+		}
+
+	case *ast.InExpr: // goty:
+		check.inExpr(x, e)
 		if !x.isValid() {
 			goto Error
 		}

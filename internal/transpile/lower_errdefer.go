@@ -375,14 +375,7 @@ func (l *lowerer) keep(e ast.Expr, c code) code {
 	if !takesType(e) {
 		return l.define(e, c)
 	}
-	typ := l.typeNamed(e, e.Pos(), "cannot name the type of this operand of errdefer", "do the call in a function literal")
-	name := l.newName()
-	l.gen("var "+name+" ", e.Pos())
-	l.add(typ)
-	l.gen(" = ", e.Pos())
-	l.add(c)
-	l.gen("; ", e.End())
-	return l.ref(name, e)
+	return l.defineTyped(e, c)
 }
 
 // instance returns the x.M of e, if it is a generic method, and the code for its type
@@ -415,7 +408,7 @@ func withoutIndex(e ast.Expr) ast.Expr {
 // one that its operands have: a comparison or a shift.
 func takesType(e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {
-	case *ast.IsExpr:
+	case *ast.IsExpr, *ast.InExpr:
 		return true
 	case *ast.UnaryExpr:
 		return e.Op != token.AND && e.Op != token.ARROW && takesType(e.X)
@@ -568,6 +561,9 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.LAND, token.LOR:
 			return l.isSame(e.X, changing) && l.isSame(e.Y, changing)
 		}
+	case *ast.InExpr:
+		list, ok := e.Y.(*ast.ListExpr)
+		return ok && l.isSame(e.X, changing) && !slices.ContainsFunc(list.Elts, func(y ast.Expr) bool { return !l.isSame(y, changing) })
 	case *ast.CallExpr:
 		if len(e.Args) != 1 {
 			break
