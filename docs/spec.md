@@ -229,7 +229,9 @@ fmt.Println(tmp1, tmp2, h())
   of a package if it is missing. If a local declaration hides a name that the type
   needs, the file gets an alias at its end (`type tmpType1_shapes = *Square`, in
   `shapes.gty`).
-- `tmp1`, `tmp2`... skip the names that the file uses.
+- `tmp1`, `tmp2`... skip the names that the file uses. So do the imports and the aliases that a
+  file gets with those that anything in the package has, in any of its files: if it declares
+  `fmt`, the import is `tmpPkg1 "fmt"`.
 
 ### Errors
 
@@ -694,7 +696,7 @@ types, so goty type-checks every package with a `?.` or a `??`.
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
-| `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it. The same can happen with `bool`, and with the `?` after a call. |
+| `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it, also for the `?` after a call. The same can happen with `panic` and a `match`. |
 
 ### Coverage
 
@@ -1220,8 +1222,7 @@ implement:
 - Two values are equal if they are the same variant and their data are equal. As
   with any interface, the comparison panics if the data cannot be compared.
 - A variant is not a type of goty: `Shape.Circle` cannot be the type of a variable.
-  To read the data there is [`match`](#match); the Go name of the type of the
-  variant, `ShapeCircle`, works too, as in Go code.
+  To read the data there are [`match`](#match) and [`is`](#is).
 
 An enum with data can have type parameters. After its name, the type arguments can
 be missing if the data give them, or the type that the place of the value wants:
@@ -1331,16 +1332,35 @@ func (s ShapeEmpty) Area() float64  { return shapeArea(s) }
 That is what `.go` files of the same package, and packages in Go, see and can use:
 the constants `LevelDebug`..., the types `ShapeCircle`... in composite literals,
 type assertions and type switches, and the data as fields that begin with an upper
-case letter.
+case letter. `shapeArea` and `isShape` are only for the translation.
 
 - `Level.Warn` is `LevelWarn`. `Shape.Circle(2)` is `ShapeCircle{R: 2}`, or
   `Shape(ShapeCircle{R: 2})` where the type of the place does not make it a
   `Shape`, as in `s := Shape.Circle(2)`.
 - The enum, its methods and the variants need the types of the package, so goty
   type-checks the packages that declare an enum and those that use it.
-- The names `LevelDebug`, `ShapeCircle`, `shapeArea` (with a `_` after it if it is
-  taken)... belong to the package: another declaration with the name of a variant
-  in Go is an error.
+
+In a `.gty` file, none of these names exist. `LevelDebug` is an error there, unless the
+package declares something else with that name:
+
+```go
+enum Level { Debug, Info }
+
+type LevelDebug struct{ since time.Time } // has nothing to do with Level.Debug
+```
+
+- If something else in the package has one of these names, in any file, the translation
+  adds a `_` to its own: here, the constant is `LevelDebug_`, also for `.go` files. The
+  tests and the files for other platforms count too, so that the name is the same in all
+  of them. What the package declares never has another name because of goty.
+- The same goes for the fields: in `Pair(a int, A int)` they are `A_` and `A`. And for
+  `isShape`, if a type of the package has a method with that name.
+- A local variable, a parameter or a type of a function can have any of these names too. There,
+  the translation writes the value, `Level(0)`, or [another name for the type](#translation).
+- A value whose type is `ShapeCircle`, which only a function in a `.go` file can give, has in
+  goty what it has in Go: its fields and its methods.
+- A file that imports with a `.` a package that declares `Level` cannot declare
+  `LevelDebug`: go does not let the package have both.
 
 ### Errors
 
@@ -1358,9 +1378,10 @@ Besides those of Go for what is in the declaration:
 | `the type of an enum must be an integer type, not T` | |
 | `an enum with data cannot have a type` | Also if a variant gets data after `goty fmt` wrote the type `int`: the type goes away then. |
 | `an enum without data cannot have type parameters` | |
-| `the data x of V has the name of a method of E: in Go, it is the field X` | |
 | `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .gty file`, `a method M of E cannot be in a test file: ...` | |
 | `enum E has no variant V` | |
+| `undefined: EV (in goty, it is E.V)` | The name that a variant has in Go. |
+| `T does not implement E (it is not one of its variants)` | For an enum with data. |
 | `E.V needs its data: E.V(x, y)`, `E.V has no data: write it without ()`, `wrong number of data for E.V: ...` | |
 | `E.V is not a type` | |
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
@@ -1392,7 +1413,8 @@ patterns, `Level.Warn` in `.gty` files and `LevelWarn` in `.go` files. So
 references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
 After `Level.`, completion offers the variants, and after `@[` the attributes that can
-be there. The definition of a method that only the translation has, such as `Has`, is
+be there. The names in Go are only among the completions of `.go` files, and the symbols of
+the workspace are `Level.Warn` and `Shape.Circle`. The definition of a method that only the translation has, such as `Has`, is
 the enum, and it cannot have another name.
 
 ## `match`
@@ -1481,6 +1503,7 @@ Name      = identifier | "_" .
 | `Circle(r float64)`, `Rect(w, h float64)` | the same, with the types of the variables, as the parameters of a function have them |
 | `Circle`, for a variant with data | that variant, whatever its data are |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
+| `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
 | `nil` | `nil`, if the value can be it |
 
 - The data of a variant are patterns like any other, so a name in them follows the same

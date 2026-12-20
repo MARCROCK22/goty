@@ -11,7 +11,8 @@ func Connect(host string, port int = 80, secure bool = false) string {
 	return $"{if secure { "https" } else { "http" }}://{host}:{port}"
 }
 
-// Level is LevelLow and LevelHigh for a .go file.
+// Level is LevelLow and LevelHigh for a .go file. Those names do not exist in goty, so the
+// package can have something else called LevelLow: then, the constant is LevelLow_.
 enum Level int { Low, High }
 
 func (l Level) Next() Level {
