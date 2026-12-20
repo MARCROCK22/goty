@@ -688,8 +688,12 @@ func (l *lowerer) varSpec(s *ast.ValueSpec, keyword code) {
 
 // ifStmt writes the code for s. inBlock tells whether it is alone in a block.
 func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
+	e, chain := s.Else.(*ast.IfStmt)
+	if chain && l.takesMore(e.Init, e.Cond, e.Else != nil, l.hoists[e]) {
+		chain = false
+	}
 	otherwise := func() {
-		if e, ok := s.Else.(*ast.IfStmt); ok && (l.hoists[e] || l.binds(e.Cond)) {
+		if e != nil && !chain {
 			l.gen("{ ", e.Pos())
 			l.ifStmt(e, true)
 			l.gen(" }", e.End())
@@ -700,8 +704,7 @@ func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
 	if l.testsIs(s.Cond, s.Else != nil) {
 		c := &ifCode{pos: s.If, init: s.Init, cond: s.Cond, then: func() { l.held(s.Cond, s.Body) }, from: s.Body.End(), to: s.Body.End()}
 		if s.Else != nil {
-			c.leaves, c.otherwise, c.to = l.leaves(s.Body), otherwise, s.Else.Pos()
-			_, c.chain = s.Else.(*ast.IfStmt)
+			c.leaves, c.otherwise, c.chain, c.to = l.leaves(s.Body), otherwise, chain, s.Else.Pos()
 		}
 		l.ifHolds(c, inBlock)
 		return

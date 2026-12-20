@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"bytes"
 	"go/token"
 	"slices"
 
@@ -136,7 +137,8 @@ type step struct {
 	conds []ast.Expr
 }
 
-// steps returns those for the conditions in list.
+// steps returns those for the conditions in list. In an Editor translation, all that is
+// after variables can have them, since somebody may be writing their names.
 func (l *lowerer) steps(list []ast.Expr) []step {
 	var all []step
 	for len(list) > 0 {
@@ -148,7 +150,7 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 		}
 		for len(list) > 0 && !l.asserts(list[0]) {
 			c := list[0]
-			if l.mode == reference && s.is != nil || (s.is != nil || s.conds != nil) && !l.inlines(c) ||
+			if l.mode == reference && s.is != nil || l.mode == Editor && vars != nil || (s.is != nil || s.conds != nil) && !l.inlines(c) ||
 				slices.ContainsFunc(vars, func(v *ast.Ident) bool { return hasIdent(c, v.Name) }) {
 				break
 			}
@@ -188,20 +190,25 @@ func (l *lowerer) hold(steps []step, then func()) {
 		return
 	}
 	s := steps[0]
-	and := func(i int) {
-		c := s.conds[i]
-		l.add(l.inHeader(c, l.condAfter(c, s.conds[:i])))
+	// and writes the conditions from the one at i on, which are after the one that ends
+	// at end.
+	and := func(i int, end token.Pos) {
+		for ; i < len(s.conds); i++ {
+			c := s.conds[i]
+			if code := l.inHeader(c, l.condAfter(c, s.conds[:i])); len(code) > 0 { // the others do not tell it
+				l.gen(" &&", end)
+				l.between(end, c.Pos())
+				l.add(code)
+			}
+			end = c.End()
+		}
 	}
 	if s.is == nil {
 		first := s.conds[0]
 		c := l.inHeader(first, l.cond(first))
 		l.gen("if ", first.Pos())
-		l.add(c)
-		for i, c := range s.conds[1:] {
-			l.gen(" &&", s.conds[i].End())
-			l.between(s.conds[i].End(), c.Pos())
-			and(i + 1)
-		}
+		l.add(l.afterBlanks(first, c))
+		and(1, first.End())
 		l.gen(" { ", first.End())
 		l.hold(steps[1:], then)
 		l.gen(" }", first.End())
@@ -211,15 +218,7 @@ func (l *lowerer) hold(steps []step, then func()) {
 	e := s.is
 	m, r := l.isMatcher(e)
 	m.x = m.asserted(l.expr(e.X))
-	m.and = func() {
-		end := e.End()
-		for i, c := range s.conds {
-			l.gen(" &&", end)
-			l.between(end, c.Pos())
-			and(i)
-			end = c.End()
-		}
-	}
+	m.and = func() { and(0, e.End()) }
 	l.comments(e.X.End(), e.Is)
 	l.comments(e.Is+token.Pos(len("is")), e.Pattern.Pos())
 	m.inside(r, func(vars code) {
@@ -232,6 +231,17 @@ func (l *lowerer) hold(steps []step, then func()) {
 	})
 }
 
+// afterBlanks returns c, the code for e, after the blanks that come before e in an
+// Editor translation, since somebody may be going to write it there.
+func (l *lowerer) afterBlanks(e ast.Expr, c code) code {
+	if l.mode != Editor {
+		return c
+	}
+	before := l.Src[:l.offset(e.Pos())]
+	blanks := len(before) - len(bytes.TrimRight(before, " \t\r\n"))
+	return slices.Concat(l.source(e.Pos()-token.Pos(blanks), e.Pos()), c)
+}
+
 // testsIs reports whether ifHolds writes the if statement or expression whose
 // condition is cond. hasElse tells whether it has an "else".
 func (l *lowerer) testsIs(cond ast.Expr, hasElse bool) bool {
@@ -240,6 +250,23 @@ func (l *lowerer) testsIs(cond ast.Expr, hasElse bool) bool {
 	}
 	list := conditions(cond)
 	return slices.ContainsFunc(list, l.asserts) && (!hasElse || l.isOne(l.steps(list)))
+}
+
+// takesMore reports whether the code for an if statement or expression may be more than
+// an if statement, and so it cannot be after "else" without braces. hoists tells whether
+// something moves out of its header.
+func (l *lowerer) takesMore(init ast.Stmt, cond ast.Expr, hasElse, hoists bool) bool {
+	if !l.testsIs(cond, hasElse) {
+		return hoists
+	}
+	steps := l.steps(conditions(cond))
+	if init != nil || hasElse && (l.mode == reference || !l.isOne(steps)) {
+		return true
+	}
+	if is := steps[0].is; is != nil {
+		return l.hoists[is.X]
+	}
+	return l.hoists[steps[0].conds[0]]
 }
 
 // An ifCode is what an if statement or expression has.
@@ -292,7 +319,11 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 			l.gen("{ ", s.to)
 			defer l.gen(" }", s.to)
 		}
-		s.otherwise()
+		block := l.capture(s.otherwise)
+		if len(block) == 0 { // it is missing
+			block = gen("{}", l.offset(s.to))
+		}
+		l.add(block)
 	}
 }
 
@@ -349,7 +380,7 @@ func (l *lowerer) asked(e ast.Expr) code {
 		l.hold(l.steps(list), func() { l.gen(name+" = "+l.builtin("true", e.End()), e.End()) })
 	} else {
 		l.hold(l.steps(list[:len(list)-1]), func() {
-			l.store(last, sink{typ: typ, zeroed: true, use: func(v ast.Expr, c code) { set(name, v, c) }})
+			l.store(last, sink{typ: typ, zeroed: true, use: func(v ast.Expr, c code) { set(name, v, l.afterBlanks(v, c)) }})
 		})
 	}
 	l.gen("; ", e.End())

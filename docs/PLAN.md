@@ -419,7 +419,7 @@ if id in ids { ... }                  // an element of a slice
 
 ### Milestones of phase 4
 
-25. [x] **Required fields and default values of fields** (issue #68).
+25. [x] **Required fields and default values of fields** (issue #68, PR #74).
 26. [ ] **`is`** (issue #69).
 27. [ ] **`@[json]` and `@[flag]` in enums** (issue #70).
 28. [ ] **`errdefer`** (issue #71).

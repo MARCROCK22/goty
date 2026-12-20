@@ -13,8 +13,8 @@ import (
 )
 
 // The variants of an enum, which gopls does not know, as completions: after the
-// name of the enum and a ".", and in the patterns of a match expression, those
-// without an arm.
+// name of the enum and a ".", after "is", and in the patterns of a match expression,
+// those without an arm.
 
 // clientFeatures are what the editor can do with a completion, and what the
 // user wants.
@@ -41,8 +41,12 @@ func (p *proxy) enumCompletions(m message) []any {
 	}
 
 	var place patternPlace
-	e, arm := matchAt(src.AST, at)
-	pattern := e != nil && place.find(e, arm, src, info, start)
+	pattern, covered := false, map[*types.Variant]bool(nil)
+	if is := isAt(src.AST, src.File.Pos(start)); is != nil {
+		pattern = place.findIs(is, src, info, src.File.Pos(start))
+	} else if e, arm := matchAt(src.AST, at); e != nil && place.find(e, arm, src, info, start) {
+		pattern, covered = true, place.covered(e, info, src.File.Pos(start))
+	}
 	var enum *types.Enum
 	if start > 0 && src.Src[start-1] == '.' {
 		enum = enumBefore(src.AST, info, src.File.Pos(start-1))
@@ -51,10 +55,6 @@ func (p *proxy) enumCompletions(m message) []any {
 	}
 	if enum == nil {
 		return nil
-	}
-	covered := make(map[*types.Variant]bool)
-	if pattern {
-		covered = place.covered(e, info, src.File.Pos(start))
 	}
 
 	prefix := ""
@@ -231,8 +231,19 @@ func matchAt(file *ast.File, at token.Pos) (e *ast.MatchExpr, arm *ast.Arm) {
 	return e, arm
 }
 
-// A patternPlace is where a pattern can be in a match expression: for its value,
-// or for one of the data of the variant of another pattern.
+// isAt returns the innermost "is" that has at in its pattern, or where it goes, or nil.
+func isAt(file *ast.File, at token.Pos) (is *ast.IsExpr) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		if e, ok := n.(*ast.IsExpr); ok && e.Is+token.Pos(len("is")) < at && at <= e.Pattern.End() {
+			is = e
+		}
+		return true
+	})
+	return is
+}
+
+// A patternPlace is where a pattern can be, in a match expression or after "is": for a
+// value, or for one of the data of the variant of another pattern.
 type patternPlace struct {
 	typ types.Type // of what the pattern is for, or nil
 	in  []datum    // the patterns around, from the outer one
@@ -278,6 +289,15 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 		return arm != nil
 	}
 	return len(before) == 0 || strings.ContainsRune("{,;\n", rune(before[len(before)-1]))
+}
+
+// findIs is find for the pattern of e, where at is.
+func (place *patternPlace) findIs(e *ast.IsExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	place.typ = info.Info.TypeOf(e.X)
+	if p, ok := e.Pattern.(*ast.CallExpr); ok && at > p.Fun.End() {
+		return place.enter(p, src, info, at)
+	}
+	return true
 }
 
 // enter is find for a place in the data of the variant of p.

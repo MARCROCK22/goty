@@ -525,12 +525,16 @@ func (l *lowerer) closure(e ast.Expr) code {
 // ifChain writes the if statement for e. inBlock tells whether the statement is
 // alone in a block.
 func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
+	next, chain := e.Else.(*ast.IfExpr)
+	if chain && l.takesMore(next.Init, next.Cond, true, l.headerHoists(next.Init, next.Cond)) {
+		chain = false
+	}
 	otherwise := func() {
 		switch x := e.Else.(type) {
 		case *ast.Branch:
 			l.branch(x, to)
 		case *ast.IfExpr:
-			if l.headerHoists(x.Init, x.Cond) || l.binds(x.Cond) {
+			if !chain {
 				l.gen("{ ", x.Pos())
 				l.ifChain(x, to, true)
 				l.gen(" }", x.End())
@@ -544,11 +548,11 @@ func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
 	if l.testsIs(e.Cond, true) {
 		then := func() {
 			b := e.Then
+			l.markAt(b.Lbrace + 1)
 			l.comments(b.Lbrace+1, b.X.Pos())
 			l.store(b.X, to)
 			l.between(b.X.End(), max(b.X.End(), b.Rbrace))
 		}
-		_, chain := e.Else.(*ast.IfExpr)
 		l.ifHolds(&ifCode{pos: e.If, init: e.Init, cond: e.Cond, then: then, leaves: to.returns, otherwise: otherwise, chain: chain, from: e.Then.End(), to: e.Else.Pos()}, inBlock)
 		return
 	}

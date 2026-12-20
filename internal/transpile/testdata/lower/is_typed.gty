@@ -1,0 +1,133 @@
+// Package p has conditions with is.
+package p
+
+import "fmt"
+
+enum Level { Debug, Info, Warn }
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+func (s Shape) Big() bool { return s is Circle(r) && r > 10 }
+
+enum Option[T any] { Some(value T), None }
+
+func (o Option[T]) IsSome() bool { return o is Some(_) }
+
+enum Node { Leaf(v int), Pair(a, b Node) }
+
+func next() Option[int]
+func shape(n int) Shape
+
+var isBig = shape(1) is Circle(r) && r > 2
+
+var size = if shape(2) is Rect(w, h) { w * h } else { 0 }
+
+// Conditions without variables.
+func comparisons(l Level, s Shape, o Option[int]) bool {
+	if l is Debug || l is Level.Info {
+		return s is Empty
+	}
+	if s is Circle {
+		fmt.Println("circle")
+	} else if s is Rect(_, _) {
+		fmt.Println("rect")
+	} else {
+		fmt.Println("empty")
+	}
+	a, b := o is None, !(o is Some)
+	for o is Some {
+		o = next()
+	}
+	switch {
+	case s is Circle, l is Warn:
+		fmt.Println(a)
+	}
+	return b == (s is Circle) && next() is Some(3) // why
+}
+
+func statements(s Shape, o Option[Shape], debug bool) float64 {
+	// The variables are in the block.
+	if s is Circle(r) {
+		fmt.Println(r) // the radius
+	}
+	if s is Circle(r) && debug {
+		fmt.Println(r)
+	} else {
+		fmt.Println("no")
+	}
+	if debug && s is Rect(w, h) && w > h {
+		fmt.Println(w, h)
+	}
+	if s is Rect(w, h) && w > h {
+		fmt.Println(w)
+	} else if s is Circle(r) {
+		fmt.Println(r)
+	} else {
+		fmt.Println("no")
+	}
+	if s is Rect(w, h) && w > h {
+		return w
+	} else {
+		fmt.Println("no")
+	}
+	if o is Some(Circle(r)) {
+		fmt.Println(r)
+	}
+	if o is Some(s) && s is Circle(s) {
+		fmt.Println(s)
+	}
+	if o := next(); o is Some(n) && n > 1 {
+		fmt.Println(n)
+	}
+	if s is Circle(r) {
+		r := int(r) // another one
+		fmt.Println(r)
+	}
+	return 0
+}
+
+func loops(o Option[int], n Node) int {
+	sum := 0
+	for o is Some(x) {
+		sum += x
+		o = next()
+	}
+	for i := 0; next() is Some(x) && x > i; i++ {
+		if x == 7 {
+			continue
+		}
+		sum += x
+	}
+outer:
+	for n is Pair(a, b) {
+		for a is Pair(c, _) {
+			if c is Leaf(0) {
+				continue outer
+			}
+			a = c
+		}
+		n = b
+	}
+	return sum
+}
+
+func values(s Shape, o Option[int], n Node) any {
+	ok := s is Circle(r) && r > 1
+	big := s is Circle(r) && r > 10 || s is Rect(w, h) && w*h > 10
+	area := if s is Circle(r) { 3 * r * r } else if s is Rect(w, h) { w * h } else { 0 }
+	x := match o {
+		Some(v) if s is Circle(r) && r > float64(v) => r,
+		None if s is Circle => 1,
+		_ => 2,
+	}
+	fmt.Println(o is Some(v) && v > 1, n is Pair(Leaf(1), Leaf(v)) && v > 2)
+	is := (o Option[int]) => o is Some(v) && v > 3
+	if !(s is Circle(r) && r > 1) && is(o) {
+		return fmt.Sprint(ok, big, area, x)
+	}
+	return s is Circle(r) && func() bool { return r > 2 }()
+}
