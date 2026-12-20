@@ -31,7 +31,7 @@ func (t Task) String() string {
 		Doing(who string) => $"[{who}]",
 		Done              => "[x]",
 	}
-	return $"{t.ID:2d} {mark:-6s} {t.Title}{if t.Priority == Priority.High { " !" } else { "" }}"
+	return $"{t.ID:2d} {mark:-6s} {t.Title}{if t.Priority is High { " !" } else { "" }}"
 }
 
 // A Command is what somebody wants to do.
@@ -63,7 +63,7 @@ func parse(line string) (Command, error) {
 				"?" => Priority.Low,
 				_   => Priority.Normal,
 			}
-			var title []string = if priority == Priority.Normal { args } else { args[1:] }
+			var title []string = if priority is Normal { args } else { args[1:] }
 			return Command.Add(strings.Join(title, " "), priority)
 		},
 		"start" => Command.Move(parseID(args)?, State.Doing(if len(args) > 1 { args[1] } else { "me" })),

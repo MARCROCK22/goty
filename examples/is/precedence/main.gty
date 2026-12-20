@@ -1,0 +1,100 @@
+// Precedence reads expressions such as 1 + 2 * (3 - 4): a parser asks all the time what
+// the next token is.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+enum Token {
+	Number(value float64)
+	Op(sign byte)
+	Open
+	Close
+	End
+}
+
+type parser struct{ tokens []Token }
+
+func (p *parser) peek() Token { return p.tokens[0] }
+
+func (p *parser) next() Token {
+	t := p.tokens[0]
+	if !(t is End) {
+		p.tokens = p.tokens[1:]
+	}
+	return t
+}
+
+func precedence(sign byte) int { return if sign == '+' || sign == '-' { 1 } else { 2 } }
+
+func (p *parser) expression(min int) (float64, error) {
+	left := p.operand()?
+	for p.peek() is Op(sign byte) && precedence(sign) >= min {
+		p.next()
+		right := p.expression(precedence(sign) + 1)?
+		left = match sign {
+			'+' => left + right,
+			'-' => left - right,
+			'*' => left * right,
+			_   => left / right,
+		}
+	}
+	return left, nil
+}
+
+func (p *parser) operand() (float64, error) {
+	t := p.next()
+	if t is Number(value float64) {
+		return value, nil
+	} else if t is Op('-') {
+		return -(p.operand()?), nil
+	} else if t is Open {
+		value := p.expression(1)?
+		if !(p.next() is Close) {
+			return 0, errors.New("a ) is missing")
+		}
+		return value, nil
+	}
+	return 0, errors.New("a value is missing")
+}
+
+func tokens(text string) ([]Token, error) {
+	var list []Token
+	for _, word := range strings.Fields(text) {
+		list = append(list, match word {
+			"("                => Token.Open,
+			")"                => Token.Close,
+			"+", "-", "*", "/" => Token.Op(word[0]),
+			_                  => Token.Number(strconv.ParseFloat(word, 64)?),
+		})
+	}
+	return append(list, Token.End), nil
+}
+
+func eval(text string) (float64, error) {
+	p := &parser{tokens(text)?}
+	value := p.expression(1)?
+	if !(p.peek() is End) {
+		return 0, fmt.Errorf("%v is not expected", p.peek())
+	}
+	return value, nil
+}
+
+func main() {
+	for _, text := range []string{"1 + 2 * 3 - 4", "( 1 + 2 ) * - 3", "8 / 4 / 2", "1 +", "( 1", "1 2"} {
+		value, err := eval(text)
+		fmt.Println(text, "=", value, err)
+	}
+}
+
+// Output:
+// 1 + 2 * 3 - 4 = 3 <nil>
+// ( 1 + 2 ) * - 3 = -9 <nil>
+// 8 / 4 / 2 = 1 <nil>
+// 1 + = 0 a value is missing
+// ( 1 = 0 a ) is missing
+// 1 2 = 0 {2} is not expected

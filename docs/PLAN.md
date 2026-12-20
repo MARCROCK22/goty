@@ -420,7 +420,7 @@ if id in ids { ... }                  // an element of a slice
 ### Milestones of phase 4
 
 25. [x] **Required fields and default values of fields** (issue #68, PR #74).
-26. [ ] **`is`** (issue #69).
+26. [x] **`is`** (issue #69, PR #75).
 27. [ ] **`@[json]` and `@[flag]` in enums** (issue #70).
 28. [ ] **`errdefer`** (issue #71).
 29. [ ] **`assert` in tests** (issue #72).
@@ -853,3 +853,10 @@ if id in ids { ... }                  // an element of a slice
   fields of an embedded struct are like those of the struct itself, since Go 1.27 lets a literal
   have them. Fuzzing found a program that crashed goty since the first milestones: a recursive
   type with an `if` in the length of an array.
+- 2026-12-20: milestone 26. `is` takes only a variant, and not any pattern of `match`: for the
+  others there is `==`, which says the same. Its variables are where the condition holds, so
+  they go through `&&` and not through `||` or `!`, as in C# and Swift. In the translation an
+  `if` can become several, and then the `else` needs a variable that says that all were true.
+  Coverage needs a place for its counters in each block of the source, which the random
+  programs did not check for the `else`: now they do. And `find(id)? is Some(user)` was a `?`
+  with a context called `is`, so `is` before a name is never the context of a `?`.

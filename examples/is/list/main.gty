@@ -1,0 +1,66 @@
+// List has loops that go on while a value is a variant, with its data.
+package main
+
+import "fmt"
+
+enum List {
+	Node(value int, next *List)
+	End
+}
+
+func list(values ...int) List {
+	if len(values) == 0 {
+		return List.End
+	}
+	next := list(values[1:]...)
+	return List.Node(values[0], &next)
+}
+
+func (l List) Sum() (total int) {
+	for l is Node(value int, next *List) {
+		total += value
+		l = *next
+	}
+	return
+}
+
+// Until returns the values before the first one that is x.
+func (l List) Until(x int) (values []int) {
+	for l is Node(value int, next *List) && value != x {
+		values = append(values, value)
+		l = *next
+	}
+	return
+}
+
+// IsSorted looks at two nodes at once.
+func (l List) IsSorted() bool {
+	for l is Node(a int, next *List) && *next is Node(b int, _) {
+		if a > b {
+			return false
+		}
+		l = *next
+	}
+	return true
+}
+
+enum Step { Wait(seconds int); Work(task string); Done }
+
+func main() {
+	l := list(3, 5, 8, 2)
+	fmt.Println(l.Sum(), l.Until(8), l.IsSorted(), list(1, 2, 2).IsSorted())
+
+	steps := []Step{Step.Wait(2), Step.Wait(3), Step.Work("build"), Step.Wait(1), Step.Done}
+	waited := 0
+	for i := 0; !(steps[i] is Done); i++ {
+		if steps[i] is Wait(seconds int) {
+			waited += seconds
+			continue
+		}
+		fmt.Println("after", waited, "seconds:", steps[i])
+	}
+}
+
+// Output:
+// 18 [3 5] false true
+// after 5 seconds: {build}

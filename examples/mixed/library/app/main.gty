@@ -19,7 +19,7 @@ func name(s geometry.Shape) string {
 func describe(shapes ...geometry.Shape) error {
 	largest := geometry.Largest(shapes...)? "looking for the largest"
 	fmt.Println("the largest is", name(largest))
-	circles := geometry.Total(shapes, (s geometry.Shape) bool => match s { Circle => true, _ => false })
+	circles := geometry.Total(shapes, (s geometry.Shape) bool => s is Circle)
 	fmt.Println($"the circles have {circles:.2f}")
 	return nil
 }
