@@ -246,9 +246,10 @@ func (l *lowerer) isOtherBool(e ast.Expr) bool {
 }
 
 // afterBlanks returns c, the code for e, after the blanks that come before e in an
-// Editor translation, since somebody may be going to write it there.
+// Editor translation, since somebody may be going to write it there. Those before
+// l.moved are where the value is used.
 func (l *lowerer) afterBlanks(e ast.Expr, c code) code {
-	if l.mode != Editor {
+	if l.mode != Editor || e == l.moved {
 		return c
 	}
 	before := l.Src[:l.offset(e.Pos())]
@@ -417,6 +418,8 @@ func (l *lowerer) asked(e ast.Expr) code {
 		}
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())
+	defer func(old ast.Expr) { l.moved = old }(l.moved)
+	l.moved = list[0]
 	last := list[len(list)-1]
 	if l.asserts(last) {
 		l.hold(l.steps(list), func() { l.gen(name+" = "+l.builtin("true", e.End()), e.End()) })

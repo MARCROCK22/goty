@@ -103,6 +103,7 @@ type lowerer struct {
 	changed   map[types.Object]bool // see changing; nil if it is not known yet
 	shared    map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
 	reached   map[types.Object]bool // see callsChange; nil if it is not known yet
+	moved     ast.Expr              // the first condition of one that moves before its statement: see asked
 	evaluated map[ast.Expr]code     // the code for the operands of an assert that are already evaluated
 
 	// What makes the test fail in an assert, when another variable hides it: its other
