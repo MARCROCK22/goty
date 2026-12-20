@@ -187,6 +187,9 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	}
 
 	names := make(map[string]*Variant)
+	if check.variants == nil {
+		check.variants = []*Variant{} // the enum needs names even if all its variants are errors
+	}
 	for i, vd := range d.Variants {
 		name := vd.Name.Name
 		if name == "_" {
