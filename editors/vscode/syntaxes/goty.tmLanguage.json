@@ -34,6 +34,42 @@
 					"name": "keyword.control.match.gty"
 				},
 				{
+					"comment": "Attributes: @[name, name: value]",
+					"name": "meta.attribute.gty",
+					"begin": "@\\[",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.attribute.begin.gty"
+						}
+					},
+					"end": "\\]",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.attribute.end.gty"
+						}
+					},
+					"patterns": [
+						{
+							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
+							"name": "entity.other.attribute-name.gty"
+						},
+						{
+							"begin": ":",
+							"beginCaptures": {
+								"0": {
+									"name": "punctuation.other.colon.go"
+								}
+							},
+							"end": "(?=[,\\]])",
+							"patterns": [
+								{
+									"include": "source.go"
+								}
+							]
+						}
+					]
+				},
+				{
 					"comment": "The default value of a parameter, where Go's rules only expect types: name Type = value, or the same at the end of a line",
 					"begin": "(?<=[\\p{L}\\p{Nd}_\\])}] )=(?= (?:[^=,(){}]|\\([^()]*\\))+[,)])",
 					"beginCaptures": {
@@ -42,6 +78,21 @@
 						}
 					},
 					"end": "(?=[,)]|$)",
+					"patterns": [
+						{
+							"include": "source.go"
+						}
+					]
+				},
+				{
+					"comment": "The default value of a field, where Go's rules only expect a type: name Type = value",
+					"begin": "(?<=(?:^|[{;])[ \\t]*[\\p{L}_][\\p{L}\\p{Nd}_]*[ \\t]+[\\p{L}_*\\[(<][^=;`\"/]*[ \\t])(?<!(?:^|[{;])[ \\t]*(?:case|const|else|for|func|if|return|switch|type|var)[ \\t][^=;{]*)=(?=[ \\t])",
+					"beginCaptures": {
+						"0": {
+							"name": "keyword.operator.assignment.go"
+						}
+					},
+					"end": "(?=[,;}`]|@\\[|//|/\\*|$)",
 					"patterns": [
 						{
 							"include": "source.go"

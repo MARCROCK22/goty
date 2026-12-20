@@ -96,6 +96,21 @@ suite('goty', () => {
 			['sortBy(list, less: (x, y *', 'account', 'entity.name.type.go'],
 			['sortBy(list, less: (x, y *account) bool', '=>', 'keyword.operator.arrow.gty'],
 			['last(m: move.Step(', 'count', 'variable.other.property.go'],
+			['type server struct { Host ', 'string', 'storage.type.string.go'],
+			['type server struct { Host string ', '@[', 'punctuation.definition.attribute.begin.gty'],
+			['type server struct { Host string @[', 'required', 'entity.other.attribute-name.gty'],
+			['type server struct { Host string @[required] ', '//', 'punctuation.definition.comment.go'],
+			['Host string @[required] // its name Port, N int ', 'Max', 'variable.other.property.go'],
+			['Max int = 1 << ', 'depth', 'variable.other.go'],
+			['Max int = 1 << depth `json:"max"', '`', 'punctuation.definition.string.end.go'],
+			['Wait map[string]int = ', 'nil', 'constant.language.null.go'],
+			['Label string = ', 'label', 'variable.other.go'],
+			['Label string = label @[', 'json', 'entity.other.attribute-name.gty'],
+			['Label string = label @[json: ', 'label', 'variable.other.go'],
+			['Label string = label @[json: label, ', 'flag', 'entity.other.attribute-name.gty'],
+			['next *server = nil at struct { x int = ', 'depth', 'variable.other.go'],
+			['next *server = nil at struct { x int = depth; ', 'y', 'variable.other.property.go'],
+			['next *server = nil at struct { x int = depth; y int @[required] } } ', 'var', 'keyword.var.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}
