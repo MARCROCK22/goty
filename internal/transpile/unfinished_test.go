@@ -50,6 +50,12 @@ func TestUnfinished(t *testing.T) {
 		"func f(n int) error {\n\terrdefer func() {\n\t}\n\tlast(n)\n\treturn nil\n}",
 		"func f(n int) error {\n\terrdefer func() {\n\t\tn.\n\t}()\n\tlast(n)\n\treturn nil\n}",
 		"func f(n int) {\n\terrdefer last(n)\n\tlast(n)\n}",
+		"func f(n int) {\n\tassert\n\tlast(n)\n}",
+		"func f(n int) {\n\tassert n == 1\n\tlast(n)\n}",
+		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert n == 1, \"a\n\tlast(n)\n}",
+		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert n\n\tlast(n)\n}",
+		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert $\"a\" == \"a\", n\n\tlast(n)\n}",
+		"import \"testing\"\n\n" + enums + "func f(t *testing.T, l Level) {\n\tassert l is\n\tlast(l)\n}",
 	} {
 		text := "package p\n\n" + src + "\n\n// after has a comment.\nfunc after() {}\n\ntype T int\n\nvar v = 1\n"
 		res, _, err := translate("x.gty", []byte(text), transpile.Editor)

@@ -272,6 +272,19 @@ func (l *lowerer) comments(from, to token.Pos) {
 	l.gen(" ", to)
 }
 
+// looseComments writes the comments between from and to, and not what else there is, none
+// of which is a string.
+func (l *lowerer) looseComments(from, to token.Pos) {
+	for _, c := range l.allComments(from, to) {
+		l.copy(c.from, c.to)
+		end := " "
+		if c.line {
+			end = "\n"
+		}
+		l.gen(end, c.to)
+	}
+}
+
 // errorFormat returns the format, as source code, that puts the value of e
 // before an error, if e is a literal.
 func errorFormat(e ast.Expr) (format string, ok bool) {

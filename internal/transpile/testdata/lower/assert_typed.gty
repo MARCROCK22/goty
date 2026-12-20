@@ -1,0 +1,254 @@
+// Conditions that have to be true in a test.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+enum Option[T any] { Some(value T), None }
+
+enum Shape {
+	Circle(r float64)
+	Square(side int)
+	Empty
+}
+
+enum Level { Low, High }
+
+type point struct{ X, Y int }
+
+type user struct {
+	Name   string
+	Next   *user
+	Age    *int
+	Active bool
+}
+
+func (u *user) Is(name string) bool { return u.Name == name }
+func (u user) Same(v user) bool     { return u == v }
+
+type flag bool
+
+type guarded struct {
+	sync.Mutex
+	n int
+}
+
+func Add(a, b int) int                              { return a + b }
+func shapeOf(i int) Shape                           { return Shape.Circle(1) }
+func find(name string, from int = 0) (*user, error) { return nil, errors.New(name) }
+func option(i int) Option[Shape]                    { return Option.None }
+func check(a int, b string = "b", c bool = true) bool { return c }
+func pair() (int, string)                           { return 1, "" }
+func both(a int, b string) bool                     { return true }
+func apply(f func(int) int, x int) bool             { return f(x) == x }
+
+func comparisons(t *testing.T, want int, name string, p point, x float64, err error, v any) {
+	assert Add(2, 3) == want, "small numbers"
+	assert Add(2, 3) == 5
+	assert 5 == Add(2, Add(1, 1))
+	assert err == nil
+	assert v == 1
+	assert want != 1
+	assert p == point{1, 3}
+	assert &p != &point{want, 3}
+	assert p.X < p.Y
+	assert p.X >= p.Y
+	assert x < 2
+	assert Add(1, 2)+1 == want
+	assert name[0] == 'a'
+	assert []rune(name)[0] == 'a'
+	assert len(strings.Fields(name)) == 2
+	assert len(name) == cap(strings.Fields(name))
+	assert uint8(want) == 1<<want
+	assert name == $"%{want}%"
+	assert want == want
+	assert want%2 == 0
+}
+
+func operators(t *testing.T, want int, name string, ok bool, f flag, m map[string]bool, u *user) {
+	assert ok
+	assert !ok
+	assert !!ok
+	assert f
+	assert !f || f
+	assert m["a"]
+	assert u.Active
+	assert want == 5 && len(name) == 2 && name != "a"
+	assert want == 1 || want == 2
+	assert want == 1 || Add(1, 2) == 3 || ok || Add(1, 3) == 4
+	assert !(want == 1 || want == 2)
+	assert !(want == 1 && len(name) == 2)
+	assert (want == 1) || (want > 2 && want < 4)
+	assert want == 1 && (want > 2 || want < 4) && !(ok && m[name])
+	assert false
+	assert !true, "never"
+	assert true
+}
+
+func calls(t *testing.T, list []int, name string, u *user, err error, g *guarded, ch chan bool) {
+	assert slices.Equal(list, []int{1, 2})
+	assert slices.Contains(list, Add(1, 2))
+	assert strings.HasPrefix(name, "a")
+	assert !strings.HasPrefix(name, "a")
+	assert time.Now().Before(time.Time{})
+	assert errors.Is(err, nil)
+	assert !u.Is("a")
+	assert u.Is("a") && u.Next.Is(strings.ToLower("A"))
+	assert u.Same(user{Name: "a"})
+	assert u.Same(*u.Next)
+	assert check(c: true, a: len(u.Name))
+	assert check(c: ok(), a: Add(1, 2))
+	assert check(1)
+	assert both(pair())
+	assert apply(x => x + 1, 2)
+	assert apply((x) => x + 1, u.Age ?? 1)
+	assert func() bool { return true }()
+	assert bool(flag(ok()))
+	assert math.IsNaN(math.Sqrt(2))
+	assert *g == *g
+	assert g.n == 1
+	assert true == <-ch
+	assert !<-ch
+}
+
+type stack struct{ list []int }
+
+func (s *stack) pop() int          { n := s.list[0]; s.list = s.list[1:]; return n }
+func (s *stack) remove(n int) bool { s.list = nil; return false }
+
+// What a call can change is as it was before it.
+func changes(t *testing.T, s *stack, n int, list []int) {
+	assert s.remove(s.list[0])
+	assert s.list[0] == 1 || s.pop() == 2
+	assert s.list[0] == 1 || s.list[1] == 2
+	assert slices.Contains(list, n) || slices.Equal(s.list, list)
+	assert slices.Contains(s.list, len(list))
+	n++
+	var o Option[int] = Option.None
+	assert o is Some(n) && s.remove(n), $"{n}"
+}
+
+type tree map[string]tree
+type row []row
+
+func recursive(t *testing.T, a tree, b row, c []any, d map[string]string, e map[string]point, f [2][]string) {
+	assert len(a) == 1 && len(b) == 1 && len(c) == 1 && len(d) == 1 && len(e) == 1 && len(f[0]) == 1 && len(f[0:]) == 1
+}
+
+func ok() bool { return true }
+
+func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
+	assert s is Circle
+	assert s is Empty
+	assert !(s is Circle)
+	assert !(level is High)
+	assert s is Empty && level is High
+	assert level is High || s is Circle(_)
+	assert shapeOf(1) is Circle
+	assert s is Circle(r) && r > 2
+	assert s is Circle(r) && r > 2 && level is Low, $"level {level}"
+	assert u.Active && shapeOf(1) is Circle(r) && r > 2
+	assert o is Some(Circle(r)) && r > 1
+	assert o is Some(Circle(_))
+	assert option(1) is Some(s) && s is Circle(r) && r > 1 && u.Name == ""
+	assert (o is Some(_)) == true
+	assert !(s is Circle(r) && r > 2)
+	assert s == Shape.Circle(2) && level != Level.Low && s != Shape.Square(len(u.Name))
+}
+
+func nils(t *testing.T, u *user) (int, error) {
+	assert u?.Next?.Name == "a"
+	assert u?.Is("a")
+	assert u?.Active
+	assert u?.Age ?? 3 == 4
+	assert find("a")?.Name == "b", find("c")?.Name
+	assert (find("a") ?? &user{}).Name == "b"
+	return 1, nil
+}
+
+func messages(t *testing.T, u *user, i int, names []string) {
+	assert i == 1, "100%"
+	assert i == 1, `raw "text"`
+	assert i == 1, $"user {u.Name:q} of {len(names)}"
+	assert i == 1, names[i]
+	assert i == 1, fmt.Sprint("a", i)
+	assert i == 1, if i > 1 { "big" } else { $"it is {i}" }
+	assert i == 1, "a" + names[0]
+}
+
+func comments(t *testing.T, u *user) {
+	assert /* 1 */ ( // 2
+		u.Name == "a" && // 3
+		/* 4 */ len(u.Name) == 1 /* 5 */ &&
+		!( /* 6 */ u.Active)), /* 7 */ "multi" // 8
+	assert strings.Contains(
+		u.Name, // 1
+		"x",
+	) || /* 2 */ strings.Contains(`a
+	b`, u.Name)
+	assert func() bool {
+		ok := u.Active
+		return ok
+	}()
+	assert u.Name == "a // b  c" && (  u.Active  )
+}
+
+// Another variable hides what makes the test fail.
+func hidden(t *testing.T, list []Option[int]) {
+	for _, t := range list {
+		assert t is Some(v) && v == 1, "x"
+	}
+	assert list[0] is Some(t) && t == 1
+	v := 1
+	assert list[0] is Some(v) && v == 1 && len(list) == 1, $"{v}"
+	t.Run("a", t => { assert v == 2 })
+	_ = (t testing.TB) => {
+		func() { t := 1; assert t == 1 }()
+	}
+	log.Print(v)
+}
+
+func jumps(t *testing.T, n int) {
+	if n == 2 { goto end }
+	assert n == 1
+	assert Add(1, 2) == n
+L:
+	assert Add(1, 2) == n
+	for n > 1 { n--; goto L }
+end:
+	n = match n { 1 => { assert n == Add(1, 2); return 2 }, _ => 1 }
+	match n { 1 => { assert n == 2 }, _ => {} }
+	switch n { case 1: assert n == 2; default: assert n == 3 }
+	assert n == 1
+}
+
+type suite struct{ *testing.T }
+
+func (s suite) Test() { assert s.Name() == "a" }
+
+func generic[T comparable, P testing.TB](t P, a, b T, c []T) {
+	assert a == b
+	assert len(c) == 1
+}
+
+func verbs[F ~float64](t *testing.T, a, b F, c []string, d []error, e map[string]int, r rune, s [2]user, w any, b2 []byte, p []point, ps []*point, ch chan int, f func()) {
+	assert a < b
+	assert !(a < b)
+	assert c == nil && d == nil && e == nil && r == 'a' && s[0] == s[1]
+	assert s == [2]user{} && w == nil && b2 == nil && p == nil && ps == nil && ch == nil && f == nil
+}
+
+func Test(t *testing.T) {
+	assert := func(ok bool) {}
+	assert(1 == 2)
+	assert (ok())
+}

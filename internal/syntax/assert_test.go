@@ -13,6 +13,7 @@ func TestParseAssert(t *testing.T) {
 		{src: `func() { assert a == b, $"text {c}" }`},
 		{src: `func() { assert 1 == a; assert "a" < b; assert 'a' != c; assert 1.5 > d; assert $"{a}" == "1" }`},
 		{src: `func() { assert func() bool { return true }() }`},
+		{src: `func() { assert []int{1}[0] == a; assert []rune(s)[0] == 'a' }`},
 		{src: `func() { assert T{1} == a; assert struct{ a int }{1} == a; assert map[int]bool{1: true}[1] }`},
 		{src: `func() { assert if a { b } else { c } == 1; assert match a { 1 => true, _ => b } }`},
 		{src: `func() { assert a is Circle(r) && r > 1; assert is; assert is == 1; assert assert; assert assert == 1 }`},
@@ -33,7 +34,7 @@ func TestParseAssert(t *testing.T) {
 		// "assert" is a name in Go.
 		{src: `func() { assert := 1; assert++; assert.Equal(t, a, b); assert(a); assert(a || b); assert(a).b(); goto assert; assert: for { break assert } }`, isGo: true},
 		{src: "func() { assert\nf() }", isGo: true},
-		{src: `func() { assert[0](); assert <- a; assert <- a == b; assert, x = 1, 2; *assert = 1; assert = assert * 2 }`, isGo: true},
+		{src: `func() { assert[0](); assert[a].b(); assert[[]int](a); assert <- a; assert <- a == b; assert, x = 1, 2; *assert = 1; assert = assert * 2 }`, isGo: true},
 		{src: `func() { x := assert * 2; _ = assert(a) && b; f(assert & 1); if assert(a) && b { } }`, isGo: true},
 		{src: `func() { var assert func(); type assert int; const assert = 1 }`, isGo: true},
 		{src: `func() { assert == 1; assert.a * b; assert(a, b) && c; assert(a...) && c }`, isGo: true},

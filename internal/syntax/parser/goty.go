@@ -1685,13 +1685,21 @@ func (p *parser) startsAssert() bool {
 	if p.lit != assertWord {
 		return false
 	}
+	isList := false
 	for tok, lit := range p.ahead {
 		switch tok {
 		case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
 			token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, token.NOT, token.IF:
-			return true
+			return !isList
+		case token.LBRACK: // assert []int{1}[0] == 1
+			if !isList {
+				isList = true
+				continue
+			}
+		case token.RBRACK:
+			return isList
 		}
-		return beginsString(tok, lit)
+		return !isList && beginsString(tok, lit)
 	}
 	return false
 }

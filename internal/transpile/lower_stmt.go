@@ -54,13 +54,15 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	if name := l.labels[s]; name != "" {
 		l.pending[s.Pos()] = gen(name+": ", l.offset(s.Pos()))
 	}
-	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) {
+	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) && !l.isSimpleAssert(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
 		l.gen("{ ", s.Pos())
 		defer l.gen(" }", s.End())
 	}
 	switch s := s.(type) {
+	case *ast.AssertStmt:
+		l.assert(s)
 	case *ast.AssignStmt:
 		l.assign(s)
 	case *ast.BadStmt: // an errdefer, in an Editor translation

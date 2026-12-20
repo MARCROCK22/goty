@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"go/token"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,17 +19,23 @@ import (
 // something else to Go, which for example looks for wrong indexes in it.
 
 // stringExpr returns the code for e. The first piece is the beginning of the
-// call, up to its parenthesis, and the last one is the other parenthesis. In any
-// translation but an Editor one, the second piece is the format.
+// call, up to its parenthesis, and the last one is the other parenthesis. What is
+// between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
+	args := l.stringArgs(e)
+	return slices.Concat(gen(l.fmtPackage(e.Pos())+".Sprintf(", l.offset(e.Pos())), args, gen(")", l.offset(e.End())))
+}
+
+// stringArgs returns the code for the format of e and its values. In any translation
+// but an Editor one, the first piece is the format.
+func (l *lowerer) stringArgs(e *ast.StringExpr) code {
 	list := make([]ast.Expr, len(e.Values))
 	for i, v := range e.Values {
 		list[i] = v.X
 	}
 	values := l.values(list)
 
-	c := gen(l.fmtPackage(e.Pos())+".Sprintf(", l.offset(e.Pos()))
-	c = append(c, l.stringFormat(e)...)
+	c := l.stringFormat(e)
 	for i, v := range e.Values {
 		c = append(c, gen(", ", l.offset(v.Lbrace))...)
 		c = append(c, l.source(v.Lbrace+1, v.X.Pos())...)
@@ -42,7 +49,7 @@ func (l *lowerer) stringExpr(e *ast.StringExpr) code {
 			c = append(c, gen(" nil", l.offset(v.X.Pos()))...)
 		}
 	}
-	return append(c, gen(")", l.offset(e.End()))...)
+	return c
 }
 
 // fmtPackage returns the name of package fmt for a string at pos.

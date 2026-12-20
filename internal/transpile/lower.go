@@ -102,6 +102,13 @@ type lowerer struct {
 	added     []string              // the names of functions and methods that are not in the source
 	changed   map[types.Object]bool // see changing; nil if it is not known yet
 	shared    map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
+	reached   map[types.Object]bool // see callsChange; nil if it is not known yet
+	evaluated map[ast.Expr]code     // the code for the operands of an assert that are already evaluated
+
+	// What makes the test fail in an assert, when another variable hides it: its other
+	// name, and those that the body of each function declares.
+	testNames   map[*types.Var]string
+	hiddenTests map[*ast.BlockStmt][]*types.Var
 
 	fn       *function // around the code; nil outside functions
 	arm      *armBlock // around the code in the function, or nil
@@ -154,6 +161,10 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
 		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
+
+		evaluated:   make(map[ast.Expr]code),
+		testNames:   make(map[*types.Var]string),
+		hiddenTests: make(map[*ast.BlockStmt][]*types.Var),
 	}
 	defer func() {
 		e := recover()
@@ -413,6 +424,8 @@ func (l *lowerer) inspect() {
 			}
 		case *ast.CompositeLit:
 			l.inspectLiteral(n)
+		case *ast.AssertStmt:
+			l.inspectAssert(stack)
 		case *ast.AssignStmt:
 			declareExprs(n.Tok, n.Lhs...)
 		case *ast.RangeStmt:
@@ -963,6 +976,9 @@ func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
 	l.copy(body.Lbrace, body.Lbrace+1)
 	if fn.pointer != "" {
 		l.gen(" "+fn.pointer+" := &"+fn.failure+"; ", body.Lbrace+1)
+	}
+	for _, t := range l.hiddenTests[body] {
+		l.gen(" "+l.testNames[t]+" := "+t.Name()+"; ", body.Lbrace+1)
 	}
 	l.blockEnd(body)
 }

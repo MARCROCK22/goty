@@ -11,6 +11,9 @@ import (
 
 // expr returns the code for e. It writes the statements that must run before.
 func (l *lowerer) expr(e ast.Expr) code {
+	if c, ok := l.evaluated[e]; ok {
+		return c
+	}
 	if !l.changes[e] {
 		return append(l.source(e.Pos(), e.End()), l.rest(e)...)
 	}
@@ -52,7 +55,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.stringExpr(e)
 	case *ast.IsExpr:
 		if l.isComparison(e) {
-			return l.comparison(e, l.expr(e.X))
+			return l.comparison(e, l.expr(e.X), token.EQL)
 		}
 		if l.closures || l.mode == reference {
 			return l.closure(e)
@@ -248,7 +251,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		case !l.isComparison(x):
 			return l.expr(x)
 		case x == e:
-			return l.comparison(x, l.evaluate(x.X))
+			return l.comparison(x, l.evaluate(x.X), token.EQL)
 		}
 		// Its parentheses are necessary: !(level is Low).
 	case *ast.BinaryExpr:

@@ -300,19 +300,9 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 	if recovers {
 		return nil
 	}
-	comments := func(from, to token.Pos) { // also between the tokens that there are
-		for _, c := range l.allComments(from, to) {
-			l.copy(c.from, c.to)
-			end := " "
-			if c.line {
-				end = "\n"
-			}
-			l.gen(end, c.to)
-		}
-	}
 	return l.capture(func() {
-		comments(call.Pos(), lit.Body.Lbrace)
-		defer comments(lit.Body.End(), call.End())
+		l.looseComments(call.Pos(), lit.Body.Lbrace)
+		defer l.looseComments(lit.Body.End(), call.End())
 		l.markAt(lit.Body.Lbrace + 1)
 		l.inFunction(l.newFunction(lit.Type, lit.Body), lit.Body, func() {
 			l.stmts(lit.Body.List, lit.Body.Lbrace+1, lit.Body.Rbrace)
@@ -531,7 +521,10 @@ func pointers(sel *types.Selection) (through, twice bool) {
 
 // isSettled reports whether the value of e cannot change, nor its evaluation do anything:
 // it can be evaluated at any time after now.
-func (l *lowerer) isSettled(e ast.Expr) bool {
+func (l *lowerer) isSettled(e ast.Expr) bool { return l.isSame(e, l.changing()) }
+
+// isSame is isSettled if changing has the variables that can change.
+func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 	e = ast.Unparen(e)
 	info := l.types.Info
 	if tv, ok := info.Types[e]; ok && (tv.Value != nil || tv.IsNil() || tv.IsType() || tv.IsBuiltin()) {
@@ -545,7 +538,7 @@ func (l *lowerer) isSettled(e ast.Expr) bool {
 		case *types.Func:
 			return true
 		case *types.Var:
-			return obj.Parent() != nil && obj.Parent() != obj.Pkg().Scope() && !l.changing()[obj]
+			return obj.Parent() != nil && obj.Parent() != obj.Pkg().Scope() && !changing[obj]
 		}
 	case *ast.SelectorExpr:
 		sel := info.Selections[e]
@@ -557,7 +550,7 @@ func (l *lowerer) isSettled(e ast.Expr) bool {
 			return true
 		case sel.Kind() == types.FieldVal:
 			through, _ := pointers(sel)
-			return !through && l.isSettled(e.X)
+			return !through && l.isSame(e.X, changing)
 		}
 	case *ast.IndexExpr: // an instance of a generic function
 		return l.isInstance(e.X)
@@ -568,22 +561,28 @@ func (l *lowerer) isSettled(e ast.Expr) bool {
 		case token.AND:
 			return l.isFixed(e.X)
 		case token.ADD, token.SUB, token.XOR, token.NOT:
-			return l.isSettled(e.X)
+			return l.isSame(e.X, changing)
 		}
 	case *ast.BinaryExpr:
 		switch e.Op {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.LAND, token.LOR:
-			return l.isSettled(e.X) && l.isSettled(e.Y)
+			return l.isSame(e.X, changing) && l.isSame(e.Y, changing)
 		}
-	case *ast.CallExpr: // a conversion
-		if tv, ok := info.Types[ast.Unparen(e.Fun)]; ok && tv.IsType() && len(e.Args) == 1 {
-			switch t := info.TypeOf(e.Args[0]); t.Underlying().(type) {
-			case *types.Basic, *types.Pointer:
-				return l.isSettled(e.Args[0])
-			}
+	case *ast.CallExpr:
+		if len(e.Args) != 1 {
+			break
+		}
+		fun := ast.Unparen(e.Fun)
+		t := info.TypeOf(e.Args[0]).Underlying()
+		_, isBasic := t.(*types.Basic)
+		_, isSlice := t.(*types.Slice)
+		id, ok := fun.(*ast.Ident)
+		if info.Types[fun].IsType() && (isBasic || isPointer(t)) || // a conversion
+			ok && info.Types[fun].IsBuiltin() && (id.Name == "len" || id.Name == "cap") && (isBasic || isSlice) {
+			return l.isSame(e.Args[0], changing)
 		}
 	case *ast.TryExpr: // the x of x?.f, which is not nil here
-		return l.isNilSafe(e) && l.isSettled(e.X)
+		return l.isNilSafe(e) && l.isSame(e.X, changing)
 	}
 	return false
 }
@@ -639,6 +638,26 @@ func hasElements(t types.Type) bool {
 	return false
 }
 
+// variableOf returns the variable that has e inside, or that is e. It is nil if there is
+// none, or it is not known which one it is.
+func (l *lowerer) variableOf(e ast.Expr) *types.Var {
+	info := l.types.Info
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		v, _ := info.Uses[e].(*types.Var)
+		return v
+	case *ast.SelectorExpr:
+		if sel := info.Selections[e]; sel != nil && sel.Kind() == types.FieldVal && !isPointer(sel.Recv()) {
+			return l.variableOf(e.X)
+		}
+	case *ast.IndexExpr:
+		if hasElements(info.TypeOf(e.X)) {
+			return l.variableOf(e.X)
+		}
+	}
+	return nil
+}
+
 // changing returns the variables of the file that something can give another value after
 // their declaration.
 func (l *lowerer) changing() map[types.Object]bool {
@@ -647,21 +666,9 @@ func (l *lowerer) changing() map[types.Object]bool {
 	}
 	l.changed = make(map[types.Object]bool)
 	info := l.types.Info
-	var change func(e ast.Expr)
-	change = func(e ast.Expr) { // e, or a part of it, changes
-		switch e := ast.Unparen(e).(type) {
-		case *ast.Ident:
-			if v, ok := info.Uses[e].(*types.Var); ok {
-				l.changed[v] = true
-			}
-		case *ast.SelectorExpr:
-			if sel := info.Selections[e]; sel != nil && sel.Kind() == types.FieldVal && !isPointer(sel.Recv()) {
-				change(e.X)
-			}
-		case *ast.IndexExpr:
-			if hasElements(info.TypeOf(e.X)) {
-				change(e.X)
-			}
+	change := func(e ast.Expr) { // e, or a part of it, changes
+		if v := l.variableOf(e); v != nil {
+			l.changed[v] = true
 		}
 	}
 	define := func(e ast.Expr) {
