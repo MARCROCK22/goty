@@ -1533,7 +1533,7 @@ func (g *generator) logic(d int) string {
 		return pick[string](g,
 			2, func() string { return fmt.Sprintf("s.c.up(%d)", g.call()) },
 			2, func() string { return fmt.Sprintf("s.c == %d", g.IntN(4)) },
-			1, func() string { return g.leaf() + " == " + g.leaf() },
+			3, func() string { return g.int(1) + []string{" == ", " < "}[g.IntN(2)] + g.int(g.IntN(2)) },
 			2, func() string { return g.boolUnary(1) },
 			2, func() string {
 				saved := len(g.ints)

@@ -231,6 +231,8 @@ func nested(t *testing.T, a, b, c bool, o Option[int], u *user, n int) {
 	assert n == 1 || n == 2 && b
 	assert n == 1 && a || ok()
 	assert (n == 1 && a || ok()) && b
+	assert Add(1, 2)+1 == 4 && a || b
+	assert b || len(u.Name[Add(1, 2):]) == Add(3, 4) && a
 	assert (if n == 1 { ok() } else { a }) == (len(strings.Fields(u.Name)) == 2)
 	assert (if a { 1 } else { Add(1, 2) }) != len(strings.Fields(u.Name))
 }
