@@ -107,14 +107,14 @@ goty's own syntax, so far:
 	enum Shape { Circle(r float64); Rect(w, h float64); Empty }
 
 	var area float64 = match shape {
-		Circle(r float64) => math.Pi * r * r,
-		Rect(w, h float64) => {
+		Shape.Circle(r float64) => math.Pi * r * r,
+		Shape.Rect(w, h float64) => {
 			if w < 0 || h < 0 {
 				return 0 // the value of the arm
 			}
 			return w * h
 		},
-		Empty => 0,
+		Shape.Empty => 0,
 	}
   ```
 
@@ -123,9 +123,9 @@ goty's own syntax, so far:
 
   ```go
 	match event {
-		Key("q", _), Quit              => os.Exit(0),
-		Click(Some(Circle(r float64))) => fmt.Println("a circle of", r),
-		Click(_), Key(_, _)            => {},
+		Event.Key("q", _), Event.Quit                     => os.Exit(0),
+		Event.Click(Option.Some(Shape.Circle(r float64))) => fmt.Println("a circle of", r),
+		Event.Click(_), Event.Key(_, _)                   => {},
 	}
   ```
 
@@ -147,11 +147,11 @@ goty's own syntax, so far:
 - **`is`**, to ask whether a value is one variant, with the names of its data where it is:
 
   ```go
-	if shape is Circle(r) && r > 10 {
+	if shape is Shape.Circle(r) && r > 10 {
 		fmt.Println("a big circle of", r)
 	}
-	for list is Node(value, next) { ... }
-	ready := state is Done || state is Failed
+	for list is List.Node(value, next) { ... }
+	ready := state is State.Done || state is State.Failed
   ```
 
 - **`in`**, to ask whether a value is one of a list, a key of a map, or an element of a slice
@@ -183,7 +183,7 @@ goty's own syntax, so far:
   ```
 
 The types can come from the place where the code is, as in
-`(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r`, `s is Circle(r)` or
+`(a, b) => cmp.Compare(a.Age, b.Age)`, `Shape.Circle(r) => r * r`, `s is Shape.Circle(r)` or
 `x := match ...`, and
 then `goty fmt` writes them.
 
@@ -318,8 +318,8 @@ help fmt` explains them. In a project without `.gty` files, and without those
 flags, it runs `go fmt` as it is.
 
 In `.gty` files it also writes the types that goty infers and the code does not say:
-`u => u.Name` becomes `(u User) string => u.Name`, `Circle(r) => r * r` in a `match`
-becomes `Circle(r float64) => r * r`, `x := match ...` becomes `var x T = match ...`,
+`u => u.Name` becomes `(u User) string => u.Name`, `Shape.Circle(r) => r * r` in a
+`match` becomes `Shape.Circle(r float64) => r * r`, `x := match ...` becomes `var x T = match ...`,
 `Option.Some(1)` becomes `Option[int].Some(1)`, and `enum Level { ... }` becomes
 `enum Level int { ... }`. They are optional in the language, but they help who reads the
 code. It never changes what the code does, and it does not write a type that the file

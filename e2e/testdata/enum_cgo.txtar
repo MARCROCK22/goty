@@ -31,9 +31,9 @@ func New(n int) Shape { return if n > 0 { Shape.Point(C.point{x: C.int(n)}) } el
 
 func (s Shape) X() int {
 	return match s {
-		Point(p) if p.x == C.OPEN => -1
-		Point(p) => int(p.x)
-		Nothing => 0
+		Shape.Point(p) if p.x == C.OPEN => -1
+		Shape.Point(p) => int(p.x)
+		Shape.Nothing => 0
 	}
 }
 -- main.gty --

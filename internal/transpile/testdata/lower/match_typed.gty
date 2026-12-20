@@ -21,22 +21,22 @@ enum Option[T any] { Some(value T), None }
 // Area has a match that a return statement uses.
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r) => 3 * r * r // not very precise
+		Shape.Circle(r) => 3 * r * r // not very precise
 		// The sides.
-		Rect(w, h) => w * h
-		Empty => 0
+		Shape.Rect(w, h) => w * h
+		Shape.Empty => 0
 	}
 }
 
 func (o Option[T]) Or(def T) T {
-	return match o { Some(v) => v, None => def }
+	return match o { Option.Some(v) => v, Option.None => def }
 }
 
 func (l Level) Color() string {
 	return match l {
-		Debug, Info => "gray"
+		Level.Debug, Level.Info => "gray"
 		Level.Warn => "yellow"
-		Error => "red"
+		Level.Error => "red"
 	}
 }
 
@@ -77,25 +77,25 @@ func guards(n int, s Shape, l Level, f func() int, b bool) string {
 		_ => "many"
 	}
 	size += match f() { v if v > 1 => "more", v => fmt.Sprint(v) }
-	size += match l { Warn if b => "!", Warn, Error => "?", _ => "" }
+	size += match l { Level.Warn if b => "!", Level.Warn, Level.Error => "?", _ => "" }
 	size += match s {
-		Circle(r) if r > 10 => "big"
-		Circle(r) if r > 5 => "medium"
-		Circle(_) => "small"
-		Rect(w, h) if w == h => "square"
-		Rect(w, _) => fmt.Sprint(w)
-		Empty => "empty"
+		Shape.Circle(r) if r > 10 => "big"
+		Shape.Circle(r) if r > 5 => "medium"
+		Shape.Circle(_) => "small"
+		Shape.Rect(w, h) if w == h => "square"
+		Shape.Rect(w, _) => fmt.Sprint(w)
+		Shape.Empty => "empty"
 	}
-	size += match s { Circle(r) if r > 10 => "big", _ => "other" }
+	size += match s { Shape.Circle(r) if r > 10 => "big", _ => "other" }
 	match s {
-		Rect(w, h) if w == h => fmt.Println("square", w)
-		Rect(a, b) => fmt.Println("rect", a, b)
-		Circle, Empty => {}
+		Shape.Rect(w, h) if w == h => fmt.Println("square", w)
+		Shape.Rect(a, b) => fmt.Println("rect", a, b)
+		Shape.Circle, Shape.Empty => {}
 	}
 	return match s {
-		Circle(r) if r > 10 => "big"
-		Rect(w, h) if w > h && f() > 1 => "wide"
-		Circle, Rect if b => "some"
+		Shape.Circle(r) if r > 10 => "big"
+		Shape.Rect(w, h) if w > h && f() > 1 => "wide"
+		Shape.Circle, Shape.Rect if b => "some"
 		nil => "nil"
 		v => fmt.Sprint(v)
 	}
@@ -104,36 +104,36 @@ func guards(n int, s Shape, l Level, f func() int, b bool) string {
 func loops(list []Shape, l Level) (n int) {
 	for i, s := range list {
 		match s {
-			Circle => { break }
-			Rect(w, _) => {
+			Shape.Circle => { break }
+			Shape.Rect(w, _) => {
 				if w > 1 { continue }
 				w := i
 				n += w
 			}
-			Empty => { switch { default: break } }
+			Shape.Empty => { switch { default: break } }
 		}
 	}
 outer:
 	for {
 		match l {
-			Debug => { break outer }
-			Info => { break }
+			Level.Debug => { break outer }
+			Level.Info => { break }
 			_ => {}
 		}
 		n++
 	}
 	select {
 	default:
-		match l { Warn => { break }, _ => {} }
+		match l { Level.Warn => { break }, _ => {} }
 	}
-	return match l { Debug => 1, _ => n }
+	return match l { Level.Debug => 1, _ => n }
 }
 
 func nested(o Option[Option[int]], s *Shape, ch chan Shape, f func(string) (int, error)) (Shape, error) {
-	x := match o { Some(v) => match v { Some(n) => n, None => -1 }, None => if len(ch) > 0 { 1 } else { 0 } }
-	y := match *s { Circle(_) if f("a")? > 1 => f("b")?, Circle(r) => int(r), v => len(fmt.Sprint(v)) }
-	match <-ch { Circle(r) => f(fmt.Sprint(r))?, _ => f("c")? }
-	fmt.Println(x, y, match Option.Some(x) { Some(n) if n > y => Level.Warn, _ => Level.Error })
+	x := match o { Option.Some(v) => match v { Option.Some(n) => n, Option.None => -1 }, Option.None => if len(ch) > 0 { 1 } else { 0 } }
+	y := match *s { Shape.Circle(_) if f("a")? > 1 => f("b")?, Shape.Circle(r) => int(r), v => len(fmt.Sprint(v)) }
+	match <-ch { Shape.Circle(r) => f(fmt.Sprint(r))?, _ => f("c")? }
+	fmt.Println(x, y, match Option.Some(x) { Option.Some(n) if n > y => Level.Warn, _ => Level.Error })
 	return match f("d")? { 1 => Shape.Circle(1), _ => Shape.Empty }, nil
 }
 

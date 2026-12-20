@@ -16,12 +16,12 @@ func read(lines []Line) ([]string, error) {
 	var texts []string
 	for i, line := range lines {
 		match line {
-			Comment => { continue }, // the next line
-			End     => { break },    // out of the loop: not only out of the match, as in a switch
-			Fatal(reason string) => {
+			Line.Comment => { continue }, // the next line
+			Line.End     => { break },    // out of the loop: not only out of the match, as in a switch
+			Line.Fatal(reason string) => {
 				return nil, fmt.Errorf("line not valid: %s", reason) // out of the function
 			},
-			Text(s string) => { texts = append(texts, s) },
+			Line.Text(s string) => { texts = append(texts, s) },
 		}
 		fmt.Println("read line", i+1) // not after a comment, nor at the end
 	}
@@ -35,12 +35,12 @@ search:
 	for i, lines := range pages {
 		for _, line := range lines {
 			match line {
-				Text(s string) if s == want => {
+				Line.Text(s string) if s == want => {
 					page = i
 					break search
 				},
-				End => { continue search }, // the next page
-				_   => {},
+				Line.End => { continue search }, // the next page
+				_        => {},
 			}
 		}
 	}
@@ -53,7 +53,7 @@ func width(lines []Line) int {
 	total := 0
 	for _, line := range lines {
 		total += match line {
-			Text(s string) => {
+			Line.Text(s string) => {
 				if len(s) > 10 {
 					return 10
 				}

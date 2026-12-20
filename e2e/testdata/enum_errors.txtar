@@ -19,7 +19,7 @@ enum Shape {
 	Circle(x int)
 }
 
-func (s Shape) Area() float64 { return match s { Circle(r) => r } }
+func (s Shape) Area() float64 { return match s { Shape.Circle(r) => r } }
 
 func (s *Shape) Wrong() {}
 -- use.gty --
@@ -32,7 +32,7 @@ func use(l level.Level) string {
 	_ = Shape.Circle("x")
 	_ = Shape.Square
 	return match l {
-		Debug => "debug"
+		level.Level.Debug => "debug"
 		level.Level.Info => 1
 		Trace => "trace"
 	}
@@ -50,7 +50,7 @@ var n string = level.Level.Info
 ./plain.gty:6:16: cannot use level.Level.Info (constant 1 of int type level.Level) as string value in variable declaration
 ./shape.gty:6:2: variant Circle of Shape redeclared
 	./shape.gty:4:2: other declaration of Circle
-./shape.gty:9:40: match is not exhaustive: missing Empty
+./shape.gty:9:40: match is not exhaustive: missing Shape.Empty
 ./shape.gty:11:9: a method of Shape, an enum with data, cannot have a pointer as receiver
 ./use.gty:6:18: enum Level has no variant Error
 ./use.gty:7:19: cannot use "x" (untyped string constant) as float64 value in r of Shape.Circle

@@ -160,7 +160,7 @@ func TestRunFmtTypes(t *testing.T) {
 		"out/both/both.go":          "package a\n",
 		"out/both/both.gty":         strings.Replace(lambda, "var ", "var  ", 1),
 		"none/lambda.gty":           lambda,
-		"none/level.gty":            "package a\n\nenum Level { Low, High }\n\nvar l = match Level.Low { Low => F, h => func(int) int { return int(h) } }\n",
+		"none/level.gty":            "package a\n\nenum Level { Low, High }\n\nvar l = match Level.Low { Level.Low => F, h => func(int) int { return int(h) } }\n",
 		"out/plan9/level.gty":       "//go:build plan9\n\npackage a\n\nenum Level { Low, High }\n\nvar x int = \"\"\n",
 	}
 	writeTree(t, dir, tree)
@@ -185,7 +185,7 @@ func TestRunFmtTypes(t *testing.T) {
 		"out/plan9/plan9.gty":       tree["out/plan9/plan9.gty"],
 		"out/both/both.gty":         lambda,
 		"none/lambda.gty":           typed,
-		"none/level.gty":            "package a\n\nenum Level int { Low, High }\n\nvar l func(int) int = match Level.Low { Low => F, (h Level) => func(int) int { return int(h) } }\n",
+		"none/level.gty":            "package a\n\nenum Level int { Low, High }\n\nvar l func(int) int = match Level.Low { Level.Low => F, (h Level) => func(int) int { return int(h) } }\n",
 		"out/plan9/level.gty":       strings.Replace(tree["out/plan9/level.gty"], "Level", "Level int", 1),
 	} {
 		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {

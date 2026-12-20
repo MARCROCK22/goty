@@ -38,8 +38,8 @@ func main() {
 	}
 	e := Event.Join(users[0], 1)
 	text := match e {
-		Join(user User, at lib.Time) => fmt.Sprint(user.Name, at.Unix())
-		Leave(user *User, names []string) if user.ID > 0 => strings.Join(names, ",")
+		Event.Join(user User, at lib.Time) => fmt.Sprint(user.Name, at.Unix())
+		Event.Leave(user *User, names []string) if user.ID > 0 => strings.Join(names, ",")
 		(rest Event) => fmt.Sprint(rest)
 	}
 	_, _ = byID(0)
@@ -108,8 +108,8 @@ func TestGoplsWrittenTypes(t *testing.T) {
 	tokens := s.tokens(use, map[string]any{"uri": s.uri(use)})
 	for line, want := range map[string][]string{
 		"27": {"27:names:variable", "27::=:operator", "27:lib:namespace", "27:Map:function", "27:users:variable", "27:u:parameter", "27:User:type", "27:string:type", "27:u:parameter", "27:Title:method"},
-		"33": {"33:Join:type", "33:user:variable", "33:User:type", "33:at:variable", "33:lib:namespace", "33:Time:type", "33:fmt:namespace", "33:Sprint:function", "33:user:variable", "33:Name:property", "33:at:variable", "33:Unix:method"},
-		"34": {"34:Leave:type", "34:user:variable", "34:*:operator", "34:User:type", "34:names:variable", "34:string:type", "34:user:variable", "34:ID:property", "34:>:operator", "34:0:number", "34:strings:namespace", "34:Join:function", "34:names:variable", "34:\",\":string"},
+		"33": {"33:Event:type", "33:Join:type", "33:user:variable", "33:User:type", "33:at:variable", "33:lib:namespace", "33:Time:type", "33:fmt:namespace", "33:Sprint:function", "33:user:variable", "33:Name:property", "33:at:variable", "33:Unix:method"},
+		"34": {"34:Event:type", "34:Leave:type", "34:user:variable", "34:*:operator", "34:User:type", "34:names:variable", "34:string:type", "34:user:variable", "34:ID:property", "34:>:operator", "34:0:number", "34:strings:namespace", "34:Join:function", "34:names:variable", "34:\",\":string"},
 		"35": {"35:rest:variable", "35:Event:type", "35:fmt:namespace", "35:Sprint:function", "35:rest:variable"},
 	} {
 		if !slices.Equal(tokens[line], want) {
@@ -173,10 +173,10 @@ enum Event {
 func main() {
 	e := Event.Join("a", 1)
 	text := match e {
-		Join(name, at) if at > 1 => name
-		Join(name, _) => name
-		Leave(names) => strings.Join(names, ",")
-		End => ""
+		Event.Join(name, at) if at > 1 => name
+		Event.Join(name, _) => name
+		Event.Leave(names) => strings.Join(names, ",")
+		Event.End => ""
 	}
 	n := if text == "" { 1 } else { 2 }
 	var f = match n { 1 => (x int) => x, m => (x int) => x + m }
@@ -191,10 +191,10 @@ func main() {
 	if got, want := s.format(use), []string{
 		"enum Level int { Low, High }",
 		"var text string = match e {",
-		"Join(name string, at lib.Time) if at > 1 => name,",
-		"Join(name string, _)                     => name,",
-		"Leave(names []string)                    => strings.Join(names, \",\"),",
-		"End                                      => \"\",",
+		"Event.Join(name string, at lib.Time) if at > 1 => name,",
+		"Event.Join(name string, _)                     => name,",
+		"Event.Leave(names []string)                    => strings.Join(names, \",\"),",
+		"Event.End                                      => \"\",",
 		"var n int = if text == \"\" { 1 } else { 2 }",
 		"var f func(x int) int = match n { 1 => (x int) int => x, (m int) => (x int) int => x + m }",
 		"fmt.Println(text, Level.Low, f(1), lib.Map([]int{1}, (x int) bool => { return x > n }))",

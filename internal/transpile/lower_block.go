@@ -11,7 +11,7 @@ import (
 // the body of a function, whose return statements give the arm its value. Most of
 // the time, the statements go where the arm is:
 //
-//	x := match s { Circle(r) => { log.Println(r); return r * 2 }, Empty => 0 }
+//	x := match s { Shape.Circle(r) => { log.Println(r); return r * 2 }, Shape.Empty => 0 }
 //
 //	var x float64
 //	switch tmp1 := s.(type) {

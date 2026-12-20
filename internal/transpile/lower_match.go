@@ -3,6 +3,7 @@ package transpile
 import (
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -10,7 +11,7 @@ import (
 
 // Match expressions. They become a switch statement:
 //
-//	x := match s { Circle(r) => r, Empty => 0 }
+//	x := match s { Shape.Circle(r) => r, Shape.Empty => 0 }
 //
 //	var x float64
 //	switch tmp1 := s.(type) {
@@ -561,21 +562,85 @@ func (m *matcher) bindings(a *matchArm) []binding {
 // useTypes writes, before the code for the arms, a use of the types that their
 // patterns say, for which that code has no place. Those that are necessary are
 // the ones of a package that nothing else in the file uses, since it would be an
-// error to import it. The editor needs them all, to know what is in them.
+// error to import it. The editor needs them all, to know what is in them, and the
+// enums before the variants.
 func (m *matcher) useTypes(arms ...*matchArm) {
 	l := m.l
 	if l.canonical {
 		return
 	}
+	use := func(t ast.Expr, args string) {
+		l.gen("var _ ", t.Pos())
+		l.copy(t.Pos(), t.End())
+		l.gen(args+"; ", t.End())
+	}
 	for _, a := range arms {
-		for _, t := range patternTypes(a.Patterns...) {
-			if l.mode == Editor || l.onlyThere(t) {
-				l.gen("var _ ", t.Pos())
-				l.copy(t.Pos(), t.End())
-				l.gen("; ", t.End())
+		for i, p := range a.Patterns {
+			if l.mode == Editor {
+				l.eachEnum(p, a.patterns[i], use)
+			}
+			for _, t := range patternTypes(p) {
+				if l.mode == Editor || l.onlyThere(t) {
+					use(t, "")
+				}
 			}
 		}
 	}
+}
+
+// eachEnum calls f with the enum before each variant in the pattern p, and the type
+// arguments that it needs and the pattern does not have.
+func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
+	name := p
+	if call, ok := p.(*ast.CallExpr); ok {
+		name = call.Fun
+	}
+	if sel, ok := name.(*ast.SelectorExpr); ok && known != nil && known.Variant != nil {
+		args, ok := l.enumArgs(sel.X, known.Struct)
+		if !ok {
+			return
+		}
+		f(sel.X, args)
+	}
+	for _, d := range l.data(p, known) {
+		l.eachEnum(d.Expr, d.known, f)
+	}
+}
+
+// enumArgs returns the type arguments that enum, the one before a variant, needs and does
+// not have, if typ is the type of the enum or of the variant. It returns false if it cannot
+// know them.
+func (l *lowerer) enumArgs(enum ast.Expr, typ types.Type) (args string, ok bool) {
+	t := l.types.Info.TypeOf(enum)
+	if t == nil {
+		return "", false // it lacks its package
+	}
+	if !isGeneric(t) {
+		return "", true
+	}
+	named, _ := types.Unalias(typ).(*types.Named)
+	if named == nil {
+		return "", false
+	}
+	targs := slices.Collect(named.TypeArgs().Types())
+	if alias, ok := t.(*types.Alias); ok {
+		targs = types.AliasArgs(alias, targs)
+	}
+	if len(targs) == 0 {
+		return "", false
+	}
+	return "[" + strings.Join(l.typeTexts(targs, enum.End()), ", ") + "]", true
+}
+
+// isGeneric reports whether t has type parameters, and no arguments for them.
+func isGeneric(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Named:
+		return t.TypeParams().Len() > 0 && t.TypeArgs().Len() == 0
+	case *types.Alias:
+		return t.TypeParams().Len() > 0 && t.TypeArgs().Len() == 0
+	}
+	return false
 }
 
 // patternTypes returns the types that the patterns say.

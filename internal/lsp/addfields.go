@@ -3,8 +3,6 @@ package lsp
 import (
 	"bytes"
 	"go/token"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -42,21 +40,17 @@ func missingFields(lit *ast.CompositeLit, src *transpile.Source, info *transpile
 	if n := len(lit.Elts); n > 0 {
 		last = src.File.Offset(lit.Elts[n-1].End())
 	}
-	z := &zeroValues{file: src.AST, pkg: info.Pkg}
+	z := &zeroValues{packageNames: packageNames{file: src.AST, info: info, at: lit.Pos()}}
 	var fields []string
 	for _, f := range missing {
 		fields = append(fields, f.Name()+": "+z.text(f.Type()))
 	}
-	if z.failed {
+	if z.failed || z.hidden {
 		return nil
 	}
-	var edits []offsetEdit
-	if z.imports != nil {
-		text, ok := transpile.EditImports(src.Src, nil, z.imports)
-		if !ok {
-			return nil
-		}
-		edits = append(edits, diffSpan(src.Src, text))
+	edits, ok := z.edits(src)
+	if !ok {
+		return nil
 	}
 
 	rest := src.Src[last:end]
@@ -89,10 +83,8 @@ func missingFields(lit *ast.CompositeLit, src *transpile.Source, info *transpile
 
 // zeroValues writes the zero values of types in a file.
 type zeroValues struct {
-	file    *ast.File
-	pkg     *types.Package     // the one of file
-	imports []transpile.Import // those that the file does not have, and needs
-	failed  bool               // whether the file cannot have one of the values
+	packageNames
+	failed bool // whether the file cannot have one of the values
 }
 
 // text returns the code for the zero value of t. That of a struct has its required
@@ -126,7 +118,7 @@ func (z *zeroValues) fields(s *types.Struct) (list []string) {
 		if !f.IsRequired() && (!f.Embedded() || embedded == nil || z.fields(embedded) == nil) {
 			continue
 		}
-		z.failed = z.failed || !f.Exported() && f.Pkg() != z.pkg
+		z.failed = z.failed || !f.Exported() && f.Pkg() != z.info.Pkg
 		list = append(list, f.Name()+": "+z.text(f.Type()))
 	}
 	return list
@@ -138,33 +130,8 @@ func (z *zeroValues) typeText(t types.Type) string {
 	for a, ok := elem.(*types.Array); ok; a, ok = elem.(*types.Array) {
 		elem = types.Unalias(a.Elem())
 	}
-	if named, ok := elem.(*types.Named); ok && !named.Obj().Exported() && named.Obj().Pkg() != z.pkg {
+	if named, ok := elem.(*types.Named); ok && !named.Obj().Exported() && named.Obj().Pkg() != z.info.Pkg {
 		z.failed = true
 	}
-	return types.TypeString(t, func(p *types.Package) string {
-		if p == z.pkg {
-			return ""
-		}
-		for _, spec := range z.file.Imports {
-			if path, err := strconv.Unquote(spec.Path.Value); err != nil || path != p.Path() {
-				continue
-			}
-			switch {
-			case spec.Name == nil:
-				return p.Name()
-			case spec.Name.Name == ".":
-				return ""
-			case spec.Name.Name != "_":
-				return spec.Name.Name
-			}
-		}
-		imp := transpile.Import{Path: p.Path()}
-		if packageName(p.Path()) != p.Name() {
-			imp.Name = p.Name()
-		}
-		if !slices.Contains(z.imports, imp) {
-			z.imports = append(z.imports, imp)
-		}
-		return p.Name()
-	})
+	return types.TypeString(t, z.name)
 }

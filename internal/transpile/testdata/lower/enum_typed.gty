@@ -46,7 +46,7 @@ enum Shape {
 
 // Area returns the area of s.
 func (s Shape) Area() float64 {
-	if s is Circle(r) {
+	if s is Shape.Circle(r) {
 		return math.Pi * r * r
 	}
 	return 0
@@ -67,7 +67,7 @@ func (s Shape) Write(w io.Writer) {
 enum Option[T any] { Some(value T), None }
 
 func (o Option[U]) Or(def U) U {
-	if o is Some(value) {
+	if o is Option.Some(value) {
 		return value
 	}
 	return def
@@ -129,8 +129,8 @@ func hidden(x any, n int) Shape {
 }
 
 func hiddenByItself(s Shape) int {
-	LevelWarn := match s { Circle => Level.Warn, _ => Level.Debug }
-	ShapeEmpty := if s == nil { Level.Warn } else { match s { Empty => Level.Info, _ => Level.Error } }
-	fmt := match s { Empty => 1, Circle, Rect, Polygon => 2 }
+	LevelWarn := match s { Shape.Circle => Level.Warn, _ => Level.Debug }
+	ShapeEmpty := if s == nil { Level.Warn } else { match s { Shape.Empty => Level.Info, _ => Level.Error } }
+	fmt := match s { Shape.Empty => 1, Shape.Circle, Shape.Rect, Shape.Polygon => 2 }
 	return int(LevelWarn + ShapeEmpty) + fmt
 }

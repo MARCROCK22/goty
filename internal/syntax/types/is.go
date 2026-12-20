@@ -10,7 +10,7 @@ import (
 // This file type-checks x is P, and the scope of the variables of P: where the
 // condition holds. In
 //
-//	if a && x is Circle(r) && r > 2 {
+//	if a && x is Shape.Circle(r) && r > 2 {
 //		...
 //	}
 //
@@ -61,7 +61,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	check.recordScope(e, check.scope)
 	m := &matcher{check: check, x: subject, arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}}, is: true}
 	var vals *values
-	if subject.valid && subject.several(e.Pattern) {
+	if subject.valid && m.several(e.Pattern) {
 		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
 	} else if subject.valid && m.isVariable(e.Pattern, subject) {
 		if name := e.Pattern.(*ast.Ident); name.Name == "_" {
@@ -90,8 +90,8 @@ func (m *matcher) noValue(p ast.Expr) {
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)
 }
 
-// several reports whether p is several variants of x with "|" between them.
-func (x *subject) several(p ast.Expr) bool {
+// several reports whether p is several variants of the enum with "|" between them.
+func (m *matcher) several(p ast.Expr) bool {
 	b, _ := p.(*ast.BinaryExpr)
 	if b == nil || b.Op != token.OR {
 		return false
@@ -100,8 +100,13 @@ func (x *subject) several(p ast.Expr) bool {
 		if call, ok := p.(*ast.CallExpr); ok {
 			p = call.Fun
 		}
-		id, _ := p.(*ast.Ident)
-		return id != nil && x.variant(id.Name) != nil
+		switch p := p.(type) {
+		case *ast.Ident:
+			return m.x.variant(p.Name) != nil
+		case *ast.SelectorExpr:
+			return m.check.denotesEnum(p.X) == m.x.enum && !m.x.enum.flag && m.x.variant(p.Sel.Name) != nil
+		}
+		return false
 	}
-	return (is(b.X) || x.several(b.X)) && is(b.Y)
+	return (is(b.X) || m.several(b.X)) && is(b.Y)
 }

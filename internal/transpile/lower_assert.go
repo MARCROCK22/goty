@@ -27,15 +27,15 @@ import (
 // inside the other. Where an "is" declares variables, the conditions after it are in its
 // if statement:
 //
-//	assert shape is Circle(r) && r > 2
+//	assert shape is Shape.Circle(r) && r > 2
 //
 //	if tmp1, ok := shape.(ShapeCircle); ok {
 //		r := tmp1.R
 //		if r <= 2 {
-//			t.Fatalf("assert shape is Circle(r) && r > 2\nr = %v", r)
+//			t.Fatalf("assert shape is Shape.Circle(r) && r > 2\nr = %v", r)
 //		}
 //	} else {
-//		t.Fatalf("assert shape is Circle(r) && r > 2\nshape = %#v", shape)
+//		t.Fatalf("assert shape is Shape.Circle(r) && r > 2\nshape = %#v", shape)
 //	}
 
 const assertWord = "assert"

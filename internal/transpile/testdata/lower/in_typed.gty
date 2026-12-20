@@ -76,7 +76,7 @@ func untyped(n id, v any, err error, u *user, b isDone, i int) {
 	use(ok)
 }
 
-func oneLine(s Shape, m map[int]int) bool { ok := s is Circle; ok = 1 in m; return ok }
+func oneLine(s Shape, m map[int]int) bool { ok := s is Shape.Circle; ok = 1 in m; return ok }
 
 func precedence(a, b int, ok bool) {
 	use(a in [1, 2] && ok, a in [1, 2] || ok, ok && a in [1] || b in [1, 2])

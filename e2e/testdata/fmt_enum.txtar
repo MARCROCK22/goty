@@ -21,17 +21,17 @@ Rect(w,h float64)
 
 func(s Shape)Area()float64{
 return match s{
-Circle(r)if r>0=>3*r*r
-Rect(w,h)=>w*h
-Circle,Empty=>0
+Shape.Circle(r)if r>0=>3*r*r
+Shape.Rect(w,h)=>w*h
+Shape.Circle,Shape.Empty=>0
 }}
 
-func name(l Level)string{return match l{Debug=>"debug",_=>"other"}}
+func name(l Level)string{return match l{Level.Debug=>"debug",_=>"other"}}
 
 func show(l Level){
 match l{
-Debug=>{}
-Info,Warn=>{
+Level.Debug=>{}
+Level.Info,Level.Warn=>{
 println("bad")
 }
 }
@@ -58,18 +58,18 @@ enum Shape {
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r float64) if r > 0 => 3 * r * r,
-		Rect(w, h float64)         => w * h,
-		Circle, Empty              => 0,
+		Shape.Circle(r float64) if r > 0 => 3 * r * r,
+		Shape.Rect(w, h float64)         => w * h,
+		Shape.Circle, Shape.Empty        => 0,
 	}
 }
 
-func name(l Level) string { return match l { Debug => "debug", _ => "other" } }
+func name(l Level) string { return match l { Level.Debug => "debug", _ => "other" } }
 
 func show(l Level) {
 	match l {
-		Debug => {},
-		Info, Warn => {
+		Level.Debug => {},
+		Level.Info, Level.Warn => {
 			println("bad")
 		},
 	}

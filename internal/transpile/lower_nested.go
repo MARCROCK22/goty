@@ -13,7 +13,7 @@ import (
 
 // Patterns in patterns. Each level is a switch statement in a case of another:
 //
-//	x := match o { Some(Circle(r)) => r, Some(_) => 1, None => 0 }
+//	x := match o { Option.Some(Shape.Circle(r)) => r, Option.Some(_) => 1, Option.None => 0 }
 //
 //	var x float64
 //	switch tmp1 := o.(type) {
@@ -32,7 +32,7 @@ import (
 //	}
 //
 // That needs each arm to be in only one case. Where several cases would need it,
-// as the last one in match p { Both(1, x) => x, Both(x, 1) => -x, Both => 0 }, the
+// as the last one in match p { Pair.Both(1, x) => x, Pair.Both(x, 1) => -x, Pair.Both => 0 }, the
 // arms are if statements, one after the other:
 //
 //	case PairBoth:

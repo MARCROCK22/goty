@@ -53,16 +53,16 @@ func lambdas(f func(func(int) (int, error)) error) error {
 
 func patterns(s Shape, o Option[*Shape], n int) float64 {
 	match o {
-		Some(p *Shape) if p != nil => fmt.Println(*p),
-		Some(_ *Shape)             => {},
-		None                       => {},
+		Option.Some(p *Shape) if p != nil => fmt.Println(*p),
+		Option.Some(_ *Shape)             => {},
+		Option.None                       => {},
 	}
 	var area float64 = match s {
-		Circle(r float64) if r > 1  => r * r,
-		Circle(r float64)           => r,
-		Rect(w, _ float64) if n > 1 => w,
-		Rect(w, h float64)          => w * h,
-		(s Shape)                   => patterns(s, o, 1),
+		Shape.Circle(r float64) if r > 1  => r * r,
+		Shape.Circle(r float64)           => r,
+		Shape.Rect(w, _ float64) if n > 1 => w,
+		Shape.Rect(w, h float64)          => w * h,
+		(s Shape)                         => patterns(s, o, 1),
 	}
 	var kind string = match n {
 		1                => "one",
@@ -75,14 +75,14 @@ func patterns(s Shape, o Option[*Shape], n int) float64 {
 
 func (e Event) String() string {
 	return match e {
-		Visit(r *http.Request, _ http.Header)  => path(r),
-		Open(f *os.File, _ string) if f == nil => "no file",
-		Open(_ *os.File, name string)          => name,
+		Event.Visit(r *http.Request, _ http.Header)  => path(r),
+		Event.Open(f *os.File, _ string) if f == nil => "no file",
+		Event.Open(_ *os.File, name string)          => name,
 	}
 }
 
 func copied(o Option[io.Reader]) {
-	match o { Some(r io.Reader) => { r := r; fmt.Println(r) }, None => {} }
+	match o { Option.Some(r io.Reader) => { r := r; fmt.Println(r) }, Option.None => {} }
 }
 
 // Nothing else uses net/url, or the names of net/http without the package.

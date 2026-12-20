@@ -187,7 +187,7 @@ func TestArgNameErrors(t *testing.T) {
 		{`_ = Figure.Rect(h: "a", w: 3)`, `20: cannot use "a" (untyped string constant) as int value in h of Figure.Rect`},
 		{`_ = Pair.Both(right: 1)`, `23: missing left in Pair.Both: Pair.Both(left, right)`},
 		{`_ = match Figure.Circle(1) { Figure.Rect(w: a, h: b) => a, _ => 0 }`, `42: cannot use a name for an argument here: the data in a pattern is in order, as in Figure.Rect(w, h)`},
-		{`_ = match Figure.Circle(1) { Rect(a, h: b) => a, _ => 0 }`, `38: cannot use a name for an argument here: the data in a pattern is in order, as in Figure.Rect(w, h)`},
+		{`_ = match Figure.Circle(1) { Figure.Rect(a, h: b) => a, _ => 0 }`, `45: cannot use a name for an argument here: the data in a pattern is in order, as in Figure.Rect(w, h)`},
 	} {
 		_, errs := checkDefaults(t, namesPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}")
 		for i, err := range errs {

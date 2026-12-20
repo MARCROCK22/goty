@@ -55,7 +55,7 @@ func TestKeywordsAt(t *testing.T) {
 		{in("switch x {\n\tcase 1:\n\t\terrd|\n\t}"), "errdefer"},
 		{in("a(func() error {\n\t\terrd|\n\t})"), "errdefer"},
 		{in("a(y => {\n\t\terrd|\n\t})"), "errdefer"},
-		{in("match s {\n\t\tEmpty => { errd| }\n\t}"), "errdefer"},
+		{in("match s {\n\t\tShape.Empty => { errd| }\n\t}"), "errdefer"},
 		{"package p\n\nfunc f() (n int, err error) {\n\terrd|\n}\n", "errdefer"},
 		{"package p\n\nfunc f() {\n\terrd|\n}\n", ""},
 		{"package p\n\nfunc f() (error, int) {\n\terrd|\n}\n", ""},
@@ -92,7 +92,7 @@ func TestKeywordsAt(t *testing.T) {
 		{in("x = a[ma|]"), "match"},
 		{in("x = y ?? ma|"), "match"},
 		{in("x = if y == 1 { ma| } else { 2 }"), "match"},
-		{in("x = match s { Empty => ma| }"), "match"},
+		{in("x = match s { Shape.Empty => ma| }"), "match"},
 		{in("a(y => ma|)"), "match"},
 		{in("x = $\"{ma|}\""), "match"},
 		{"package p\n\nvar x = ma|\n", "match"},
@@ -112,7 +112,7 @@ func TestKeywordsAt(t *testing.T) {
 		{in("x = i|"), "if"},
 		{in("return i|"), "if"},
 		{in("a(i|)"), "if"},
-		{in("x = match s { Empty => i| }"), "if"},
+		{in("x = match s { Shape.Empty => i| }"), "if"},
 		{in("i|"), ""}, // the one of Go, which gopls offers
 		{in("x = i|f y == 1 { 1 } else { 2 }"), "if"},
 		{in("x = if y == 1 { 1 } e|"), "else"},
@@ -122,9 +122,9 @@ func TestKeywordsAt(t *testing.T) {
 		{in("x = if y == 1 { el| }"), ""},
 
 		// After a pattern.
-		{in("x = match s {\n\t\tCircle(r) i|\n\t}"), "if"},
-		{in("x = match s {\n\t\tCircle(r) i| => 1\n\t\tEmpty => 2\n\t}"), "if"},
-		{in("x = match s {\n\t\tRect, Circle i| => 1\n\t}"), "if"},
+		{in("x = match s {\n\t\tShape.Circle(r) i|\n\t}"), "if"},
+		{in("x = match s {\n\t\tShape.Circle(r) i| => 1\n\t\tShape.Empty => 2\n\t}"), "if"},
+		{in("x = match s {\n\t\tShape.Rect, Circle i| => 1\n\t}"), "if"},
 		{in("x = match s { i| }"), ""},
 
 		// After an operand.
@@ -194,14 +194,14 @@ func TestKeywordsAt(t *testing.T) {
 		{"package p\n\n@[e|]\nenum A { B }\n", ""},
 		{"package p\n\n@[flag, e|]\nenum A { B }\n", ""},
 		{in("x = match s { Shape.i| => 1 }"), ""},
-		{in("x = match s { Circle(m|) => 1 }"), ""},
+		{in("x = match s { Shape.Circle(m|) => 1 }"), ""},
 		{in("ok := s is m|"), ""},
-		{in("ok := s is Circle(m|)"), ""},
-		{in("ok := s is Circle(i|)"), ""},
-		{in("ok := s is Circle(x) && m|"), "match"},
+		{in("ok := s is Shape.Circle(m|)"), ""},
+		{in("ok := s is Shape.Circle(i|)"), ""},
+		{in("ok := s is Shape.Circle(x) && m|"), "match"},
 
 		// An arm and a lambda without braces have a value, and not a statement.
-		{in("match s { Circle(x) => e| }"), ""},
+		{in("match s { Shape.Circle(x) => e| }"), ""},
 		{in("a(() => e|)"), ""},
 		{in("x = if y == 1 { 1 }\n\te|"), "errdefer"},
 

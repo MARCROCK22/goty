@@ -31,9 +31,9 @@ func (s Style) mark(text string) string {
 // are more values than variants.
 func about(s Style) string {
 	return match s {
-		Plain                  => "without marks",
-		Bold                   => "only bold",
-		Link                   => "as a link",
+		Style.Plain            => "without marks",
+		Style.Bold             => "only bold",
+		Style.Link             => "as a link",
 		_ if s.Has(Style.Link) => "a link with more",
 		_                      => "another one",
 	}
@@ -46,9 +46,9 @@ func main() {
 
 	s := Style.Bold
 	s |= Style.Italic // add one
-	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Bold)
+	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Style.Bold)
 	s &^= Style.Bold // and take one out
-	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Italic)
+	fmt.Println(s, s.Has(Style.Bold|Style.Italic), s is Style.Italic)
 	fmt.Println(Style(16), Style.Bold|16) // a bit that is none of them
 }
 

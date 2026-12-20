@@ -40,7 +40,7 @@ func NewInfo() *types.Info {
 		Scopes:       make(map[ast.Node]*types.Scope),
 		Variants:     make(map[ast.Expr]*types.VariantUse),
 		Patterns:     make(map[ast.Expr]*types.Pattern),
-		Missing:      make(map[*ast.MatchExpr][]string),
+		Missing:      make(map[*ast.MatchExpr][]types.MissingPattern),
 		Matches:      make(map[*ast.MatchExpr]bool),
 		Chains:       make(map[ast.Expr][]*ast.TryExpr),
 		FileVersions: make(map[*ast.File]string),

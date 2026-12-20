@@ -27,13 +27,13 @@ func get(name string) (int, error) { return len(name), nil }
 
 func area(value Shape, b *strings.Builder) (string, error) {
 	var xd float64 = match value {
-		Circle(r float64) => r,
-		Empty => {
+		Shape.Circle(r float64) => r,
+		Shape.Empty => {
 			return 1
 		},
 	}
 	text := match value {
-		Circle(r) => {
+		Shape.Circle(r) => {
 			b.WriteString("circle")
 			count := get("a")?
 			if r > 1 {
@@ -41,7 +41,7 @@ func area(value Shape, b *strings.Builder) (string, error) {
 			}
 			return b.String()
 		}
-		Empty => ""
+		Shape.Empty => ""
 	}
 	return fmt.Sprint(xd, text), nil
 }

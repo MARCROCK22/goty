@@ -19,16 +19,16 @@ enum Expr {
 // Simplify returns x without what does nothing.
 func Simplify(x Expr) Expr {
 	return match x {
-		Add(Num(0), y Expr)          => Simplify(y),
-		Add(x Expr, Num(0))          => Simplify(x),
-		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
-		Mul(Num(1), y) => Simplify(y),
-		Mul(x, Num(1)) => Simplify(x),
-		Neg(Neg(x)) => Simplify(x),
-		Neg(Num(n)) if n < 0 => Expr.Num(-n),
-		Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
-		Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
-		Num, Neg                     => x,
+		Expr.Add(Expr.Num(0), y Expr)          => Simplify(y),
+		Expr.Add(x Expr, Expr.Num(0))          => Simplify(x),
+		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0)) => Expr.Num(0),
+		Expr.Mul(Expr.Num(1), y) => Simplify(y),
+		Expr.Mul(x, Expr.Num(1)) => Simplify(x),
+		Expr.Neg(Expr.Neg(x)) => Simplify(x),
+		Expr.Neg(Expr.Num(n)) if n < 0 => Expr.Num(-n),
+		Expr.Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
+		Expr.Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
+		Expr.Num, Expr.Neg                     => x,
 	}
 }
 -- want/stdout --
@@ -48,15 +48,15 @@ enum Expr {
 // Simplify returns x without what does nothing.
 func Simplify(x Expr) Expr {
 	return match x {
-		Add(Num(0), y Expr)            => Simplify(y),
-		Add(x Expr, Num(0))            => Simplify(x),
-		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
-		Mul(Num(1), y Expr)            => Simplify(y),
-		Mul(x Expr, Num(1))            => Simplify(x),
-		Neg(Neg(x Expr))               => Simplify(x),
-		Neg(Num(n int)) if n < 0       => Expr.Num(-n),
-		Add(x, y Expr)                 => Expr.Add(Simplify(x), Simplify(y)),
-		Mul(x, y Expr)                 => Expr.Mul(Simplify(x), Simplify(y)),
-		Num, Neg                       => x,
+		Expr.Add(Expr.Num(0), y Expr)                      => Simplify(y),
+		Expr.Add(x Expr, Expr.Num(0))                      => Simplify(x),
+		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0)) => Expr.Num(0),
+		Expr.Mul(Expr.Num(1), y Expr)                      => Simplify(y),
+		Expr.Mul(x Expr, Expr.Num(1))                      => Simplify(x),
+		Expr.Neg(Expr.Neg(x Expr))                         => Simplify(x),
+		Expr.Neg(Expr.Num(n int)) if n < 0                 => Expr.Num(-n),
+		Expr.Add(x, y Expr)                                => Expr.Add(Simplify(x), Simplify(y)),
+		Expr.Mul(x, y Expr)                                => Expr.Mul(Simplify(x), Simplify(y)),
+		Expr.Num, Expr.Neg                                 => x,
 	}
 }

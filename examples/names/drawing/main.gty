@@ -16,11 +16,11 @@ type Point struct{ X, Y int }
 func (s Shape) Describe() string {
 	return match s {
 		// In a pattern, the data go in the order of the declaration.
-		Rect(x, y, width, height int)                  => $"a {width}x{height} rectangle at {x},{y}",
-		Line(fromX, fromY, toX, toY int)               => $"a line from {fromX},{fromY} to {toX},{toY}",
-		Text(at Point, text string) if at == (Point{}) => $"{text:q} in the corner",
-		Text(at Point, text string)                    => $"{text:q} at {at.X},{at.Y}",
-		Nothing                                        => "nothing",
+		Shape.Rect(x, y, width, height int)                  => $"a {width}x{height} rectangle at {x},{y}",
+		Shape.Line(fromX, fromY, toX, toY int)               => $"a line from {fromX},{fromY} to {toX},{toY}",
+		Shape.Text(at Point, text string) if at == (Point{}) => $"{text:q} in the corner",
+		Shape.Text(at Point, text string)                    => $"{text:q} at {at.X},{at.Y}",
+		Shape.Nothing                                        => "nothing",
 	}
 }
 

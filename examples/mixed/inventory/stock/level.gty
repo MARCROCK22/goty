@@ -13,9 +13,9 @@ func (s *Stock) Report() []string {
 	var lines []string
 	for _, i := range s.items {
 		lines = append(lines, match i.Level() {
-			Out    => $"{i.Name}: none!",
-			Low    => $"{i.Name}: only {i.Units}",
-			Enough => $"{i.Name}: {i.Units}",
+			Level.Out    => $"{i.Name}: none!",
+			Level.Low    => $"{i.Name}: only {i.Units}",
+			Level.Enough => $"{i.Name}: {i.Units}",
 		})
 	}
 	return lines

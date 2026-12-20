@@ -34,8 +34,8 @@ func TestAdd(t *testing.T) {
 
 func TestShape(t *testing.T) {
 	s := Shape.Circle(2)
-	assert s is Circle(r) && r == 2
-	assert !(s is Empty)
+	assert s is Shape.Circle(r) && r == 2
+	assert !(s is Shape.Empty)
 }
 -- want/stdout --
 m.go
@@ -81,12 +81,12 @@ func TestShape(t *testing.T) {
 	if tmp1, ok := s.(ShapeCircle); ok {
 		r := tmp1.R
 		if r != 2 {
-			t.Fatalf("assert s is Circle(r) && r == 2\nr = %v", r)
+			t.Fatalf("assert s is Shape.Circle(r) && r == 2\nr = %v", r)
 		}
 	} else {
-		t.Fatalf("assert s is Circle(r) && r == 2\ns = %#v", s)
+		t.Fatalf("assert s is Shape.Circle(r) && r == 2\ns = %#v", s)
 	}
 	if s == (ShapeEmpty{}) {
-		t.Fatalf("assert !(s is Empty)\ns = %#v", s)
+		t.Fatalf("assert !(s is Shape.Empty)\ns = %#v", s)
 	}
 }

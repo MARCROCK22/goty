@@ -24,14 +24,14 @@ enum Shape {
 // side has a block like those of functions: it has to return a value.
 func side(value Shape) float64 {
 	var xd float64 = match value {
-		Circle(r float64) => r,
-		Rect(w, h) => {
+		Shape.Circle(r float64) => r,
+		Shape.Rect(w, h) => {
 			if w > h {
 				return w
 			}
 			return h
 		},
-		Empty => {
+		Shape.Empty => {
 			return 1
 		},
 	}
@@ -42,7 +42,7 @@ func side(value Shape) float64 {
 // rest of the function.
 func first(s Shape, list []float64) string {
 	found := match s {
-		Circle(r) => {
+		Shape.Circle(r) => {
 			defer fmt.Print("deferred ")
 			for i, x := range list {
 				if x > r {

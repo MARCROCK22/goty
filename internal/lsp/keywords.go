@@ -51,7 +51,7 @@ var keywords = []keyword{
 	{"match", "match x { _ => x }", func(n ast.Node, at token.Pos) bool {
 		e, ok := n.(*ast.MatchExpr)
 		return ok && e.Match == at
-	}, false, "Takes the arm whose pattern the value has. It has to have one for each variant of the enum:\n\n```goty\nmatch shape {\n\tCircle(r) => 3 * r * r\n\tEmpty => 0\n}\n```"},
+	}, false, "Takes the arm whose pattern the value has. It has to have one for each variant of the enum:\n\n```goty\nmatch shape {\n\tShape.Circle(r) => 3 * r * r\n\tShape.Empty => 0\n}\n```"},
 
 	{"if", ifInstead, func(n ast.Node, at token.Pos) bool {
 		a, ok := n.(*ast.Arm)
@@ -60,7 +60,7 @@ var keywords = []keyword{
 		}
 		_, isBad := a.Patterns[len(a.Patterns)-1].(*ast.BadExpr)
 		return !isBad // which is for no pattern at all
-	}, true, "The arm is only for the values with which the condition is true too:\n\n```goty\nCircle(r) if r > 1 => \"big\"\n```"},
+	}, true, "The arm is only for the values with which the condition is true too:\n\n```goty\nShape.Circle(r) if r > 1 => \"big\"\n```"},
 
 	{"if", ifInstead, func(n ast.Node, at token.Pos) bool {
 		e, ok := n.(*ast.IfExpr)
@@ -72,7 +72,7 @@ var keywords = []keyword{
 		return ok && e.ElsePos == at
 	}, true, "The value if the condition is false:\n\n```goty\nif n == 1 { \"file\" } else { \"files\" }\n```"},
 
-	{"is", "in y", isOperator, true, "Tells if a value is of a variant of its enum, whose data can have names where it is true:\n\n```goty\nif shape is Circle(r) && r > 1 {\n```"},
+	{"is", "in y", isOperator, true, "Tells if a value is of a variant of its enum, whose data can have names where it is true:\n\n```goty\nif shape is Shape.Circle(r) && r > 1 {\n```"},
 	{"in", "in y", isOperator, true, "Tells if a value is one of a list, a key of a map, or in a slice or an array:\n\n```goty\nif role in [\"admin\", \"owner\"] {\n```"},
 }
 

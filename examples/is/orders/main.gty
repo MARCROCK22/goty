@@ -39,21 +39,21 @@ func find(id int) (Option[Order], error) {
 }
 
 func status(id int, today time.Time) (string, error) {
-	if find(id)? is None {
+	if find(id)? is Option.None {
 		return "there is no such order", nil
 	}
 	state := orders[id].State
-	if state is Sent(on time.Time, by string) && today.After(on) {
+	if state is State.Sent(on time.Time, by string) && today.After(on) {
 		return $"sent by {by} {today.Sub(on).Hours() / 24:.0f} days ago", nil
 	}
-	return if state is Returned("broken") { "we will send another one" } else { "wait a little" }, nil
+	return if state is State.Returned("broken") { "we will send another one" } else { "wait a little" }, nil
 }
 
 // late returns the orders that have to leave before others.
 func late(ids ...int) (late []int, err error) {
 	for _, id := range ids {
 		// The ? returns the error, and the is looks at the value.
-		if find(id)? is Some(order Order) && order.State is Waiting && order.ID < 10 {
+		if find(id)? is Option.Some(order Order) && order.State is State.Waiting && order.ID < 10 {
 			late = append(late, order.ID)
 		}
 	}

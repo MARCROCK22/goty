@@ -16,8 +16,8 @@ enum Option[T any] {
 // Or returns the value, or other if there is none.
 func (o Option[T]) Or(other T) T {
 	return match o {
-		Some(v T) => v,
-		None      => other,
+		Option.Some(v T) => v,
+		Option.None      => other,
 	}
 }
 
@@ -48,8 +48,8 @@ func main() {
 
 	for _, s := range []string{"12", "x", "99999999999999999999"} {
 		match Parse(s) {
-			Ok(n int)         => fmt.Println("twice", s, "is", 2*n),
-			Failed(err error) => fmt.Println(s, "is wrong:", err),
+			Result.Ok(n int)         => fmt.Println("twice", s, "is", 2*n),
+			Result.Failed(err error) => fmt.Println(s, "is wrong:", err),
 		}
 	}
 }

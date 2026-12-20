@@ -97,14 +97,14 @@ import (
 
 func radius(f figures.Figure) float64 {
 	return match f {
-		Circle(r) => r
-		Empty => 0
+		figures.Figure.Circle(r) => r
+		figures.Figure.Empty => 0
 	}
 }
 
 var (
 	big     = figures.Figure.Circle(2).Big()
-	def     = match user.Default { Circle(r) => r, _ => 0 }
+	def     = match user.Default { figures.Figure.Circle(r) => r, _ => 0 }
 	some    = opt.Opt.Some(user.Alias.Empty)
 	another = figures.Other(1)
 	low     = levels.Level.Low

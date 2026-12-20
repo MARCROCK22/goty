@@ -16,22 +16,22 @@ enum Shape {
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r float64)  => math.Pi * r * r,
-		Rect(w, h float64) => w * h,
-		Triangle(a, b, c float64) => {
+		Shape.Circle(r float64)  => math.Pi * r * r,
+		Shape.Rect(w, h float64) => w * h,
+		Shape.Triangle(a, b, c float64) => {
 			p := (a + b + c) / 2
 			return math.Sqrt(p * (p - a) * (p - b) * (p - c))
 		},
-		Empty => 0,
+		Shape.Empty => 0,
 	}
 }
 
 func (s Shape) Scale(by float64) Shape {
 	return match s {
-		Circle(r float64)         => Shape.Circle(r * by),
-		Rect(w, h float64)        => Shape.Rect(w*by, h*by),
-		Triangle(a, b, c float64) => Shape.Triangle(a*by, b*by, c*by),
-		Empty                     => s,
+		Shape.Circle(r float64)         => Shape.Circle(r * by),
+		Shape.Rect(w, h float64)        => Shape.Rect(w*by, h*by),
+		Shape.Triangle(a, b, c float64) => Shape.Triangle(a*by, b*by, c*by),
+		Shape.Empty                     => s,
 	}
 }
 

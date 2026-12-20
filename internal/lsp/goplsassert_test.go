@@ -17,7 +17,7 @@ enum Shape { Circle(r float64); Empty }
 
 // area returns the area of s.
 func area(s Shape, scale float64 = 1) float64 {
-	return match s { Circle(r float64) => r * r * scale, _ => 0 }
+	return match s { Shape.Circle(r float64) => r * r * scale, _ => 0 }
 }
 
 func check(t *testing.T, s Shape) {
@@ -28,7 +28,7 @@ func TestArea(t *testing.T) {
 	shape := Shape.Circle(2)
 	assert area(shape) == 4
 	assert area(scale: 2, s: shape) == 8 && len(strings.Fields("a b")) == 2
-	assert shape is Circle(radius float64) && radius == 2
+	assert shape is Shape.Circle(radius float64) && radius == 2
 	check(t, shape)
 }
 `
@@ -94,8 +94,8 @@ func TestGoplsAssert(t *testing.T) {
 		{"assert !strings.|", "Contains"},
 		{"assert strings.Cont|", "Contains"},
 		{"assert strings.Contains(|)", "shape"},
-		{"assert shape is |", "Circle"},
-		{"assert shape is Cir|", "Circle"},
+		{"assert shape is |", "Shape.Circle"},
+		{"assert shape is Shape.Cir|", "Circle"},
 		{"assert area(shape) == 4 && strings.|", "Contains"},
 		{"assert area(shape) == 4, |", "shape"},
 		{"assert area(shape) == 4, strings.|", "Repeat"},

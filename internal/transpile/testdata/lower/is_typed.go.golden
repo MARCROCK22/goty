@@ -284,6 +284,7 @@ func values(s Shape, o Option[int], n Node) any {
 		tmp1 = r > 1
 	}
 	ok := tmp1
+	_, ok = s.(ShapeCircle)
 	var tmp4 bool
 	var tmp5 bool
 	if tmp6, tmp7 := s.(ShapeCircle); tmp7 {

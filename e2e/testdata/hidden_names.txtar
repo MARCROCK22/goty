@@ -16,7 +16,7 @@ enum Shape { Circle(r float64, R int, area string), Empty }
 
 // Area has the name of a data in Go.
 func (s Shape) Area() int {
-	return match s { Circle(r, big, a) => int(r) + big + len(a), Empty => 0 }
+	return match s { Shape.Circle(r, big, a) => int(r) + big + len(a), Shape.Empty => 0 }
 }
 
 func (s Shape) isShape() bool { return true }
@@ -27,11 +27,11 @@ type ShapeCircle = string
 
 func shapeArea() int { return 7 }
 
-func name(l Level) string { return match l { Debug => "d", Info => "i" } }
+func name(l Level) string { return match l { Level.Debug => "d", Level.Info => "i" } }
 
 func main() {
 	c := Shape.Circle(1, R: 2, area: "abc")
-	fmt.Println(Level.Debug, LevelDebug{2}, name(Level.Debug), c.Area(), c.isShape(), c is Circle(_, 2, _))
+	fmt.Println(Level.Debug, LevelDebug{2}, name(Level.Debug), c.Area(), c.isShape(), c is Shape.Circle(_, 2, _))
 	fmt.Println(ShapeCircle("x"), shapeArea(), LevelInfo)
 	use()
 }

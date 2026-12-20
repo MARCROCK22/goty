@@ -21,8 +21,8 @@ enum Shape {
 // Area returns the area of s.
 func Area(s Shape) (float64, error) {
 	return match s {
-		Circle(r) => r * square(r)? "circle"
-		Empty => 0 // nothing
+		Shape.Circle(r) => r * square(r)? "circle"
+		Shape.Empty => 0 // nothing
 	}, nil
 }
 

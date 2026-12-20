@@ -21,16 +21,16 @@ enum Expr {
 // Simplify returns x without what does nothing.
 func Simplify(x Expr) Expr {
 	return match x {
-		Add(Num(0), y Expr)          => Simplify(y),
-		Add(x Expr, Num(0))          => Simplify(x),
-		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
-		Mul(Num(1), y) => Simplify(y),
-		Mul(x, Num(1)) => Simplify(x),
-		Neg(Neg(x)) => Simplify(x),
-		Neg(Num(n)) if n < 0 => Expr.Num(-n),
-		Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
-		Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
-		Num, Neg                     => x,
+		Expr.Add(Expr.Num(0), y Expr)          => Simplify(y),
+		Expr.Add(x Expr, Expr.Num(0))          => Simplify(x),
+		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0)) => Expr.Num(0),
+		Expr.Mul(Expr.Num(1), y) => Simplify(y),
+		Expr.Mul(x, Expr.Num(1)) => Simplify(x),
+		Expr.Neg(Expr.Neg(x)) => Simplify(x),
+		Expr.Neg(Expr.Num(n)) if n < 0 => Expr.Num(-n),
+		Expr.Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
+		Expr.Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
+		Expr.Num, Expr.Neg                     => x,
 	}
 }
 -- tree/tree_test.gty --
@@ -57,13 +57,13 @@ func TestSimplify(t *testing.T) {
 -- after/c.out --
 mode: set
 example.com/m/tree/tree.gty:14.2,14.17 1 1
-example.com/m/tree/tree.gty:15.35,15.46 1 1
-example.com/m/tree/tree.gty:16.35,16.46 1 0
-example.com/m/tree/tree.gty:17.37,17.48 1 0
-example.com/m/tree/tree.gty:18.21,18.32 1 1
-example.com/m/tree/tree.gty:19.21,19.32 1 0
-example.com/m/tree/tree.gty:20.18,20.29 1 1
-example.com/m/tree/tree.gty:21.27,21.39 1 1
-example.com/m/tree/tree.gty:22.35,22.69 1 0
-example.com/m/tree/tree.gty:23.35,23.69 1 0
-example.com/m/tree/tree.gty:24.35,24.36 1 1
+example.com/m/tree/tree.gty:15.45,15.56 1 1
+example.com/m/tree/tree.gty:16.45,16.56 1 0
+example.com/m/tree/tree.gty:17.57,17.68 1 0
+example.com/m/tree/tree.gty:18.31,18.42 1 1
+example.com/m/tree/tree.gty:19.31,19.42 1 0
+example.com/m/tree/tree.gty:20.28,20.39 1 1
+example.com/m/tree/tree.gty:21.37,21.49 1 1
+example.com/m/tree/tree.gty:22.40,22.74 1 0
+example.com/m/tree/tree.gty:23.40,23.74 1 0
+example.com/m/tree/tree.gty:24.45,24.46 1 1

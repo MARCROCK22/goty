@@ -40,9 +40,9 @@ func (o Own) String() string { return if o.Has(Own.B) { "with B" } else { "witho
 
 func text(m Mode) string {
 	return match m {
-		None         => "nothing",
-		Fast, Safe   => "one",
-		Both         => "both",
+		Mode.None         => "nothing",
+		Mode.Fast, Mode.Safe   => "one",
+		Mode.Both         => "both",
 		_ if m.Has(Mode.Debug) => $"debug and more: {m}",
 		_            => "others",
 	}
@@ -52,7 +52,7 @@ func main() {
 	p := Perm.Read | Perm.Exec
 	fmt.Println(p, int(p), p.Has(Perm.Read), p.Has(Perm.Write), p.Has(Perm.Read|Perm.Exec), p.Has(Perm.Read|Perm.Write))
 	p &^= Perm.Read
-	fmt.Println(p, p is Exec, p == Perm.Exec, Perm(0), p | 64, Perm(-1))
+	fmt.Println(p, p is Perm.Exec, p == Perm.Exec, Perm(0), p | 64, Perm(-1))
 	fmt.Println(Both, canRead(Both), canRead(p))
 
 	fmt.Println(Mode.None, Mode.Fast, Mode.Both, Mode.Both|Mode.Debug, Mode.Debug, Mode.Last, uint8(Mode.Debug), Mode(64), Mode.Last|64)

@@ -23,17 +23,17 @@ enum Event[T any] {
 
 func (e Event[T]) String() string {
 	return match e {
-		Key(code, v) => fmt.Sprintf("key %d %v", code, v)
-		Click(x, y) if x == y => "diagonal"
-		Click(x, _) => fmt.Sprintf("click %s", x)
-		Quit => "quit"
+		Event.Key(code, v) => fmt.Sprintf("key %d %v", code, v)
+		Event.Click(x, y) if x == y => "diagonal"
+		Event.Click(x, _) => fmt.Sprintf("click %s", x)
+		Event.Quit => "quit"
 	}
 }
 
 func run(l Level, n int) (ok bool) {
 	match l {
-		Low => { return }
-		High => {
+		Level.Low => { return }
+		Level.High => {
 			fmt.Printf("%d\n", l.String())
 		}
 	}
@@ -45,6 +45,6 @@ func run(l Level, n int) (ok bool) {
 	return
 }
 -- want/stderr --
-m.gty:19:37: fmt.Sprintf format %s has arg x of wrong type int
+m.gty:19:43: fmt.Sprintf format %s has arg x of wrong type int
 m.gty:28:16: fmt.Printf format %d has arg l.String() of wrong type string
 m.gty:34:27: fmt.Sprintf format %d has arg "x" of wrong type string

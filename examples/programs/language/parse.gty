@@ -37,8 +37,8 @@ func (p *parser) expect(want Token) error {
 
 func (p *parser) name() (string, error) {
 	return match p.next() {
-		Name(name string) => name,
-		(t Token)         => unexpected[string](t, "a name")?,
+		Token.Name(name string) => name,
+		(t Token)               => unexpected[string](t, "a name")?,
 	}, nil
 }
 
@@ -48,7 +48,7 @@ func unexpected[T any](t Token, want string) (zero T, err error) {
 
 func (p *parser) expr() (Expr, error) {
 	return match p.tokens[0] {
-		Name("let") => {
+		Token.Name("let") => {
 			p.next()
 			name := p.name()?
 			p.expect(Token.Symbol("="))?
@@ -56,7 +56,7 @@ func (p *parser) expr() (Expr, error) {
 			p.expect(Token.Name("in"))?
 			return Expr.Let(name, value, p.expr()?)
 		},
-		Name("if") => {
+		Token.Name("if") => {
 			p.next()
 			cond := p.expr()?
 			p.expect(Token.Name("then"))?
@@ -64,7 +64,7 @@ func (p *parser) expr() (Expr, error) {
 			p.expect(Token.Name("else"))?
 			return Expr.If(cond, then, p.expr()?)
 		},
-		Name("fn") => {
+		Token.Name("fn") => {
 			p.next()
 			param := p.name()?
 			p.expect(Token.Symbol("->"))?
@@ -76,10 +76,10 @@ func (p *parser) expr() (Expr, error) {
 
 func precedence(t Token) int {
 	return match t {
-		Symbol("=="), Symbol("<") => 1,
-		Symbol("+"), Symbol("-")  => 2,
-		Symbol("*"), Symbol("/")  => 3,
-		_                         => 0,
+		Token.Symbol("=="), Token.Symbol("<") => 1,
+		Token.Symbol("+"), Token.Symbol("-")  => 2,
+		Token.Symbol("*"), Token.Symbol("/")  => 3,
+		_                                     => 0,
 	}
 }
 
@@ -101,8 +101,8 @@ func (p *parser) call() (Expr, error) {
 	f := p.operand()?
 	for {
 		match p.tokens[0] {
-			Number, Text, Symbol("(") => {},
-			Name(name string) if name != "in" && name != "then" && name != "else" => {},
+			Token.Number, Token.Text, Token.Symbol("(")                                 => {},
+			Token.Name(name string) if name != "in" && name != "then" && name != "else" => {},
 			_ => { return f, nil },
 		}
 		f = Expr.Call(f, p.operand()?)
@@ -111,10 +111,10 @@ func (p *parser) call() (Expr, error) {
 
 func (p *parser) operand() (Expr, error) {
 	return match p.next() {
-		Number(v float64) => Expr.Number(v),
-		Text(v string)    => Expr.Text(v),
-		Name(name string) => Expr.Var(name),
-		Symbol("(") => {
+		Token.Number(v float64) => Expr.Number(v),
+		Token.Text(v string)    => Expr.Text(v),
+		Token.Name(name string) => Expr.Var(name),
+		Token.Symbol("(") => {
 			e := p.expr()?
 			p.expect(Token.Symbol(")"))?
 			return e

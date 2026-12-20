@@ -52,7 +52,7 @@ func values(m map[string]int, c bool, sh Shape, f func(int) int) (string, error)
 	var h func(T) string = t => $"{t}"
 	_ = h(T{"a", 1}) + g(2)
 	s := $"{m["a"]} {T{name: "a"}} {join("}", `"`)} {func() int { return 1 }()} {$"in {c}"} {nil}"
-	s += $"{if c { "yes" } else { "no" }} {f(match sh { Circle(r) => int(r), Point => 0 }):d}"
+	s += $"{if c { "yes" } else { "no" }} {f(match sh { Shape.Circle(r) => int(r), Shape.Point => 0 }):d}"
 	s += $"{f(1)} {get(s)?} {f(2)}" + join(get(s)?, $"{f(3)}", get(s)?)
 	if $"{T{}}" == s || $"{T{}}" == (if c { "a" } else { "b" }) {
 		return $"{s}", nil

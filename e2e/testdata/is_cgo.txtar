@@ -16,10 +16,10 @@ enum Shape { Side(n C.int), Circle(r float64), Empty }
 
 func main() {
 	s := Shape.Side(C.twice(2))
-	if s is Side(n) && C.twice(n) == 8 {
+	if s is Shape.Side(n) && C.twice(n) == 8 {
 		fmt.Println("side", n)
 	}
-	fmt.Println(s is Circle(r) && r > 1, s is Side(4))
+	fmt.Println(s is Shape.Circle(r) && r > 1, s is Shape.Side(4))
 }
 -- want/stdout --
 side 4

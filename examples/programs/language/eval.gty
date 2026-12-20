@@ -15,10 +15,10 @@ enum Value {
 
 func (v Value) String() string {
 	return match v {
-		Number(n float64)        => $"{n:.15g}",
-		Text(s string)           => $"{s:q}",
-		Bool(b bool)             => $"{b}",
-		Func(param string, _, _) => $"a function of {param}",
+		Value.Number(n float64)        => $"{n:.15g}",
+		Value.Text(s string)           => $"{s:q}",
+		Value.Bool(b bool)             => $"{b}",
+		Value.Func(param string, _, _) => $"a function of {param}",
 	}
 }
 
@@ -40,22 +40,22 @@ func (e *Env) find(name string) (Value, error) {
 
 func (e Expr) Eval(env *Env) (Value, error) {
 	return match e {
-		Number(v float64)            => Value.Number(v),
-		Text(v string)               => Value.Text(v),
-		Var(name string)             => env.find(name)?,
-		Binary(op string, x, y Expr) => apply(op, x.Eval(env)?, y.Eval(env)?)?,
-		If(cond, then, other Expr) => match cond.Eval(env)? {
-			Bool(yes bool) => (if yes { then } else { other }).Eval(env)?,
-			(v Value)      => bad($"the condition is {v}")?,
+		Expr.Number(v float64)            => Value.Number(v),
+		Expr.Text(v string)               => Value.Text(v),
+		Expr.Var(name string)             => env.find(name)?,
+		Expr.Binary(op string, x, y Expr) => apply(op, x.Eval(env)?, y.Eval(env)?)?,
+		Expr.If(cond, then, other Expr) => match cond.Eval(env)? {
+			Value.Bool(yes bool) => (if yes { then } else { other }).Eval(env)?,
+			(v Value)            => bad($"the condition is {v}")?,
 		},
-		Let(name string, value, body Expr) => {
+		Expr.Let(name string, value, body Expr) => {
 			inside := &Env{name: name, around: env}
 			inside.value = value.Eval(inside)? // a function can call itself
 			return body.Eval(inside)?
 		},
-		Func(param string, body Expr) => Value.Func(param, body, env),
-		Call(f, arg Expr) => match f.Eval(env)? {
-			Func(param string, body Expr, around *Env) => body.Eval(&Env{param, arg.Eval(env)?, around})?,
+		Expr.Func(param string, body Expr) => Value.Func(param, body, env),
+		Expr.Call(f, arg Expr) => match f.Eval(env)? {
+			Value.Func(param string, body Expr, around *Env) => body.Eval(&Env{param, arg.Eval(env)?, around})?,
 			(v Value) => bad($"{v} is not a function")?,
 		},
 	}, nil
@@ -68,8 +68,8 @@ enum Operands { Of(x, y Value) }
 
 func apply(op string, x, y Value) (Value, error) {
 	return match Operands.Of(x, y) {
-		Of(a, b Value) if op == "==" => Value.Bool(a == b),
-		Of(Number(a float64), Number(b float64)) => match op {
+		Operands.Of(a, b Value) if op == "==" => Value.Bool(a == b),
+		Operands.Of(Value.Number(a float64), Value.Number(b float64)) => match op {
 			"+"           => Value.Number(a + b),
 			"-"           => Value.Number(a - b),
 			"*"           => Value.Number(a * b),
@@ -77,7 +77,7 @@ func apply(op string, x, y Value) (Value, error) {
 			"/"           => Value.Number(a / b),
 			_             => Value.Bool(a < b),
 		},
-		Of(Text(a string), Text(b string)) if op == "+" => Value.Text(a + b),
-		Of(a, b Value) => bad($"cannot do {a} {op} {b}")?,
+		Operands.Of(Value.Text(a string), Value.Text(b string)) if op == "+" => Value.Text(a + b),
+		Operands.Of(a, b Value) => bad($"cannot do {a} {op} {b}")?,
 	}, nil
 }

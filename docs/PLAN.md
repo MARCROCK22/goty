@@ -39,14 +39,15 @@ conditions, `a && f()?`, ...).
     with a marker `isOption(T)` and generic structs.
   - Variants are written qualified: `Shape.Circle(2)`, `Level.Warn`. In generic
     enums, `Option.Some(x)` and `Option.None` take `T` from the arguments or the
-    expected type; if that is not possible, `Option[int].None`.
+    expected type; if that is not possible, `Option[int].None`. Also in patterns: a variant
+    never goes without its enum.
   - The methods of an enum with data (`func (s Shape) Area() float64`) become
     methods of the interface, implemented in each variant by forwarding to a
     function with the body.
 - **`match`** with `=>`, always an expression (also usable as a statement):
-  variants of enums with their data (`Circle(r) => ...`), literals and constants
+  variants of enums with their data (`Shape.Circle(r) => ...`), literals and constants
   (`200, 201 => ...`), `_`, bindings with a guard (`c if c >= 500 => ...`,
-  `Click(x, y) if x < 0 => ...`). Exhaustive on enums: if a case is missing and
+  `Event.Click(x, y) if x < 0 => ...`). Exhaustive on enums: if a case is missing and
   there is no `_`, goty gives an error. Used as a statement, the arms can be
   blocks `{ ... }` (with `return` too). Used as a value they can be too, and then a
   block is like the body of a function: its `return` statements, which have to be
@@ -68,7 +69,7 @@ conditions, `a && f()?`, ...).
   (checked against all of GOROOT); new rules for the new syntax. It writes the
   types that goty infers and the code can say: those of the parameters and the
   results of lambdas (`(u User) string => u.Name`), of the variables of patterns
-  (`Circle(r float64) => r`), of the variables with the value of an `if` or a
+  (`Shape.Circle(r float64) => r`), of the variables with the value of an `if` or a
   `match` (`var x int = if ...`), the type arguments of generic enums
   (`Option[int].Some(1)`) and the type of enums without data (`enum Level int`).
   They are optional, but it is better to have them.
@@ -168,19 +169,20 @@ highlighting: the TextMate grammar of the extension, and what goty-lsp says of i
 
 ```go
 match event {
-	Some(Key("q")), None      => quit(),
-	Some(Click(Point(x, y)))  => draw(x, y),
-	Some(_)                   => {},
+	Option.Some(Event.Key("q")), Option.None       => quit(),
+	Option.Some(Event.Click(Figure.Point(x, y)))   => draw(x, y),
+	Option.Some(_)                                 => {},
 }
 ```
 
 - The data of a variant are patterns: `_`, a variable, a constant, `nil`, or a variant
   with its own data, at any depth. What a name means is the same everywhere: a variant,
   a constant, or else a variable if it begins with a lower case letter.
-- Each variable can have its type or not: `Pair(None, x int)`. It was all of them or none.
+- Each variable can have its type or not: `Pair.Of(Option.None, x int)`. It was all of them or
+  none.
 - `match` is still exhaustive, and the error says which values are missing:
-  `missing Some(Circle), Some(Rect)`. It looks at the combinations of the data one by
-  one, as Rust does, with a limit of steps.
+  `missing Option.Some(Shape.Circle), Option.Some(Shape.Rect)`. It looks at the combinations of
+  the data one by one, as Rust does, with a limit of steps.
 - The translation is what a person would write: a switch in a case of another, or `if`
   statements one in another when an arm can leave the value for the next ones. A match
   without nested patterns has the same translation as before.
@@ -366,7 +368,7 @@ bad := Server{Port: 80}        // an error: Host is missing
 ### `is`: one variant of an enum
 
 ```go
-if shape is Circle(r) {
+if shape is Shape.Circle(r) {
 	fmt.Println("radius", r)
 }
 ```
@@ -910,3 +912,11 @@ if id in ids { ... }                  // an element of a slice
   chosen at once for all. A generic variant whose type is hidden needs an alias with type
   parameters, which Go has since 1.24. The editor does not rename to a name that a variant has in
   Go, because that is gopls's own check.
+- 2026-12-20: the user does not want variants without their enum, which patterns could have, in
+  `match` and after `is`, also in the data of another variant. Now they always have it, as in
+  any other place, and so do the messages and what the editor writes: completion gives
+  `Level.Info`, also with the import of its package. The type arguments can go on being
+  implicit, since goty infers those of any generic type of Go that way. Old code gets an error
+  for each one, and one action of the editor fixes all those of a file. The review found what
+  comes with writing the enum: an import that only a pattern uses, whose code can do without
+  it, and a variable or a constant with the name of the enum, of its package or of the variant.

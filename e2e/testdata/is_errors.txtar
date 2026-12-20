@@ -19,15 +19,15 @@ import "example.com/m/level"
 enum Shape { Circle(r float64), Empty }
 
 func a(s Shape, n int, x any, l level.Level, p *Shape) {
-	_ = n is Circle(r)
+	_ = n is Shape.Circle(r)
 	_ = s is Square
 	_ = l is level.Default
 	_ = s is nil
 	_ = s is other
-	_ = p is Circle
+	_ = p is Shape.Circle
 	_ = s is level.Level.Info
 	_ = l is 1
-	const c = l is Info
+	const c = l is level.Level.Info
 }
 -- want/stderr --
 # example.com/m
@@ -39,4 +39,4 @@ func a(s Shape, n int, x any, l level.Level, p *Shape) {
 ./m.gty:13:6: p (variable of type *Shape) is not of an enum, so it cannot be one of its variants
 ./m.gty:14:11: level.Level.Info is not a variant of Shape, the type of s
 ./m.gty:15:11: a variant of level.Level must come after is: to compare with 1, use ==
-./m.gty:16:12: l is Info (untyped bool value) is not constant
+./m.gty:16:12: l is level.Level.Info (untyped bool value) is not constant

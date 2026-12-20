@@ -1,0 +1,41 @@
+# Without the import of the package of an enum, that is the only error of its patterns.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+enum Option[T any] { Some(value T), None }
+-- vars.gty --
+package m
+
+import "example.com/m/shapes"
+
+var (
+	shape  shapes.Shape
+	option shapes.Option[int]
+)
+-- m.gty --
+package m
+
+func a() float64 {
+	if option is shapes.Option[int].Some(n) && n > 1 {
+		return 1
+	}
+	return match shape {
+		shapes.Shape.Circle(r) => r
+		shapes.Shape.Rect(w, h float64) => w * h
+		shapes.Shape.Empty => 0
+	}
+}
+-- want/stderr --
+# example.com/m
+./m.gty:4:15: undefined: shapes
+./m.gty:8:3: undefined: shapes
+./m.gty:9:3: undefined: shapes
+./m.gty:10:3: undefined: shapes

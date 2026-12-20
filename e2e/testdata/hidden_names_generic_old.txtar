@@ -10,9 +10,9 @@ package main
 
 enum Box[T any] { Full(v T), None }
 
-func get[T any](b Box[T], BoxFull T) T { return match b { Full(v) => v, None => BoxFull } }
+func get[T any](b Box[T], BoxFull T) T { return match b { Box.Full(v) => v, Box.None => BoxFull } }
 
 func main() { println(get(Box.Full(2), 3)) }
 -- want/stderr --
 # example.com/m
-./main.gty:5:59: cannot name the type of this variant, BoxFull[T]: other declarations hide a name in it; declare a type alias for it, or rename what hides it
+./main.gty:5:63: cannot name the type of this variant, BoxFull[T]: other declarations hide a name in it; declare a type alias for it, or rename what hides it

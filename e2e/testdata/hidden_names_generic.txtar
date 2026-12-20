@@ -15,17 +15,17 @@ type number interface{ ~int | ~float64 }
 enum Pair[K comparable, V number] { Two(k K, v V, m map[K]V), None }
 
 func sum[K comparable, V number](p Pair[K, V], PairTwo, PairNone V) V {
-	f := func(q Pair[K, V]) V { return match q { Two(_, v, m) => v + m[q.Key()], None => PairNone } }
-	if p is Two(k, v, _) {
+	f := func(q Pair[K, V]) V { return match q { Pair.Two(_, v, m) => v + m[q.Key()], Pair.None => PairNone } }
+	if p is Pair.Two(k, v, _) {
 		return f(Pair.Two(k, v+PairTwo, nil))
 	}
 	return f(p)
 }
 
-func (p Pair[pairKey, V]) Key() pairKey { return match p { Two(k, _, _) => k, None => *new(pairKey) } }
+func (p Pair[pairKey, V]) Key() pairKey { return match p { Pair.Two(k, _, _) => k, Pair.None => *new(pairKey) } }
 
 func swap[PairTwo comparable, V number](p Pair[PairTwo, V]) Pair[V, V] {
-	return match p { Two(_, v, _) => Pair.Two(v, v, nil), None => Pair[V, V].None }
+	return match p { Pair.Two(_, v, _) => Pair.Two(v, v, nil), Pair.None => Pair[V, V].None }
 }
 
 func main() {

@@ -27,11 +27,11 @@ type Task struct {
 
 func (t Task) String() string {
 	var mark string = match t.State {
-		Pending           => "[ ]",
-		Doing(who string) => $"[{who}]",
-		Done              => "[x]",
+		State.Pending           => "[ ]",
+		State.Doing(who string) => $"[{who}]",
+		State.Done              => "[x]",
 	}
-	return $"{t.ID:2d} {mark:-6s} {t.Title}{if t.Priority is High { " !" } else { "" }}"
+	return $"{t.ID:2d} {mark:-6s} {t.Title}{if t.Priority is Priority.High { " !" } else { "" }}"
 }
 
 // A Command is what somebody wants to do.
@@ -63,7 +63,7 @@ func parse(line string) (Command, error) {
 				"?" => Priority.Low,
 				_   => Priority.Normal,
 			}
-			var title []string = if priority is Normal { args } else { args[1:] }
+			var title []string = if priority is Priority.Normal { args } else { args[1:] }
 			return Command.Add(strings.Join(title, " "), priority)
 		},
 		"start" => Command.Move(parseID(args)?, State.Doing(if len(args) > 1 { args[1] } else { "me" })),
@@ -84,17 +84,17 @@ type List struct{ tasks []Task }
 
 func (l *List) Run(line string) error {
 	match parse(line)? {
-		Add(title string, priority Priority) => {
+		Command.Add(title string, priority Priority) => {
 			l.tasks = append(l.tasks, Task{len(l.tasks) + 1, title, priority, State.Pending})
 		},
-		Move(id int, to State) => {
+		Command.Move(id int, to State) => {
 			i := slices.IndexFunc(l.tasks, (t Task) bool => t.ID == id)
 			if i < 0 {
 				return fmt.Errorf("there is no task %d", id)
 			}
 			match Change.Of(l.tasks[i].State, to) {
-				Of(Done, _) => { return errors.New("it was already done") },
-				Of(Doing(a string), Doing(b string)) if a != b => {
+				Change.Of(State.Done, _) => { return errors.New("it was already done") },
+				Change.Of(State.Doing(a string), State.Doing(b string)) if a != b => {
 					fmt.Println($"{b} helps {a}")
 					to = State.Doing($"{a}+{b}")
 				},
@@ -102,14 +102,14 @@ func (l *List) Run(line string) error {
 			}
 			l.tasks[i].State = to
 		},
-		List(keep func(Task) bool) => {
+		Command.List(keep func(Task) bool) => {
 			for _, t := range slices.SortedStableFunc(slices.Values(l.tasks), (a, b Task) int => int(b.Priority) - int(a.Priority)) {
 				if keep(t) {
 					fmt.Println(t)
 				}
 			}
 		},
-		Help => fmt.Println("add [!|?] title, start id [who], done id, list [word], todo"),
+		Command.Help => fmt.Println("add [!|?] title, start id [who], done id, list [word], todo"),
 	}
 	return nil
 }

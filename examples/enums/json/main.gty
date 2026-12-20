@@ -48,7 +48,7 @@ func run() error {
 			fmt.Println("error:", err)
 			continue
 		}
-		fmt.Println(o.ID, o.Status, o.Extra, o.Status is Paid && o.Extra.Has(Extra.Fast))
+		fmt.Println(o.ID, o.Status, o.Extra, o.Status is Status.Paid && o.Extra.Has(Extra.Fast))
 	}
 
 	// They are the keys of a map too.

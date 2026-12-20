@@ -11,15 +11,15 @@ package m
 enum Shape { Circle(r float64), Rect(w, h float64), Empty }
 
 func area(s Shape, n int) any {
-	a:=match s { Circle(r)=>{return r}, Rect(w,h)=>{ if w>h { return w }; return h }, Empty=>0 }
+	a:=match s { Shape.Circle(r)=>{return r}, Shape.Rect(w,h)=>{ if w>h { return w }; return h }, Shape.Empty=>0 }
 	b := match n { 1 => {return "one"}, 2 => { defer println(a)
 		return "two" }, _ => "many" }
 	return match s {
-	Circle(r) if r>1=>{
+	Shape.Circle(r) if r>1=>{
 	// Twice.
 	d:=match n { 1=>{return 2}, _=>r }
 	return  d }
-	Circle=>{return b}
+	Shape.Circle=>{return b}
 	_=>{
 
 
@@ -37,14 +37,14 @@ enum Shape { Circle(r float64); Rect(w, h float64); Empty }
 
 func area(s Shape, n int) any {
 	var a float64 = match s {
-		Circle(r float64) => { return r },
-		Rect(w, h float64) => {
+		Shape.Circle(r float64) => { return r },
+		Shape.Rect(w, h float64) => {
 			if w > h {
 				return w
 			}
 			return h
 		},
-		Empty => 0,
+		Shape.Empty => 0,
 	}
 	var b string = match n {
 		1 => { return "one" },
@@ -55,12 +55,12 @@ func area(s Shape, n int) any {
 		_ => "many",
 	}
 	return match s {
-		Circle(r float64) if r > 1 => {
+		Shape.Circle(r float64) if r > 1 => {
 			// Twice.
 			var d float64 = match n { 1 => { return 2 }, _ => r }
 			return d
 		},
-		Circle => { return b },
+		Shape.Circle => { return b },
 		_ => {
 
 			return a // it has a type

@@ -18,7 +18,7 @@ func Test(t *testing.T) {
 	var v interface{} = 1
 	s := Shape.Circle(2)
 	assert v == 1, $"v is {v}"
-	assert s is Circle(r) && r == 2
+	assert s is Shape.Circle(r) && r == 2
 	for _, n := range []int{1, 2} {
 		defer func() { assert n == 2 }() // before Go 1.22, the variable is the same
 	}

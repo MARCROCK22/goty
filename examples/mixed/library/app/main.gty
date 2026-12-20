@@ -10,16 +10,16 @@ import (
 
 func name(s geometry.Shape) string {
 	return match s {
-		Circle(r float64)            => $"a circle of radius {r}",
-		Rect(w, h float64) if w == h => $"a square of {w}",
-		Rect(w, h float64)           => $"a rectangle of {w} x {h}",
+		geometry.Shape.Circle(r float64)            => $"a circle of radius {r}",
+		geometry.Shape.Rect(w, h float64) if w == h => $"a square of {w}",
+		geometry.Shape.Rect(w, h float64)           => $"a rectangle of {w} x {h}",
 	}
 }
 
 func describe(shapes ...geometry.Shape) error {
 	largest := geometry.Largest(shapes...)? "looking for the largest"
 	fmt.Println("the largest is", name(largest))
-	circles := geometry.Total(shapes, (s geometry.Shape) bool => s is Circle)
+	circles := geometry.Total(shapes, (s geometry.Shape) bool => s is geometry.Shape.Circle)
 	fmt.Println($"the circles have {circles:.2f}")
 	return nil
 }

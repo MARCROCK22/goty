@@ -40,7 +40,7 @@ func Find(list []Level, l Level) Option[int] {
 }
 
 func (o Option[T]) Or(v T) T {
-	return match o { Some(value) => value, None => v }
+	return match o { Option.Some(value) => value, Option.None => v }
 }
 -- alias/alias.go --
 package alias
@@ -64,19 +64,19 @@ enum Shape {
 
 func (s Shape) Scale(k float64) Shape {
 	return match s {
-		Circle(r) => Shape.Circle(r * k)
-		Rect(w, h) => Shape.Rect(w * k, h * k)
-		Empty => s
+		Shape.Circle(r) => Shape.Circle(r * k)
+		Shape.Rect(w, h) => Shape.Rect(w * k, h * k)
+		Shape.Empty => s
 	}
 }
 
 func name(s Shape) string {
 	return match s {
-		Circle(r) if r > 10 => "big circle"
-		Circle(_) => "circle"
-		Rect(w, h) if w == h => "square"
-		Rect => "rect"
-		Empty => "empty"
+		Shape.Circle(r) if r > 10 => "big circle"
+		Shape.Circle(_) => "circle"
+		Shape.Rect(w, h) if w == h => "square"
+		Shape.Rect => "rect"
+		Shape.Empty => "empty"
 	}
 }
 

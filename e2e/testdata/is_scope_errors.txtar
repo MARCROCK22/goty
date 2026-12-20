@@ -11,31 +11,31 @@ package m
 enum Shape { Circle(r float64), Empty }
 
 func a(s Shape) bool {
-	if s is Circle(unused) {
+	if s is Shape.Circle(unused) {
 	}
-	if s is Circle(r) && r > 1 {
+	if s is Shape.Circle(r) && r > 1 {
 	} else {
 		println(r)
 	}
-	if s is Circle(r) || r > 1 {
+	if s is Shape.Circle(r) || r > 1 {
 	}
-	if !(s is Circle(r) && r > 1) {
+	if !(s is Shape.Circle(r) && r > 1) {
 		println(r)
 	}
-	for ; s is Circle(r) && r > 1; println(r) {
+	for ; s is Shape.Circle(r) && r > 1; println(r) {
 	}
-	if s is Circle(r) && s is Circle(r) {
+	if s is Shape.Circle(r) && s is Shape.Circle(r) {
 		println(r)
 	}
-	return s is Circle(r) && r
+	return s is Shape.Circle(r) && r
 }
 -- want/stderr --
 # example.com/m
-./m.gty:6:17: declared and not used: unused
+./m.gty:6:23: declared and not used: unused
 ./m.gty:10:11: undefined: r
-./m.gty:12:17: declared and not used: r
-./m.gty:12:23: undefined: r
+./m.gty:12:23: declared and not used: r
+./m.gty:12:29: undefined: r
 ./m.gty:15:11: undefined: r
-./m.gty:17:41: undefined: r
-./m.gty:19:17: declared and not used: r
-./m.gty:22:9: invalid operation: s is Circle(r) && r (mismatched types untyped bool and float64)
+./m.gty:17:47: undefined: r
+./m.gty:19:23: declared and not used: r
+./m.gty:22:9: invalid operation: s is Shape.Circle(r) && r (mismatched types untyped bool and float64)

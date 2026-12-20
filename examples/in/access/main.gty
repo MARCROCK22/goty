@@ -19,7 +19,7 @@ func (u user) can(action string) bool {
 		"read"    => true,
 		"write"   => u.Role in [Role.Writer, Role.Editor, Role.Admin],
 		"publish" => u.Role in [Role.Editor, Role.Admin] && !(u.Name in ["trial", "demo"]),
-		_         => u.Role is Admin,
+		_         => u.Role is Role.Admin,
 	}
 }
 

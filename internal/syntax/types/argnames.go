@@ -168,7 +168,7 @@ func (check *Checker) nameData(call *ast.CallExpr, v *Variant, fields []*Var) (d
 		at := i
 		if name := call.ArgName(i); name != nil {
 			if at = slices.Index(v.params, name.Name.Name); at < 0 {
-				check.errorf(name, WrongArgCount, "%s has no %s: %s", v, name.Name.Name, v.usage())
+				check.errorf(name, WrongArgCount, "%s has no %s: %s", v, name.Name.Name, check.variantUsage(v))
 				ok = false
 				continue
 			}
@@ -185,7 +185,7 @@ func (check *Checker) nameData(call *ast.CallExpr, v *Variant, fields []*Var) (d
 	}
 	for i, e := range data {
 		if ok && e == nil {
-			check.errorf(atPos(call.Rparen), WrongArgCount, "missing %s in %s: %s", v.params[i], v, v.usage())
+			check.errorf(atPos(call.Rparen), WrongArgCount, "missing %s in %s: %s", v.params[i], v, check.variantUsage(v))
 			ok = false
 		}
 	}

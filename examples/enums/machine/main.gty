@@ -27,16 +27,16 @@ func run(code []byte) error {
 		op := Op(code[pc])
 		fmt.Printf("%02x %-5v %v\n", code[pc], op, stack)
 		match op {
-			Push => {
+			Op.Push => {
 				pc++
 				stack = append(stack, int(code[pc]))
 			},
-			Add   => { stack = append(stack, pop()+pop()) },
-			Mul   => { stack = append(stack, pop()*pop()) },
-			Dup   => { stack = append(stack, stack[len(stack)-1]) },
-			Print => fmt.Println(pop()),
-			Halt  => { return nil },
-			_     => { return fmt.Errorf("unknown instruction %v at %d", op, pc) },
+			Op.Add   => { stack = append(stack, pop()+pop()) },
+			Op.Mul   => { stack = append(stack, pop()*pop()) },
+			Op.Dup   => { stack = append(stack, stack[len(stack)-1]) },
+			Op.Print => fmt.Println(pop()),
+			Op.Halt  => { return nil },
+			_        => { return fmt.Errorf("unknown instruction %v at %d", op, pc) },
 		}
 	}
 	return errors.New("the program does not stop")

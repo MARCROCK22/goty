@@ -1,0 +1,43 @@
+# A variant always goes after its enum, and after its package if it is another one.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+-- m.gty --
+package m
+
+import "example.com/m/shapes"
+
+enum Level { Debug, Info, Warn }
+
+enum Option[T any] { Some(value T), None }
+
+func a(l Level, s shapes.Shape, o Option[shapes.Shape]) bool {
+	x := match l {
+		Debug      => 1
+		Level.Info => 2
+		Warn       => 3
+	}
+	f := match o {
+		Some(Circle(r))                       => r
+		Option.Some(Shape.Rect(w, _))         => w
+		Option.Some(shapes.Shape.Empty), None => 0
+	}
+	return l is Info && s is Shape.Circle(r) && r > f && x > 1
+}
+-- want/stderr --
+# example.com/m
+./m.gty:11:3: Debug needs its enum: Level.Debug
+./m.gty:13:3: Warn needs its enum: Level.Warn
+./m.gty:16:3: Some needs its enum: Option.Some
+./m.gty:16:8: Circle needs its enum: shapes.Shape.Circle
+./m.gty:17:15: Shape needs its package: shapes.Shape
+./m.gty:18:36: None needs its enum: Option.None
+./m.gty:20:14: Info needs its enum: Level.Info
+./m.gty:20:27: Shape needs its package: shapes.Shape

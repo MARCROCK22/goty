@@ -3,6 +3,7 @@ package types
 import (
 	"go/constant"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -160,6 +161,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			return m.variable(p, p, x.varType(), x.valid)
 		}
 		if v := x.variant(p.Name); v != nil {
+			m.needsEnum(p, v)
 			return m.variantPattern(p, p, v, nil, x)
 		}
 		switch check.lookup(p.Name).(type) {
@@ -174,6 +176,9 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		}
 
 	case *ast.SelectorExpr:
+		if v := m.misnamed(p, x); v != nil {
+			return m.variantPattern(p, p.Sel, v, nil, x)
+		}
 		if v := check.variantOf(p); v != nil {
 			if _, isConst := v.obj.(*Const); isConst && x.valid && x.enum == nil && IsInterface(x.typ()) {
 				break // a value as any other, for what can be of any type
@@ -200,12 +205,27 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			return m.variable(p, v.Name, typs[0], x.valid)
 		}
 		inner := ast.Unparen(p)
-		if call, ok := inner.(*ast.CallExpr); ok {
+		call, _ := inner.(*ast.CallExpr)
+		if call != nil {
 			inner = call.Fun
 		}
-		if name, ok := inner.(*ast.Ident); ok && x.variant(name.Name) != nil && check.lookup(name.Name) == nil {
+		var v *Variant
+		switch inner := inner.(type) {
+		case *ast.Ident:
+			if v = x.variant(inner.Name); v != nil {
+				if _, isConst := check.lookup(inner.Name).(*Const); !isConst || call != nil {
+					return m.pattern(ast.Unparen(p), x) // it needs its enum
+				}
+				v = nil
+			}
+		case *ast.SelectorExpr:
+			if v = check.variantOf(inner); v != nil && !v.enum.HasData() && !m.is {
+				v = nil // a constant can be in them
+			}
+		}
+		if v != nil {
 			check.error(p, InvalidPattern, "a variant in a pattern cannot be in parentheses")
-			if call, ok := ast.Unparen(p).(*ast.CallExpr); ok {
+			if call != nil {
 				m.data(call.Args, nil, nil)
 			}
 			return nil
@@ -215,6 +235,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		switch fun := p.Fun.(type) {
 		case *ast.Ident:
 			if v := x.variant(fun.Name); v != nil {
+				m.needsEnum(fun, v)
 				return m.variantPattern(p, fun, v, p, x)
 			}
 			if (x.enum != nil || !x.valid) && check.lookup(fun.Name) == nil && token.IsExported(fun.Name) {
@@ -225,6 +246,9 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				return nil
 			}
 		case *ast.SelectorExpr:
+			if v := m.misnamed(fun, x); v != nil {
+				return m.variantPattern(p, fun.Sel, v, p, x)
+			}
 			if v := check.variantOf(fun); v != nil {
 				if m.qualified(fun, x) {
 					return m.variantPattern(p, fun.Sel, v, p, x)
@@ -236,6 +260,14 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				m.qualified(fun, x)
 				m.noVariant(fun.Sel, x)
 				m.data(p.Args, nil, nil)
+				return nil
+			}
+		}
+		if isName(p.Fun) {
+			var fun operand
+			check.exprOrType(&fun, p.Fun, true)
+			if !fun.isValid() {
+				m.data(p.Args, nil, nil) // as if it were a variant, so that its variables are there
 				return nil
 			}
 		}
@@ -270,6 +302,22 @@ func (m *matcher) isVariable(p ast.Expr, x *subject) bool {
 	return true
 }
 
+// isName reports whether e is a name, maybe with others before it and with type arguments,
+// as that of a variant.
+func isName(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return isName(e.X)
+	case *ast.IndexExpr:
+		return isName(e.X)
+	case *ast.IndexListExpr:
+		return isName(e.X)
+	}
+	return false
+}
+
 // hasVariables reports whether there is a variable with its type in the pattern
 // p.
 func hasVariables(p ast.Expr) bool {
@@ -284,6 +332,109 @@ func hasVariables(p ast.Expr) bool {
 		}
 	}
 	return false
+}
+
+// needsEnum reports that the name of the variant v is alone. The pattern is that
+// variant anyway, so that there are no other errors because of it.
+func (m *matcher) needsEnum(name *ast.Ident, v *Variant) {
+	check := m.check
+	if enum := v.enum.obj; !check.canNameEnum(v.enum) {
+		check.errorf(name, UnexportedName, "%s has no name here: package %s does not export %s", name.Name, enum.pkg.name, enum.name)
+		return
+	}
+	enum, hidden := check.enumName(v.enum)
+	more := ""
+	if hidden != "" {
+		more = ", but another " + hidden + " hides it here: rename that one"
+	} else if _, isConst := check.lookup(name.Name).(*Const); isConst && !v.enum.HasData() && !m.is {
+		more = "; for the constant " + name.Name + ", write (" + name.Name + ")"
+	}
+	check.errorf(name, InvalidPattern, "%s needs its enum: %s.%s%s", name.Name, enum, name.Name, more)
+}
+
+// misnamed returns the variant of x that sel has to be, and reports what is wrong before
+// it: the enum or its package are missing, or there is something else with that name. It
+// returns nil if sel is something else.
+func (m *matcher) misnamed(sel *ast.SelectorExpr, x *subject) *Variant {
+	check := m.check
+	v := x.variant(sel.Sel.Name)
+	if v == nil || !check.canNameEnum(x.enum) {
+		return nil
+	}
+	enum := x.enum.obj
+	name, hidden := check.enumName(x.enum)
+	switch e := sel.X.(type) {
+	case *ast.Ident:
+		switch obj := check.lookup(e.Name).(type) {
+		case nil:
+			if e.Name == enum.name {
+				check.errorf(e, UndeclaredName, "%s needs its package: %s", e.Name, name)
+				return v
+			}
+		case *PkgName:
+			if obj.imported == enum.pkg && obj.imported.scope.Lookup(v.Name()) == nil {
+				check.usedPkgNames[obj] = true
+				check.recordUse(e, obj)
+				m.needsEnum(sel.Sel, v)
+				return v
+			}
+		default:
+			if hidden == e.Name && enum.pkg == check.pkg && !hasMember(obj, v.Name()) {
+				m.hides(e, hidden)
+				return v
+			}
+		}
+	case *ast.SelectorExpr:
+		id, _ := e.X.(*ast.Ident)
+		if id != nil && hidden == id.Name && enum.pkg != check.pkg && e.Sel.Name == enum.name && !hasMember(check.lookup(id.Name), enum.name) {
+			m.hides(id, hidden)
+			return v
+		}
+	}
+	return nil
+}
+
+// hides reports that the name id, before a variant, is of something else.
+func (m *matcher) hides(id *ast.Ident, name string) {
+	m.check.use(id)
+	m.check.errorf(id, InvalidPattern, "another %s hides the one of the enum here: rename that one", name)
+}
+
+// hasMember reports whether what obj denotes has something called name after a ".".
+func hasMember(obj Object, name string) bool {
+	if obj == nil || obj.Type() == nil {
+		return false
+	}
+	found, _, _ := LookupFieldOrMethod(obj.Type(), true, obj.Pkg(), name)
+	return found != nil
+}
+
+// enumName returns the name of enum in the file that is checked, with that of its package.
+// If one of them means something else in the current scope, hidden is that one.
+func (check *Checker) enumName(enum *Enum) (name, hidden string) {
+	obj := enum.obj
+	if check.lookup(obj.name) == obj {
+		return obj.name, "" // also from a dot import
+	}
+	if obj.pkg == check.pkg {
+		return obj.name, obj.name
+	}
+	pkg := obj.pkg.name // if the file does not import it
+	file := check.scope
+	for file != nil && file.parent != check.pkg.scope {
+		file = file.parent
+	}
+	if file != nil {
+		for _, name := range file.Names() {
+			if p, _ := file.Lookup(name).(*PkgName); p != nil && p.imported == obj.pkg {
+				if pkg, hidden = name, name; check.lookup(name) == p {
+					hidden = ""
+					break
+				}
+			}
+		}
+	}
+	return pkg + "." + obj.name, hidden
 }
 
 // noVariant reports that the enum of x does not have the variant name.
@@ -329,7 +480,7 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 	}
 
 	if call != nil && call.Names != nil {
-		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", v.usage()))
+		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", check.variantUsage(v)))
 		m.data(call.Args, nil, nil)
 		return nil
 	}
@@ -347,7 +498,7 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 	vals := &values{expr: p, kind: VariantPattern, variant: v}
 	if call != nil {
 		if len(call.Args) != len(v.params) {
-			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(call.Args), v.usage())
+			check.errorf(inNode(call, call.Rparen), WrongArgCount, "%s has %d data, not %d: %s", v, len(v.params), len(call.Args), check.variantUsage(v))
 			m.data(call.Args, nil, nil)
 			return nil
 		}
@@ -468,6 +619,10 @@ func (m *matcher) value(p ast.Expr, x *subject) *values {
 		return nil
 	}
 	isNil := v.isNil()
+	if !isNil && x.enum != nil && x.enum.HasData() {
+		check.errorf(p, MismatchedTypes, "%s is not a variant of %s, the type of %s", p, x.typ(), x.expr)
+		return nil
+	}
 	check.convertUntyped(&v, x.typ())
 	if !v.isValid() {
 		return nil
@@ -554,13 +709,46 @@ func (v *values) have(w *values) bool {
 	return true
 }
 
-// String returns v as a pattern, with a variant alone if its data can be
-// anything and no pattern has only a part of them.
-func (v *values) String() string { return v.pattern(false) }
+// A MissingPattern is a pattern for some values that have no arm.
+type MissingPattern struct{ values *values }
 
-// pattern returns v as a pattern. If full is set, all the variants have their
-// data.
-func (v *values) pattern(full bool) string {
+// Text returns the code for the pattern where name gives the name of each enum.
+func (p MissingPattern) Text(name func(*Enum) string) string {
+	return p.values.pattern(true, func(v *Variant) string { return name(v.enum) + "." + v.Name() })
+}
+
+// canNameEnum reports whether the code that is checked can have the name of enum.
+func (check *Checker) canNameEnum(enum *Enum) bool {
+	return enum.obj.pkg == check.pkg || enum.obj.Exported()
+}
+
+// nameable returns v with any value in the place of the variants that the code that is
+// checked cannot name.
+func (check *Checker) nameable(v *values) *values {
+	if v.variant != nil && !check.canNameEnum(v.variant.enum) {
+		return anyValue
+	}
+	for i, d := range v.data {
+		if n := check.nameable(d); n != d {
+			w := *v
+			w.data, w.part = slices.Clone(v.data), true
+			w.data[i] = n
+			v = &w
+		}
+	}
+	return v
+}
+
+// String returns v as a pattern without the names of packages.
+func (v *values) String() string { return v.pattern(false, nil) }
+
+// pattern returns v as a pattern, where the names of the packages are those that
+// qf says. A variant is alone if its data can be anything and no pattern has only
+// a part of them, but if full is set, all the variants have their data.
+func (v *values) pattern(full bool, name func(*Variant) string) string {
+	if name == nil {
+		name = func(v *Variant) string { return v.String() }
+	}
 	switch {
 	case v.any():
 		return "_"
@@ -575,14 +763,14 @@ func (v *values) pattern(full bool) string {
 	for i := range data {
 		data[i] = "_"
 		if v.data != nil {
-			data[i] = v.data[i].pattern(full)
+			data[i] = v.data[i].pattern(full, name)
 			same = same && v.data[i].any()
 		}
 	}
 	if len(data) == 0 || same && !full && !v.part {
-		return v.variant.Name()
+		return name(v.variant)
 	}
-	return v.variant.Name() + "(" + strings.Join(data, ", ") + ")"
+	return name(v.variant) + "(" + strings.Join(data, ", ") + ")"
 }
 
 // exhaustive checks that every value has an arm.
@@ -610,15 +798,20 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	}
 	if enum := m.x.enum; enum != nil && enum.flag {
 		if check.Missing != nil {
-			check.Missing[e] = []string{"_"}
+			check.Missing[e] = []MissingPattern{{anyValue}}
 		}
 		check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing _, since a value of %s can have several flags", enum.obj.name)
 		return
 	}
-	var missing, patterns []string
+	var missing []string
+	var patterns []MissingPattern
 	for _, row := range found {
 		v := row[0]
-		name := v.String()
+		p := MissingPattern{check.nameable(v)}
+		if slices.ContainsFunc(patterns, func(q MissingPattern) bool { return q.values.pattern(true, nil) == p.values.pattern(true, nil) }) {
+			continue // the same variants, which have no name here
+		}
+		name := check.sprintf("%s", p.values)
 		for _, g := range m.guarded {
 			if m.x.enum != nil && !g.any() && g.have(v) {
 				name += " (without a guard)"
@@ -626,7 +819,7 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 			}
 		}
 		missing = append(missing, name)
-		patterns = append(patterns, v.pattern(true))
+		patterns = append(patterns, p)
 	}
 	if s.more {
 		missing = append(missing, "...")

@@ -21,21 +21,21 @@ type Editor struct {
 func (e *Editor) Run(events []Event) {
 	for i, event := range events {
 		match event {
-			Key("backspace", _) if e.text != "" => {
+			Event.Key("backspace", _) if e.text != "" => {
 				e.text = e.text[:len(e.text)-1]
 			},
-			Key("backspace", _)                     => fmt.Println("beep"),
-			Key(name string, true)                  => { e.text += name + "!" },
-			Key(name string, _)                     => { e.text += name },
-			Click(x, y int) if x >= e.w || y >= e.h => fmt.Println("a click outside:", x, y),
-			Click                                   => {}, // whatever its data are
-			Resize(w, h int) => {
+			Event.Key("backspace", _)                     => fmt.Println("beep"),
+			Event.Key(name string, true)                  => { e.text += name + "!" },
+			Event.Key(name string, _)                     => { e.text += name },
+			Event.Click(x, y int) if x >= e.w || y >= e.h => fmt.Println("a click outside:", x, y),
+			Event.Click => {}, // whatever its data are
+			Event.Resize(w, h int) => {
 				if w == e.w && h == e.h {
 					continue // nothing to draw
 				}
 				e.w, e.h = w, h
 			},
-			Tick => {
+			Event.Tick => {
 				e.ticks++
 				if e.ticks > 1 {
 					fmt.Println("too slow")
@@ -43,7 +43,7 @@ func (e *Editor) Run(events []Event) {
 				}
 				continue
 			},
-			Quit => {
+			Event.Quit => {
 				fmt.Println("bye, with", len(events)-i-1, "events more")
 				return
 			},
