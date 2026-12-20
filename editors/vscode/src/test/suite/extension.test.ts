@@ -55,7 +55,7 @@ suite('goty', () => {
 			['=> at, (other ', 'figure', 'entity.name.type.go'],
 			['match m { move.Step(figure.Point(', 'by', 'variable.parameter.go'],
 			['match m { move.Step(figure.Point(by ', 'user', 'entity.name.type.go'],
-			['=> by, move.Step(figure.', 'Blank', 'variable.other.property.go'],
+			['=> by, move.Step(figure.', 'Blank', 'variable.other.go'],
 			['=> by, move.Step(figure.Blank, ', 'n', 'variable.parameter.go'],
 			['=> by, move.Step(figure.Blank, n ', 'int', 'storage.type.numeric.go'],
 			['plain := ', '{n}', 'string.quoted.double.go'],

@@ -10,7 +10,7 @@ package m
 enum Level { Debug, Info, Warn }
 
 func name(Level int, l fmt) string {
-	return match l { Level.Debug => $"{Level}", Level.Info => "info", Level.Warn => "" }
+	return match l { fmt.Debug => $"{Level}", fmt.Info => "info", fmt.Warn => "" }
 }
 
 type fmt = Level

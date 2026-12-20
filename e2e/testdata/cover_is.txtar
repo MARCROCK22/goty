@@ -50,21 +50,21 @@ func Test(t *testing.T) {
 ^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
 -- after/c.out --
 mode: set
-example.com/m/m.gty:6.2,6.36 1 1
-example.com/m/m.gty:6.38,6.59 1 1
-example.com/m/m.gty:6.65,6.94 1 1
+example.com/m/m.gty:6.2,6.42 1 1
+example.com/m/m.gty:6.44,6.65 1 1
+example.com/m/m.gty:6.71,6.106 1 1
 example.com/m/m.gty:7.3,8.1 1 1
-example.com/m/m.gty:9.3,9.17 1 1
-example.com/m/m.gty:9.19,9.35 1 0
-example.com/m/m.gty:11.2,11.36 1 1
-example.com/m/m.gty:11.38,11.48 1 0
-example.com/m/m.gty:11.94,11.102 1 1
-example.com/m/m.gty:11.110,11.119 1 1
-example.com/m/m.gty:15.2,15.66 1 1
+example.com/m/m.gty:9.3,9.23 1 1
+example.com/m/m.gty:9.25,9.41 1 0
+example.com/m/m.gty:11.2,11.42 1 1
+example.com/m/m.gty:11.44,11.54 1 0
+example.com/m/m.gty:11.112,11.120 1 1
+example.com/m/m.gty:11.128,11.137 1 1
+example.com/m/m.gty:15.2,15.72 1 1
 example.com/m/m.gty:16.3,17.1 1 1
-example.com/m/m.gty:18.2,18.40 1 1
-example.com/m/m.gty:18.42,18.46 1 0
-example.com/m/m.gty:18.54,18.58 1 1
-example.com/m/m.gty:18.60,18.80 1 1
-example.com/m/m.gty:18.82,18.89 1 0
+example.com/m/m.gty:18.2,18.46 1 1
+example.com/m/m.gty:18.48,18.52 1 0
+example.com/m/m.gty:18.60,18.64 1 1
+example.com/m/m.gty:18.66,18.92 1 1
+example.com/m/m.gty:18.94,18.101 1 0
 example.com/m/m.gty:19.2,19.10 1 1

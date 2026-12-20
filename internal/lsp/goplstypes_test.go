@@ -108,8 +108,8 @@ func TestGoplsWrittenTypes(t *testing.T) {
 	tokens := s.tokens(use, map[string]any{"uri": s.uri(use)})
 	for line, want := range map[string][]string{
 		"27": {"27:names:variable", "27::=:operator", "27:lib:namespace", "27:Map:function", "27:users:variable", "27:u:parameter", "27:User:type", "27:string:type", "27:u:parameter", "27:Title:method"},
-		"33": {"33:Join:type", "33:user:variable", "33:User:type", "33:at:variable", "33:lib:namespace", "33:Time:type", "33:fmt:namespace", "33:Sprint:function", "33:user:variable", "33:Name:property", "33:at:variable", "33:Unix:method"},
-		"34": {"34:Leave:type", "34:user:variable", "34:*:operator", "34:User:type", "34:names:variable", "34:string:type", "34:user:variable", "34:ID:property", "34:>:operator", "34:0:number", "34:strings:namespace", "34:Join:function", "34:names:variable", "34:\",\":string"},
+		"33": {"33:Event:type", "33:Join:type", "33:user:variable", "33:User:type", "33:at:variable", "33:lib:namespace", "33:Time:type", "33:fmt:namespace", "33:Sprint:function", "33:user:variable", "33:Name:property", "33:at:variable", "33:Unix:method"},
+		"34": {"34:Event:type", "34:Leave:type", "34:user:variable", "34:*:operator", "34:User:type", "34:names:variable", "34:string:type", "34:user:variable", "34:ID:property", "34:>:operator", "34:0:number", "34:strings:namespace", "34:Join:function", "34:names:variable", "34:\",\":string"},
 		"35": {"35:rest:variable", "35:Event:type", "35:fmt:namespace", "35:Sprint:function", "35:rest:variable"},
 	} {
 		if !slices.Equal(tokens[line], want) {

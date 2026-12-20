@@ -14,11 +14,11 @@ import (
 //
 //	slices.SortFunc(users, (a, b) => cmp.Compare(a.Age, b.Age))
 //	o := Option.Some(1)
-//	n := match o { Some(v) => v, None => 0 }
+//	n := match o { Option.Some(v) => v, Option.None => 0 }
 //
 //	slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))
 //	o := Option[int].Some(1)
-//	var n int = match o { Some(v int) => v, None => 0 }
+//	var n int = match o { Option.Some(v int) => v, Option.None => 0 }
 
 // LacksTypes reports whether the types of the package may give f some that it
 // does not say: whether there is a place for one where goty infers it, or what

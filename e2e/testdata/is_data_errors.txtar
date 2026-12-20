@@ -23,10 +23,10 @@ func a(s Shape, o Option[Shape]) {
 }
 -- want/stderr --
 # example.com/m
-./m.gty:8:22: Shape.Circle has 1 data, not 2: Shape.Circle(r)
-./m.gty:9:18: cannot convert "a" (untyped string constant) to type float64
-./m.gty:10:20: r has type float64, not int
-./m.gty:11:16: Shape.Empty has no data: write it without ()
-./m.gty:12:34: invalid operation: r > "a" (mismatched types float64 and untyped string)
-./m.gty:13:16: enum Shape has no variant Square
+./m.gty:8:28: Shape.Circle has 1 data, not 2: Shape.Circle(r)
+./m.gty:9:24: cannot convert "a" (untyped string constant) to type float64
+./m.gty:10:26: r has type float64, not int
+./m.gty:11:22: Shape.Empty has no data: write it without ()
+./m.gty:12:47: invalid operation: r > "a" (mismatched types float64 and untyped string)
+./m.gty:13:23: enum Shape has no variant Square
 ./m.gty:14:11: Option[int].Some is not a variant of Option[Shape], the type of o

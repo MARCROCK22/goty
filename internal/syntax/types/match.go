@@ -219,7 +219,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				v = nil
 			}
 		case *ast.SelectorExpr:
-			if v = check.variantOf(inner); v != nil && !v.enum.HasData() {
+			if v = check.variantOf(inner); v != nil && !v.enum.HasData() && !m.is {
 				v = nil // a constant can be in them
 			}
 		}
@@ -262,6 +262,11 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				m.data(p.Args, nil, nil)
 				return nil
 			}
+			if root := rootName(fun); root != nil && check.lookup(root.Name) == nil {
+				check.errorf(root, UndeclaredName, "undefined: %s", root.Name)
+				m.data(p.Args, nil, nil) // as if it were a variant, so that its variables are there
+				return nil
+			}
 		}
 		if hasVariables(p) {
 			if x.valid {
@@ -292,6 +297,22 @@ func (m *matcher) isVariable(p ast.Expr, x *subject) bool {
 		return false
 	}
 	return true
+}
+
+// rootName returns the name that e, the one of a variant, begins with, or nil if it
+// begins with something else.
+func rootName(e ast.Expr) *ast.Ident {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return e
+	case *ast.SelectorExpr:
+		return rootName(e.X)
+	case *ast.IndexExpr:
+		return rootName(e.X)
+	case *ast.IndexListExpr:
+		return rootName(e.X)
+	}
+	return nil
 }
 
 // hasVariables reports whether there is a variable with its type in the pattern

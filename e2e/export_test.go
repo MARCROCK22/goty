@@ -276,17 +276,17 @@ import (
 func main() {
 	list := []shapes.Shape{shapes.Shape.Empty, shapes.Shape.Rect(2, 3), circle()}
 	fmt.Println(match shapes.Biggest(list) {
-		Option.Some(s) => describe(s)
-		Option.None => "none"
+		shapes.Option.Some(s) => describe(s)
+		shapes.Option.None => "none"
 	}, high(), names.Small, quoted(), line())
 }
 
 func describe(s shapes.Shape) string {
 	return match s {
-		Shape.Circle(r) => fmt.Sprint("circle ", r)
-		Shape.Rect(w, h) if w == h => fmt.Sprint("square ", w)
-		Shape.Rect(w, h) => fmt.Sprint("rectangle ", w, " ", h)
-		Shape.Empty => "empty"
+		shapes.Shape.Circle(r) => fmt.Sprint("circle ", r)
+		shapes.Shape.Rect(w, h) if w == h => fmt.Sprint("square ", w)
+		shapes.Shape.Rect(w, h) => fmt.Sprint("rectangle ", w, " ", h)
+		shapes.Shape.Empty => "empty"
 	}
 }
 `,

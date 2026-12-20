@@ -1529,8 +1529,9 @@ Name      = identifier | "_" .
 - `(a * b)` and `Option.Some(a * b)`, when they are the only pattern of the arm, have a
   variable `a` whose type is a pointer, `*b`. To compare with the product of two
   constants, write it without parentheses, `a * b`, or with others, `Option.Some((a * b))`.
-- A variant in a pattern cannot be in parentheses, nor can a pattern with the type of a
-  variable in the data of another.
+- A variant in a pattern cannot be in parentheses, unless it is one of an enum without data
+  in a `match`, which is as any other constant. Nor can a pattern with the type of a variable
+  in the data of another.
 - After an `if`, the guard is a condition on the values of the pattern: if it is
   false, the next arms have their chance.
 - The variables of a pattern must be used, as any variable of Go.
@@ -1873,7 +1874,7 @@ if !tmp1 {
 - So is the body of a `for` whose condition has variables:
 
 ```go
-for list is Node(value, next) && value > 0 {
+for list is List.Node(value, next) && value > 0 {
 	list = *next
 }
 ```
@@ -2454,10 +2455,10 @@ func TestParse(t *testing.T) {
 	if tmp1, ok := shape.(ShapeCircle); ok {
 		r := tmp1.R
 		if r != 2 {
-			t.Fatalf("the radius: assert shape is Circle(r) && r == 2\nr = %v", r)
+			t.Fatalf("the radius: assert shape is Shape.Circle(r) && r == 2\nr = %v", r)
 		}
 	} else {
-		t.Fatalf("the radius: assert shape is Circle(r) && r == 2\nshape = %#v", shape)
+		t.Fatalf("the radius: assert shape is Shape.Circle(r) && r == 2\nshape = %#v", shape)
 	}
 }
 ```

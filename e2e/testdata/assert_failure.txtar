@@ -119,13 +119,13 @@ func positive(t testing.TB, n int) {
 ^    --- FAIL: Test/literals
 ^        m_test\.gty:26: assert strings\.Contains\("100%", "%d"\)$
 ^    --- FAIL: Test/is
-^        m_test\.gty:27: shape 0: assert shape is Empty$
+^        m_test\.gty:27: shape 0: assert shape is Shape.Empty$
 ^            shape = m\.ShapeCircle\{R:1\}$
 ^    --- FAIL: Test/is_with_variables
-^        m_test\.gty:28: assert shape is Circle\(r\) && r > 2$
+^        m_test\.gty:28: assert shape is Shape.Circle\(r\) && r > 2$
 ^            r = 1$
 ^    --- FAIL: Test/not_that_variant
-^        m_test\.gty:29: assert shape is Circle\(r\) && r > 2$
+^        m_test\.gty:29: assert shape is Shape.Circle\(r\) && r > 2$
 ^            shape = m\.ShapeEmpty\{\}$
 ^    --- FAIL: Test/enums
 ^        m_test\.gty:30: assert Color\.Red == Color\(want - 5\)$
@@ -162,7 +162,7 @@ func positive(t testing.TB, n int) {
 ^        m_test\.gty:46: assert !\(yes && \(want == 1 \|\| len\(list\) == 2\)\)$
 ^            want = 6$
 ^    --- FAIL: Test/twice_not
-^        m_test\.gty:47: assert !\(!\(shape is Circle\(r\) && r > 2\)\)$
+^        m_test\.gty:47: assert !\(!\(shape is Shape.Circle\(r\) && r > 2\)\)$
 ^            r = 1$
 ^    --- FAIL: Test/receiver
 ^        m_test\.gty:48: assert c\.next\(\)$

@@ -57,13 +57,13 @@ func TestSimplify(t *testing.T) {
 -- after/c.out --
 mode: set
 example.com/m/tree/tree.gty:14.2,14.17 1 1
-example.com/m/tree/tree.gty:15.35,15.46 1 1
-example.com/m/tree/tree.gty:16.35,16.46 1 0
-example.com/m/tree/tree.gty:17.37,17.48 1 0
-example.com/m/tree/tree.gty:18.21,18.32 1 1
-example.com/m/tree/tree.gty:19.21,19.32 1 0
-example.com/m/tree/tree.gty:20.18,20.29 1 1
-example.com/m/tree/tree.gty:21.27,21.39 1 1
-example.com/m/tree/tree.gty:22.35,22.69 1 0
-example.com/m/tree/tree.gty:23.35,23.69 1 0
-example.com/m/tree/tree.gty:24.35,24.36 1 1
+example.com/m/tree/tree.gty:15.45,15.56 1 1
+example.com/m/tree/tree.gty:16.45,16.56 1 0
+example.com/m/tree/tree.gty:17.57,17.68 1 0
+example.com/m/tree/tree.gty:18.31,18.42 1 1
+example.com/m/tree/tree.gty:19.31,19.42 1 0
+example.com/m/tree/tree.gty:20.28,20.39 1 1
+example.com/m/tree/tree.gty:21.37,21.49 1 1
+example.com/m/tree/tree.gty:22.40,22.74 1 0
+example.com/m/tree/tree.gty:23.40,23.74 1 0
+example.com/m/tree/tree.gty:24.45,24.46 1 1

@@ -63,14 +63,14 @@ import (
 
 func text(x Expr) string {
 	return match x {
-		tree.Expr.Num(n) if n < 0 => fmt.Sprintf("(%d)", n)
-		tree.Expr.Num(n) => fmt.Sprint(n)
-		tree.Expr.Mul(tree.Expr.Add(a, b), y) => "(" + text(Expr.Add(a, b)) + ") * " + text(y)
-		tree.Expr.Mul(x, tree.Expr.Add(a, b)) => text(x) + " * (" + text(Expr.Add(a, b)) + ")"
-		tree.Expr.Mul(x, y) => text(x) + " * " + text(y)
-		tree.Expr.Add(x, tree.Expr.Neg(y)) => text(x) + " - " + text(y)
-		tree.Expr.Add(x, y) => text(x) + " + " + text(y)
-		tree.Expr.Neg(x) => "-" + text(x)
+		Expr.Num(n) if n < 0 => fmt.Sprintf("(%d)", n)
+		Expr.Num(n) => fmt.Sprint(n)
+		Expr.Mul(Expr.Add(a, b), y) => "(" + text(Expr.Add(a, b)) + ") * " + text(y)
+		Expr.Mul(x, Expr.Add(a, b)) => text(x) + " * (" + text(Expr.Add(a, b)) + ")"
+		Expr.Mul(x, y) => text(x) + " * " + text(y)
+		Expr.Add(x, Expr.Neg(y)) => text(x) + " - " + text(y)
+		Expr.Add(x, y) => text(x) + " + " + text(y)
+		Expr.Neg(x) => "-" + text(x)
 	}
 }
 

@@ -22,9 +22,9 @@ func TestParse(t *testing.T) {
 
 	// This would fail, and say what there is in its place:
 	//
-	//	assert parse(t, "pen red") is Move(x, _) && x == 1
+	//	assert parse(t, "pen red") is Command.Move(x, _) && x == 1
 	//
-	//	commands_test.gty:23: assert parse(t, "pen red") is Move(x, _) && x == 1
+	//	commands_test.gty:23: assert parse(t, "pen red") is Command.Move(x, _) && x == 1
 	//	    parse(t, "pen red") = commands.CommandPen{Color:1, Width:1}
 }
 

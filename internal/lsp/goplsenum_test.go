@@ -487,6 +487,133 @@ func big(n int) string {
 	s.stop(served)
 }
 
+// TestGoplsEnumNames checks what writes the enum before its variants in patterns, with
+// the package and its import.
+func TestGoplsEnumNames(t *testing.T) {
+	const vars = `package main
+
+import "example.com/m/shapes"
+
+enum Option[T any] { Some(value T), None }
+
+var (
+	shape  shapes.Shape
+	option Option[shapes.Shape]
+	level  shapes.Level
+)
+`
+	s, served := startGotySession(t, map[string]string{
+		"go.mod":            enumFiles["go.mod"],
+		"shapes/shapes.gty": enumLib,
+		"vars.gty":          vars,
+		"x.gty": `package main
+
+func main() {
+	x := match option {
+		Some(Circle(r)) => r
+		Option.Some(Shape.Rect(w, _)) => w
+		Option.Some(Empty), None => 0
+	}
+	println(x, level is Info || !(shape is Shape.Circle(2)))
+}
+`,
+		"y.gty": `package main
+
+import fig "example.com/m/shapes"
+
+var circle = if shape is Circle(r) { r } else if shape is fig.Shape.Rect(w, _) { w } else { 0 }
+`,
+		"z.gty": `package main
+
+func size() float64 {
+	return match shape {
+		HERE
+	}
+}
+`,
+	})
+	const title = "Write the enum before its variants"
+	for _, test := range []struct {
+		name, mark, want string
+		diags            []string
+	}{
+		{"x.gty", "|Some(Circle", `package main
+
+import "example.com/m/shapes"
+
+func main() {
+	x := match option {
+		Option.Some(shapes.Shape.Circle(r)) => r
+		Option.Some(shapes.Shape.Rect(w, _)) => w
+		Option.Some(shapes.Shape.Empty), Option.None => 0
+	}
+	println(x, level is shapes.Level.Info || !(shape is shapes.Shape.Circle(2)))
+}
+`, []string{
+			"x.gty:5:Some: Some needs its enum: Option.Some",
+			"x.gty:5:Circle: Circle needs its enum: shapes.Shape.Circle",
+			"x.gty:6:Shape: Shape needs its package: shapes.Shape",
+			"x.gty:7:Empty: Empty needs its enum: shapes.Shape.Empty",
+			"x.gty:7:None: None needs its enum: Option.None",
+			"x.gty:9:Info: Info needs its enum: shapes.Level.Info",
+			"x.gty:9:Shape: Shape needs its package: shapes.Shape",
+		}},
+		{"y.gty", "is |Circle", `package main
+
+import fig "example.com/m/shapes"
+
+var circle = if shape is fig.Shape.Circle(r) { r } else if shape is fig.Shape.Rect(w, _) { w } else { 0 }
+`, []string{"y.gty:5:Circle: Circle needs its enum: shapes.Shape.Circle"}},
+	} {
+		s.open(test.name)
+		s.wait(test.name, test.diags...)
+		if s.actions(test.name, "|package", "|package")[title] != nil {
+			t.Errorf("%s: the action is also where there is no error", test.name)
+		}
+		_, message, _ := strings.Cut(test.diags[0], ": ")
+		diag := map[string]any{"range": textRange{s.at(test.name, test.mark), s.at(test.name, test.mark)}, "code": "InvalidPattern", "source": "compiler", "message": message}
+		action := s.actions(test.name, test.mark, test.mark, diag)[title]
+		if action == nil {
+			t.Fatalf("%s: no action", test.name)
+		}
+		s.apply(action)
+		if got := s.texts[test.name]; got != test.want {
+			t.Errorf("%s is now\n%s", test.name, got)
+		}
+		s.wait(test.name)
+	}
+
+	// The completion of a variant brings the import.
+	s.open("z.gty")
+	s.edit("z.gty", "HERE", "Circ")
+	if !s.accept("z.gty", "\t\tCirc|", "shapes.Shape.Circle") {
+		t.Fatalf("no completion: %q", s.complete("z.gty", "\t\tCirc|"))
+	}
+	const head = "package main\n\nimport \"example.com/m/shapes\"\n\nfunc size() float64 {\n\treturn match shape {\n\t\t"
+	if got, want := s.texts["z.gty"], head+"shapes.Shape.Circle(${1:r})\n\t}\n}\n"; got != want {
+		t.Errorf("with the completion:\ngot\n%s\nwant\n%s", got, want)
+	}
+
+	// So does what organizes the imports.
+	s.texts["z.gty"] = `package main
+
+func size() float64 {
+	if option is Option.Some(shapes.Shape.Empty) {
+		return 0
+	}
+	return match shape {
+		shapes.Shape.Circle(r) => r
+		_ => 1
+	}
+}
+`
+	s.change("z.gty", nil)
+	s.wait("z.gty", "z.gty:4:shapes: undefined: shapes", "z.gty:8:shapes: undefined: shapes")
+	s.apply(s.actions("z.gty", "|package", "|package")["Organize Imports"])
+	s.wait("z.gty")
+	s.stop(served)
+}
+
 // TestGoplsEnumChanges checks that the files that use an enum follow the changes
 // in the one that declares it, even if they have no other syntax of goty.
 func TestGoplsEnumChanges(t *testing.T) {

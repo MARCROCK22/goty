@@ -25,7 +25,7 @@ enum Shape { Circle(r int), Empty }
 
 func area(text string) (int, error) {
 	s := if text == "" { Shape.Empty } else { Shape.Circle(strconv.Atoi(text)? "radius") }
-	return match s { Circle(r) => { return 3 * r * r }, Empty => 0 }, nil
+	return match s { Shape.Circle(r) => { return 3 * r * r }, Shape.Empty => 0 }, nil
 }
 
 func main() { fmt.Println(area(os.Args[1])) }

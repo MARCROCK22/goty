@@ -87,6 +87,7 @@ func TestIsErrors(t *testing.T) {
 		{`c = osh is Option.Some(Circle(r)) && r > 1`, `1:24: Circle needs its enum: Shape.Circle`},
 		{`const Debug = Level.Info; c = l is Debug`, `1:36: a variant of Level must come after is: to compare with Debug, use ==`},
 		{`c = sh is Level.Debug`, `1:11: Level.Debug is not a variant of Shape, the type of sh`},
+		{`c = l is (Level.Info)`, `1:10: a variant in a pattern cannot be in parentheses`},
 		{`c = l is 1`, `1:10: a variant of Level must come after is: to compare with 1, use ==`},
 		{`c = l is Level.Warn + 1`, `1:10: a variant of Level must come after is: to compare with Level.Warn + 1, use ==`},
 		{`c = sh is nil`, `1:11: a variant of Shape must come after is: to compare with nil, use ==`},

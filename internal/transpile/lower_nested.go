@@ -32,7 +32,7 @@ import (
 //	}
 //
 // That needs each arm to be in only one case. Where several cases would need it,
-// as the last one in match p { Both(1, x) => x, Both(x, 1) => -x, Both => 0 }, the
+// as the last one in match p { Pair.Both(1, x) => x, Pair.Both(x, 1) => -x, Pair.Both => 0 }, the
 // arms are if statements, one after the other:
 //
 //	case PairBoth:

@@ -45,6 +45,6 @@ func run(l Level, n int) (ok bool) {
 	return
 }
 -- want/stderr --
-m.gty:19:37: fmt.Sprintf format %s has arg x of wrong type int
+m.gty:19:43: fmt.Sprintf format %s has arg x of wrong type int
 m.gty:28:16: fmt.Printf format %d has arg l.String() of wrong type string
 m.gty:34:27: fmt.Sprintf format %d has arg "x" of wrong type string
