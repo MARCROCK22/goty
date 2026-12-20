@@ -23,17 +23,17 @@ enum Event[T any] {
 
 func (e Event[T]) String() string {
 	return match e {
-		Key(code, v) => fmt.Sprintf("key %d %v", code, v)
-		Click(x, y) if x == y => "diagonal"
-		Click(x, _) => fmt.Sprintf("click %s", x)
-		Quit => "quit"
+		Event.Key(code, v) => fmt.Sprintf("key %d %v", code, v)
+		Event.Click(x, y) if x == y => "diagonal"
+		Event.Click(x, _) => fmt.Sprintf("click %s", x)
+		Event.Quit => "quit"
 	}
 }
 
 func run(l Level, n int) (ok bool) {
 	match l {
-		Low => { return }
-		High => {
+		Level.Low => { return }
+		Level.High => {
 			fmt.Printf("%d\n", l.String())
 		}
 	}

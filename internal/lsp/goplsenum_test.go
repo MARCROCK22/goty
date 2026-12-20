@@ -35,17 +35,17 @@ enum Shape {
 // Area returns the area.
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r) => 3 * r * r
-		Rect(w, h) if w == h => w * w
-		Rect(w, h) => w * h
-		Empty => 0
+		Shape.Circle(r) => 3 * r * r
+		Shape.Rect(w, h) if w == h => w * w
+		Shape.Rect(w, h) => w * h
+		Shape.Empty => 0
 	}
 }
 
 func Name(l Level) string {
 	return match l {
-		Debug => "debug"
-		Info, Warn => fmt.Sprint(l)
+		Level.Debug => "debug"
+		Level.Info, Level.Warn => fmt.Sprint(l)
 	}
 }
 `
@@ -92,7 +92,7 @@ func TestGoplsEnum(t *testing.T) {
 	s.wait(use)
 	s.wait(lib)
 
-	level := []string{"shapes/shapes.gty:32:Level", "shapes/shapes.gty:7:Level", "use.gty:10:Level"}
+	level := []string{"shapes/shapes.gty:32:Level", "shapes/shapes.gty:34:Level", "shapes/shapes.gty:35:Level", "shapes/shapes.gty:35:Level", "shapes/shapes.gty:7:Level", "use.gty:10:Level"}
 	warn := []string{"old.go:5:LevelWarn", "shapes/shapes.gty:11:Warn", "shapes/shapes.gty:35:Warn", "use.gty:10:Warn"}
 	circle := []string{"old.go:5:ShapeCircle", "shapes/shapes.gty:17:Circle", "shapes/shapes.gty:25:Circle", "use.gty:11:Circle"}
 	field := []string{"old.go:5:R", "shapes/shapes.gty:17:r"}
@@ -108,12 +108,13 @@ func TestGoplsEnum(t *testing.T) {
 		{lib, "enum Le|vel", enumLevel, "shapes/shapes.gty:7:Level", level},
 		{use, "shapes.Le|vel", enumLevel, "shapes/shapes.gty:7:Level", level},
 		{lib, "\tWa|rn\n}", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
-		{lib, "Info, |Warn =>", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
+		{lib, "Level.Info, Lev|el.Warn =>", enumLevel, "shapes/shapes.gty:7:Level", level},
+		{lib, "Level.Info, Level.|Warn =>", "```goty\nLevel.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
 		{use, "Level.Warn|", "```goty\nshapes.Level.Warn = 2\n```", "shapes/shapes.gty:11:Warn", warn},
 		{old, "Level|Warn", "```go\nconst shapes.LevelWarn shapes.Level = 2\n```", "shapes/shapes.gty:11:Warn", warn},
 		{lib, "enum Sh|ape", enumShape, "shapes/shapes.gty:15:Shape", nil},
 		{lib, "\t|Circle(r float64)", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
-		{lib, "\tCir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
+		{lib, "\tShape.Cir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
 		{use, "Shape.Cir|cle", "```goty\nshapes.Shape.Circle(r float64)\n```\n\n---\n\nCircle has a radius.\n\n---", "shapes/shapes.gty:17:Circle", circle},
 		{lib, "Circle(|r float64)", "```go\nfield R float64", "shapes/shapes.gty:17:r", field},
 		{lib, "Circle(r| float64)", "```go\nfield R float64", "shapes/shapes.gty:17:r", field},
@@ -143,11 +144,12 @@ func TestGoplsEnum(t *testing.T) {
 	}{
 		{lib, "enum Le|vel", "Grade", []string{
 			"old.go:5:LevelWarn=GradeWarn",
-			"shapes/shapes.gty:32:Level=Grade", "shapes/shapes.gty:6:Level=Grade", "shapes/shapes.gty:7:Level=Grade", "use.gty:10:Level=Grade",
+			"shapes/shapes.gty:32:Level=Grade", "shapes/shapes.gty:34:Level=Grade", "shapes/shapes.gty:35:Level=Grade", "shapes/shapes.gty:35:Level=Grade", "shapes/shapes.gty:6:Level=Grade", "shapes/shapes.gty:7:Level=Grade", "use.gty:10:Level=Grade",
 		}},
 		{old, "shapes.Sha|pe)", "Figure", []string{
 			"old.go:5:ShapeCircle=FigureCircle", "old.go:7:Shape=Figure",
 			"shapes/shapes.gty:14:Shape=Figure", "shapes/shapes.gty:15:Shape=Figure", "shapes/shapes.gty:23:Shape=Figure",
+			"shapes/shapes.gty:25:Shape=Figure", "shapes/shapes.gty:26:Shape=Figure", "shapes/shapes.gty:27:Shape=Figure", "shapes/shapes.gty:28:Shape=Figure",
 			"use.gty:11:Shape=Figure", "use.gty:11:Shape=Figure", "use.gty:12:Shape=Figure",
 		}},
 		{lib, "\tWa|rn\n}", "Bad", []string{"old.go:5:LevelWarn=LevelBad", "shapes/shapes.gty:11:Warn=Bad", "shapes/shapes.gty:35:Warn=Bad", "use.gty:10:Warn=Bad"}},
@@ -217,7 +219,7 @@ func TestGoplsEnum(t *testing.T) {
 		"11": {"11:Warn:variable"},
 		"17": {"17:Circle:type", "17:r:property", "17:float64:type"},
 		"23": {"23:func:keyword", "23:s:parameter", "23:Shape:type", "23:Area:method", "23:float64:type"},
-		"25": {"25:Circle:type", "25:r:variable", "25:3:number", "25:*:operator", "25:r:variable", "25:*:operator", "25:r:variable"},
+		"25": {"25:Shape:type", "25:Circle:type", "25:r:variable", "25:3:number", "25:*:operator", "25:r:variable", "25:*:operator", "25:r:variable"},
 	} {
 		if !slices.Equal(tokens[line], want) {
 			t.Errorf("semantic tokens: %q", tokens[line])
@@ -281,8 +283,8 @@ type Figure = Option[int]
 
 func get(o Option[int]) int {
 	return match o {
-		Some(n) => n
-		None => 0
+		Option.Some(n) => n
+		Option.None => 0
 	}
 }
 
@@ -341,22 +343,23 @@ var one = Option[int].None
 	s.edit(use, "Rect(2, )", "Circle(2)")
 
 	// In the patterns of a match.
-	check(lib, "\t\tEm|pty => 0", "Empty: Empty")
-	s.edit(lib, "\t\tEmpty => 0\n", "\t\t\n")
-	check(lib, "=> w * h\n\t\t|\n", "Empty: Empty")
+	check(lib, "\t\tShape.Em|pty => 0", "Empty: Empty")
+	check(lib, "\t\tSh|ape.Empty => 0", "Shape.Empty: Shape.Empty")
+	s.edit(lib, "\t\tShape.Empty => 0\n", "\t\t\n")
+	check(lib, "=> w * h\n\t\t|\n", "Shape.Empty: Shape.Empty")
 	check(lib, "=> w * |h")
 	check(lib, "Rect(w, |h) => ")
 	check(lib, "if w == |h")
 	s.edit(lib, "=> w * h\n\t\t\n", "=> w * h\n\t\tE\n")
-	check(lib, "=> w * h\n\t\tE|\n", "Empty: Empty")
+	check(lib, "=> w * h\n\t\tE|\n", "Shape.Empty: Shape.Empty")
 	s.edit(lib, "=> w * h\n\t\tE\n", "=> w * h\n\t\tShape.\n")
 	check(lib, "=> w * h\n\t\tShape.|\n", "Empty: Empty")
-	s.edit(lib, "=> w * h\n\t\tShape.\n", "=> w * h\n\t\tEmpty => 0\n")
+	s.edit(lib, "=> w * h\n\t\tShape.\n", "=> w * h\n\t\tShape.Empty => 0\n")
 	s.wait(lib)
-	s.edit(lib, "\t\tDebug => \"debug\"\n\t\tInfo, Warn => fmt.Sprint(l)\n", "\t\t\n")
-	check(lib, "match l {\n\t\t|\n", level...)
-	s.edit(lib, "match l {\n\t\t\n", "match l {\n\t\tDebug, \n")
-	check(lib, "match l {\n\t\tDebug, |\n", level[1:]...)
+	s.edit(lib, "\t\tLevel.Debug => \"debug\"\n\t\tLevel.Info, Level.Warn => fmt.Sprint(l)\n", "\t\t\n")
+	check(lib, "match l {\n\t\t|\n", "Level.Debug: Level.Debug", "Level.Info: Level.Info", "Level.Warn: Level.Warn")
+	s.edit(lib, "match l {\n\t\t\n", "match l {\n\t\tLevel.Debug, \n")
+	check(lib, "match l {\n\t\tLevel.Debug, |\n", "Level.Info: Level.Info", "Level.Warn: Level.Warn")
 
 	// A generic one, and an alias.
 	s.edit(option, "var one = Option[int].None", "var one = Option[int].")
@@ -365,8 +368,8 @@ var one = Option[int].None
 	check(option, "var one = Figure.|", "Some: Some($1)", "None: None")
 	s.edit(option, "var one = Figure.", "var one Option[int] = Option.")
 	check(option, "var one Option[int] = Option.|", "Some: Some($1)", "None: None")
-	s.edit(option, "\t\tSome(n) => n\n", "\t\t\n")
-	check(option, "match o {\n\t\t|\n", "Some: Some(${1:value})")
+	s.edit(option, "\t\tOption.Some(n) => n\n", "\t\t\n")
+	check(option, "match o {\n\t\t|\n", "Option.Some: Option.Some(${1:value})")
 
 	s.edit("old.go", "\t\n", "\tshapeA\n")
 	check("old.go", "\tshapeA|\n")
@@ -386,19 +389,19 @@ import "example.com/m/shapes"
 func main() {
 	var s shapes.Shape = shapes.Shape.Empty
 	match s {
-		Empty => {}
+		shapes.Shape.Empty => {}
 	}
 	println(size(s), code(shapes.Level.Debug), yes(true), big(3))
 }
 
 func size(s shapes.Shape) float64 {
 	return match s {
-		Circle(r) if r > 1 => r
-		Empty => 0 // nothing
+		shapes.Shape.Circle(r) if r > 1 => r
+		shapes.Shape.Empty => 0 // nothing
 	}
 }
 
-func code(l shapes.Level) int { return match l { Info => 1 } }
+func code(l shapes.Level) int { return match l { shapes.Level.Info => 1 } }
 
 func yes(b bool) string {
 	return match b {
@@ -415,9 +418,9 @@ func big(n int) string {
 	name := "x.gty"
 	s.open(name)
 	s.wait(name,
-		"x.gty:7:match s: match is not exhaustive: missing Circle, Rect",
-		"x.gty:14:match s: match is not exhaustive: missing Circle (without a guard), Rect",
-		"x.gty:20:match l: match is not exhaustive: missing Debug, Warn",
+		"x.gty:7:match s: match is not exhaustive: missing shapes.Shape.Circle, shapes.Shape.Rect",
+		"x.gty:14:match s: match is not exhaustive: missing shapes.Shape.Circle (without a guard), shapes.Shape.Rect",
+		"x.gty:20:match l: match is not exhaustive: missing shapes.Level.Debug, shapes.Level.Warn",
 		"x.gty:23:match b: match is not exhaustive: missing false",
 		"x.gty:28:match n: match is not exhaustive: missing _")
 	const title = "Add the missing cases"
@@ -427,7 +430,7 @@ func big(n int) string {
 	if actions := s.actions(name, "Empty => |0", "Empty => |0"); actions[title] != nil {
 		t.Errorf("there are cases to add: %s", actions[title])
 	}
-	for _, mark := range []string{"|match s {\n\t\tEmpty", "return ma|tch s", "match |l", "match b| {", "|match n"} {
+	for _, mark := range []string{"|match s {\n\t\tshapes.Shape.Empty", "return ma|tch s", "match |l", "match b| {", "|match n"} {
 		diag := map[string]any{"range": textRange{s.at(name, mark), s.at(name, mark)}, "code": "NonExhaustiveMatch", "source": "compiler", "message": "match is not exhaustive"}
 		action := s.actions(name, mark, mark, diag)[title]
 		if action == nil {
@@ -446,23 +449,23 @@ import "example.com/m/shapes"
 func main() {
 	var s shapes.Shape = shapes.Shape.Empty
 	match s {
-		Empty => {}
-		Circle(_) => {},
-		Rect(_, _) => {},
+		shapes.Shape.Empty => {}
+		shapes.Shape.Circle(_) => {},
+		shapes.Shape.Rect(_, _) => {},
 	}
 	println(size(s), code(shapes.Level.Debug), yes(true), big(3))
 }
 
 func size(s shapes.Shape) float64 {
 	return match s {
-		Circle(r) if r > 1 => r
-		Empty => 0 // nothing
-		Circle(_) => panic("unimplemented"),
-		Rect(_, _) => panic("unimplemented"),
+		shapes.Shape.Circle(r) if r > 1 => r
+		shapes.Shape.Empty => 0 // nothing
+		shapes.Shape.Circle(_) => panic("unimplemented"),
+		shapes.Shape.Rect(_, _) => panic("unimplemented"),
 	}
 }
 
-func code(l shapes.Level) int { return match l { Info => 1, Debug => panic("unimplemented"), Warn => panic("unimplemented") } }
+func code(l shapes.Level) int { return match l { shapes.Level.Info => 1, shapes.Level.Debug => panic("unimplemented"), shapes.Level.Warn => panic("unimplemented") } }
 
 func yes(b bool) string {
 	return match b {

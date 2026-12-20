@@ -17,7 +17,7 @@ func list(values ...int) List {
 }
 
 func (l List) Sum() (total int) {
-	for l is Node(value int, next *List) {
+	for l is List.Node(value int, next *List) {
 		total += value
 		l = *next
 	}
@@ -26,7 +26,7 @@ func (l List) Sum() (total int) {
 
 // Until returns the values before the first one that is x.
 func (l List) Until(x int) (values []int) {
-	for l is Node(value int, next *List) && value != x {
+	for l is List.Node(value int, next *List) && value != x {
 		values = append(values, value)
 		l = *next
 	}
@@ -35,7 +35,7 @@ func (l List) Until(x int) (values []int) {
 
 // IsSorted looks at two nodes at once.
 func (l List) IsSorted() bool {
-	for l is Node(a int, next *List) && *next is Node(b int, _) {
+	for l is List.Node(a int, next *List) && *next is List.Node(b int, _) {
 		if a > b {
 			return false
 		}
@@ -52,8 +52,8 @@ func main() {
 
 	steps := []Step{Step.Wait(2), Step.Wait(3), Step.Work("build"), Step.Wait(1), Step.Done}
 	waited := 0
-	for i := 0; !(steps[i] is Done); i++ {
-		if steps[i] is Wait(seconds int) {
+	for i := 0; !(steps[i] is Step.Done); i++ {
+		if steps[i] is Step.Wait(seconds int) {
 			waited += seconds
 			continue
 		}

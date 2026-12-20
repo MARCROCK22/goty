@@ -22,20 +22,20 @@ enum Event {
 // missing Click(None)".
 func describe(e Event) string {
 	return match e {
-		Click(Some(Circle(r float64)))            => $"a click on a circle of radius {r}",
-		Click(Some(Rect(w, h float64))) if w == h => $"a click on a square of {w}",
-		Click(Some(Rect(w, h float64)))           => $"a click on a rectangle of {w} by {h}",
-		Click(None)                               => "a click on nothing",
-		Key("q"), Quit                            => "the end",
-		Key(name string)                          => $"the key {name}",
+		Event.Click(Option.Some(Shape.Circle(r float64)))            => $"a click on a circle of radius {r}",
+		Event.Click(Option.Some(Shape.Rect(w, h float64))) if w == h => $"a click on a square of {w}",
+		Event.Click(Option.Some(Shape.Rect(w, h float64)))           => $"a click on a rectangle of {w} by {h}",
+		Event.Click(Option.None)                                     => "a click on nothing",
+		Event.Key("q"), Event.Quit                                   => "the end",
+		Event.Key(name string)                                       => $"the key {name}",
 	}
 }
 
 // onShape only needs to know that there is a shape, so its pattern stops there.
 func onShape(e Event) bool {
 	return match e {
-		Click(Some(_)) => true,
-		_              => false,
+		Event.Click(Option.Some(_)) => true,
+		_                           => false,
 	}
 }
 

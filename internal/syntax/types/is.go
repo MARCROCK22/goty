@@ -10,7 +10,7 @@ import (
 // This file type-checks x is P, and the scope of the variables of P: where the
 // condition holds. In
 //
-//	if a && x is Circle(r) && r > 2 {
+//	if a && x is Shape.Circle(r) && r > 2 {
 //		...
 //	}
 //

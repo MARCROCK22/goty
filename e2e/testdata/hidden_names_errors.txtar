@@ -12,7 +12,7 @@ enum Level { Debug, Info }
 
 enum Shape { Circle(r float64), Empty }
 
-func (s Shape) Area() float64 { return match s { Circle(r) => r, Empty => 0 } }
+func (s Shape) Area() float64 { return match s { Shape.Circle(r) => r, Shape.Empty => 0 } }
 -- shapes/same.gty --
 package shapes
 

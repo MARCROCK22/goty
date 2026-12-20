@@ -22,28 +22,28 @@ enum Shape {
 
 enum Option[T any] { Some(value T), None }
 
-func (s Shape) Big() bool { return s is Circle(r) && r > 10 }
+func (s Shape) Big() bool { return s is Shape.Circle(r) && r > 10 }
 
 func area(s Shape, o Option[Shape]) float64 {
-	if s is Circle(radius) && radius > 2 {
+	if s is Shape.Circle(radius) && radius > 2 {
 		return 3 * radius
 	} else if s is Shape.Empty {
 		return 0
 	}
-	if o is Some(Rect(w, h float64)) {
+	if o is Option.Some(Shape.Rect(w, h float64)) {
 		return w * h
 	}
-	for o is Some(inner) && inner.Big() {
+	for o is Option.Some(inner) && inner.Big() {
 		o = Option.None
 	}
-	return if o is Some(s) && s is Rect(side, _) { side } else { 0 }
+	return if o is Option.Some(s) && s is Shape.Rect(side, _) { side } else { 0 }
 }
 
 func find() (Shape, error) { return Shape.Empty, nil }
 
 func main() {
 	l := level.Level.Low
-	fmt.Println(area(Shape.Empty, Option.None), l is Low, l is level.Level.High)
+	fmt.Println(area(Shape.Empty, Option.None), l is level.Level.Low, l is level.Level.High)
 }
 `
 
@@ -65,16 +65,16 @@ func TestGoplsIs(t *testing.T) {
 		def   string
 		refs  []string
 	}{
-		{"s is Cir|cle(radius)", "```goty\nShape.Circle(r float64)\n```", "x.gty:10:Circle", []string{"x.gty:10:Circle", "x.gty:17:Circle", "x.gty:20:Circle"}},
+		{"s is Shape.Cir|cle(radius)", "```goty\nShape.Circle(r float64)\n```", "x.gty:10:Circle", []string{"x.gty:10:Circle", "x.gty:17:Circle", "x.gty:20:Circle"}},
 		{"Circle(rad|ius)", "```go\nvar radius float64\n```", "x.gty:20:radius", radius},
 		{"&& rad|ius > 2", "```go\nvar radius float64\n```", "x.gty:20:radius", radius},
 		{"3 * rad|ius", "```go\nvar radius float64\n```", "x.gty:20:radius", radius},
 		{"is Shape.Em|pty", "```goty\nShape.Empty\n```", "x.gty:12:Empty", nil},
-		{"Some(Re|ct(w", "```goty\nShape.Rect(w, h float64)\n```", "x.gty:11:Rect", nil},
+		{"Some(Shape.Re|ct(w", "```goty\nShape.Rect(w, h float64)\n```", "x.gty:11:Rect", nil},
 		{"inn|er.Big()", "```go\nvar inner Shape\n```", "x.gty:28:inner", nil},
-		{"&& |s is Rect(side", "```go\nvar s Shape\n```", "x.gty:31:s", []string{"x.gty:31:s", "x.gty:31:s"}},
-		{"|s is Circle(radius", "```go\nvar s Shape\n```", "x.gty:19:s", []string{"x.gty:19:s", "x.gty:20:s", "x.gty:22:s"}},
-		{"l is Lo|w", "```goty\nlevel.Level.Low = 0\n```", "level/level.gty:4:Low", nil},
+		{"&& |s is Shape.Rect(side", "```go\nvar s Shape\n```", "x.gty:31:s", []string{"x.gty:31:s", "x.gty:31:s"}},
+		{"|s is Shape.Circle(radius", "```go\nvar s Shape\n```", "x.gty:19:s", []string{"x.gty:19:s", "x.gty:20:s", "x.gty:22:s"}},
+		{"l is level.Level.Lo|w", "```goty\nlevel.Level.Low = 0\n```", "level/level.gty:4:Low", nil},
 		{"level.Level.Hi|gh", "```goty\nlevel.Level.High = 1\n```", "level/level.gty:4:High", nil},
 	} {
 		if got := s.hover(name, c.mark); !strings.HasPrefix(got, c.hover) || strings.Contains(got, "gotyTmp") {
@@ -93,10 +93,10 @@ func TestGoplsIs(t *testing.T) {
 		mark, to string
 		want     []string
 	}{
-		{"s is Cir|cle(radius)", "Disk", []string{"x.gty:10:Circle=Disk", "x.gty:17:Circle=Disk", "x.gty:20:Circle=Disk"}},
+		{"s is Shape.Cir|cle(radius)", "Disk", []string{"x.gty:10:Circle=Disk", "x.gty:17:Circle=Disk", "x.gty:20:Circle=Disk"}},
 		{"3 * rad|ius", "r", []string{"x.gty:20:radius=r", "x.gty:20:radius=r", "x.gty:21:radius=r"}},
-		{"is Some(in|ner)", "shape", []string{"x.gty:28:inner=shape", "x.gty:28:inner=shape"}},
-		{"l is Lo|w", "Little", []string{"level/level.gty:4:Low=Little", "x.gty:37:Low=Little", "x.gty:38:Low=Little"}},
+		{"is Option.Some(in|ner)", "shape", []string{"x.gty:28:inner=shape", "x.gty:28:inner=shape"}},
+		{"l is level.Level.Lo|w", "Little", []string{"level/level.gty:4:Low=Little", "x.gty:37:Low=Little", "x.gty:38:Low=Little"}},
 	} {
 		if got := s.rename(name, c.mark, c.to); !slices.Equal(got, c.want) {
 			t.Errorf("rename at %s: %q", c.mark, got)
@@ -104,7 +104,7 @@ func TestGoplsIs(t *testing.T) {
 	}
 	tokens := s.tokens(name, map[string]any{"uri": s.uri(name)})
 	for line, want := range map[string][]string{
-		"20": {"20:s:parameter", "20:Circle:type", "20:radius:variable", "20:radius:variable", "20:>:operator", "20:2:number"},
+		"20": {"20:s:parameter", "20:Shape:type", "20:Circle:type", "20:radius:variable", "20:radius:variable", "20:>:operator", "20:2:number"},
 		"38": {"38:fmt:namespace", "38:Println:function", "38:area:function"},
 	} {
 		if got := tokens[line]; !slices.Equal(got[:min(len(got), len(want))], want) {
@@ -113,42 +113,47 @@ func TestGoplsIs(t *testing.T) {
 	}
 
 	// The places where a variant can be.
-	shapes := []string{"Circle: Circle(${1:r})", "Rect: Rect(${1:w}, ${2:h})", "Empty: Empty"}
+	shapes := []string{"Shape.Circle: Shape.Circle(${1:r})", "Shape.Rect: Shape.Rect(${1:w}, ${2:h})", "Shape.Empty: Shape.Empty"}
+	after := []string{"Circle: Circle(${1:r})", "Rect: Rect(${1:w}, ${2:h})", "Empty: Empty"} // the name of the enum
 	for _, c := range []struct {
 		code string
 		want []string // only the own ones
 		has  string   // one of gopls
 	}{
 		{"if s is | {\n\t}", shapes, ""},
-		{"if s is Ci| {\n\t}", shapes, ""},
-		{"if s is Shape.| {\n\t}", shapes, ""},
+		{"if s is Shape.Ci| {\n\t}", after, ""},
+		{"if s is Shape.| {\n\t}", after, ""},
 		{"_ = s is |", shapes, ""},
+		{"_ = s is Ci|", shapes, ""},
+		{"if o is Option.Some(C|) {\n\t}", shapes, ""},
+		{"_ = level.Level.Low is |", []string{"level.Level.Low: level.Level.Low", "level.Level.High: level.Level.High"}, ""},
+		{"_ = level.Level.Low is level.|", []string{"Level.Low: Level.Low", "Level.High: Level.High"}, ""},
 		{"_ = !(s is |)", shapes, ""},
-		{"println(s is E|, 1)", shapes, ""},
-		{"if o is Some(|) {\n\t}", shapes, ""},
-		{"if o is Some(C|) {\n\t}", shapes, ""},
-		{"for o is Some(Shape.|) {\n\t}", shapes, ""},
+		{"println(s is Shape.E|, 1)", after, ""},
+		{"if o is Option.Some(|) {\n\t}", shapes, ""},
+		{"if o is Option.Some(Shape.C|) {\n\t}", after, ""},
+		{"for o is Option.Some(Shape.|) {\n\t}", after, ""},
 		{"if find()? is | {\n\t}", shapes, ""},
 		{"_ = find()? is |", shapes, ""},
-		{"if find()? is E| {\n\t}", shapes, ""},
-		{"_ = match s { Empty if o is | => 1, _ => 2 }", []string{"Some: Some(${1:value})", "None: None"}, ""},
-		{"if s is Circle(radius) && | {\n\t}", nil, "radius"},
-		{"if s is Circle(radius) && ra| {\n\t}", nil, "radius"},
-		{"if s is Circle(radius) {\n\t\t|\n\t}", nil, "radius"},
-		{"if s is Circle(radius) {\n\t\tprintln(ra|)\n\t}", nil, "radius"},
-		{"for o is Some(sh) && | {\n\t}", nil, "sh"},
-		{"_ = s is Circle(radius) && |\n\tprintln()", nil, "radius"},
-		{"_ = o is Some(sh) && sh.|", nil, "Big"},
-		{"println(o is Some(sh) && sh.|)", nil, "Big"},
-		{"_ = !(o is Some(sh) && |)", nil, "sh"},
-		{"if o is Some(sh) && sh.| {\n\t}", nil, "Big"},
-		{"if o is Some(sh) && sh.Big() {\n\t\tsh.|\n\t}", nil, "Big"},
-		{"if o is Some(sh) {\n\t\tsh.|\n\t}", nil, "Big"},
-		{"if | is Circle {\n\t}", nil, "s"},
-		{"if s.| is Circle {\n\t}", nil, "Big"},
-		{"if s is Circle(|) {\n\t}", nil, ""},
+		{"if find()? is Shape.E| {\n\t}", after, ""},
+		{"_ = match s { Shape.Empty if o is | => 1, _ => 2 }", []string{"Option.Some: Option.Some(${1:value})", "Option.None: Option.None"}, ""},
+		{"if s is Shape.Circle(radius) && | {\n\t}", nil, "radius"},
+		{"if s is Shape.Circle(radius) && ra| {\n\t}", nil, "radius"},
+		{"if s is Shape.Circle(radius) {\n\t\t|\n\t}", nil, "radius"},
+		{"if s is Shape.Circle(radius) {\n\t\tprintln(ra|)\n\t}", nil, "radius"},
+		{"for o is Option.Some(sh) && | {\n\t}", nil, "sh"},
+		{"_ = s is Shape.Circle(radius) && |\n\tprintln()", nil, "radius"},
+		{"_ = o is Option.Some(sh) && sh.|", nil, "Big"},
+		{"println(o is Option.Some(sh) && sh.|)", nil, "Big"},
+		{"_ = !(o is Option.Some(sh) && |)", nil, "sh"},
+		{"if o is Option.Some(sh) && sh.| {\n\t}", nil, "Big"},
+		{"if o is Option.Some(sh) && sh.Big() {\n\t\tsh.|\n\t}", nil, "Big"},
+		{"if o is Option.Some(sh) {\n\t\tsh.|\n\t}", nil, "Big"},
+		{"if | is Shape.Circle {\n\t}", nil, "s"},
+		{"if s.| is Shape.Circle {\n\t}", nil, "Big"},
+		{"if s is Shape.Circle(|) {\n\t}", nil, ""},
 	} {
-		const before = "\tif s is Circle(radius)"
+		const before = "\tif s is Shape.Circle(radius)"
 		line, rest, _ := strings.Cut(c.code, "|")
 		s.edit(name, before, "\t"+line+rest+"\n"+before)
 		own, all := s.items(name, "\t"+line+"|"+rest+"\n"+before)
@@ -167,11 +172,11 @@ func TestGoplsIs(t *testing.T) {
 	s.wait(name, "x.gty:22:Emty: enum Shape has no variant Emty")
 	s.edit(name, "s is Emty", "s is nil")
 	s.wait(name, "x.gty:22:nil: a variant of Shape must come after is: to compare with nil, use ==")
-	s.edit(name, "s is nil", "s is Circle(other)")
+	s.edit(name, "s is nil", "s is Shape.Circle(other)")
 	s.wait(name, "x.gty:22:other: declared and not used: other")
-	s.edit(name, "s is Circle(other)", "1 is Empty")
+	s.edit(name, "s is Shape.Circle(other)", "1 is Shape.Empty")
 	s.wait(name, "x.gty:22:1: 1 (constant of type int) is not of an enum, so it cannot be one of its variants")
-	s.edit(name, "1 is Empty", "s is Empty")
+	s.edit(name, "1 is Shape.Empty", "s is Shape.Empty")
 	s.edit(name, "\treturn if o", "\tprintln(radius)\n\treturn if o")
 	s.wait(name, "x.gty:31:radius: undefined: radius")
 	s.edit(name, "\tprintln(radius)\n", "")

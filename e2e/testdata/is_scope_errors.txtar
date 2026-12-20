@@ -11,23 +11,23 @@ package m
 enum Shape { Circle(r float64), Empty }
 
 func a(s Shape) bool {
-	if s is Circle(unused) {
+	if s is Shape.Circle(unused) {
 	}
-	if s is Circle(r) && r > 1 {
+	if s is Shape.Circle(r) && r > 1 {
 	} else {
 		println(r)
 	}
-	if s is Circle(r) || r > 1 {
+	if s is Shape.Circle(r) || r > 1 {
 	}
-	if !(s is Circle(r) && r > 1) {
+	if !(s is Shape.Circle(r) && r > 1) {
 		println(r)
 	}
-	for ; s is Circle(r) && r > 1; println(r) {
+	for ; s is Shape.Circle(r) && r > 1; println(r) {
 	}
-	if s is Circle(r) && s is Circle(r) {
+	if s is Shape.Circle(r) && s is Shape.Circle(r) {
 		println(r)
 	}
-	return s is Circle(r) && r
+	return s is Shape.Circle(r) && r
 }
 -- want/stderr --
 # example.com/m

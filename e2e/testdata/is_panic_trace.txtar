@@ -11,13 +11,13 @@ package main
 enum Shape { Circle(r []float64), Empty }
 
 func first(s Shape) bool {
-	return s is Circle(r) &&
+	return s is Shape.Circle(r) &&
 		r[0] > 1
 }
 
 func main() {
 	s := Shape.Circle(nil)
-	if s is Circle(r) &&
+	if s is Shape.Circle(r) &&
 		len(r) == 0 &&
 		first(s) {
 		println("no")

@@ -38,8 +38,8 @@ func main() {
 	}
 	e := Event.Join(users[0], 1)
 	text := match e {
-		Join(user User, at lib.Time) => fmt.Sprint(user.Name, at.Unix())
-		Leave(user *User, names []string) if user.ID > 0 => strings.Join(names, ",")
+		Event.Join(user User, at lib.Time) => fmt.Sprint(user.Name, at.Unix())
+		Event.Leave(user *User, names []string) if user.ID > 0 => strings.Join(names, ",")
 		(rest Event) => fmt.Sprint(rest)
 	}
 	_, _ = byID(0)
@@ -173,10 +173,10 @@ enum Event {
 func main() {
 	e := Event.Join("a", 1)
 	text := match e {
-		Join(name, at) if at > 1 => name
-		Join(name, _) => name
-		Leave(names) => strings.Join(names, ",")
-		End => ""
+		Event.Join(name, at) if at > 1 => name
+		Event.Join(name, _) => name
+		Event.Leave(names) => strings.Join(names, ",")
+		Event.End => ""
 	}
 	n := if text == "" { 1 } else { 2 }
 	var f = match n { 1 => (x int) => x, m => (x int) => x + m }
@@ -191,10 +191,10 @@ func main() {
 	if got, want := s.format(use), []string{
 		"enum Level int { Low, High }",
 		"var text string = match e {",
-		"Join(name string, at lib.Time) if at > 1 => name,",
-		"Join(name string, _)                     => name,",
-		"Leave(names []string)                    => strings.Join(names, \",\"),",
-		"End                                      => \"\",",
+		"Event.Join(name string, at lib.Time) if at > 1 => name,",
+		"Event.Join(name string, _)                     => name,",
+		"Event.Leave(names []string)                    => strings.Join(names, \",\"),",
+		"Event.End                                      => \"\",",
 		"var n int = if text == \"\" { 1 } else { 2 }",
 		"var f func(x int) int = match n { 1 => (x int) int => x, (m int) => (x int) int => x + m }",
 		"fmt.Println(text, Level.Low, f(1), lib.Map([]int{1}, (x int) bool => { return x > n }))",

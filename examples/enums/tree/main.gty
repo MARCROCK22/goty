@@ -15,25 +15,25 @@ enum Tree[T cmp.Ordered] {
 
 func (t Tree[T]) Insert(x T) Tree[T] {
 	return match t {
-		Leaf => Tree[T].Node(Tree[T].Leaf, x, Tree[T].Leaf),
-		Node(left Tree[T], v T, right Tree[T]) if x < v => Tree[T].Node(left.Insert(x), v, right),
-		Node(left Tree[T], v T, right Tree[T]) if x > v => Tree[T].Node(left, v, right.Insert(x)),
-		Node => t, // it is already there
+		Tree.Leaf => Tree[T].Node(Tree[T].Leaf, x, Tree[T].Leaf),
+		Tree.Node(left Tree[T], v T, right Tree[T]) if x < v => Tree[T].Node(left.Insert(x), v, right),
+		Tree.Node(left Tree[T], v T, right Tree[T]) if x > v => Tree[T].Node(left, v, right.Insert(x)),
+		Tree.Node => t, // it is already there
 	}
 }
 
 func (t Tree[T]) Depth() int {
 	return match t {
-		Leaf                                 => 0,
-		Node(left Tree[T], _, right Tree[T]) => 1 + max(left.Depth(), right.Depth()),
+		Tree.Leaf => 0,
+		Tree.Node(left Tree[T], _, right Tree[T]) => 1 + max(left.Depth(), right.Depth()),
 	}
 }
 
 // All goes over the values in order.
 func (t Tree[T]) All(yield func(T) bool) bool {
 	return match t {
-		Leaf                                   => true,
-		Node(left Tree[T], v T, right Tree[T]) => left.All(yield) && yield(v) && right.All(yield),
+		Tree.Leaf => true,
+		Tree.Node(left Tree[T], v T, right Tree[T]) => left.All(yield) && yield(v) && right.All(yield),
 	}
 }
 

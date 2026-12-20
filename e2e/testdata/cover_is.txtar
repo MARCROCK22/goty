@@ -11,19 +11,19 @@ package m
 enum Shape { Circle(r float64), Rect(w, h float64), Empty }
 
 func Text(s Shape, big bool) string {
-	if s is Circle(r) && r > 1 && big { return "big circle" } else if s is Rect(w, h) && w == h {
+	if s is Shape.Circle(r) && r > 1 && big { return "big circle" } else if s is Shape.Rect(w, h) && w == h {
 		return "square"
 	} else {
-		if s is Empty { return "empty" }
+		if s is Shape.Empty { return "empty" }
 	}
-	return if s is Circle(r) && r > 0 { "circle" } else if s is Rect(0, _) || s is Rect(_, 0) { "flat" } else { "other" }
+	return if s is Shape.Circle(r) && r > 0 { "circle" } else if s is Shape.Rect(0, _) || s is Shape.Rect(_, 0) { "flat" } else { "other" }
 }
 
 func Count(list []Shape) (n int) {
-	for i := 0; i < len(list) && list[i] is Circle(r) && r > 1; i++ {
+	for i := 0; i < len(list) && list[i] is Shape.Circle(r) && r > 1; i++ {
 		n++
 	}
-	n += if list[0] is Circle(r) && r > 3 { 10 } else { 20 }; if list[0] is Empty { n = 0 }
+	n += if list[0] is Shape.Circle(r) && r > 3 { 10 } else { 20 }; if list[0] is Shape.Empty { n = 0 }
 	return n
 }
 -- m_test.gty --

@@ -20,16 +20,16 @@ enum Expr {
 // Simplify returns x without what does nothing.
 func Simplify(x Expr) Expr {
 	return match x {
-		Add(Num(0), y Expr)          => Simplify(y),
-		Add(x Expr, Num(0))          => Simplify(x),
-		Mul(Num(0), _), Mul(_, Num(0)) => Expr.Num(0),
-		Mul(Num(1), y) => Simplify(y),
-		Mul(x, Num(1)) => Simplify(x),
-		Neg(Neg(x)) => Simplify(x),
-		Neg(Num(n)) if n < 0 => Expr.Num(-n),
-		Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
-		Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
-		Num, Neg                     => x,
+		Expr.Add(Expr.Num(0), y Expr)          => Simplify(y),
+		Expr.Add(x Expr, Expr.Num(0))          => Simplify(x),
+		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0)) => Expr.Num(0),
+		Expr.Mul(Expr.Num(1), y) => Simplify(y),
+		Expr.Mul(x, Expr.Num(1)) => Simplify(x),
+		Expr.Neg(Expr.Neg(x)) => Simplify(x),
+		Expr.Neg(Expr.Num(n)) if n < 0 => Expr.Num(-n),
+		Expr.Add(x, y)                    => Expr.Add(Simplify(x), Simplify(y)),
+		Expr.Mul(x, y)                    => Expr.Mul(Simplify(x), Simplify(y)),
+		Expr.Num, Expr.Neg                     => x,
 	}
 }
 -- tree/tree_test.gty --
@@ -63,14 +63,14 @@ import (
 
 func text(x Expr) string {
 	return match x {
-		Num(n) if n < 0 => fmt.Sprintf("(%d)", n)
-		Num(n) => fmt.Sprint(n)
-		Mul(Add(a, b), y) => "(" + text(Expr.Add(a, b)) + ") * " + text(y)
-		Mul(x, Add(a, b)) => text(x) + " * (" + text(Expr.Add(a, b)) + ")"
-		Mul(x, y) => text(x) + " * " + text(y)
-		Add(x, Neg(y)) => text(x) + " - " + text(y)
-		Add(x, y) => text(x) + " + " + text(y)
-		Neg(x) => "-" + text(x)
+		tree.Expr.Num(n) if n < 0 => fmt.Sprintf("(%d)", n)
+		tree.Expr.Num(n) => fmt.Sprint(n)
+		tree.Expr.Mul(tree.Expr.Add(a, b), y) => "(" + text(Expr.Add(a, b)) + ") * " + text(y)
+		tree.Expr.Mul(x, tree.Expr.Add(a, b)) => text(x) + " * (" + text(Expr.Add(a, b)) + ")"
+		tree.Expr.Mul(x, y) => text(x) + " * " + text(y)
+		tree.Expr.Add(x, tree.Expr.Neg(y)) => text(x) + " - " + text(y)
+		tree.Expr.Add(x, y) => text(x) + " + " + text(y)
+		tree.Expr.Neg(x) => "-" + text(x)
 	}
 }
 
@@ -79,12 +79,12 @@ const quit = "q"
 func press(e wire.Event) (bool, string) {
 	var last string
 	match e {
-		Key(quit, _), Closed => { return true, "bye" }
-		Key(name, wire.Mod.Shift) => { last = "shift " + name }
-		Key(name, _) => { last = name }
+		wire.Event.Key(quit, _), wire.Event.Closed => { return true, "bye" }
+		wire.Event.Key(name, wire.Mod.Shift) => { last = "shift " + name }
+		wire.Event.Key(name, _) => { last = name }
 		wire.Event.Click(wire.Button.Left, _) => {}
-		Click(b, p) if p.X < 0 => { last = fmt.Sprint(b, " out") }
-		Click(b, _) => { last = fmt.Sprint(b) }
+		wire.Event.Click(b, p) if p.X < 0 => { last = fmt.Sprint(b, " out") }
+		wire.Event.Click(b, _) => { last = fmt.Sprint(b) }
 	}
 	return false, last
 }

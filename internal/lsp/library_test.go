@@ -72,7 +72,7 @@ var level = figures.Level.Warn
 
 func radius(s figures.Shape) float64 {
 	return match s {
-		Circle(r) => r
+		figures.Shape.Circle(r) => r
 		_ => 0
 	}
 }

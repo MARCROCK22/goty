@@ -1102,9 +1102,9 @@ enum Option[T any] { Some(value T); None }
 
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r)  => math.Pi * r * r,
-		Rect(w, h) => w * h,
-		Empty      => 0,
+		Shape.Circle(r)  => math.Pi * r * r,
+		Shape.Rect(w, h) => w * h,
+		Shape.Empty      => 0,
 	}
 }
 
@@ -1428,9 +1428,9 @@ the enum, and it cannot have another name.
 
 ```go
 name := match level {
-	Debug, Info => "ok",
-	Warn        => "careful",
-	Error       => "bad",
+	Level.Debug, Level.Info => "ok",
+	Level.Warn              => "careful",
+	Level.Error             => "bad",
 }
 
 kind := match code {
@@ -1441,20 +1441,20 @@ kind := match code {
 }
 
 area := match shape {
-	Circle(r) => 3.14 * r * r,
-	Rect(w, h) => {
+	Shape.Circle(r) => 3.14 * r * r,
+	Shape.Rect(w, h) => {
 		if w < 0 || h < 0 {
 			return 0
 		}
 		return w * h
 	},
-	Empty => 0,
+	Shape.Empty => 0,
 }
 
 match event {
-	Click(x, y) if x < 0 || y < 0 => {},
-	Click(x, y)                   => draw(x, y),
-	Key(k) => {
+	Event.Click(x, y) if x < 0 || y < 0 => {},
+	Event.Click(x, y)                   => draw(x, y),
+	Event.Key(k) => {
 		if k == "q" {
 			return nil
 		}
@@ -1463,10 +1463,10 @@ match event {
 }
 
 text := match reply {
-	Ok(Some(user)) => user.Name,
-	Ok(None)       => "nobody",
-	Failed(404, _) => "not found",
-	Failed(_, err) => err.Error(),
+	Reply.Ok(Option.Some(user)) => user.Name,
+	Reply.Ok(Option.None)       => "nobody",
+	Reply.Failed(404, _)        => "not found",
+	Reply.Failed(_, err)        => err.Error(),
 }
 ```
 
@@ -1479,8 +1479,8 @@ to the last, and evaluates the arm of the first one that has the value.
 Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" Expression "{" Arm { Separator Arm } [ Separator ] "}" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | identifier | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Expression .
-Variant   = [ EnumName "." ] identifier .
+Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Expression .
+Variant   = TypeName [ TypeArgs ] "." identifier .
 Data      = Pattern | Name Type .
 Name      = identifier | "_" .
 ```
@@ -1504,44 +1504,46 @@ Name      = identifier | "_" .
 |---|---|
 | `_` | any value |
 | `x`, a name that begins with a lower case letter and that is neither a constant nor `nil` | any value, which is the variable `x` in the arm |
-| `Warn`, `Level.Warn` | that variant of the enum that the value is. The name of the enum is not necessary. |
+| `Level.Warn`, `shapes.Shape.Empty` | that variant of the enum that the value is |
 | `(x T)` | the same, with the type of the variable. It can have any name here. |
-| `Circle(r)`, `Rect(1, _)`, `Some(Circle(r))` | that variant, if each one of its data has its pattern. All of them are there, in order. |
-| `Circle(r float64)`, `Rect(w, h float64)` | the same, with the types of the variables, as the parameters of a function have them |
-| `Circle`, for a variant with data | that variant, whatever its data are |
+| `Shape.Circle(r)`, `Shape.Rect(1, _)`, `Option.Some(Shape.Circle(r))` | that variant, if each one of its data has its pattern. All of them are there, in order. |
+| `Shape.Circle(r float64)`, `Shape.Rect(w, h float64)` | the same, with the types of the variables, as the parameters of a function have them |
+| `Shape.Circle`, for a variant with data | that variant, whatever its data are |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
 | `nil` | `nil`, if the value can be it |
 
+- A variant always goes after its enum, as in any other place, also in the data of another:
+  `Warn` alone is an error, unless it is a constant of the package. The variants of an enum
+  that another package does not export have no name here, so they need an arm with `_`.
 - The data of a variant are patterns like any other, so a name in them follows the same
-  rules: `Key(quit)` compares with `quit` if it is a constant, and has a variable if
-  there is nothing with that name or it is not a constant; `Some(Empty)` has the
-  variant `Empty` of the enum that the data is.
+  rules: `Event.Key(quit)` compares with `quit` if it is a constant, and has a variable if
+  there is nothing with that name or it is not a constant.
 - An arm with several patterns has the values of all of them, and no variables.
 - The types of the variables are optional. They are there for who reads the code, and
   they change nothing: the type must be the one that the variable has without it, and
   not another one to which the value could be assigned. A type is for the variables
-  just before it that have none, as in parameters: in `Rect(w, h float64)` it is that
-  of both, and in `Line(1, w, h float64)`, that of `w` and `h`. `goty fmt`
+  just before it that have none, as in parameters: in `Shape.Rect(w, h float64)` it is that
+  of both, and in `Figure.Line(1, w, h float64)`, that of `w` and `h`. `goty fmt`
   [writes them](#types-that-goty-fmt-writes).
-- `(a * b)` and `Some(a * b)`, when they are the only pattern of the arm, have a
+- `(a * b)` and `Option.Some(a * b)`, when they are the only pattern of the arm, have a
   variable `a` whose type is a pointer, `*b`. To compare with the product of two
-  constants, write it without parentheses, `a * b`, or with others, `Some((a * b))`.
+  constants, write it without parentheses, `a * b`, or with others, `Option.Some((a * b))`.
 - A variant in a pattern cannot be in parentheses, nor can a pattern with the type of a
   variable in the data of another.
 - After an `if`, the guard is a condition on the values of the pattern: if it is
   false, the next arms have their chance.
 - The variables of a pattern must be used, as any variable of Go.
 - A pattern is an error if one before it without a guard has all its values: the same
-  constant or variant again, `Some(Circle)` after `Some(_)`, or anything after an arm
-  that has all the values. That several patterns together have them is not an error,
-  because an enum can have [other values](#enums-without-data) when the program runs.
+  constant or variant again, `Option.Some(Shape.Circle)` after `Option.Some(_)`, or anything
+  after an arm that has all the values. That several patterns together have them is not an
+  error, because an enum can have [other values](#enums-without-data) when the program runs.
 
 A match must have an arm for every value: for each variant if it is an enum, for
 `true` and `false` if it is a boolean, and one for any other value (`_` or a
 variable) in the rest. The same goes for the data of each variant: after
-`Some(Circle(_))`, what is missing is each one of the other variants in `Some`, and
-after `Key("a")`, `Key(_)`. An arm with a guard does not count. So a new variant is an
+`Option.Some(Shape.Circle(_))`, what is missing is each one of the other variants in `Option.Some`, and
+after `Event.Key("a")`, `Event.Key(_)`. An arm with a guard does not count. So a new variant is an
 error in each match that does not expect it, also where it is the data of another
 enum.
 
@@ -1580,7 +1582,7 @@ In a match used as a value, the block of an arm is like the body of a function t
 has one result:
 
 - `return v` gives the arm its value. It does not leave the function around the
-  match: `A => e` and `A => { return e }` are the same.
+  match: `E.A => e` and `E.A => { return e }` are the same.
 - It must end in a `return` statement, or in another one after which nothing runs,
   such as a call of `panic` or an `if` whose branches both end so. The rule is that of
   Go for functions with results.
@@ -1593,16 +1595,16 @@ Only `?` leaves the block: it returns the error from the function around, as in 
 other arm, after the deferred calls of the block.
 
 In a match that is a statement, a block has no value, and `return` is for the
-function around. In a lambda, `x => match x { A => { return 1 }, _ => 2 }` uses the
+function around. In a lambda, `x => match x { E.A => { return 1 }, _ => 2 }` uses the
 match as its value if the lambda has a result.
 
 ### Translation
 
 ```go
 size := match s {
-	Circle(r) if r > 10 => "big",
-	Circle(_)           => "small",
-	Empty               => "empty",
+	Shape.Circle(r) if r > 10 => "big",
+	Shape.Circle(_)           => "small",
+	Shape.Empty               => "empty",
 }
 ```
 ```go
@@ -1628,10 +1630,10 @@ default:
 
 ```go
 area := match option {
-	Some(Circle(r))  => 3 * r * r,
-	Some(Rect(w, h)) => w * h,
-	Some(Empty)      => 0,
-	None             => -1,
+	Option.Some(Shape.Circle(r))  => 3 * r * r,
+	Option.Some(Shape.Rect(w, h)) => w * h,
+	Option.Some(Shape.Empty)      => 0,
+	Option.None                   => -1,
 }
 ```
 ```go
@@ -1658,9 +1660,10 @@ default:
 ```
 
 - If the data do not fit in a `switch`, because an arm can leave the value for the next
-  ones, as `Some(Circle(1))` does before `Some(x)`, the arms of that `case` are `if`
-  statements, one after the other, in the order of the source. And if an arm has
-  patterns for several cases, as `Some(Empty), None` does, so is the whole match.
+  ones, as `Option.Some(Shape.Circle(1))` does before `Option.Some(x)`, the arms of that `case`
+  are `if` statements, one after the other, in the order of the source. And if an arm has
+  patterns for several cases, as `Option.Some(Shape.Empty), Option.None` does, so is the whole
+  match.
 - If a guard does not fit in the cases, because it has statements of its own or
   because a later arm has several variants, the arms become `if` statements, one
   after the other, in a `switch` that a `break` leaves.
@@ -1673,7 +1676,7 @@ default:
 
 ```go
 area := match s {
-	Rect(w, h) => {
+	Shape.Rect(w, h) => {
 		if w < 0 {
 			return 0
 		}
@@ -1708,7 +1711,7 @@ Besides those of Go for what is in it:
 
 | Error | When |
 |---|---|
-| `match is not exhaustive: missing Warn, Some(Rect), Circle (without a guard)` | |
+| `match is not exhaustive: missing Level.Warn, Option.Some(Shape.Rect), Shape.Circle (without a guard)` | |
 | `match is not exhaustive: missing _, since a value of Perm can have several flags` | In an enum with `@[flag]`. |
 | `match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _` | |
 | `expected '=>', found ...` | |
@@ -1717,17 +1720,19 @@ Besides those of Go for what is in it:
 | `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
 | `missing return` | The block of an arm whose match has a value can get to its end. |
 | `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |
+| `V needs its enum: E.V`, `E needs its package: p.E` | |
+| `V has no name here: package p does not export e` | The arm with `_` is for it. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
 | `a pattern with variables must be the only one of its arm: x` | |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
 | `a value can have only one variable in a pattern` | `(a, b int)` |
-| `a variant in a pattern cannot be in parentheses` | `(Some(x))` |
-| `a pattern in another cannot be in parentheses` | `Some((x int))` |
+| `a variant in a pattern cannot be in parentheses` | `(Option.Some(x))` |
+| `a pattern in another cannot be in parentheses` | `Option.Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
 | `non-boolean guard in match expression` | |
-| `duplicate pattern Some(Circle) in match expression` | A pattern before it has all its values. |
+| `duplicate pattern Option.Some(Shape.Circle) in match expression` | A pattern before it has all its values. |
 | `no value gets to this arm of match` | It is after one that has all the values. |
 
 ### Coverage
@@ -1742,31 +1747,32 @@ A step goes from the value to the arm that runs, through the guards that it trie
 The variables of the pattern are among the local variables. A block with a value that
 is a function literal in the translation is a function for the debugger too.
 
-In the editor, completion offers in the patterns the variants that have no arm, also in
-the data of another one, and the code action "Add the missing cases" adds an arm for
-each value that is missing, such as `Some(Rect(_, _))`: an empty block in a statement,
-or a call of `panic("unimplemented")`.
+In the editor, completion offers in the patterns the variants that have no arm, with their
+enum, also in the data of another one. If a variant is alone, the code action "Write the enum
+before its variants" fixes all those of the file. The code action "Add the missing cases" adds
+an arm for each value that is missing, such as `Option.Some(Shape.Rect(_, _))`: an empty block
+in a statement, or a call of `panic("unimplemented")`.
 
 ## `is`
 
 ```go
-if shape is Circle(r) && r > 10 {
+if shape is Shape.Circle(r) && r > 10 {
 	fmt.Println("a big circle of", r)
-} else if shape is Empty {
+} else if shape is Shape.Empty {
 	fmt.Println("nothing")
 }
 
-for list is Node(value, next) {
+for list is List.Node(value, next) {
 	sum += value
 	list = *next
 }
 
-ready := state is Done || state is Failed
-found := find(id)? is Some(user) && user.Active
+ready := state is State.Done || state is State.Failed
+found := find(id)? is Option.Some(user) && user.Active
 ```
 
-`x is Circle` is true if `x`, whose type is an enum, is that variant, and
-`x is Circle(1)` if its data have those patterns too. The variables of the pattern are in
+`x is Shape.Circle` is true if `x`, whose type is an enum, is that variant, and
+`x is Shape.Circle(1)` if its data have those patterns too. The variables of the pattern are in
 the code that only runs if it is true.
 
 ### Syntax
@@ -1776,19 +1782,19 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
 ```
 
 - `Variant` and `Data` are those of the [patterns of `match`](#patterns), with the same
-  rules: `x is Level.Warn`, `x is Some(Rect(_, h))`, `x is Circle(r float64)`.
-- `is` has the precedence of a comparison: `a + b is Some(1) && c` is
-  `((a + b) is Some(1)) && c`, and `!x is Circle` is `(!x) is Circle`, so what somebody
-  wants to write is `!(x is Circle)`.
-  In the same way, `p ?? x is None` is `(p ?? x) is None`, because
+  rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
+- `is` has the precedence of a comparison: `a + b is Option.Some(1) && c` is
+  `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
+  what somebody wants to write is `!(x is Shape.Circle)`.
+  In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
   [`??`](#syntax-3) goes before a comparison.
 - `is` is not a keyword. After an operand nothing in Go begins with a name, so it is the
   operator there, and a name in any other place: `is := is is Is`. In
   `type T[P is] struct{}` it is the constraint of a type parameter, as in Go.
 - The variant begins on the line of `is`.
 - After the `?` of a call, `is` before a name is the operator, and not the
-  [context](#syntax-1) of the `?`: `find(id)? is Some(user)`.
-- `goty fmt` removes the parentheses of a whole condition, as in `if (x is Circle) {`, as
+  [context](#syntax-1) of the `?`: `find(id)? is Option.Some(user)`.
+- `goty fmt` removes the parentheses of a whole condition, as in `if (x is Shape.Circle) {`, as
   it does in Go.
 
 ### Type and value
@@ -1805,18 +1811,18 @@ The variables of a pattern are where the condition holds:
 
 | Code | Where the variables are |
 |---|---|
-| `x is Circle(r) && a` | in `a`, and where the whole condition holds |
+| `x is Shape.Circle(r) && a` | in `a`, and where the whole condition holds |
 | `if c { ... }`, `if c { v } else { w }` | in the first block or value |
 | `for c { ... }`, `for init; c; post { ... }` | in the body |
 | `P if c => ...` | in the arm |
 
 - They are nowhere else, because the condition does not have to hold there: not in the
   `else`, in the last statement of the header of a `for`, in a `case` of a `switch` without a
-  value, nor outside of a `!`, an `||`, a `==` or a call. In `!(x is Circle(r) && r > 1)`, `r`
+  value, nor outside of a `!`, an `||`, a `==` or a call. In `!(x is Shape.Circle(r) && r > 1)`, `r`
   is only in the parentheses.
 - Each `is` can hide the variables of the ones before it, as a block inside of another:
-  `o is Some(v) && v is Some(v)`. The block of the statement can declare them again.
-- They must be used, as any variable of Go: `x is Circle`, or `x is Circle(_)`, if not.
+  `o is Option.Some(v) && v is Option.Some(v)`. The block of the statement can declare them again.
+- They must be used, as any variable of Go: `x is Shape.Circle`, or `x is Shape.Circle(_)`, if not.
 
 ### Translation
 
@@ -1824,9 +1830,9 @@ A variant without data is a comparison, and the others are a type assertion, in 
 header of an `if` statement if there is one:
 
 ```go
-if shape is Circle(r) && debug {
+if shape is Shape.Circle(r) && debug {
 	fmt.Println(r)
-} else if shape is Empty {
+} else if shape is Shape.Empty {
 	fmt.Println("nothing")
 }
 ```
@@ -1844,7 +1850,7 @@ if tmp1, ok := shape.(ShapeCircle); ok && debug {
   of them were true is a variable, unless the block leaves the function or the loop:
 
 ```go
-if shape is Rect(w, h) && w > h {
+if shape is Shape.Rect(w, h) && w > h {
 	fmt.Println("wide")
 } else {
 	fmt.Println("no")
@@ -1896,8 +1902,9 @@ Besides those of Go for what is in it, and those of the
 | Error | When |
 |---|---|
 | `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
-| `x (variable of type int) is not of an enum, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Circle`. |
+| `x (variable of type int) is not of an enum, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `a variant of E must come after is: to compare with nil, use ==` | |
+| `V needs its enum: E.V`, `E needs its package: p.E` | |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `declared and not used: r`, `undefined: r` | The variable is used where the condition may not hold, or nowhere. |
 
@@ -2361,7 +2368,7 @@ converts the one inside. `goty fmt` does not change any of them.
 func TestParse(t *testing.T) {
 	shape, err := Parse("circle 2")
 	assert err == nil
-	assert shape is Circle(r) && r == 2, "the radius"
+	assert shape is Shape.Circle(r) && r == 2, "the radius"
 }
 ```
 
@@ -2370,7 +2377,7 @@ condition and the values in it:
 
 ```
 --- FAIL: TestParse (0.00s)
-    shape_test.gty:8: the radius: assert shape is Circle(r) && r == 2
+    shape_test.gty:8: the radius: assert shape is Shape.Circle(r) && r == 2
         r = 3
 ```
 
@@ -2516,11 +2523,11 @@ place for them, and so does the editor when it formats a `.gty` file:
 | Parameters of a lambda | `(w, _) => { ... }` | `(w http.ResponseWriter, _ *http.Request) => { ... }` |
 | and its results | `u => u.Name` | `(u User) string => u.Name` |
 | | `(a, b User) => a.Age - b.Age` | `(a, b User) int => a.Age - b.Age` |
-| Variables of a pattern | `Circle(r) => r * r` | `Circle(r float64) => r * r` |
-| | `Rect(w, h) => w * h` | `Rect(w, h float64) => w * h` |
-| | `Some(Rect(w, _)) => w` | `Some(Rect(w float64, _)) => w` |
+| Variables of a pattern | `Shape.Circle(r) => r * r` | `Shape.Circle(r float64) => r * r` |
+| | `Shape.Rect(w, h) => w * h` | `Shape.Rect(w, h float64) => w * h` |
+| | `Option.Some(Shape.Rect(w, _)) => w` | `Option.Some(Shape.Rect(w float64, _)) => w` |
 | | `n if n > 2 => n` | `(n int) if n > 2 => n` |
-| | `if s is Circle(r) && r > 2 {` | `if s is Circle(r float64) && r > 2 {` |
+| | `if s is Shape.Circle(r) && r > 2 {` | `if s is Shape.Circle(r float64) && r > 2 {` |
 | Variable with the value of an `if` or a `match` | `x := if c { 1 } else { 2 }` | `var x int = if c { 1 } else { 2 }` |
 | | `var s = match l { ... }` | `var s string = match l { ... }` |
 | Type arguments of an enum | `Option.Some(1)` | `Option[int].Some(1)` |
@@ -2570,8 +2577,8 @@ package shapes
 // Area returns the area of s.
 func Area(s Shape) (float64, error) {
 	return match s {
-		Circle(r) => square(r)? "circle"
-		Empty     => 0
+		Shape.Circle(r) => square(r)? "circle"
+		Shape.Empty     => 0
 	}, nil
 }
 ```

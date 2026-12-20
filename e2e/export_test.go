@@ -129,9 +129,9 @@ enum Option[T any] { Some(value T), None }
 // Area returns the area of s.
 func Area(s Shape) float64 {
 	return match s {
-		Circle(r) => math.Pi * r * r
-		Rect(w, h) => w * h
-		Empty => 0
+		Shape.Circle(r) => math.Pi * r * r
+		Shape.Rect(w, h) => w * h
+		Shape.Empty => 0
 	}
 }
 
@@ -140,7 +140,7 @@ func Biggest(list []Shape) Option[Shape] {
 	best := Option[Shape].None
 	for _, s := range list {
 		best = match best {
-			Some(b) if Area(b) >= Area(s) => best
+			Option.Some(b) if Area(b) >= Area(s) => best
 			_ => Option.Some(s)
 		}
 	}
@@ -276,17 +276,17 @@ import (
 func main() {
 	list := []shapes.Shape{shapes.Shape.Empty, shapes.Shape.Rect(2, 3), circle()}
 	fmt.Println(match shapes.Biggest(list) {
-		Some(s) => describe(s)
-		None => "none"
+		Option.Some(s) => describe(s)
+		Option.None => "none"
 	}, high(), names.Small, quoted(), line())
 }
 
 func describe(s shapes.Shape) string {
 	return match s {
-		Circle(r) => fmt.Sprint("circle ", r)
-		Rect(w, h) if w == h => fmt.Sprint("square ", w)
-		Rect(w, h) => fmt.Sprint("rectangle ", w, " ", h)
-		Empty => "empty"
+		Shape.Circle(r) => fmt.Sprint("circle ", r)
+		Shape.Rect(w, h) if w == h => fmt.Sprint("square ", w)
+		Shape.Rect(w, h) => fmt.Sprint("rectangle ", w, " ", h)
+		Shape.Empty => "empty"
 	}
 }
 `,

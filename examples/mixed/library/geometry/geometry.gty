@@ -18,8 +18,8 @@ enum Shape {
 // Area returns the area of s.
 func (s Shape) Area() float64 {
 	return match s {
-		Circle(r float64)  => math.Pi * r * r,
-		Rect(w, h float64) => w * h,
+		Shape.Circle(r float64)  => math.Pi * r * r,
+		Shape.Rect(w, h float64) => w * h,
 	}
 }
 

@@ -14,8 +14,8 @@ enum Shape { Circle(r float64); Rect(w, h float64) }
 
 func (s Shape) String() string {
 	return match s {
-		Circle(r) => $"circle {r}",
-		Rect(w, h) => $"rect {w}x{h}",
+		Shape.Circle(r) => $"circle {r}",
+		Shape.Rect(w, h) => $"rect {w}x{h}",
 		nil => "nothing",
 	}
 }
@@ -23,8 +23,8 @@ func (s Shape) String() string {
 // Grow returns the shape with another size.
 func (s Shape) Grow(by float64, round bool = false) Shape {
 	return match s {
-		Circle(r) => Shape.Circle(r * by),
-		Rect(w, h) => if round { Shape.Circle(h * by) } else { Shape.Rect(w * by, h * by) },
+		Shape.Circle(r) => Shape.Circle(r * by),
+		Shape.Rect(w, h) => if round { Shape.Circle(h * by) } else { Shape.Rect(w * by, h * by) },
 		nil => nil,
 	}
 }

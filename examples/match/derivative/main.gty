@@ -15,50 +15,50 @@ enum Expr {
 // Derivative returns the derivative of e with respect to x.
 func (e Expr) Derivative() Expr {
 	return match e {
-		Num                   => Expr.Num(0),
-		X                     => Expr.Num(1),
-		Add(a, b Expr)        => Expr.Add(a.Derivative(), b.Derivative()),
-		Mul(a, b Expr)        => Expr.Add(Expr.Mul(a.Derivative(), b), Expr.Mul(a, b.Derivative())),
-		Pow(_, 0)             => Expr.Num(0),
-		Pow(base Expr, n int) => Expr.Mul(Expr.Mul(Expr.Num(n), Expr.Pow(base, n-1)), base.Derivative()),
+		Expr.Num                   => Expr.Num(0),
+		Expr.X                     => Expr.Num(1),
+		Expr.Add(a, b Expr)        => Expr.Add(a.Derivative(), b.Derivative()),
+		Expr.Mul(a, b Expr)        => Expr.Add(Expr.Mul(a.Derivative(), b), Expr.Mul(a, b.Derivative())),
+		Expr.Pow(_, 0)             => Expr.Num(0),
+		Expr.Pow(base Expr, n int) => Expr.Mul(Expr.Mul(Expr.Num(n), Expr.Pow(base, n-1)), base.Derivative()),
 	}
 }
 
 // Simplify applies the rules until there is nothing to change.
 func (e Expr) Simplify() Expr {
 	var simpler Expr = match e {
-		Add(Num(a int), Num(b int)) => Expr.Num(a + b),
-		Add(Num(0), a Expr)         => a,
-		Add(a Expr, Num(0))         => a,
-		Add(a, b Expr) if a == b    => Expr.Mul(Expr.Num(2), a),
-		Add(a, b Expr)              => Expr.Add(a.Simplify(), b.Simplify()),
+		Expr.Add(Expr.Num(a int), Expr.Num(b int)) => Expr.Num(a + b),
+		Expr.Add(Expr.Num(0), a Expr)              => a,
+		Expr.Add(a Expr, Expr.Num(0))              => a,
+		Expr.Add(a, b Expr) if a == b              => Expr.Mul(Expr.Num(2), a),
+		Expr.Add(a, b Expr)                        => Expr.Add(a.Simplify(), b.Simplify()),
 
-		Mul(Num(a int), Num(b int))              => Expr.Num(a * b),
-		Mul(Num(0), _), Mul(_, Num(0))           => Expr.Num(0),
-		Mul(Num(1), a Expr)                      => a,
-		Mul(a Expr, Num(1))                      => a,
-		Mul(Num(a int), Mul(Num(b int), c Expr)) => Expr.Mul(Expr.Num(a*b), c),
-		Mul(a Expr, Num(n int))                  => Expr.Mul(Expr.Num(n), a),
-		Mul(a, b Expr)                           => Expr.Mul(a.Simplify(), b.Simplify()),
+		Expr.Mul(Expr.Num(a int), Expr.Num(b int))                   => Expr.Num(a * b),
+		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0))           => Expr.Num(0),
+		Expr.Mul(Expr.Num(1), a Expr)                                => a,
+		Expr.Mul(a Expr, Expr.Num(1))                                => a,
+		Expr.Mul(Expr.Num(a int), Expr.Mul(Expr.Num(b int), c Expr)) => Expr.Mul(Expr.Num(a*b), c),
+		Expr.Mul(a Expr, Expr.Num(n int))                            => Expr.Mul(Expr.Num(n), a),
+		Expr.Mul(a, b Expr)                                          => Expr.Mul(a.Simplify(), b.Simplify()),
 
-		Pow(_, 0)          => Expr.Num(1),
-		Pow(a Expr, 1)     => a,
-		Pow(a Expr, n int) => Expr.Pow(a.Simplify(), n),
-		Num, X             => e,
+		Expr.Pow(_, 0)          => Expr.Num(1),
+		Expr.Pow(a Expr, 1)     => a,
+		Expr.Pow(a Expr, n int) => Expr.Pow(a.Simplify(), n),
+		Expr.Num, Expr.X        => e,
 	}
 	return if simpler == e { e } else { simpler.Simplify() }
 }
 
 func (e Expr) String() string {
 	return match e {
-		Num(v int)                  => $"{v}",
-		X                           => "x",
-		Add(a, b Expr)              => $"{a} + {b}",
-		Mul(Add(a, b Expr), c Expr) => $"({a} + {b}){c}",
-		Mul(a Expr, Add(b, c Expr)) => $"{a}({b} + {c})",
-		Mul(a, b Expr)              => $"{a}{b}",
-		Pow(X, n int)               => $"x^{n}",
-		Pow(base Expr, n int)       => $"({base})^{n}",
+		Expr.Num(v int)                       => $"{v}",
+		Expr.X                                => "x",
+		Expr.Add(a, b Expr)                   => $"{a} + {b}",
+		Expr.Mul(Expr.Add(a, b Expr), c Expr) => $"({a} + {b}){c}",
+		Expr.Mul(a Expr, Expr.Add(b, c Expr)) => $"{a}({b} + {c})",
+		Expr.Mul(a, b Expr)                   => $"{a}{b}",
+		Expr.Pow(Expr.X, n int)               => $"x^{n}",
+		Expr.Pow(base Expr, n int)            => $"({base})^{n}",
 	}
 }
 

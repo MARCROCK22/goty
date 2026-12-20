@@ -19,7 +19,7 @@ enum Shape {
 	Circle(x int)
 }
 
-func (s Shape) Area() float64 { return match s { Circle(r) => r } }
+func (s Shape) Area() float64 { return match s { Shape.Circle(r) => r } }
 
 func (s *Shape) Wrong() {}
 -- use.gty --
@@ -32,7 +32,7 @@ func use(l level.Level) string {
 	_ = Shape.Circle("x")
 	_ = Shape.Square
 	return match l {
-		Debug => "debug"
+		level.Level.Debug => "debug"
 		level.Level.Info => 1
 		Trace => "trace"
 	}

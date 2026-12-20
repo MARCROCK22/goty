@@ -16,8 +16,8 @@ enum Tree[T any] {
 
 func (t Tree[T]) Walk(f func(T)) {
 	match t {
-		Leaf(v) => f(v)
-		Node(l, r) => {
+		Tree.Leaf(v) => f(v)
+		Tree.Node(l, r) => {
 			l.Walk(f)
 			r.Walk(f)
 		}
@@ -60,7 +60,7 @@ import (
 
 func TestOut(t *testing.T) {
 	for _, l := range []p.Level{p.Level.Low, p.Level.High} {
-		t.Log(match l { Low => "low", High => "high" })
+		t.Log(match l { Level.Low => "low", Level.High => "high" })
 	}
 }
 -- plain_out_test.gty --

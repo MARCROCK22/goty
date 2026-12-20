@@ -12,25 +12,25 @@ enum Step { Of(from State, action Action) }
 
 func (s State) Next(a Action) State {
 	return match Step.Of(s, a) {
-		Of(Open, Push)                => State.Closed,
-		Of(Closed, Pull)              => State.Open,
-		Of(Closed, Lock(code string)) => State.Locked(code),
-		Of(Locked(code string), Unlock(other string)) if code == other => State.Closed,
-		Of(Locked, Unlock) => {
+		Step.Of(State.Open, Action.Push)                                                 => State.Closed,
+		Step.Of(State.Closed, Action.Pull)                                               => State.Open,
+		Step.Of(State.Closed, Action.Lock(code string))                                  => State.Locked(code),
+		Step.Of(State.Locked(code string), Action.Unlock(other string)) if code == other => State.Closed,
+		Step.Of(State.Locked, Action.Unlock) => {
 			fmt.Print("wrong code, ")
 			return s
 		},
 
 		// Nothing else does anything. An arm with _ would do, but this way a new state or
 		// a new action is an error here until somebody thinks of it.
-		Of(Open, Pull), Of(Open, Lock), Of(Open, Unlock)     => s,
-		Of(Closed, Push), Of(Closed, Unlock)                 => s,
-		Of(Locked, Push), Of(Locked, Pull), Of(Locked, Lock) => s,
+		Step.Of(State.Open, Action.Pull), Step.Of(State.Open, Action.Lock), Step.Of(State.Open, Action.Unlock) => s,
+		Step.Of(State.Closed, Action.Push), Step.Of(State.Closed, Action.Unlock) => s,
+		Step.Of(State.Locked, Action.Push), Step.Of(State.Locked, Action.Pull), Step.Of(State.Locked, Action.Lock) => s,
 	}
 }
 
 func (s State) String() string {
-	return match s { Open => "open", Closed => "closed", Locked => "locked" }
+	return match s { State.Open => "open", State.Closed => "closed", State.Locked => "locked" }
 }
 
 func main() {

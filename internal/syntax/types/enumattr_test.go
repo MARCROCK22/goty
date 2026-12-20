@@ -108,10 +108,10 @@ func TestEnumAttributeErrors(t *testing.T) {
 		{`@[flag] enum E { A, A, B }; var x [E.B]int = 1`, `1:21: variant A of E redeclared; 1:18: 	other declaration of A; 1:46: cannot use 1 (untyped int constant) as [2]int value in variable declaration`},
 
 		// match.
-		{`@[flag] enum E { A, B }; func f(e E) int { return match e { A => 1, B => 2 } }`, `1:51: match is not exhaustive: missing _, since a value of E can have several flags`},
-		{`@[flag] enum E { A, B }; func f(e E) int { return match e { A => 1, B => 2, E.A | E.B => 3, _ => 4 } }`, ``},
-		{`@[flag] enum E { A, B }; enum O { S(e E), N }; func f(o O) int { return match o { S(A) => 1, S(B) => 2, N => 3 } }`, `1:73: match is not exhaustive: missing S(_)`},
-		{`@[flag] enum E { A, B }; func f(e E) bool { return e is A || e.Has(E.A) || e.Has(flags: E.B) }`, ``},
+		{`@[flag] enum E { A, B }; func f(e E) int { return match e { E.A => 1, E.B => 2 } }`, `1:51: match is not exhaustive: missing _, since a value of E can have several flags`},
+		{`@[flag] enum E { A, B }; func f(e E) int { return match e { E.A => 1, E.B => 2, E.A | E.B => 3, _ => 4 } }`, ``},
+		{`@[flag] enum E { A, B }; enum O { S(e E), N }; func f(o O) int { return match o { O.S(E.A) => 1, O.S(E.B) => 2, O.N => 3 } }`, `1:73: match is not exhaustive: missing O.S(_)`},
+		{`@[flag] enum E { A, B }; func f(e E) bool { return e is E.A || e.Has(E.A) || e.Has(flags: E.B) }`, ``},
 	} {
 		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {

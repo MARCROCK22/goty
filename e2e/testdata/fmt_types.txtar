@@ -13,7 +13,7 @@ enum Option[T any] { Some(value T); None }
 
 type Maybe[T any] = Option[T]
 
-func (o Option[T]) Or(def T) T { return match o { Some(v) => v, None => def } }
+func (o Option[T]) Or(def T) T { return match o { Option.Some(v) => v, Option.None => def } }
 
 func Of[T any](x T, ok bool) Option[T] { return if ok { Option.Some(x) } else { Option.None } }
 -- user.go --
@@ -100,10 +100,10 @@ func apply[T, R any](x T, f func(T) (R, error)) (R, error) { return f(x) }
 
 func all(s Shape, n int, texts ...string) (string, error) {
 	area := match s {
-		Circle(r) if r > 1 => r * r,
-		Rect(w, h) => w * h,
-		Owned(by, _) if by.Name == "" => 1,
-		o => match o { Circle(r) => r, _ => 0 },
+		Shape.Circle(r) if r > 1 => r * r,
+		Shape.Rect(w, h) => w * h,
+		Shape.Owned(by, _) if by.Name == "" => 1,
+		o => match o { Shape.Circle(r) => r, _ => 0 },
 	}
 	sign := if n < 0 { -1 } else { 1 }
 	var name, level = match n { 0 => "zero", m => strconv.Itoa(m) }, Level.Info
@@ -115,8 +115,8 @@ func all(s Shape, n int, texts ...string) (string, error) {
 	m := apply("1", s => { return parse(s)? "parse", nil })?
 	first := if len(texts) > 0 { opt.Option.Some(texts[0]) } else { opt.Option.None }
 	return match first {
-		Some(text) if m > 0 => text
-		None if level == Level.Info => name
+		opt.Option.Some(text) if m > 0 => text
+		opt.Option.None if level == Level.Info => name
 		_ => strconv.Itoa(int(area) + op(sign))
 	}, nil
 }
@@ -180,7 +180,7 @@ enum Option[T any] { Some(value T); None }
 
 type Maybe[T any] = Option[T]
 
-func (o Option[T]) Or(def T) T { return match o { Some(v T) => v, None => def } }
+func (o Option[T]) Or(def T) T { return match o { Option.Some(v T) => v, Option.None => def } }
 
 func Of[T any](x T, ok bool) Option[T] { return if ok { Option[T].Some(x) } else { Option[T].None } }
 -- after/a_test.gty --
@@ -229,10 +229,10 @@ func apply[T, R any](x T, f func(T) (R, error)) (R, error) { return f(x) }
 
 func all(s Shape, n int, texts ...string) (string, error) {
 	var area float64 = match s {
-		Circle(r float64) if r > 1          => r * r,
-		Rect(w, h float64)                  => w * h,
-		Owned(by *User, _) if by.Name == "" => 1,
-		(o Shape)                           => match o { Circle(r float64) => r, _ => 0 },
+		Shape.Circle(r float64) if r > 1          => r * r,
+		Shape.Rect(w, h float64)                  => w * h,
+		Shape.Owned(by *User, _) if by.Name == "" => 1,
+		(o Shape) => match o { Shape.Circle(r float64) => r, _ => 0 },
 	}
 	var sign int = if n < 0 { -1 } else { 1 }
 	var name, level = match n { 0 => "zero", (m int) => strconv.Itoa(m) }, Level.Info
@@ -244,8 +244,8 @@ func all(s Shape, n int, texts ...string) (string, error) {
 	m := apply("1", (s string) (int, error) => { return parse(s)? "parse", nil })?
 	var first opt.Option[string] = if len(texts) > 0 { opt.Option[string].Some(texts[0]) } else { opt.Option[string].None }
 	return match first {
-		Some(text string) if m > 0  => text,
-		None if level == Level.Info => name,
-		_                           => strconv.Itoa(int(area) + op(sign)),
+		opt.Option.Some(text string) if m > 0  => text,
+		opt.Option.None if level == Level.Info => name,
+		_                                      => strconv.Itoa(int(area) + op(sign)),
 	}, nil
 }

@@ -34,8 +34,8 @@ func TestAdd(t *testing.T) {
 
 func TestShape(t *testing.T) {
 	s := Shape.Circle(2)
-	assert s is Circle(r) && r == 2
-	assert !(s is Empty)
+	assert s is Shape.Circle(r) && r == 2
+	assert !(s is Shape.Empty)
 }
 -- want/stdout --
 m.go

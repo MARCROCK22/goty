@@ -337,7 +337,7 @@ func TestGoplsImportsNoModule(t *testing.T) {
 // imports that they need, after code that goty translates.
 func TestGoplsPostfix(t *testing.T) {
 	const enum = "enum Shape {\n\tCircle(r float64)\n\tEmpty\n}\n\n"
-	const start = "func main() {\n\ts := Shape.Circle(2)\n\txd := match s {\n\t\tCircle(r) => r,\n\t\tEmpty => 0,\n\t}\n\n\t"
+	const start = "func main() {\n\ts := Shape.Circle(2)\n\txd := match s {\n\t\tShape.Circle(r) => r,\n\t\tShape.Empty => 0,\n\t}\n\n\t"
 	for _, nl := range []string{"\n", "\r\n"} {
 		crlf := func(s string) string { return strings.ReplaceAll(s, "\n", nl) }
 		s, served := startGotySession(t, map[string]string{"main.gty": crlf("package main\n\n" + enum + start + "xd.prin\n}\n")})

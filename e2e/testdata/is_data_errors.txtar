@@ -13,12 +13,12 @@ enum Shape { Circle(r float64), Rect(w, h float64), Empty }
 enum Option[T any] { Some(value T), None }
 
 func a(s Shape, o Option[Shape]) {
-	_ = s is Circle(r, q)
-	_ = s is Circle("a")
-	_ = s is Circle(r int) && r > 1
-	_ = s is Empty(x)
-	_ = o is Some(Circle(r)) && r > "a"
-	_ = o is Some(Square)
+	_ = s is Shape.Circle(r, q)
+	_ = s is Shape.Circle("a")
+	_ = s is Shape.Circle(r int) && r > 1
+	_ = s is Shape.Empty(x)
+	_ = o is Option.Some(Shape.Circle(r)) && r > "a"
+	_ = o is Option.Some(Square)
 	_ = o is Option[int].Some(_)
 }
 -- want/stderr --

@@ -17,7 +17,7 @@ import (
 //
 // The others are type assertions, in the header of an if statement if they can:
 //
-//	if shape is Circle(r) && ready { a(r) } else { b() }
+//	if shape is Shape.Circle(r) && ready { a(r) } else { b() }
 //
 //	if tmp1, ok := shape.(ShapeCircle); ok && ready {
 //		r := tmp1.R
@@ -30,7 +30,7 @@ import (
 // them, or that comes before the "is", takes one more. If there is an "else", what
 // says that they were all true is another variable, unless the block leaves:
 //
-//	if shape is Circle(r) && r > 2 { a(r) } else { b() }
+//	if shape is Shape.Circle(r) && r > 2 { a(r) } else { b() }
 //
 //	tmp1 := false
 //	if tmp2, ok := shape.(ShapeCircle); ok {
@@ -60,6 +60,11 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 		y = slices.Concat(gen("(", l.offset(e.Pattern.Pos())), l.capture(func() { m.typeCase(e.Pattern, known) }), gen("{})", off))
 	} else {
 		y = m.operand(e.Pattern, known)
+	}
+	if l.mode == Editor && !l.canonical {
+		l.eachEnum(e.Pattern, l.types.Info.Patterns[e.Pattern], func(enum ast.Expr, args string) {
+			y = slices.Concat(l.source(enum.Pos(), enum.End()), gen(args+"(", l.offset(enum.End())), y, gen(")", l.offset(e.End())))
+		})
 	}
 	return slices.Concat(x, l.source(e.X.End(), e.Is), gen(op.String(), l.offset(e.Is)), l.source(e.Is+token.Pos(len("is")), e.Pattern.Pos()), y)
 }
@@ -488,12 +493,12 @@ func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
 			return false
 		}
 		x := m.asserted(l.expr(e.X))
+		m.useTypes(m.arms[0])
 		start()
 		l.add(x)
 		l.gen(".(", e.Is)
 		m.typeCase(e.Pattern, r.tests[0].known)
 		l.gen(")"+end, e.End())
-		m.useTypes(m.arms[0])
 		return true
 	}
 	return false

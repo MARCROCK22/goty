@@ -15,7 +15,7 @@ var pair = (a, b user) (x int, err error) => { return len(a.name + b.name), nil 
 
 func color(f figure) user {
 	return match f {
-		Point(at user) if at.name != "" => at,
+		figure.Point(at user) if at.name != "" => at,
 		(other figure)                  => color(other),
 	}
 }
@@ -27,8 +27,8 @@ enum move {
 
 func last(m move) user {
 	return match m {
-		Step(Point(by user), 1) if by.name != "" => by,
-		Step(Blank, n int)                       => user{string(rune(n))},
+		move.Step(figure.Point(by user), 1) if by.name != "" => by,
+		move.Step(figure.Blank, n int)                              => user{string(rune(n))},
 		_                                        => user{},
 	}
 }
@@ -81,10 +81,10 @@ type server struct {
 var small = server{Host: "a", Max: 2}
 
 func turns(m move, f figure, moves map[string]move) bool {
-	if m is Step(Point(by user), _) && by.name != "" {
-		return moves[by.name] is Stop
+	if m is move.Step(figure.Point(by user), _) && by.name != "" {
+		return moves[by.name] is move.Stop
 	}
-	return f is figure.Blank || m is Step(of, count int) && count > 1 && of is Point
+	return f is figure.Blank || m is move.Step(of, count int) && count > 1 && of is figure.Point
 }
 
 // What somebody can do.

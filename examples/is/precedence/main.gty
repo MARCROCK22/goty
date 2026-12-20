@@ -23,7 +23,7 @@ func (p *parser) peek() Token { return p.tokens[0] }
 
 func (p *parser) next() Token {
 	t := p.tokens[0]
-	if !(t is End) {
+	if !(t is Token.End) {
 		p.tokens = p.tokens[1:]
 	}
 	return t
@@ -33,7 +33,7 @@ func precedence(sign byte) int { return if sign == '+' || sign == '-' { 1 } else
 
 func (p *parser) expression(min int) (float64, error) {
 	left := p.operand()?
-	for p.peek() is Op(sign byte) && precedence(sign) >= min {
+	for p.peek() is Token.Op(sign byte) && precedence(sign) >= min {
 		p.next()
 		right := p.expression(precedence(sign) + 1)?
 		left = match sign {
@@ -48,13 +48,13 @@ func (p *parser) expression(min int) (float64, error) {
 
 func (p *parser) operand() (float64, error) {
 	t := p.next()
-	if t is Number(value float64) {
+	if t is Token.Number(value float64) {
 		return value, nil
-	} else if t is Op('-') {
+	} else if t is Token.Op('-') {
 		return -(p.operand()?), nil
-	} else if t is Open {
+	} else if t is Token.Open {
 		value := p.expression(1)?
-		if !(p.next() is Close) {
+		if !(p.next() is Token.Close) {
 			return 0, errors.New("a ) is missing")
 		}
 		return value, nil
@@ -78,7 +78,7 @@ func tokens(text string) ([]Token, error) {
 func eval(text string) (float64, error) {
 	p := &parser{tokens(text)?}
 	value := p.expression(1)?
-	if !(p.peek() is End) {
+	if !(p.peek() is Token.End) {
 		return 0, fmt.Errorf("%v is not expected", p.peek())
 	}
 	return value, nil

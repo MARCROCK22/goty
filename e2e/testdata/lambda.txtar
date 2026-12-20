@@ -94,8 +94,8 @@ func main() {
 	double := (x int) => x * 2
 	var once sync.Once
 	once.Do(() => fmt.Println("once", double(4)))
-	label := match Level.High { Low => (s string) => s, High => s => strings.ToUpper(s) }
-	fmt.Println(label("high"), Map([]Level{Level.Low, Level.High}, l => match l { Low => 1, High => 2 }))
+	label := match Level.High { Level.Low => (s string) => s, Level.High => s => strings.ToUpper(s) }
+	fmt.Println(label("high"), Map([]Level{Level.Low, Level.High}, l => match l { Level.Low => 1, Level.High => 2 }))
 
 	count := 0
 	inc := () => { count++ }

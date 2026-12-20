@@ -31,7 +31,7 @@ func (r Role) MarshalText() ([]byte, error) { return nil, nil }
 enum Small int8 { A = 64, B }
 
 func f(p Small) int {
-	return match p { A => 1 }
+	return match p { Small.A => 1 }
 }
 -- want/stderr --
 # example.com/m

@@ -16,18 +16,18 @@ enum Shape {
 }
 
 // IsSquare has the names of the data after the &&, where s is a Rect.
-func (s Shape) IsSquare() bool { return s is Rect(w, h float64) && w == h }
+func (s Shape) IsSquare() bool { return s is Shape.Rect(w, h float64) && w == h }
 
 func (s Shape) Area() float64 {
-	return if s is Circle(r float64) { math.Pi * r * r } else if s is Rect(w, h float64) { w * h } else { 0 }
+	return if s is Shape.Circle(r float64) { math.Pi * r * r } else if s is Shape.Rect(w, h float64) { w * h } else { 0 }
 }
 
 func describe(s Shape) {
-	if s is Empty {
+	if s is Shape.Empty {
 		fmt.Println("nothing")
-	} else if s is Circle(r float64) && r > 10 {
+	} else if s is Shape.Circle(r float64) && r > 10 {
 		fmt.Println("a big circle of", r)
-	} else if s is Circle {
+	} else if s is Shape.Circle {
 		fmt.Println("a circle") // whatever its radius is
 	} else {
 		fmt.Println("a rectangle, square:", s.IsSquare())
@@ -40,15 +40,15 @@ func main() {
 		describe(s)
 	}
 
-	fmt.Println(slices.ContainsFunc(shapes, (s Shape) bool => s is Rect(1, _)), slices.IndexFunc(shapes, (s Shape) bool => s is Empty))
-	big := slices.DeleteFunc(shapes, (s Shape) bool => !(s is Circle(r float64) && r > 10))
+	fmt.Println(slices.ContainsFunc(shapes, (s Shape) bool => s is Shape.Rect(1, _)), slices.IndexFunc(shapes, (s Shape) bool => s is Shape.Empty))
+	big := slices.DeleteFunc(shapes, (s Shape) bool => !(s is Shape.Circle(r float64) && r > 10))
 	fmt.Printf("%.1f\n", big[0].Area())
 
 	level := Level.Info
-	if level is Debug || level is Info {
+	if level is Level.Debug || level is Level.Info {
 		fmt.Println("only to look at")
 	}
-	fmt.Println(level is Warn, !(level is Level.Warn))
+	fmt.Println(level is Level.Warn, !(level is Level.Warn))
 }
 
 // Output:

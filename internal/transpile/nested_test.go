@@ -217,7 +217,7 @@ func (p *pattern) String() string {
 	return p.name + "(" + strings.Join(data, ", ") + ")"
 }
 
-// code returns the value as goty code.
+// code returns the pattern as goty code.
 func (p *pattern) code() string {
 	switch p.name {
 	case "Leaf", "Node", "On", "Zero", "Col":
@@ -229,6 +229,8 @@ func (p *pattern) code() string {
 			return "T." + p.name
 		}
 		return "T." + p.name + "(" + strings.Join(data, ", ") + ")"
+	case "R", "G", "B":
+		return "C." + p.name
 	}
 	return p.name
 }
@@ -301,7 +303,7 @@ func armsString(arms []testArm, r *rand.Rand) string {
 			if j > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString(p.String())
+			b.WriteString(p.code())
 			p.walk(func(p *pattern) {
 				if p.isVar {
 					args += ", " + p.name
@@ -455,7 +457,7 @@ func missingPatterns(t *testing.T, arms []testArm) []*pattern {
 	var missing []*pattern
 	for _, list := range info.Info.Missing {
 		for _, p := range list {
-			p, rest := parsePattern(p)
+			p, rest := parsePattern(p.Text(nil))
 			if rest != "" {
 				t.Fatalf("unexpected pattern: %q", rest)
 			}
@@ -472,10 +474,14 @@ func missingPatterns(t *testing.T, arms []testArm) []*pattern {
 func parsePattern(s string) (*pattern, string) {
 	n := strings.IndexAny(s, "(,)")
 	if n < 0 {
-		return &pattern{name: s}, ""
+		n = len(s)
 	}
-	p := &pattern{name: s[:n]}
-	if s = s[n:]; s[0] != '(' {
+	_, name, ok := strings.Cut(s[:n], ".") // without the enum
+	if !ok {
+		name = s[:n]
+	}
+	p := &pattern{name: name}
+	if s = s[n:]; !strings.HasPrefix(s, "(") {
 		return p, s
 	}
 	for s[0] != ')' {

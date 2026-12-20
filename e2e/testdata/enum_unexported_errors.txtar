@@ -1,0 +1,37 @@
+# The variants of an enum that its package does not export have no name in others: they
+# need an arm with _.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+enum color { Red, Blue }
+
+enum Paint { Of(c color, n int), None }
+
+const Default = color.Red
+-- m.gty --
+package m
+
+import "example.com/m/shapes"
+
+func b(s shapes.Shape) int {
+	_ = match shapes.Default { _ => 1 }
+	_ = match shapes.Default { Red => 1, _ => 2 }
+	_ = match shapes.Default { shapes.Default => 1 }
+	p := shapes.Paint.None
+	_ = match p { shapes.Paint.Of(shapes.Default, 1) => 1, shapes.Paint.None => 2 }
+	return match s { shapes.Shape.Circle(1) => 1, shapes.Shape.Empty if s != nil => 2 }
+}
+-- want/stderr --
+# example.com/m
+./m.gty:7:29: Red has no name here: package shapes does not export color
+./m.gty:8:6: match is not exhaustive: missing _
+./m.gty:10:6: match is not exhaustive: missing shapes.Paint.Of(_, _)
+./m.gty:11:9: match is not exhaustive: missing shapes.Shape.Circle(_), shapes.Shape.Rect, shapes.Shape.Empty (without a guard)

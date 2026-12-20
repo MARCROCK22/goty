@@ -368,16 +368,16 @@ enum Shape {
 
 func (s Shape) Area() int {
 	return match s {
-		Circle(r) => hit(1, r*r*3)
-		Rect(w, h) => hit(2, w*h)
-		Empty => hit(3, 0)
+		Shape.Circle(r) => hit(1, r*r*3)
+		Shape.Rect(w, h) => hit(2, w*h)
+		Shape.Empty => hit(3, 0)
 	}
 }
 
 func f(n int, ok bool) (r int, err error) {
 	defer func() { hit(4, 0) }()
 	l := hit(5, Level(n%3))
-	x := match l { Low => hit(6, 1), Mid => hit(7, 2), High => hit(8, 3) }
+	x := match l { Level.Low => hit(6, 1), Level.Mid => hit(7, 2), Level.High => hit(8, 3) }
 	s := match n {
 		0 => hit(9, Shape.Empty)
 		1, 2 if ok => hit(10, Shape.Circle(n))
@@ -386,23 +386,23 @@ func f(n int, ok bool) (r int, err error) {
 	}
 	hit(14, s.Area())
 	match s {
-		Circle(r) if hit(15, r) > 1 => { hit(16, r) }
-		Circle(_) => {
+		Shape.Circle(r) if hit(15, r) > 1 => { hit(16, r) }
+		Shape.Circle(_) => {
 			hit(17, 0)
 			if ok {
 				hit(18, 0)
 			}
 			hit(19, 0)
 		}
-		Rect(w, h) if w > 2 && h == 1 => hit(20, 0)
-		Rect(_, h) if h == 1 => {
+		Shape.Rect(w, h) if w > 2 && h == 1 => hit(20, 0)
+		Shape.Rect(_, h) if h == 1 => {
 			hit(21, 0)
 		}
-		Rect => {}
-		Empty => hit(22, 0)
+		Shape.Rect => {}
+		Shape.Empty => hit(22, 0)
 	}
 	hit(23, 0)
-	for i := match ok { true => hit(24, 0), false => hit(25, 1) }; i < (match l { Low => hit(26, 1), _ => hit(27, 2) }); i++ {
+	for i := match ok { true => hit(24, 0), false => hit(25, 1) }; i < (match l { Level.Low => hit(26, 1), _ => hit(27, 2) }); i++ {
 		hit(28, 0)
 		match i {
 			0 => { hit(29, 0); continue }
@@ -421,18 +421,18 @@ func f(n int, ok bool) (r int, err error) {
 		false => func() int { return hit(36, 3) }
 	}
 	use(g(), g(), match x { 1 => if ok { hit(37, 1) } else { hit(38, 2) }, 2 => hit(39, 2), _ => hit(40, 0) })
-	if (match l { Low => hit(41, true), _ => hit(42, false) }) {
+	if (match l { Level.Low => hit(41, true), _ => hit(42, false) }) {
 		hit(43, 0)
 	} else if n > 4 {
 		hit(44, 0)
 	}
-	switch match s { Circle(r) => hit(45, r), Rect(w, _) => hit(46, w), Empty => hit(47, 0) } {
+	switch match s { Shape.Circle(r) => hit(45, r), Shape.Rect(w, _) => hit(46, w), Shape.Empty => hit(47, 0) } {
 	case 0:
 		hit(48, 0)
 	}
 	match n { 1 => panicking(hit(49, 1)), 3 => { return hit(57, 1), nil }, _ => {} }
 	return match l {
-		Low => hit(50, 4)
+		Level.Low => hit(50, 4)
 		_ if ok => hit(51, 5)
 		_ => match n { 1 => hit(52, 5), _ => hit(53, 6) }
 	}, nil
@@ -456,8 +456,8 @@ enum Level { Low, Mid, High }
 func f(n int, ok bool) (r int, err error) {
 	l := hit(1, Level(n%3))
 	x := match l {
-		Low => { return hit(2, 1) }
-		Mid => {
+		Level.Low => { return hit(2, 1) }
+		Level.Mid => {
 			hit(3, 0)
 			if ok {
 				return hit(4, 2)
@@ -465,7 +465,7 @@ func f(n int, ok bool) (r int, err error) {
 			hit(5, 0)
 			return hit(6, 3)
 		}
-		High => { if ok { return hit(7, 4) } else { hit(8, 0) }; return hit(9, 5) }
+		Level.High => { if ok { return hit(7, 4) } else { hit(8, 0) }; return hit(9, 5) }
 	}
 	hit(10, 0)
 	y := hit(11, 1) + match x {
@@ -480,15 +480,15 @@ func f(n int, ok bool) (r int, err error) {
 		3 => { hit(20, 0); return odd(hit(21, n+x))? hit(22, "b") }
 		_ => match ok { true => { hit(23, 0); return hit(24, 3) }, _ => hit(25, 4) }
 	}
-	for i := 0; i < (match l { Low => { hit(26, 0); return 1 }, _ => { return hit(27, 2) } }); i++ {
+	for i := 0; i < (match l { Level.Low => { hit(26, 0); return 1 }, _ => { return hit(27, 2) } }); i++ {
 		hit(28, 0)
 	}
-	if (match l { Low => { return hit(29, true) }, _ => { if ok { return hit(30, false) }; return hit(31, true) } }) {
+	if (match l { Level.Low => { return hit(29, true) }, _ => { if ok { return hit(30, false) }; return hit(31, true) } }) {
 		hit(32, 0)
 	}
 	each := (a int) => match a { 1 => { return hit(33, 1) }, _ => { hit(34, 0); return 2 } }
 	hit(35, each(1) + each(2) + each(3))
-	return match l { Low => { if ok { return hit(36, 1) }; return hit(37, 2) }, _ => { return hit(38, y) } }, nil
+	return match l { Level.Low => { if ok { return hit(36, 1) }; return hit(37, 2) }, _ => { return hit(38, y) } }, nil
 }
 
 var top = match use() { 1 => { hit(39, 0); return 1 }, _ => { return hit(40, 2) } }
@@ -558,8 +558,8 @@ func f(n int, ok bool) (int, error) {
 	defer () => { hit(24, 0) }()
 	go () => {}()
 	l := if ok { Level.Low } else { Level.High }
-	h := match l { Low => (x int) => hit(25, x), High => x => { return hit(26, x) } }
-	do(() => match l { Low => use(hit(27, 1)), High => { hit(28, 0) } })
+	h := match l { Level.Low => (x int) => hit(25, x), Level.High => x => { return hit(26, x) } }
+	do(() => match l { Level.Low => use(hit(27, 1)), Level.High => { hit(28, 0) } })
 	hit(29, ops["neg"](1) + ops["abs"](n-2) + add(1, 2))
 	each(xs, _ => hit(30, 0)); if ok { return hit(31, h(r)), nil }
 	return func() int { return hit(32, 1) }() + h(hit(33, 1)), nil

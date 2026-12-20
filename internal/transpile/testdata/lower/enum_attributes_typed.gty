@@ -57,9 +57,9 @@ func use(p Perm, r Role) string {
 		return text.Sprint(p, r)
 	}
 	return match p {
-		None       => "none",
-		Read, Exec => "one",
-		All if r is Admin => "all",
+		Perm.None       => "none",
+		Perm.Read, Perm.Exec => "one",
+		Perm.All if r is Role.Admin => "all",
 		_          => $"{p}",
 	}
 }

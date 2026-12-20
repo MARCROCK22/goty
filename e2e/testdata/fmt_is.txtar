@@ -12,16 +12,16 @@ enum Shape { Circle(r float64), Rect(w, h float64), Empty }
 enum Option[T any] { Some(value T), None }
 
 func a(s Shape,o Option[Shape], f func() (Option[int], error)) (bool, error) {
-	if (s is  Circle( r )&&r>2) { return true, nil }
-	for o is Some(Rect(w,h)) && w>h||o is None { o=Option.None }
-	if f()?  is Some(n) && n > 1 { return false, nil }
-	ok := s is Rect(w float64,_)&&w>1
-	if s is Empty {  // nothing
-		return ok&&s is Circle, nil
+	if (s is  Shape.Circle( r )&&r>2) { return true, nil }
+	for o is Option.Some(Shape.Rect(w,h)) && w>h||o is Option.None { o=Option.None }
+	if f()?  is Option.Some(n) && n > 1 { return false, nil }
+	ok := s is Shape.Rect(w float64,_)&&w>1
+	if s is Shape.Empty {  // nothing
+		return ok&&s is Shape.Circle, nil
 	}
-	return s is Circle(r) &&
+	return s is Shape.Circle(r) &&
 	r > 1 &&
-	o is Some(_), nil
+	o is Option.Some(_), nil
 }
 -- want/stdout --
 m.gty
@@ -33,20 +33,20 @@ enum Shape { Circle(r float64); Rect(w, h float64); Empty }
 enum Option[T any] { Some(value T); None }
 
 func a(s Shape, o Option[Shape], f func() (Option[int], error)) (bool, error) {
-	if s is Circle(r float64) && r > 2 {
+	if s is Shape.Circle(r float64) && r > 2 {
 		return true, nil
 	}
-	for o is Some(Rect(w, h float64)) && w > h || o is None {
+	for o is Option.Some(Shape.Rect(w, h float64)) && w > h || o is Option.None {
 		o = Option[Shape].None
 	}
-	if f()? is Some(n int) && n > 1 {
+	if f()? is Option.Some(n int) && n > 1 {
 		return false, nil
 	}
-	ok := s is Rect(w float64, _) && w > 1
-	if s is Empty { // nothing
-		return ok && s is Circle, nil
+	ok := s is Shape.Rect(w float64, _) && w > 1
+	if s is Shape.Empty { // nothing
+		return ok && s is Shape.Circle, nil
 	}
-	return s is Circle(r float64) &&
+	return s is Shape.Circle(r float64) &&
 		r > 1 &&
-		o is Some(_), nil
+		o is Option.Some(_), nil
 }

@@ -18,8 +18,8 @@ type Row map[string]string
 
 func (q Query) Run(table []Row) []Row {
 	var found []Row = match q {
-		All => table,
-		Where(field, value string) => {
+		Query.All => table,
+		Query.Where(field, value string) => {
 			var rows []Row
 			for _, r := range table {
 				if r[field] == value {
@@ -28,11 +28,11 @@ func (q Query) Run(table []Row) []Row {
 			}
 			return rows
 		},
-		Limit(query Query, n int) => {
+		Query.Limit(query Query, n int) => {
 			rows := query.Run(table)
 			return rows[:min(n, len(rows))]
 		},
-		Not(query Query) => {
+		Query.Not(query Query) => {
 			no := map[string]bool{}
 			for _, r := range query.Run(table) {
 				no[r["name"]] = true

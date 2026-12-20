@@ -382,7 +382,7 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 // The expression is the context. It begins with a name, a literal, "func" or
 // "if", so that anything else after the "?" goes on with the expression that
 // the call is in, as after any operand: f()?.x, f()? + 1, f()?[i]. The operator "is"
-// does too, as in f()? is Circle: see startsIs.
+// does too, as in f()? is Shape.Circle: see startsIs.
 //
 // What begins with "func" is a function literal. The conversion func() string(x)
 // cannot be there, because go/printer writes it as (func() string)(x), which would go
@@ -448,7 +448,7 @@ func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>"
 //
 // it looks for the arms.
 //
-// In match is Circle, and in match in list, it is a variable.
+// In match is Shape.Circle, and in match in list, it is a variable.
 func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false

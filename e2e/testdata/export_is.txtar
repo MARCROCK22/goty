@@ -18,14 +18,14 @@ enum Shape {
 enum Level { Debug, Info, Warn }
 
 // IsSquare reports whether the sides are equal.
-func (s Shape) IsSquare() bool { return s is Rect(w, h) && w == h }
+func (s Shape) IsSquare() bool { return s is Shape.Rect(w, h) && w == h }
 
 // Area is the area.
 func (s Shape) Area() float64 {
-	if s is Circle(r) {
+	if s is Shape.Circle(r) {
 		return 3 * r * r // more or less
 	}
-	if s is Rect(w, h) && w > 0 {
+	if s is Shape.Rect(w, h) && w > 0 {
 		return w * h
 	}
 	return 0
@@ -34,12 +34,12 @@ func (s Shape) Area() float64 {
 // Print prints the circles.
 func Print(list []Shape, l Level) {
 	for _, s := range list {
-		if l is Debug || s is Empty {
+		if l is Level.Debug || s is Shape.Empty {
 			continue
 		}
-		if s is Circle(_) && l is Warn {
+		if s is Shape.Circle(_) && l is Level.Warn {
 			println("circle")
-		} else if s is Rect(w, _) && l is Info {
+		} else if s is Shape.Rect(w, _) && l is Level.Info {
 			println("rect", w)
 		} else {
 			println("other")

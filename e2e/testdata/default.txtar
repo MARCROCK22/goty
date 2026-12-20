@@ -55,7 +55,7 @@ func (s *Server) Log(message string, level Level = Level.Debug, sep rune = '|', 
 
 // Times returns s some times.
 func (s Shape) Times(n int = 2, sep string = ",") string {
-	return strings.Repeat(fmt.Sprint(match s { Circle(r) => r, Empty => 0 })+sep, n)
+	return strings.Repeat(fmt.Sprint(match s { Shape.Circle(r) => r, Shape.Empty => 0 })+sep, n)
 }
 
 // Next returns the level after l.

@@ -54,9 +54,9 @@ enum Step {
 
 func (s Step) String() string {
 	return match s {
-		Read(path) => $"read {path:q}"
-		Wait(n) => $"wait {n:02d}s"
-		Done => "done"
+		Step.Read(path) => $"read {path:q}"
+		Step.Wait(n) => $"wait {n:02d}s"
+		Step.Done => "done"
 	}
 }
 

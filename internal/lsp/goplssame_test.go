@@ -28,12 +28,12 @@ func TestGoplsSame(t *testing.T) {
 	features := []struct{ name, decl, stmt string }{
 		{"enum", "enum zzShape {\n\tZZCircle(r float64)\n\tZZEmpty\n}\n", "zzv := zzShape.ZZEmpty\n\t_ = zzv"},
 		{"plain enum", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := zzLevel.ZZInfo\n\t_ = zzv"},
-		{"match", "enum zzLevel { ZZDebug, ZZInfo }\n\nfunc zzf(l zzLevel) int { return match l { ZZDebug => 1, ZZInfo => 2 } }\n",
-			"zzv := match zzLevel.ZZInfo { ZZDebug => \"a\", _ => \"b\" }\n\t_ = zzv"},
+		{"match", "enum zzLevel { ZZDebug, ZZInfo }\n\nfunc zzf(l zzLevel) int { return match l { zzLevel.ZZDebug => 1, zzLevel.ZZInfo => 2 } }\n",
+			"zzv := match zzLevel.ZZInfo { zzLevel.ZZDebug => \"a\", _ => \"b\" }\n\t_ = zzv"},
 		{"match with blocks", "enum zzShape {\n\tZZCircle(r float64)\n\tZZEmpty\n}\n",
-			"var zzx float64 = match zzShape.ZZEmpty {\n\t\tZZCircle(zzr) => zzr,\n\t\tZZEmpty => {\n\t\t\treturn 1\n\t\t},\n\t}\n\t_ = zzx"},
+			"var zzx float64 = match zzShape.ZZEmpty {\n\t\tzzShape.ZZCircle(zzr) => zzr,\n\t\tzzShape.ZZEmpty => {\n\t\t\treturn 1\n\t\t},\n\t}\n\t_ = zzx"},
 		{"match statement", "enum zzShape {\n\tZZCircle(r float64)\n\tZZEmpty\n}\n",
-			"match zzShape.ZZEmpty {\n\t\tZZCircle(zzr) => show(zzr),\n\t\tZZEmpty => {},\n\t}"},
+			"match zzShape.ZZEmpty {\n\t\tzzShape.ZZCircle(zzr) => show(zzr),\n\t\tzzShape.ZZEmpty => {},\n\t}"},
 		{"if", "var zzn = if len(\"a\") > 1 { 1 } else { 2 }\n", "zzv := if n > 1 { \"a\" } else { \"b\" }\n\t_ = zzv"},
 		{"lambda", "var zzf func(int) int = (zza) => zza + 1\n", "var zzg func(string) bool = (zza) => zza == \"\"\n\t_ = zzg"},
 		{"lambda with block", "var zzf func(int) int = (zza) => {\n\treturn zza + 1\n}\n", "var zzg func(string) bool = (zza) => {\n\t\tzzb := zza\n\t\treturn zzb == \"\"\n\t}\n\t_ = zzg"},
@@ -51,7 +51,7 @@ func TestGoplsSame(t *testing.T) {
 		{"names of Go", "", "_, _ = p.Move(dy: n, dx: 1)"},
 		{"names of data", "enum zzShape { ZZRect(zzw, zzh float64), ZZEmpty }\n", "zzv := zzShape.ZZRect(zzh: 1, zzw: 2)\n\t_ = zzv"},
 		// Unfinished code.
-		{"match without a value", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match zzLevel.ZZInfo {\n\t\tZZDebug => ,\n\t}\n\t_ = zzv"},
+		{"match without a value", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match zzLevel.ZZInfo {\n\t\tzzLevel.ZZDebug => ,\n\t}\n\t_ = zzv"},
 		{"match without arms", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match zzLevel.ZZInfo {}\n\t_ = zzv"},
 		{"if without else", "", "zzv := if n > 0 { 1 }\n\t_ = zzv"},
 		{"if without a value", "", "zzv := if n > 0 { 1 } else {}\n\t_ = zzv"},
@@ -68,13 +68,13 @@ func TestGoplsSame(t *testing.T) {
 	}
 	// What goes around the cursor, with Go that means the same for it.
 	around := []struct{ name, decl, goty, plain string }{
-		{"block of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "match zzLevel.ZZInfo {\n\t\tZZDebug => {\n\t\t\tHERE\n\t\t},\n\t\tZZInfo => {},\n\t}", "{\n\t\t{\n\t\t\tHERE\n\t\t}\n\t}"},
+		{"block of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "match zzLevel.ZZInfo {\n\t\tzzLevel.ZZDebug => {\n\t\t\tHERE\n\t\t},\n\t\tzzLevel.ZZInfo => {},\n\t}", "{\n\t\t{\n\t\t\tHERE\n\t\t}\n\t}"},
 		{"block of a lambda", "", "zzf := func(f func()) {}\n\tzzf(() => {\n\t\t\tHERE\n\t})", "zzf := func(f func()) {}\n\tzzf(func() {\n\t\t\tHERE\n\t})"},
 	}
 	values := []struct{ name, decl, goty, plain string }{
-		{"arm of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "var zzv any = match zzLevel.ZZInfo {\n\t\tZZDebug => HERE,\n\t\tZZInfo => nil,\n\t}\n\t_ = zzv", ""},
-		{"last arm of a match", "enum zzShape { ZZCircle(zzr float64), ZZEmpty }\n", "var zzv any = match zzShape.ZZEmpty {\n\t\tZZCircle(zzr) => zzr,\n\t\tZZEmpty => HERE\n\t}\n\t_ = zzv", ""},
-		{"value of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match HERE {\n\t\tZZDebug => 1,\n\t\t_ => 2,\n\t}\n\t_ = zzv", ""},
+		{"arm of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "var zzv any = match zzLevel.ZZInfo {\n\t\tzzLevel.ZZDebug => HERE,\n\t\tzzLevel.ZZInfo => nil,\n\t}\n\t_ = zzv", ""},
+		{"last arm of a match", "enum zzShape { ZZCircle(zzr float64), ZZEmpty }\n", "var zzv any = match zzShape.ZZEmpty {\n\t\tzzShape.ZZCircle(zzr) => zzr,\n\t\tzzShape.ZZEmpty => HERE\n\t}\n\t_ = zzv", ""},
+		{"value of a match", "enum zzLevel { ZZDebug, ZZInfo }\n", "zzv := match HERE {\n\t\tzzLevel.ZZDebug => 1,\n\t\t_ => 2,\n\t}\n\t_ = zzv", ""},
 		{"branch of an if", "", "var zzv any = if n > 0 { HERE } else { nil }\n\t_ = zzv", ""},
 		{"else of an if", "", "var zzv any = if n > 0 { nil } else { HERE }\n\t_ = zzv", ""},
 		{"condition of an if", "", "var zzv any = if HERE { nil } else { 1 }\n\t_ = zzv", ""},

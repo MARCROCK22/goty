@@ -393,9 +393,9 @@ enum Op[T any] { So(v T), No }
 @[flag, json]
 enum Fl uint8 { X, Y = 8, XY = Fl.X | Fl.Y @[json: "xy"], Z }
 
-func (s Sh) Size() int { return match s { Ci(r) => r, Re(w, h) => w * h, Em => 0, nil => 9 } }
+func (s Sh) Size() int { return match s { Sh.Ci(r) => r, Sh.Re(w, h) => w * h, Sh.Em => 0, nil => 9 } }
 
-func (o Op[T]) Or(def T) T { return match o { So(v) => v, No => def } }
+func (o Op[T]) Or(def T) T { return match o { Op.So(v) => v, Op.No => def } }
 
 // l, fl and sh are calls that leave a trace. Sometimes they return a value that no
 // variant has.
@@ -733,19 +733,19 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	switch g.IntN(5) {
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
-		pattern = []string{"A", "L.C", "B"}[g.IntN(3)]
+		pattern = []string{"L.A", "L.C", "L.B"}[g.IntN(3)]
 	case 4:
 		subject = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1))
-		pattern = []string{"X", "Fl.XY", "Z"}[g.IntN(3)]
+		pattern = []string{"Fl.X", "Fl.XY", "Fl.Z"}[g.IntN(3)]
 	case 1:
 		subject = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1))
-		pattern = []string{"Ci(%)", "Sh.Re(%, %)", "Re(1, %)", "Em", "Sh.Em"}[g.IntN(5)]
+		pattern = []string{"Sh.Ci(%)", "Sh.Re(%, %)", "Sh.Re(1, %)", "Sh.Em"}[g.IntN(4)]
 	case 2:
 		subject = pick[string](g,
 			2, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
 			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) },
 			g.ifTry(1), func() string { return fmt.Sprintf("opErr(%d, %s)?", g.call(), g.int(d-1)) })
-		pattern = []string{"So(%)", "Op[int].No", "No", "So(2)"}[g.IntN(4)]
+		pattern = []string{"Op.So(%)", "Op[int].No", "Op.No", "Op.So(2)"}[g.IntN(4)]
 	case 3:
 		subject = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1))
 		list := g.nested()
@@ -822,20 +822,20 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	case 1:
 		subject, patterns = g.boolUnary(d-1), []string{"true", "false"}
 	case 2:
-		subject, patterns = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1)), []string{"A", "B", "L.C"}
+		subject, patterns = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1)), []string{"L.A", "L.B", "L.C"}
 	case 3:
-		subject, patterns = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)), []string{"Ci(%)", "Sh.Re(%, %)", "Em"}
+		subject, patterns = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)), []string{"Sh.Ci(%)", "Sh.Re(%, %)", "Sh.Em"}
 		if g.IntN(2) == 0 {
 			patterns = append(patterns, "nil")
 		}
 	case 4:
 		subject, patterns = pick[string](g,
 			1, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
-			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) }), []string{"So(%)", "No"}
+			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) }), []string{"Op.So(%)", "Op.No"}
 	case 5:
 		subject, patterns, inOrder = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1)), g.nested(), true
 	case 6:
-		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"X", "Fl.Y", "Fl.Y | Fl.Z", "XY"}, true
+		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"Fl.X", "Fl.Y", "Fl.Y | Fl.Z", "Fl.XY"}, true
 	}
 	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
 
@@ -960,22 +960,22 @@ func (g *generator) nested() []string {
 		return chosen
 	}
 	groups := [][]string{
-		some("Pr(A, Ci(%))", "Pr(@, Ci(1))", "Pr(B, @)", "Pr(@, nil)", "Pr(@, Re(%, 0))", "Pr(L.C, Sh.Re(1, %))", "!Pr(@, @)"),
+		some("N.Pr(L.A, Sh.Ci(%))", "N.Pr(@, Sh.Ci(1))", "N.Pr(L.B, @)", "N.Pr(@, nil)", "N.Pr(@, Sh.Re(%, 0))", "N.Pr(L.C, Sh.Re(1, %))", "!N.Pr(@, @)"),
 		pick[[]string](g,
 			1, func() []string {
-				return some("Nx(So(Ci(0)))", "!Nx(So(Ci(%)))", "!Nx(Op.So(Re(%, %)))", "Nx(Op[Sh].No)", "Nx(So(nil))", "!Nx(So(Em))")
+				return some("N.Nx(Op.So(Sh.Ci(0)))", "!N.Nx(Op.So(Sh.Ci(%)))", "!N.Nx(Op.So(Sh.Re(%, %)))", "N.Nx(Op[Sh].No)", "N.Nx(Op.So(nil))", "!N.Nx(Op.So(Sh.Em))")
 			},
 			1, func() []string {
-				return some("Nx(So(Re(1, %)))", "Nx(nil)", "Nx(So(Em))", "Nx(So(Re(%, %)))", "!Nx(So(@))")
+				return some("N.Nx(Op.So(Sh.Re(1, %)))", "N.Nx(nil)", "N.Nx(Op.So(Sh.Em))", "N.Nx(Op.So(Sh.Re(%, %)))", "!N.Nx(Op.So(@))")
 			}),
 		pick[[]string](g,
-			1, func() []string { return some("Bo(true, 1)", "Bo(@, 2)", "!Bo(false, %)", "!Bo(true, %)") },
-			1, func() []string { return some("Bo(true, %)", "Bo(@, 1 + 2)", "!Bo(@, %)") }),
-		some("N.An(1)", "An(\"a\")", "An(L.B)", "An(nil)", "An(true)", "!An(@)"),
-		{"Ze"},
+			1, func() []string { return some("N.Bo(true, 1)", "N.Bo(@, 2)", "!N.Bo(false, %)", "!N.Bo(true, %)") },
+			1, func() []string { return some("N.Bo(true, %)", "N.Bo(@, 1 + 2)", "!N.Bo(@, %)") }),
+		some("N.An(1)", "N.An(\"a\")", "N.An(L.B)", "N.An(nil)", "N.An(true)", "!N.An(@)"),
+		{"N.Ze"},
 	}
-	if !slices.Contains(groups[1], "Nx(Op[Sh].No)") {
-		groups[1] = append(groups[1], "Nx(No)")
+	if !slices.Contains(groups[1], "N.Nx(Op[Sh].No)") {
+		groups[1] = append(groups[1], "N.Nx(Op.No)")
 	}
 	var all []string
 	for groups = slices.DeleteFunc(groups, func(g []string) bool { return g == nil }); len(groups) > 0; {

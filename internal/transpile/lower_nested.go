@@ -13,7 +13,7 @@ import (
 
 // Patterns in patterns. Each level is a switch statement in a case of another:
 //
-//	x := match o { Some(Circle(r)) => r, Some(_) => 1, None => 0 }
+//	x := match o { Option.Some(Shape.Circle(r)) => r, Option.Some(_) => 1, Option.None => 0 }
 //
 //	var x float64
 //	switch tmp1 := o.(type) {

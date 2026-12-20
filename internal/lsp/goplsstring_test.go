@@ -21,7 +21,7 @@ func (u user) String() string { return $"{u.name} ({u.age:3d})" }
 
 func show(u user, s Shape, sizes []int) string {
 	path := strings.ToUpper(u.name)
-	text := $"100% {path:q} of {strings.ToLower(u.name)}: {match s { Circle(r) => r, Empty => 0 }:.2f}"
+	text := $"100% {path:q} of {strings.ToLower(u.name)}: {match s { Shape.Circle(r) => r, Shape.Empty => 0 }:.2f}"
 	return text + $` + "`" + `{{ {u}
 		{sizes[0] + u.age:d} }}` + "`" + `
 }
@@ -88,7 +88,7 @@ var _ = more
 		{"{path|:q}", "```go\nvar path string\n```", "x.gty:12:path", nil},
 		{"{|path:q}", "```go\nvar path string\n```", "x.gty:12:path", nil},
 		{"{u.na|me}", "```go\nfield name string\n```", "x.gty:7:name", []string{"x.gty:12:name", "x.gty:13:name", "x.gty:7:name", "x.gty:9:name"}},
-		{"{ Cir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```", "x.gty:5:Circle", nil},
+		{"{ Shape.Cir|cle(r) =>", "```goty\nShape.Circle(r float64)\n```", "x.gty:5:Circle", nil},
 		{"=> |r,", "```go\nvar r float64\n```", "x.gty:13:r", []string{"x.gty:13:r", "x.gty:13:r"}},
 		{"|u}\n", "```go\nvar u user\n```", "x.gty:11:u", nil},
 		{"si|zes[0]", "```go\nvar sizes []int\n```", "x.gty:11:sizes", []string{"x.gty:11:sizes", "x.gty:15:sizes"}},
@@ -143,7 +143,7 @@ var _ = more
 	tokens := s.tokens(name, map[string]any{"uri": s.uri(name)})
 	for line, want := range map[string][]string{
 		"9":  {"9:func:keyword", "9:u:parameter", "9:user:type", "9:String:method", "9:string:type", "9:return:keyword", "9:$\":string", "9:u:parameter", "9:name:property", "9: (:string", "9:u:parameter", "9:age:property", "9:)\":string"},
-		"13": {"13:text:variable", "13::=:operator", "13:$\"100% :string", "13:path:variable", "13: of :string", "13:strings:namespace", "13:ToLower:function", "13:u:parameter", "13:name:property", "13:: :string", "13:s:parameter", "13:Circle:type", "13:r:variable", "13:r:variable", "13:Empty:type", "13:0:number", "13:\":string"},
+		"13": {"13:text:variable", "13::=:operator", "13:$\"100% :string", "13:path:variable", "13: of :string", "13:strings:namespace", "13:ToLower:function", "13:u:parameter", "13:name:property", "13:: :string", "13:s:parameter", "13:Shape:type", "13:Circle:type", "13:r:variable", "13:r:variable", "13:Shape:type", "13:Empty:type", "13:0:number", "13:\":string"},
 		"14": {"14:return:keyword", "14:text:variable", "14:+:operator", "14:$`{{ :string", "14:u:parameter"},
 		"15": {"15:\t\t:string", "15:sizes:parameter", "15:0:number", "15:+:operator", "15:u:parameter", "15:age:property", "15: }}`:string"},
 	} {
@@ -163,7 +163,7 @@ var _ = more
 		{"{strings.ToU(path)}", "{strings.ToU|(", "ToUpper", []string{"x.gty:13:ToU: undefined: strings.ToU"}},
 		{"{pat", "{pat|", "path", []string{"x.gty:13:: expected '}' after a value in a string, found of"}},
 		{"{path", "{pa|th", "path", []string{"x.gty:13:: expected '}' after a value in a string, found of"}},
-		{"{match s { }}{path}", "{match s { |}}", "Circle", []string{"x.gty:13:match s: match is not exhaustive: missing Circle, Empty"}},
+		{"{match s { }}{path}", "{match s { |}}", "Shape.Circle", []string{"x.gty:13:match s: match is not exhaustive: missing Shape.Circle, Shape.Empty"}},
 		{"{path:d}", "{pa|th:d}", "path", []string{"x.gty:13:{path:d}: fmt.Sprintf format %d has arg path of wrong type string"}},
 		{"{path:dd}", "{pa|th:dd}", "path", []string{"x.gty:13:: the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d"}},
 		{"{paht}", "{pa|ht}", "path", []string{"x.gty:12:path: declared and not used: path", "x.gty:13:paht: undefined: paht"}},

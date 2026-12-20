@@ -17,15 +17,15 @@ enum Shape { Circle(r float64), Empty }
 
 func name(l Level) string {
 	return match l {
-		Low => "low"
-		High => "high"
+		Level.Low => "low"
+		Level.High => "high"
 	}
 }
 
 func area(s Shape) float64 {
 	return match s {
-		Circle(r) => r
-		Empty => 0
+		Shape.Circle(r) => r
+		Shape.Empty => 0
 	}
 }
 
@@ -38,8 +38,8 @@ func main() {
 	try(func() { area(nil) })
 	var m map[string]int
 	match Level.High {
-		Low => {}
-		High => {
+		Level.Low => {}
+		Level.High => {
 			fmt.Println("high")
 		}
 	}

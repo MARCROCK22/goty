@@ -10,7 +10,7 @@ package main
 
 enum Box[T any] { Full(v T), None }
 
-func get[T any](b Box[T], BoxFull T) T { return match b { Full(v) => v, None => BoxFull } }
+func get[T any](b Box[T], BoxFull T) T { return match b { Box.Full(v) => v, Box.None => BoxFull } }
 
 func main() { println(get(Box.Full(2), 3)) }
 -- want/stderr --

@@ -14,11 +14,11 @@ func parse(t *testing.T, line string) Command {
 
 func TestParse(t *testing.T) {
 	// The variables of the pattern are for the rest of the condition.
-	assert parse(t, "move 3 -4") is Move(x, y int) && x == 3 && y == -4
-	assert parse(t, "pen red 2") is Pen(Red, 2)
-	assert parse(t, "pen blue") is Pen(color Color, width int) && color != Color.Red && width == 1
-	assert parse(t, "undo") is Undo
-	assert !(parse(t, "undo") is Move(_, _))
+	assert parse(t, "move 3 -4") is Command.Move(x, y int) && x == 3 && y == -4
+	assert parse(t, "pen red 2") is Command.Pen(Color.Red, 2)
+	assert parse(t, "pen blue") is Command.Pen(color Color, width int) && color != Color.Red && width == 1
+	assert parse(t, "undo") is Command.Undo
+	assert !(parse(t, "undo") is Command.Move(_, _))
 
 	// This would fail, and say what there is in its place:
 	//

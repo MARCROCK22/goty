@@ -17,8 +17,8 @@ enum Level int { Low, High }
 
 func (l Level) Next() Level {
 	return match l {
-		Low  => Level.High,
-		High => Level.Low,
+		Level.Low  => Level.High,
+		Level.High => Level.Low,
 	}
 }
 
@@ -31,9 +31,9 @@ enum Shape {
 
 func Area(s Shape) float64 {
 	return match s {
-		Circle(r float64)  => math.Pi * r * r,
-		Rect(w, h float64) => w * h,
-		Empty              => 0,
+		Shape.Circle(r float64)  => math.Pi * r * r,
+		Shape.Rect(w, h float64) => w * h,
+		Shape.Empty              => 0,
 	}
 }
 

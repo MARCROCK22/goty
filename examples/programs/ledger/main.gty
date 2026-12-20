@@ -55,20 +55,20 @@ func (l *Ledger) take(account string, cents int) error {
 
 func (l *Ledger) Apply(m Movement) error {
 	l.history = append(l.history, match m {
-		Deposit(account string, cents int) => {
+		Movement.Deposit(account string, cents int) => {
 			l.balance[account] += cents
 			return $"{account} gets {money(cents)}"
 		},
-		Withdraw(account string, cents int) => {
+		Movement.Withdraw(account string, cents int) => {
 			l.take(account, cents)? $"{account} cannot take {money(cents)}"
 			return $"{account} takes {money(cents)}"
 		},
-		Transfer(from, to string, _) if from == to => {
+		Movement.Transfer(from, to string, _) if from == to => {
 			// A return gives the value of the arm, and a ? leaves the function.
 			errors.New("a transfer to itself")?
 			return ""
 		},
-		Transfer(from, to string, cents int) => {
+		Movement.Transfer(from, to string, cents int) => {
 			l.take(from, cents)? $"{from} cannot give {money(cents)} to {to}"
 			l.balance[to] += cents
 			return $"{from} gives {money(cents)} to {to}"

@@ -17,11 +17,11 @@ enum Token {
 
 func (t Token) String() string {
 	return match t {
-		Number(v float64) => $"{v}",
-		Text(v string)    => $"{v:q}",
-		Name(v string)    => v,
-		Symbol(v string)  => v,
-		End               => "the end",
+		Token.Number(v float64) => $"{v}",
+		Token.Text(v string)    => $"{v:q}",
+		Token.Name(v string)    => v,
+		Token.Symbol(v string)  => v,
+		Token.End               => "the end",
 	}
 }
 

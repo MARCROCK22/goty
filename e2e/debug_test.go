@@ -94,12 +94,12 @@ enum Shape {
 
 func area(s Shape) int {
 	size := match s {
-		Circle(r) =>
+		Shape.Circle(r) =>
 			3 * r * r
-		Rect(w, h) if w == h => w * w
-		Rect(w, h) =>
+		Shape.Rect(w, h) if w == h => w * w
+		Shape.Rect(w, h) =>
 			w * h
-		Empty => 0
+		Shape.Empty => 0
 	}
 	match size {
 		0 => println("empty")
@@ -137,7 +137,7 @@ enum Shape {
 
 func area(s Shape) int {
 	size := match s {
-		Circle(r) => {
+		Shape.Circle(r) => {
 			d := r * 2
 			if d > 3 {
 				return d
@@ -145,12 +145,12 @@ func area(s Shape) int {
 			println(d)
 			return 3 * d
 		}
-		Rect(w, h) => {
+		Shape.Rect(w, h) => {
 			n := w * h
 			defer println(n)
 			return n + 1
 		}
-		Empty => 0
+		Shape.Empty => 0
 	}
 	println(size)
 	return size
@@ -187,17 +187,17 @@ enum Option {
 
 func area(o Option) int {
 	size := match o {
-		Some(Circle(r)) =>
+		Option.Some(Shape.Circle(r)) =>
 			3 * r * r
-		Some(Rect(w, h)) if w == h => w * w
-		Some(Rect(w, h)) =>
+		Option.Some(Shape.Rect(w, h)) if w == h => w * w
+		Option.Some(Shape.Rect(w, h)) =>
 			w * h
-		Some(Empty) => 0
-		None => -1
+		Option.Some(Shape.Empty) => 0
+		Option.None => -1
 	}
 	match o {
-		Some(Circle(1)) => println("one")
-		Some(Circle(r)) => {
+		Option.Some(Shape.Circle(1)) => println("one")
+		Option.Some(Shape.Circle(r)) => {
 			r++
 			println(r)
 		}
@@ -229,18 +229,18 @@ enum Shape {
 }
 
 func area(s Shape, n int) int {
-	if s is Circle(r) && r > n {
+	if s is Shape.Circle(r) && r > n {
 		return 3 * r * r
-	} else if s is Rect(w, h) {
+	} else if s is Shape.Rect(w, h) {
 		println(w)
 		return w * h
 	}
-	for s is Circle(r) {
+	for s is Shape.Circle(r) {
 		r--
 		s = Shape.Circle(r)
-		if s is Circle(0) { s = Shape.Empty }
+		if s is Shape.Circle(0) { s = Shape.Empty }
 	}
-	big := s is Circle(r) &&
+	big := s is Shape.Circle(r) &&
 		r > 1
 	return if big { 1 } else { 0 }
 }
@@ -313,7 +313,7 @@ func Test(t *testing.T) {
 	assert double(n) == 4 && double(n+1) == 6
 	assert n > 5 ||
 		double(n) == 4
-	assert s is Circle(r) &&
+	assert s is Shape.Circle(r) &&
 		r == 3
 	n++
 	assert double(n) == 5, $"n is {n}"

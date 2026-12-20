@@ -19,15 +19,15 @@ import "example.com/m/level"
 enum Shape { Circle(r float64), Empty }
 
 func a(s Shape, n int, x any, l level.Level, p *Shape) {
-	_ = n is Circle(r)
+	_ = n is Shape.Circle(r)
 	_ = s is Square
 	_ = l is level.Default
 	_ = s is nil
 	_ = s is other
-	_ = p is Circle
+	_ = p is Shape.Circle
 	_ = s is level.Level.Info
 	_ = l is 1
-	const c = l is Info
+	const c = l is level.Level.Info
 }
 -- want/stderr --
 # example.com/m

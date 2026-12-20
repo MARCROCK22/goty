@@ -131,7 +131,7 @@ func data(n *int) []Shape {
 	_ = Pair.Both(right: 1, left: "a")
 	_ = Pair[string, int].Both("b", right: draw(y: 1, x: 2))
 	_ = match s {
-		Rect(w, h) => w * h,
+		Shape.Rect(w, h) => w * h,
 		_ => 0,
 	}
 	return []Shape{

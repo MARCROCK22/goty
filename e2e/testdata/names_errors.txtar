@@ -33,7 +33,7 @@ func calls(d Doer, f func(host string), s Shape) {
 	_ = string(s: "a")
 	_ = Shape.Rect(1, d: 2)
 	_ = Shape.Rect(h: 2)
-	_ = match s { Rect(w: w, h: h) => w, Dot => 0 }
+	_ = match s { Shape.Rect(w: w, h: h) => w, Shape.Dot => 0 }
 }
 -- want/stderr --
 # example.com/m

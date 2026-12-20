@@ -25,17 +25,17 @@ func find(n int) (Option[int], error) {
 }
 
 func Use(o Option[Option[int]], l Level, s *struct { o Option[int] }) (int, error) {
-	if o is Some(Some(n)) && n > 1 && l is Low {
+	if o is Option.Some(Option.Some(n)) && n > 1 && l is Level.Low {
 		fmt.Printf("%s\n", n)
 	}
-	ok := l is Low || l is High
-	if s?.o is Some(n) && s?.o is Some(m) && ok {
+	ok := l is Level.Low || l is Level.High
+	if s?.o is Option.Some(n) && s?.o is Option.Some(m) && ok {
 		return n + m, nil
 	}
-	for find(1)? is Some(n) && n > 2 {
+	for find(1)? is Option.Some(n) && n > 2 {
 		return n, nil
 	}
-	if l is Low && l is Low {
+	if l is Level.Low && l is Level.Low {
 		return 1, nil
 	}
 	return 0, nil
