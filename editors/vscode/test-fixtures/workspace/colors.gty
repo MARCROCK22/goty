@@ -79,3 +79,10 @@ type server struct {
 }
 
 var small = server{Host: "a", Max: 2}
+
+func turns(m move, f figure, moves map[string]move) bool {
+	if m is Step(Point(by user), _) && by.name != "" {
+		return moves[by.name] is Stop
+	}
+	return f is figure.Blank || m is Step(of, count int) && count > 1 && of is Point
+}
