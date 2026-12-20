@@ -230,7 +230,9 @@ func (l *lowerer) unfinishedList(x, c code, n int, from, to token.Pos) (code, in
 	}
 	c = slices.Concat(c, x.repeat(), gen(" ==", l.offset(to)))
 	missing := &ast.BadExpr{From: to, To: to}
-	return append(c, l.afterBlanks(missing, slices.Concat(mark(l.offset(to)), gen(" ", l.offset(to)), x.repeat()))...), n + 1
+	// In parentheses, x is not the same expression for the checks of gopls.
+	value := slices.Concat(mark(l.offset(to)), gen(" (", l.offset(to)), x.repeat(), gen(")", l.offset(to)))
+	return append(c, l.afterBlanks(missing, value)...), n + 1
 }
 
 // inComparison returns c, the code for e, as an operand of a comparison.
@@ -299,6 +301,9 @@ func (l *lowerer) inline(list []comment) code {
 // statements that must run before.
 func (l *lowerer) inElements(e *ast.InExpr) code {
 	x, y := l.inOperands(e)
+	if _, isMissing := e.Y.(*ast.BadExpr); isMissing {
+		y = l.afterBlanks(e.Y, y)
+	}
 	info := l.types.Info
 	elem, under := types.Elements(info.TypeOf(e.Y))
 	switch under.(type) {
