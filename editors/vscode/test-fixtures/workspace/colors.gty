@@ -108,6 +108,8 @@ func opened(path string) (*server, error) {
 	case "a":
 		errdefer is(path)
 	}
+	errdefer (() => { s.next = nil })()
+	errdefer(is)(path)
 	return s, nil
 }
 

@@ -35,7 +35,7 @@
 				},
 				{
 					"comment": "A call for when the function returns an error: errdefer at the beginning of a statement, and the beginning of the call in its line",
-					"match": "(?<=^|[;{}:])[ \\t]*(errdefer)(?=[ \\t]+[\\p{L}_\\p{Nd}\"'`])",
+					"match": "(?<=^|[;{}:])[ \\t]*(errdefer)(?=[ \\t]+[\\p{L}_\\p{Nd}\"'`(])",
 					"captures": {
 						"1": {
 							"name": "keyword.control.errdefer.gty"

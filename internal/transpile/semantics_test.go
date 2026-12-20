@@ -1558,7 +1558,7 @@ func (g *generator) assert(p func(format string, args ...any)) {
 			return fmt.Sprintf("%s || b(%d, true)", g.boolUnary(2), g.call())
 		},
 	)
-	if strings.HasPrefix(cond, "<-") || cond[0] == '(' { // a send, and a call
+	if strings.HasPrefix(cond, "<-") { // a send
 		cond = "x == x && " + cond
 	}
 	switch s := "assert " + cond + message; where {
@@ -1597,13 +1597,12 @@ func (g *generator) logic(d int) string {
 
 // errdefer writes a call for when the function returns an error, with p.
 func (g *generator) errdefer(p func(format string, args ...any)) {
-	// call returns one of those that f returns that errdefer can be before: if it begins
-	// with "(", errdefer is the name of a function, and one that is generic has no type in
-	// the reference.
+	// call returns one of those that f returns that errdefer can be before: a generic
+	// function has no type in the reference.
 	call := func(f func() string) string {
 		for {
 			s := f()
-			if s[0] != '(' && !strings.HasPrefix(s, "dg(") && !strings.HasPrefix(s, "ng(") {
+			if !strings.HasPrefix(s, "dg(") && !strings.HasPrefix(s, "ng(") {
 				return s
 			}
 		}
@@ -1622,6 +1621,8 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 		1, func() string { p("errdefer %s.vs()", receiver()); return "" },
 		2, func() string { p("errdefer %s.ps(%s)", receiver(), g.int(1)); return "" },
 		1, func() string { p("errdefer s.p.ps(%s)", g.int(1)); return "" }, // s.p is nil
+		1, func() string { p("errdefer (func(x int) { say(x) })(%s)", g.int(1)); return "" },
+		1, func() string { p("errdefer (%s).ps(%s)", receiver(), g.int(1)); return "" },
 		1, func() string { p("errdefer S.vs(s, xs...)"); return "" },
 		4, func() string {
 			p("errdefer %s", call(func() string { return pick[string](g, 1, g.defaults(2), 1, g.named(2)) }))

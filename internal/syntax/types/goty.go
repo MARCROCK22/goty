@@ -381,6 +381,9 @@ func (info *openExpr) markDone(check *Checker) {
 // have different types.
 func (check *Checker) mismatchedBranches(info *openExpr) {
 	values := info.leaves(check, nil)
+	if len(values) == 0 {
+		return // an error was reported for each of them
+	}
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil && inner.lambda != nil && inner.typ == nil {
 			return // an error was reported for the lambda
@@ -460,6 +463,31 @@ func (check *Checker) canReturnError(at positioner, what string) {
 		}
 	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
 		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
+	}
+}
+
+// asGo checks s, a statement that begins with word, as the call that it is in Go, if
+// something is called word there. Otherwise, it returns false.
+func (check *Checker) asGo(ctxt stmtContext, s ast.Stmt, word string, call *ast.ExprStmt) bool {
+	if call == nil || check.lookup(word) == nil {
+		return false
+	}
+	if check.AsGo != nil {
+		check.AsGo[s] = true
+	}
+	check.stmt(ctxt, call)
+	return true
+}
+
+// noCall reports an error for the statement x, an errdefer whose operand is not a call.
+func (check *Checker) noCall(x ast.Expr) {
+	base := ast.CallOf("errdefer", x)
+	check.use(base.Args...)
+	operand := &ast.ParenExpr{Lparen: base.Lparen, X: x, Rparen: x.End() - 1} // only for its place
+	if _, isCall := ast.Unparen(base.Args[0]).(*ast.CallExpr); isCall && x == base {
+		check.error(operand, InvalidDefer, "expression in errdefer must not be parenthesized")
+	} else {
+		check.error(operand, InvalidDefer, "expression in errdefer must be function call")
 	}
 }
 

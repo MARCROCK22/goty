@@ -231,7 +231,7 @@ func (p *proxy) variantSignature(m message) any {
 
 // callAt returns the innermost call that has at in its parentheses, or nil.
 func callAt(file *ast.File, at token.Pos) (call *ast.CallExpr) {
-	ast.Inspect(file, func(n ast.Node) bool {
+	inspectCalls(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			if n.Lparen < at && at <= n.Rparen {

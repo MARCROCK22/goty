@@ -1,0 +1,48 @@
+# A call to something called errdefer is a statement as any other in the profile.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func errdefer(f func()) func() { return f }
+
+func Run() int {
+	n := 0
+	errdefer (() => { n++ })()
+	errdefer(() => { n++ })
+	assert (n == 1)
+	return n
+}
+-- assert.go --
+package m
+
+func assert(ok bool) {
+	if !ok {
+		panic("not ok")
+	}
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if n := Run(); n != 1 {
+		t.Error(n)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/assert.go:4.2,4.9 1 1
+example.com/m/assert.go:5.3,5.18 1 0
+example.com/m/m.gty:3.34,3.44 1 1
+example.com/m/m.gty:6.2,7.18 2 1
+example.com/m/m.gty:7.20,7.25 1 1
+example.com/m/m.gty:8.2,8.17 1 1
+example.com/m/m.gty:8.19,8.24 1 0
+example.com/m/m.gty:9.2,10.10 2 1

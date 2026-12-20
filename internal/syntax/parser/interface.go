@@ -120,6 +120,8 @@ func ParseFile(fset *token.FileSet, filename string, src any, mode Mode) (f *ast
 				Name:  new(ast.Ident),
 				Scope: ast.NewScope(nil),
 				Goty:  p.goty, // goty:
+
+				Unsure: p.unsure, // goty:
 			}
 		}
 

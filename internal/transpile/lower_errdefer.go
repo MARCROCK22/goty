@@ -38,7 +38,7 @@ func (l *lowerer) isErrdefer(s *ast.BadStmt) bool {
 func (l *lowerer) errdefers(body *ast.BlockStmt) (list []*ast.DeferStmt, all bool) {
 	direct := 0
 	for _, s := range body.List {
-		if s, ok := s.(*ast.DeferStmt); ok && s.OnError && !l.hoists[s.Call] {
+		if s, ok := s.(*ast.DeferStmt); ok && s.OnError && !l.hoists[s.Call] && l.asGo(s) == nil {
 			direct++
 		}
 	}
@@ -47,7 +47,7 @@ func (l *lowerer) errdefers(body *ast.BlockStmt) (list []*ast.DeferStmt, all boo
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
 		case *ast.DeferStmt:
-			if n.OnError {
+			if n.OnError && l.asGo(n) == nil {
 				list = append(list, n)
 			}
 		}
@@ -275,20 +275,37 @@ func (l *lowerer) onError(s *ast.DeferStmt) code {
 	return slices.Concat(head, l.withOperands(s.Call, values), end)
 }
 
-// inlined returns the statements of the function literal that call calls, if they can be
-// where the call is:
+// inlined returns the statements of the function literal or lambda that call calls, if
+// they can be where the call is:
 //
 //	errdefer func() { f.Close(); os.Remove(path) }()
 //
 // Otherwise, it returns nil. Where the statements are, recover would work, and it does not
 // in the functions that they call.
 func (l *lowerer) inlined(call *ast.CallExpr) code {
-	lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit)
-	if !ok || len(call.Args) > 0 || lit.Type.Params.NumFields() > 0 || lit.Type.Results.NumFields() > 0 || len(lit.Body.List) == 0 {
+	if len(call.Args) > 0 {
+		return nil
+	}
+	var body *ast.BlockStmt
+	var fn *function
+	switch f := ast.Unparen(call.Fun).(type) {
+	case *ast.FuncLit:
+		if f.Type.Params.NumFields() > 0 || f.Type.Results.NumFields() > 0 {
+			return nil
+		}
+		body, fn = f.Body, l.newFunction(f.Type, f.Body)
+	case *ast.LambdaExpr:
+		sig, _ := l.needTypes().TypeOf(f).(*types.Signature)
+		if sig == nil || sig.Params().Len() > 0 || sig.Results().Len() > 0 {
+			return nil
+		}
+		body, fn = f.Body, &function{sig: sig}
+	}
+	if body == nil || len(body.List) == 0 {
 		return nil
 	}
 	recovers := false
-	ast.Inspect(lit.Body, func(n ast.Node) bool {
+	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
@@ -301,11 +318,11 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 		return nil
 	}
 	return l.capture(func() {
-		l.looseComments(call.Pos(), lit.Body.Lbrace)
-		defer l.looseComments(lit.Body.End(), call.End())
-		l.markAt(lit.Body.Lbrace + 1)
-		l.inFunction(l.newFunction(lit.Type, lit.Body), lit.Body, func() {
-			l.stmts(lit.Body.List, lit.Body.Lbrace+1, lit.Body.Rbrace)
+		l.looseComments(call.Pos(), body.Lbrace)
+		defer l.looseComments(body.End(), call.End())
+		l.markAt(body.Lbrace + 1)
+		l.inFunction(fn, body, func() {
+			l.stmts(body.List, body.Lbrace+1, body.Rbrace)
 		})
 	})
 }

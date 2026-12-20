@@ -1,0 +1,32 @@
+# In a .go file, errdefer and assert before a parenthesis are calls, as in Go, also if goty
+# needs the types of the package.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package m
+
+func f() {}
+
+func g() error {
+	errdefer(f)()
+	errdefer(f)
+	errdefer(f())
+	errdefer(f).x()
+	assert(true)
+	return nil
+}
+-- m.gty --
+package m
+
+var x = if true { 1 } else { 2 }
+-- want/stderr --
+# example.com/m
+./a.go:6:2: undefined: errdefer
+./a.go:7:2: undefined: errdefer
+./a.go:8:2: undefined: errdefer
+./a.go:9:2: undefined: errdefer
+./a.go:10:2: undefined: assert

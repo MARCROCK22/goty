@@ -1,0 +1,23 @@
+// Calls for when the function returns an error that begin with a parenthesis.
+package p
+
+import (
+	"errors"
+	"os"
+)
+
+func parentheses(path string, p **os.File, undo func(string)) error {
+	errdefer (() => { os.Remove(path) })()
+	errdefer (func() { os.Remove(path) })()
+	errdefer (*p).Close()
+	errdefer(*p).Close()
+	errdefer (undo)(path /* why */) // because
+	if path == "" {
+		errdefer := (f func()) => f
+		errdefer (() => { os.Remove(path) })()
+		errdefer(() => { os.Remove(path) })()
+		errdefer (() => undo(path))
+		return errors.New("bad")
+	}
+	return nil
+}

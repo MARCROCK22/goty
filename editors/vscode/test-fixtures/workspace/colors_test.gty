@@ -21,6 +21,7 @@ func (s suite) colors(n *int, list []rune) {
 	}
 	assert [2]int{1, 2} == [...]int{1, 10}
 	assert /* why */ *n == 11
+	assert (s.ok)
 	s.assert.Log(9)
 	assert := s.assert
 	assert.Log(10)

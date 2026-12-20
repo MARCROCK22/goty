@@ -186,10 +186,17 @@ func (p *proxy) sourceOf(n ast.Node) string {
 	return string(text[f.Offset(n.Pos()):f.Offset(n.End())])
 }
 
+// inspectCalls is like ast.Inspect, but goes to the calls that the errdefers and the asserts
+// can be, as in Go: there is more in them, the name that they begin with. Whether they are
+// calls does not matter to ask gopls, which only has that name if they are.
+func inspectCalls(file *ast.File, f func(ast.Node) bool) {
+	ast.InspectAsGo(file, func(ast.Stmt) bool { return true }, f)
+}
+
 // identAt returns the name that has a position, or ends there, or nil.
 func identAt(file *ast.File, at token.Pos) *ast.Ident {
 	var found *ast.Ident
-	ast.Inspect(file, func(n ast.Node) bool {
+	inspectCalls(file, func(n ast.Node) bool {
 		if n == nil || found != nil || n.Pos() > at || n.End() < at {
 			return false
 		}

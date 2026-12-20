@@ -666,6 +666,10 @@ type (
 	//
 	ExprStmt struct {
 		X Expr // expression
+
+		// goty: it is an errdefer whose operand is not a call, such as errdefer (f), unless
+		// something has that name there, as in Go.
+		NoCall bool
 	}
 
 	// A SendStmt node represents a send statement.
@@ -703,6 +707,10 @@ type (
 		Defer   token.Pos // position of "defer" keyword
 		Call    *CallExpr
 		OnError bool // goty: it is errdefer, whose call is only for when the function returns an error
+
+		// goty: for errdefer (f)(), what it is if something has that name there, as in Go;
+		// or nil.
+		AsGo *ExprStmt
 	}
 
 	// A ReturnStmt node represents a return statement.
@@ -1086,6 +1094,7 @@ type File struct {
 	Comments           []*CommentGroup // comments in the file, in lexical order
 	GoVersion          string          // minimum Go version required by //go:build or // +build directives
 	Goty               bool            // goty: the file uses goty's own syntax, even if with errors
+	Unsure             bool            // goty: only the names in scope tell whether a statement is of goty: see AssertStmt.AsGo
 }
 
 // Pos returns the position of the package declaration.

@@ -1,0 +1,48 @@
+# The condition of an assert can be in parentheses, or begin with them.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import "testing"
+
+type list []int
+
+func (l list) empty() bool { return len(l) == 0 }
+
+func add(a, b int) int { return a + b }
+
+func Test(t *testing.T) {
+	l := list{1}
+	t.Run("true", t => {
+		assert (add(1, 2) == 3)
+		assert(add(1, 2) == 3)
+		assert (len(l) == 1 || l.empty())
+		assert (l)[0] == 1
+		assert (add(1, 2)) > 2, "text"
+		assert (
+			add(1, 2) == 3 &&
+				!l.empty())
+	})
+	t.Run("all", t => { assert (add(1, 2) == 4) })
+	t.Run("without a blank", t => { assert(add(1, 2) == 4) })
+	t.Run("method", t => { assert (l).empty() })
+	t.Run("text", t => { assert (l)[0] == 2, "first" })
+}
+
+func TestLocal(t *testing.T) {
+	assert (1 == 1)
+	assert := (ok bool) => { t.Log("assert is", ok) }
+	assert (1 == 2)
+}
+-- match/stdout --
+^        m_test\.gty:23: assert \(add\(1, 2\) == 4\)$
+^            add\(1, 2\) = 3$
+^        m_test\.gty:24: assert \(add\(1, 2\) == 4\)$
+^        m_test\.gty:25: assert \(l\)\.empty\(\)$
+^        m_test\.gty:26: first: assert \(l\)\[0\] == 2$
+^FAIL$

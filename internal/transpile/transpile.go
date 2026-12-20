@@ -78,7 +78,8 @@ type Result struct {
 }
 
 // A Mark tells that a statement that has to run before the code at the offset
-// Src of the source goes at the offset Out of its translation.
+// Src of the source goes at the offset Out of its translation. If Out is negative, there is no
+// place for it.
 type Mark struct{ Src, Out int }
 
 // Insertions returns the offsets in the translation where to write a
@@ -91,6 +92,9 @@ func (r *Result) Insertions(off int) []int {
 	var list []int
 	for _, m := range r.Marks {
 		if m.Src == off {
+			if m.Out < 0 {
+				return nil
+			}
 			list = append(list, m.Out)
 		}
 	}
@@ -143,7 +147,7 @@ func Parse(fset *token.FileSet, filename string, src []byte) *Source {
 
 // HasGoty reports whether the file uses goty's own syntax. Other files are Go,
 // valid or not.
-func (f *Source) HasGoty() bool { return f.AST != nil && f.AST.Goty }
+func (f *Source) HasGoty() bool { return f.AST != nil && (f.AST.Goty || f.AST.Unsure) }
 
 // ErrNeedTypes is the error of Translate for a file whose translation depends
 // on the types of the package, when it does not get them.
@@ -187,6 +191,11 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	r := f.render(pieces, mode)
 	r.Errors = f.errorList(l.problems)
 	r.Added, r.Variants = l.added, l.variantNames
+	if mode == Build { // for the coverage
+		for _, s := range l.calls {
+			r.Marks = append(r.Marks, Mark{f.File.Offset(s.Pos()) + len(errdefer), -1})
+		}
+	}
 	return r, nil
 }
 

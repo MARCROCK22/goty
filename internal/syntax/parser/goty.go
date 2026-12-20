@@ -1855,7 +1855,7 @@ func (p *parser) asserted(list []ast.Expr) ast.Stmt {
 			return nil
 		}
 	}
-	s := &ast.AssertStmt{Assert: list[0].Pos(), Cond: withoutAssert(list[0])}
+	s := &ast.AssertStmt{Assert: list[0].Pos(), Cond: p.without(assertWord, list[0])}
 	if s.Cond == nil {
 		return nil
 	}
@@ -1866,15 +1866,15 @@ func (p *parser) asserted(list []ast.Expr) ast.Stmt {
 	return s
 }
 
-// withoutAssert returns x without the "assert" that it begins with, or nil if it does not
-// or the rest is not an expression.
-func withoutAssert(x ast.Expr) ast.Expr {
-	isAssert := func(x ast.Expr) bool {
+// without returns x without word, the name that it begins with, or nil if it does not or
+// the rest is not an expression, as in word(a, b) or word(a,).
+func (p *parser) without(word string, x ast.Expr) ast.Expr {
+	isWord := func(x ast.Expr) bool {
 		id, ok := x.(*ast.Ident)
-		return ok && id.Name == assertWord
+		return ok && id.Name == word
 	}
 	set := func(x *ast.Expr) bool {
-		y := withoutAssert(*x)
+		y := p.without(word, *x)
 		if y != nil {
 			*x = y
 		}
@@ -1883,7 +1883,7 @@ func withoutAssert(x ast.Expr) ast.Expr {
 	ok := false
 	switch e := x.(type) {
 	case *ast.BinaryExpr:
-		if !isAssert(e.X) {
+		if !isWord(e.X) {
 			ok = set(&e.X)
 			break
 		}
@@ -1910,8 +1910,8 @@ func withoutAssert(x ast.Expr) ast.Expr {
 	case *ast.TypeAssertExpr:
 		ok = set(&e.X)
 	case *ast.CallExpr:
-		if isAssert(e.Fun) {
-			if len(e.Args) == 1 && e.Names == nil && !e.Ellipsis.IsValid() {
+		if isWord(e.Fun) {
+			if len(e.Args) == 1 && e.Names == nil && !e.Ellipsis.IsValid() && !p.commas[e.Rparen] {
 				return &ast.ParenExpr{Lparen: e.Lparen, X: e.Args[0], Rparen: e.Rparen}
 			}
 			return nil
@@ -1922,6 +1922,89 @@ func withoutAssert(x ast.Expr) ast.Expr {
 		return nil
 	}
 	return x
+}
+
+// unsureStmt returns the statement of goty that the expression in list is, after a word
+// that can be a name too, or nil. This is also a call in Go:
+//
+//	errdefer (f)()     // errdefer(f)()
+//	assert (a == b)    // assert(a == b)
+//	assert (a).b()     // assert(a).b()
+//
+// What decides is whether something has that name there, so the statement has both.
+func (p *parser) unsureStmt(list []ast.Expr) ast.Stmt {
+	if len(list) != 1 || p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF ||
+		strings.HasSuffix(p.file.Name(), ".go") {
+		return nil
+	}
+	x := list[0]
+	pos := x.Pos()
+	if base := ast.CallOf(errdefer, x); base != nil && !p.commas[base.Rparen] {
+		p.unsure = true
+		if call, ok := x.(*ast.CallExpr); ok && call != base {
+			asGo := &ast.ExprStmt{X: copyTo(base, x)}
+			return &ast.DeferStmt{Defer: pos, Call: p.without(errdefer, x).(*ast.CallExpr), OnError: true, AsGo: asGo}
+		}
+		return &ast.ExprStmt{X: x, NoCall: true}
+	}
+	if base := ast.CallOf(assertWord, x); base != nil && !p.commas[base.Rparen] {
+		p.unsure = true
+		asGo := &ast.ExprStmt{X: copyTo(base, x)}
+		return &ast.AssertStmt{Assert: pos, Cond: p.without(assertWord, x), AsGo: asGo}
+	}
+	return nil
+}
+
+// copyTo returns a copy of the expression x that begins with base, with the same arguments.
+func copyTo(base *ast.CallExpr, x ast.Expr) ast.Expr {
+	copies := make(map[ast.Expr]ast.Expr)
+	var tries []*ast.TryExpr
+	var visit func(x ast.Expr) ast.Expr
+	visit = func(x ast.Expr) ast.Expr {
+		y := x
+		switch e := x.(type) {
+		case *ast.CallExpr:
+			c := *e
+			if e != base {
+				c.Fun = visit(e.Fun)
+			}
+			y = &c
+		case *ast.IndexExpr:
+			c := *e
+			c.X = visit(e.X)
+			y = &c
+		case *ast.IndexListExpr:
+			c := *e
+			c.X = visit(e.X)
+			y = &c
+		case *ast.SelectorExpr:
+			c := *e
+			c.X = visit(e.X)
+			y = &c
+		case *ast.SliceExpr:
+			c := *e
+			c.X = visit(e.X)
+			y = &c
+		case *ast.TryExpr:
+			c := *e
+			c.X = visit(e.X)
+			tries = append(tries, &c)
+			y = &c
+		case *ast.TypeAssertExpr:
+			c := *e
+			c.X = visit(e.X)
+			y = &c
+		}
+		copies[x] = y
+		return y
+	}
+	y := visit(x)
+	for _, t := range tries {
+		if c := copies[t.Chain]; c != nil {
+			t.Chain = c
+		}
+	}
+	return y
 }
 
 // unary returns the expression that begins with the operator op, at pos, and goes on

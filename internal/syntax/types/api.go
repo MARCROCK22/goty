@@ -380,6 +380,10 @@ type Info struct {
 	// goty: Asserts maps the assert statements to what makes the test fail: the
 	// parameter t of the function, or of one around it.
 	Asserts map[*ast.AssertStmt]*Var
+
+	// goty: AsGo has the errdefer and assert statements that are a call, as in Go, since
+	// something has that name there: see ast.AssertStmt.
+	AsGo map[ast.Stmt]bool
 }
 
 func (info *Info) recordTypes() bool {

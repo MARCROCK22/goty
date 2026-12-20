@@ -1,0 +1,53 @@
+# The call of an errdefer can begin with a parenthesis, as that of a defer.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type file struct{ name string }
+
+func (f file) Close() { fmt.Println("close", f.name) }
+
+func run(fail bool) error {
+	f := &file{"a"}
+	errdefer (() => { fmt.Println("lambda") })()
+	errdefer ((n string, s int) => { fmt.Println("lambda", n, s) })(f.name, 1)
+	errdefer (func() { fmt.Println("literal") })()
+	errdefer (*f).Close()
+	errdefer(f).Close()
+	errdefer (fmt.Println)("function", f.name)
+	errdefer (func() {
+		fmt.Println("lines")
+	})()
+	defer (() => { fmt.Println("defer") })()
+	*f = file{"b"}
+	if fail {
+		return errors.New("bad")
+	}
+	return nil
+}
+
+func main() {
+	fmt.Println(run(false))
+	fmt.Println(run(true))
+}
+-- want/stdout --
+defer
+<nil>
+defer
+lines
+function a
+close a
+close a
+literal
+lambda a 1
+lambda
+bad

@@ -50,7 +50,11 @@ func TestFormatErrdefer(t *testing.T) {
 		{"if c { errdefer f() }", "if c {\n\terrdefer f()\n}"},
 		{"errdefer /* a */ f() // b", ""},
 		{"// a\nerrdefer f(a,\n\tb) // b", ""},
-		{"errdefer(f)()", ""},
+		{"errdefer(f)()", ""}, // it seems a call, and only the names in scope tell
+		{"errdefer  ( f )( a,b )", "errdefer (f)(a, b)"},
+		{"errdefer (() => { f() })()", "errdefer (() => { f() })()"},
+		{"errdefer (*p).Close()", ""},
+		{"errdefer ( f )", "errdefer(f)"},
 		{"defer f()\nerrdefer g()", ""},
 	} {
 		checkFormatted(t, tt.src, tt.want)

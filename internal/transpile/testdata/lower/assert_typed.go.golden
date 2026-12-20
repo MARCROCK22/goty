@@ -1038,7 +1038,34 @@ func verbs[F ~float64](t *testing.T, a, b F, c []string, d []error, e map[string
 }
 
 func Test(t *testing.T) {
-	assert := func(ok bool) {}
+	if !ok() {
+		t.Fatalf("assert (ok())")
+	}
+	if 1 != 2 {
+		t.Fatalf("assert (1 == 2)")
+	}
+	tmp3 := Add(1, 2)
+	if tmp3 != 3 {
+		t.Fatalf("assert (Add(1, 2) == 3 && ok())\nAdd(1, 2) = %v", tmp3)
+	}
+	if !ok() {
+		t.Fatalf("assert (Add(1, 2) == 3 && ok())")
+	}
+	tmp4 := Add(1, 2)
+	if tmp4 != 3 {
+		t.Fatalf("text: assert (Add(1, 2)) == 3\nAdd(1, 2) = %v", tmp4)
+	}
+	var d time.Duration
+	tmp5 := (d).Round(1).String()
+	if tmp5 != "0s" {
+		t.Fatalf("assert (d).Round(1).String() == \"0s\"\n(d).Round(1).String() = %q", tmp5)
+	}
+	tmp6 := (d).Abs()
+	if tmp6 != d {
+		t.Fatalf("assert (d).Abs() == d\n(d).Abs() = %v\nd = %v", tmp6, d)
+	}
+	assert := func(ok bool) time.Duration { return d }
 	assert(1 == 2)
 	assert(ok())
+	assert(ok()).Round(1)
 }

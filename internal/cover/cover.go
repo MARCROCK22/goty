@@ -433,7 +433,7 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 	// of the if statement that would be in Go.
 	case *ast.TryExpr:
 		if n.Chain != nil {
-			break // see findChains
+			break // see settle
 		}
 		var x ast.Expr = &ast.BadExpr{From: n.Question, To: n.End()}
 		if n.Context != nil {
@@ -673,7 +673,7 @@ func (p *Package) annotateFile(src *Source, fd io.Writer) error {
 		pkg:     p,
 	}
 
-	file.findChains() // goty:
+	file.settle() // goty:
 
 	if p.mode == "atomic" {
 		// Add import of sync/atomic immediately after package clause.
@@ -1011,7 +1011,7 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 		return nil
 	case *ast.TryExpr:
 		if n.Chain != nil {
-			break // see findChains
+			break // see settle
 		}
 		// goty: and so is what a "?" does with an error.
 		if ast.Walk(f, n.X); !f.found() {
@@ -1042,19 +1042,31 @@ func callsFuncLit(call *ast.CallExpr) bool {
 	return ok
 }
 
-// findChains makes nil the Chain of the "?" that are for the error of a call. The
-// others are for a value that can be nil, and they are not blocks, as the operands
-// of && are not. The syntax does not tell them apart, but the translation only has a
-// place for the counters of the first ones.
+// settle decides what the syntax alone does not tell, which is what the translation has:
+//
+//   - The Chain of the "?" that are for the error of a call becomes nil. The others are for a
+//     value that can be nil, and they are not blocks, as the operands of && are not.
+//   - The statements such as errdefer (f)() that are the call of something called errdefer, as
+//     in Go, are not errdefer statements.
+//
+// The translation only has a place for the counters of the first ones, and of the errdefer.
 //
 // goty: it is not in cmd/cover.
-func (f *File) findChains() {
-	if !f.astFile.Goty {
+func (f *File) settle() {
+	if !f.astFile.Goty && !f.astFile.Unsure {
 		return
 	}
+	hasPlace := func(pos token.Pos) bool { return len(f.insertions(f.offset(pos))) > 0 }
 	ast.Inspect(f.astFile, func(n ast.Node) bool {
-		if t, ok := n.(*ast.TryExpr); ok && t.Chain != nil && len(f.insertions(f.offset(t.Question+1))) > 0 {
-			t.Chain = nil
+		switch n := n.(type) {
+		case *ast.TryExpr:
+			if n.Chain != nil && hasPlace(n.Question+1) {
+				n.Chain = nil
+			}
+		case *ast.DeferStmt:
+			if n.AsGo != nil {
+				n.OnError = hasPlace(n.Defer + token.Pos(len("errdefer")))
+			}
 		}
 		return true
 	})

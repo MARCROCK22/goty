@@ -218,6 +218,36 @@ func TestStdin(t *testing.T) {
 	}
 }
 
+// TestRewriteAsGo checks that a rule goes once to what is in an errdefer or an assert before
+// a parenthesis. Those that the formatter writes as calls are calls for it too.
+func TestRewriteAsGo(t *testing.T) {
+	for _, test := range []struct{ rule, stmt, want string }{
+		{"inc(a) -> inc(a + 1)", "errdefer (func() { inc(3) })()", "errdefer (func() { inc(3 + 1) })()"},
+		{"inc(a) -> inc(a + 1)", "errdefer (get(inc(1))).close(inc(2)) // it", "errdefer (get(inc(1 + 1))).close(inc(2 + 1)) // it"},
+		{"inc(a) -> inc(a + 1)", "errdefer(get(inc(1))).close(inc(2))", "errdefer(get(inc(1 + 1))).close(inc(2 + 1))"},
+		{"inc(a) -> inc(a + 1)", "errdefer(inc(1))", "errdefer(inc(1 + 1))"},
+		{"inc(a) -> inc(a + 1)", "assert (g(inc(2)))", "assert (g(inc(2 + 1)))"},
+		{"inc(a) -> inc(a + 1)", "assert(g(inc(2)))", "assert(g(inc(2 + 1)))"},
+		{"inc(a) -> inc(a + 1)", "assert (g(inc(1))).h(inc(2)) == x, inc(4)", "assert (g(inc(1 + 1))).h(inc(2+1)) == x, inc(4 + 1)"},
+		{"inc(a) -> inc(a + 1)", "switch {\n\tcase true:\n\t\tassert (inc(2))\n\t}", "switch {\n\tcase true:\n\t\tassert (inc(2 + 1))\n\t}"},
+		{"inc(a) -> inc(a + 1)", "select {\n\tdefault:\n\t\tassert(inc(2))\n\t}", "select {\n\tdefault:\n\t\tassert(inc(2 + 1))\n\t}"},
+		{"inc(a) -> inc(a + 1)", "if true {\n\tlabel:\n\t\tassert (inc(2))\n\t}", "if true {\n\tlabel:\n\t\tassert (inc(2 + 1))\n\t}"},
+		{"a + b -> b + a", "assert ((x+y)*z == 9)", "assert ((y+x)*z == 9)"},
+		{"a + b -> b + a", "assert(x + y)", "assert(y + x)"},
+		{"assert(a) -> check(a)", "assert(x).y()", "check(x).y()"},
+		{"assert(a) -> check(a)", "assert (x)", "assert (x)"},
+		{"(a) -> a", "assert (x == y)", "assert x == y"},
+		{"(a) -> a", "errdefer (f)()", "errdefer f()"},
+		{"(a) -> a", "errdefer(f)()", "errdefer(f)()"},
+	} {
+		const before, after = "package p\n\nfunc f() {\n\t", "\n}\n"
+		got := run(t, before+test.stmt+after, Options{Rewrite: test.rule}, Stdin)
+		if want := (outcome{stdout: before + test.want + after}); got != want {
+			t.Errorf("%s in %s: %+v", test.rule, test.stmt, got)
+		}
+	}
+}
+
 // TestWrite checks that -w changes only the files whose format changes,
 // keeps their permissions and leaves nothing else behind.
 func TestWrite(t *testing.T) {
