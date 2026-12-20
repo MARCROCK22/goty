@@ -197,9 +197,7 @@ func statements(s Shape, o Option[Shape], debug bool) float64 {
 			return w
 		}
 	}
-	{
-		fmt.Println("no")
-	}
+	fmt.Println("no")
 	if tmp14, tmp15 := o.(OptionSome[Shape]); tmp15 {
 		if tmp16, tmp17 := tmp14.Value.(ShapeCircle); tmp17 {
 			r := tmp16.R

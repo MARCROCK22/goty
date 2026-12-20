@@ -198,6 +198,10 @@ func (l *lowerer) hold(steps []step, then func()) {
 			if code := l.inHeader(c, l.condAfter(c, s.conds[:i])); len(code) > 0 { // the others do not tell it
 				l.gen(" &&", end)
 				l.between(end, c.Pos())
+				if s.is != nil && l.isOtherBool(c) { // the one before it is a bool
+					l.gen(l.builtin("bool", c.Pos())+"(", c.Pos())
+					code = append(code, gen(")", l.offset(c.End()))...)
+				}
 				l.add(code)
 			}
 			end = c.End()
@@ -229,6 +233,16 @@ func (l *lowerer) hold(steps []step, then func()) {
 		}
 		l.hold(steps[1:], then)
 	})
+}
+
+// isOtherBool reports whether the type of e is boolean, but not bool.
+func (l *lowerer) isOtherBool(e ast.Expr) bool {
+	t := l.types.Info.TypeOf(e)
+	if t == nil || types.Identical(types.Default(t), types.Typ[types.Bool]) {
+		return false
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsBoolean != 0 || isTypeParam(t)
 }
 
 // afterBlanks returns c, the code for e, after the blanks that come before e in an
@@ -277,6 +291,7 @@ type ifCode struct {
 	then      func()    // writes what is in the braces
 	leaves    bool      // nothing runs after then
 	otherwise func()    // writes a block for the "else", or an if statement; or nil
+	flat      func()    // writes what is in that block, if it can be without the braces; or nil
 	chain     bool      // it is an if statement
 	from, to  token.Pos // where the "else" is
 }
@@ -306,6 +321,10 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 		l.gen("; ", s.from)
 		l.between(s.from, s.to)
 		l.markAt(l.afterElse(s.from, s.to))
+		if s.flat != nil && l.mode == Plain {
+			s.flat()
+			break
+		}
 		s.otherwise()
 	default:
 		name := l.newName()
@@ -393,6 +412,7 @@ func (l *lowerer) asked(e ast.Expr) code {
 			l.gen(".(", is.Is)
 			m.typeCase(is.Pattern, r.tests[0].known)
 			l.gen("); ", e.End())
+			m.useTypes(m.arms[0])
 			return l.ref(name, e)
 		}
 	}

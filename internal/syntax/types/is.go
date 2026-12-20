@@ -59,9 +59,11 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	// Its variables are after the pattern, and not in it.
 	check.scope = NewScope(check.scope, e.Pattern.End(), e.End(), "is")
 	check.recordScope(e, check.scope)
-	m := &matcher{check: check, x: subject, arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}}}
+	m := &matcher{check: check, x: subject, arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}}, is: true}
 	var vals *values
-	if subject.valid && m.isVariable(e.Pattern, subject) {
+	if subject.valid && subject.several(e.Pattern) {
+		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
+	} else if subject.valid && m.isVariable(e.Pattern, subject) {
 		if name := e.Pattern.(*ast.Ident); name.Name == "_" {
 			check.errorf(name, InvalidPattern, "a variant of %s must come after is: any value is _", x.typ())
 		} else {
@@ -71,7 +73,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 		vals = m.pattern(e.Pattern, subject)
 	}
 	if vals != nil && vals.variant == nil {
-		check.errorf(e.Pattern, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", x.typ(), e.Pattern)
+		m.noValue(e.Pattern)
 		vals = nil
 	}
 	if vals == nil {
@@ -81,4 +83,25 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	x.mode_ = value
 	x.typ_ = Typ[UntypedBool]
 	x.val = nil
+}
+
+// noValue reports that p, what is after "is", is a value.
+func (m *matcher) noValue(p ast.Expr) {
+	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)
+}
+
+// several reports whether p is several variants of x with "|" between them.
+func (x *subject) several(p ast.Expr) bool {
+	b, _ := p.(*ast.BinaryExpr)
+	if b == nil || b.Op != token.OR {
+		return false
+	}
+	is := func(p ast.Expr) bool {
+		if call, ok := p.(*ast.CallExpr); ok {
+			p = call.Fun
+		}
+		id, _ := p.(*ast.Ident)
+		return id != nil && x.variant(id.Name) != nil
+	}
+	return (is(b.X) || x.several(b.X)) && is(b.Y)
 }

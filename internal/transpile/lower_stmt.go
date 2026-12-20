@@ -372,7 +372,7 @@ func declaredIn(e ast.Expr) map[string]bool {
 			add(e.Y)
 		case *ast.MatchExpr:
 			for _, a := range e.Arms {
-				for _, id := range patternVars(a) {
+				for _, id := range append(patternVars(a), isVars(a.Guard)...) {
 					names[id.Name] = true
 				}
 				if a.X != nil {
@@ -705,6 +705,9 @@ func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
 		c := &ifCode{pos: s.If, init: s.Init, cond: s.Cond, then: func() { l.held(s.Cond, s.Body) }, from: s.Body.End(), to: s.Body.End()}
 		if s.Else != nil {
 			c.leaves, c.otherwise, c.chain, c.to = l.leaves(s.Body), otherwise, chain, s.Else.Pos()
+			if b, ok := s.Else.(*ast.BlockStmt); ok && !slices.ContainsFunc(b.List, func(s ast.Stmt) bool { return l.changes[s] || declares(s) }) {
+				c.flat = func() { l.stmts(b.List, b.Lbrace+1, l.contentEnd(b)) }
+			}
 		}
 		l.ifHolds(c, inBlock)
 		return
@@ -716,6 +719,17 @@ func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
 		otherwise()
 	}
 	l.gen(closing, s.End())
+}
+
+// contentEnd returns the end of what is in b, without the blanks before its brace.
+func (l *lowerer) contentEnd(b *ast.BlockStmt) token.Pos {
+	if n := len(b.List); n > 0 {
+		last := b.List[n-1].End()
+		if last < b.Rbrace && len(bytes.TrimSpace(l.Src[l.offset(last):l.offset(b.Rbrace)])) == 0 {
+			return last
+		}
+	}
+	return b.Rbrace
 }
 
 // labeled writes the code for a statement with a label.
@@ -1041,9 +1055,12 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 		}
 		v := l.inHeader(e, l.expr(e))
 		c := append(tag.repeat(), gen(" == ", l.offset(e.Pos()))...)
-		if _, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
-			c = append(c, gen("(", l.offset(e.Pos()))...)
-			v = append(v, gen(")", l.offset(e.End()))...)
+		switch ast.Unparen(e).(type) {
+		case *ast.BinaryExpr, *ast.IsExpr:
+			if !isName(v) {
+				c = append(c, gen("(", l.offset(e.Pos()))...)
+				v = append(v, gen(")", l.offset(e.End()))...)
+			}
 		}
 		return append(c, v...)
 	}

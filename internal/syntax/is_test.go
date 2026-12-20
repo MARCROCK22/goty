@@ -38,6 +38,7 @@ func TestParseIs(t *testing.T) {
 		{src: `func() { if match is Circle(r) { } }`},
 		{src: `[]bool{s is Circle, o is None}`},
 		{src: `s is /* a */ Circle /* b */ && c`},
+		{src: `func() { type A [n + f(l is Low, [1]bool{o is None})]int; type B [f(match is Low) + n]int }`},
 
 		// "is" is a name in Go.
 		{src: `func() { is := 1; is++; is.x = is(is); goto is; is: for { break is } }`, isGo: true},

@@ -556,7 +556,15 @@ func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
 			l.store(b.X, to)
 			l.between(b.X.End(), max(b.X.End(), b.Rbrace))
 		}
-		l.ifHolds(&ifCode{pos: e.If, init: e.Init, cond: e.Cond, then: then, leaves: to.returns, otherwise: otherwise, chain: chain, from: e.Then.End(), to: e.Else.Pos()}, inBlock)
+		c := &ifCode{pos: e.If, init: e.Init, cond: e.Cond, then: then, leaves: to.returns, otherwise: otherwise, chain: chain, from: e.Then.End(), to: e.Else.Pos()}
+		if b, ok := e.Else.(*ast.Branch); ok && !l.hoists[b.X] {
+			c.flat = func() {
+				l.comments(b.Lbrace+1, b.X.Pos())
+				l.store(b.X, to)
+				l.between(b.X.End(), max(b.X.End(), b.Rbrace))
+			}
+		}
+		l.ifHolds(c, inBlock)
 		return
 	}
 	closing := l.ifHeader(e.If, e.Init, e.Cond, e.Then.Lbrace, inBlock)
@@ -704,7 +712,7 @@ func (l *lowerer) isRepeated(e ast.Expr, before []ast.Expr) bool {
 // itself, and what sets that variable, which is false, to a value. It is bool if
 // the types are not known.
 func (l *lowerer) condType(e ast.Expr) (text string, typ types.Type, set func(name string, v ast.Expr, c code)) {
-	if t := l.placeOf(e); t != nil && !types.Identical(t, types.Typ[types.Bool]) && !types.IsInterface(t) {
+	if t := l.placeOf(e); t != nil && !types.Identical(t, types.Typ[types.Bool]) && (isTypeParam(t) || !types.IsInterface(t)) {
 		if text, err := l.typeText(t, e.Pos(), "", ""); err == nil && text != "" {
 			return text, t, func(name string, v ast.Expr, c code) {
 				l.gen(name+" = ", v.Pos())

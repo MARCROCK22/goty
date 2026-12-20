@@ -883,6 +883,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		}
 		check.scope = inBody // goty:
 		check.stmt(inner, s.Body)
+		if inBody != scope && check.isTerminating(s.Body, "") { // goty:
+			check.recordTerminating(s.Body)
+		}
 		check.scope = scope // goty:
 
 	case *ast.RangeStmt:
