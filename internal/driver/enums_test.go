@@ -52,7 +52,7 @@ func TestPackageCache(t *testing.T) {
 	if n := cached(); n != 0 {
 		t.Errorf("there are %d packages at the beginning", n)
 	}
-	if _, got := find(); !slices.Equal(got, []string{"Level"}) {
+	if _, got := find(); !slices.Equal(got, []string{"Level", "LevelLow"}) {
 		t.Errorf("the enums are %q", got)
 	}
 	if n := cached(); n != 2 { // with the one for all the modules
@@ -60,7 +60,7 @@ func TestPackageCache(t *testing.T) {
 	}
 	writeTree(t, dir, level("Grade"))
 	finder, got := find()
-	if !slices.Equal(got, []string{"Grade"}) {
+	if !slices.Equal(got, []string{"Grade", "GradeLow"}) {
 		t.Errorf("after the change, the enums are %q", got)
 	}
 	if p := finder.Packages["example.com/lib"]; p == nil || p.Fixed || p.Dir != filepath.Join(dir, "lib") {

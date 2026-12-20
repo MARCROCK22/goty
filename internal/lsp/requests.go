@@ -370,10 +370,11 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			if label != old && labels[label] {
 				continue // what it names has that name in the translation too
 			}
-			if q.completion != nil && q.completion.hides(old) {
+			if q.completion != nil && q.completion.hides(old, fmt.Sprint(object(item)["kind"])) {
 				continue
 			}
 			name, _, _ := strings.Cut(label, "(")
+			name = name[strings.LastIndexByte(name, '.')+1:] // s.isShape, to call a method of s
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
 				kept = append(kept, item)
 			}

@@ -488,6 +488,8 @@ func (check *Checker) missingMethod(V, T Type, static bool, equivalent func(x, y
 
 	if cause != nil && (static || !IsInterface(V)) && !isInterfacePtr(V) && !hasMarker(V, methods) { // goty:
 		*cause = "(it is not one of its variants)"
+	} else if cause != nil && state == wrongSig && m.onlyGo { // goty:
+		*cause = "(its type arguments are others)"
 	} else if cause != nil {
 		if f != nil {
 			// This method may be formatted in funcString below, so must have a fully

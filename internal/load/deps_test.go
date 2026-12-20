@@ -155,7 +155,7 @@ func TestEnumFinder(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		files   map[string]string
-		enums   []string
+		enums   []string // with the names that only their translation has
 		generic []string
 		missing []string // before asking
 		lacking []string // after it
@@ -164,15 +164,15 @@ func TestEnumFinder(t *testing.T) {
 		{"call", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures\"\n\nvar _ = figures.New()\n"}, nil, nil, nil, nil},
 		{
 			"import", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures\"\n\nvar _ = figures.Figure.Empty\n"},
-			[]string{"Figure"}, nil, []string{"example.com/figures"}, nil,
+			[]string{"Figure", "FigureCircle", "FigureEmpty", "isFigure"}, nil, []string{"example.com/figures"}, nil,
 		},
 		{
 			"generic", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures/opt\"\n\nvar _ = opt.Opt.Some(1)\n"},
-			[]string{"Opt"}, []string{"Opt"}, []string{"example.com/figures/opt"}, nil,
+			[]string{"Opt", "OptNone", "OptSome", "isOpt"}, []string{"Opt"}, []string{"example.com/figures/opt"}, nil,
 		},
 		{
 			"alias of another module", map[string]string{"a.gty": "package m\n\nimport \"example.com/user\"\n\nvar _ = user.Alias.Empty\n"},
-			[]string{"Alias", "Figure"}, nil, []string{"example.com/user"}, nil,
+			[]string{"Alias", "Figure", "FigureCircle", "FigureEmpty", "isFigure"}, nil, []string{"example.com/user"}, nil,
 		},
 		{
 			"alias in a package", map[string]string{
@@ -180,7 +180,7 @@ func TestEnumFinder(t *testing.T) {
 				"b/b.go":   "package b\n\nimport \"example.com/m/b/c\"\n\ntype Two = c.One\n",
 				"b/c/c.go": "package c\n\nimport \"example.com/figures\"\n\ntype One = figures.Figure\n",
 			},
-			[]string{"Figure", "One", "Two"}, nil, []string{"example.com/figures"}, nil,
+			[]string{"Figure", "FigureCircle", "FigureEmpty", "One", "Two", "isFigure"}, nil, []string{"example.com/figures"}, nil,
 		},
 		{
 			"alias that is missing", map[string]string{
@@ -292,7 +292,7 @@ func TestEnumPackageFixed(t *testing.T) {
 	tr, lib := withLibraries(t, map[string]string{"a.gty": "package m\n"})
 	f, _ := newFinder(tr)
 	names := f.namesIn(lib)
-	if want := []*transpile.Names{{Enums: []string{"Figure"}}}; !reflect.DeepEqual(names, want) {
+	if want := []*transpile.Names{{Enums: []string{"Figure"}, Variants: []string{"isFigure", "FigureCircle", "FigureEmpty"}}}; !reflect.DeepEqual(names, want) {
 		t.Errorf("the names are %v, want %v", names, want)
 	}
 	if names := f.namesIn(filepath.Join(lib, "opt")); len(names) != 1 || strings.Join(names[0].Generic, " ") != "Opt" {

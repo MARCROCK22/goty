@@ -75,8 +75,8 @@ type Packages struct {
 
 	mu       sync.Mutex // guards the rest
 	imported map[string]*types.Package
-	parsed   map[string]*parsedFile     // the .go files, by path
-	names    map[string]map[string]bool // see publishedNames
+	parsed   map[string]*parsedFile      // the .go files, by path
+	names    map[string]*types.FileNames // those in the files of packages with enums, by path: see namesIn
 }
 
 // A parsedFile is a .go file.
@@ -104,14 +104,7 @@ type Package struct {
 	importMap map[string]string
 
 	full, light *check
-
-	mu    sync.Mutex
-	asked map[enumName]bool // what isTaken was asked for, and what it said
 }
-
-// An enumName is a name that an enum can have in Go for something of it. Without the enum,
-// it is one that the translation of a file can add to the package.
-type enumName struct{ enum, name string }
 
 // A check is the result of type-checking a package.
 type check struct {
@@ -180,11 +173,15 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile), names: make(map[string]map[string]bool)}
+	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile), names: make(map[string]*types.FileNames)}
 	var mainDirs []string
+	ignored := make(map[string][]string) // by directory: go list has them only in its package, and not in that of its tests
 	for _, l := range list {
 		if l.Module != nil && l.Module.Main {
 			mainDirs = append(mainDirs, l.Module.Dir)
+		}
+		if len(l.IgnoredGoFiles) > 0 {
+			ignored[l.Dir] = l.IgnoredGoFiles
 		}
 	}
 	for _, l := range list {
@@ -205,7 +202,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 			p.source = p.source || cfg.IsGoty(f)
 		}
 		slices.Sort(p.GoFiles)
-		for _, f := range slices.Concat(l.TestGoFiles, l.IgnoredGoFiles) {
+		for _, f := range slices.Concat(l.TestGoFiles, ignored[l.Dir]) {
 			if f = filepath.Join(l.Dir, f); !slices.Contains(p.GoFiles, f) {
 				p.others = append(p.others, f)
 			}
@@ -548,17 +545,19 @@ func (ps *Packages) declarations(p *Package) *Info {
 }
 
 // Inputs returns the directories whose .go and .gty files the types in p
-// depend on, but for those that never change.
-func (ps *Packages) Inputs(p *Package) []string {
+// depend on, but for those that never change. ok is false if it is not known where
+// some package is, because go list does not find it.
+func (ps *Packages) Inputs(p *Package) (dirs []string, ok bool) {
 	seen := make(map[*Package]bool)
-	var dirs []string
+	ok = true
 	var visit func(p *Package)
 	visit = func(p *Package) {
 		if p == nil || seen[p] || p.standard {
 			return
 		}
 		seen[p] = true
-		if !p.fixed && p.Dir != "" {
+		ok = ok && p.Dir != ""
+		if !p.fixed {
 			dirs = append(dirs, p.Dir)
 		}
 		for _, id := range p.imports {
@@ -567,7 +566,7 @@ func (ps *Packages) Inputs(p *Package) []string {
 	}
 	visit(p)
 	slices.Sort(dirs)
-	return slices.Compact(dirs)
+	return slices.Compact(dirs), ok
 }
 
 // Changed forgets what depends on the contents of the source file path, which
@@ -580,9 +579,14 @@ func (ps *Packages) Changed(path string) bool {
 		}
 		delete(ps.parsed, path)
 	}
+	// The enums of the packages that do not have the file among theirs can have other
+	// names in Go.
+	names := ps.names[path]
+	delete(ps.names, path)
+	otherNames := names != nil && !names.Equal(ps.namesIn(path))
 	changed := make(map[*Package]bool)
 	for _, p := range ps.list { // dependencies come first
-		if slices.Contains(p.GoFiles, path) || slices.Contains(p.others, path) && ps.takesOthers(p) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
+		if slices.Contains(p.GoFiles, path) || otherNames && slices.Contains(p.others, path) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
 			changed[p] = true
 			p.full, p.light = new(check), new(check)
 		}
@@ -712,9 +716,12 @@ func (ps *Packages) AddTypes(p *Package, path string) []byte {
 // check type-checks p, without the bodies of its functions if light is set:
 // nothing in other packages depends on them. parse returns its files.
 func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.File, error)) Info {
+	others := sync.OnceValue(func() []*types.FileNames { return ps.others(p) })
 	res := Info{Types: transpile.Types{
-		Info:    transpile.NewInfo(),
-		IsTaken: func(name string) bool { return ps.isTaken(p, enumName{name: name}) },
+		Info: transpile.NewInfo(),
+		IsTaken: func(name string) bool {
+			return slices.ContainsFunc(others(), func(n *types.FileNames) bool { return n.Declares(name) })
+		},
 	}}
 	if light {
 		res.Info = nil
@@ -751,7 +758,8 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 
 	conf := types.Config{
 		IsTest:           func(file string) bool { return tests[file] },
-		IsTaken:          func(enum, name string) bool { return ps.isTaken(p, enumName{enum, name}) },
+		Others:           others,
+		Published:        func() []*types.FileNames { return ps.publishedNames(p) },
 		GoVersion:        goVersion(p.goVersion),
 		IgnoreFuncBodies: light,
 		FakeImportC:      p.cgoTypes == "",
@@ -783,114 +791,49 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 	return res
 }
 
-// isTaken reports whether an enum of p cannot have the given name in Go because of
-// something that is not in what goty checks.
-func (ps *Packages) isTaken(p *Package, name enumName) bool {
-	taken := ps.declaresName(p, name)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.asked == nil {
-		p.asked = make(map[enumName]bool)
-	}
-	p.asked[name] = taken
-	return taken
-}
-
-// takesOthers reports whether the enums of p have other names in Go after a change of one
-// of its other files.
-func (ps *Packages) takesOthers(p *Package) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for name, taken := range p.asked {
-		if ps.declaresName(p, name) != taken {
-			return true
+// others returns the names in the files of p that are not in what goty checks.
+func (ps *Packages) others(p *Package) (list []*types.FileNames) {
+	for _, path := range p.others {
+		if file, _ := ps.parse(path); file != nil && file.Name.Name == p.name {
+			list = append(list, ps.namesIn(path))
 		}
 	}
-	return false
+	return list
 }
 
-// declaresName reports whether the other files of p declare a name. Those that declare the
-// enum do not count: they are for the platforms that do not have the one that is checked.
-//
-// In a library that goty export has prepared, the .go files say which name an enum took
-// then: the tests may not be there anymore, as in a vendor directory.
-func (ps *Packages) declaresName(p *Package, name enumName) bool {
-	var published []map[string]bool
-	for _, f := range p.GoFiles {
-		if ps.published[f] != "" {
-			published = append(published, ps.publishedNames(f))
+// publishedNames returns the names in the .go files of p, if it is a library that goty
+// export has prepared.
+func (ps *Packages) publishedNames(p *Package) (list []*types.FileNames) {
+	for _, path := range p.GoFiles {
+		if ps.published[path] != "" {
+			list = append(list, ps.namesIn(path))
 		}
 	}
-	if published == nil {
-		return slices.ContainsFunc(p.others, func(f string) bool {
-			file, _ := ps.parse(f)
-			if file == nil || file.Name.Name != p.name {
-				return false
-			}
-			names := declared(file)
-			return names[name.name] && !names[name.enum]
-		})
-	}
-	isThere := func(name string) bool {
-		return slices.ContainsFunc(published, func(names map[string]bool) bool { return names[name] })
-	}
-	if isThere(name.name) {
-		return false
-	}
-	for range 10 { // or else there is something wrong with them
-		if name.name += "_"; isThere(name.name) {
-			return true
-		}
-	}
-	return false
+	return list
 }
 
-// publishedNames returns the names that path, a .go file that goty export wrote, declares.
-func (ps *Packages) publishedNames(path string) map[string]bool {
+// namesIn returns the names in a file. Those of one that goty export wrote are the ones of
+// the .go file, and not those of the .gty one, which ps.parse returns.
+func (ps *Packages) namesIn(path string) *types.FileNames {
 	ps.mu.Lock()
-	defer ps.mu.Unlock()
 	names := ps.names[path]
-	if names == nil {
-		names = make(map[string]bool)
-		if src, err := ps.cfg.ReadFile(path); err == nil {
-			if file, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution); file != nil {
-				names = declared(file)
-			}
-		}
-		ps.names[path] = names
+	ps.mu.Unlock()
+	if names != nil {
+		return names
 	}
-	return names
-}
-
-// declared returns the names that file declares in its package, and those that it gives to
-// its imports.
-func declared(file *ast.File) map[string]bool {
-	names := make(map[string]bool)
-	for _, d := range file.Decls {
-		switch d := d.(type) {
-		case *ast.FuncDecl:
-			if d.Recv == nil {
-				names[d.Name.Name] = true
-			}
-		case *ast.EnumDecl:
-			names[d.Name.Name] = true
-		case *ast.GenDecl:
-			for _, spec := range d.Specs {
-				switch spec := spec.(type) {
-				case *ast.TypeSpec:
-					names[spec.Name.Name] = true
-				case *ast.ValueSpec:
-					for _, id := range spec.Names {
-						names[id.Name] = true
-					}
-				case *ast.ImportSpec:
-					if spec.Name != nil {
-						names[spec.Name.Name] = true
-					}
-				}
-			}
-		}
+	var file *ast.File
+	if ps.published[path] == "" {
+		file, _ = ps.parse(path)
+	} else if src, err := ps.cfg.ReadFile(path); err == nil {
+		file, _ = parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
 	}
+	if file == nil {
+		file = new(ast.File)
+	}
+	names = types.NamesOf(file)
+	ps.mu.Lock()
+	ps.names[path] = names
+	ps.mu.Unlock()
 	return names
 }
 
