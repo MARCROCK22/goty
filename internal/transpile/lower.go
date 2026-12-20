@@ -428,16 +428,11 @@ func (l *lowerer) inspect() {
 				stack = stack[:len(stack)-1]
 				return false
 			}
-			if s, ok := s.(*ast.ExprStmt); ok && l.AST.Unsure {
-				if call := ast.CallOf(errdefer, s.X); call != nil && l.needTypes() != nil && l.lookup(errdefer, s.Pos()) == nil {
-					// With a comma, only a call takes it.
-					if end := call.Args[0].End(); end > call.Rparen || !l.hasComma(end, call.Rparen) {
-						if l.noCalls == nil {
-							l.noCalls = make(map[ast.Node]bool)
-						}
-						l.noCalls[call.Fun] = true
-					}
+			if s, ok := s.(*ast.ExprStmt); ok && s.NoCall && l.needTypes() != nil && l.lookup(errdefer, s.Pos()) == nil {
+				if l.noCalls == nil {
+					l.noCalls = make(map[ast.Node]bool)
 				}
+				l.noCalls[ast.CallOf(errdefer, s.X).Fun] = true
 			}
 		}
 		declare := func(names ...*ast.Ident) {
@@ -607,13 +602,7 @@ func (l *lowerer) inspect() {
 // asGo returns the call that s is, if s is an errdefer or an assert where something has that
 // name, as in Go. Otherwise, it returns nil.
 func (l *lowerer) asGo(s ast.Stmt) *ast.ExprStmt {
-	var call *ast.ExprStmt
-	switch s := s.(type) {
-	case *ast.AssertStmt:
-		call = s.AsGo
-	case *ast.DeferStmt:
-		call = s.AsGo
-	}
+	call := ast.AsGo(s)
 	if call == nil || !l.needTypes().AsGo[s] {
 		return nil
 	}

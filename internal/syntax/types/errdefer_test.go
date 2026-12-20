@@ -51,6 +51,13 @@ func TestErrdefer(t *testing.T) {
 		{`func _() error { errdefer (nope)(); errdefer (nope); return nil }`,
 			`1:28: undefined: nope; 1:47: undefined: nope; 1:46: expression in errdefer must be function call`},
 		{`func _() { errdefer (f0, f0)() }`, `1:12: undefined: errdefer`},
+		{`func _() error { errdefer (f0,)(); errdefer (f0,); return nil }`, `1:18: undefined: errdefer; 1:36: undefined: errdefer`},
+
+		// A statement is only where there can be one.
+		{`func _() error { if errdefer (f0)(); c { }; for errdefer (f0); c; { }; return nil }`,
+			`1:21: undefined: errdefer; 1:49: undefined: errdefer`},
+		{`func _() error { f := func(func()) {}; f(() => errdefer (f0)()); match i { 1 => errdefer (f0)(), _ => f0() }; return nil }`,
+			`1:48: undefined: errdefer; 1:81: undefined: errdefer`},
 		{`func errdefer(func()) func() { return nil }; func _() { errdefer (f0)(); errdefer (f0); errdefer(() => {})() }`, ``},
 		{`func _() { errdefer (f0)() }; func errdefer(func()) {}`, `1:12: errdefer(f0) (no value) used as value or type`},
 		{`func _() { errdefer (f0)(); errdefer := (f func()) => f0; errdefer (f0)() }`, `1:12: ` + where},

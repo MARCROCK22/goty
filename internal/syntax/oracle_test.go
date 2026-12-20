@@ -121,17 +121,10 @@ func compareParsers(path string, src []byte) (isGoty bool, err error) {
 
 // asGo returns s, or the statement of Go that it can be too.
 func asGo(s ast.Stmt) ast.Stmt {
-	var call *ast.ExprStmt
-	switch s := s.(type) {
-	case *ast.AssertStmt:
-		call = s.AsGo
-	case *ast.DeferStmt:
-		call = s.AsGo
+	if call := ast.AsGo(s); call != nil {
+		return call
 	}
-	if call == nil {
-		return s
-	}
-	return call
+	return s
 }
 
 // TestFormatMatchesGofmt checks that goty's format.Source formats Go code
@@ -204,8 +197,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "CallExpr":
-			fields-- // the last one: Names
+		case "CallExpr", "ExprStmt":
+			fields-- // the last one: Names, NoCall
 		case "File", "Field", "DeferStmt":
 			fields -= 2 // Goty and Unsure, Default and Attrs, OnError and AsGo
 		}

@@ -52,6 +52,7 @@ func parseExpr(s, what string) (ast.Expr, error) {
 
 // rewriteFile applies the rewrite rule 'pattern -> replace' to an entire file.
 func rewriteFile(fileSet *token.FileSet, pattern, replace ast.Expr, p *ast.File) *ast.File {
+	settle(p) // goty:
 	cmap := ast.NewCommentMap(fileSet, p, p.Comments)
 	m := make(map[string]reflect.Value)
 	pat := reflect.ValueOf(pattern)
@@ -74,6 +75,43 @@ func rewriteFile(fileSet *token.FileSet, pattern, replace ast.Expr, p *ast.File)
 	r := apply(rewriteVal, reflect.ValueOf(p)).Interface().(*ast.File)
 	r.Comments = cmap.Filter(r).Comments() // recreate comments list
 	return r
+}
+
+// settle makes each errdefer and assert of p that can be a call too, as in Go, only what the
+// printer writes: a rule goes to every field, and both of them have the same arguments.
+//
+// goty: it is not in gofmt.
+func settle(p *ast.File) {
+	one := func(s ast.Stmt) ast.Stmt {
+		if ast.WrittenAsGo(s) {
+			return ast.AsGo(s)
+		}
+		switch s := s.(type) {
+		case *ast.AssertStmt:
+			s.AsGo = nil
+		case *ast.DeferStmt:
+			s.AsGo = nil
+		}
+		return s
+	}
+	all := func(list []ast.Stmt) {
+		for i, s := range list {
+			list[i] = one(s)
+		}
+	}
+	ast.Inspect(p, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			all(n.List)
+		case *ast.CaseClause:
+			all(n.Body)
+		case *ast.CommClause:
+			all(n.Body)
+		case *ast.LabeledStmt:
+			n.Stmt = one(n.Stmt)
+		}
+		return true
+	})
 }
 
 // set is a wrapper for x.Set(y); it protects the caller from panics if x cannot be changed to y.

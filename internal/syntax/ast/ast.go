@@ -666,6 +666,10 @@ type (
 	//
 	ExprStmt struct {
 		X Expr // expression
+
+		// goty: it is an errdefer whose operand is not a call, such as errdefer (f), unless
+		// something has that name there, as in Go.
+		NoCall bool
 	}
 
 	// A SendStmt node represents a send statement.

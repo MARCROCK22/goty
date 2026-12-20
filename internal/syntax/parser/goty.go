@@ -1945,7 +1945,7 @@ func (p *parser) unsureStmt(list []ast.Expr) ast.Stmt {
 			asGo := &ast.ExprStmt{X: copyTo(base, x)}
 			return &ast.DeferStmt{Defer: pos, Call: p.without(errdefer, x).(*ast.CallExpr), OnError: true, AsGo: asGo}
 		}
-		return nil // the type checker tells what is wrong
+		return &ast.ExprStmt{X: x, NoCall: true}
 	}
 	if base := ast.CallOf(assertWord, x); base != nil && !p.commas[base.Rparen] {
 		p.unsure = true

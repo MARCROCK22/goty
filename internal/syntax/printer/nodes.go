@@ -1475,7 +1475,7 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 
 	case *ast.DeferStmt:
 		if s.OnError { // goty:
-			if isCall("errdefer", s.Defer, s.AsGo) {
+			if ast.WrittenAsGo(s) {
 				p.stmt(s.AsGo, nextIsRBrace)
 				break
 			}
@@ -1486,7 +1486,7 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		p.expr(s.Call)
 
 	case *ast.AssertStmt: // goty:
-		if isCall("assert", s.Assert, s.AsGo) {
+		if ast.WrittenAsGo(s) {
 			p.stmt(s.AsGo, nextIsRBrace)
 			break
 		}

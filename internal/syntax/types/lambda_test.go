@@ -181,6 +181,8 @@ func TestLambdaErrors(t *testing.T) {
 		{"var f = Compose(x => x, (y int) => y)", "1:17: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f = (x => x)(1)", "1:10: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f = if true { x => x } else { nil }", "1:19: cannot infer the type of x: write it, as in (x int) => x"},
+		{"var f = Id(if true { x => x } else { x => x })",
+			"1:22: cannot infer the type of x: write it, as in (x int) => x; 1:38: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f any = if true { (x int) => x } else { x => x }", "1:45: cannot infer the type of x: write it, as in (x int) => x"},
 		{"var f = if true { (x int) => x } else { (x, y) => x }", "1:42: cannot infer the type of x: write it, as in (x, y int) => x"},
 		{"var f = Option.Some(x => x)", "1:21: cannot infer the type of x: write it, as in (x int) => x"},

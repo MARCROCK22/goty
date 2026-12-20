@@ -131,3 +131,98 @@ func TestGoplsParentheses(t *testing.T) {
 		name+":30:s: cannot use s (variable of type *store) as bool value in argument to assert")
 	s.stop(served)
 }
+
+const parensAsGoSource = `package main
+
+import "os"
+
+type T struct{ File *os.File }
+
+func (t *T) ok() bool { return t != nil }
+
+func F(text *T) error {
+	assert (text == nil)
+	assert (text.ok(), text: "it").ok()
+	errdefer (() => {})()
+	check (text.ok())
+	errdefer(() => {})()
+	return nil
+}
+`
+
+const parensNamesSource = `package main
+
+func assert(ok bool, text string = "no text", level int = 3) *T { return nil }
+
+func check(ok bool, text string = "no text", level int = 3) *T { return nil }
+
+func errdefer(f func(), times int = 1) func() { return f }
+`
+
+// TestGoplsParenthesesAsGo checks that calls to functions called errdefer and assert have
+// what those to others have: the default values, and the names of the arguments.
+func TestGoplsParenthesesAsGo(t *testing.T) {
+	const name, names = "x.gty", "names.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: parensAsGoSource, names: parensNamesSource})
+	s.open(name)
+	s.wait(name)
+
+	const params = "(ok bool, text string = \"no text\", level int = 3) *T"
+	for _, c := range []struct{ mark, want string }{
+		{"ass|ert (text ==", "assert" + params},
+		{"assert| (text ==", "assert" + params},
+		{"ass|ert (text.ok()", "assert" + params},
+		{"ch|eck (", "check" + params},
+		{"errde|fer (", "errdefer(f func(), times int = 1) func()"},
+		{"errde|fer(", "errdefer(f func(), times int = 1) func()"},
+	} {
+		if got, want := s.hover(name, c.mark), "```goty\nfunc "+c.want+"\n```"; got != want {
+			t.Errorf("hover at %s: %q, want %q", c.mark, got, want)
+		}
+		if got, want := s.places("textDocument/definition", s.params(name, c.mark)), c.want[:strings.Index(c.want, "(")]; len(got) != 1 || !strings.HasSuffix(got[0], ":"+want) {
+			t.Errorf("definition at %s: %q", c.mark, got)
+		}
+	}
+	for _, c := range []struct{ mark, want string }{
+		{"assert (text| ==", "assert" + params},
+		{"assert (text == nil|", "assert" + params},
+		{"check (text|", "check" + params},
+		{"errdefer (() => {}|", "errdefer(f func(), times int = 1) func()"},
+	} {
+		if got := s.signature(name, c.mark); !strings.HasPrefix(got, c.want) {
+			t.Errorf("signature at %s: %q, want %q", c.mark, got, c.want)
+		}
+	}
+	for _, c := range []struct{ code, has string }{
+		{"assert (t|)", "text:"},
+		{"assert (true, le|)", "level:"},
+		{"assert (true, |)", "level:"},
+		{"assert (t|).ok()", "text:"},
+		{"check (t|)", "text:"},
+		{"errdefer (() => {}, t|)()", "times:"},
+	} {
+		before, after, _ := strings.Cut(c.code, "|")
+		const next = "\treturn nil\n}"
+		s.edit(name, next, "\t"+before+after+"\n"+next)
+		if _, all := s.items(name, "\t"+before+"|"+after+"\n"+next); !slices.Contains(all, c.has) {
+			t.Errorf("completions at %s: %q, want %s", c.code, all, c.has)
+		}
+		s.edit(name, "\t"+before+after+"\n"+next, next)
+	}
+
+	// Without those functions they are statements again.
+	s.edit(name, "\tassert (text.ok(), text: \"it\").ok()\n", "")
+	s.edit(name, "\tcheck (text.ok())\n", "\tassert (text.ok())\n")
+	s.wait(name)
+	s.open(names)
+	s.edit(names, parensNamesSource, "package main\n")
+	s.wait(name,
+		name+":10:assert: assert is only for tests, in files such as x_test.gty",
+		name+":12:assert: assert is only for tests, in files such as x_test.gty")
+	for _, mark := range []string{"errde|fer (", "errde|fer("} {
+		if got := s.hover(name, mark); got != "" {
+			t.Errorf("hover at %s: %q", mark, got)
+		}
+	}
+	s.stop(served)
+}

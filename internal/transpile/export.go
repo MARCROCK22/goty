@@ -108,7 +108,7 @@ func (f *Source) ValueUses(fset *token.FileSet, t *Types) []ValueUse {
 			use.Files = append(use.Files, file)
 		}
 	}
-	ast.Inspect(f.AST, func(n ast.Node) bool {
+	ast.InspectAsGo(f.AST, func(s ast.Stmt) bool { return t.Info.AsGo[s] }, func(n ast.Node) bool {
 		var values []*types.DefaultValue
 		what, kind := "", ArgumentValue
 		switch n := n.(type) {

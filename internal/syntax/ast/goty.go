@@ -127,6 +127,48 @@ func CallOf(name string, x Expr) *CallExpr {
 	}
 }
 
+// AsGo returns the call that n is if it is an errdefer or an assert that can be one, as in
+// Go, and something has that name there. Otherwise, it returns nil.
+func AsGo(n Node) *ExprStmt {
+	switch n := n.(type) {
+	case *AssertStmt:
+		return n.AsGo
+	case *DeferStmt:
+		return n.AsGo
+	}
+	return nil
+}
+
+// InspectAsGo is like Inspect, but in the place of the errdefers and the asserts for which
+// isCall returns true it goes to the calls that they are in Go. See AsGo.
+func InspectAsGo(node Node, isCall func(Stmt) bool, f func(Node) bool) {
+	var visit func(Node) bool
+	visit = func(n Node) bool {
+		if call := AsGo(n); call != nil && isCall(n.(Stmt)) {
+			Inspect(call, visit)
+			return false
+		}
+		return f(n)
+	}
+	Inspect(node, visit)
+}
+
+// WrittenAsGo reports whether s, an errdefer or an assert that can be a call in Go, seems to
+// be one, since there is no blank before its parenthesis: assert(a). Only the names in scope
+// tell what it is, but gofmt leaves the calls like that.
+func WrittenAsGo(s Stmt) bool {
+	call := AsGo(s)
+	if call == nil {
+		return false
+	}
+	word := "assert"
+	if _, ok := s.(*DeferStmt); ok {
+		word = "errdefer"
+	}
+	base := CallOf(word, call.X)
+	return base != nil && base.Lparen == s.Pos()+token.Pos(len(word))
+}
+
 // A Default is the value of a parameter in the calls that do not say it, or of a
 // field in the composite literals that do not:
 //

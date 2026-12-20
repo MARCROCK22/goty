@@ -447,7 +447,8 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			check.matchStmt(inner, m)
 			return
 		}
-		if check.noCall(s.X) { // goty:
+		if s.NoCall && check.lookup("errdefer") == nil { // goty:
+			check.noCall(s.X)
 			return
 		}
 

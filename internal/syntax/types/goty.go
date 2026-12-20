@@ -381,6 +381,9 @@ func (info *openExpr) markDone(check *Checker) {
 // have different types.
 func (check *Checker) mismatchedBranches(info *openExpr) {
 	values := info.leaves(check, nil)
+	if len(values) == 0 {
+		return // an error was reported for each of them
+	}
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil && inner.lambda != nil && inner.typ == nil {
 			return // an error was reported for the lambda
@@ -476,13 +479,9 @@ func (check *Checker) asGo(ctxt stmtContext, s ast.Stmt, word string, call *ast.
 	return true
 }
 
-// noCall reports an error if the expression x, a statement, is an errdefer whose operand is
-// not a call, such as errdefer (f). It returns false if it is not one.
-func (check *Checker) noCall(x ast.Expr) bool {
+// noCall reports an error for the statement x, an errdefer whose operand is not a call.
+func (check *Checker) noCall(x ast.Expr) {
 	base := ast.CallOf("errdefer", x)
-	if base == nil || check.lookup("errdefer") != nil {
-		return false
-	}
 	check.use(base.Args...)
 	operand := &ast.ParenExpr{Lparen: base.Lparen, X: x, Rparen: x.End() - 1} // only for its place
 	if _, isCall := ast.Unparen(base.Args[0]).(*ast.CallExpr); isCall && x == base {
@@ -490,7 +489,6 @@ func (check *Checker) noCall(x ast.Expr) bool {
 	} else {
 		check.error(operand, InvalidDefer, "expression in errdefer must be function call")
 	}
-	return true
 }
 
 // errdefer checks s, a deferred call for when the function returns an error.
