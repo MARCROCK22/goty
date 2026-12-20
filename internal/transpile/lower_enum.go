@@ -653,8 +653,8 @@ func (l *lowerer) variant(e ast.Expr, data []code) code {
 	if l.mode == Editor && !l.canonical {
 		// The name of the enum has its place in the translation.
 		t := l.types.Info.TypeOf(sel.X)
-		if t != nil && types.Identical(t, use.Enum) {
-			return slices.Concat(l.source(sel.X.Pos(), sel.X.End()), open, c, end)
+		if args, ok := l.enumArgs(sel.X, use.Enum); ok && (args != "" || types.Identical(t, use.Enum)) {
+			return slices.Concat(l.source(sel.X.Pos(), sel.X.End()), gen(args, l.offset(sel.X.End())), open, c, end)
 		}
 	}
 	typ := l.typeName(use.Enum, e.Pos(), "cannot name the type of this variant")

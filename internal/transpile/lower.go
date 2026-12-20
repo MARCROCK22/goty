@@ -241,7 +241,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}
-	return pieces, l, nil
+	return l.withoutUnused(pieces), l, nil
 }
 
 // Writing code.

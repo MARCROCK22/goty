@@ -759,7 +759,7 @@ const (
 // hasPatternVars reports whether the pattern that begins at the current token
 // has variables with types. Those that have a "*" after the name, such as
 //
-//	Some(p *User) => p.Name
+//	Option.Some(p *User) => p.Name
 //
 // can be products of constants too. They are that if they could not be all the
 // patterns that the arm has, or if they are the arguments of something whose

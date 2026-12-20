@@ -160,13 +160,13 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		if m.isVariable(p, x) {
 			return m.variable(p, p, x.varType(), x.valid)
 		}
+		if v := x.variant(p.Name); v != nil {
+			m.needsEnum(p, v)
+			return m.variantPattern(p, p, v, nil, x)
+		}
 		switch check.lookup(p.Name).(type) {
 		case *Const, *Nil:
 		default:
-			if v := x.variant(p.Name); v != nil {
-				m.needsEnum(p, v)
-				return m.variantPattern(p, p, v, nil, x)
-			}
 			if x.enum != nil {
 				return m.noVariant(p, x)
 			}
@@ -176,7 +176,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		}
 
 	case *ast.SelectorExpr:
-		if v := m.needsPackage(p, x); v != nil {
+		if v := m.misnamed(p, x); v != nil {
 			return m.variantPattern(p, p.Sel, v, nil, x)
 		}
 		if v := check.variantOf(p); v != nil {
@@ -246,7 +246,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				return nil
 			}
 		case *ast.SelectorExpr:
-			if v := m.needsPackage(fun, x); v != nil {
+			if v := m.misnamed(fun, x); v != nil {
 				return m.variantPattern(p, fun.Sel, v, p, x)
 			}
 			if v := check.variantOf(fun); v != nil {
@@ -262,8 +262,11 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				m.data(p.Args, nil, nil)
 				return nil
 			}
-			if root := rootName(fun); root != nil && check.lookup(root.Name) == nil {
-				check.errorf(root, UndeclaredName, "undefined: %s", root.Name)
+		}
+		if isName(p.Fun) {
+			var fun operand
+			check.exprOrType(&fun, p.Fun, true)
+			if !fun.isValid() {
 				m.data(p.Args, nil, nil) // as if it were a variant, so that its variables are there
 				return nil
 			}
@@ -299,20 +302,20 @@ func (m *matcher) isVariable(p ast.Expr, x *subject) bool {
 	return true
 }
 
-// rootName returns the name that e, the one of a variant, begins with, or nil if it
-// begins with something else.
-func rootName(e ast.Expr) *ast.Ident {
+// isName reports whether e is a name, maybe with others before it and with type arguments,
+// as that of a variant.
+func isName(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.Ident:
-		return e
+		return true
 	case *ast.SelectorExpr:
-		return rootName(e.X)
+		return isName(e.X)
 	case *ast.IndexExpr:
-		return rootName(e.X)
+		return isName(e.X)
 	case *ast.IndexListExpr:
-		return rootName(e.X)
+		return isName(e.X)
 	}
-	return nil
+	return false
 }
 
 // hasVariables reports whether there is a variable with its type in the pattern
@@ -334,26 +337,104 @@ func hasVariables(p ast.Expr) bool {
 // needsEnum reports that the name of the variant v is alone. The pattern is that
 // variant anyway, so that there are no other errors because of it.
 func (m *matcher) needsEnum(name *ast.Ident, v *Variant) {
-	if enum := v.enum.obj; !m.check.canNameEnum(v.enum) {
-		m.check.errorf(name, UnexportedName, "%s has no name here: package %s does not export %s", name.Name, enum.pkg.name, enum.name)
+	check := m.check
+	if enum := v.enum.obj; !check.canNameEnum(v.enum) {
+		check.errorf(name, UnexportedName, "%s has no name here: package %s does not export %s", name.Name, enum.pkg.name, enum.name)
 		return
 	}
-	m.check.errorf(name, InvalidPattern, "%s needs its enum: %s", name.Name, v)
+	enum, hidden := check.enumName(v.enum)
+	more := ""
+	if hidden != "" {
+		more = ", but another " + hidden + " hides it here: rename that one"
+	} else if _, isConst := check.lookup(name.Name).(*Const); isConst && !v.enum.HasData() && !m.is {
+		more = "; for the constant " + name.Name + ", write (" + name.Name + ")"
+	}
+	check.errorf(name, InvalidPattern, "%s needs its enum: %s.%s%s", name.Name, enum, name.Name, more)
 }
 
-// needsPackage returns the variant of x that sel is, if the only thing that it lacks is
-// the package of the enum, and reports that.
-func (m *matcher) needsPackage(sel *ast.SelectorExpr, x *subject) *Variant {
-	id, ok := sel.X.(*ast.Ident)
-	if !ok || x.enum == nil || id.Name != x.enum.obj.name || !m.check.canNameEnum(x.enum) || m.check.lookup(id.Name) != nil {
+// misnamed returns the variant of x that sel has to be, and reports what is wrong before
+// it: the enum or its package are missing, or there is something else with that name. It
+// returns nil if sel is something else.
+func (m *matcher) misnamed(sel *ast.SelectorExpr, x *subject) *Variant {
+	check := m.check
+	v := x.variant(sel.Sel.Name)
+	if v == nil || !check.canNameEnum(x.enum) {
 		return nil
 	}
-	v := x.enum.Variant(sel.Sel.Name)
-	if v != nil {
-		enum := strings.TrimSuffix(m.check.sprintf("%s", v), "."+v.Name())
-		m.check.errorf(id, UndeclaredName, "%s needs its package: %s", id.Name, enum)
+	enum := x.enum.obj
+	name, hidden := check.enumName(x.enum)
+	switch e := sel.X.(type) {
+	case *ast.Ident:
+		switch obj := check.lookup(e.Name).(type) {
+		case nil:
+			if e.Name == enum.name {
+				check.errorf(e, UndeclaredName, "%s needs its package: %s", e.Name, name)
+				return v
+			}
+		case *PkgName:
+			if obj.imported == enum.pkg && obj.imported.scope.Lookup(v.Name()) == nil {
+				check.usedPkgNames[obj] = true
+				check.recordUse(e, obj)
+				m.needsEnum(sel.Sel, v)
+				return v
+			}
+		default:
+			if hidden == e.Name && enum.pkg == check.pkg && !hasMember(obj, v.Name()) {
+				m.hides(e, hidden)
+				return v
+			}
+		}
+	case *ast.SelectorExpr:
+		id, _ := e.X.(*ast.Ident)
+		if id != nil && hidden == id.Name && enum.pkg != check.pkg && e.Sel.Name == enum.name && !hasMember(check.lookup(id.Name), enum.name) {
+			m.hides(id, hidden)
+			return v
+		}
 	}
-	return v
+	return nil
+}
+
+// hides reports that the name id, before a variant, is of something else.
+func (m *matcher) hides(id *ast.Ident, name string) {
+	m.check.use(id)
+	m.check.errorf(id, InvalidPattern, "another %s hides the one of the enum here: rename that one", name)
+}
+
+// hasMember reports whether what obj denotes has something called name after a ".".
+func hasMember(obj Object, name string) bool {
+	if obj == nil || obj.Type() == nil {
+		return false
+	}
+	found, _, _ := LookupFieldOrMethod(obj.Type(), true, obj.Pkg(), name)
+	return found != nil
+}
+
+// enumName returns the name of enum in the file that is checked, with that of its package.
+// If one of them means something else in the current scope, hidden is that one.
+func (check *Checker) enumName(enum *Enum) (name, hidden string) {
+	obj := enum.obj
+	if check.lookup(obj.name) == obj {
+		return obj.name, "" // also from a dot import
+	}
+	if obj.pkg == check.pkg {
+		return obj.name, obj.name
+	}
+	pkg := obj.pkg.name // if the file does not import it
+	file := check.scope
+	for file != nil && file.parent != check.pkg.scope {
+		file = file.parent
+	}
+	if file != nil {
+		for _, name := range file.Names() {
+			if p, _ := file.Lookup(name).(*PkgName); p != nil && p.imported == obj.pkg {
+				if pkg, hidden = name, name; check.lookup(name) == p {
+					hidden = ""
+					break
+				}
+			}
+		}
+	}
+	return pkg + "." + obj.name, hidden
 }
 
 // noVariant reports that the enum of x does not have the variant name.
@@ -633,7 +714,9 @@ type MissingPattern struct{ values *values }
 
 // Text returns the code for the pattern where the names of the packages are those
 // that qf says.
-func (p MissingPattern) Text(qf Qualifier) string { return p.values.pattern(true, qf) }
+func (p MissingPattern) Text(name func(*Enum) string) string {
+	return p.values.pattern(true, func(v *Variant) string { return name(v.enum) + "." + v.Name() })
+}
 
 // canNameEnum reports whether the code that is checked can have the name of enum.
 func (check *Checker) canNameEnum(enum *Enum) bool {
@@ -663,7 +746,10 @@ func (v *values) String() string { return v.pattern(false, nil) }
 // pattern returns v as a pattern, where the names of the packages are those that
 // qf says. A variant is alone if its data can be anything and no pattern has only
 // a part of them, but if full is set, all the variants have their data.
-func (v *values) pattern(full bool, qf Qualifier) string {
+func (v *values) pattern(full bool, name func(*Variant) string) string {
+	if name == nil {
+		name = func(v *Variant) string { return v.String() }
+	}
 	switch {
 	case v.any():
 		return "_"
@@ -678,14 +764,14 @@ func (v *values) pattern(full bool, qf Qualifier) string {
 	for i := range data {
 		data[i] = "_"
 		if v.data != nil {
-			data[i] = v.data[i].pattern(full, qf)
+			data[i] = v.data[i].pattern(full, name)
 			same = same && v.data[i].any()
 		}
 	}
 	if len(data) == 0 || same && !full && !v.part {
-		return variantString(v.variant, qf)
+		return name(v.variant)
 	}
-	return variantString(v.variant, qf) + "(" + strings.Join(data, ", ") + ")"
+	return name(v.variant) + "(" + strings.Join(data, ", ") + ")"
 }
 
 // exhaustive checks that every value has an arm.
@@ -723,7 +809,7 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	for _, row := range found {
 		v := row[0]
 		p := MissingPattern{check.nameable(v)}
-		if slices.ContainsFunc(patterns, func(q MissingPattern) bool { return q.Text(nil) == p.Text(nil) }) {
+		if slices.ContainsFunc(patterns, func(q MissingPattern) bool { return q.values.pattern(true, nil) == p.values.pattern(true, nil) }) {
 			continue // the same variants, which have no name here
 		}
 		name := check.sprintf("%s", p.values)

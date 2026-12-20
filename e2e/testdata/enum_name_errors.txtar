@@ -1,0 +1,64 @@
+# Where something else has the name of a variant, of its enum or of its package.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+enum Level { Debug, Info }
+
+// Info is not the variant.
+func Info() Level { return Level.Info }
+-- own/own.gty --
+package own
+
+enum level { Low, High }
+
+const High = 0
+
+func parameter(level level) int {
+	return match level { Low => 1, level.High => 2 }
+}
+
+func constant(l level) int { return match l { High => 1, (High) => 2, _ => 3 } }
+-- pkg/pkg.gty --
+package pkg
+
+import sh "example.com/m/shapes"
+
+func hidden(sh []sh.Shape) float64 {
+	return match sh[0] { Circle(r) => r, sh.Shape.Rect(w, h) => w * h, _ => 0 }
+}
+
+func function(l sh.Level) bool { return l is sh.Info || l is sh.Debug }
+-- typo/typo.gty --
+package typo
+
+import "example.com/m/shapes"
+
+type T struct{}
+
+func enum(s shapes.Shape) float64 { return match s { shapes.Circle(r) => r, shapes.Empty => 1, _ => 0 } }
+
+func typo(s shapes.Shape) float64 {
+	return match s { shapes.Shap.Circle(r) => r, T.Circle(q) => q, Circl(p) => p, shapes.ShapeRect(w, h) => w * h, _ => 0 }
+}
+-- match/stderr --
+^own/own\.gty:8:23: Low needs its enum: level\.Low, but another level hides it here: rename that one$
+^own/own\.gty:8:33: another level hides the one of the enum here: rename that one$
+^own/own\.gty:11:47: High needs its enum: level\.High; for the constant High, write \(High\)$
+^typo/typo\.gty:7:61: Circle needs its enum: shapes\.Shape\.Circle$
+^typo/typo\.gty:7:84: Empty needs its enum: shapes\.Shape\.Empty$
+^typo/typo\.gty:10:26: undefined: shapes\.Shap$
+^typo/typo\.gty:10:49: T\.Circle undefined \(type T has no field or method Circle\)$
+^typo/typo\.gty:10:65: enum Shape has no variant Circl$
+^typo/typo\.gty:10:87: undefined: shapes\.ShapeRect \(in goty, it is shapes\.Shape\.Rect\)$
+^pkg/pkg\.gty:6:23: Circle needs its enum: sh\.Shape\.Circle, but another sh hides it here: rename that one$
+^pkg/pkg\.gty:6:39: another sh hides the one of the enum here: rename that one$
+^pkg/pkg\.gty:9:46: a variant of shapes\.Level must come after is: to compare with sh\.Info, use ==$
+^pkg/pkg\.gty:9:65: Debug needs its enum: sh\.Level\.Debug$

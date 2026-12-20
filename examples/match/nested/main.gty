@@ -18,8 +18,8 @@ enum Event {
 }
 
 // describe looks at the event, at whether there is a shape, and at which one it is. Without
-// the arm of Click(None), for instance, it does not compile: "match is not exhaustive:
-// missing Click(None)".
+// the arm of Event.Click(Option.None), for instance, it does not compile: "match is not
+// exhaustive: missing Event.Click(Option.None)".
 func describe(e Event) string {
 	return match e {
 		Event.Click(Option.Some(Shape.Circle(r float64)))            => $"a click on a circle of radius {r}",

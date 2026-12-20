@@ -917,4 +917,6 @@ if id in ids { ... }                  // an element of a slice
   any other place, and so do the messages and what the editor writes: completion gives
   `Level.Info`, also with the import of its package. The type arguments can go on being
   implicit, since goty infers those of any generic type of Go that way. Old code gets an error
-  for each one, and one action of the editor fixes all those of a file.
+  for each one, and one action of the editor fixes all those of a file. The review found what
+  comes with writing the enum: an import that only a pattern uses, whose code can do without
+  it, and a variable or a constant with the name of the enum, of its package or of the variant.

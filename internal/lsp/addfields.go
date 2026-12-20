@@ -40,12 +40,12 @@ func missingFields(lit *ast.CompositeLit, src *transpile.Source, info *transpile
 	if n := len(lit.Elts); n > 0 {
 		last = src.File.Offset(lit.Elts[n-1].End())
 	}
-	z := &zeroValues{packageNames: packageNames{file: src.AST, pkg: info.Pkg}}
+	z := &zeroValues{packageNames: packageNames{file: src.AST, info: info, at: lit.Pos()}}
 	var fields []string
 	for _, f := range missing {
 		fields = append(fields, f.Name()+": "+z.text(f.Type()))
 	}
-	if z.failed {
+	if z.failed || z.hidden {
 		return nil
 	}
 	edits, ok := z.edits(src)
@@ -118,7 +118,7 @@ func (z *zeroValues) fields(s *types.Struct) (list []string) {
 		if !f.IsRequired() && (!f.Embedded() || embedded == nil || z.fields(embedded) == nil) {
 			continue
 		}
-		z.failed = z.failed || !f.Exported() && f.Pkg() != z.pkg
+		z.failed = z.failed || !f.Exported() && f.Pkg() != z.info.Pkg
 		list = append(list, f.Name()+": "+z.text(f.Type()))
 	}
 	return list
@@ -130,7 +130,7 @@ func (z *zeroValues) typeText(t types.Type) string {
 	for a, ok := elem.(*types.Array); ok; a, ok = elem.(*types.Array) {
 		elem = types.Unalias(a.Elem())
 	}
-	if named, ok := elem.(*types.Named); ok && !named.Obj().Exported() && named.Obj().Pkg() != z.pkg {
+	if named, ok := elem.(*types.Named); ok && !named.Obj().Exported() && named.Obj().Pkg() != z.info.Pkg {
 		z.failed = true
 	}
 	return types.TypeString(t, z.name)
