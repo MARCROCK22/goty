@@ -1,6 +1,7 @@
 package types
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -90,6 +91,7 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 	}
 	var missing []string // the required ones
 	var defaults []*DefaultValue
+	old := "" // a promoted one with a default value that this version of Go cannot write
 	// visit looks for those of t, which is at path in s, inside the types around. It
 	// returns false after an error.
 	var visit func(t *Struct, path []int, around []*Named) bool
@@ -126,8 +128,7 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 					check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing field %s in struct literal of type %s: its field %s, %s, is hidden by another with the same name", fieldPath(s, path), typ, f.name, what)
 					return false
 				case path != nil && !check.allowVersion(go1_27):
-					check.versionErrorf(inNode(lit, lit.Rbrace), go1_27, "default value of promoted field %s in struct literal of type %s", fieldPath(s, index), typ)
-					return false
+					old = cmp.Or(old, fieldPath(s, index))
 				}
 				defaults = append(defaults, d)
 			}
@@ -142,6 +143,9 @@ func (check *Checker) addFields(lit *ast.CompositeLit, typ Type, s *Struct, give
 	}
 	switch len(missing) {
 	case 0:
+		if old != "" {
+			check.versionErrorf(inNode(lit, lit.Rbrace), go1_27, "default value of promoted field %s in struct literal of type %s", old, typ)
+		}
 	case 1:
 		check.errorf(inNode(lit, lit.Rbrace), InvalidStructLit, "missing required field %s in struct literal of type %s", missing[0], typ)
 	default:

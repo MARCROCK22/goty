@@ -1,0 +1,67 @@
+# The attributes and default values that cannot be where they are.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+type T struct {
+	a, b int = 1
+}
+-- b/b.gty --
+package b
+
+@[required]
+type T struct { a int }
+-- c/c.gty --
+package c
+
+type T struct {
+	a int @[required] = 1
+}
+-- d/d.gty --
+package d
+
+type T struct {
+	a int @[required] `json:"a"`
+}
+-- e/e.gty --
+package e
+
+type T struct {
+	a int @[]
+}
+-- f/f.gty --
+package f
+
+func f(a int @[required]) {}
+-- g/g.gty --
+package g
+
+type T struct {
+	@[required]
+	a int
+}
+-- h/h.gty --
+package h
+
+type T struct {
+	a int @[required] @[required]
+}
+-- i/i.gty --
+package i
+
+var a = @b
+-- match/stderr --
+^c/c\.gty:4:20: syntax error: the default value of a field must come before its attributes$
+^d/d\.gty:4:20: syntax error: the tag of a field must come before its attributes$
+^b/b\.gty:3:1: syntax error: attributes must come after a field of a struct, on its line$
+^a/a\.gty:4:11: syntax error: a default value is for one field, which needs its own type$
+^e/e\.gty:4:10: syntax error: missing the name of an attribute$
+^f/f\.gty:3:14: syntax error: attributes must come after a field of a struct, on its line$
+^h/h\.gty:4:20: syntax error: all the attributes of a field must be in one list: @\[a, b\]$
+^g/g\.gty:4:2: syntax error: attributes must come after the field, on its line$
+^i/i\.gty:3:9: invalid character U\+0040 '@'$

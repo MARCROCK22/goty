@@ -20,11 +20,11 @@ import (
 //
 // A library that goty export has prepared has both its .gty files and the .go
 // files that go compiles. The latter are what the go command talks about, and the
-// declarations of its enums and the default values of its parameters are only in
-// the former.
+// declarations of its enums, the default values of its parameters and fields, and
+// which fields are required are only in the former.
 
 // enumSources returns the .gty files that goty export has written files from, by
-// the name of the .go file, if some of them declares an enum or a default value.
+// the name of the .go file, if some of them declares something that .go files do not say.
 // files are the .go files of a package.
 func (cfg *Config) enumSources(files []string) map[string]string {
 	if len(files) == 0 {
@@ -59,7 +59,8 @@ func (cfg *Config) enumSources(files []string) map[string]string {
 }
 
 // An EnumFinder finds the enums of other modules that the files of a module, or
-// of those of a workspace, can use, and the functions there with default values.
+// of those of a workspace, can use, and what is there with default values or required
+// fields.
 // The go command says where the packages are, and that can be remembered while the
 // files that it takes it from are the same.
 type EnumFinder struct {
@@ -95,9 +96,9 @@ type EnumPackage struct {
 }
 
 // AllModules is the key in EnumFinder.Packages of the modules that the main ones
-// require. A file can call the methods of packages that it does not import, so
-// their functions with default values are looked for everywhere. Until all the
-// modules are there, any call may need a default value.
+// require. A file can call the methods of packages that it does not import, and have
+// literals of their structs, so functions with default values, and fields, are looked
+// for everywhere. Until all the modules are there, any call or literal may need them.
 const AllModules = "*"
 
 // Find returns the names in the packages that files can use the enums of. files
@@ -200,7 +201,7 @@ func uses(n *transpile.Names, missing map[string]bool) bool {
 }
 
 // UsesEnums reports whether the translation of the file with the names n can
-// depend on enums of other files, or on their functions with default values.
+// depend on enums of other files, or on what transpile.Names.Funcs has of them.
 // enums are the names that denote them, and missing is what Find returns.
 func UsesEnums(n *transpile.Names, enums, missing map[string]bool) bool {
 	return n.Use(enums) || uses(n, missing) || missing[AllModules] && len(n.Calls) > 0
@@ -285,8 +286,8 @@ func (f *EnumFinder) Resolve(paths []string) {
 	}
 }
 
-// resolveModules returns the functions with default values in the modules that the
-// main ones require.
+// resolveModules returns transpile.Names.Funcs for the modules that the main ones
+// require.
 func (f *EnumFinder) resolveModules(cfg *Config) *EnumPackage {
 	all := &EnumPackage{Dirs: f.vendored()}
 	required := f.required()
@@ -351,8 +352,8 @@ func (f *EnumFinder) vendored() []string {
 	return dirs
 }
 
-// functionsIn returns the functions with default values that the packages in root,
-// the directory of a module or of several, declare.
+// functionsIn returns transpile.Names.Funcs for the packages in root, the directory of a
+// module or of several.
 func (f *EnumFinder) functionsIn(root string) []*transpile.Names {
 	var names []*transpile.Names
 	last := ""

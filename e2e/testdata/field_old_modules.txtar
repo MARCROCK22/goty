@@ -1,0 +1,37 @@
+# Before Go 1.27, a literal cannot have the fields of an embedded struct.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib/lib.gty --
+package lib
+
+type Base struct { ID int @[required]; Kind string = "base" }
+
+type Server struct { Host string = "localhost"; Base }
+-- good/good.gty --
+package good
+
+import "example.com/m/lib"
+
+var (
+	_ = lib.Server{Base: lib.Base{ID: 1}}
+	_ = lib.Server{"host", lib.Base{ID: 1}}
+)
+-- bad/bad.gty --
+package bad
+
+import "example.com/m/lib"
+
+type kind struct { Kind string = "kind" }
+
+var (
+	_ = lib.Server{}
+	_ = struct { kind }{}
+)
+-- want/stderr --
+# example.com/m/bad
+bad/bad.gty:8:17: missing required field Base.ID in struct literal of type lib.Server
+bad/bad.gty:9:22: default value of promoted field kind.Kind in struct literal of type struct{kind} requires go1.27 or later

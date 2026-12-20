@@ -13,13 +13,14 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Names are the names in a file that tell whether its translation depends on
-// the enums of other files, or on the default values of the parameters of their
-// functions. Level.Warn and connect("localhost") can be in a file without goty's
-// own syntax, and only the declarations of Level and connect say that it has to
-// be translated.
+// the enums of other files, or on what their declarations say of parameters and
+// fields, such as their default values. Level.Warn, connect("localhost") and
+// Server{} can be in a file without goty's own syntax, and only the declarations
+// of Level, connect and Server say that it has to be translated.
 //
 // Only the names count, not what they mean, so a file that seems to use an enum
 // may not do it. Type-checking it takes time, but changes nothing.
@@ -31,13 +32,21 @@ type Names struct {
 
 	// Funcs has the calls with fewer arguments than parameters that the functions
 	// and methods of the file can have, each one as their name and the number of
-	// arguments: connect/1. Calls has those that are in the file.
+	// arguments: connect/1. Calls has those that are in the file. Both can have
+	// fieldsCall too.
 	Funcs, Calls []string
 
 	// Imports are the paths of the packages that Uses and Aliases may name a
 	// type of.
 	Imports []string
 }
+
+// fieldsCall is in Names.Funcs if the file declares a field that is required, or has a
+// default value, and in Names.Calls if it has a composite literal where such a field can
+// be missing. There is no name in it because the literal can be of another type with
+// the same fields, declared in a .go file: one that has the struct embedded, or a slice
+// of it, whose elements need no type.
+const fieldsCall = "{}"
 
 // Matter reports whether the file declares something that the translation of
 // others can depend on.
@@ -63,6 +72,7 @@ func (f *Source) Names() *Names {
 		}
 	}
 	uses, pkgs, calls := make(map[string]bool), make(map[string]bool), make(map[string]bool)
+	marked := false // whether some field is
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.EnumDecl:
@@ -85,6 +95,12 @@ func (f *Source) Names() *Names {
 			if name := calledName(node.Fun); name != "" {
 				calls[callName(name, len(node.Args))] = true
 			}
+		case *ast.StructType:
+			marked = marked || hasMarks(node)
+		case *ast.CompositeLit:
+			if canHaveMarks(node.Type) {
+				calls[fieldsCall] = true
+			}
 		case *ast.SelectorExpr:
 			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
 				uses[name] = true
@@ -93,11 +109,41 @@ func (f *Source) Names() *Names {
 		}
 		return true
 	})
+	if marked {
+		n.Funcs = append(n.Funcs, fieldsCall)
+	}
 	delete(uses, "")
 	n.Uses = slices.Sorted(maps.Keys(uses))
 	n.Calls = slices.Sorted(maps.Keys(calls))
 	n.Imports = importsOf(f.AST.Imports, pkgs)
 	return n
+}
+
+// hasMarks reports whether a field of s is required or has a default value.
+func hasMarks(s *ast.StructType) bool {
+	return slices.ContainsFunc(s.Fields.List, func(f *ast.Field) bool { return f.Attrs != nil || f.Default != nil })
+}
+
+// canHaveMarks reports whether typ, the type of a composite literal, or that of an
+// element of it, can be a struct with fields that are required or have default values.
+func canHaveMarks(typ ast.Expr) bool {
+	switch typ := typ.(type) {
+	case *ast.Ident:
+		return types.Universe.Lookup(typ.Name) == nil
+	case *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
+		return true
+	case *ast.ParenExpr:
+		return canHaveMarks(typ.X)
+	case *ast.StarExpr:
+		return canHaveMarks(typ.X)
+	case *ast.ArrayType:
+		return canHaveMarks(typ.Elt)
+	case *ast.MapType:
+		return canHaveMarks(typ.Key) || canHaveMarks(typ.Value)
+	case *ast.StructType:
+		return hasMarks(typ) || slices.ContainsFunc(typ.Fields.List, func(f *ast.Field) bool { return f.Names == nil })
+	}
+	return false
 }
 
 // shortCalls returns the calls of the function or method d with fewer arguments
@@ -207,7 +253,7 @@ func typeName(e ast.Expr) (pkg, name string) {
 }
 
 // Enums returns the names that denote enums in the files with the given names,
-// and the calls in Funcs: what Names.Use needs.
+// and what is in their Funcs: what Names.Use needs.
 func Enums(files []*Names) map[string]bool {
 	return enumNames(files, func(n *Names) []string { return slices.Concat(n.Enums, n.Funcs) })
 }
@@ -296,7 +342,7 @@ func GoAliases(src []byte) *Names {
 }
 
 // Declared returns the names in src, a .gty file, that others can use: its enums,
-// its functions with default values, and its aliases, with the imports for these.
+// Funcs, and its aliases, with the imports for these.
 func Declared(src []byte) *Names {
 	n := GoAliases(src)
 	all := Parse(token.NewFileSet(), "", src).Names()

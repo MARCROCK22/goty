@@ -54,7 +54,7 @@ func TestParseField(t *testing.T) {
 		{"type T struct { A int @ [a] }", nil, "1:33: "},
 		{"@[a]; func f() {}", nil, "1:11: attributes must come after a field of a struct, on its line"},
 		{"@[a]", nil, "1:11: attributes must come after a field of a struct, on its line"},
-		{"func f(a int @[a]) {}", nil, "1:24: missing ',' in parameter list"},
+		{"func f(a int @[a]) {}", nil, "1:24: attributes must come after a field of a struct, on its line"},
 		{"func f() { x := @[a] }", nil, "1:27: expected operand, found '@['"},
 	} {
 		src := "package p;" + tt.src

@@ -194,7 +194,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() || p.isAttributes() { // goty:
 			p.goty = true
 		}
 		break
@@ -993,6 +993,7 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		if inData && p.dataEnds() { // goty:
 			break
 		}
+		p.misplacedAttributes("after a field of a struct, on its line") // goty:
 		if !p.atComma("parameter list", closing) {
 			break
 		}

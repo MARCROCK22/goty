@@ -66,6 +66,10 @@ func FuzzTranslate(f *testing.F) {
 // addSeeds adds code with goty's syntax.
 func addSeeds(f *testing.F) {
 	for _, s := range []string{
+		"package p\ntype T struct { a int = 1 `t` @[required]; b, c string @[a: 1, b]; U; *V @[x] }\ntype U struct { d = 2; e, f int = 3; g L = \"\" }\nvar t = []T{{}, {a: 1, \n}, {1, 2}}; var u = T{d: 1,}\n",
+		"package p\nimport \"math\"\nfunc f() { const n = 1; type T struct { a int = n + m; b float64 = math.Pi; c struct { d int = math.MaxInt8 } }; n := T{}; _ = struct { T; e int = 2 }{} ; switch { case true: type W struct { x int = n } } }\nconst m = 1\n",
+		"package p\ntype A [if func() A { return 1 }; true { 1 } else { 2 }]int\ntype B struct { x [if func(B); true { 1 } else { 2 }]int }\nenum C([if func(C); true { 1 } else { 2 }]int)\n",
+		"package p\ntype T struct { a int @[\nrequired,\n]; b int @[; c int = ; @[a]; d int @[a] @[b] }\n@[c]\nfunc f(a int @[b]) { @[c]; _ = T{ }; T{a: \n",
 		"package p\nfunc f(a int, b = 1) int { return f(1, b: 2) }\nfunc g(a = 1, b ...int, c = f(1), d int) (x int, y = 2; z\n",
 		"package p\n//line parser.y:12\nvar x = 1\n",
 		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",

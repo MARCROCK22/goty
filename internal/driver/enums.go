@@ -13,8 +13,8 @@ import (
 )
 
 // enumNames are the names that say whether the translation of a file depends on
-// the enums of others, or on their default values of parameters, when nothing
-// else in it does.
+// the enums of others, or on their default values and required fields, when nothing else
+// in it does.
 type enumNames struct {
 	enums   map[string]bool // see transpile.Enums
 	missing map[string]bool // packages that nobody knows if they have some

@@ -315,9 +315,9 @@ func TestRequirements(t *testing.T) {
 	}
 }
 
-// TestFunctionsOfModules checks that the functions with default values of the
-// modules that go.mod requires are found even if nobody imports their packages:
-// their methods can be called anyway.
+// TestFunctionsOfModules checks that the functions and the structs with default values of
+// the modules that go.mod requires are found even if nobody imports their packages: their
+// methods can be called anyway, and other structs can have theirs embedded.
 func TestFunctionsOfModules(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -338,7 +338,7 @@ func TestFunctionsOfModules(t *testing.T) {
 	// with returns the two files of a package with a function with default values.
 	with := func(dir, function string) map[string]string {
 		return map[string]string{
-			dir + "/a.gty": "package p\n\nenum E { A }\n\ntype T struct{}\n\nfunc (T) " + function + "(a, b int, c int = 1, d int = 2) {}\n",
+			dir + "/a.gty": "package p\n\nenum E { A }\n\ntype T struct { A int = 1 }\n\nfunc (T) " + function + "(a, b int, c int = 1, d int = 2) {}\n",
 			dir + "/a.go":  transpile.ExportHeader("a.gty") + "\n\npackage p\n",
 		}
 	}
@@ -382,12 +382,12 @@ func TestFunctionsOfModules(t *testing.T) {
 		}
 	}
 	f, _ := newFinder(tr)
-	expect(find(f, true), "Deep/2", "Deep/3", "Root/2", "Root/3")
+	expect(find(f, true), "Deep/2", "Deep/3", "Root/2", "Root/3", "{}")
 
 	// The files of this module can change.
 	write(with("lib/deep/er", "Deeper"))
 	write(with("lib/new", "New"))
-	expect(find(f, false), "Deeper/2", "Deeper/3", "New/2", "New/3", "Root/2", "Root/3")
+	expect(find(f, false), "Deeper/2", "Deeper/3", "New/2", "New/3", "Root/2", "Root/3", "{}")
 
 	write(with("main/vendor/example.com/lib", "Vendored"))
 	f, _ = newFinder(tr)
@@ -397,7 +397,7 @@ func TestFunctionsOfModules(t *testing.T) {
 	}
 }
 
-// TestAbsentModules checks that any call counts while go has not downloaded a
+// TestAbsentModules checks that any call or literal counts while go has not downloaded a
 // module that the main one imports, and that the functions of all the modules
 // count once they are there.
 func TestAbsentModules(t *testing.T) {
@@ -405,6 +405,7 @@ func TestAbsentModules(t *testing.T) {
 		"go.mod": "module m\n\ngo 1.21\n\nrequire example.com/Lib v1.0.0-Beta\n\nrequire example.com/old v1.0.0 // indirect\n\nreplace example.com/old => example.com/new v1.1.0\n",
 		"a.gty":  "package m\n\nvar _ = f(1)\n",
 		"b.gty":  "package m\n\nvar _ = 1\n",
+		"c.gty":  "package m\n\nvar _ = T{}\n",
 	})
 	cache := t.TempDir()
 	tr.cfg.Env = append(slices.Clip(tr.cfg.Env), "GOMODCACHE="+cache, "GOFLAGS=")
@@ -415,8 +416,8 @@ func TestAbsentModules(t *testing.T) {
 		if !maps.Equal(missing, map[string]bool{AllModules: true}) || f.Outdated() != outdated {
 			t.Errorf("the missing packages are %v, and outdated is %v", missing, f.Outdated())
 		}
-		if !UsesEnums(files[tr.path("a.gty")], nil, missing) || UsesEnums(files[tr.path("b.gty")], nil, missing) {
-			t.Error("it is not the file with a call that may need default values")
+		if !UsesEnums(files[tr.path("a.gty")], nil, missing) || UsesEnums(files[tr.path("b.gty")], nil, missing) || !UsesEnums(files[tr.path("c.gty")], nil, missing) {
+			t.Error("it is not the files with a call or a literal that may need default values")
 		}
 	}
 	unsure(false)

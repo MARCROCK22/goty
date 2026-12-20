@@ -401,8 +401,12 @@ func (e *exporter) warnDefaults(path string, uses []transpile.DefaultUse) {
 				continue
 			}
 			use.Pos.Filename = shortPath(e.workDir, use.Pos.Filename)
-			fmt.Fprintf(e.stderr, "goty: %v: the default value of %s in %s comes from %s, which is not for %s/%s: write the argument if it has another value there\n",
-				use.Pos, use.Param, use.Func, filepath.Base(file), platforms[other].GOOS, platforms[other].GOARCH)
+			what := "argument"
+			if use.Field {
+				what = "field"
+			}
+			fmt.Fprintf(e.stderr, "goty: %v: the default value of %s in %s comes from %s, which is not for %s/%s: write the %s if it has another value there\n",
+				use.Pos, use.Param, use.Func, filepath.Base(file), platforms[other].GOOS, platforms[other].GOARCH, what)
 			break
 		}
 	}

@@ -534,7 +534,11 @@ func (info *openExpr) hasLambdas(check *Checker) bool {
 func (check *Checker) finishStmt(delayed, exprs, errors int) {
 	// If there are errors in the statement, that can be why they have none.
 	check.finishLambdas(exprs, check.errors > errors)
-	check.processDelayed(delayed)
+	// The statement can be in an if expression for the length of an array, in the
+	// declaration of a type that the actions need complete.
+	if !slices.ContainsFunc(check.objPath, func(obj Object) bool { _, ok := obj.(*TypeName); return ok }) {
+		check.processDelayed(delayed)
+	}
 }
 
 // finishLambdas gives a type to the lambdas without one among the expressions

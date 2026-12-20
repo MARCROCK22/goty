@@ -1,0 +1,153 @@
+# A field can have a default value, which the composite literals without it get, or be
+# required: in other files, in other packages, and in files that have no syntax of goty.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- server/server.gty --
+// Package server has servers.
+package server
+
+import (
+	"fmt"
+	t "time"
+)
+
+// DefaultPort is the port of the servers.
+const DefaultPort = 8080
+
+const scheme = "http"
+
+enum Level { Debug, Info, Error }
+
+// A Server is at an address.
+type Server struct {
+	Scheme string = scheme
+	Host   string @[required] // its name
+	Port   int = DefaultPort `json:"port"`
+	Wait   t.Duration = 2 * t.Second
+	Level  Level = Level.Info
+	Next   *Server = nil
+	closed bool
+}
+
+func (s Server) String() string {
+	next := if s.Next == nil { "." } else { s.Next.String() }
+	return fmt.Sprint(s.Scheme, "://", s.Host, ":", s.Port, " ", s.Wait, " ", s.Level, next)
+}
+
+// Base has what many types have.
+type Base struct {
+	ID   int @[required]
+	Tags []string
+	Kind string = "base"
+}
+
+type Pair[K comparable, V any] struct {
+	Key   K @[required]
+	Value V
+	Times int = 1
+}
+-- server/more.go --
+package server
+
+// Local has a struct literal of Go, with what it says.
+func Local() Server { return Server{Host: "local"} }
+-- types.go --
+package main
+
+import "example.com/m/server"
+
+// These have the fields of others.
+type (
+	list  []server.Server
+	user  struct{ server.Base }
+	alias = server.Server
+	same  server.Server
+)
+
+func inGo() any { return user{} }
+-- main.gty --
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"example.com/m/server"
+)
+
+const limit = 1 << 10
+
+type options struct { name string @[required]; max int = limit; ratio, scale float64; deep struct { level int = 3 } }
+
+func main() {
+	fmt.Println(server.Server{Host: "a"})
+	fmt.Println(server.Server{
+		Host: "b",
+		Port: 80, // the port
+	})
+	fmt.Println(&server.Server{Host: "c", Next: &server.Server{Host: "d", Level: server.Level.Error}})
+	fmt.Println(server.Local())
+	fmt.Printf("%+v\n", options{name: "o"})
+	plain()
+
+	// Those that do not need a literal have nothing.
+	var zero server.Server
+	fmt.Println(zero, *new(server.Server))
+	json.Unmarshal([]byte(`{"Host": "json"}`), &zero)
+	fmt.Println(zero)
+
+	// The names here do not change the values.
+	const limit, scheme = "limit", "scheme"
+	{
+		type server struct { limit int = len(limit); scheme string = scheme }
+		fmt.Println(options{name: "p"}.max, server{})
+	}
+	for _, test := range []struct { in string @[required]; want int = -1 }{{"a", 1}, {in: "b"}, {want: 3, in: "c"}} {
+		fmt.Println(test.in, test.want)
+	}
+}
+-- plain.gty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/server"
+)
+
+func plain() {
+	for _, s := range (list{{Host: "e"}, {Host: "f", Port: 1}}) {
+		fmt.Println(s)
+	}
+	for _, s := range []*server.Server{{Host: "g"}} {
+		fmt.Println(s)
+	}
+	fmt.Println(map[string]server.Server{"h": {Host: "h"}})
+	fmt.Println(alias{Host: "i"}.Port, same{Host: "j"}.Port)
+	fmt.Printf("%+v %+v %+v\n", user{ID: 1}, user{server.Base{ID: 2}}, inGo())
+	fmt.Printf("%+v\n", user{Base: server.Base{ID: 3, Kind: "k"}})
+	fmt.Printf("%+v %+v\n", server.Pair[int, string]{Key: 1}, server.Pair[string, int]{"k", 2, 3})
+}
+-- want/stdout --
+http://a:8080 2s Info.
+http://b:80 2s Info.
+http://c:8080 2s Infohttp://d:8080 2s Error.
+://local:0 0s Debug.
+{name:o max:1024 ratio:0 scale:0 deep:{level:0}}
+http://e:8080 2s Info.
+http://f:1 2s Info.
+http://g:8080 2s Info.
+map[h:http://h:8080 2s Info.]
+8080 8080
+{Base:{ID:1 Tags:[] Kind:base}} {Base:{ID:2 Tags:[] Kind:base}} {Base:{ID:0 Tags:[] Kind:}}
+{Base:{ID:3 Tags:[] Kind:k}}
+{Key:1 Value: Times:1} {Key:k Value:2 Times:3}
+://:0 0s Debug. ://:0 0s Debug.
+://json:0 0s Debug.
+1024 {5 scheme}
+a 1
+b -1
+c 3

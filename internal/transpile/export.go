@@ -78,27 +78,35 @@ func (f *Source) Export(t *Types) ([]byte, error) {
 
 // A DefaultUse is a default value in an exported translation.
 type DefaultUse struct {
-	Pos   token.Position // of the call
-	Param string         // the name of the parameter
-	Func  string         // and that of the function
+	Pos   token.Position // of the call or composite literal
+	Param string         // the name of the parameter or field
+	Func  string         // and that of the function or type
+	Field bool           // whether it is a field
 
 	// Files has the names of the files that the value comes from: the one that
-	// declares the function, and those that declare the constants that the
+	// declares the function or type, and those that declare the constants that the
 	// translation cannot name.
 	Files []string
 }
 
-// DefaultUses returns the default values that the calls of f get. fset has the positions
-// of t.
+// DefaultUses returns the default values that the calls and composite literals of f get.
+// fset has the positions of t.
 func (f *Source) DefaultUses(fset *token.FileSet, t *Types) []DefaultUse {
 	var list []DefaultUse
 	ast.Inspect(f.AST, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
+		var values []*types.DefaultValue
+		what, isField := "", false
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			values = t.Info.DefaultsOf(n)
+			what = types.ExprString(n.Fun)
+		case *ast.CompositeLit:
+			if values = t.Info.Fields[n]; values != nil {
+				what, isField = types.TypeString(t.Info.TypeOf(n), func(p *types.Package) string { return p.Name() }), true
+			}
 		}
-		for _, d := range t.Info.DefaultsOf(call) {
-			use := DefaultUse{Pos: f.position(f.File.Offset(call.Pos())), Param: d.Param.Name(), Func: types.ExprString(call.Fun)}
+		for _, d := range values {
+			use := DefaultUse{Pos: f.position(f.File.Offset(n.Pos())), Param: d.Param.Name(), Func: what, Field: isField}
 			add := func(obj types.Object) {
 				if file := fset.PositionFor(obj.Pos(), false).Filename; !slices.Contains(use.Files, file) {
 					use.Files = append(use.Files, file)

@@ -1083,7 +1083,6 @@ func (p *parser) parseAttributes() *ast.Attributes {
 		defer un(trace(p, "Attributes"))
 	}
 
-	p.goty = true
 	list := &ast.Attributes{At: p.pos}
 	p.next()
 	p.exprLev++
