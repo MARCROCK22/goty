@@ -430,10 +430,13 @@ func (l *lowerer) inspect() {
 			}
 			if s, ok := s.(*ast.ExprStmt); ok && l.AST.Unsure {
 				if call := ast.CallOf(errdefer, s.X); call != nil && l.needTypes() != nil && l.lookup(errdefer, s.Pos()) == nil {
-					if l.noCalls == nil {
-						l.noCalls = make(map[ast.Node]bool)
+					// With a comma, only a call takes it.
+					if end := call.Args[0].End(); end > call.Rparen || !l.hasComma(end, call.Rparen) {
+						if l.noCalls == nil {
+							l.noCalls = make(map[ast.Node]bool)
+						}
+						l.noCalls[call.Fun] = true
 					}
-					l.noCalls[call.Fun] = true
 				}
 			}
 		}
