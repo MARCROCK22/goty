@@ -880,5 +880,5 @@ if id in ids { ... }                  // an element of a slice
   that looks at the error, and what it needs is evaluated at the statement: a variable that
   nothing changes stays in the call, so that the code is what people write, and the rest goes
   to variables. The error of the function gets a name, `err` if it can be the same variable as
-  that of the `?`s. A panic is not an error, as Go says nothing else of a function that does
-  not return, so `recover` cannot be in one.
+  that of the `?`s. A panic is not an error: a function that panics returns
+  nothing, so an `errdefer` cannot call `recover`.
