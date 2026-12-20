@@ -53,7 +53,7 @@ func TestSemantics(t *testing.T) {
 			write("go.mod", "module m\ngo 1.27\n")
 			write("main.go", semanticsMain)
 			for name, mode := range map[string]transpile.Mode{"real": transpile.Plain, "reference": transpile.Reference, "build": transpile.Build} {
-				res, _, err := translate("/src/p.gty", []byte(src), mode)
+				res, _, err := translate("/src/p_test.gty", []byte(src), mode)
 				if err != nil {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
 				}
@@ -78,7 +78,7 @@ func TestSemantics(t *testing.T) {
 // withCounters returns the translation of src with a call of count before each
 // statement and in each block, and the offset in the source as its argument.
 func withCounters(src string, res *transpile.Result) string {
-	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", []byte(src))
+	f := transpile.Parse(token.NewFileSet(), "/src/p_test.gty", []byte(src))
 	points := make(map[int]bool)
 	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
 	elses, ends := make(map[int]bool), make(map[int]int) // where to write braces, as cmd/cover does
@@ -229,9 +229,18 @@ func Run(i, n int) (s string) {
 		}
 		s = fmt.Sprint(log...)
 	}()
-	say("result", fmt.Sprint(Funcs[i](n, n&1 == 0)))
+	say("result", fmt.Sprint(Funcs[i](n, n&1 == 0, &Test{})))
 	return
 }
+
+// A Test is what an assert needs to fail: see semanticsCatch.
+type Test struct{}
+
+func (*Test) Helper() {}
+
+func (*Test) Fatalf(format string, args ...any) { fatalf(format, args) }
+
+var fatalf func(format string, args []any)
 
 var steps int
 
@@ -486,10 +495,48 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 `
 
 // semanticsCatch is for the reference translation, which returns an error with a
-// panic with a tryError.
+// panic with a tryError. It also has what coverage must not count, as it is not the same
+// in all the translations.
 const semanticsCatch = `package p
 
-import "reflect"
+import (
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
+)
+
+func init() { fatalf = fail }
+
+// fail panics with the first line of the message: the reference does not have the values
+// that are in the others. If they are those of a comparison, they must make it false.
+func fail(format string, args []any) {
+	text := fmt.Sprintf(format, args...)
+	lines := strings.Split(text, "\n")
+	ok := !strings.Contains(text, "%!")
+	if op, found := strings.CutPrefix(lines[0], "values "); found && len(lines) == 3 {
+		var x, y int
+		for i, v := range []*int{&x, &y} {
+			_, err := fmt.Sscan(lines[i+1][strings.LastIndex(lines[i+1], " = ")+3:], v)
+			ok = ok && err == nil
+		}
+		switch op, _, _ := strings.Cut(op, ":"); op {
+		case "==":
+			ok = ok && x != y
+		case "!=":
+			ok = ok && x == y
+		case "<":
+			ok = ok && x >= y
+		default:
+			ok = false
+		}
+	}
+	if !ok {
+		fmt.Println("wrong values in the message of a test:", text)
+		os.Exit(3)
+	}
+	panic("failed: " + lines[0])
+}
 
 type tryError struct{ error }
 
@@ -583,7 +630,7 @@ func (g *generator) program(n int) string {
 		}
 	}
 	b.WriteString(prelude)
-	b.WriteString("var Funcs = []func(int, bool) (int, error){")
+	b.WriteString("var Funcs = []func(int, bool, *Test) (int, error){")
 	for i := range n {
 		fmt.Fprintf(&b, "F%d, ", i)
 	}
@@ -593,7 +640,7 @@ func (g *generator) program(n int) string {
 		g.ints, g.bools = []string{"x", "y", "n"}, []string{"p", "q"}
 		g.try = true
 		results := []string{"int, error", "res int, err error", "_ int, err error", "res int, _ error"}[g.IntN(4)]
-		fmt.Fprintf(&b, "func F%d(n int, p bool) (%s) {\n", i, results)
+		fmt.Fprintf(&b, "func F%d(n int, p bool, tt *Test) (%s) {\n", i, results)
 		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
 		if i%3 == 0 {
 			b.WriteString("\tLim, Lb := q, y\n\t_, _ = Lim, Lb\n")
@@ -1418,6 +1465,56 @@ func (g *generator) lvalue(d int) string {
 	)
 }
 
+// assert writes a condition that has to be true, with p.
+func (g *generator) assert(p func(format string, args ...any)) {
+	where, saved := g.IntN(6), g.try
+	if where == 1 { // in a function literal
+		g.try = false
+		defer func() { g.try = saved }()
+	}
+	message := pick[string](g,
+		3, "", 1, `, "50%d"`,
+		1, func() string { return ", " + g.string(2) },
+		1, func() string { return ", " + g.text(2) },
+	)
+	cond := pick[string](g,
+		3, func() string {
+			c := g.bool(3)
+			if c[0] == '(' { // it can be the call of a function called assert
+				c = "x == x && " + c
+			}
+			return c
+		},
+		3, func() string {
+			saved := len(g.ints)
+			is, _ := g.holds(2)
+			g.ints = g.ints[:saved] // its variables are only for the condition
+			return is
+		},
+		3, func() string {
+			op := []string{"==", "<", "!="}[g.IntN(3)]
+			if g.IntN(2) == 0 {
+				message = fmt.Sprintf(", \"values %s\"", op)
+			}
+			return g.int(2) + " " + op + " " + g.int(2)
+		},
+		5, func() string { // more often true
+			return fmt.Sprintf("%s || b(%d, true)", g.boolUnary(2), g.call())
+		},
+	)
+	if strings.HasPrefix(cond, "<-") { // a send
+		cond = "x == x && " + cond
+	}
+	switch s := "assert " + cond + message; where {
+	case 0: // tt is the name of something else
+		p("{\n\t\ttt := %s\n\t\t_ = tt\n\t\t%s\n\t}", g.int(1), s)
+	case 1:
+		p("func(x int, test interface { Helper(); Fatalf(string, ...any) }) {\n\t\t%s\n\t}(%s, tt)", s, g.int(1))
+	default:
+		p("%s", s)
+	}
+}
+
 // errdefer writes a call for when the function returns an error, with p.
 func (g *generator) errdefer(p func(format string, args ...any)) {
 	// call returns one of those that f returns that errdefer can be before: if it begins
@@ -1571,6 +1668,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 	if g.try && g.value == nil {
 		simple = append(simple, 5, func() string { g.errdefer(p); return "" })
 	}
+	simple = append(simple, 4, func() string { g.assert(p); return "" })
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {
 			word := []string{"break", "continue"}[g.IntN(2)]
