@@ -81,7 +81,8 @@ type InExpr struct {
 type ListExpr struct {
 	Lbrack token.Pos // position of "["
 	Elts   []Expr
-	Rbrack token.Pos // position of "]"
+	Comma  token.Pos // position of the "," that goes after the last one, if there is no "]"
+	Rbrack token.Pos // position of "]", if any
 }
 
 // An AssertStmt node represents a condition that has to be true in a test:
@@ -342,6 +343,9 @@ func (x *InExpr) End() token.Pos       { return x.Y.End() }
 func (x *ListExpr) End() token.Pos {
 	if x.Rbrack.IsValid() {
 		return x.Rbrack + 1
+	}
+	if x.Comma.IsValid() {
+		return x.Comma + 1
 	}
 	if n := len(x.Elts); n > 0 {
 		return x.Elts[n-1].End()

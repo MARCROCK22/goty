@@ -307,21 +307,44 @@ func (p *parser) startsList() bool {
 // parseInList parses the values after "in":
 //
 //	List = "[" Expression { "," Expression } [ "," ] "]"
+//
+// If nothing closes it, somebody is writing it: it ends with the line.
 func (p *parser) parseInList() *ast.ListExpr {
 	if p.trace {
 		defer un(trace(p, "InList"))
 	}
 
-	e := &ast.ListExpr{Lbrack: p.expect(token.LBRACK)}
-	p.exprLev++
-	for p.tok != token.RBRACK && p.tok != token.EOF {
-		e.Elts = append(e.Elts, p.parseRhs())
-		if !p.atComma("list", token.RBRACK) {
-			break
+	e := &ast.ListExpr{Lbrack: p.pos}
+	isClosed := p.look().group()
+	// next goes to the next token, and reports whether it is in the list.
+	next := func() bool {
+		if l := p.look(); !isClosed {
+			if l.next(); l.tok == token.EOF || p.file.Line(l.pos) > p.file.Line(p.pos) {
+				if p.tok == token.COMMA {
+					e.Comma = p.pos
+				}
+				p.tok, p.lit = token.SEMICOLON, "\n"
+				return false
+			}
 		}
 		p.next()
+		return p.tok != token.RBRACK && p.tok != token.EOF
 	}
-	p.exprLev--
+
+	if isClosed { // otherwise, what comes after it can be a block
+		p.exprLev++
+		defer func() { p.exprLev-- }()
+	}
+	for next() {
+		e.Elts = append(e.Elts, p.parseRhs())
+		if p.tok != token.COMMA && !isClosed || !p.atComma("list", token.RBRACK) {
+			break
+		}
+	}
+	if !isClosed && p.tok != token.RBRACK {
+		p.errorExpected(p.pos, "']'")
+		return e
+	}
 	if len(e.Elts) == 0 && p.tok == token.RBRACK {
 		p.error(e.Lbrack, "the list after in is empty")
 	}
@@ -878,13 +901,14 @@ func (l *lookahead) skip() bool {
 type lookahead struct {
 	p        *parser
 	s        scanner.Scanner
+	pos      token.Pos
 	tok      token.Token
 	lit      string
 	valueEnd bool // as in the parser
 }
 
 func (p *parser) look() *lookahead {
-	return &lookahead{p, p.scanner, p.tok, p.lit, p.valueEnd}
+	return &lookahead{p, p.scanner, p.pos, p.tok, p.lit, p.valueEnd}
 }
 
 // next goes to the next token that is not a comment.
@@ -893,7 +917,7 @@ func (l *lookahead) next() {
 	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
 	for !l.valueEnd {
 		level := l.s.ValueLevel()
-		if _, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
+		if l.pos, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
 			l.tok, l.valueEnd = token.EOF, true
 		}
 		if l.tok != token.COMMENT {

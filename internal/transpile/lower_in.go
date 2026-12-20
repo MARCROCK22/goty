@@ -150,6 +150,9 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	equal := func(at token.Pos) code { return append(x.repeat(), gen(" == ", l.offset(at))...) }
 	name := ""                             // of the variable for the comparisons, if it has one
 	pos, end := list.Lbrack+1, list.Rbrack // of what comes next
+	if !end.IsValid() {
+		end = list.End()
+	}
 	for i, y := range list.Elts {
 		if i > 0 && l.hoists[y] && !l.closures {
 			// The statements for y only run if the value is none of those before.
@@ -189,7 +192,7 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	case Plain:
 		c = append(c, l.inlineComments(pos, end)...)
 	case Editor:
-		c, n = l.unfinishedList(x, c, n, pos, max(pos, end))
+		c, n = l.unfinishedList(x, c, n, pos, end)
 	}
 	if name == "" {
 		return c, n
