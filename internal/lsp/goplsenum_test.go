@@ -758,6 +758,8 @@ func size() float64 {
 	if got, _ := s.items("own.gty", "{\n\t\t|\n"); len(got) > 0 {
 		t.Errorf("completions with the name of a variable: %q", got)
 	}
+	s.wait("own.gty", needs, strings.NewReplacer("7", "8", "Low", "High").Replace(needs),
+		"own.gty:13:match level: match is not exhaustive: missing level.Low, level.High") // and level is not unused
 
 	s.open("pkg.gty")
 	s.wait("pkg.gty", "pkg.gty:7:Circle: Circle needs its enum: shapes.Shape.Circle, but another shapes hides it here: rename that one")

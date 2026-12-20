@@ -141,7 +141,7 @@ func (m *matcher) variable() (header code) {
 		// The last arm has all the values that are left, if there are no others.
 		read = read || a.variable != nil || !a.all && i < len(m.arms)-1
 	}
-	if !read {
+	if !read || l.mode == Editor && len(m.arms) == 0 { // somebody is going to write the arms
 		return append(gen("_ = ", l.offset(m.e.Match)), l.inHeader(m.e.X, m.x)...)
 	}
 	if m.v != nil {
