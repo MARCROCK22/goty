@@ -1502,7 +1502,7 @@ func (g *generator) assert(p func(format string, args ...any)) {
 			return fmt.Sprintf("%s || b(%d, true)", g.boolUnary(2), g.call())
 		},
 	)
-	if strings.HasPrefix(cond, "<-") { // a send
+	if strings.HasPrefix(cond, "<-") || strings.HasPrefix(cond, "()") { // a send, and a call before the => of a lambda
 		cond = "x == x && " + cond
 	}
 	switch s := "assert " + cond + message; where {
