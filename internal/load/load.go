@@ -109,7 +109,8 @@ type Package struct {
 	asked map[enumName]bool // what isTaken was asked for, and what it said
 }
 
-// An enumName is a name that an enum can have in Go for something of it.
+// An enumName is a name that an enum can have in Go for something of it. Without the enum,
+// it is one that the translation of a file can add to the package.
 type enumName struct{ enum, name string }
 
 // A check is the result of type-checking a package.
@@ -711,7 +712,10 @@ func (ps *Packages) AddTypes(p *Package, path string) []byte {
 // check type-checks p, without the bodies of its functions if light is set:
 // nothing in other packages depends on them. parse returns its files.
 func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.File, error)) Info {
-	res := Info{Types: transpile.Types{Info: transpile.NewInfo()}}
+	res := Info{Types: transpile.Types{
+		Info:    transpile.NewInfo(),
+		IsTaken: func(name string) bool { return ps.isTaken(p, enumName{name: name}) },
+	}}
 	if light {
 		res.Info = nil
 	}

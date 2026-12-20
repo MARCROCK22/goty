@@ -19,6 +19,11 @@ import (
 type Types struct {
 	Pkg  *types.Package
 	Info *types.Info // with the maps of NewInfo
+
+	// IsTaken reports whether the package has something else called name, which Pkg does
+	// not say: in its tests, or in another platform. The translation is the same there. It
+	// can be nil.
+	IsTaken func(name string) bool
 }
 
 // NewInfo returns an Info with the maps that translations use.
@@ -109,7 +114,7 @@ func (l *lowerer) aliasName() string {
 	}
 	for i := 1; ; i++ {
 		name := fmt.Sprintf("%sType%d_%s", l.prefix(), i, &file)
-		if !l.names[name] && l.types.Pkg.Scope().Lookup(name) == nil {
+		if !l.names[name] && !l.isTaken(name) {
 			l.names[name] = true
 			return name
 		}
@@ -398,8 +403,8 @@ func (l *lowerer) importsNames(path string) bool {
 // addImport adds an import of the package at path, and returns the name it has
 // in the file.
 func (l *lowerer) addImport(path, name string) string {
-	if l.names[name] || l.types.Pkg.Scope().Lookup(name) != nil {
-		name = l.unusedName(l.prefix() + "Pkg")
+	for i := 1; l.names[name] || l.isTaken(name); i++ {
+		name = l.prefix() + "Pkg" + strconv.Itoa(i)
 	}
 	l.names[name] = true
 	l.imports = append(l.imports, addedImport{name, path})

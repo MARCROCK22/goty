@@ -52,8 +52,12 @@ import "testing"
 
 type ShapeEmpty int
 
+// main.go imports strconv, and main.gty does not.
+func strconv() int { return 8 }
+
 func TestIn(t *testing.T) {
 	assert ShapeEmpty(2) == 2 && Shape.Empty.Area() == 0
+	assert strconv() == 8
 }
 -- out_test.gty --
 package main_test

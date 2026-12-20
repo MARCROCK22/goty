@@ -341,6 +341,12 @@ func (l *lowerer) isGlobal(name string) bool {
 	return l.types.Pkg.Scope().Lookup(name) != nil || file != nil && file.Lookup(name) != nil
 }
 
+// isTaken reports whether the package has something called name, also in the files that are
+// not in what goty has checked.
+func (l *lowerer) isTaken(name string) bool {
+	return l.types.Pkg.Scope().Lookup(name) != nil || l.types.IsTaken != nil && l.types.IsTaken(name)
+}
+
 // prefix returns the prefix of the names the translation adds.
 func (l *lowerer) prefix() string {
 	if l.mode == Editor {
