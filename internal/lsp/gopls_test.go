@@ -115,6 +115,12 @@ func (c *lspClient) call(method string, params any) json.RawMessage {
 // request sends a request and returns the response.
 func (c *lspClient) request(method string, params any) message {
 	c.t.Helper()
+	return c.answer(method, c.send(method, params))
+}
+
+// send sends a request. The response gets to the channel.
+func (c *lspClient) send(method string, params any) <-chan message {
+	c.t.Helper()
 	c.mu.Lock()
 	c.nextID++
 	id := c.nextID
@@ -124,6 +130,12 @@ func (c *lspClient) request(method string, params any) message {
 	if err := c.s.writeJSON(asVSCode(request{JSONRPC: "2.0", ID: id, Method: method, Params: params})); err != nil {
 		c.t.Fatal(err)
 	}
+	return ch
+}
+
+// answer returns the response that gets to ch.
+func (c *lspClient) answer(method string, ch <-chan message) message {
+	c.t.Helper()
 	select {
 	case m := <-ch:
 		return m
