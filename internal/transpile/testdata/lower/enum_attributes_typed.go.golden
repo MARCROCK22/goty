@@ -125,8 +125,7 @@ const (
 )
 
 func (z Zero) String() string {
-	switch z {
-	case ZeroNo:
+	if z == ZeroNo {
 		return "No"
 	}
 	var names []string

@@ -1,0 +1,37 @@
+# What is wrong about the attributes of enums, at its place.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+@[flag, json, required]
+enum Shape {
+	Circle(r float64) @[json: "circle"]
+	Empty
+}
+
+@[flag: true, json: "x"]
+enum Perm uint8 {
+	Read  @[json]
+	Write @[json: "r|w"]
+	Exec  @[json: ""]
+	Other = 12
+	Zero  = 0
+}
+-- want/stderr --
+# example.com/m
+./m.gty:3:3: an enum with data cannot have the attribute flag: in Go, it is an interface
+./m.gty:3:9: an enum with data cannot have the attribute json: in Go, it is an interface
+./m.gty:3:15: unknown attribute required: an enum can have flag, json
+./m.gty:5:22: a variant of an enum with data cannot have the attribute json: in Go, it is a struct
+./m.gty:9:9: the attribute flag has no value
+./m.gty:9:21: the attribute json of an enum has no value: its variants can have one
+./m.gty:11:10: the attribute json of a variant needs its name: @[json: "read"]
+./m.gty:12:16: the name of a flag in JSON cannot have |, which is between the names of several: "r|w"
+./m.gty:13:16: the name of a flag in JSON cannot be empty, unless its value is zero
+./m.gty:14:10: the value of Other has a bit that no flag is, 8
+./m.gty:14:10: too many errors

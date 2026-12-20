@@ -1,0 +1,109 @@
+# Enums with names in JSON, in all that encoding/json and others do with them.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- role/role.gty --
+// Package role has what users are.
+package role
+
+// A Role is what a user is.
+@[json]
+enum Role int {
+	Admin @[json: "admin"]
+	Guest @[json: "guest"]
+	Other
+}
+
+// Perm is what a user can do.
+@[flag, json]
+enum Perm uint8 {
+	Read  @[json: "read"]
+	Write @[json: "write"]
+	Exec  @[json: "exec"]
+}
+
+// Mode has a name for zero, and one for several flags.
+@[json, flag]
+enum Mode int {
+	None = 0 @[json: "none"]
+	Fast
+	Safe
+	Both = Mode.Fast | Mode.Safe @[json: "both"]
+	Debug
+}
+-- main.gty --
+package main
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"flag"
+	"fmt"
+
+	"example.com/m/role"
+)
+
+type User struct {
+	Name string            `json:"name"`
+	Role role.Role         `json:"role"`
+	Perm role.Perm         `json:"perm"`
+	Mode role.Mode         `json:"mode,omitempty"`
+	More map[role.Role]int `json:"more,omitempty"`
+	Boss *role.Role        `json:"boss,omitempty"`
+}
+
+func show(v any) {
+	text, err := json.Marshal(v)
+	fmt.Println(string(text), err)
+}
+
+func read(text string) {
+	var u User
+	err := json.Unmarshal([]byte(text), &u)
+	fmt.Printf("%+v %v\n", u, err)
+}
+
+func main() {
+	boss := role.Role.Admin
+	show(User{"ana", role.Role.Admin, role.Perm.Read | role.Perm.Exec, role.Mode.Both, map[role.Role]int{role.Role.Guest: 1, role.Role.Other: 2}, &boss})
+	show(User{Name: "bo", Role: role.Role.Other})
+	show([]role.Mode{role.Mode.None, role.Mode.Fast, role.Mode.Both | role.Mode.Debug})
+	show(role.Role(7))
+	show(role.Perm.Read | 64)
+
+	read(`{"name": "ana", "role": "admin", "perm": "exec|read", "mode": "Debug|both", "more": {"guest": 1}}`)
+	read(`{"role": "Other", "perm": "", "mode": "none"}`)
+	read(`{"role": null}`)
+	read(`{"role": "boss"}`)
+	read(`{"role": "Admin"}`)
+	read(`{"role": 1}`)
+	read(`{"perm": "read|"}`)
+	read(`{"perm": "read|fly"}`)
+	read(`{"more": {"nobody": 1}}`)
+
+	text, err := xml.Marshal(role.Role.Guest)
+	fmt.Println(string(text), err)
+	var r role.Role
+	flags := flag.NewFlagSet("", flag.ContinueOnError)
+	flags.TextVar(&r, "role", role.Role.Guest, "")
+	fmt.Println(flags.Parse([]string{"-role", "admin"}), r)
+}
+-- want/stdout --
+{"name":"ana","role":"admin","perm":"read|exec","mode":"both","more":{"Other":2,"guest":1},"boss":"admin"} <nil>
+{"name":"bo","role":"Other","perm":""} <nil>
+["none","Fast","Fast|Safe|Debug"] <nil>
+ json: error calling MarshalText for type *role.Role: 7 is not a Role
+ json: error calling MarshalText for type *role.Perm: Perm has no flag 64
+{Name:ana Role:Admin Perm:Read|Exec Mode:Fast|Safe|Debug More:map[Guest:1] Boss:<nil>} <nil>
+{Name: Role:Other Perm:Perm(0) Mode:None More:map[] Boss:<nil>} <nil>
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} <nil>
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} unknown Role "boss"
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} unknown Role "Admin"
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} json: cannot unmarshal number into Go struct field User.role of type role.Role: JSON value must be string type
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} unknown Perm ""
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} unknown Perm "fly"
+{Name: Role:Admin Perm:Perm(0) Mode:None More:map[] Boss:<nil>} unknown Role "nobody"
+<Role>guest</Role> <nil>
+<nil> Admin

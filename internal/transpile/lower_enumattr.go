@@ -151,13 +151,17 @@ func (w *enumWriter) stringer() {
 // cases returns the code that does one thing for each one of the variants in list: do,
 // with its name between quotes, which is what name returns.
 func (w *enumWriter) cases(list []*types.Variant, name func(*types.Variant) string, do string) string {
-	if len(list) == 0 {
+	code := func(v *types.Variant) string { return strings.Replace(do, "%s", strconv.Quote(name(v)), 1) }
+	switch {
+	case len(list) == 0:
 		return ""
+	case len(list) == 1 && w.enum.IsFlag():
+		return "if " + w.recv() + " == " + list[0].Obj().Name() + " { " + code(list[0]) + " }; "
 	}
 	var b strings.Builder
 	b.WriteString("switch " + w.recv() + " { ")
 	for _, v := range list {
-		b.WriteString("case " + v.Obj().Name() + ": " + strings.Replace(do, "%s", strconv.Quote(name(v)), 1) + "; ")
+		b.WriteString("case " + v.Obj().Name() + ": " + code(v) + "; ")
 	}
 	b.WriteString("}; ")
 	return b.String()

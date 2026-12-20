@@ -1,0 +1,41 @@
+# The methods that the attributes of an enum give it are not in the coverage profile.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+@[flag, json]
+enum Perm uint8 { Read, Write @[json: "w"] }
+
+@[json]
+enum Role { Admin, Guest }
+
+func CanRead(p Perm) bool {
+	if p.Has(Perm.Read) { return true }
+	return false
+}
+-- m_test.gty --
+package m
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func Test(t *testing.T) {
+	var p Perm
+	if err := json.Unmarshal([]byte(`"w"`), &p); err != nil || CanRead(p) {
+		t.Error(p, err)
+	}
+	if text, err := json.Marshal(Role.Guest); string(text) != `"Guest"` || err != nil {
+		t.Error(text, err)
+	}
+}
+-- after/c.out --
+mode: set
+example.com/m/m.gty:10.2,10.22 1 1
+example.com/m/m.gty:10.24,10.37 1 0
+example.com/m/m.gty:11.2,11.14 1 1
