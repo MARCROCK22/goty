@@ -52,7 +52,7 @@ func sprintf(fset *token.FileSet, qf Qualifier, tpSubscripts bool, format string
 		case *Variant: // goty:
 			arg = variantString(a, qf)
 		case *values: // goty:
-			arg = a.pattern(false, qf)
+			arg = a.pattern(false, func(v *Variant) string { return variantString(v, qf) })
 		case Type:
 			var buf bytes.Buffer
 			w := newTypeWriter(&buf, qf)

@@ -563,7 +563,7 @@ func main() {
 import fig "example.com/m/shapes"
 
 var circle = if shape is fig.Shape.Circle(r) { r } else if shape is fig.Shape.Rect(w, _) { w } else { 0 }
-`, []string{"y.gty:5:Circle: Circle needs its enum: shapes.Shape.Circle"}},
+`, []string{"y.gty:5:Circle: Circle needs its enum: fig.Shape.Circle"}},
 	} {
 		s.open(test.name)
 		s.wait(test.name, test.diags...)
@@ -676,5 +676,173 @@ func main() {
 	remove(t, filepath.Join(s.dir, "level.gty"))
 	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.gty"), "type": 3}}})
 	s.wait("main.gty", "main.gty:4:Level: undefined: Level")
+	s.stop(served)
+}
+
+// TestGoplsTakenNames checks the same where something else has the name of an enum or of
+// its package.
+func TestGoplsTakenNames(t *testing.T) {
+	const ownHidden = `package main
+
+enum level { Low, High }
+
+func name(level level) int {
+	return match level {
+		Low => 1
+		High => 2
+	}
+}
+
+func missing(level level) int {
+	return match level {
+		HERE
+	}
+}
+`
+	const packageHidden = `package main
+
+import "example.com/m/shapes"
+
+func area(shapes []shapes.Shape) float64 {
+	return match shapes[0] {
+		Circle(r) => r
+		_ => 0
+	}
+}
+`
+	s, served := startGotySession(t, map[string]string{
+		"go.mod":                enumFiles["go.mod"],
+		"shapes/shapes.gty":     enumLib,
+		"other/shapes/other.go": "package shapes\n\nfunc Other() int { return 1 }\n",
+		"main.gty": `package main
+
+import "example.com/m/shapes"
+
+var shape shapes.Shape
+
+func main() { println(name(level.Low), missing(level.Low), area(nil), other, size(), match shape { shapes.Circle(r) => r, shapes.Empty => 1, _ => 0 }) }
+`,
+		"own.gty": ownHidden,
+		"pkg.gty": packageHidden,
+		"other.gty": `package main
+
+import "example.com/m/other/shapes"
+
+var other = shapes.Other()
+
+func size() float64 {
+	return match shape {
+		Circle(r) => r
+	}
+}
+`,
+	})
+	const write, add = "Write the enum before its variants", "Add the missing cases"
+	fix := func(name, mark, title, code, message string) json.RawMessage {
+		diag := map[string]any{"range": textRange{s.at(name, mark), s.at(name, mark)}, "code": code, "source": "compiler", "message": message}
+		return s.actions(name, mark, mark, diag)[title]
+	}
+
+	s.open("own.gty")
+	s.edit("own.gty", "HERE", "0 => 0")
+	const needs = "own.gty:7:Low: Low needs its enum: level.Low, but another level hides it here: rename that one"
+	s.wait("own.gty", needs, strings.NewReplacer("7", "8", "Low", "High").Replace(needs),
+		"own.gty:13:match level: match is not exhaustive: missing level.High")
+	if action := fix("own.gty", "|Low =>", write, "InvalidPattern", "Low needs its enum: level.Low, but another level hides it here"); action != nil {
+		t.Errorf("an action writes the name of a variable: %s", action)
+	}
+	if action := fix("own.gty", "|match level {\n\t\t0", add, "NonExhaustiveMatch", "match is not exhaustive"); action != nil {
+		t.Errorf("an action writes the name of a variable: %s", action)
+	}
+	s.edit("own.gty", "0 => 0", "")
+	if got, _ := s.items("own.gty", "{\n\t\t|\n"); len(got) > 0 {
+		t.Errorf("completions with the name of a variable: %q", got)
+	}
+
+	s.open("pkg.gty")
+	s.wait("pkg.gty", "pkg.gty:7:Circle: Circle needs its enum: shapes.Shape.Circle, but another shapes hides it here: rename that one")
+	if action := fix("pkg.gty", "|Circle(r)", write, "InvalidPattern", "Circle needs its enum: shapes.Shape.Circle"); action != nil {
+		t.Errorf("an action writes the name of a variable: %s", action)
+	}
+
+	s.open("main.gty")
+	s.wait("main.gty", "main.gty:7:Circle: Circle needs its enum: shapes.Shape.Circle", "main.gty:7:Empty: Empty needs its enum: shapes.Shape.Empty")
+	s.apply(fix("main.gty", "shapes.|Circle(r)", write, "InvalidPattern", "Circle needs its enum: shapes.Shape.Circle"))
+	if want := "shapes.Shape.Circle(r) => r, shapes.Shape.Empty => 1"; !strings.Contains(s.texts["main.gty"], want) {
+		t.Errorf("main.gty is now\n%s", s.texts["main.gty"])
+	}
+
+	s.open("other.gty")
+	s.wait("other.gty",
+		`other.gty:8:match shape: match is not exhaustive: missing "example.com/m/shapes".Shape.Rect, "example.com/m/shapes".Shape.Empty`,
+		"other.gty:9:Circle: Circle needs its enum: shapes.Shape.Circle")
+	s.apply(fix("other.gty", "|match shape", add, "NonExhaustiveMatch", "match is not exhaustive"))
+	s.apply(fix("other.gty", "|Circle(r)", write, "InvalidPattern", "Circle needs its enum: shapes.Shape.Circle"))
+	s.wait("other.gty")
+	if want := `package main
+
+import (
+	"example.com/m/other/shapes"
+	shapes2 "example.com/m/shapes"
+)
+
+var other = shapes.Other()
+
+func size() float64 {
+	return match shape {
+		shapes2.Shape.Circle(r) => r
+		shapes2.Shape.Rect(_, _) => panic("unimplemented"),
+		shapes2.Shape.Empty => panic("unimplemented"),
+	}
+}
+`; s.texts["other.gty"] != want {
+		t.Errorf("other.gty is now\n%s", s.texts["other.gty"])
+	}
+	s.stop(served)
+}
+
+// TestGoplsGenericEnumNames checks that the editor knows each use of a generic enum, also
+// those that do not say its type arguments.
+func TestGoplsGenericEnumNames(t *testing.T) {
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": enumFiles["go.mod"],
+		"lib/lib.gty": `package lib
+
+enum Option[T any] { Some(v T), None }
+
+func get(o Option[int]) int { return match o { Option.Some(v) => v, Option.None => 0 } }
+
+var zero = get(Option.None) + get(Option.Some(1)) + get(Option[int].None)
+`,
+		"x.gty": `package main
+
+import "example.com/m/lib"
+
+type List[T any] = lib.Option[[]T]
+
+func take(o lib.Option[int], l List[string]) bool { return o is lib.Option.None || l is List.None || l is List.Some(_) }
+
+func main() { println(take(lib.Option.None, List.None), take(lib.Option.Some(1), List.Some(nil))) }
+`,
+	})
+	s.open("lib/lib.gty")
+	s.open("x.gty")
+	s.wait("x.gty")
+	want := []string{
+		"lib/lib.gty:3:Option=Maybe", "lib/lib.gty:5:Option=Maybe", "lib/lib.gty:5:Option=Maybe", "lib/lib.gty:5:Option=Maybe",
+		"lib/lib.gty:7:Option=Maybe", "lib/lib.gty:7:Option=Maybe", "lib/lib.gty:7:Option=Maybe",
+		"x.gty:5:Option=Maybe", "x.gty:7:Option=Maybe", "x.gty:7:Option=Maybe", "x.gty:9:Option=Maybe", "x.gty:9:Option=Maybe",
+	}
+	for _, at := range [][2]string{{"lib/lib.gty", "enum Opt|ion"}, {"x.gty", "take(lib.Opt|ion.None"}} {
+		if got := s.rename(at[0], at[1], "Maybe"); !slices.Equal(got, want) {
+			t.Errorf("rename at %s: %q", at[1], got)
+		}
+	}
+	if got, want := s.rename("x.gty", "type Li|st", "Rows"), []string{"x.gty:5:List=Rows", "x.gty:7:List=Rows", "x.gty:7:List=Rows", "x.gty:7:List=Rows", "x.gty:9:List=Rows", "x.gty:9:List=Rows"}; !slices.Equal(got, want) {
+		t.Errorf("rename of the alias: %q", got)
+	}
+	if got := s.hover("x.gty", "println(take(lib.Opt|ion"); !strings.Contains(got, "enum Option[T any]") {
+		t.Errorf("hover: %q", got)
+	}
 	s.stop(served)
 }

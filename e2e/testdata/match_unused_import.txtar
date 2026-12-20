@@ -1,0 +1,137 @@
+# The package of an enum that only a pattern names, and that its code in Go does not need.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shapes/shapes.gty --
+package shapes
+
+import "fmt"
+
+enum Shape { Circle(r float64), Empty }
+
+enum Level { Debug, Info }
+
+enum Option[T any] { Some(v T), None }
+
+type Num int
+
+func init() { fmt.Println("init shapes") }
+-- src/src.gty --
+package src
+
+import (
+	"time"
+
+	"example.com/m/shapes"
+)
+
+func Level() shapes.Level                  { return shapes.Level.Info }
+func Shape() shapes.Shape                  { return shapes.Shape.Circle(2) }
+func Wait() shapes.Option[time.Duration]   { return shapes.Option.Some(1) }
+-- names/names.gty --
+package names
+
+import (
+	"fmt"
+	"time"
+
+	"example.com/m/shapes"
+)
+
+type S = shapes.Shape
+type L = shapes.Level
+type D = time.Duration
+
+func init() { fmt.Println("init names") }
+-- constant.gty --
+package main
+
+import "example.com/m/shapes"
+import "example.com/m/src" // used
+
+func constant() int { return match src.Level() { shapes.Level.Info, _ => 1 } }
+-- data.gty --
+package main
+
+import (
+	"example.com/m/src"
+
+	sh "example.com/m/shapes" // why
+)
+
+func data() int { return match src.Shape() { sh.Shape.Circle(_), _ => 2 } }
+-- alias.gty --
+package main
+
+import (
+	"example.com/m/names"
+	"example.com/m/src"
+)
+
+func alias() bool { return src.Shape() is names.S.Circle(_) && !(src.Level() is names.L.Debug) }
+-- vars.gty --
+package main
+
+import (
+	"example.com/m/names"
+	"example.com/m/src"
+)
+
+func vars() float64 {
+	return match src.Shape() { names.S.Circle(r) => r, names.S.Empty => 0 }
+}
+-- dot.gty --
+package main
+
+import (
+	. "example.com/m/names"
+	"example.com/m/src"
+)
+
+func dot() bool { return src.Shape() is S.Circle(_) }
+-- argument.gty --
+package main
+
+import (
+	"example.com/m/names"
+	"example.com/m/shapes"
+	"example.com/m/src"
+)
+
+func argument() bool { return src.Wait() is shapes.Option[names.D].Some(_) }
+-- dotused.gty --
+package main
+
+import (
+	. "example.com/m/shapes"
+	"example.com/m/src"
+)
+
+func dotUsed() bool { return src.Shape() is Shape.Circle(_) }
+-- hidden.gty --
+package main
+
+import (
+	"example.com/m/names"
+	"example.com/m/src"
+)
+
+func hidden() bool {
+	ok := src.Shape() is names.S.Empty
+	names := struct{ S bool }{true}
+	return ok || names.S
+}
+-- main.gty --
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(constant(), data(), alias(), vars(), dot(), argument(), dotUsed(), hidden())
+}
+-- want/stdout --
+init shapes
+init names
+1 2 true 2 true true true true

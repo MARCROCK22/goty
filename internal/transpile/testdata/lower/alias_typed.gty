@@ -1,0 +1,21 @@
+// Enums with other names, whose type parameters are not those of the enum.
+package m
+
+enum Result[T, E any] { Ok(v T), Err(e E) }
+enum Option[T any] { Some(v T), None }
+
+type R[E any] = Result[int, E]
+type L[T any] = Option[[]T]
+type P[T, U any] = Option[T] // nothing says U
+type S[A, B any] = Result[B, map[string]A]
+type LL[T any] = L[L[T]]
+type I = Option[int]
+
+func f(p Result[int, string], q Option[[]string], o Option[int], s Result[int, map[string]bool], l Option[[]Option[[]int]]) int {
+	if q is L.None { return 1 }
+	if o is P.None || o is P.Some(_) { return 1 }
+	if o is I.None { return 2 }
+	if l is LL.None || l is LL.Some(_) { return 1 }
+	match s { S.Ok(v) => { return v }, S.Err(_) => {} }
+	return match p { R.Ok(v) => v, R.Err(e) => len(e) }
+}

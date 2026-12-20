@@ -1195,8 +1195,8 @@ With `@[flag]`, a value can have several variants, because each one is a bit:
 - `String` gives the name of the variant that is the whole value, if there is one, or else those
   of its bits: `Read|Write`. The bits of no variant are as in `Read|Perm(64)`, and zero is
   `Perm(0)` if it has no name.
-- [`match`](#match) and [`is`](#is) compare the whole value, as `==`: `p is Read` is false if `p`
-  has another flag too, and `p.Has(Perm.Read)` is true. So a `match` needs an arm for any other
+- [`match`](#match) and [`is`](#is) compare the whole value, as `==`: `p is Perm.Read` is false if
+  `p` has another flag too, and `p.Has(Perm.Read)` is true. So a `match` needs an arm for any other
   value: `_`.
 
 With `@[json]`, the values are their names in JSON, and not numbers:
@@ -1518,8 +1518,12 @@ Name      = identifier | "_" .
 | `nil` | `nil`, if the value can be it |
 
 - A variant always goes after its enum, as in any other place, also in the data of another:
-  `Warn` alone is an error, unless it is a constant of the package. The variants of an enum
-  that another package does not export have no name here, so they need an arm with `_`.
+  `Warn` alone is an error, also if a constant has that name, which needs parentheses to be
+  there: `(Warn)`. The variants of an enum that another package does not export have no name
+  here, so they need an arm with `_`.
+- The name of the enum means what it means in any other place. Where a variable has it, as
+  `level` in `func name(level level) string`, that of the variants has no way to be there, so
+  one of the two needs another name. The same goes for the name of a package.
 - The data of a variant are patterns like any other, so a name in them follows the same
   rules: `Event.Key(quit)` compares with `quit` if it is a constant, and has a variable if
   there is nothing with that name or it is not a constant.
@@ -1628,6 +1632,9 @@ default:
 }
 ```
 
+- If what a pattern has is all that uses a package, and its code can do without it, as that
+  of `shapes.Level.Info, _ => 1`, the import is there for what the package does when it starts:
+  `import _ "example.com/shapes"`.
 - A match on an enum without data, or on another value, is a `switch` on the value;
   with guards, a `switch` without a value that has a condition in each `case`. On an
   enum with data, it is a type switch.
@@ -1726,6 +1733,8 @@ Besides those of Go for what is in it:
 | `missing return` | The block of an arm whose match has a value can get to its end. |
 | `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |
 | `V needs its enum: E.V`, `E needs its package: p.E` | |
+| `V needs its enum: E.V; for the constant V, write (V)` | There is a constant with the name of the variant. |
+| `V needs its enum: E.V, but another E hides it here: rename that one`, `another E hides the one of the enum here: rename that one` | A variable, for example, has the name of the enum, or that of its package. |
 | `V has no name here: package p does not export e` | The arm with `_` is for it. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |

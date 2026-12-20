@@ -49,7 +49,7 @@ func (p *proxy) enumCompletions(m message) []any {
 	}
 	var enum *types.Enum
 	before := "" // what goes before the name of a variant
-	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	names := &packageNames{file: src.AST, info: info, at: src.File.Pos(start)}
 	if pattern && place.typ != nil {
 		enum = types.EnumOf(place.typ)
 	}
@@ -63,12 +63,9 @@ func (p *proxy) enumCompletions(m message) []any {
 			enum = nil
 		}
 	} else if enum != nil {
-		before = enum.Obj().Name() + "."
-		if name := names.name(enum.Obj().Pkg()); name != "" {
-			before = name + "." + before
-		}
+		before = names.enum(enum) + "."
 	}
-	if enum == nil || enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
+	if enum == nil || names.hidden || enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
 		return nil
 	}
 

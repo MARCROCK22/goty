@@ -69,6 +69,28 @@ func EnumOf(t Type) *Enum {
 	return nil
 }
 
+// AliasArgs returns the type arguments with which alias, the name of a generic type with
+// some of its arguments, as in type R[E any] = Result[int, E], is that type with targs. It
+// returns nil if they do not say all of them.
+func AliasArgs(alias *Alias, targs []Type) []Type {
+	named, _ := Unalias(alias).(*Named)
+	if named == nil || named.TypeArgs().Len() != len(targs) {
+		return nil
+	}
+	tparams := alias.TypeParams().list()
+	u := newUnifier(nil, tparams, nil, false)
+	for i, t := range targs {
+		if !u.unify(named.TypeArgs().At(i), t, exact) {
+			return nil
+		}
+	}
+	args := u.inferred(tparams)
+	if slices.Contains(args, nil) {
+		return nil
+	}
+	return args
+}
+
 // Obj returns the name of the type.
 func (e *Enum) Obj() *TypeName { return e.obj }
 

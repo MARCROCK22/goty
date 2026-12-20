@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -42,13 +43,13 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 	if info.Info.Missing[e] == nil || !e.Rbrace.IsValid() {
 		return nil
 	}
-	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	names := &packageNames{file: src.AST, info: info, at: e.Match}
 	var missing []string
 	for _, p := range info.Info.Missing[e] {
-		missing = append(missing, p.Text(names.name))
+		missing = append(missing, p.Text(names.enum))
 	}
 	edits, ok := names.edits(src)
-	if !ok {
+	if !ok || names.hidden {
 		return nil
 	}
 	body := `panic("unimplemented")`
@@ -107,7 +108,7 @@ func needsEnum(diag diagnostic) bool {
 // writeEnums returns the edits that write the enum before each variant of src that is
 // alone in a pattern, or the package before the enum, and the imports for them.
 func writeEnums(src *transpile.Source, info *transpile.Types) (edits []offsetEdit) {
-	names := &packageNames{file: src.AST, pkg: info.Pkg}
+	names := &packageNames{file: src.AST, info: info}
 	ast.Inspect(src.AST, func(n ast.Node) bool {
 		e, ok := n.(ast.Expr)
 		if !ok {
@@ -121,24 +122,35 @@ func writeEnums(src *transpile.Source, info *transpile.Types) (edits []offsetEdi
 			return true
 		}
 		enum := p.Variant.Enum().Obj()
-		before := ""
-		switch e := e.(type) {
-		case *ast.Ident:
-			before = enum.Name() + "."
-		case *ast.SelectorExpr:
-			if id, ok := e.X.(*ast.Ident); !ok || info.Info.Uses[id] != nil {
-				return true
-			}
-		default:
-			return true
-		}
 		if enum.Pkg() != info.Pkg && !enum.Exported() {
 			return true
 		}
-		if name := names.name(enum.Pkg()); name != "" {
-			before = name + "." + before
+		before, pos := "", e.Pos()
+		names.at, names.hidden = pos, false
+		switch e := e.(type) {
+		case *ast.Ident: // Circle
+			before = names.enum(p.Variant.Enum()) + "."
+		case *ast.SelectorExpr:
+			id, ok := e.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			switch obj := info.Info.Uses[id].(type) {
+			case nil: // Shape.Circle
+				if before = names.name(enum.Pkg()); before != "" {
+					before += "."
+				}
+			case *types.PkgName: // shapes.Circle
+				if obj.Imported() != enum.Pkg() {
+					return true
+				}
+				before, pos = enum.Name()+".", e.Sel.Pos()
+			}
 		}
-		at := src.File.Offset(e.Pos())
+		if before == "" || names.hidden {
+			return true
+		}
+		at := src.File.Offset(pos)
 		edits = append(edits, offsetEdit{at, at, before})
 		return true
 	})

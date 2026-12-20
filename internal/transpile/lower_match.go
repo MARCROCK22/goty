@@ -596,21 +596,40 @@ func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Exp
 		name = call.Fun
 	}
 	if sel, ok := name.(*ast.SelectorExpr); ok && known != nil && known.Variant != nil {
-		args := ""
-		if t := l.types.Info.TypeOf(sel.X); t == nil {
-			return // it lacks its package
-		} else if isGeneric(t) {
-			s, _ := types.Unalias(known.Struct).(*types.Named)
-			if s == nil {
-				return
-			}
-			args = "[" + strings.Join(l.typeTexts(slices.Collect(s.TypeArgs().Types()), sel.X.End()), ", ") + "]"
+		args, ok := l.enumArgs(sel.X, known.Struct)
+		if !ok {
+			return
 		}
 		f(sel.X, args)
 	}
 	for _, d := range l.data(p, known) {
 		l.eachEnum(d.Expr, d.known, f)
 	}
+}
+
+// enumArgs returns the type arguments that enum, the one before a variant, needs and does
+// not have, if typ is the type of the enum or of the variant. It returns false if it cannot
+// know them.
+func (l *lowerer) enumArgs(enum ast.Expr, typ types.Type) (args string, ok bool) {
+	t := l.types.Info.TypeOf(enum)
+	if t == nil {
+		return "", false // it lacks its package
+	}
+	if !isGeneric(t) {
+		return "", true
+	}
+	named, _ := types.Unalias(typ).(*types.Named)
+	if named == nil {
+		return "", false
+	}
+	targs := slices.Collect(named.TypeArgs().Types())
+	if alias, ok := t.(*types.Alias); ok {
+		targs = types.AliasArgs(alias, targs)
+	}
+	if len(targs) == 0 {
+		return "", false
+	}
+	return "[" + strings.Join(l.typeTexts(targs, enum.End()), ", ") + "]", true
 }
 
 // isGeneric reports whether t has type parameters, and no arguments for them.
