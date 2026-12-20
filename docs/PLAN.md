@@ -865,3 +865,8 @@ if id in ids { ... }                  // an element of a slice
   in the translation. The random programs reuse names there now. Two messages of `go vet` stay:
   one about a context that is not cancelled, in a path that cannot happen, and the names of
   the translation for the data of a variant that has a mutex.
+- 2026-12-20: milestone 27. The attributes of an enum only give it methods, so it is like any
+  other in the rest of goty. Both are for enums without data: those with data are interfaces.
+  `match` and `is` compare the whole value of a flag, as `==` does, so a `match` of flags always
+  needs a `_`, and there is `Has` for one of them. JSON goes through `MarshalText`, and not
+  `MarshalJSON`, because the former is also for the keys of maps and for other packages.
