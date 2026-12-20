@@ -357,6 +357,10 @@ type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
 
+type Bb bool
+
+func bb(id int, v bool) Bb { return Bb(b(id, v)) }
+
 enum L { A, B, C }
 
 enum Sh { Ci(r int), Re(w, h int), Em }
@@ -628,7 +632,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	for strings.Contains(pattern, "%") {
 		v := "_"
 		if vars && g.IntN(4) > 0 {
-			v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y") // x and y hide others
+			v = pick[string](g, 2, func() string { return g.newVar("v") }, 1, "x", 1, "y") // x and y hide others
 			if slices.Contains(ints, v) {
 				v = g.newVar("v")
 			}
@@ -1228,6 +1232,16 @@ func (g *generator) bool(d int) string {
 		1, func() string { return fmt.Sprintf("l(%d, %s) == L.B", g.call(), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("sh(%d, %s) == Sh.Ci(%s)", g.call(), g.int(d-1), g.int(d-1)) },
 		3, func() string { is, _, _ := g.isExpr(d, false); return is },
+		1, func() string { // of another boolean type
+			is, ints, others := g.isExpr(d, true)
+			for _, v := range ints {
+				is += fmt.Sprintf(" && %s != 3", v)
+			}
+			for _, v := range others {
+				is += fmt.Sprintf(" && fmt.Sprint(%s) != \"1\"", v)
+			}
+			return fmt.Sprintf("bool(%s && bb(%d, %s))", is, g.call(), g.bool(d-1))
+		},
 		2, func() string {
 			saved := len(g.ints)
 			is, _ := g.holds(d - 1)

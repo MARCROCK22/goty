@@ -860,3 +860,8 @@ if id in ids { ... }                  // an element of a slice
   Coverage needs a place for its counters in each block of the source, which the random
   programs did not check for the `else`: now they do. And `find(id)? is Some(user)` was a `?`
   with a context called `is`, so `is` before a name is never the context of a `?`.
+  The review found a program that gave another value without any error: in the guard of an arm,
+  a variable of `is` with the name of the variable that gets the value of the `match` hid it
+  in the translation. The random programs reuse names there now. Two messages of `go vet` stay:
+  one about a context that is not cancelled, in a path that cannot happen, and the names of
+  the translation for the data of a variant that has a mutex.

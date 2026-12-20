@@ -1476,6 +1476,8 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
 - `is` has the precedence of a comparison: `a + b is Some(1) && c` is
   `((a + b) is Some(1)) && c`, and `!x is Circle` is `(!x) is Circle`, so what somebody
   wants to write is `!(x is Circle)`.
+  In the same way, `p ?? x is None` is `(p ?? x) is None`, because
+  [`??`](#syntax-2) goes before a comparison.
 - `is` is not a keyword. After an operand nothing in Go begins with a name, so it is the
   operator there, and a name in any other place: `is := is is Is`. In
   `type T[P is] struct{}` it is the constraint of a type parameter, as in Go.

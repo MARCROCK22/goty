@@ -203,7 +203,10 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 // isIs reports whether the current token is the operator "is", which is a name for
 // go/token. After an operand, nothing in Go begins with a name, but for the
 // constraint of a type parameter: see noIs.
-func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && !p.noIs }
+func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && p.canBeIs() }
+
+// canBeIs reports whether "is" can be an operator here.
+func (p *parser) canBeIs() bool { return p.noIs == 0 || p.noIs != p.exprLev }
 
 // startsIs reports whether the current token, where an expression can begin too, is the
 // operator "is": there is a name after it, on the same line.
@@ -345,7 +348,7 @@ func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
 	}
-	if l := p.look(); !p.noIs {
+	if l := p.look(); p.canBeIs() {
 		if l.next(); l.tok == token.IDENT && l.lit == "is" {
 			if l.next(); l.tok == token.IDENT {
 				return false

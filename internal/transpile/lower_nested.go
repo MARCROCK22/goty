@@ -586,7 +586,7 @@ func (m *matcher) armIf(rows []*row, last bool) {
 func (m *matcher) condition(t test) {
 	l := m.l
 	v := m.at(t.at, t.Pos())
-	if isBoolean(t.at.typ) && l.mode != Editor {
+	if isBoolean(t.at.typ) && types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor {
 		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
 			if !constant.BoolVal(tv.Value) {
 				l.gen("!", t.Pos())
