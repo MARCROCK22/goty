@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -457,7 +458,7 @@ func missingPatterns(t *testing.T, arms []testArm) []*pattern {
 	var missing []*pattern
 	for _, list := range info.Info.Missing {
 		for _, p := range list {
-			p, rest := parsePattern(p.Text(nil))
+			p, rest := parsePattern(p.Text(func(e *types.Enum) string { return e.Obj().Name() }))
 			if rest != "" {
 				t.Fatalf("unexpected pattern: %q", rest)
 			}

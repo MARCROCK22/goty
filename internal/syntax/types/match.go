@@ -712,8 +712,7 @@ func (v *values) have(w *values) bool {
 // A MissingPattern is a pattern for some values that have no arm.
 type MissingPattern struct{ values *values }
 
-// Text returns the code for the pattern where the names of the packages are those
-// that qf says.
+// Text returns the code for the pattern where name gives the name of each enum.
 func (p MissingPattern) Text(name func(*Enum) string) string {
 	return p.values.pattern(true, func(v *Variant) string { return name(v.enum) + "." + v.Name() })
 }
