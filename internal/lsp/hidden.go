@@ -84,6 +84,34 @@ func (g goNames) inSource(text string) (_ string, ok bool) {
 	return b.String(), ok
 }
 
+// nameInGoty gives symbol, one of gopls in the workspace, its name in goty if it is a variant
+// of an enum, or its data: Shape.Circle and Shape.Circle.r. find returns the translation of a
+// .gty file.
+func nameInGoty(symbol map[string]any, find func(uri string) *translation, enc encoding) {
+	name, _ := symbol["name"].(string)
+	loc := object(symbol["location"])
+	uri, _ := loc["uri"].(string)
+	tr := find(uri)
+	if tr == nil {
+		return
+	}
+	parts := strings.Split(name, ".")
+	last := len(parts) - 1
+	if v := tr.variants[parts[last]]; v != "" {
+		parts[last] = v
+	} else if last == 0 || tr.variants[parts[last-1]] == "" {
+		return
+	} else {
+		parts[last-1] = tr.variants[parts[last-1]]
+		if r, ok := rangeIn(object(loc["range"])); ok {
+			if n := tr.nameInOut(r, enc); n != nil {
+				parts[last] = string(tr.src[n.src:n.srcEnd])
+			}
+		}
+	}
+	symbol["name"] = strings.Join(parts, ".")
+}
+
 // A completionPlace is where a completion in a .gty file goes.
 type completionPlace struct {
 	names goNames

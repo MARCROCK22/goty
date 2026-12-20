@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,33 @@ const Max = 1
 	}
 	if got := s.places("textDocument/definition", s.params("main.go", "LevelDeb|ug_")); !slices.Equal(got, []string{"level.gty:3:Debug"}) {
 		t.Errorf("definition of LevelDebug_: %q", got)
+	}
+
+	// So do the symbols of the workspace, and what is said of a variant.
+	for query, want := range map[string][]string{
+		"LevelDebug":  {"Level.Debug", "LevelDebug", "LevelDebug.a"},
+		"ShapeCircle": {"Shape.Circle", "Shape.Circle.R", "Shape.Circle.r"},
+		"ModeOn":      {"Mode.On"},
+	} {
+		var symbols []struct {
+			Name          string `json:"name"`
+			ContainerName string `json:"containerName"`
+		}
+		if err := json.Unmarshal(s.call("workspace/symbol", map[string]any{"query": query}), &symbols); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, symbol := range symbols {
+			if strings.HasPrefix(symbol.ContainerName, "example.com/m") {
+				got = append(got, symbol.Name)
+			}
+		}
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Errorf("symbols for %s: %q, want %q", query, got, want)
+		}
+	}
+	if got := s.hover("use.gty", "_ = Level.In|fo"); !strings.Contains(got, "[`main.Level.Info` on pkg.go.dev](https://pkg.go.dev/example.com/m#LevelInfo)") {
+		t.Errorf("hover of a variant: %q", got)
 	}
 
 	// The changes of gopls have the names of goty.

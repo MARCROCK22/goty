@@ -401,6 +401,11 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		}
 		return list, nil
 
+	case "workspace/symbol":
+		for _, s := range list {
+			nameInGoty(object(s), q.find, enc)
+		}
+
 	case "textDocument/codeAction":
 		kept := make([]any, 0, len(list))
 		for _, action := range list {

@@ -20,7 +20,7 @@ import (
 // a hover request is about.
 type enumHover struct {
 	decl    string // as in the source
-	variant bool
+	variant string // Level.Debug, if it is one
 }
 
 // enumHover returns what to say in the answer to a hover request, or nil if it
@@ -52,7 +52,7 @@ func (p *proxy) enumHover(m message) *enumHover {
 			}
 		}
 		text = prefix + v.Enum().Obj().Name() + "." + text
-		return &enumHover{decl: text, variant: true}
+		return &enumHover{decl: text, variant: v.String()}
 	}
 	if name, ok := obj.(*types.TypeName); ok && !name.IsAlias() {
 		if e := types.EnumOf(name.Type()); e != nil && e.Obj() == name {
@@ -201,6 +201,8 @@ func identAt(file *ast.File, at token.Pos) *ast.Ident {
 	return found
 }
 
+var pageOfVariant = regexp.MustCompile("\\[`([^`.]+)\\.[^`]+` on ")
+
 var methodList = regexp.MustCompile("(?s)(?:^|\n\n\n)```go\nfunc \\(.*\n```$")
 
 // describe returns text, what gopls says about the Go code for an enum, in
@@ -212,10 +214,11 @@ func (h *enumHover) describe(text string) string {
 		return text
 	}
 	parts[0] = "```goty\n" + h.decl + "\n```"
-	if h.variant {
-		// It has no methods of its own.
+	if h.variant != "" {
+		// It has no methods of its own, and its page is the one of its name in Go.
 		kept := parts[:1]
 		for _, s := range parts[1:] {
+			s = pageOfVariant.ReplaceAllString(s, "[`${1}."+h.variant+"` on ")
 			if s = methodList.ReplaceAllString(s, ""); s != "" {
 				kept = append(kept, s)
 			}
