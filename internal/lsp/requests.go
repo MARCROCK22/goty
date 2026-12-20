@@ -42,6 +42,9 @@ type pending struct {
 	// function is the one that the request is about, if it can have default
 	// values: see defaults.go.
 	function *functionName
+	// field is what a hover is about, if it can be a field or a struct with default
+	// values or attributes: see fields.go.
+	field *functionName
 	// place is where a name for an argument can go, for a completion.
 	place *argPlace
 	// symbol is what a request for references or a rename is about, if calls can
@@ -69,9 +72,12 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		if answer := p.coalesceHover(m); answer != nil {
 			return nil, answer, false
 		}
+		if answer := p.attributeHover(m); answer != nil {
+			return nil, answer, false
+		}
 		q.hover = p.enumHover(m)
 	case "textDocument/completion":
-		q.completions = p.enumCompletions(m)
+		q.completions = append(p.enumCompletions(m), p.attributeCompletions(m)...)
 	case "textDocument/signatureHelp":
 		if answer := p.variantSignature(m); answer != nil {
 			return nil, answer, false
@@ -83,6 +89,9 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	p.mu.Unlock()
 	if m.Method == "textDocument/hover" || m.Method == "textDocument/signatureHelp" {
 		q.function = p.functionAt(m, q.all)
+	}
+	if m.Method == "textDocument/hover" && q.hover == nil {
+		q.field = p.fieldAt(m, q.all)
 	}
 	if m.Method == "textDocument/completion" {
 		if q.place = p.argPlace(m, q.all); q.place != nil && q.place.data != nil {
@@ -206,7 +215,7 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		}
 		return respond(), nil
 	}
-	if q.tr == nil && q.added == nil && q.function == nil && q.place == nil && q.symbol == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)
@@ -245,9 +254,14 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 			return respond(result, nil)
 		}
 	}
-	if err == nil && q.function != nil {
+	if err == nil && (q.function != nil || q.field != nil) {
 		return nil, func() []byte {
-			p.addDefaults(result, q, enc)
+			if q.function != nil {
+				p.addDefaults(result, q, enc)
+			}
+			if q.field != nil {
+				p.addFields(result, q, enc)
+			}
 			return respond(result, nil)
 		}
 	}

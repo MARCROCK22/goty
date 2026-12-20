@@ -191,13 +191,13 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 				pos = next
 			}
 		}
-		if fn, ok := d.(*ast.FuncDecl); ok && l.defaults.used[fn] != nil {
+		if l.defaults.used[d] != nil {
 			end := d.End()
 			if l.mode == Plain {
 				end = l.commentEnd(end)
 			}
 			l.copy(pos, end)
-			l.keepDefaults(fn)
+			l.keepDefaults(d)
 			pos = end
 		}
 	}
@@ -398,7 +398,13 @@ func (l *lowerer) inspect() {
 			declare(n.Name)
 		case *ast.Field:
 			declare(n.Names...)
-			l.inspectDefaults(stack, n)
+			if isField(stack) {
+				l.inspectField(stack, n)
+			} else {
+				l.inspectDefaults(stack, n)
+			}
+		case *ast.CompositeLit:
+			l.inspectLiteral(n)
 		case *ast.AssignStmt:
 			declareExprs(n.Tok, n.Lhs...)
 		case *ast.RangeStmt:

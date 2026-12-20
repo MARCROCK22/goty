@@ -16,14 +16,14 @@ import (
 //
 // The translation of Level.Warn depends on whether Level is an enum, which is in
 // another file, and that of connect("localhost") on whether it has all the
-// arguments. goty-lsp knows what the documents declare and use from their names
+// arguments. The errors in Server{} depend on the fields that are required. goty-lsp knows what the documents declare and use from their names
 // alone (see transpile.Names), so that most edits do not change it, and those
 // documents depend on types.
 //
 // Who holds proxy.editing uses an enumNames.
 type enumNames struct {
 	p       *proxy
-	enums   map[string]bool // the names of enums and of their aliases, and the calls that need default values
+	enums   map[string]bool // the names of enums and of their aliases, and what transpile.Names.Funcs has
 	missing map[string]bool // the packages that go does not find: see load.EnumFinder
 	// functions has the names of the functions and methods with default values.
 	functions map[string]bool

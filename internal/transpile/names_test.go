@@ -65,6 +65,57 @@ func (N) Send(s string, n int = 1) { dial("a", 1, 2); (dial)("b", 1, 2, 3); (N.D
 	}
 }
 
+// TestFieldNames checks which files have to be type-checked for the fields that are
+// required or have default values.
+func TestFieldNames(t *testing.T) {
+	for _, test := range []struct {
+		code          string
+		declares, has bool
+	}{
+		{"type T struct { A int }", false, false},
+		{"type T struct { A int = 1 }", true, false},
+		{"type T struct { A int @[required] }", true, false},
+		{"type T []struct { A struct { B int = 1 } }", true, false},
+		{"func f(a int = 1) {}", false, false},
+		{"func f() { type T struct { A int = 1 } }", true, false},
+		{"var t T", false, false},
+		{"var t = T{}", false, true},
+		{"var t = &p.T{A: 1}", false, true},
+		{"var t = T[int]{}", false, true},
+		{"var t = []T{{}}", false, true},
+		{"var t = map[string]*p.T{}", false, false},
+		{"var t = map[string]*p.T{\"a\": {}}", false, true},
+		{"var t = map[T]int{{}: 1}", false, true},
+		{"var t = [][2](T){{{}}}", false, true},
+		{"var t = [][2](T){{x, y}, {0: x}}", false, false},
+		{"var t = copy{}", false, true}, // another type in the package can have the name
+		{"var t = &error{}", false, true},
+		{"var t = []error{{}}", false, true},
+		{"var t = []error{nil, e}", false, false},
+		{"var t = [][]int{{1}, {2}}", false, false},
+		{"var t = struct { T }{}", false, true},
+		{"var t = struct { A int = 1 }{}", true, true},
+		{"var t = struct { A T }{}", false, false},
+		{"var t = []struct { name string; want int }{{}}", false, false},
+		{"var t = []string{}", false, false},
+		{"var t = map[string][]int{}", false, false},
+		{"var t = []func(T){}", false, false},
+	} {
+		src := Parse(token.NewFileSet(), "/x.gty", []byte("package p\n\n"+test.code))
+		if src.Err != nil {
+			t.Errorf("%s: %v", test.code, src.Err)
+			continue
+		}
+		n := src.Names()
+		if declares, has := slices.Contains(n.Funcs, "{}"), slices.Contains(n.Calls, "{}"); declares != test.declares || has != test.has {
+			t.Errorf("%s: it declares fields: %t, it has literals: %t", test.code, declares, has)
+		}
+		if n.Matter() != (n.Funcs != nil) || n.Use(Enums([]*Names{{Funcs: []string{"{}"}}})) != test.has {
+			t.Errorf("%s: it has %v", test.code, n)
+		}
+	}
+}
+
 func TestEnums(t *testing.T) {
 	files := []*Names{
 		{Aliases: []Alias{{"C", "", "B"}, {"X", "p", "Y"}}},

@@ -194,7 +194,7 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	start, ok1 := shift(t.text.offset(r.Start, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	end, ok2 := shift(t.text.offset(r.End, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	a, b, exact := t.m.OutRange(start, end)
-	if start == end && atNameEnd(t.src, start) {
+	if start == end && (atNameEnd(t.src, start) || atValue(t.src, start)) {
 		// What comes next in the translation can be something else.
 		if _, after, ok := t.m.OutRange(start-1, start); ok {
 			a, b, exact = after, after, true
@@ -223,11 +223,17 @@ func atNameEnd(text []byte, off int) bool {
 	return (inName(off-1) || off > 0 && off <= len(text) && text[off-1] == '.') && !inName(off)
 }
 
+// atValue reports whether off is after an "=" in text, where somebody is going to write
+// a value.
+func atValue(text []byte, off int) bool {
+	return off <= len(text) && bytes.HasSuffix(bytes.TrimRight(text[:off], " \t"), []byte("="))
+}
+
 // toText maps a range of gopls's text to the editor's.
 func (t *translation) toText(r textRange, enc encoding) (textRange, bool) {
 	from, to := t.out.offset(r.Start, enc), t.out.offset(r.End, enc)
 	a, b, exact := t.m.SrcRange(from, to)
-	if from == to && atNameEnd(t.out.text, from) {
+	if from == to && (atNameEnd(t.out.text, from) || atValue(t.out.text, from)) {
 		if _, after, ok := t.m.SrcRange(from-1, from); ok { // and not what comes next in the translation
 			a, b, exact = after, after, true
 		}

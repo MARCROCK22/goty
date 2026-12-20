@@ -77,6 +77,7 @@ type parser struct {
 	valueEnd bool              // goty: see isString
 	defaults bool              // goty: the next parameters can have default values
 	data     bool              // goty: the next parameters are the data of a variant
+	inField  bool              // goty: in the default value of a field
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -194,7 +195,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() || p.isAttributes() { // goty:
 			p.goty = true
 		}
 		break
@@ -339,7 +340,7 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 		case p.tok.IsLiteral():
 			// print 123 rather than 'INT', etc.
 			msg += ", found " + p.lit
-		case p.isQuestion() || p.isCoalesce() || p.isArrow(): // goty:
+		case p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isAttributes(): // goty:
 			msg += ", found '" + p.lit + "'"
 		case p.isString(): // goty:
 			msg += ", found a string"
@@ -695,7 +696,7 @@ func (p *parser) parseFieldDecl() *ast.Field {
 	switch p.tok {
 	case token.IDENT:
 		name := p.parseIdent()
-		if p.tok == token.PERIOD || p.tok == token.STRING || p.tok == token.SEMICOLON || p.tok == token.RBRACE {
+		if p.tok == token.PERIOD || p.tok == token.STRING || p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.ASSIGN || p.isAttributes() { // goty: the last two
 			// embedded type
 			typ = name
 			if p.tok == token.PERIOD {
@@ -762,15 +763,31 @@ func (p *parser) parseFieldDecl() *ast.Field {
 		typ = &ast.BadExpr{From: pos, To: p.pos}
 	}
 
+	// goty:
+	var def *ast.Default
+	if p.tok == token.ASSIGN {
+		def = p.parseFieldDefault(names)
+		if p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.lineFor(p.pos) > p.lineFor(def.Value.End()) { // it is not finished
+			return &ast.Field{Doc: doc, Names: names, Type: typ, Default: def}
+		}
+	}
+
 	var tag *ast.BasicLit
 	if p.tok == token.STRING {
 		tag = &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit}
 		p.next()
 	}
 
+	// goty:
+	var attrs *ast.Attributes
+	if p.isAttributes() {
+		attrs = p.parseAttributes()
+	}
+	p.checkFieldEnd(def, tag, attrs)
+
 	comment := p.expectSemi()
 
-	field := &ast.Field{Doc: doc, Names: names, Type: typ, Tag: tag, Comment: comment}
+	field := &ast.Field{Doc: doc, Names: names, Type: typ, Tag: tag, Comment: comment, Default: def, Attrs: attrs}
 	return field
 }
 
@@ -782,11 +799,13 @@ func (p *parser) parseStructType() *ast.StructType {
 	pos := p.expect(token.STRUCT)
 	lbrace := p.expect(token.LBRACE)
 	var list []*ast.Field
+	p.misplacedAttributes("after the field, on its line") // goty:
 	for p.tok == token.IDENT || p.tok == token.MUL || p.tok == token.LPAREN {
 		// a field declaration cannot start with a '(' but we accept
 		// it here for more robust parsing and better error messages
 		// (parseFieldDecl will check and complain if necessary)
 		list = append(list, p.parseFieldDecl())
+		p.misplacedAttributes("after the field, on its line") // goty:
 	}
 	rbrace := p.expect(token.RBRACE)
 
@@ -978,6 +997,7 @@ func (p *parser) parseParameterList(name0 *ast.Ident, typ0 ast.Expr, closing tok
 		if inData && p.dataEnds() { // goty:
 			break
 		}
+		p.misplacedAttributes("after a field of a struct, on its line") // goty:
 		if !p.atComma("parameter list", closing) {
 			break
 		}
@@ -1834,6 +1854,11 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 			p.next()
 			switch p.tok {
 			case token.IDENT:
+				if p.inField && p.lineFor(p.pos) > p.lineFor(dot) { // goty: it is the next field
+					p.error(dot+1, "expected selector")
+					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: dot + 1}}
+					break
+				}
 				x = p.parseSelector(x)
 			case token.LPAREN:
 				if n := len(chains); n > 0 && x == chains[n-1] { // goty:
@@ -2990,6 +3015,13 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 	default:
 		if p.tok == token.IDENT && p.lit == "enum" { // goty:
 			return p.parseEnumDecl()
+		}
+		if p.isAttributes() { // goty:
+			p.misplacedAttributes("after a field of a struct, on its line")
+			if p.tok != token.EOF {
+				return p.parseDecl(sync)
+			}
+			return &ast.BadDecl{From: p.pos, To: p.pos}
 		}
 		pos := p.pos
 		p.errorExpected(pos, "declaration")

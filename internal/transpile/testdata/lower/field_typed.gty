@@ -1,0 +1,131 @@
+package p
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+	"os"
+	"time"
+)
+
+const (
+	port = 8080
+	half = 0.5
+)
+
+enum Level int { Debug, Info, Warn }
+
+// A Server has all of them.
+type Server struct {
+	Host    string        @[required]                     // the name
+	Port    int           = port                          // the port
+	Timeout time.Duration = 30 * time.Second `json:"timeout"`
+	Level   Level         = Level.Info `json:"level"`
+	Name    string        `json:"name"` @[ required, ]
+
+	// Tags can be nil.
+	Tags []string = nil
+}
+
+type (
+	Limits struct {
+		Max  int = math.MaxInt // this package is not used elsewhere
+		Bits int = bits.UintSize +
+			1
+	} // and this one
+	Any struct {
+		a any = 'a'
+		b any = 1
+		c any = 2.0
+		d any = true
+		e any = "x"
+	}
+)
+
+type Base struct {
+	ID   string @[required]
+	Kind uint8  = 1<<8 - 1
+}
+
+type User struct {
+	Base
+	Age int
+	Inner struct {
+		Rate float64 = half
+	}
+}
+
+type List[T any] struct {
+	Head T @[required]
+	Rest []T = nil
+	Max int = 9
+}
+
+var zero = User{ID: "0"}
+
+func literals() []any {
+	var empty Server
+	name := func() string { return "n" }
+	return []any{
+		empty,
+		Limits{},
+		&Limits{Max: 1},
+		Any{},
+		Any{b: nil, c: nil},
+		Server{Host: "a", Level: Level.Warn, Name: "b"},
+		Server{
+			Host: "a",
+			// The one of all.
+			Level: Level.Warn,
+			Name:  name(), // the last one
+		},
+		Server{Host: "a",
+			Level: Level.Warn, Name: "b"},
+		Server{
+			"a", 1, 2, Level.Debug, "b", nil,
+		},
+		[]Limits{{}, {Max: 1}, {1, 2}},
+		map[Limits]*Limits{{}: {}},
+		User{ID: "a", Inner: struct{ Rate float64 = half }{}},
+		User{Base: Base{ID: "a"}},
+		List[int]{Head: 1},
+		List[List[int]]{Head: List[int]{Head: 1, Max: 2}},
+	}
+}
+
+// Their expressions can have goty's syntax.
+func mixed(path string) (*Server, error) {
+	s := Server{Host: if path == "" { "x" } else { path }, Level: match path { "a" => Level.Debug, _ => Level.Info }, Name: os.Readlink(path)?}
+	f := (n int) => Limits{Max: n}
+	if (Limits{}) == f(1) {
+		return &Server{Host: $"{Limits{Max: 2}}", Level: Level.Info, Name: ""}, nil
+	}
+	return &s, nil
+}
+
+// The names of a default value are the ones of its place.
+func local() {
+	const port = 1
+	type options struct {
+		port int = port
+		size int = bits.UintSize / bits.UintSize
+		far int = math.MinInt8 + port
+	}
+	fmt.Println(options{}, Limits{}, Server{Host: "", Level: 0, Name: ""})
+	for _, test := range []struct {
+		in   string @[required]
+		want int    = port
+	}{{in: "a"}, {"b", 2}} {
+		const port = 3
+		fmt.Println(test, options{port: 2}, Server{Host: "", Level: 0, Name: ""})
+	}
+	{
+		time := 5
+		fmt.Println(time, Server{Host: "", Level: 0, Name: ""})
+	}
+	switch o := (options{}); {
+	case o.port == 1:
+		type more struct{ n int = port }
+		fmt.Println(more{})
+	}
+}

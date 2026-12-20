@@ -1,0 +1,55 @@
+# goty fmt aligns the default values and the attributes of fields, and changes neither the
+# literals nor the values.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package m
+
+import "time"
+
+type Server struct {
+	Host string @[ required ] // its name
+	Port int=80 `json:"port"`
+	Wait   time.Duration=2*time.Second
+	a,b int
+
+	// Options are others.
+	Options *Options   =   nil `json:"options"`
+	Pair[int,string] @[required]
+}
+
+type Options struct { Retries int=3 }
+type Plain struct { Retries int }
+type Empty struct { Retries int @[ required , ] }
+
+var s = Server{Host:"a"}
+-- want/stdout --
+a.gty
+-- after/a.gty --
+package m
+
+import "time"
+
+type Server struct {
+	Host string        @[required] // its name
+	Port int           = 80 `json:"port"`
+	Wait time.Duration = 2 * time.Second
+	a, b int
+
+	// Options are others.
+	Options           *Options = nil `json:"options"`
+	Pair[int, string] @[required]
+}
+
+type Options struct {
+	Retries int = 3
+}
+type Plain struct{ Retries int }
+type Empty struct {
+	Retries int @[required]
+}
+
+var s = Server{Host: "a"}

@@ -27,7 +27,8 @@ const stringKind = "refactor.rewrite.convertToString"
 const allStringsKind = "source.convertToString"
 
 // casesKind is the kind of the action that adds the missing arms to a match
-// expression: see cases.go.
+// expression, and that of the one that adds the required fields to a composite literal:
+// see cases.go and addfields.go.
 const casesKind = "quickfix"
 
 // An actionContext is the context of a codeAction request.
@@ -99,18 +100,24 @@ func (p *proxy) ownActions(m message) {
 	}
 	var possible []ownAction
 	if params.Context.wants(casesKind) {
-		if e, stmt := matchHeader(src.AST, start); e != nil {
+		add := func(title, code string, at token.Pos, edits func(*transpile.Types) []offsetEdit) {
 			fixes := []json.RawMessage{}
 			for _, raw := range params.Context.Diagnostics {
 				var diag diagnostic
-				if json.Unmarshal(raw, &diag) == nil && diag.Code == "NonExhaustiveMatch" && pos(diag.Range.Start) == e.Match {
+				if json.Unmarshal(raw, &diag) == nil && diag.Code == code && pos(diag.Range.Start) == at {
 					fixes = append(fixes, raw)
 				}
 			}
-			possible = append(possible, ownAction{
-				map[string]any{"title": "Add the missing cases", "kind": casesKind, "diagnostics": fixes, "isPreferred": true},
-				func(t *transpile.Types) []offsetEdit { return missingCases(e, stmt, src, t) },
-			})
+			if len(fixes) == 0 && code == "InvalidStructLit" {
+				return // literals are everywhere
+			}
+			possible = append(possible, ownAction{map[string]any{"title": title, "kind": casesKind, "diagnostics": fixes, "isPreferred": true}, edits})
+		}
+		if e, stmt := matchHeader(src.AST, start); e != nil {
+			add("Add the missing cases", "NonExhaustiveMatch", e.Match, func(t *transpile.Types) []offsetEdit { return missingCases(e, stmt, src, t) })
+		}
+		if lit := literalAt(src.AST, start); lit != nil {
+			add("Add the required fields", "InvalidStructLit", lit.Pos(), func(t *transpile.Types) []offsetEdit { return missingFields(lit, src, t) })
 		}
 	}
 	if params.Context.wants(convertKind) && src.Err == nil {

@@ -113,6 +113,7 @@ func (check *Checker) structType(styp *Struct, e *ast.StructType) {
 	for _, f := range list.List {
 		typ = check.varType(f.Type)
 		tag = check.tag(f.Tag)
+		before := len(fields) // goty:
 		if len(f.Names) > 0 {
 			// named fields
 			for _, name := range f.Names {
@@ -171,6 +172,7 @@ func (check *Checker) structType(styp *Struct, e *ast.StructType) {
 				}
 			}).describef(embeddedPos, "check embedded type %s", embeddedTyp)
 		}
+		check.markFields(f, fields[before:]) // goty:
 	}
 
 	styp.fields = fields

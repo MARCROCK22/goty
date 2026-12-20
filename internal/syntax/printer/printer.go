@@ -989,6 +989,10 @@ func (p *printer) print(args ...any) {
 			}
 			p.lastTok = x
 
+		case attributesStart: // goty:
+			data = "@["
+			p.lastTok = token.LBRACK // it is like one
+
 		case arrow: // goty:
 			data = "=>"
 			p.lastTok = token.ASSIGN // it is like one

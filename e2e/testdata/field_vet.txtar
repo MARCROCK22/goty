@@ -1,0 +1,46 @@
+# go vet finds the problems of the source, at their place, and none in the fields that
+# goty adds to the literals.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+import (
+	"fmt"
+	"strconv"
+	"sync"
+)
+
+type Server struct {
+	Host string `json:host` @[required]
+	Port int = 80 `json:"port"`
+	mu   sync.Mutex
+}
+
+type Point struct { X, Y int; Z int = 1 }
+
+func Use() {
+	s := Server{Host: "a"}
+	t := s
+	fmt.Printf("%d\n", Point{1, 2, 3}, Point{X: 1})
+	fmt.Println(&t)
+}
+
+func Jump(n int) {
+	if n > 0 {
+		goto end
+	}
+	return
+end:
+	type T struct { W int = strconv.IntSize } // the only use of the package
+	fmt.Println(T{})
+}
+-- match/stderr --
+^lib\.gty:19:7: assignment copies lock value to t: example\.com/m\.Server contains sync\.Mutex$
+^lib\.gty:20:2: fmt\.Printf call needs 1 arg but has 2 args$
+^lib\.gty:10:2: struct field tag `json:host` not compatible with reflect\.StructTag\.Get: bad syntax for struct tag value$
+^(lib\.gty.*\n){3}\z

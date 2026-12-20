@@ -26,6 +26,22 @@ type File struct{}
 func (*File) Read(n int = Size) error { return nil }
 type List[T any] struct{}
 func (List[T]) Add(x T, tags []T = nil, n int = 1) {}
+
+type Options struct {
+	Name string @[required]
+	Size int = size
+	Wait time.Duration = 2*time.Second
+}
+type Client struct { URL string; retries int = 3 }
+type Token  struct { Text string; kind int @[required] }
+type Box[T any] struct { V T @[required]; Tags []T = nil; N int = 1 }
+
+type base   struct { ID string @[required]; Kind string = "k" }
+type Conn   struct { base; N int }
+type secret struct { key string @[required] }
+type Pool   struct { base; secret }
+type Hidden struct { base; Other struct{}; ids }
+type ids    struct { ID, Kind string }
 `},
 }
 
@@ -108,6 +124,7 @@ func checkDefaults(t *testing.T, src string) (checkedFile, []string) {
 			Uses:     make(map[*ast.Ident]types.Object),
 			Scopes:   make(map[ast.Node]*types.Scope),
 			Defaults: make(map[*ast.CallExpr][]*types.DefaultValue),
+			Fields:   make(map[*ast.CompositeLit][]*types.DefaultValue),
 
 			Arguments: make(map[*ast.CallExpr][]types.Argument),
 		}

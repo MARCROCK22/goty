@@ -1,0 +1,84 @@
+# The literals without a required field are errors, in any file of goty.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib/lib.gty --
+package lib
+
+type Server struct {
+	Host string @[required]
+	Port int @[required]
+	Name string
+}
+
+type Token struct {
+	text string @[required]
+}
+
+type Cache struct {
+	size int = 10
+}
+
+type Local struct { Server; N int = 1 }
+
+func New() (Token, Cache) { return Token{text: "a"}, Cache{} }
+-- a/a.gty --
+package a
+
+import "example.com/m/lib"
+
+type wide struct { lib.Server }
+
+var (
+	_ = lib.Server{}
+	_ = lib.Server{Host: "a"}
+	_ = []lib.Server{{Host: "a", Port: 1}, {Port: 1}}
+	_ = lib.Token{}
+	_ = lib.Cache{}
+	_ = wide{}
+	_ = wide{Host: "a"}
+	_ = wide{Host: "a", Port: 1}
+)
+-- b/b.gty --
+package b
+
+type T struct {
+	A int = "a"
+	B int = f()
+	C int = 1 @[required]
+	D int @[require]
+	E int @[required, required]
+	_ int = 1
+	G func() = nil
+}
+
+func f() int { return 1 }
+-- c/c.gty --
+package c
+
+// The errors of a .go file are those of Go.
+var _ = T{}
+-- c/t.go --
+package c
+
+type T struct{ A int }
+
+var _ = T{B: 1}
+-- match/stderr --
+^c/t\.go:5:11: unknown field B in struct literal of type T$
+^b/b\.gty:4:10: cannot use "a" \(untyped string constant\) as int value in default value$
+^b/b\.gty:5:10: the default value of a field must be a constant or nil: f\(\)$
+^b/b\.gty:6:14: a required field cannot have a default value, since all the literals have the field$
+^b/b\.gty:7:10: unknown attribute require: a field can have required$
+^b/b\.gty:8:20: the attribute required is there twice$
+^b/b\.gty:9:2: a field called _ cannot have a default value, since no literal can give it one$
+^a/a\.gty:8:17: missing required fields Host, Port in struct literal of type lib\.Server$
+^a/a\.gty:9:26: missing required field Port in struct literal of type lib\.Server$
+^a/a\.gty:10:49: missing required field Host in struct literal of type lib\.Server$
+^a/a\.gty:11:16: only package lib can have a struct literal of type lib\.Token: its field text, which is required, is not exported$
+^a/a\.gty:12:16: only package lib can have a struct literal of type lib\.Cache: its field size, which has a default value, is not exported$
+^a/a\.gty:13:11: missing required fields Server\.Host, Server\.Port in struct literal of type wide$
+^a/a\.gty:14:20: missing required field Server\.Port in struct literal of type wide$

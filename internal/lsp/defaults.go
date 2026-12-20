@@ -59,18 +59,18 @@ func (p *proxy) functionAt(m message, all map[string]*translation) *functionName
 	if id == nil || !p.enums.functions[id.Name] {
 		return nil
 	}
-	return p.functionName(d, src, id, all)
+	return p.functionName(d.goPath, src, id, all)
 }
 
 // functionName returns the name id in src, the source of d, for gopls, or nil if it
 // does not have it. all are the translations that gopls has.
-func (p *proxy) functionName(d *document, src *transpile.Source, id *ast.Ident, all map[string]*translation) *functionName {
+func (p *proxy) functionName(goPath string, src *transpile.Source, id *ast.Ident, all map[string]*translation) *functionName {
 	if id == nil {
 		return nil
 	}
 	enc := p.encoding()
-	f := &functionName{name: id.Name, uri: uriFromPath(d.goPath), at: newIndexedText(src.Src).position(src.File.Offset(id.Pos()), enc)}
-	if tr := all[d.goPath]; tr != nil {
+	f := &functionName{name: id.Name, uri: uriFromPath(goPath), at: newIndexedText(src.Src).position(src.File.Offset(id.Pos()), enc)}
+	if tr := all[goPath]; tr != nil {
 		r, exact := tr.toOut(textRange{f.at, f.at}, enc)
 		if !exact {
 			return nil

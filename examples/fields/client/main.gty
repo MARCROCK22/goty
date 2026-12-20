@@ -1,0 +1,29 @@
+// Client uses the structs of another package, which say there what a literal needs.
+package main
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/MARCROCK22/goty/examples/fields/client/api"
+)
+
+func main() {
+	fmt.Println(api.Request{Path: "/users"})
+	fmt.Println(api.Request{Path: "/users", Method: http.MethodPost, Body: "Ana"})
+
+	// The fields of a Client are not exported, so that only its package can make one:
+	// api.Client{} is an error.
+	c := api.New("https://example.com")
+	for range 4 {
+		fmt.Println(c.Do(api.Request{Path: "/"}))
+	}
+}
+
+// Output:
+// GET /users ""
+// POST /users "Ana"
+// GET https://example.com/
+// GET https://example.com/
+// GET https://example.com/
+// no more requests

@@ -1,0 +1,61 @@
+// Widgets has structs in others: the fields of an embedded struct are also those of the one
+// around it, with their default values and those that are required.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Box is what all the widgets have.
+type Box struct {
+	ID     string @[required]
+	Width  int    = 10
+	Border rune   = '-'
+}
+
+type Label struct {
+	Box
+	Text  string @[required]
+	Align string = "left"
+}
+
+type Button struct {
+	Label
+	Key rune
+}
+
+// Draw returns the widget in three lines.
+func (l Label) Draw() string {
+	line := strings.Repeat(string(l.Border), l.Width)
+	space := strings.Repeat(" ", max(0, l.Width-len(l.Text)))
+	var text string = if l.Align == "right" { space + l.Text } else { l.Text + space }
+	return $"{line} {l.ID}\n{text}\n{line}"
+}
+
+func main() {
+	fmt.Println(Label{ID: "name", Text: "Ana"}.Draw())
+	fmt.Println(Label{ID: "total", Text: "12.50", Align: "right", Border: '='}.Draw())
+
+	ok := Button{ID: "ok", Text: "OK", Width: 4, Key: 'o'}
+	fmt.Println(ok.Draw(), string(ok.Key))
+	// Button{Text: "OK"} is an error: missing required field Label.Box.ID
+
+	// If the literal has the embedded struct, what it does not have comes from there.
+	small := Box{ID: "small", Width: 3, Border: '.'}
+	fmt.Println(Label{Box: small, Text: "abc"}.Draw())
+}
+
+// Output:
+// ---------- name
+// Ana
+// ----------
+// ========== total
+//      12.50
+// ==========
+// ---- ok
+// OK
+// ---- o
+// ... small
+// abc
+// ...

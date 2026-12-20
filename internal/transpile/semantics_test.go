@@ -288,6 +288,24 @@ func ng[T any](v T, f func(T) T, n uint8 = 3, list []T = nil, set int = 0) (T, e
 	return f(append(list, v)[0]), nil
 }
 
+// Df is for literals without some of the fields that have a default value: set has a bit
+// for each one that is there.
+type Df struct {
+	id, v int @[required]
+	x     int = Lim + 3
+	s     string = "df"
+	Db
+	p     *Nd = nil
+	set   int
+}
+
+type Db struct { l L = Lb; r int @[required]; w, y int }
+
+func (f Df) sum() int {
+	check(f.set&1 != 0 || f.x == 10, f.set&2 != 0 || f.s == "df", f.set&4 != 0 || f.l == 1, f.set&8 != 0 || f.p == nil)
+	return t(f.id, f.v) + 2*f.x + len(f.s) - int(f.l) + f.r
+}
+
 const (
 	Lim = 7
 	Lb  = L.B
@@ -806,6 +824,7 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
 		4, func() string { return g.defaults(d) },
 		6, func() string { return g.named(d) },
+		4, func() string { return g.fields(d) },
 		1, func() string { return fmt.Sprintf("(%s ?? &Nd{v: %s}).add(%s)", g.node(d-1), i(), i()) },
 	)
 }
@@ -891,6 +910,38 @@ func (g *generator) defaults(d int) string {
 		},
 		1, func() string {
 			return fmt.Sprintf("dg(%s, %d%s)", i(), given, args(func() string { return "3" }, func() string { return "xs" }))
+		},
+	)
+}
+
+// fields returns an operand with a literal of a struct that has fields with default values.
+func (g *generator) fields(d int) string {
+	i := func() string { return g.int(d - 1) }
+	l := func() string { return fmt.Sprintf("l(%d, %s)", g.call(), i()) }
+	set := 0
+	fields := []string{fmt.Sprint("id: ", g.call()), "v: " + i()}
+	for bit, f := range []func() string{i, func() string { return g.text(d) }, l, func() string { return g.node(d - 1) }} {
+		if g.IntN(2) == 0 {
+			set |= 1 << bit
+			fields = append(fields, []string{"x", "s", "l", "p"}[bit]+": "+f())
+		}
+	}
+	fields = append(fields, "r: "+i())
+	if set&4 == 0 && g.IntN(3) == 0 { // the embedded struct has no fields of its own here
+		fields[len(fields)-1] = "Db: Db{r: " + i() + "}"
+	}
+	if set != 0 {
+		fields = append(fields, fmt.Sprintf("set: %d", set))
+	}
+	g.Shuffle(len(fields), func(i, j int) { fields[i], fields[j] = fields[j], fields[i] })
+	lit := "{" + strings.Join(fields, []string{", ", ",\n"}[g.IntN(2)]) + []string{"}", ",}", ",\n}"}[g.IntN(3)]
+	return pick[string](g,
+		3, func() string { return "(Df" + lit + ").sum()" },
+		1, func() string { return "(&Df" + lit + ").sum()" },
+		1, func() string { return "([]Df{" + lit + "})[0].sum()" },
+		1, func() string { return "(map[int]*Df{1: " + lit + "})[1].sum()" },
+		1, func() string {
+			return fmt.Sprintf("(Df{%d, %s, %s, %s, Db{r: %s}, nil, 3}).sum()", g.call(), i(), i(), g.text(d), i())
 		},
 	)
 }

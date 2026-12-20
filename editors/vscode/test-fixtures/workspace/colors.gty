@@ -63,3 +63,19 @@ func visitAll(list []*account) {
 }
 
 func sortBy(list []*account, less func(x, y *account) bool, first user) {}
+
+const label = "x"
+
+// A server has what it needs.
+type server struct {
+	Host    string @[required] // its name
+	Port, N int
+	Max     int               = 1 << depth `json:"max"` // the most
+	Wait    map[string]int    = nil
+	Label   string            = label @[json: label, flag]
+	Tags    []string          `json:"tags"` @[required]
+	next    *server           = nil
+	at      struct { x int = depth; y int @[required] }
+}
+
+var small = server{Host: "a", Max: 2}

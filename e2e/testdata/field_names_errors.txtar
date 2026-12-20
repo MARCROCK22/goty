@@ -1,0 +1,34 @@
+# The fields that a literal without syntax of goty does not have, where its type has the
+# name of a function of Go, a method hides one of them, or its type is a type parameter.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- types.gty --
+package bad
+
+type max struct { A int @[required] }
+
+type Base struct { Name string = "anonymous" }
+
+type User struct { Base; Age int }
+
+type Other Base
+
+func (u User) Name() string { return u.Base.Name }
+-- bad.gty --
+package bad
+
+func New[T Base | Other]() T { return T{} }
+
+var (
+	_ = max{}
+	_ = User{Age: 3}
+)
+-- want/stderr --
+# example.com/m
+./bad.gty:3:41: missing field Name in struct literal of type T, a type parameter: it has a default value in Base
+./bad.gty:6:10: missing required field A in struct literal of type max
+./bad.gty:7:17: missing field Base in struct literal of type User: its field Name, which has a default value, is hidden by another with the same name

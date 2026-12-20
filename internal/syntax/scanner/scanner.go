@@ -1007,6 +1007,17 @@ scanAgain:
 		case '?': // goty: go/token has no token for it
 			tok = token.ILLEGAL
 			lit, insertSemi = s.scanQuestion()
+		case '@': // goty:
+			if s.ch == '[' {
+				s.next()
+				tok = token.ILLEGAL
+				lit = "@["
+				break
+			}
+			s.errorf(s.file.Offset(pos), "illegal character %#U", ch)
+			insertSemi = s.insertSemi // as below
+			tok = token.ILLEGAL
+			lit = string(ch)
 		case '$': // goty:
 			if raw := s.ch == '`'; raw || s.ch == '"' {
 				s.next()

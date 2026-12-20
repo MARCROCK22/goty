@@ -16,6 +16,7 @@ import (
 func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 	for _, s := range list {
 		l.copy(from, s.Pos())
+		l.keepLocals(s)
 		l.stmt(s)
 		from = s.End()
 	}
@@ -39,6 +40,12 @@ func (l *lowerer) blockEnd(b *ast.BlockStmt) {
 
 // stmt writes the code for s.
 func (l *lowerer) stmt(s ast.Stmt) {
+	if bytes.HasPrefix(l.Src[l.offset(s.Pos()):], []byte("~")) {
+		// Go parses it as the initial statement of a header, where its type checker
+		// finds the error, and nowhere else.
+		l.gen("{}", s.Pos())
+		return
+	}
 	if !l.changes[s] {
 		l.copy(s.Pos(), s.End())
 		return
@@ -691,6 +698,7 @@ func (l *lowerer) labeled(s *ast.LabeledStmt) {
 	label := l.source(s.Pos(), s.Stmt.Pos())
 	if !l.hoists[s.Stmt] || !isLoop(s.Stmt) {
 		l.add(label)
+		l.keepLocals(s.Stmt)
 		l.stmt(s.Stmt)
 		return
 	}

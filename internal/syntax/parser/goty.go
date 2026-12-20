@@ -1018,6 +1018,129 @@ func (p *parser) parseDefault(allowed, typed bool) *ast.Default {
 	return d
 }
 
+// parseFieldDefault parses the default value of a field with the given names:
+//
+//	FieldDecl = /* those of Go */ | identifier Type "=" Expression [ Tag ] [ Attributes ]
+//
+// The value begins on the line of the "=", so that what is on the next one is another
+// field while somebody writes it.
+func (p *parser) parseFieldDefault(names []*ast.Ident) *ast.Default {
+	p.goty = true
+	d := &ast.Default{Assign: p.pos}
+	switch len(names) {
+	case 0:
+		p.error(p.pos, "a default value must come after the name and the type of its field")
+	case 1:
+	default:
+		p.error(p.pos, "a default value is for one field, which needs its own type")
+	}
+	p.next()
+	if p.lineFor(p.pos) > p.lineFor(d.Assign) {
+		p.error(d.Assign+1, "missing the default value, which must be on the line of the '='")
+		switch p.tok {
+		case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING, token.ADD, token.SUB, token.NOT, token.XOR:
+			// It is there: no field begins with it.
+		default:
+			end := d.Assign + 1
+			for c := p.src[p.file.Offset(end):]; len(c) > 0 && (c[0] == ' ' || c[0] == '\t'); c = c[1:] {
+				end++
+			}
+			d.Value = &ast.BadExpr{From: end, To: end}
+			return d
+		}
+	}
+	defer func(lev int, inField bool) { p.exprLev, p.inField = lev, inField }(p.exprLev, p.inField)
+	p.exprLev = 0 // the field is in braces
+	p.inField = true
+	d.Value = p.parseRhs()
+	return d
+}
+
+// checkFieldEnd reports what follows a field in the wrong order.
+func (p *parser) checkFieldEnd(def *ast.Default, tag *ast.BasicLit, attrs *ast.Attributes) {
+	switch {
+	case p.tok == token.ASSIGN && def == nil && (tag != nil || attrs != nil):
+		what := "its tag"
+		if attrs != nil {
+			what = "its attributes"
+		}
+		p.error(p.pos, "the default value of a field must come before "+what)
+	case p.tok == token.STRING && tag == nil && attrs != nil:
+		p.error(p.pos, "the tag of a field must come before its attributes")
+	case p.isAttributes():
+		p.error(p.pos, "all the attributes of a field must be in one list: @[a, b]")
+	default:
+		return
+	}
+	for p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF {
+		p.next()
+	}
+}
+
+// isAttributes reports whether the current token begins a list of attributes.
+func (p *parser) isAttributes() bool { return p.tok == token.ILLEGAL && p.lit == "@[" }
+
+// misplacedAttributes parses the lists of attributes that begin at the current token,
+// where there cannot be any. where tells where they have to be.
+func (p *parser) misplacedAttributes(where string) {
+	for p.isAttributes() {
+		p.error(p.pos, "attributes must come "+where)
+		p.parseAttributes()
+		if p.tok == token.SEMICOLON {
+			p.next()
+		}
+	}
+}
+
+// parseAttributes parses a list of attributes:
+//
+//	Attributes = "@[" Attribute { "," Attribute } [ "," ] "]"
+//	Attribute  = identifier [ ":" Expression ]
+func (p *parser) parseAttributes() *ast.Attributes {
+	if p.trace {
+		defer un(trace(p, "Attributes"))
+	}
+
+	list := &ast.Attributes{At: p.pos}
+	p.next()
+	p.exprLev++
+	for p.tok == token.IDENT {
+		a := &ast.Attribute{Name: p.parseIdent()}
+		list.List = append(list.List, a)
+		if p.tok == token.COLON {
+			a.Colon = p.pos
+			p.next()
+			a.Value = p.parseRhs()
+		}
+		if p.tok != token.COMMA {
+			break
+		}
+		p.next()
+	}
+	p.exprLev--
+	switch {
+	case p.tok == token.RBRACK:
+		if len(list.List) == 0 {
+			p.error(p.pos, "missing the name of an attribute")
+		}
+	case p.tok == token.SEMICOLON && p.lit == "\n":
+		p.error(p.pos, "missing ',' or ] before newline in a list of attributes")
+	case len(list.List) == 0:
+		p.errorExpected(p.pos, "name of an attribute")
+	default:
+		p.errorExpected(p.pos, "',' or ] in a list of attributes")
+	}
+	for p.tok != token.RBRACK {
+		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF {
+			return list
+		}
+		p.next()
+	}
+	list.Rbrack = p.pos
+	p.next()
+	return list
+}
+
 // parseLambda parses the rest of a lambda with the given parameters:
 //
 //	Lambda = ( identifier | Parameters [ Result ] ) "=>" ( Expression | Block )
