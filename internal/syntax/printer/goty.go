@@ -633,3 +633,14 @@ func inInterpreted(x *ast.StringExpr, pos token.Pos) (is bool) {
 	})
 	return is
 }
+
+// isCall reports whether a statement that begins with word at pos, and that can be the call
+// asGo, seems to be one, since there is no blank before its parenthesis: assert(a). Only the
+// names in scope tell what it is, and gofmt leaves the calls like that.
+func isCall(word string, pos token.Pos, asGo *ast.ExprStmt) bool {
+	if asGo == nil {
+		return false
+	}
+	base := ast.CallOf(word, asGo.X)
+	return base != nil && base.Lparen == pos+token.Pos(len(word))
+}

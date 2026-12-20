@@ -27,6 +27,13 @@ func f() error {
 	errdefer (f())
 	return nil
 }
+-- cc/cc.gty --
+package cc
+
+func f() error {
+	errdefer (f)
+	return nil
+}
 -- d/d.gty --
 package d
 
@@ -52,7 +59,8 @@ func f() error {
 -- match/stderr --
 ^a/a\.gty:4:12: syntax error: expression in errdefer must be function call$
 ^b/b\.gty:5:3: syntax error: expression in errdefer must be function call$
-^c/c\.gty:4:2: undefined: errdefer$
+^c/c\.gty:4:11: expression in errdefer must not be parenthesized$
+^cc/cc\.gty:4:11: expression in errdefer must be function call$
 ^d/d\.gty:4:2: undefined: errdefer$
 ^e/e\.gty:4:12: syntax error: expression in errdefer must be function call$
 ^g/g\.go:4:11: syntax error: unexpected name f at end of statement$

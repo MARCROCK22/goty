@@ -20,6 +20,8 @@ func a(path string,f func(string,int) error) (*os.File,error) {
 
 
 	errdefer func() {}()
+	errdefer   (()=>{ os.Remove(path) })( )
+	errdefer (*file) . Close()
 	errdefer f(
 		path,
 	3)
@@ -46,6 +48,8 @@ func a(path string, f func(string, int) error) (*os.File, error) {
 	errdefer func(n int) {}(1)
 
 	errdefer func() {}()
+	errdefer (() => { os.Remove(path) })()
+	errdefer (*file).Close()
 	errdefer f(
 		path,
 		3)

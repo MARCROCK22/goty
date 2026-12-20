@@ -315,7 +315,15 @@ func verbs[F ~float64](t *testing.T, a, b F, c []string, d []error, e map[string
 }
 
 func Test(t *testing.T) {
-	assert := func(ok bool) {}
+	assert (ok())
+	assert(1 == 2)
+	assert (Add(1, 2) == 3 && ok())
+	assert (Add(1, 2)) == 3, "text"
+	var d time.Duration
+	assert (d).Round(1).String() == "0s"
+	assert (d).Abs() == d
+	assert := (ok bool) => d
 	assert(1 == 2)
 	assert (ok())
+	assert (ok()).Round(1)
 }

@@ -447,6 +447,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			check.matchStmt(inner, m)
 			return
 		}
+		if check.noCall(s.X) { // goty:
+			return
+		}
 
 		// spec: "With the exception of specific built-in functions,
 		// function and method calls and receive operations can appear
@@ -548,11 +551,15 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("go", s.Call)
 
 	case *ast.AssertStmt: // goty:
-		check.assertStmt(s)
+		if !check.asGo(ctxt, s, "assert", s.AsGo) {
+			check.assertStmt(s)
+		}
 
 	case *ast.DeferStmt:
 		if s.OnError { // goty:
-			check.errdefer(s)
+			if !check.asGo(ctxt, s, "errdefer", s.AsGo) {
+				check.errdefer(s)
+			}
 			return
 		}
 		check.suspendedCall("defer", s.Call)

@@ -92,6 +92,39 @@ type AssertStmt struct {
 	Assert  token.Pos // position of "assert"
 	Cond    Expr
 	Message Expr // what the test says before anything else if it is false; or nil
+
+	// AsGo is what assert (a) or assert (a).b() are if something has that name there, as in
+	// Go; or nil. Its nodes are others, except what is in the parentheses and the arguments.
+	// Walk does not go there.
+	AsGo *ExprStmt
+}
+
+// CallOf returns the call of something called name that the expression x begins with, if it
+// has one argument. Otherwise, it returns nil.
+func CallOf(name string, x Expr) *CallExpr {
+	for {
+		switch e := x.(type) {
+		case *CallExpr:
+			if id, ok := e.Fun.(*Ident); ok && id.Name == name && len(e.Args) == 1 && e.Names == nil && !e.Ellipsis.IsValid() {
+				return e
+			}
+			x = e.Fun
+		case *IndexExpr:
+			x = e.X
+		case *IndexListExpr:
+			x = e.X
+		case *SelectorExpr:
+			x = e.X
+		case *SliceExpr:
+			x = e.X
+		case *TryExpr:
+			x = e.X
+		case *TypeAssertExpr:
+			x = e.X
+		default:
+			return nil
+		}
+	}
 }
 
 // A Default is the value of a parameter in the calls that do not say it, or of a

@@ -46,6 +46,9 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		l.gen("{}", s.Pos())
 		return
 	}
+	if call := l.asGo(s); call != nil {
+		s = call
+	}
 	if !l.changes[s] {
 		l.copy(s.Pos(), s.End())
 		return

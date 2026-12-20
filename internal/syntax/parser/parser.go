@@ -71,6 +71,7 @@ type parser struct {
 	src      []byte            // goty:
 	text     string            // goty: src, if there are strings with values in it
 	goty     bool              // goty: the source uses goty's syntax
+	unsure   bool              // goty: see ast.File.Unsure
 	newLine  bool              // goty: the token before is the semicolon of a line break
 	armLev   int               // goty: see inPattern
 	valueLev int               // goty: see isString
@@ -83,6 +84,8 @@ type parser struct {
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
 	nestLev int
+
+	commas map[token.Pos]bool // goty: the ends of the calls with one argument and a comma after it
 }
 
 func (p *parser) init(file *token.File, src []byte, mode Mode) {
@@ -1748,7 +1751,9 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 	var list []ast.Expr
 	var names []*ast.ArgName // goty:
 	var ellipsis token.Pos
+	comma := false // goty:
 	for p.tok != token.RPAREN && p.tok != token.EOF && !ellipsis.IsValid() {
+		comma = false                       // goty:
 		list = append(list, p.parseRhs())   // builtins may expect a type: make(some type, ...)
 		names = p.parseArgName(list, names) // goty:
 		if p.tok == token.ELLIPSIS {
@@ -1762,9 +1767,16 @@ func (p *parser) parseCallOrConversion(fun ast.Expr) *ast.CallExpr {
 			break
 		}
 		p.next()
+		comma = true // goty:
 	}
 	p.exprLev--
 	rparen := p.expectClosing(token.RPAREN, "argument list")
+	if comma && len(list) == 1 { // goty:
+		if p.commas == nil {
+			p.commas = make(map[token.Pos]bool)
+		}
+		p.commas[rparen] = true
+	}
 
 	return &ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen, Names: names}
 }
@@ -2117,6 +2129,9 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 
 	if mode == labelOk { // goty:
 		if s := p.asserted(x); s != nil {
+			return s, false
+		}
+		if s := p.unsureStmt(x); s != nil {
 			return s, false
 		}
 	}
@@ -3126,7 +3141,8 @@ func (p *parser) parseFile() *ast.File {
 		Imports:   p.imports,
 		Comments:  p.comments,
 		GoVersion: p.goVersion,
-		Goty:      p.goty, // goty:
+		Goty:      p.goty,   // goty:
+		Unsure:    p.unsure, // goty:
 	}
 	var declErr func(token.Pos, string)
 	if p.mode&DeclarationErrors != 0 {

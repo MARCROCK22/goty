@@ -423,11 +423,15 @@ ErrdeferStmt = "errdefer" Expression .
 - The expression is a function or method call, as that of `defer`.
 - `errdefer` is not a keyword. No statement of Go begins with two names in the same line, nor
   with a name before a literal, `func`, `struct`, `map`, `chan` or `interface`: there it is the
-  statement, and a name in any other place, as in `errdefer := 1`. That is why the expression
-  cannot begin with a parenthesis: `errdefer (f)()` calls something called `errdefer`.
+  statement, and a name in any other place, as in `errdefer := 1`.
+- Before a parenthesis, as in `errdefer (() => { f.Close() })()`, it is the statement if nothing
+  is called `errdefer` there. If something is, such as a function of the package or a variable of
+  the function, it is the call that it is in Go, `errdefer(...)()`. The call in parentheses,
+  `errdefer (f())`, is an error, as with `defer`.
 - The expression begins on the line of `errdefer`.
 
-`goty fmt` writes it as a `defer`.
+`goty fmt` writes it as a `defer`. What has no blank before the parenthesis, `errdefer(f)()`,
+stays as it is, since a call is like that.
 
 ### Type and value
 
@@ -2391,14 +2395,14 @@ AssertStmt = "assert" Expression [ "," Expression ] .
 
 - The first expression is the condition, and the second one the message that goes before it.
 - `assert` is not a keyword. It is the statement at the beginning of one, before what cannot come
-  after a name in Go, and a name in any other place. So `assert.Equal(t, a, b)`,
-  `assert(a == b)` and `assert := 1` are those of Go, and packages such as testify go on
-  working.
-- The condition cannot be all in parentheses, which would be the call of a function called
-  `assert`, but it can begin with them: `assert (a || b) && c`, `assert (u).Active`. If what comes
-  after them is a call, as in `assert (x).IsZero()`, it is that of a method of what `assert(x)`
-  returns, as in Go: write `assert x.IsZero()`. Nor can it begin with `<-`, which would be a send:
-  write `assert 1 == <-ch`.
+  after a name in Go, and a name in any other place. So `assert.Equal(t, a, b)` and `assert := 1`
+  are those of Go, and packages such as testify go on working.
+- The condition can begin with a parenthesis: `assert (a || b) && c`. What is also the call of a
+  function in Go, `assert (a == b)`, `assert(a == b)` or `assert (x).IsZero()`, is the statement if
+  nothing is called `assert` there. If something is, such as a function of the package or a
+  variable, as after `assert := assert.New(t)`, it is that call. With more than one value in the
+  parentheses, or a comma at the end, it can only be a call.
+- The condition cannot begin with `<-`, which would be a send: write `assert 1 == <-ch`.
 - The condition begins on the line of `assert`.
 
 ### Type and value
@@ -2501,7 +2505,7 @@ Besides those of the condition, and of the message as an argument:
 | `non-boolean condition in assert statement` | |
 | `cannot use assert here: another variable hides t; rename it` | In a lambda without braces, whose value is an expression that has the `assert` inside. |
 | `cannot name the type of this operand of assert, T: ...; assign the condition to a variable before` | As with [`errdefer`](#errdefer-undo-after-an-error). |
-| `undefined: assert` | All the condition is in parentheses, or the call of a method follows them: write it without them. |
+| `undefined: assert` | What is in the parentheses is not a condition, as in `assert(a, b)`. |
 
 ### Coverage
 

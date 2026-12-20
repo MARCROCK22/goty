@@ -15,6 +15,8 @@ func Test(t *testing.T) {
 	assert n+1==2&&len( list )==2 ,"two"   // why
 	assert /* this */ !( n==2 )
 	assert(n == 1||n==2)&&list[0]==1
+	assert   ( n==1||n==2 )
+	assert (n)==1,"one"
 	assert -n==-1
 	if n==1 { assert list[1]==2 ; return }
 
@@ -40,6 +42,8 @@ func Test(t *testing.T) {
 	assert n+1 == 2 && len(list) == 2, "two" // why
 	assert /* this */ !(n == 2)
 	assert (n == 1 || n == 2) && list[0] == 1
+	assert (n == 1 || n == 2)
+	assert (n) == 1, "one"
 	assert -n == -1
 	if n == 1 {
 		assert list[1] == 2

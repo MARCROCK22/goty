@@ -117,7 +117,7 @@ func TestGoplsAssert(t *testing.T) {
 		{"assert area(shape) == 4", "assert area(shape)", name + ":21:area(shape): non-boolean condition in assert statement"},
 		{"assert area(shape) == 4", "assert area(shape) == 4, 5", name + ":21:5: cannot use 5 (untyped int constant) as string value in the message of assert"},
 		{"assert area(shape) == 4", "assert area(shap) == 4", name + ":21:shap: undefined: shap"},
-		{"assert area(shape) == 4", "assert (area(shape) == 4)", name + ":21:assert: undefined: assert"},
+		{"assert area(shape) == 4", "assert (area(shape))", name + ":21:(area(shape)): non-boolean condition in assert statement"},
 		{"\treturn match s", "\tassert scale > 0\n\treturn match s", name + ":12:assert: cannot use assert here: no function around has a parameter such as t *testing.T"},
 	} {
 		s.edit(name, c.old, c.new)

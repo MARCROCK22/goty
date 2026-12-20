@@ -47,7 +47,7 @@ package e
 import "testing"
 
 func Test(t *testing.T) {
-	assert (len("a") > 0)
+	assert (len("a"))
 }
 -- f/f_test.gty --
 package f
@@ -101,7 +101,7 @@ func Test(t *testing.T) {
 ^h/h_test\.gty:6:30: undefined: n$
 ^# example\.com/m$
 ^\./m\.gty:6:2: assert is only for tests, in files such as x_test
-^# example\.com/m/e \[example\.com/m/e\.test\]$
-^e/e_test\.gty:6:2: undefined: assert$
+^# example\.com/m/e$
+^e/e_test\.gty:6:9: non-boolean condition in assert statement$
 -- match/stdout --
 ^FAIL	example\.com/m/a \[setup failed\]$

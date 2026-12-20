@@ -106,7 +106,32 @@ func compareParsers(path string, src []byte) (isGoty bool, err error) {
 	if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
 		return false, fmt.Errorf("syntax trees differ at File%w", err)
 	}
+
+	// In a .gty file, some of its statements can be goty's, and have what Go reads too.
+	if !bytes.Contains(src, []byte("assert")) && !bytes.Contains(src, []byte("errdefer")) {
+		return false, nil
+	}
+	want, _ = stdparser.ParseFile(token.NewFileSet(), path, src, stdparser.ParseComments|stdparser.AllErrors|stdparser.SkipObjectResolution)
+	got, _ = parser.ParseFile(token.NewFileSet(), "x.gty", src, parser.ParseComments|parser.AllErrors|parser.SkipObjectResolution)
+	if err := equalTrees(reflect.ValueOf(got), reflect.ValueOf(want), map[[2]uintptr]bool{}); err != nil {
+		return false, fmt.Errorf("syntax trees of a .gty file differ at File%w", err)
+	}
 	return false, nil
+}
+
+// asGo returns s, or the statement of Go that it can be too.
+func asGo(s ast.Stmt) ast.Stmt {
+	var call *ast.ExprStmt
+	switch s := s.(type) {
+	case *ast.AssertStmt:
+		call = s.AsGo
+	case *ast.DeferStmt:
+		call = s.AsGo
+	}
+	if call == nil {
+		return s
+	}
+	return call
 }
 
 // TestFormatMatchesGofmt checks that goty's format.Source formats Go code
@@ -140,8 +165,8 @@ func errString(err error) string {
 
 // equalTrees compares two syntax trees built by different packages with the
 // same shape (goty's fork of go/ast and go/ast itself): types must have the
-// same names and fields, except for File.Goty, Field.Default and Field.Attrs, which go/ast
-// does not have, and every value must be equal. A pair of pointers is compared
+// same names and fields, except for those that go/ast does not have, such as File.Goty and
+// Field.Default, and every value must be equal. A pair of pointers is compared
 // once: the resolver's objects and scopes point back into the tree.
 func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 	if a.Kind() != b.Kind() {
@@ -168,6 +193,10 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 			}
 			return nil
 		}
+		if s, ok := a.Interface().(ast.Stmt); ok {
+			a = reflect.ValueOf(&s).Elem()
+			a.Set(reflect.ValueOf(asGo(s)))
+		}
 		return equalTrees(a.Elem(), b.Elem(), seen)
 	case reflect.Struct:
 		if an, bn := typeName(a.Type()), typeName(b.Type()); an != bn {
@@ -175,10 +204,10 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "File", "CallExpr", "DeferStmt":
-			fields-- // the last one: Goty, Names, OnError
-		case "Field":
-			fields -= 2 // Default and Attrs
+		case "CallExpr":
+			fields-- // the last one: Names
+		case "File", "Field", "DeferStmt":
+			fields -= 2 // Goty and Unsure, Default and Attrs, OnError and AsGo
 		}
 		if fields != b.NumField() {
 			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())
@@ -273,6 +302,7 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nvar x = u?.a ?. b(1)?.c[2] ?? // no\n\td ?? f()??.g ?? h()???i + 1 == 2\n",
 		"package p\n\nfunc f() { if u?.a { u?.b() }; defer u?.\n\tb()?.\n\tc(); x := (a ?? b).c + -(d ??\n\te); switch u?.(type) {}; u?.; a ?? }\n",
 		"package p\n\nvar x = f(1, b: 2 /* no */, c: g(d: 1, // yes\n\te: (a, b *T) => a)...)(f /* a */ : 1, g: []int{1: 2}[a:b])\n",
+		"package p\n\nfunc f() { errdefer (f)(); assert (a).b?.c(); errdefer(a, b)(); { assert(a || /* b */ c) }; l: errdefer (*p).c[1]() }\n",
 		"package p\n\nfunc f() { x.f(\n\tlong: 1,\n\tb: 2, // c\n); go f(a:1,b :2); f(a: ); f(a: , b); f(: 1, a: b: c, a.b: 1); switch { case f(a: 1): } }\n",
 	} {
 		f.Add([]byte(seed))
@@ -289,8 +319,8 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 			return
 		}
 		for _, before := range []string{"package p;", "package p; func _() {"} {
-			// format.Source takes declarations and statements too.
-			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", parser.AllErrors); f.Goty {
+			// format.Source takes declarations and statements too. It leaves the blank of assert (a).
+			if f, _ := parser.ParseFile(token.NewFileSet(), "", before+string(src)+"\n}", parser.AllErrors); f.Goty || f.Unsure {
 				return
 			}
 		}
