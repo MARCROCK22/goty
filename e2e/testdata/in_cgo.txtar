@@ -1,0 +1,22 @@
+# in in a file with cgo, with the constants and the types of C.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+// enum color { RED, GREEN = 4, BLUE };
+// static int next(int n) { return n + 1; }
+import "C"
+
+import "fmt"
+
+func warm(c C.enum_color) bool { return c in [C.RED, C.GREEN] }
+
+func main() {
+	fmt.Println(warm(C.RED), warm(C.BLUE), C.next(1) in []C.int{1, 2}, C.next(4) in map[C.int]bool{4: true}, C.next(2) in [C.GREEN, 3])
+}
+-- want/stdout --
+true false true false true

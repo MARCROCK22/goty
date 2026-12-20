@@ -1,0 +1,46 @@
+# The profile has the blocks of the statements whose condition has in, each one once, although
+# the translation has more.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func Text(name string, ages map[string]int, banned []string) string {
+	if name in ages && ages[name] > 17 { return "adult" } else if name in banned {
+		return "banned"
+	} else if name in ["", "-"] || !(name in ages) {
+		return "nobody"
+	}
+	known := name in ages
+	for name in ages && len(name) < 3 { name += "a" }
+	return if name in ages && known { "child" } else { "other" }
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	ages := map[string]int{"ana": 20, "bo": 3}
+	assert Text("ana", ages, nil) == "adult"
+	assert Text("-", ages, []string{"eve"}) == "nobody"
+	assert Text("bo", ages, []string{"eve"}) == "other"
+}
+-- after/c.out --
+mode: set
+example.com/m/m.gty:4.2,4.37 1 1
+example.com/m/m.gty:4.39,4.55 1 1
+example.com/m/m.gty:4.61,4.79 1 1
+example.com/m/m.gty:5.3,6.1 1 0
+example.com/m/m.gty:6.9,6.49 1 1
+example.com/m/m.gty:7.3,8.1 1 1
+example.com/m/m.gty:9.2,10.36 2 1
+example.com/m/m.gty:10.38,10.51 1 1
+example.com/m/m.gty:11.2,11.34 1 1
+example.com/m/m.gty:11.36,11.45 1 0
+example.com/m/m.gty:11.53,11.62 1 1
+-- match/stdout --
+^ok  	example\.com/m	0\.003s	coverage: 83\.3% of statements$

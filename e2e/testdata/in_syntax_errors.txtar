@@ -1,0 +1,25 @@
+# The syntax errors about in, at their place.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func a(n int, list []int) {
+	for i, x in list { println(i, x) }
+	if n in [] { }
+	if n in [1 2] { }
+	_ = n in
+	_ = [1, 2]
+}
+-- want/stderr --
+# example.com/m
+./m.gty:4:11: syntax error: expected range clause (to loop over values, use for i, x := range)
+./m.gty:5:10: syntax error: the list after in is empty
+./m.gty:6:13: syntax error: missing ',' in list
+./m.gty:7:10: syntax error: expected list, map, slice or array after in, found newline
+./m.gty:8:8: syntax error: unexpected comma; expecting ]
+./m.gty:9:3: syntax error: expected '}', found 'EOF'

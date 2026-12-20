@@ -74,13 +74,13 @@ func (l *lowerer) keepsLeft(e *ast.InExpr, list *ast.ListExpr) bool {
 	if isTwice && l.runs(e.X) || shiftsConstant(l.types.Info, e.X) {
 		return true
 	}
-	return (isTwice || l.hoists[list.Elts[0]]) && slices.ContainsFunc(list.Elts, l.hasEffects) && !l.isSame(e.X, l.callsChange())
+	return (isTwice || l.hoists[list.Elts[0]]) && slices.ContainsFunc(list.Elts, l.canChange) && !l.isSame(e.X, l.callsChange())
 }
 
 // isLeftEarly reports whether the left operand of e must run in statements before it,
 // since the code has it after the right one.
 func (l *lowerer) isLeftEarly(e *ast.InExpr) bool {
-	return l.mode != Editor && l.ordered(e.X) && (l.ordered(e.Y) || l.hasEffects(e.X) && !l.isSame(e.Y, l.callsChange()))
+	return l.mode != Editor && l.ordered(e.X) && (l.ordered(e.Y) || l.canChange(e.X) && !l.isSame(e.Y, l.callsChange()))
 }
 
 // copiesArray reports whether the right operand of e is an array without an address, that

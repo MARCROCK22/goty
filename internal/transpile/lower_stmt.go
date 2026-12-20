@@ -494,6 +494,9 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
 			return
 		}
+		if l.assignOk(s) {
+			return
+		}
 	}
 	if len(s.Lhs) == len(s.Rhs) {
 		switch s.Tok {

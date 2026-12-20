@@ -57,6 +57,11 @@
 					"name": "keyword.operator.is.gty"
 				},
 				{
+					"comment": "The operator of x in y: after an operand, and before another one or a list",
+					"match": "(?<=[\\p{L}\\p{Nd}_)\\]}?\"'`][ \\t]{1,9})(?<!(?<![\\p{L}\\p{Nd}_.])(?:assert|case|chan|const|defer|else|errdefer|for|func|go|goto|if|import|is|map|match|range|return|struct|switch|type|var)[ \\t]{1,9})in(?=[ \\t]+[\\p{L}_(\\[*])",
+					"name": "keyword.operator.in.gty"
+				},
+				{
 					"comment": "Attributes: @[name, name: value]",
 					"name": "meta.attribute.gty",
 					"begin": "@\\[",

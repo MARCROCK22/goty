@@ -148,6 +148,19 @@ suite('goty', () => {
 			['case "a": errdefer ', 'is', 'entity.name.function.support.go'],
 			['return s, nil } func ', 'errdefer', 'entity.name.function.go'],
 			['errdefer int) { ', 'errdefer', 'variable.other.assignment.go'],
+			['func roles(', 'in', 'variable.parameter.go'],
+			['for "a" ', 'in', 'keyword.operator.in.gty'],
+			['for "a" in all && ', 'in', 'variable.other.go'],
+			['for "a" in all && in ', 'in', 'keyword.operator.in.gty'],
+			['for "a" in all && in in [1, 2, ', 'n', 'variable.other.go'],
+			['if !(', 'in', 'variable.other.go'],
+			['if !(in ', 'in', 'keyword.operator.in.gty'],
+			['&& n ', 'in', 'keyword.operator.in.gty'],
+			['|| all[0] ', 'in', 'keyword.operator.in.gty'],
+			['{ n = ', 'in', 'variable.other.go'],
+			['in, n := ', 'in', 'variable.other.go'],
+			['in + 1, ', 'in', 'variable.other.go'],
+			['return ', 'in', 'variable.other.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

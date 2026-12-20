@@ -1,0 +1,71 @@
+# When an assert with in fails, it shows the values.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import "testing"
+
+enum Level { Low, High }
+
+func roles(name string) []string { return []string{name, "guest"} }
+
+func TestList(t *testing.T) {
+	n := 4
+	assert n in [1, 2, n-1]
+}
+
+func TestNotList(t *testing.T) {
+	l := Level.High
+	assert !(l in [Level.Low, Level.High]), "the level"
+}
+
+func TestSlice(t *testing.T) { assert "admin" in roles("ana") }
+
+func TestNotSlice(t *testing.T) {
+	ns := []int{1, 2}
+	assert !(ns[0] in ns)
+}
+
+func TestMap(t *testing.T) {
+	name, ages := "bo", map[string]int{"ana": 1}
+	assert "ana" in ages && name in ages
+}
+
+func TestNotMap(t *testing.T) {
+	ages := map[string]int{"ana": 1}
+	assert !("ana" in ages)
+}
+
+func TestPass(t *testing.T) {
+	assert 1 in [1] && 2 in []int{2} && !(3 in map[int]bool{4: true})
+}
+-- match/stdout --
+^--- FAIL: TestList
+^    m_test\.gty:11: assert n in \[1, 2, n-1\]$
+^        n = 4$
+^        n-1 = 3$
+^--- FAIL: TestNotList
+^    m_test\.gty:16: the level: assert !\(l in \[Level\.Low, Level\.High\]\)$
+^        l = High$
+^--- FAIL: TestSlice
+^    m_test\.gty:19: assert "admin" in roles\("ana"\)$
+^        roles\("ana"\) = \["ana" "guest"\]$
+^--- FAIL: TestNotSlice
+^    m_test\.gty:23: assert !\(ns\[0\] in ns\)$
+^        ns\[0\] = 1$
+^        ns = \[1 2\]$
+^--- FAIL: TestMap
+^    m_test\.gty:28: assert "ana" in ages && name in ages$
+^        name = "bo"$
+^        ages = map\[ana:1\]$
+^--- FAIL: TestNotMap
+^    m_test\.gty:33: assert !\("ana" in ages\)$
+^        ages = map\[ana:1\]$
+^FAIL$
+^FAIL\texample\.com/m\t
+^FAIL$

@@ -1,0 +1,34 @@
+# vet sees the translation of in, and what it says is at the code of the source.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"fmt"
+	"sync"
+)
+
+func a(n int, list []int, m map[int]bool, p *int) {
+	if n in [1, 2] || n in m || n in list { fmt.Println("ok") }
+	_ = n in [1, 1]
+	fmt.Printf("%t %t %t\n", n in [1, 2], n in list, n in m)
+	fmt.Printf("%s\n", $"{n in list}", n)
+	if !(n in [1, 2]) && n in [3] { return }
+}
+
+type guarded struct {
+	sync.Mutex
+	n int
+}
+
+func b(g guarded, list []*guarded) bool { return &g in list }
+-- match/stderr --
+^m\.gty:10:6: redundant or: n == 1 \|\| n == 1$
+^m\.gty:12:2: fmt\.Printf call needs 1 arg but has 2 args$
+^m\.gty:21:10: b passes lock by value: example\.com/m\.guarded$
+^(m\.gty.*\n){3}\z

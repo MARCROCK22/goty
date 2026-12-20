@@ -446,8 +446,11 @@ func (l *lowerer) canChange(e ast.Expr) bool {
 			found = found || !l.isPure(n) && !l.onlyReads(n)
 		case *ast.StringExpr: // it can call methods of its values
 			found = found || slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
-				t := l.types.Info.TypeOf(v.X) // nil if there is an error
-				if t == nil {
+				if l.types == nil {
+					return true
+				}
+				t := l.types.Info.TypeOf(v.X)
+				if t == nil { // there is an error
 					return true
 				}
 				_, isBasic := t.Underlying().(*types.Basic)
@@ -471,7 +474,7 @@ func (l *lowerer) onlyReads(e *ast.CallExpr) bool {
 		return false
 	}
 	x, ok := sel.X.(*ast.Ident)
-	if !ok {
+	if !ok || l.types == nil {
 		return false
 	}
 	name, ok := l.types.Info.Uses[x].(*types.PkgName)
@@ -811,7 +814,7 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 		}
 		for _, e := range list[:i] { // they run before
 			if a.evaluated[e] == nil && !a.isLiteral(e) {
-				if c := a.evaluate(e); a.hasEffects(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
+				if c := a.evaluate(e); a.canChange(x) && !isName(c) && !a.isSame(e, a.callsChange()) {
 					a.use(e, a.keep(e, c))
 				} else {
 					a.use(e, c)

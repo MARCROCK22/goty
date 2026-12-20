@@ -84,6 +84,7 @@ func TestParseIn(t *testing.T) {
 		{src: `x in [1, , 2]`, err: "2:10: expected operand, found ','"},
 		{src: "x in\n[1]", err: "2:5: expected list, map, slice or array after in, found newline"},
 		{src: `func() { if x in { } }`, err: "2:18: expected list, map, slice or array after in, found '{'"},
+		{src: `func() { for i, x in xs { } }`, err: "2:19: expected range clause (to loop over values, use for i, x := range)"},
 		{src: `[1, 2]`, err: "2:3: unexpected comma; expecting ]", isGo: true},
 	} {
 		checkParse(t, tt.src, tt.err, !tt.isGo)

@@ -409,7 +409,7 @@ func (l *lowerer) isChecked(e ast.Expr, before []ast.Expr, onlyChains bool) bool
 	}
 	v := variable(e)
 	for _, c := range slices.Backward(conjuncts(before...)) {
-		if l.hasEffects(c) {
+		if l.canChange(c) {
 			return false // it can be another value now
 		}
 		if points := l.chainOf(c); points != nil && variable(points[0].X) == v {
@@ -451,30 +451,6 @@ func (l *lowerer) nilChecked(e ast.Expr) ast.Expr {
 		return nil
 	}
 	return a
-}
-
-// hasEffects reports whether the evaluation of e can change a variable.
-func (l *lowerer) hasEffects(e ast.Expr) bool {
-	found := false
-	ast.Inspect(e, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit, *ast.LambdaExpr:
-			return false
-		case *ast.IsExpr: // its pattern has no calls
-			found = found || l.hasEffects(n.X)
-			return false
-		case *ast.CallExpr:
-			found = found || !l.isPure(n)
-		case *ast.StringExpr: // it can call methods
-			found = true
-		case *ast.TryExpr:
-			found = found || !l.isNilSafe(n)
-		case *ast.UnaryExpr:
-			found = found || n.Op == token.ARROW
-		}
-		return !found
-	})
-	return found
 }
 
 // coalesce writes an if statement for e, a ?? b, that uses the value of one of

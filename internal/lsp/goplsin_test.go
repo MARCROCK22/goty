@@ -135,7 +135,7 @@ func TestGoplsIn(t *testing.T) {
 		{"\"writer\" in u.Roles", "1 in u.Roles", "x.gty:21:1: cannot use 1 (untyped int constant) as string value in the left operand of in"},
 		{"\"writer\" in u.Roles", "\"writer\" in u.Name", "x.gty:21:u.Name: cannot use in with u.Name (variable of type string): to look for something in a string, use package strings"},
 		{"\"writer\" in u.Roles", "\"writer\" in u.Role", "x.gty:21:Role: u.Role undefined (type *User has no field or method Role)"},
-		{"[2, find(3)]", "[]", "x.gty:27:: the list after in is empty"},
+		{"[2, find(3)]", "[ ]", "x.gty:27:: the list after in is empty"},
 		{"[2, find(3)]", "[2, \"a\"]", "x.gty:27:\"a\": invalid operation: find(1) == \"a\" (mismatched types int and untyped string)"},
 		{"for u.Name in u.Seen && level in [Level.Low]", "for role in u.Roles", "x.gty:23:role: undefined: role (to loop over values, use for _, role := range)"},
 	} {

@@ -79,6 +79,11 @@ func (l *lowerer) expr(e ast.Expr) code {
 			if l.asserts(x) || l.binds(x) {
 				return l.expr(x)
 			}
+			in, ok := x.(*ast.InExpr)
+			isCall := ok && l.mode == Plain && l.valuesOf(in) != nil && !l.isOtherBool(x)
+			if isCall && len(l.allComments(e.Pos(), x.Pos())) == 0 && len(l.allComments(x.End(), e.End())) == 0 {
+				return l.expr(x)
+			}
 		}
 	case *ast.BinaryExpr:
 		if l.binds(e) {
@@ -167,7 +172,7 @@ func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
 		if i >= early {
 			rest = list[i+1 : last+1]
 		}
-		return !l.runs(list[i]) && !slices.ContainsFunc(rest, l.hasEffects)
+		return !l.runs(list[i]) && !slices.ContainsFunc(rest, l.canChange)
 	}
 	codes := make([]code, len(list))
 	for i, e := range list {

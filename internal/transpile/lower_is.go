@@ -446,25 +446,8 @@ func (l *lowerer) asked(e ast.Expr) code {
 			l.gen("var "+name+" "+text+"; _, "+name+" = ", e.Pos())
 		}
 	}
-	if in, ok := e.(*ast.InExpr); ok {
-		c := l.keyIndex(in)
-		assign()
-		l.add(c)
-		l.gen("; ", e.End())
+	if l.assignsOk(e, assign) {
 		return l.ref(name, e)
-	}
-	if is, ok := list[0].(*ast.IsExpr); ok && len(list) == 1 && !l.binds(is) && !l.isNested(is.Pattern, l.types.Info.Patterns[is.Pattern]) {
-		m, r := l.isMatcher(is)
-		if len(r.tests) == 1 && r.tests[0].isVariant() {
-			x := m.asserted(l.expr(is.X))
-			assign()
-			l.add(x)
-			l.gen(".(", is.Is)
-			m.typeCase(is.Pattern, r.tests[0].known)
-			l.gen("); ", e.End())
-			m.useTypes(m.arms[0])
-			return l.ref(name, e)
-		}
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())
 	defer func(old ast.Expr) { l.moved = old }(l.moved)
@@ -479,6 +462,60 @@ func (l *lowerer) asked(e ast.Expr) code {
 	}
 	l.gen("; ", e.End())
 	return l.ref(name, e)
+}
+
+// assignsOk writes an assignment whose second value is that of e, a condition with "is" or
+// "in", if there is one: a type assertion, or the element of a map. start writes what is before
+// the operand.
+func (l *lowerer) assignsOk(e ast.Expr, start func()) bool {
+	switch e := e.(type) {
+	case *ast.InExpr:
+		if !l.inMap(e) {
+			return false
+		}
+		c := l.keyIndex(e)
+		start()
+		l.add(c)
+		l.gen("; ", e.End())
+		return true
+	case *ast.IsExpr:
+		if l.isComparison(e) || l.binds(e) || l.isNested(e.Pattern, l.types.Info.Patterns[e.Pattern]) {
+			return false
+		}
+		m, r := l.isMatcher(e)
+		if len(r.tests) != 1 || !r.tests[0].isVariant() {
+			return false
+		}
+		x := m.asserted(l.expr(e.X))
+		start()
+		l.add(x)
+		l.gen(".(", e.Is)
+		m.typeCase(e.Pattern, r.tests[0].known)
+		l.gen("); ", e.End())
+		m.useTypes(m.arms[0])
+		return true
+	}
+	return false
+}
+
+// assignOk writes the code for s, if the variable that gets its value can be the second one
+// of an assignment:
+//
+//	found := name in ages
+//
+//	_, found := ages[name]
+func (l *lowerer) assignOk(s *ast.AssignStmt) bool {
+	if len(s.Lhs) != 1 || len(s.Rhs) != 1 || s.Tok != token.DEFINE && s.Tok != token.ASSIGN || l.mode == reference {
+		return false
+	}
+	id, ok := s.Lhs[0].(*ast.Ident)
+	if !ok || id.Name == "_" || s.Tok == token.DEFINE && l.needTypes().Defs[id] == nil {
+		return false
+	}
+	return l.assignsOk(ast.Unparen(s.Rhs[0]), func() {
+		l.gen("_, ", s.Pos())
+		l.copy(s.Pos(), s.Rhs[0].Pos())
+	})
 }
 
 // asserted returns x, the code for the value of the match expression, for a type
