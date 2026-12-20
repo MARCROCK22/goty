@@ -103,16 +103,17 @@ func conditions(e ast.Expr) []ast.Expr {
 
 // asserts reports whether e is an "is" that is not a comparison, or an "in" that asks for a key
 // of a map or the opposite: its code goes in the header of an if statement, with a variable for
-// its value.
+// its value. In a reference translation, the second one is in a function, as any other
+// expression.
 func (l *lowerer) asserts(e ast.Expr) bool {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.IsExpr:
 		return !l.isComparison(x)
 	case *ast.InExpr:
-		return l.inMap(x)
+		return l.mode != reference && l.inMap(x)
 	case *ast.UnaryExpr:
 		in, ok := ast.Unparen(x.X).(*ast.InExpr)
-		return ok && x.Op == token.NOT && l.inMap(in)
+		return ok && x.Op == token.NOT && l.mode != reference && l.inMap(in)
 	}
 	return false
 }
