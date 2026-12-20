@@ -166,6 +166,8 @@ func (p *parser) atNextDecl() bool {
 		return p.file.PositionFor(p.pos, false).Column == 1
 	case token.IDENT:
 		return p.file.PositionFor(p.pos, false).Column == 1 && p.startsEnum()
+	case token.ILLEGAL:
+		return p.file.PositionFor(p.pos, false).Column == 1 && p.isAttributes()
 	}
 	return p.atDecl()
 }
@@ -1134,6 +1136,9 @@ func (p *parser) checkFieldEnd(def *ast.Default, tag *ast.BasicLit, attrs *ast.A
 // isAttributes reports whether the current token begins a list of attributes.
 func (p *parser) isAttributes() bool { return p.tok == token.ILLEGAL && p.lit == "@[" }
 
+// attributesPlace tells where attributes have to be.
+const attributesPlace = "before an enum, or after a field or a variant, on its line"
+
 // misplacedAttributes parses the lists of attributes that begin at the current token,
 // where there cannot be any. where tells where they have to be.
 func (p *parser) misplacedAttributes(where string) {
@@ -1158,7 +1163,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	list := &ast.Attributes{At: p.pos}
 	p.next()
 	p.exprLev++
-	for p.tok == token.IDENT {
+	for p.tok == token.IDENT && !p.startsEnum() {
 		a := &ast.Attribute{Name: p.parseIdent()}
 		list.List = append(list.List, a)
 		if p.tok == token.COLON {
@@ -1185,7 +1190,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 		p.errorExpected(p.pos, "',' or ] in a list of attributes")
 	}
 	for p.tok != token.RBRACK {
-		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF {
+		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF || p.tok == token.IDENT && p.startsEnum() {
 			return list
 		}
 		p.next()
@@ -1236,9 +1241,40 @@ func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 	return x
 }
 
-// parseEnumDecl parses the declaration of an enum:
+// parseEnumAttributes parses the attributes at the current token, and the declaration
+// of the enum that they are for. It returns nil, after reporting an error, if there is
+// none.
+func (p *parser) parseEnumAttributes() ast.Decl {
+	p.goty = true
+	doc := p.leadComment
+	attrs := p.parseAttributes()
+	for p.isAttributes() || p.tok == token.SEMICOLON && p.lit == "\n" {
+		if p.isAttributes() {
+			p.error(p.pos, "all the attributes of an enum must be in one list: @[a, b]")
+			p.parseAttributes()
+			continue
+		}
+		p.next()
+	}
+	if p.tok != token.IDENT || p.lit != "enum" {
+		p.error(attrs.Pos(), "attributes must come "+attributesPlace)
+		if p.tok == token.SEMICOLON {
+			p.next()
+		}
+		return nil
+	}
+	if doc == nil {
+		doc = p.leadComment
+	}
+	d := p.parseEnumDecl()
+	d.Doc = doc
+	d.Attrs = attrs
+	return d
+}
+
+// parseEnumDecl parses the declaration of an enum, after its attributes:
 //
-//	"enum" identifier [ TypeParameters ] [ Type ] "{" Variant { sep Variant } [ sep ] "}" ";"
+//	[ Attributes ] "enum" identifier [ TypeParameters ] [ Type ] "{" Variant { sep Variant } [ sep ] "}" ";"
 //
 // sep is a comma or a semicolon.
 func (p *parser) parseEnumDecl() *ast.EnumDecl {
@@ -1266,8 +1302,12 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 	if p.tok == token.RBRACE {
 		p.error(d.Lbrace, "an enum must have variants")
 	}
+	p.misplacedAttributes("after the variant, on its line")
 	for p.tok != token.RBRACE && p.tok != token.EOF && !p.atNextDecl() {
 		d.Variants = append(d.Variants, p.parseVariant())
+		if !p.atNextDecl() {
+			p.misplacedAttributes("after the variant, on its line")
+		}
 	}
 	if p.tok != token.RBRACE {
 		p.errorExpected(p.pos, "'}' after the variants")
@@ -1283,7 +1323,7 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 // parseVariant parses a variant of an enum, and what separates it from the next
 // one:
 //
-//	Variant = identifier [ Parameters | "=" Expression ]
+//	Variant = identifier [ Parameters | "=" Expression ] [ Attributes ]
 func (p *parser) parseVariant() *ast.Variant {
 	if p.trace {
 		defer un(trace(p, "Variant"))
@@ -1303,6 +1343,19 @@ func (p *parser) parseVariant() *ast.Variant {
 		if v.Params != nil {
 			p.error(v.Assign, "a variant with data cannot have a value")
 		}
+	}
+	if p.isAttributes() {
+		v.Attrs = p.parseAttributes()
+	}
+	switch {
+	case p.isAttributes():
+		p.error(p.pos, "all the attributes of a variant must be in one list: @[a, b]")
+		p.endItem()
+		return v
+	case p.tok == token.ASSIGN && v.Attrs != nil:
+		p.error(p.pos, "the value of a variant must come before its attributes")
+		p.endItem()
+		return v
 	}
 	switch p.tok {
 	case token.SEMICOLON, token.COMMA:
@@ -1378,6 +1431,20 @@ func (p *parser) parseLocalEnum() ast.Stmt {
 	p.error(p.pos, "enums can only be declared outside functions")
 	d := p.parseEnumDecl()
 	return &ast.BadStmt{From: d.Pos(), To: d.End()}
+}
+
+// parseLocalAttributes parses attributes at the beginning of a statement, which are an
+// error, and the enum that they are for, if there is one.
+func (p *parser) parseLocalAttributes() ast.Stmt {
+	attrs := p.parseAttributes()
+	if p.tok == token.SEMICOLON && p.lit == "\n" {
+		p.next()
+	}
+	if p.tok == token.IDENT && p.startsEnum() {
+		return p.parseLocalEnum()
+	}
+	p.error(attrs.Pos(), "attributes must come "+attributesPlace)
+	return &ast.BadStmt{From: attrs.Pos(), To: attrs.End()}
 }
 
 // lambda resolves the names in a lambda.

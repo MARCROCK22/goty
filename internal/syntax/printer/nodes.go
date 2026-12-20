@@ -2039,7 +2039,7 @@ func (p *printer) declList(list []ast.Decl) {
 			// only print line break if we are not at the beginning of the output
 			// (i.e., we are not printing only a partial program)
 			min := 1
-			if prev != tok || getDoc(d) != nil {
+			if prev != tok || getDoc(d) != nil || hasAttributes(d) { // goty: the last one
 				min = 2
 			}
 			// start a new section if the next declaration is a function

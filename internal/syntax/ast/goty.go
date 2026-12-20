@@ -148,9 +148,11 @@ func (x *CallExpr) ArgName(i int) *ArgName {
 
 // An EnumDecl node represents the declaration of an enum:
 //
+//	Attrs
 //	enum Name[TypeParams] Type { Variants }
 type EnumDecl struct {
 	Doc        *CommentGroup // associated documentation; or nil
+	Attrs      *Attributes   // or nil
 	Enum       token.Pos     // position of "enum"
 	Name       *Ident
 	TypeParams *FieldList // type parameters; or nil
@@ -162,7 +164,7 @@ type EnumDecl struct {
 
 // A Variant node represents a variant of an enum:
 //
-//	Name(Params) = Value
+//	Name(Params) = Value Attrs
 //
 // It has either data or a value, or none of them.
 type Variant struct {
@@ -171,6 +173,7 @@ type Variant struct {
 	Params  *FieldList    // its data; or nil
 	Assign  token.Pos     // position of "="; or token.NoPos
 	Value   Expr          // or nil
+	Attrs   *Attributes   // or nil
 	Comment *CommentGroup // line comments; or nil
 }
 
@@ -275,7 +278,12 @@ func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 
-func (d *EnumDecl) Pos() token.Pos  { return d.Enum }
+func (d *EnumDecl) Pos() token.Pos {
+	if d.Attrs != nil {
+		return d.Attrs.Pos()
+	}
+	return d.Enum
+}
 func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
 func (x *MatchExpr) Pos() token.Pos { return x.Match }
 func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
@@ -316,6 +324,8 @@ func (d *EnumDecl) End() token.Pos {
 }
 func (v *Variant) End() token.Pos {
 	switch {
+	case v.Attrs != nil:
+		return v.Attrs.End()
 	case v.Value != nil:
 		return v.Value.End()
 	case v.Params != nil:
@@ -431,6 +441,9 @@ func walkGoty(v Visitor, node Node) bool {
 		if n.Doc != nil {
 			Walk(v, n.Doc)
 		}
+		if n.Attrs != nil {
+			Walk(v, n.Attrs)
+		}
 		Walk(v, n.Name)
 		if n.TypeParams != nil {
 			Walk(v, n.TypeParams)
@@ -450,6 +463,9 @@ func walkGoty(v Visitor, node Node) bool {
 		}
 		if n.Value != nil {
 			Walk(v, n.Value)
+		}
+		if n.Attrs != nil {
+			Walk(v, n.Attrs)
 		}
 		if n.Comment != nil {
 			Walk(v, n.Comment)
