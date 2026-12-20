@@ -149,8 +149,6 @@ func (p *proxy) completionPlace(m message, all map[string]*translation) *complet
 	return place
 }
 
-func isNameRune(r rune) bool { return r >= 0x80 || isNameByte(byte(r)) }
-
 // hides reports whether label, that of a completion of gopls, is the name in Go of a variant.
 func (place *completionPlace) hides(label string) bool {
 	if i := strings.IndexFunc(label, func(r rune) bool { return r != '.' && !isNameRune(r) }); i >= 0 {
