@@ -897,3 +897,16 @@ if id in ids { ... }                  // an element of a slice
   gives, an assignment has that value without another variable, also with `is`. A list that is
   not closed ends with its line, or else the editor would take the rest of the file for its
   values while somebody writes it.
+- 2026-12-20: the user missed the completion of `errdefer`. The editor offers now all the words
+  of goty, each one where it can be.
+- 2026-12-20: the user saw `LevelDebug` among the completions of a `.gty` file, and asked that
+  what the translation adds does not exist in goty, nor clash with anything. The names of the
+  variants in Go are chosen after everything else in the package has its own, also in the tests
+  and in the files for other platforms, so that a library has the same ones everywhere. Those of
+  Go that are hidden stay errors where there is no other way to write the same: `nil` and `panic`
+  in a function, and those that the package declares again, such as `string`.
+  The review found that the names depended on the platform when an enum was in a file of only one
+  of them, so now every file says its names, also those that are not compiled, and they are
+  chosen at once for all. A generic variant whose type is hidden needs an alias with type
+  parameters, which Go has since 1.24. The editor does not rename to a name that a variant has in
+  Go, because that is gopls's own check.

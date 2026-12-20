@@ -102,7 +102,7 @@ func TestEnumDecl(t *testing.T) {
 			func (*E).Set(string)
 			const EA E = 0
 			const EB E = 1`},
-		{`enum E B { X = y, Y = 1 }; type B int16; const y = 2 + EY*3 - 3 + E.Y`, `type B int16
+		{`enum E B { X = y, Y = 1 }; type B int16; const y = 2 + E.Y*3 - 3 + E.Y`, `type B int16
 			type E int16
 			func (E).String() string
 			const EX E = 3
@@ -122,15 +122,15 @@ func TestEnumDecl(t *testing.T) {
 			func (EA).isE()
 			type EB struct{}
 			func (EB).isE()`},
-		{`enum E { A(x int, e E, l []EA), B }; func (e E) F(x ...E) (E, EB) { return e, EB{} }; func (E) g() {}`, `
-			type E interface{F(x ...E) (E, EB); g(); isE()}
-			type EA struct{X int; E E; L []EA}
+		{`enum E { A(x int, e E, l []E), B }; func (e E) F(x ...E) (E, bool) { return e, true }; func (E) g() {}`, `
+			type E interface{F(x ...E) (E, bool); g(); isE()}
+			type EA struct{X int; E E; L []E}
 			func (EA).isE()
-			func (EA).F(x ...E) (E, EB)
+			func (EA).F(x ...E) (E, bool)
 			func (EA).g()
 			type EB struct{}
 			func (EB).isE()
-			func (EB).F(x ...E) (E, EB)
+			func (EB).F(x ...E) (E, bool)
 			func (EB).g()`},
 		{`enum Tree[K comparable, V any] { Leaf, Node(left, right Tree[K, V], k K, v V) }; func (t Tree[A, B]) Get(k A) (B, bool) { panic(0) }`, `
 			type Tree[K comparable, V any] interface{Get(k K) (V, bool); isTree(K, V)}
@@ -144,6 +144,48 @@ func TestEnumDecl(t *testing.T) {
 			type L[T interface{Less(T) bool}] interface{isL(T)}
 			type LA[T interface{Less(T) bool}] struct{X T}
 			func (LA[T]).isL(T)`},
+
+		// The names in Go are not those of something else in the package.
+		{`enum E { A, B }; const EA = "a"; func EB() {}`, `
+			type E int
+			func (E).String() string
+			const EA_ E = 0
+			const EB_ E = 1`},
+		{`const EA = "a"; type EA_ int; enum E { A = iota + 1, B = E.A + 1 }`, `
+			type E int
+			func (E).String() string
+			type EA_ int
+			const EA__ E = 1
+			const EB E = 2`},
+		{`enum E { AB, A }; enum EA { B }`, `
+			type E int
+			func (E).String() string
+			type EA int
+			func (EA).String() string
+			const EAB E = 0
+			const EAB_ EA = 0
+			const EA_ E = 1`},
+		{`enum E { A(x int) }; type EA struct{ e E }; func (a EA) x() E { return E.A(1) }`, `
+			type E interface{isE()}
+			type EA struct{e E}
+			func (EA).x() E
+			type EA_ struct{X int}
+			func (EA_).isE()`},
+		{`enum E { A(x int, X, x_ string, y int) }; func (e E) X() {}; func (e E) Y() {}; func (e E) isE() {}`, `
+			type E interface{X(); Y(); isE(); isE_()}
+			type EA struct{X__ int; X_ string; X___ string; Y_ int}
+			func (EA).isE_()
+			func (EA).X()
+			func (EA).Y()
+			func (EA).isE()`},
+		{`enum E { A(x int) }; enum e { A(x int) }; type T interface{ isE() }`, `
+			type E interface{isE_()}
+			type EA struct{X int}
+			func (EA).isE_()
+			type T interface{isE()}
+			type e interface{isE__()}
+			type eA struct{X int}
+			func (eA).isE__()`},
 	} {
 		info, errs := checkGotySrc(t, "package p\n"+test.code+"\n")
 		if errs != nil {
@@ -189,7 +231,10 @@ func declared(pkg *types.Package) string {
 func TestEnumDeclErrors(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
 		{`enum E { A, b, A }`, `1:13: the name of a variant must begin with an upper case letter: B; 1:16: variant A of E redeclared; 1:10: 	other declaration of A`},
-		{`enum E { A }; const EA = 1`, `1:21: EA redeclared in this block; 1:10: 	other declaration of EA`},
+		{`enum E { A }; const x = EA`, `1:25: undefined: EA (in goty, it is E.A)`},
+		{`enum E { A(x int) }; var x EA`, `1:28: undefined: EA (in goty, it is E.A)`},
+		{`enum E[T any] { A(x T) }; var x E[string] = E[int].A(1)`, `1:45: cannot use E[int].A(1) (value of interface type E[int]) as E[string] value in variable declaration: E[int] does not implement E[string] (its type arguments are others)`},
+		{`enum E { A(x int) }; func f(e E) { e.isE(); _ = E.isE }`, `1:38: e.isE undefined (type E has no field or method isE); 1:51: enum E has no variant isE`},
 		{`enum E string { A, B }`, `1:8: the type of an enum must be an integer type, not string`},
 		{`enum E nope { A, B }`, `1:8: undefined: nope`},
 		{`enum E E { A, B }`, `1:6: invalid recursive type: E refers to itself`},
@@ -202,34 +247,33 @@ func TestEnumDeclErrors(t *testing.T) {
 		{`enum E { A = iota, B = iota }; enum F { A(x [iota]int) }`, `1:46: cannot use iota outside constant declaration`},
 		{`enum E E.X { A }`, `1:6: invalid recursive type: E refers to itself`},
 		{`enum E E.A { A }`, `1:10: E.A is not a type`},
-		{`enum E { A(x E.X) }`, `1:6: invalid recursive type E; 1:6: 	E refers to EA; 1:10: 	EA refers to E`},
+		{`enum E { A(x E.X) }`, `1:6: invalid recursive type E; 1:6: 	E refers to E.A; 1:10: 	E.A refers to E`},
 		{`enum E { A(x E.A) }`, `1:16: E.A is not a type`},
 		{`enum E { A(x int) }; func (e E) F() (x [len(E.X)]int) { return }`, `1:6: invalid recursive type E; 1:6: 	E refers to F; 1:33: 	F refers to E`},
 		{`enum E { A = B, B = 1 }`, `1:14: undefined: B`},
-		{`enum E { A = E.B, B = EA }`, `1:10: initialization cycle for EA; 1:10: 	EA refers to EB; 1:19: 	EB refers to EA`},
+		{`enum E { A = E.B, B = E.A }`, `1:10: initialization cycle for E.A; 1:10: 	E.A refers to E.B; 1:19: 	E.B refers to E.A`},
 		{`enum E[T any] { A }`, `1:7: an enum without data cannot have type parameters`},
 		{`enum E int { A(x int) }`, `1:8: an enum with data cannot have a type`},
-		{`enum E E { A(x int) }; func _(EA) { _ = E.A(1) }`, `1:8: an enum with data cannot have a type`},
-		{`enum E T { A(x int) }; type T E; enum F { B(x EA) }`, `1:8: an enum with data cannot have a type`},
-		{`enum E F { A(x int) }; enum F E { B(x int) }; func _(EA, FB) {}`, `1:8: an enum with data cannot have a type; 1:31: an enum with data cannot have a type`},
+		{`enum E E { A(x int) }; func _(E) { _ = E.A(1) }`, `1:8: an enum with data cannot have a type`},
+		{`enum E T { A(x int) }; type T E; enum F { B(x E) }`, `1:8: an enum with data cannot have a type`},
+		{`enum E F { A(x int) }; enum F E { B(x int) }; func _(E, F) {}`, `1:8: an enum with data cannot have a type; 1:31: an enum with data cannot have a type`},
 		{`enum init { A }; func _() { _ = init.A; _ = initA }`, `1:6: cannot declare init - must be func; 1:33: undefined: init; 1:45: undefined: initA`},
 		{`enum init { A(x int) }; type T initA`, `1:6: cannot declare init - must be func; 1:32: undefined: initA`},
 		{`enum E { A(x int), B = 1 }`, `1:24: a variant of an enum with data cannot have a value`},
-		{`enum E { A(x int, X string) }`, `1:19: X redeclared: in Go, it is the field X; 1:12: 	other declaration of X`},
+		{`enum E { A(x int, x string) }`, `1:19: x redeclared; 1:12: 	other declaration of X`},
 		{`enum E { A(x ...int) }`, `f:1:14: invalid use of ...`},
 		{`enum E { A(_ int, 本 int) }`, `1:12: the name of the data of a variant must begin with a letter that has upper case: _; 1:19: the name of the data of a variant must begin with a letter that has upper case: 本`},
 		{`enum E { A(x nope) }`, `1:14: undefined: nope`},
-		{`enum E { A(x EA) }`, `1:10: invalid recursive type: EA refers to itself`},
+		{`enum E { A(x EA) }`, `1:14: undefined: EA (in goty, it is E.A)`},
 		{`enum F *T { A }; type T struct{ x [F.B]int }`, `1:6: invalid recursive type F; 1:6: 	F refers to T; 1:23: 	T refers to F; 1:8: the type of an enum must be an integer type, not *T`},
-		{`enum E[T x.y] { A, B(z T) }; var x = E.A`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:34: 	x refers to EA`},
-		{`enum E[T [len(x)]int] { A(y T) }; var x = [...]any{E.A(1)}`, `1:25: invalid recursive type EA; 1:25: 	EA refers to x; 1:39: 	x refers to EA`},
-		{`enum E[T any] { A(y [len(x)]T) }; var x = [...]any{E.A(1)}`, `1:17: invalid recursive type EA; 1:17: 	EA refers to x; 1:39: 	x refers to EA`},
+		{`enum E[T x.y] { A, B(z T) }; var x = E.A`, `1:17: invalid recursive type E.A; 1:17: 	E.A refers to x; 1:34: 	x refers to E.A`},
+		{`enum E[T [len(x)]int] { A(y T) }; var x = [...]any{E.A(1)}`, `1:25: invalid recursive type E.A; 1:25: 	E.A refers to x; 1:39: 	x refers to E.A`},
+		{`enum E[T any] { A(y [len(x)]T) }; var x = [...]any{E.A(1)}`, `1:17: invalid recursive type E.A; 1:17: 	E.A refers to x; 1:39: 	x refers to E.A`},
 		{`enum E[T interface{ m(E[T]) }] { A(y T), B }; type t int; func (t) m(E[t]); var x = E[t].B`, ``},
 		{`enum E { A(x int) }; func (e *E) F() {}`, `1:30: a method of E, an enum with data, cannot have a pointer as receiver`},
 		{`enum E { A(x int) }; func (e E) F[T any]() {}`, `1:34: a method of E, an enum with data, cannot have type parameters`},
-		{`enum E { A(x int) }; func (e E) X() {}`, `1:11: the data x of A has the name of a method of E: in Go, it is the field X`},
 		{`enum E { A(x int) }; func (e E) F() {}; func (e E) F() {}`, `1:52: method E.F already declared at f:1:33`},
-		{`enum E { A(x int) }; func (e EA) F() {}`, `1:30: cannot define new methods on EA, a variant of an enum: define them on E`},
+		{`enum E { A(x int) }; func (e EA) F() {}`, `1:30: undefined: EA (in goty, it is E.A)`},
 		{`enum E { A }; func (e E) F() {}; func (e E) F() {}`, `1:45: method E.F already declared at f:1:26`},
 		{`enum E { A(x int) }; func (e E) F(x nope) {}`, `1:37: undefined: nope`},
 		{`enum E[T any] { A(x T) }; func (e E) F(x T) {}`, `1:35: cannot use generic type E[T any] without instantiation; 1:42: undefined: T`},
@@ -253,8 +297,8 @@ func TestVariantType(t *testing.T) {
 		{`l = Lvl.Warn + 1`, "Level"},
 		{`x := Level.Warn; l = x`, "Level"},
 		{`const x = Level.Warn; var y [x]int; i = len(y)`, "Level"},
-		{`l = LevelWarn; s = Level.String(Level.Debug)`, "Level"},
-		{`switch l { case Level.Warn, LevelError: }`, "Level"},
+		{`l = Level.Warn; s = Level.String(Level.Debug)`, "Level Level"},
+		{`switch l { case Level.Warn, Level.Error: }`, "Level Level"},
 		{`s = Level.Warn.String()`, "Level"},
 
 		// With data.
@@ -264,7 +308,6 @@ func TestVariantType(t *testing.T) {
 		{`f = Shape.Circle(float64(i)).Area()`, "Shape"},
 		{`f = takesShape(Shape.Empty).Scale(2).Area()`, "Shape"},
 		{`c = sh == Shape.Circle(2)`, "Shape"},
-		{`sh = ShapeCircle{R: 2}; x, ok := sh.(ShapeCircle); f, c = x.R, ok`, ""},
 		{`g := Shape.Area; f = g(Shape.Empty)`, "Shape"},
 		{`a = Shape.Empty; takesAny(Shape.Circle(1), Shape.Empty)`, "Shape Shape Shape"},
 		{`sh = if c { Shape.Empty } else { Shape.Circle(2) }`, "Shape Shape"},
@@ -368,7 +411,7 @@ func TestVariantErrors(t *testing.T) {
 		{`sh = Shape.Circle([]float64{}...)`, `1:30: cannot use ... in Shape.Circle`},
 		{`sh = Shape.Empty()`, `1:17: Shape.Empty has no data: write it without ()`},
 		{`Shape.Circle(1)`, `1:1: Shape.Circle(1) (value of interface type Shape) is not used`},
-		{`sh = ShapeCircle`, `1:6: ShapeCircle (type) is not an expression`},
+		{`sh = ShapeCircle`, `1:6: undefined: ShapeCircle (in goty, it is Shape.Circle)`},
 		{`x := Option.None; _ = x`, `1:6: cannot infer T: write the type of the enum, as in Option[int].None`},
 		{`_ = Option.None`, `1:5: cannot infer T: write the type of the enum, as in Option[int].None`},
 		{`a = Option.None`, `1:5: cannot infer T: write the type of the enum, as in Option[int].None`},
@@ -391,9 +434,7 @@ func TestVariantErrors(t *testing.T) {
 		{`x := if c { Option.None } else { 1 }; _ = x`, `1:6: the branches of the if expression have different types: Option and untyped int`},
 		{`x := if c { Option.Some(1) } else { os }; _ = x`, `1:25: cannot use 1 (untyped int constant) as string value in value of Option.Some`},
 		{`var x nope = Option.None`, `1:7: undefined: nope; 1:5: declared and not used: x`},
-		{`oi = OptionSome[string]{}`, `1:6: cannot use OptionSome[string]{} (value of struct type OptionSome[string]) as Option[int] value in assignment: OptionSome[string] does not implement Option[int] (wrong type for method Or)
-		have Or(string) string
-		want Or(int) int`},
+		{`oi = OptionSome[string]{}`, `1:6: undefined: OptionSome (in goty, it is Option.Some)`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {
@@ -408,7 +449,7 @@ func TestMatchType(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
 		{`x := match l { Debug => 1; Info, Warn => 2; Error => 3 }; i = x`, "int"},
 		{`x := match l { Level.Debug => 1; _ => 2.5 }; f = x`, "float64"},
-		{`f = match l { LevelDebug => 1; 1, 2, 3 => 2 }`, "float64"},
+		{`f = match l { Level.Debug => 1; 1, 2, 3 => 2 }`, "float64"},
 		{`s = match sh { Circle(r) if r > 10 => "big"; Circle(r) => string(rune(r)); Rect(w, _) => string(rune(w)); Empty => "" }`, "string | r float64 | r float64 | w float64"},
 		{`s = match sh { Circle(r) if r > 1 => "b"; Shape.Circle => "a"; Rect(_, _), Empty => "c" }`, "string | r float64"},
 		{`i = match oi { Some(x) => x; None => 0 }`, "int | x int"},
@@ -441,7 +482,7 @@ func TestMatchType(t *testing.T) {
 		{`i = match oi { Some(1), Some(limit) => 1; Some(-2) => 2; Some(x) => x; None => 0 }`, "int | x int"},
 		{`i = match oo { Some(Some(0)) => 0; Some(Option.Some(x)) if x > 1 => x; Some(Option[int].Some(x)) => x; Some(None) => 1; Option[Option[int]].None => 2 }`, "int | x int | x int"},
 		{`i = match osh { Some(nil) => 0; Some(Circle) => 1; Some(x) => int(x.Area()); None => 2 }`, "int | x Shape"},
-		{`i = match pair { Levels(Debug, Level.Info) => 0; Levels(LevelWarn, x) => int(x); Levels(_, 3) => 1; _ => 2 }`, "int | x Level"},
+		{`i = match pair { Levels(Debug, Level.Info) => 0; Levels(Level.Warn, x) => int(x); Levels(_, 3) => 1; _ => 2 }`, "int | x Level"},
 		{`i = match pair { Levels => 0; Both(Circle(r), true) => int(r); Both(_, true) => 1; Both(_, false) => 2; Any(1), Any("a"), Any(nil) => 3; Any(x) => x.(int) }`, "int | r float64 | x any"},
 		{`i = match pair { Levels(Debug, _), Levels(_, Debug) => 0; Levels(Info, Info), Levels(Info, Warn), Levels(Info, Error) => 1; Levels(Warn, _) => 2; Levels(Error, Info), Levels(Error, Warn), Levels(Error, Error) => 3; Both, Any => 4 }`, "int"},
 		// Each variable has its type or not, and it is also that of the ones before it.
@@ -509,7 +550,7 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match c { true => 1 }`, `1:5: match is not exhaustive: missing false`},
 		{`i = match i { 1 => 1; n if n > 2 => 1 }`, `1:5: match is not exhaustive: missing _`},
 		{`i = match l { _ => 1; Debug => 2 }`, `1:23: no value gets to this arm of match; 1:15: 	this pattern has them all`},
-		{`i = match l { Debug => 1; Debug, Info => 2; LevelDebug if c => 1; 1 => 2; _ => 3 }`, `1:27: duplicate pattern Debug in match expression; 1:15: 	previous pattern; 1:45: duplicate pattern LevelDebug in match expression; 1:15: 	previous pattern; 1:67: duplicate pattern 1 in match expression; 1:34: 	previous pattern`},
+		{`i = match l { Debug => 1; Debug, Info => 2; Level.Debug if c => 1; 1 => 2; _ => 3 }`, `1:27: duplicate pattern Debug in match expression; 1:15: 	previous pattern; 1:45: duplicate pattern Debug in match expression; 1:15: 	previous pattern; 1:68: duplicate pattern 1 in match expression; 1:34: 	previous pattern`},
 		{`i = match sh { Circle => 1; Circle(r) => int(r); _ => 2 }`, `1:29: duplicate pattern Circle in match expression; 1:16: 	previous pattern`},
 		{`i = match p { nil => 1; nil => 2; _ => 2 }`, `1:25: duplicate pattern nil in match expression; 1:15: 	previous pattern`},
 		{`i = match l { Nope => 1; _ => 2 }`, `1:15: enum Level has no variant Nope`},
@@ -518,6 +559,9 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match sh { Shape.Nope(x) => x; _ => 2 }`, `1:22: enum Shape has no variant Nope`},
 		{`i = match sh { Level.Debug => 1; _ => 2 }`, `1:16: Level.Debug is not a variant of Shape, the type of sh`},
 		{`i = match oi { Option[string].Some(x) => x; _ => 2 }`, `1:16: Option[string].Some is not a variant of Option[int], the type of oi`},
+		{`i = match any(i) { Level.Debug => 1; Level.Info, nil => 3; _ => 2 }`, ``},
+		{`i = match any(i) { Level.Nope => 1; _ => 2 }`, `1:26: enum Level has no variant Nope`},
+		{`i = match any(i) { Shape.Empty => 1; _ => 2 }`, `1:20: Shape.Empty is not a variant of any, the type of any(i)`},
 		{`i = match i { Shape.Circle(r) => r; _ => 2 }`, `1:15: Shape.Circle is not a variant of int, the type of i`},
 		{`i = match sh { Rect(w) => 1; _ => 2 }`, `1:22: Shape.Rect has 2 data, not 1: Shape.Rect(w, h)`},
 		{`i = match sh { Empty() => 1; _ => 2 }`, `1:21: Shape.Empty has no data: write it without ()`},
@@ -606,7 +650,7 @@ func TestMatchErrors(t *testing.T) {
 		{`L: match l { Debug => { break L }; _ => {} }`, `1:31: invalid break label L; 1:1: label L declared and not used`},
 		{`match l { Debug => { x := 1 }; _ => {} }`, `1:22: declared and not used: x`},
 		{`go match l { _ => fail }()`, ``},
-		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (missing method Area)`},
+		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (it is not one of its variants)`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {

@@ -1,0 +1,73 @@
+# Nor with those of the tests, in and out of the package.
+goty test .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+enum Level { Debug, Info }
+
+enum Shape { Circle(r float64, R int, area string), Empty }
+
+// Area has the name of a data in Go.
+func (s Shape) Area() int {
+	return match s { Circle(r, big, a) => int(r) + big + len(a), Empty => 0 }
+}
+
+func (s Shape) isShape() bool { return true }
+
+type LevelDebug struct{ a int }
+
+type ShapeCircle = string
+
+func shapeArea() int { return 7 }
+
+func name(l Level) string { return match l { Debug => "d", Info => "i" } }
+
+func main() {
+	c := Shape.Circle(1, R: 2, area: "abc")
+	fmt.Println(Level.Debug, LevelDebug{2}, name(Level.Debug), c.Area(), c.isShape(), c is Circle(_, 2, _))
+	fmt.Println(ShapeCircle("x"), shapeArea(), LevelInfo)
+	use()
+}
+-- use.go --
+package main
+
+import "fmt"
+
+const LevelInfo = "mine"
+
+func use() {
+	fmt.Println(LevelInfo, LevelInfo_, LevelDebug_, LevelDebug{3})
+	fmt.Println(ShapeCircle_{R_: 1, R: 2, Area_: "a"}.Area())
+}
+-- m_test.gty --
+package main
+
+import "testing"
+
+type ShapeEmpty int
+
+// main.go imports strconv, and main.gty does not.
+func strconv() int { return 8 }
+
+func TestIn(t *testing.T) {
+	assert ShapeEmpty(2) == 2 && Shape.Empty.Area() == 0
+	assert strconv() == 8
+}
+-- out_test.gty --
+package main_test
+
+import "testing"
+
+type LevelDebug int
+
+func TestOut(t *testing.T) {
+	assert LevelDebug(2) == 2
+}
+-- match/stdout --
+^ok  	example.com/m	[0-9.]+s$

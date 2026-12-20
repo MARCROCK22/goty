@@ -90,9 +90,25 @@ func (l *lowerer) attributesEnd(d *ast.EnumDecl) token.Pos {
 	return d.Enum
 }
 
-// variantName writes the name of the variant v in Go.
-func (l *lowerer) variantName(d *ast.EnumDecl, v *ast.Variant) {
-	l.add(l.longer(d.Name.Name, v.Name, "", v.Name))
+// variantName writes the name in Go of v, a variant of d.
+func (l *lowerer) variantName(d *ast.EnumDecl, enum *types.Enum, v *ast.Variant) {
+	name := l.nameOf(d, enum, v)
+	l.add(l.longer(d.Name.Name, v.Name, name[len(d.Name.Name+v.Name.Name):], v.Name))
+	if l.variantNames == nil {
+		l.variantNames = make(map[string]string)
+	}
+	l.variantNames[name] = d.Name.Name + "." + v.Name.Name
+}
+
+// nameOf returns the name in Go of v, a variant of d. The checker chooses it: it has something
+// after the names of both if the package has something else called so.
+func (l *lowerer) nameOf(d *ast.EnumDecl, enum *types.Enum, v *ast.Variant) string {
+	if enum != nil {
+		if known := enum.Variant(v.Name.Name); known != nil && known.Obj().Name() != "" {
+			return known.Obj().Name()
+		}
+	}
+	return d.Name.Name + v.Name.Name
 }
 
 // longer returns the code for a name that is longer than id, which is in e, the
@@ -101,7 +117,7 @@ func (l *lowerer) longer(prefix string, id *ast.Ident, suffix string, e ast.Expr
 	if l.mode == Build { // nothing can go in the middle of the name
 		return l.ref(prefix+id.Name+suffix, e)
 	}
-	return slices.Concat(gen(prefix, l.offset(id.Pos())), l.source(id.Pos(), id.End()), gen(suffix, l.offset(id.End())))
+	return slices.Concat(gen(prefix, l.offset(id.Pos())), l.source(id.Pos(), id.End()), ending(suffix, l.offset(id.End())))
 }
 
 // between writes what is between two items of a list in braces: comments, white
@@ -181,7 +197,7 @@ func (l *lowerer) plainEnum(d *ast.EnumDecl, enum *types.Enum) {
 			lost = l.lostComments(v.Name.End(), v.Value.Pos()) + l.lostComments(v.Value.End(), v.End())
 		}
 		defer l.gen(lost, v.End())
-		l.variantName(d, v)
+		l.variantName(d, enum, v)
 		if v.Value != nil {
 			l.gen(" "+name+" = ", v.Assign)
 			l.add(l.expr(v.Value))
@@ -257,11 +273,11 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 	l.nextDecl(d.Lbrace)
 	l.gen("type (", d.Lbrace)
 	l.variants(d, func(i int, v *ast.Variant) {
-		l.variantName(d, v)
+		l.variantName(d, enum, v)
 		l.add(tparams.repeat())
 		l.gen(" struct {", v.Name.End())
 		if v.Params != nil {
-			l.fields(v.Params)
+			l.fields(enum, v)
 		}
 		l.gen("}", v.End())
 	})
@@ -271,19 +287,31 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 		if i > 0 {
 			l.gen("; ", d.End())
 		}
-		l.gen("func ("+name+v.Name.Name+targs+") "+marker+"("+strings.Join(names, ", ")+") {}", d.End())
+		l.gen("func ("+l.nameOf(d, enum, v)+targs+") "+marker+"("+strings.Join(names, ", ")+") {}", d.End())
 	}
 }
 
-// fields writes the data of a variant as the fields of a struct.
-func (l *lowerer) fields(params *ast.FieldList) {
+// fields writes the data of v, a variant of enum, as the fields of a struct.
+func (l *lowerer) fields(enum *types.Enum, v *ast.Variant) {
+	var names []string // in Go
+	if enum != nil {
+		if known := enum.Variant(v.Name.Name); known != nil && known.Decl() == v {
+			names = known.Fields()
+		}
+	}
+	params, i := v.Params, 0
 	pos := params.Opening + 1
 	for _, f := range params.List {
 		l.between(pos, f.Pos())
 		pos = f.Pos()
 		for _, id := range f.Names {
 			l.copy(pos, id.Pos())
-			l.fieldName(id)
+			field := exported(id.Name)
+			if i < len(names) {
+				field = names[i]
+			}
+			i++
+			l.fieldName(id, field)
 			pos = id.End()
 		}
 		l.copy(pos, f.End())
@@ -296,19 +324,25 @@ func (l *lowerer) fields(params *ast.FieldList) {
 	l.between(pos, end)
 }
 
-// fieldName writes the name of the field for id, data of a variant.
-func (l *lowerer) fieldName(id *ast.Ident) {
-	n := token.Pos(firstLen(id.Name))
-	if first := exported(id.Name[:n]); first != id.Name[:n] {
-		if l.mode == Build {
-			l.add(l.ref(exported(id.Name), id))
-			return
-		}
-		l.add(code{{kind: generated, start: l.offset(id.Pos()), end: l.offset(id.Pos() + n), text: first}})
-		l.copy(id.Pos()+n, id.End())
+// fieldName writes field, the name in Go of id, data of a variant: with its first letter in
+// upper case, and something after it if the variant has something else called so.
+func (l *lowerer) fieldName(id *ast.Ident, field string) {
+	if field == id.Name {
+		l.copy(id.Pos(), id.End())
 		return
 	}
-	l.copy(id.Pos(), id.End())
+	if l.mode == Build {
+		l.add(l.ref(field, id))
+		return
+	}
+	pos, rest := id.Pos(), field
+	if first := exported(id.Name[:firstLen(id.Name)]); first != id.Name[:firstLen(id.Name)] {
+		pos += token.Pos(firstLen(id.Name))
+		l.add(code{{kind: generated, start: l.offset(id.Pos()), end: l.offset(pos), text: first}})
+		rest = field[len(first):]
+	}
+	l.copy(pos, id.End())
+	l.add(ending(rest[id.End()-pos:], l.offset(id.End())))
 }
 
 // exported returns name with its first letter in upper case.
@@ -596,11 +630,11 @@ func (l *lowerer) variant(e ast.Expr, data []code) code {
 			for i, arg := range call.Args {
 				if name := call.ArgName(i); name != nil {
 					c = append(c, l.source(pos, name.Pos())...)
-					c = append(c, l.capture(func() { l.fieldName(name.Name) })...)
+					c = append(c, l.capture(func() { l.fieldName(name.Name, l.fieldOf(use.Variant, name.Name.Name)) })...)
 					c = append(c, l.source(name.Name.End(), arg.Pos())...)
 				} else {
 					c = append(c, l.source(pos, arg.Pos())...)
-					c = append(c, gen(exported(use.Variant.Params()[i])+": ", l.offset(arg.Pos()))...)
+					c = append(c, gen(use.Variant.Fields()[i]+": ", l.offset(arg.Pos()))...)
 				}
 				c = append(c, data[i]...)
 				pos = arg.End()
@@ -630,6 +664,14 @@ func (l *lowerer) variant(e ast.Expr, data []code) code {
 	return slices.Concat(gen(typ, l.offset(e.Pos())), open, c, end)
 }
 
+// fieldOf returns the name in Go of the data of v with the given name.
+func (l *lowerer) fieldOf(v *types.Variant, name string) string {
+	if i := slices.Index(v.Params(), name); i >= 0 {
+		return v.Fields()[i]
+	}
+	return exported(name) // there is an error
+}
+
 // constant returns the code for v, a variant of an enum without data, called
 // name in e.
 func (l *lowerer) constant(v *types.Variant, name *ast.Ident, e ast.Expr) code {
@@ -643,7 +685,7 @@ func (l *lowerer) constant(v *types.Variant, name *ast.Ident, e ast.Expr) code {
 			}
 		}
 		prefix += v.Enum().Obj().Name()
-		return l.longer(prefix, name, "", e)
+		return l.longer(prefix, name, strings.TrimPrefix(obj.Name(), v.Enum().Obj().Name()+v.Name()), e)
 	}
 	typ := l.typeName(v.Enum().Obj().Type(), name.Pos(), "cannot name this variant")
 	return l.ref(typ+"("+obj.Val().ExactString()+")", e)

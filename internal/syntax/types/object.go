@@ -45,6 +45,9 @@ type Object interface {
 	// 0 for all other objects (including objects in file scopes).
 	order() uint32
 
+	// goty: isOnlyGo reports whether the object is in the translation of an enum.
+	isOnlyGo() bool
+
 	// setType sets the type of the object.
 	setType(Type)
 
@@ -100,7 +103,11 @@ type object struct {
 	typ       Type
 	order_    uint32
 	scopePos_ token.Pos
+	onlyGo    bool // goty: it is in the translation of an enum, so in goty there is nothing with this name
 }
+
+// goty:
+func (obj *object) isOnlyGo() bool { return obj.onlyGo }
 
 // Parent returns the scope in which the object is declared.
 // The result is nil for methods and struct fields.
@@ -210,7 +217,7 @@ type PkgName struct {
 // NewPkgName returns a new PkgName object representing an imported package.
 // The remaining arguments set the attributes found with all Objects.
 func NewPkgName(pos token.Pos, pkg *Package, name string, imported *Package) *PkgName {
-	return &PkgName{object{nil, pos, pkg, name, Typ[Invalid], 0, nopos}, imported}
+	return &PkgName{object{nil, pos, pkg, name, Typ[Invalid], 0, nopos, false}, imported}
 }
 
 // Imported returns the package that was imported.
@@ -226,7 +233,7 @@ type Const struct {
 // NewConst returns a new constant with value val.
 // The remaining arguments set the attributes found with all Objects.
 func NewConst(pos token.Pos, pkg *Package, name string, typ Type, val constant.Value) *Const {
-	return &Const{object{nil, pos, pkg, name, typ, 0, nopos}, val}
+	return &Const{object{nil, pos, pkg, name, typ, 0, nopos, false}, val}
 }
 
 // Val returns the constant's value.
@@ -252,7 +259,7 @@ type TypeName struct {
 // argument for NewNamed, which will set the TypeName's type as a side-
 // effect.
 func NewTypeName(pos token.Pos, pkg *Package, name string, typ Type) *TypeName {
-	return &TypeName{object: object{nil, pos, pkg, name, typ, 0, nopos}}
+	return &TypeName{object: object{nil, pos, pkg, name, typ, 0, nopos, false}}
 }
 
 // NewTypeNameLazy returns a new defined type like NewTypeName, but it
@@ -370,7 +377,7 @@ func NewField(pos token.Pos, pkg *Package, name string, typ Type, embedded bool)
 // newVar returns a new variable.
 // The arguments set the attributes found with all Objects.
 func newVar(kind VarKind, pos token.Pos, pkg *Package, name string, typ Type) *Var {
-	return &Var{object: object{nil, pos, pkg, name, typ, 0, nopos}, kind: kind}
+	return &Var{object: object{nil, pos, pkg, name, typ, 0, nopos, false}, kind: kind}
 }
 
 // Anonymous reports whether the variable is an embedded field.
@@ -422,7 +429,7 @@ func NewFunc(pos token.Pos, pkg *Package, name string, sig *Signature) *Func {
 		// as this would violate object.{Type,color} invariants.
 		// TODO(adonovan): propose to disallow NewFunc with nil *Signature.
 	}
-	return &Func{object{nil, pos, pkg, name, typ, 0, nopos}, nil, false, false, nil}
+	return &Func{object{nil, pos, pkg, name, typ, 0, nopos, false}, nil, false, false, nil}
 }
 
 // Signature returns the signature (type) of the function or method.

@@ -3,12 +3,15 @@ package load
 import (
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/testutil"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -181,8 +184,12 @@ func TestCheck(t *testing.T) {
 		t.Errorf("errors in missing: %q", got)
 	}
 
-	if got, want := ps.Inputs(ps.Find(tr.path("main.go"))), []string{tr.dir, tr.path("a"), tr.path("b"), tr.path("dep")}; !slices.Equal(got, want) {
-		t.Errorf("inputs of main: %q, want %q", got, want)
+	want := []string{tr.dir, tr.path("a"), tr.path("b"), tr.path("dep")}
+	if got, ok := ps.Inputs(ps.Find(tr.path("main.go"))); !ok || !slices.Equal(got, want) {
+		t.Errorf("inputs of main: %q, %t, want %q", got, ok, want)
+	}
+	if got, ok := ps.Inputs(ps.Find(tr.path("missing/missing.go"))); ok {
+		t.Errorf("inputs of missing: %q, but nobody knows where example.com/none is", got)
 	}
 }
 
@@ -310,5 +317,151 @@ func TestDownloads(t *testing.T) {
 	}
 	if got, want := b.String(), "go: downloading example.com/a v1.0.0\ngo: downloading b v1\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The names of an enum in Go are the same with the tests, without them and in all the
+// platforms.
+func TestNamesOfVariants(t *testing.T) {
+	other := "windows"
+	if runtime.GOOS == other {
+		other = "linux"
+	}
+	tr := newTree(t, map[string]string{
+		"go.mod":                      "module example.com/m\n\ngo 1.27\n",
+		"level.gty":                   "package m\n\nenum Level { Debug, Info, Warn, Error, Off }\n\nvar L = Level.Debug\n",
+		"level_test.gty":              "package m\n\ntype LevelDebug int\n",
+		"out_test.go":                 "package m_test\n\ntype LevelInfo int\n",
+		"level_" + other + ".go":      "package m\n\nconst LevelWarn = \"mine\"\n",
+		"level_" + other + "_test.go": "package m\n\nimport LevelError \"fmt\"\n\nvar _ = LevelError.Sprint()\n",
+		"tool.go":                     "//go:build ignore\n\npackage main\n\nfunc LevelOff() {}\n",
+		// Another enum for the other platform, which common.go uses too.
+		"mode.gty":               "//go:build !" + other + "\n\npackage m\n\nenum Mode { On }\n",
+		"mode_" + other + ".go":  "package m\n\ntype Mode int\n\nconst ModeOn Mode = 1\n",
+		"common.go":              "package m\n\nvar M = ModeOn\n",
+		"user/user.go":           "package user\n\nimport \"example.com/m\"\n\nvar D = m.LevelDebug_\n",
+		"user/broken/broken.gty": "package broken\n\nimport \"example.com/m\"\n\nvar D, W = m.LevelDebug, m.LevelWarn_\n",
+	})
+	names := func(ps *Packages, p *Package) string {
+		var names []string
+		scope := ps.Check(p).Pkg.Scope()
+		for _, name := range scope.Names() {
+			if v := types.VariantOf(scope.Lookup(name)); v != nil {
+				names = append(names, v.Name()+":"+name)
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	const want = "Debug:LevelDebug_ Error:LevelError_ Info:LevelInfo Off:LevelOff Warn:LevelWarn_ On:ModeOn"
+	for _, tests := range []bool{false, true} {
+		ps := tr.load([]string{"./..."}, tests, "level.go", "user/user.go", "user/broken/broken.go")
+		for _, p := range ps.list {
+			if p.name != "m" || !slices.Contains(p.GoFiles, tr.path("level.go")) {
+				continue
+			}
+			if got := names(ps, p); got != want {
+				t.Errorf("the names in %s are %s\nwant %s", p.ID, got, want)
+			}
+			if errs := ps.Check(p).Errors; errs != nil {
+				t.Errorf("the errors of %s are %v", p.ID, errs)
+			}
+		}
+		if errs := tr.errors(ps, "user/user.go"); errs != nil {
+			t.Errorf("the errors of user are %q", errs)
+		}
+		wantErrs := []string{
+			"user/broken/broken.gty:5:14: undefined: m.LevelDebug (in goty, it is m.Level.Debug)",
+			"user/broken/broken.gty:5:28: undefined: m.LevelWarn_ (in goty, it is m.Level.Warn)",
+		}
+		if errs := tr.errors(ps, "user/broken/broken.go"); !slices.Equal(errs, wantErrs) {
+			t.Errorf("the errors of broken are %q\nwant %q", errs, wantErrs)
+		}
+	}
+
+	ps := tr.load([]string{"./..."}, false, "level.go", "user/user.go")
+	m := ps.Find(tr.path("level.go"))
+	first := ps.Check(m)
+	tr.write("level_test.gty", "package m\n\ntype LevelDebug uint\n")
+	ps.Changed(tr.path("level_test.go"))
+	if ps.Check(m) != first {
+		t.Error("the package was checked again for a change in its test that has nothing to do with it")
+	}
+	tr.write("level_test.gty", "package m\n\ntype LevelInfo uint\n")
+	ps.Changed(tr.path("level_test.go"))
+	if got, want := names(ps, m), "Debug:LevelDebug Error:LevelError_ Info:LevelInfo_ Off:LevelOff Warn:LevelWarn_ On:ModeOn"; got != want {
+		t.Errorf("the names after a change in the test are %s\nwant %s", got, want)
+	}
+	if errs := tr.errors(ps, "user/user.go"); len(errs) != 1 {
+		t.Errorf("the errors of user after a change in the test of m are %q", errs)
+	}
+}
+
+// Two enums can want the same name, and the files that decide who has it may not be in what
+// is checked: all the platforms and the tests have to agree.
+func TestNamesInAllPlatforms(t *testing.T) {
+	tr := newTree(t, map[string]string{
+		"go.mod":                  "module example.com/m\n\ngo 1.27\n",
+		"ab.gty":                  "package m\n\nenum AB { C, D }\n",
+		"a_windows.gty":           "package m\n\nenum A { BC, X }\n",
+		"de_test.gty":             "package m\n\nenum D { EF }\n",
+		"de.gty":                  "package m\n\nenum DE { F }\n",
+		"shape.gty":               "package m\n\nenum Shape { Circle(r float64, area, size int), Empty }\n\nfunc (s Shape) Draw() {}\n",
+		"area_windows.gty":        "package m\n\nfunc (s Shape) Area() int { return 1 }\n",
+		"flags.go":                "package m\n\ntype Flags struct{ isShape bool }\n",
+		"other_test.go":           "package m\n\ntype Other interface{ isShape_() }\n\nfunc shapeDraw() {}\n",
+		"box.gty":                 "package m\n\nenum Box[T any] { Full(v T) }\n\nfunc (b Box[T]) Get(v T) T { return v }\n",
+		"box_darwin.gty":          "package m\n\nfunc (b Box[boxGet]) Or(v boxGet) boxGet { return v }\n",
+		"out/out.go":              "package out\n",
+		"out/level_test.gty":      "package out_test\n\nenum Level { Debug }\n",
+		"out/out_windows_test.go": "package out_test\n\nconst LevelDebug = 1\n",
+	})
+	want := []string{
+		"AB.C=ABC_", "AB.D=ABD", "A.BC=ABC", "A.X=AX", "D.EF=DEF", "DE.F=DEF_",
+		"Shape.Circle=ShapeCircle(R, Area_, Size)", "Shape.Empty=ShapeEmpty()", "Shape.isShape__", "Shape.Draw=shapeDraw_", "Shape.Area=shapeArea",
+		"Box.Full=BoxFull(V)", "Box.isBox", "Box.Get=boxGet_", "Box.Or=boxOr", "Level.Debug=LevelDebug_",
+	}
+	found := make(map[string]bool)
+	for _, system := range []string{"linux", "windows", "darwin"} {
+		tr.cfg.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOPROXY=off", "GOOS="+system, "CGO_ENABLED=0")
+		for _, tests := range []bool{false, true} {
+			ps := tr.load([]string{"./..."}, tests)
+			for _, p := range ps.list {
+				if p.standard || p.name == "main" {
+					continue
+				}
+				info := ps.Check(p)
+				for _, err := range info.Errors {
+					t.Errorf("%s, %s: %v", system, p.ID, err)
+				}
+				if info.Pkg == nil {
+					continue
+				}
+				scope := info.Pkg.Scope()
+				for _, name := range scope.Names() {
+					obj, _ := scope.Lookup(name).(*types.TypeName)
+					if obj == nil || types.EnumOf(obj.Type()) == nil {
+						continue
+					}
+					enum := types.EnumOf(obj.Type())
+					for _, v := range enum.Variants() {
+						text := v.String() + "=" + v.Obj().Name()
+						if enum.HasData() {
+							text += "(" + strings.Join(v.Fields(), ", ") + ")"
+						}
+						found[text] = true
+					}
+					if enum.HasData() {
+						found[name+"."+enum.Marker()] = true
+					}
+					for _, m := range enum.Methods() {
+						found[name+"."+m.Func().Name()+"="+m.Name()] = true
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, want) {
+		t.Errorf("the names are %q\nwant %q", got, want)
 	}
 }

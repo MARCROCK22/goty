@@ -156,6 +156,16 @@ type Config struct {
 	// file set has, is for tests. If it is nil, the name says it.
 	IsTest func(file string) bool
 
+	// goty: Others returns the names in the files of the package that are not among those
+	// to check, its tests and those of other platforms, which the enums cannot use in Go
+	// either. It can be nil.
+	Others func() []*FileNames
+
+	// goty: Published returns the names in the files that goty export wrote for the ones to
+	// check, if it did. The names that the enums have in Go are there. Those in Others do not
+	// count then: the enums got their names from the tests that there were. It can be nil.
+	Published func() []*FileNames
+
 	// If _Trace is set, a debug trace is printed to stdout.
 	_Trace bool
 

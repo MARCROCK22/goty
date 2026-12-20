@@ -175,6 +175,9 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 
 	case *ast.SelectorExpr:
 		if v := check.variantOf(p); v != nil {
+			if _, isConst := v.obj.(*Const); isConst && x.valid && x.enum == nil && IsInterface(x.typ()) {
+				break // a value as any other, for what can be of any type
+			}
 			if !m.qualified(p, x) {
 				return nil
 			}

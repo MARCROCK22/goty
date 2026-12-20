@@ -273,7 +273,7 @@ func (check *Checker) cycleError(cycle []Object, start int) {
 		if n := asNamed(obj.Type()); n != nil && n.inst != nil {
 			return TypeString(n, check.qualifier)
 		}
-		return packagePrefix(obj.Pkg(), check.qualifier) + obj.Name()
+		return packagePrefix(obj.Pkg(), check.qualifier) + check.sourceName(obj) // goty: sourceName
 	}
 
 	// If obj is a type alias, mark it as valid (not broken) in order to avoid follow-on errors.

@@ -117,8 +117,9 @@ func (ShapeEmpty) isShape()   {}
 
 // Area returns the area of s.
 func shapeArea(s Shape) float64 {
-	if c, ok := s.(ShapeCircle); ok {
-		return math.Pi * c.R * c.R
+	if tmp1, tmp2 := s.(ShapeCircle); tmp2 {
+		r := tmp1.R
+		return math.Pi * r * r
 	}
 	return 0
 }
@@ -198,8 +199,9 @@ func (OptionSome[T]) isOption(T) {}
 func (OptionNone[T]) isOption(T) {}
 
 func optionOr[U any](o Option[U], def U) U {
-	if s, ok := o.(OptionSome[U]); ok {
-		return s.Value
+	if tmp1, tmp2 := o.(OptionSome[U]); tmp2 {
+		value := tmp1.Value
+		return value
 	}
 	return def
 }

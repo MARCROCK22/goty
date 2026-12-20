@@ -30,12 +30,17 @@ import (
 // implements it: ShapeCircle, with a field R, and ShapeEmpty. The methods of
 // Shape are those that the package declares for it, and isShape, which no type
 // outside the package has.
+//
+// These names are for code in Go. In goty, they do not exist: a variant is
+// Level.Debug. If the package has something else with one of them, the enum takes
+// another: LevelDebug_.
 type Enum struct {
 	decl     *ast.EnumDecl
 	obj      *TypeName
 	variants []*Variant
 	methods  []*EnumMethod
 	gives    []string // the methods of an enum without data that the package does not declare
+	marker   string   // the method that only the variants have, if it has data
 
 	flag, json bool // it has these attributes, and no data
 }
@@ -45,7 +50,8 @@ type Variant struct {
 	decl   *ast.Variant
 	enum   *Enum
 	obj    Object   // a *Const, or a *TypeName if the enum has data
-	params []string // the names of its data, whose fields are exported
+	params []string // the names of its data
+	fields []string // those of the fields for each one, which are exported
 }
 
 // An EnumMethod is a method that the package declares for an enum with data.
@@ -81,7 +87,7 @@ func (e *Enum) Methods() []*EnumMethod { return e.methods }
 
 // Marker returns the name of the method that only the variants of an enum with
 // data have.
-func (e *Enum) Marker() string { return "is" + upperFirst(e.obj.name) }
+func (e *Enum) Marker() string { return e.marker }
 
 // Variant returns the variant with the given name, or nil.
 func (e *Enum) Variant(name string) *Variant {
@@ -130,6 +136,9 @@ func (v *Variant) Enum() *Enum        { return v.enum }
 func (v *Variant) Obj() Object        { return v.obj }
 func (v *Variant) Params() []string   { return v.params }
 
+// Fields returns the names that the data has in Go.
+func (v *Variant) Fields() []string { return v.fields }
+
 // String returns the variant as in an expression: Level.Warn.
 func (v *Variant) String() string { return v.enum.obj.name + "." + v.Name() }
 
@@ -166,6 +175,9 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	}
 
 	names := make(map[string]*Variant)
+	if check.variants == nil {
+		check.variants = []*Variant{} // the enum needs names even if all its variants are errors
+	}
 	for i, vd := range d.Variants {
 		name := vd.Name.Name
 		if name == "_" {
@@ -186,17 +198,71 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 		names[name] = v
 		enum.variants = append(enum.variants, v)
 
-		id := &ast.Ident{NamePos: vd.Name.Pos(), Name: d.Name.Name + name}
 		if d.HasData() {
-			v.obj = NewTypeName(id.Pos(), check.pkg, id.Name, nil)
+			obj := NewTypeName(vd.Name.Pos(), check.pkg, "", nil)
+			obj.onlyGo = true
+			v.obj = obj
 		} else {
-			v.obj = NewConst(id.Pos(), check.pkg, id.Name, nil, constant.MakeInt64(int64(i)))
+			obj := NewConst(vd.Name.Pos(), check.pkg, "", nil, constant.MakeInt64(int64(i)))
+			obj.onlyGo = true
+			v.obj = obj
 		}
-		check.declare(check.pkg.scope, nil, v.obj, nopos)
+		check.variants = append(check.variants, v)
 		check.recordDef(vd.Name, v.obj)
 		check.objMap[v.obj] = &declInfo{file: file, version: check.version, init: vd.Value, enum: enum, variant: v}
 		v.obj.setOrder(uint32(len(check.objMap)))
 	}
+}
+
+// nameInGoty returns, for the message of an error, how goty writes name if pkg has a variant
+// with that name in Go. Otherwise, it returns nothing.
+func (check *Checker) nameInGoty(pkg *Package, name string) string {
+	obj := pkg.scope.Lookup(name)
+	for tail := "_"; obj == nil && tail != "____"; tail += "_" { // it can have another because of a test
+		obj = pkg.scope.Lookup(name + tail)
+	}
+	if obj == nil || !check.isHidden(obj) {
+		return ""
+	}
+	v := VariantOf(obj)
+	if v == nil {
+		return ""
+	}
+	prefix := ""
+	if pkg != check.pkg {
+		prefix = pkg.name + "."
+	}
+	return " (in goty, it is " + prefix + v.String() + ")"
+}
+
+// hiddenName returns the same as nameInGoty for a name without a package, which can also be
+// one that the file imports with a ".".
+func (check *Checker) hiddenName(name string) string {
+	for s := check.scope; s != nil; s = s.parent {
+		pkgName := check.dotImportMap[dotImportKey{s, name}]
+		if pkgName == nil {
+			continue
+		}
+		if v := VariantOf(s.elems[name]); v != nil {
+			check.usedPkgNames[pkgName] = true // that error is not that the import is not used
+			return " (in goty, it is " + v.String() + ")"
+		}
+	}
+	return check.nameInGoty(check.pkg, name)
+}
+
+// sourceName returns the name of obj, which the package declares, in the source: Level.Debug
+// for a variant.
+func (check *Checker) sourceName(obj Object) string {
+	if d := check.objMap[obj]; d != nil && d.variant != nil {
+		return d.variant.String()
+	}
+	return obj.Name()
+}
+
+// hasMethod reports whether the package declares the method for enum.
+func (check *Checker) hasMethod(enum *Enum, name string) bool {
+	return slices.ContainsFunc(check.methods[enum.obj], func(m *Func) bool { return m.name == name })
 }
 
 // rhs returns the type that the declaration of a type gives it, or nil. An enum
@@ -384,6 +450,7 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 
 	iface := check.newInterface()
 	named.fromRHS = iface
+	enum.marker = check.names.markers[enum.obj.name]
 
 	for i, v := range enum.variants {
 		types[i].fromRHS = check.variantStruct(v, smaps[i])
@@ -396,7 +463,8 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 	for _, t := range named.tparams.list() {
 		params = append(params, newVar(ParamVar, nopos, check.pkg, "", t))
 	}
-	marker := NewFunc(d.Name.Pos(), check.pkg, enum.Marker(), &Signature{params: NewTuple(params...)})
+	marker := NewFunc(d.Name.Pos(), check.pkg, enum.marker, &Signature{params: NewTuple(params...)})
+	marker.onlyGo = true
 	var mset objset
 	mset.insert(marker)
 	check.addEnumMethod(named, types, smaps, marker)
@@ -441,7 +509,13 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		return new(Struct)
 	}
 	var fields []*Var
-	var fset objset
+	var params []string
+	for _, f := range v.decl.Params.List {
+		for _, name := range f.Names {
+			params = append(params, name.Name)
+		}
+	}
+	v.fields = check.names.fields(v, params)
 	for _, f := range v.decl.Params.List {
 		ftype := f.Type
 		if t, _ := ftype.(*ast.Ellipsis); t != nil {
@@ -451,18 +525,18 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		typ := check.varType(ftype)
 		typ = check.subst(ftype.Pos(), typ, smap, nil, check.context())
 		for _, name := range f.Names {
-			fld := NewField(name.Pos(), check.pkg, upperFirst(name.Name), typ, false)
+			fld := NewField(name.Pos(), check.pkg, v.fields[len(fields)], typ, false)
 			check.recordDef(name, fld)
-			fields = append(fields, fld)
-			v.params = append(v.params, name.Name)
 			if !fld.Exported() {
 				check.errorf(name, BadDecl, "the name of the data of a variant must begin with a letter that has upper case: %s", name.Name)
-			} else if alt := fset.insert(fld); alt != nil {
+			} else if i := slices.Index(v.params, name.Name); i >= 0 {
 				err := check.newError(DuplicateDecl)
-				err.addf(name, "%s redeclared: in Go, it is the field %s", name.Name, fld.name)
-				err.addAltDecl(alt)
+				err.addf(name, "%s redeclared", name.Name)
+				err.addAltDecl(fields[i])
 				err.report()
 			}
+			fields = append(fields, fld)
+			v.params = append(v.params, name.Name)
 		}
 	}
 	return &Struct{fields: fields} // NewStruct does not accept repeated names
@@ -492,14 +566,6 @@ func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap,
 	case sig.rparams.Len() != named.tparams.Len():
 		return // an error was reported
 	}
-	for _, v := range enum.variants {
-		for i, name := range v.params {
-			if upperFirst(name) == m.name {
-				check.errorf(v.decl.Params, DuplicateFieldAndMethod, "the data %s of %s has the name of a method of %s: in Go, it is the field %s", name, v.Name(), enum.obj.name, upperFirst(v.params[i]))
-			}
-		}
-	}
-
 	decl := &Signature{params: sig.params, results: sig.results, variadic: sig.variadic}
 	if sig.rparams != nil {
 		check.nameTParams(sig.rparams)
@@ -555,19 +621,6 @@ func (check *Checker) nameTParams(tparams *TypeParamList) {
 	}
 }
 
-// isDeclared reports whether the package, or one of its files, declares name.
-func (check *Checker) isDeclared(name string) bool {
-	if check.pkg.scope.Lookup(name) != nil {
-		return true
-	}
-	for _, file := range check.pkg.scope.children {
-		if file.Lookup(name) != nil {
-			return true
-		}
-	}
-	return false
-}
-
 // addEnumMethod adds the method m, whose signature has the type parameters of
 // the enum and no receiver, to the type of the enum and to those of its
 // variants.
@@ -600,34 +653,6 @@ func typeArgs(tparams *TypeParamList) []Type {
 		targs[i] = t
 	}
 	return targs
-}
-
-// nameEnumMethods gives the functions with the bodies of the methods of enums
-// names that the package does not use. go compiles the same files with and
-// without the tests of the package, so those cannot change the names.
-func (check *Checker) nameEnumMethods() {
-	taken := make(map[string]bool)
-	for _, obj := range check.objList {
-		obj, _ := obj.(*TypeName)
-		if obj == nil || obj.enum == nil {
-			continue
-		}
-		for _, m := range obj.enum.methods {
-			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
-			for {
-				other := check.pkg.scope.Lookup(m.name)
-				if other != nil && check.inTest(other.Pos()) && !check.inTest(obj.pos) {
-					check.errorf(other, DuplicateDecl, "%s redeclared: in Go, it is the function for the method %s of %s", m.name, m.fun.name, obj.name)
-					break
-				}
-				if !taken[m.name] && !check.isDeclared(m.name) {
-					break
-				}
-				m.name += "_"
-			}
-			taken[m.name] = true
-		}
-	}
 }
 
 // denotesEnum returns the enum that e, the operand of a selector, denotes, with
@@ -697,7 +722,7 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 			x.expr = e
 			return true
 		}
-		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil {
+		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil && !check.isHidden(obj) {
 			return false
 		}
 	}

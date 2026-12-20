@@ -66,12 +66,12 @@ func (l *lowerer) data(p ast.Expr, known *types.Pattern) []datum {
 		fields, _ = known.Struct.Underlying().(*types.Struct)
 	}
 	var list []datum
-	params := known.Variant.Params()
+	names := known.Variant.Fields()
 	for i, arg := range call.Args {
-		if i == len(params) {
+		if i == len(names) {
 			break // an error
 		}
-		d := datum{Expr: arg, known: l.types.Info.Patterns[arg], field: exported(params[i])}
+		d := datum{Expr: arg, known: l.types.Info.Patterns[arg], field: names[i]}
 		if fields != nil && i < fields.NumFields() {
 			d.typ = fields.Field(i).Type()
 		}

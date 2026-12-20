@@ -1,0 +1,37 @@
+# In a generic function, a parameter or a type parameter can have any name too, also those
+# that the enum or its methods have in Go.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+type number interface{ ~int | ~float64 }
+
+enum Pair[K comparable, V number] { Two(k K, v V, m map[K]V), None }
+
+func sum[K comparable, V number](p Pair[K, V], PairTwo, PairNone V) V {
+	f := func(q Pair[K, V]) V { return match q { Two(_, v, m) => v + m[q.Key()], None => PairNone } }
+	if p is Two(k, v, _) {
+		return f(Pair.Two(k, v+PairTwo, nil))
+	}
+	return f(p)
+}
+
+func (p Pair[pairKey, V]) Key() pairKey { return match p { Two(k, _, _) => k, None => *new(pairKey) } }
+
+func swap[PairTwo comparable, V number](p Pair[PairTwo, V]) Pair[V, V] {
+	return match p { Two(_, v, _) => Pair.Two(v, v, nil), None => Pair[V, V].None }
+}
+
+func main() {
+	fmt.Println(sum(Pair.Two("a", 2, map[string]int{"a": 3}), 10, 1), sum(Pair[int, int].None, 1, 7))
+	fmt.Println(swap(Pair.Two("a", 2.5, nil)), swap(Pair.Two("a", 2.5, nil)).Key())
+}
+-- want/stdout --
+12 7
+{2.5 2.5 map[]} 2.5

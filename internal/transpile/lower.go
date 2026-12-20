@@ -101,12 +101,14 @@ type lowerer struct {
 	// elsewhere has the imports that the file uses in other places than the types
 	// in patterns and the default values of parameters; nil if it is not known yet.
 	elsewhere map[types.Object]bool
-	added     []string              // the names of functions and methods that are not in the source
-	changed   map[types.Object]bool // see changing; nil if it is not known yet
-	shared    map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
-	reached   map[types.Object]bool // see callsChange; nil if it is not known yet
-	moved     ast.Expr              // the first condition of one that moves before its statement: see asked
-	evaluated map[ast.Expr]code     // the code for the operands of an assert that are already evaluated
+	added     []string // see Result.Added
+
+	variantNames map[string]string     // see Result.Variants
+	changed      map[types.Object]bool // see changing; nil if it is not known yet
+	shared       map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
+	reached      map[types.Object]bool // see callsChange; nil if it is not known yet
+	moved        ast.Expr              // the first condition of one that moves before its statement: see asked
+	evaluated    map[ast.Expr]code     // the code for the operands of an assert that are already evaluated
 
 	// What makes the test fail in an assert, when another variable hides it: its other
 	// name, and those that the body of each function declares.
@@ -140,10 +142,9 @@ type function struct {
 //
 // An Editor translation takes files with errors, so that the editor helps while
 // somebody writes them: what is wrong is translated in some way that keeps the
-// rest in its place. problems has what would be wrong in a Build translation and
-// neither the parser nor the type checker report, and added is Result.Added.
-func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, problems []*lowerError, err error) {
-	l := &lowerer{
+// rest in its place: see lowerer.problems.
+func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error) {
+	l = &lowerer{
 		Source:   f,
 		mode:     mode,
 		types:    t,
@@ -194,7 +195,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 	pos := l.File.Pos(f.skipFor(mode))
 	if len(l.changes) == 0 && len(l.uses) == 0 && !l.hasDefaults() { // a Go file
 		l.copy(pos, l.File.Pos(l.File.Size()))
-		return *l.out, nil, nil, nil
+		return *l.out, l, nil
 	}
 	nameEnd := f.AST.Name.End()
 	l.copy(pos, nameEnd)
@@ -240,7 +241,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, added []string, proble
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}
-	return pieces, l.added, l.problems, nil
+	return pieces, l, nil
 }
 
 // Writing code.
@@ -338,6 +339,12 @@ func (l *lowerer) isGlobal(name string) bool {
 	}
 	file := l.types.Info.Scopes[l.AST]
 	return l.types.Pkg.Scope().Lookup(name) != nil || file != nil && file.Lookup(name) != nil
+}
+
+// isTaken reports whether the package has something called name, also in the files that are
+// not in what goty has checked.
+func (l *lowerer) isTaken(name string) bool {
+	return l.types.Pkg.Scope().Lookup(name) != nil || l.types.IsTaken != nil && l.types.IsTaken(name)
 }
 
 // prefix returns the prefix of the names the translation adds.
@@ -826,6 +833,10 @@ func (l *lowerer) builtin(name string, pos token.Pos) string {
 		return "0 == 0"
 	case "false":
 		return "0 != 0"
+	case "bool":
+		if l.lookup(name, token.NoPos) == types.Universe.Lookup(name) {
+			return l.alias("", name)
+		}
 	}
 	l.problem(&lowerError{pos, "the translation needs the predeclared " + name + ", which has another meaning here: rename what hides it"})
 	return name

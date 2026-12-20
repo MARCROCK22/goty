@@ -687,10 +687,7 @@ func (l *lowerer) changing() map[types.Object]bool {
 	}
 	// Until Go 1.22, all the iterations of a loop had the same variables. go vet does not
 	// like a function that has one of them, even if it is for its address.
-	v := l.types.Pkg.GoVersion()
-	if file := info.FileVersions[l.AST]; file != "" {
-		v = file
-	}
+	v := l.goVersion()
 	shared := v != "" && version.Compare(v, "go1.22") < 0
 	l.shared = make(map[types.Object]bool)
 	share := func(e ast.Expr) {

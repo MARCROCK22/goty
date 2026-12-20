@@ -38,6 +38,10 @@ func (f FigureEmpty) Big() bool  { return false }
 func (FigureCircle) isFigure() {}
 func (FigureEmpty) isFigure()  {}
 `,
+	// Its test, which is not here, has the first name of a variant.
+	"levels/level.gty": "package levels\n\nenum Level { Low, High }\n",
+	"levels/level.go":  transpile.ExportHeader("level.gty") + "\n\npackage levels\n\ntype Level int\n\nconst (\n\tLevelLow_ Level = iota\n\tLevelHigh\n)\n",
+
 	// Only the first one is of goty export.
 	"other.gty":     "package figures\n\nenum Other { A }\n",
 	"other.go":      "package figures\n\ntype Other int\n",
@@ -86,6 +90,7 @@ func TestEnumsOfLibraries(t *testing.T) {
 
 import (
 	"example.com/figures"
+	"example.com/figures/levels"
 	"example.com/figures/opt"
 	"example.com/user"
 )
@@ -102,11 +107,13 @@ var (
 	def     = match user.Default { Circle(r) => r, _ => 0 }
 	some    = opt.Opt.Some(user.Alias.Empty)
 	another = figures.Other(1)
+	low     = levels.Level.Low
 )
 `,
+		"a/c.go":  "package a\n\nimport \"example.com/figures/levels\"\n\nvar high = levels.LevelLow_ + levels.LevelHigh\n",
 		"b/b.gty": "package b\n\nimport \"example.com/figures/broken\"\n\nvar b broken.B = 1\n",
 	})
-	ps := tr.load([]string{"./..."}, false, "a/a.go", "b/b.go")
+	ps := tr.load([]string{"./..."}, false, "a/a.go", "a/c.go", "b/b.go")
 	for _, name := range []string{"a/a.go", "b/b.go"} {
 		if errs := tr.errors(ps, name); errs != nil {
 			t.Errorf("the errors in %s are %q", name, errs)
@@ -114,6 +121,7 @@ var (
 	}
 	for name, want := range map[string]string{
 		"big": "bool", "def": "float64", "some": "example.com/figures/opt.Opt[example.com/user.Alias]", "another": "example.com/figures.Other",
+		"low": "example.com/figures/levels.Level", "high": "example.com/figures/levels.Level",
 	} {
 		if got := tr.typeOf(ps, "a/a.go", name); got != want {
 			t.Errorf("the type of %s is %s, want %s", name, got, want)
@@ -147,7 +155,7 @@ func TestEnumFinder(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		files   map[string]string
-		enums   []string
+		enums   []string // with the names that only their translation has
 		generic []string
 		missing []string // before asking
 		lacking []string // after it
@@ -156,15 +164,15 @@ func TestEnumFinder(t *testing.T) {
 		{"call", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures\"\n\nvar _ = figures.New()\n"}, nil, nil, nil, nil},
 		{
 			"import", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures\"\n\nvar _ = figures.Figure.Empty\n"},
-			[]string{"Figure"}, nil, []string{"example.com/figures"}, nil,
+			[]string{"Figure", "FigureCircle", "FigureEmpty", "isFigure"}, nil, []string{"example.com/figures"}, nil,
 		},
 		{
 			"generic", map[string]string{"a.gty": "package m\n\nimport \"example.com/figures/opt\"\n\nvar _ = opt.Opt.Some(1)\n"},
-			[]string{"Opt"}, []string{"Opt"}, []string{"example.com/figures/opt"}, nil,
+			[]string{"Opt", "OptNone", "OptSome", "isOpt"}, []string{"Opt"}, []string{"example.com/figures/opt"}, nil,
 		},
 		{
 			"alias of another module", map[string]string{"a.gty": "package m\n\nimport \"example.com/user\"\n\nvar _ = user.Alias.Empty\n"},
-			[]string{"Alias", "Figure"}, nil, []string{"example.com/user"}, nil,
+			[]string{"Alias", "Figure", "FigureCircle", "FigureEmpty", "isFigure"}, nil, []string{"example.com/user"}, nil,
 		},
 		{
 			"alias in a package", map[string]string{
@@ -172,7 +180,7 @@ func TestEnumFinder(t *testing.T) {
 				"b/b.go":   "package b\n\nimport \"example.com/m/b/c\"\n\ntype Two = c.One\n",
 				"b/c/c.go": "package c\n\nimport \"example.com/figures\"\n\ntype One = figures.Figure\n",
 			},
-			[]string{"Figure", "One", "Two"}, nil, []string{"example.com/figures"}, nil,
+			[]string{"Figure", "FigureCircle", "FigureEmpty", "One", "Two", "isFigure"}, nil, []string{"example.com/figures"}, nil,
 		},
 		{
 			"alias that is missing", map[string]string{
@@ -284,7 +292,7 @@ func TestEnumPackageFixed(t *testing.T) {
 	tr, lib := withLibraries(t, map[string]string{"a.gty": "package m\n"})
 	f, _ := newFinder(tr)
 	names := f.namesIn(lib)
-	if want := []*transpile.Names{{Enums: []string{"Figure"}}}; !reflect.DeepEqual(names, want) {
+	if want := []*transpile.Names{{Enums: []string{"Figure"}, Variants: []string{"isFigure", "FigureCircle", "FigureEmpty"}}}; !reflect.DeepEqual(names, want) {
 		t.Errorf("the names are %v, want %v", names, want)
 	}
 	if names := f.namesIn(filepath.Join(lib, "opt")); len(names) != 1 || strings.Join(names[0].Generic, " ") != "Opt" {

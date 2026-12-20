@@ -281,6 +281,9 @@ A `.go` file is Go: the syntax of goty is an error in it. But it can use everyth
 | `enum Option[T any] { Some(value T), None }` | `OptionSome[int]{Value: 1}` and `OptionNone[int]{}` |
 | A function that returns errors with `?` | An error like any other, for `errors.Is` and `errors.As` |
 
+The names of the variants in Go, such as `LevelLow`, do not exist in a `.gty` file. If the
+package declares something else called `LevelLow`, in any file, the constant is `LevelLow_`.
+
 [An example](examples/mixed/both/main.go) has all of them.
 
 Who does not have goty, or a tool that only knows go, needs the translations of the `.gty`
@@ -573,10 +576,10 @@ changes what go compiles, so a difference caused by goty always happens again.
   some things are missing: signature help in a call whose arguments move out of
   it; "Create function" for a call with goty's syntax among its arguments; and
   extracting a part of a branch.
-- In the editor, gopls knows the variants of an enum by their Go names: it shows
-  those in its messages, its type hierarchy and the completions after `package.`
-  (`LevelWarn`, `ShapeCircle`). The variables of a pattern are not references to
-  the data that they have.
+- In the editor, gopls knows the variants of an enum by their Go names (`LevelWarn`,
+  `ShapeCircle`): it shows those in its type hierarchy, in some of its messages and among the
+  completions of packages that the file does not import yet. The variables of a pattern are
+  not references to the data that they have.
 - In the editor, when a file starts to depend on types, errors of other files can
   show `any` for a moment in the place of a type, until goty-lsp has loaded the
   packages it imports.
