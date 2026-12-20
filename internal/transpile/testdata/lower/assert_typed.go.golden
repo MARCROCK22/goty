@@ -399,6 +399,17 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 	if tmp4 {
 		t.Fatalf("assert !(s is Circle)\ns = %#v", s)
 	}
+	tmp5 := Add(1, 2)
+	var tmp6 bool
+	if !(tmp5 == 3) {
+		if tmp7, tmp8 := s.(ShapeCircle); tmp8 {
+			r := tmp7.R
+			tmp6 = r > 1
+		}
+	}
+	if tmp6 {
+		t.Fatalf("assert !(!((Add(1, 2) == 3)) && s is Circle(r) && r > 1)\nAdd(1, 2) = %v", tmp5)
+	} // each call runs once
 	if level == LevelHigh {
 		t.Fatalf("assert !(level is High)\nlevel = %v", level)
 	}
@@ -409,26 +420,26 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 		t.Fatalf("assert s is Empty && level is High\nlevel = %v", level)
 	}
 	if level != LevelHigh {
-		_, tmp5 := s.(ShapeCircle)
-		if !tmp5 {
+		_, tmp9 := s.(ShapeCircle)
+		if !tmp9 {
 			t.Fatalf("assert level is High || s is Circle(_)\nlevel = %v\ns = %#v", level, s)
 		}
 	}
-	tmp6 := shapeOf(1)
-	_, tmp7 := tmp6.(ShapeCircle)
-	if !tmp7 {
-		t.Fatalf("assert shapeOf(1) is Circle\nshapeOf(1) = %#v", tmp6)
+	tmp10 := shapeOf(1)
+	_, tmp11 := tmp10.(ShapeCircle)
+	if !tmp11 {
+		t.Fatalf("assert shapeOf(1) is Circle\nshapeOf(1) = %#v", tmp10)
 	}
-	if tmp8, tmp9 := s.(ShapeCircle); tmp9 {
-		r := tmp8.R
+	if tmp12, tmp13 := s.(ShapeCircle); tmp13 {
+		r := tmp12.R
 		if !(r > 2) {
 			t.Fatalf("assert s is Circle(r) && r > 2\nr = %v", r)
 		}
 	} else {
 		t.Fatalf("assert s is Circle(r) && r > 2\ns = %#v", s)
 	}
-	if tmp10, tmp11 := s.(ShapeCircle); tmp11 {
-		r := tmp10.R
+	if tmp14, tmp15 := s.(ShapeCircle); tmp15 {
+		r := tmp14.R
 		if !(r > 2) {
 			t.Fatalf("level %v: assert s is Circle(r) && r > 2 && level is Low\nr = %v", level, r)
 		}
@@ -441,42 +452,42 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 	if !u.Active {
 		t.Fatalf("assert u.Active && shapeOf(1) is Circle(r) && r > 2")
 	}
-	tmp12 := shapeOf(1)
-	if tmp13, tmp14 := tmp12.(ShapeCircle); tmp14 {
-		r := tmp13.R
+	tmp16 := shapeOf(1)
+	if tmp17, tmp18 := tmp16.(ShapeCircle); tmp18 {
+		r := tmp17.R
 		if !(r > 2) {
 			t.Fatalf("assert u.Active && shapeOf(1) is Circle(r) && r > 2\nr = %v", r)
 		}
 	} else {
-		t.Fatalf("assert u.Active && shapeOf(1) is Circle(r) && r > 2\nshapeOf(1) = %#v", tmp12)
+		t.Fatalf("assert u.Active && shapeOf(1) is Circle(r) && r > 2\nshapeOf(1) = %#v", tmp16)
 	}
-	tmp15 := false
-	if tmp16, tmp17 := o.(OptionSome[Shape]); tmp17 {
-		if tmp18, tmp19 := tmp16.Value.(ShapeCircle); tmp19 {
-			r := tmp18.R
-			tmp15 = true
+	tmp19 := false
+	if tmp20, tmp21 := o.(OptionSome[Shape]); tmp21 {
+		if tmp22, tmp23 := tmp20.Value.(ShapeCircle); tmp23 {
+			r := tmp22.R
+			tmp19 = true
 			if !(r > 1) {
 				t.Fatalf("assert o is Some(Circle(r)) && r > 1\nr = %v", r)
 			}
 		}
 	}
-	if !tmp15 {
+	if !tmp19 {
 		t.Fatalf("assert o is Some(Circle(r)) && r > 1\no = %#v", o)
 	}
-	var tmp20 bool
-	if tmp21, tmp22 := o.(OptionSome[Shape]); tmp22 {
-		if _, tmp23 := tmp21.Value.(ShapeCircle); tmp23 {
-			tmp20 = true
+	var tmp24 bool
+	if tmp25, tmp26 := o.(OptionSome[Shape]); tmp26 {
+		if _, tmp27 := tmp25.Value.(ShapeCircle); tmp27 {
+			tmp24 = true
 		}
 	}
-	if !tmp20 {
+	if !tmp24 {
 		t.Fatalf("assert o is Some(Circle(_))\no = %#v", o)
 	}
-	tmp24 := option(1)
-	if tmp25, tmp26 := tmp24.(OptionSome[Shape]); tmp26 {
-		s := tmp25.Value
-		if tmp27, tmp28 := s.(ShapeCircle); tmp28 {
-			r := tmp27.R
+	tmp28 := option(1)
+	if tmp29, tmp30 := tmp28.(OptionSome[Shape]); tmp30 {
+		s := tmp29.Value
+		if tmp31, tmp32 := s.(ShapeCircle); tmp32 {
+			r := tmp31.R
 			if !(r > 1) {
 				t.Fatalf("assert option(1) is Some(s) && s is Circle(r) && r > 1 && u.Name == \"\"\nr = %v", r)
 			}
@@ -487,18 +498,18 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 			t.Fatalf("assert option(1) is Some(s) && s is Circle(r) && r > 1 && u.Name == \"\"\ns = %#v", s)
 		}
 	} else {
-		t.Fatalf("assert option(1) is Some(s) && s is Circle(r) && r > 1 && u.Name == \"\"\noption(1) = %#v", tmp24)
+		t.Fatalf("assert option(1) is Some(s) && s is Circle(r) && r > 1 && u.Name == \"\"\noption(1) = %#v", tmp28)
 	}
-	_, tmp29 := o.(OptionSome[Shape])
-	if tmp29 != true {
-		t.Fatalf("assert (o is Some(_)) == true\no is Some(_) = %v", tmp29)
+	_, tmp33 := o.(OptionSome[Shape])
+	if tmp33 != true {
+		t.Fatalf("assert (o is Some(_)) == true\no is Some(_) = %v", tmp33)
 	}
-	var tmp30 bool
-	if tmp31, tmp32 := s.(ShapeCircle); tmp32 {
-		r := tmp31.R
-		tmp30 = r > 2
+	var tmp34 bool
+	if tmp35, tmp36 := s.(ShapeCircle); tmp36 {
+		r := tmp35.R
+		tmp34 = r > 2
 	}
-	if tmp30 {
+	if tmp34 {
 		t.Fatalf("assert !(s is Circle(r) && r > 2)\ns = %#v", s)
 	}
 	if s != Shape(ShapeCircle{R: 2}) {
