@@ -1,24 +1,39 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { LanguageClient, LanguageClientOptions, RevealOutputChannelOn, ServerOptions } from 'vscode-languageclient/node';
+import { LanguageClient, LanguageClientOptions, Middleware, RevealOutputChannelOn, ServerOptions } from 'vscode-languageclient/node';
 import { GoDebugConfigurationProvider, goShim } from './debug';
-import { findTool } from './tools';
+import { Tests } from './tests';
+import { findTool, inPath } from './tools';
 
 let client: LanguageClient | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+const findGoty = (): string | undefined => findTool('goty', vscode.workspace.getConfiguration('goty').get<string>('path'));
+
+export async function activate(context: vscode.ExtensionContext): Promise<{ tests: Tests }> {
+	const tests = new Tests({
+		command: async (command, arg) => client?.sendRequest('workspace/executeCommand', { command, arguments: [arg] }),
+		goty: () => {
+			const goty = findGoty();
+			if (!goty) {
+				void warnNotFound('Goty: goty, which runs the tests, not found. Install it, or set goty.path.', 'goty.path');
+			}
+			return goty;
+		},
+	});
 	context.subscriptions.push(
+		tests,
 		vscode.commands.registerCommand('goty.restartLanguageServer', async () => {
 			// With a new client, for goty.lspPath, which can have changed.
 			const old = client;
 			client = undefined;
 			await old?.dispose();
 			await startClient();
+			void tests.refresh();
 		}),
 		vscode.debug.registerDebugConfigurationProvider(
 			'go',
 			new GoDebugConfigurationProvider(async () => {
-				const goty = findTool('goty', vscode.workspace.getConfiguration('goty').get<string>('path'));
+				const goty = findGoty();
 				if (!goty) {
 					void warnNotFound('Goty: goty not found, so Delve builds without the .gty files. Install it, or set goty.path.', 'goty.path');
 					return undefined;
@@ -29,6 +44,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	);
 	await turnOffGoLanguageServer();
 	await startClient();
+	void tests.refresh();
+	return { tests };
 }
 
 export async function deactivate(): Promise<void> {
@@ -74,6 +91,7 @@ async function startClient(): Promise<void> {
 		// to format a file with syntax errors when it is saved, and the editor
 		// shows those errors already.
 		revealOutputChannelOn: RevealOutputChannelOn.Never,
+		middleware: { handleWorkDoneProgress: quietly() },
 	};
 	client = new LanguageClient('goty', 'Goty', serverOptions, clientOptions);
 	try {
@@ -83,6 +101,22 @@ async function startClient(): Promise<void> {
 		client = undefined;
 		void warnNotFound(`Goty: ${lsp} does not start (${errorText(err)}). ${blockedAdvice}`, 'goty.lspPath');
 	}
+}
+
+// quietly returns a handler of the progress of the server that does not show
+// the one of gopls.packages, which Tests asks for while somebody writes.
+function quietly(): NonNullable<Middleware['handleWorkDoneProgress']> {
+	const hidden = new Set<string | number>();
+	return (token, params, next) => {
+		if (params.kind === 'begin' && params.title === 'Packages') {
+			hidden.add(token);
+		}
+		if (!hidden.has(token)) {
+			next(token, params);
+		} else if (params.kind === 'end') {
+			hidden.delete(token);
+		}
+	};
 }
 
 // blockedAdvice is what can keep goty-lsp, which is there, from running.
@@ -122,8 +156,12 @@ const checksOnSave = ['buildOnSave', 'vetOnSave', 'lintOnSave'];
 // save in this workspace when it has .gty files: goty-lsp serves its .go files
 // too, and two gopls would report everything twice. vscode-go formats .go files
 // itself then, and VS Code does not format them on save until one of the two is
-// the formatter, so it also chooses goty-lsp if nothing is chosen. A check that
+// the formatter, so it also chooses goty-lsp if nothing is chosen. A setting that
 // has a value in the workspace keeps it.
+//
+// vscode-go finds no tests without its language server, so its part of the
+// Testing view is empty: Tests has them. Its commands, such as "Go: Test
+// Package", and its tasks run goty in place of go.
 async function turnOffGoLanguageServer(): Promise<void> {
 	if (!vscode.workspace.getConfiguration('goty').get<boolean>('disableGoLanguageServer', true)) {
 		return;
@@ -134,12 +172,17 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	const go = vscode.workspace.getConfiguration('go');
 	const editor = vscode.workspace.getConfiguration('editor', { languageId: 'go' });
 	const serves = go.get<boolean>('useLanguageServer') !== false;
-	const checks = checksOnSave.filter((name) => {
+	const isFree = (name: string): boolean => {
 		const v = go.inspect(name);
-		return v && v.workspaceValue === undefined && v.workspaceFolderValue === undefined && go.get(name) !== 'off';
-	});
+		return v !== undefined && v.workspaceValue === undefined && v.workspaceFolderValue === undefined;
+	};
+	const checks = checksOnSave.filter((name) => isFree(name) && go.get(name) !== 'off');
+	const explores = isFree('testExplorer.enable') && go.get('testExplorer.enable') !== false;
+	const tools = go.get<{ go?: string }>('alternateTools');
+	// vscode-go and goty look for the other one only there.
+	const runsGo = !tools?.go && inPath('goty') !== undefined && inPath('go') !== undefined;
 	const formats = !editor.get<string | null>('defaultFormatter');
-	if (!serves && !formats && checks.length === 0) {
+	if (!serves && !formats && !explores && !runsGo && checks.length === 0) {
 		return;
 	}
 	const goty = await vscode.workspace.findFiles('**/*.{gty,goty}', '**/{node_modules,vendor,testdata}/**', 1);
@@ -152,10 +195,17 @@ async function turnOffGoLanguageServer(): Promise<void> {
 	for (const name of checks) {
 		await go.update(name, 'off', vscode.ConfigurationTarget.Workspace);
 	}
+	if (explores) {
+		await go.update('testExplorer.enable', false, vscode.ConfigurationTarget.Workspace);
+	}
+	if (runsGo) {
+		const own = go.inspect<object>('alternateTools')?.workspaceValue;
+		await go.update('alternateTools', { ...own, go: 'goty' }, vscode.ConfigurationTarget.Workspace);
+	}
 	if (serves) {
 		await go.update('useLanguageServer', false, vscode.ConfigurationTarget.Workspace);
 		void vscode.window.showInformationMessage(
-			"Goty: turned off the Go extension's language server (go.useLanguageServer) and its checks on save in this workspace; goty-lsp serves the .go and .gty files.",
+			"Goty: turned off the Go extension's language server (go.useLanguageServer) and its checks on save in this workspace; goty-lsp serves the .go and .gty files, and Goty has the tests.",
 		);
 	}
 }

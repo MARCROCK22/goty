@@ -313,6 +313,7 @@ that does the same.
 21. [x] **Converting them on save** (issue #57, PR #58).
 22. [x] **Files that end in `.goty` too** (issue #59, PR #60).
 23. [x] **`??` after a call with an error or a bool** (issue #61, PR #62).
+24. [x] **Buttons to run and debug the tests in VS Code** (issue #54).
 
 ## Out of the plan
 
@@ -717,3 +718,10 @@ that does the same.
   parameter, or in the type of a lambda. One program compiled and gave another value. It could
   happen before with the `?` for errors. Now those names are taken if the package has them.
 - 2026-12-19: the user chose to publish v0.4.0, with milestones 21, 22 and 23.
+- 2026-12-19: milestone 24, the buttons over the tests. The issue said that those of vscode-go
+  run `go`, but there were none: vscode-go asks its own language server for the tests, which
+  goty turns off, so it was not enough to tell it to use `goty`. Now the extension has its own,
+  and its part of the Testing view. gopls knows which tests there are, in `.gty` files too,
+  since goty-lsp gives it their translation, and the subtests with a constant name. `goty
+  test -json` runs them, and vscode-go's debugger debugs them. The commands of vscode-go use
+  goty with a setting of its own for the path of `go`.
