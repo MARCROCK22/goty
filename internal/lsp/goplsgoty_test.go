@@ -25,6 +25,9 @@ type gotySession struct {
 	// The diagnostics that wait got for other files since the version seenAt.
 	seen   map[string]publishedDiagnostics
 	seenAt int
+
+	// Of the last completions that items got: the sortText of all, and the keywords.
+	sorts, keywords []string
 }
 
 func (s *gotySession) uri(name string) string { return uriFromPath(filepath.Join(s.dir, name)) }

@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,8 @@ func TestAddCompletions(t *testing.T) {
 		first = `{"label":"a","sortText":"!0"}`
 		last  = `{"label":"b","sortText":"~0"}`
 		value = `{"label":"v","preselect":true,"sortText":"00000"}`
+		other = `{"additionalTextEdits":[{"newText":"import \"o\"\n"}],"label":"o","preselect":true,"sortText":"00001"}`
+		word  = `{"label":"w","sortText":"@3"}`
 	)
 	for _, test := range []struct{ result, items, want string }{
 		{`null`, `[]`, `null`},
@@ -24,6 +27,10 @@ func TestAddCompletions(t *testing.T) {
 		{`[` + value + `]`, `[` + last + `]`, `[` + value + `,` + last + `]`},
 		{`{"isIncomplete":true,"items":[` + value + `]}`, `[` + last + `]`, `{"isIncomplete":true,"items":[` + value + `,` + last + `]}`},
 		{`{"items":[` + value + `]}`, `[` + last + `,` + first + `]`, `{"items":[` + first + `,{"label":"v","sortText":"00000"},` + last + `]}`},
+		{`null`, `[` + word + `]`, `{"isIncomplete":false,"items":[{"label":"w","sortText":"!~3"}]}`},
+		{`[` + value + `]`, `[` + word + `]`, `[` + value + `,{"label":"w","sortText":"00000~3"}]`},
+		{`[` + value + `,` + other + `]`, `[` + word + `]`, `[` + value + `,{"label":"w","sortText":"00000~3"},` + other + `]`},
+		{`[` + other + `]`, `[` + word + `]`, `[{"label":"w","sortText":"!~3"},` + strings.Replace(other, `"preselect":true,`, "", 1) + `]`},
 	} {
 		items, _ := decoded(test.items).([]any)
 		if got, _ := json.Marshal(addCompletions(decoded(test.result), items)); string(got) != test.want {

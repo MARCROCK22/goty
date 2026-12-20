@@ -1,0 +1,193 @@
+package lsp
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestKeywordsAt(t *testing.T) {
+	// in is a function with a body.
+	in := func(body string) string {
+		return "package p\n\nfunc f(x, y int, s Shape) (int, error) {\n\t" + body + "\n}\n\nfunc after() {}\n"
+	}
+	for _, c := range []struct {
+		src  string // | is the cursor
+		want string
+	}{
+		// Declarations.
+		{"package p\n\ne|", "enum"},
+		{"package p\n\nen|\n", "enum"},
+		{"package p\n\nen|\n\nfunc f() {}\n", "enum"},
+		{"package p\n\nen|um\n\nfunc f() {}\n", "enum"},
+		{"package p\n\nen| Level { A, B }\n", "enum"},
+		{"package p\n\nfunc f() {}\n\nen|\n\ntype T int\n", "enum"},
+		{"package p\n\n// E is one.\nen|\n", "enum"},
+		{"package p\n\n@[flag]\nen|\n", "enum"},
+		{"package p\n\n@[flag] en|\n", "enum"},
+		{"package p\n\nenum A { B }\n\nen|\n\nenum C { D }\n", "enum"},
+		{"package p\n\ntype T struct {\n\tx int\n\n\nen|\n", ""},
+		{"package p\n\ntype en|\n", ""},
+		{"package p\n\nvar en|\n", ""},
+		{"package p\n\nvar x en|\n", ""},
+		{"package p\n\nvar (\n\ten|\n)\n", ""},
+		{"package p\n\nfunc en|\n", ""},
+		{"package p\n\nenum A { en| }\n", ""},
+		{"package p\n\n// en|\n", ""},
+		{"package p\n\nm|", ""},
+		{"package p\n\ni|", ""},
+		{"package en|\n", ""},
+
+		// Statements.
+		{in("e|"), "errdefer"},
+		{in("err|"), "errdefer"},
+		{in("Err|"), "errdefer"},
+		{in("errd|\n\treturn 1, nil"), "errdefer"},
+		{in("f := g()?\n\terrd|\n\tf.x()"), "errdefer"},
+		{in("errd| f()"), "errdefer"},
+		{in("err|defer f()"), "errdefer"},
+		{in("if x == 1 {\n\t\terrd|\n\t}"), "errdefer"},
+		{in("if x == 1 { errd| }"), "errdefer"},
+		{in("if x == 1 {\n\t\terrd|"), "errdefer"},
+		{in("for {\n\t\terrd|\n\t}"), "errdefer"},
+		{in("switch x {\n\tcase 1:\n\t\terrd|\n\t}"), "errdefer"},
+		{in("a(func() error {\n\t\terrd|\n\t})"), "errdefer"},
+		{in("a(y => {\n\t\terrd|\n\t})"), "errdefer"},
+		{in("match s {\n\t\tEmpty => { errd| }\n\t}"), "errdefer"},
+		{in("x := errd|"), ""},
+		{in("x.errd|"), ""},
+		{in("return errd|"), ""},
+		{in("a(errd|)"), ""},
+		{in("if errd| {\n\t}"), ""},
+		{in("// errd|"), ""},
+		{in("x = \"errd|\""), ""},
+		{in("a|"), "assert"},
+		{in("ass| x == 1"), "assert"},
+		{in("x = ass|"), ""},
+
+		// Where there can be a value.
+		{in("m|"), "match"},
+		{in("ma|\n\treturn 1, nil"), "match"},
+		{in("ma| s {\n\t}"), "match"},
+		{in("x = ma|"), "match"},
+		{in("var x = ma|"), "match"},
+		{in("var x int = ma|\n\tx++"), "match"},
+		{in("x := ma|\n\tx++"), "match"},
+		{in("return ma|"), "match"},
+		{in("return 1, ma|"), "match"},
+		{in("a(ma|)"), "match"},
+		{in("a(1, ma|"), "match"},
+		{in("a(n: ma|)"), "match"},
+		{in("x = 1 + ma|"), "match"},
+		{in("x = !ma|"), "match"},
+		{in("x = T{a: ma|}"), "match"},
+		{in("x = []int{ma|}"), "match"},
+		{in("x = a[ma|]"), "match"},
+		{in("x = y ?? ma|"), "match"},
+		{in("x = if y == 1 { ma| } else { 2 }"), "match"},
+		{in("x = match s { Empty => ma| }"), "match"},
+		{in("a(y => ma|)"), "match"},
+		{in("x = $\"{ma|}\""), "match"},
+		{"package p\n\nvar x = ma|\n", "match"},
+		{"package p\n\nfunc f(x int = ma|) {}\n", "match"},
+		{in("var ma|"), ""},
+		{in("var x ma|"), ""},
+		{in("x.ma|"), ""},
+		{in("x = y.(ma|)"), ""},
+		{in("goto ma|"), ""},
+		{in("type ma| int"), ""},
+		{in("x = func(ma| int) {}"), ""},
+		{in("x = match s { ma| }"), ""},
+		{"package p\n\nfunc f(ma|) {}\n", ""},
+		{"package p\n\nfunc f() ma| {}\n", ""},
+		{"package p\n\ntype T struct {\n\tma|\n}\n", ""},
+
+		{in("x = i|"), "if"},
+		{in("return i|"), "if"},
+		{in("a(i|)"), "if"},
+		{in("x = match s { Empty => i| }"), "if"},
+		{in("i|"), ""}, // the one of Go, which gopls offers
+		{in("x = i|f y == 1 { 1 } else { 2 }"), "if"},
+		{in("x = if y == 1 { 1 } e|"), "else"},
+		{in("x = if y == 1 { 1 } el| { 2 }"), "else"},
+		{in("x = if y == 1 { 1 } else if y == 2 { 3 } el|"), "else"},
+		{in("a(if y == 1 { 1 } el|)"), "else"},
+		{in("x = if y == 1 { el| }"), ""},
+
+		// After a pattern.
+		{in("x = match s {\n\t\tCircle(r) i|\n\t}"), "if"},
+		{in("x = match s {\n\t\tCircle(r) i| => 1\n\t\tEmpty => 2\n\t}"), "if"},
+		{in("x = match s {\n\t\tRect, Circle i| => 1\n\t}"), "if"},
+		{in("x = match s { i| }"), ""},
+
+		// After an operand.
+		{in("if s i|"), "is in"},
+		{in("if s i| {\n\t}"), "is in"},
+		{in("if s i|s Circle {\n\t}"), "is in"},
+		{in("if s is| {\n\t}"), "is"},
+		{in("if s in| {\n\t}"), "in"},
+		{in("if !x && s i| {\n\t}"), "is in"},
+		{in("if s i| && x == 1 {\n\t}"), "is in"},
+		{in("if x := a(); x i| {\n\t}"), "is in"},
+		{in("ok := s.a.b i|"), "is in"},
+		{in("ok := a(1) i|"), "is in"},
+		{in("ok := a()? i|\n\tok = true"), "if is in"}, // the context of the error can be an if
+		{in("a()? i|"), "if is in"},
+		{in("ok := a[1] i|"), "is in"},
+		{in("ok := 1 i|"), "is in"},
+		{in("ok := \"a\" i|"), "is in"},
+		{in("return s i|"), "is in"},
+		{in("a(s i|)"), "is in"},
+		{in("a(s i|"), "is in"},
+		{in("for x < 1 && s i| {\n\t}"), "is in"},
+		{in("for s.a i| {\n\t}"), "is in"},
+		{in("x = match s { l if l i| => 1 }"), "is in"},
+		{in("x = if s i| { 1 } else { 2 }"), "is in"},
+		{in("a(s => s i|)"), "is in"},
+		{in("for s i| {\n\t}"), ""},
+		{in("for s i|"), ""},
+		{in("for s, t i|"), ""},
+		{in("var s i|"), ""},
+		{in("s\n\ti|"), ""},
+		{in("a(s, func(x i|))"), ""},
+		{in("if s.i| {\n\t}"), ""},
+		{"package p\n\nfunc f(x i|) {}\n", ""},
+		{"package p\n\nfunc f(x, y i|", ""},
+		{"package p\n\nfunc (x i|) f() {}\n", ""},
+		{"package p\n\nfunc f[T i|]() {}\n", ""},
+		{"package p\n\nfunc f() i|\n", ""},
+		{"package p\n\ntype T i|\n", ""},
+		{"package p\n\ntype T struct {\n\tx i|\n}\n", ""},
+		{"package p\n\nenum A {\n\tB(x i|)\n}\n", ""},
+
+		// Nothing is written.
+		{in("|"), ""},
+		{in("x |"), ""},
+		{in("x = |"), ""},
+	} {
+		before, after, _ := strings.Cut(c.src, "|")
+		start, end := len(before), len(before)
+		for start > 0 && isNameByte(before[start-1]) {
+			start--
+		}
+		src := before + after
+		for end < len(src) && isNameByte(src[end]) {
+			end++
+		}
+		for _, name := range []string{"/x/x_test.gty", "/x/x.gty"} {
+			want := c.want
+			if want == "assert" && name == "/x/x.gty" {
+				want = "" // it is only for the tests
+			}
+			var got []string
+			for _, k := range keywordsAt(name, []byte(src), start, end, before[start:]) {
+				got = append(got, k.name)
+				if x := src[k.before[0]:k.before[1]]; k.before[1] > 0 && !strings.HasPrefix(src[k.before[0]:start], x) {
+					t.Errorf("%s in %q: the operand is %q", k.name, c.src, x)
+				}
+			}
+			if got := strings.Join(got, " "); got != want {
+				t.Errorf("in %s, %q: %q, want %q", name, c.src, got, want)
+			}
+		}
+	}
+}
