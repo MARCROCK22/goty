@@ -925,3 +925,4 @@ if id in ids { ... }                  // an element of a slice
   for the parser, so it keeps both readings, and the type checker chooses: the statement of
   goty, unless something has that name there. So testify's `assert := assert.New(t)` and a
   function `assert(ok bool)` go on working, and the rest means what it seems to.
+- 2026-12-20: the user chose to publish v0.6.0, with phase 4 and what came after it.
