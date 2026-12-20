@@ -851,30 +851,6 @@ func strs(t *testing.T, s string, n int) {
 	}
 }
 
-func names(users []user, f func(user) string) string { return f(users[0]) }
-
-type Found interface{ isFound() }
-
-type (
-	FoundOne    struct{ U user }
-	FoundNobody struct{}
-)
-
-func (FoundOne) isFound()    {}
-func (FoundNobody) isFound() {}
-
-// The variable of the pattern has the name of a type that the message needs.
-func types(t *testing.T, f Found, users []user) {
-	if tmp3, tmp4 := f.(FoundOne); tmp4 {
-		user := tmp3.U
-		if user.Name != "a" {
-			t.Fatalf("%s: assert f is One(user) && user.Name == \"a\"\nuser.Name = %q", names(users, func(u tmpType1_assert_typed) string { return u.Name }), user.Name)
-		}
-	} else {
-		t.Fatalf("%s: assert f is One(user) && user.Name == \"a\"\nf = %#v", names(users, func(u user) string { return u.Name }), f)
-	}
-}
-
 // Another variable hides what makes the test fail.
 func hidden(t *testing.T, list []Option[int]) {
 	tmp1 := t
@@ -1055,5 +1031,3 @@ func Test(t *testing.T) {
 	assert(1 == 2)
 	assert(ok())
 }
-
-type tmpType1_assert_typed = user

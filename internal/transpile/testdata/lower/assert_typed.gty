@@ -268,15 +268,6 @@ func strs(t *testing.T, s string, n int) {
 	assert (s)[0] == 'a'
 }
 
-func names(users []user, f func(user) string) string { return f(users[0]) }
-
-enum Found { One(u user), Nobody }
-
-// The variable of the pattern has the name of a type that the message needs.
-func types(t *testing.T, f Found, users []user) {
-	assert f is One(user) && user.Name == "a", names(users, u => u.Name)
-}
-
 // Another variable hides what makes the test fail.
 func hidden(t *testing.T, list []Option[int]) {
 	for _, t := range list {

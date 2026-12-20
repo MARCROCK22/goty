@@ -71,6 +71,25 @@ func TestOrder(t *testing.T) {
 	calls = append(calls, "end")
 }
 
+type size int
+
+func (s *size) grow() bool { *s++; return *s == 2 }
+func (s size) String() string { return "a size" }
+
+enum Sized { Of(s size), Any }
+
+func show(sizes []size, f func(size) string) string { return f(sizes[0]) }
+
+// A method with a pointer receiver changes the variable, and the variable of a pattern can have
+// the name of a type that the message needs.
+func TestSize(t *testing.T) {
+	s := size(1)
+	assert s.grow() && s == 2
+	assert !(s == 2 && s.grow()) && s == 3
+	assert Sized.Of(s) is Of(size) && size == 3, show([]size{s}, s => s.String())
+	assert !(!(Sized.Of(s) is Of(size) && (size == 3 || size == 4)))
+}
+
 func BenchmarkArea(b *testing.B) {
 	s := must(b, "circle 2")
 	for b.Loop() {
@@ -126,6 +145,7 @@ func ExampleParse() {
 ^--- PASS: TestArea
 ^    --- PASS: TestArea/circle_2
 ^--- PASS: TestOrder
+^--- PASS: TestSize
 ^--- PASS: TestSuite
 ^    --- PASS: FuzzParse/seed#2
 ^--- PASS: ExampleParse

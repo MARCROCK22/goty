@@ -664,7 +664,7 @@ func (a *assertion) call(x *ast.CallExpr) (code, []shownValue) {
 		// The method is for the variable, and not for a copy of it.
 		isMethod, a.skip = false, x.Fun
 		if a.isShown(fun.X) && !a.runs(fun.X) && !slices.Contains(a.had, a.oneLine(fun.X)) {
-			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X)))}
+			receiver = []shownValue{a.shown(fun.X, a.keep(fun.X, a.expr(fun.X).repeat()))}
 		}
 	default:
 		list[0] = fun.X
