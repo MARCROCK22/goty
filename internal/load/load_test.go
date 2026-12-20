@@ -3,6 +3,7 @@ package load
 import (
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -183,8 +184,12 @@ func TestCheck(t *testing.T) {
 		t.Errorf("errors in missing: %q", got)
 	}
 
-	if got, want := ps.Inputs(ps.Find(tr.path("main.go"))), []string{tr.dir, tr.path("a"), tr.path("b"), tr.path("dep")}; !slices.Equal(got, want) {
-		t.Errorf("inputs of main: %q, want %q", got, want)
+	want := []string{tr.dir, tr.path("a"), tr.path("b"), tr.path("dep")}
+	if got, ok := ps.Inputs(ps.Find(tr.path("main.go"))); !ok || !slices.Equal(got, want) {
+		t.Errorf("inputs of main: %q, %t, want %q", got, ok, want)
+	}
+	if got, ok := ps.Inputs(ps.Find(tr.path("missing/missing.go"))); ok {
+		t.Errorf("inputs of missing: %q, but nobody knows where example.com/none is", got)
 	}
 }
 
@@ -388,5 +393,75 @@ func TestNamesOfVariants(t *testing.T) {
 	}
 	if errs := tr.errors(ps, "user/user.go"); len(errs) != 1 {
 		t.Errorf("the errors of user after a change in the test of m are %q", errs)
+	}
+}
+
+// Two enums can want the same name, and the files that decide who has it may not be in what
+// is checked: all the platforms and the tests have to agree.
+func TestNamesInAllPlatforms(t *testing.T) {
+	tr := newTree(t, map[string]string{
+		"go.mod":                  "module example.com/m\n\ngo 1.27\n",
+		"ab.gty":                  "package m\n\nenum AB { C, D }\n",
+		"a_windows.gty":           "package m\n\nenum A { BC, X }\n",
+		"de_test.gty":             "package m\n\nenum D { EF }\n",
+		"de.gty":                  "package m\n\nenum DE { F }\n",
+		"shape.gty":               "package m\n\nenum Shape { Circle(r float64, area, size int), Empty }\n\nfunc (s Shape) Draw() {}\n",
+		"area_windows.gty":        "package m\n\nfunc (s Shape) Area() int { return 1 }\n",
+		"flags.go":                "package m\n\ntype Flags struct{ isShape bool }\n",
+		"other_test.go":           "package m\n\ntype Other interface{ isShape_() }\n\nfunc shapeDraw() {}\n",
+		"box.gty":                 "package m\n\nenum Box[T any] { Full(v T) }\n\nfunc (b Box[T]) Get(v T) T { return v }\n",
+		"box_darwin.gty":          "package m\n\nfunc (b Box[boxGet]) Or(v boxGet) boxGet { return v }\n",
+		"out/out.go":              "package out\n",
+		"out/level_test.gty":      "package out_test\n\nenum Level { Debug }\n",
+		"out/out_windows_test.go": "package out_test\n\nconst LevelDebug = 1\n",
+	})
+	want := []string{
+		"AB.C=ABC_", "AB.D=ABD", "A.BC=ABC", "A.X=AX", "D.EF=DEF", "DE.F=DEF_",
+		"Shape.Circle=ShapeCircle(R, Area_, Size)", "Shape.Empty=ShapeEmpty()", "Shape.isShape__", "Shape.Draw=shapeDraw_", "Shape.Area=shapeArea",
+		"Box.Full=BoxFull(V)", "Box.isBox", "Box.Get=boxGet_", "Box.Or=boxOr", "Level.Debug=LevelDebug_",
+	}
+	found := make(map[string]bool)
+	for _, system := range []string{"linux", "windows", "darwin"} {
+		tr.cfg.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOPROXY=off", "GOOS="+system, "CGO_ENABLED=0")
+		for _, tests := range []bool{false, true} {
+			ps := tr.load([]string{"./..."}, tests)
+			for _, p := range ps.list {
+				if p.standard || p.name == "main" {
+					continue
+				}
+				info := ps.Check(p)
+				for _, err := range info.Errors {
+					t.Errorf("%s, %s: %v", system, p.ID, err)
+				}
+				if info.Pkg == nil {
+					continue
+				}
+				scope := info.Pkg.Scope()
+				for _, name := range scope.Names() {
+					obj, _ := scope.Lookup(name).(*types.TypeName)
+					if obj == nil || types.EnumOf(obj.Type()) == nil {
+						continue
+					}
+					enum := types.EnumOf(obj.Type())
+					for _, v := range enum.Variants() {
+						text := v.String() + "=" + v.Obj().Name()
+						if enum.HasData() {
+							text += "(" + strings.Join(v.Fields(), ", ") + ")"
+						}
+						found[text] = true
+					}
+					if enum.HasData() {
+						found[name+"."+enum.Marker()] = true
+					}
+					for _, m := range enum.Methods() {
+						found[name+"."+m.Func().Name()+"="+m.Name()] = true
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, want) {
+		t.Errorf("the names are %q\nwant %q", got, want)
 	}
 }

@@ -211,69 +211,6 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	}
 }
 
-// declareVariants declares in the package the variants of its enums. It is for when the
-// names of everything else are there, because they take others: what is called
-// LevelDebug in the source has nothing to do with Level.Debug.
-func (check *Checker) declareVariants() {
-	for _, v := range check.variants {
-		name := v.enum.obj.name + v.Name()
-		for check.isTaken(v.enum, name) {
-			name += "_"
-		}
-		switch obj := v.obj.(type) {
-		case *Const:
-			obj.name = name
-		case *TypeName:
-			obj.name = name
-		}
-		check.declare(check.pkg.scope, nil, v.obj, nopos)
-	}
-	check.variants = nil
-}
-
-// isTaken reports whether the package has something called name, or is going to have it
-// with its tests or in another platform. The names that enum adds are the same in all of
-// those cases, so they count too, although what is checked does not have them.
-func (check *Checker) isTaken(enum *Enum, name string) bool {
-	return check.isDeclared(name) || check.conf.IsTaken != nil && check.conf.IsTaken(enum.obj.name, name)
-}
-
-// markerOf returns the name of the method that only the variants of enum have, which
-// nothing else of the package has.
-func (check *Checker) markerOf(enum *Enum) string {
-	if check.methodNames == nil { // those of the package, and the other markers
-		check.methodNames = make(map[string]bool)
-		for _, file := range check.files {
-			if check.inTest(file.Package) {
-				continue // the names in Go cannot depend on what not all have, and these clash with nothing
-			}
-			ast.Inspect(file, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.FuncDecl:
-					if n.Recv != nil {
-						check.methodNames[n.Name.Name] = true
-					}
-				case *ast.InterfaceType:
-					if n.Methods != nil {
-						for _, m := range n.Methods.List {
-							for _, name := range m.Names {
-								check.methodNames[name.Name] = true
-							}
-						}
-					}
-				}
-				return true
-			})
-		}
-	}
-	name := "is" + upperFirst(enum.obj.name)
-	for check.methodNames[name] {
-		name += "_"
-	}
-	check.methodNames[name] = true
-	return name
-}
-
 // nameInGoty returns, for the message of an error, how goty writes name if pkg has a variant
 // with that name in Go. Otherwise, it returns nothing.
 func (check *Checker) nameInGoty(pkg *Package, name string) string {
@@ -293,6 +230,22 @@ func (check *Checker) nameInGoty(pkg *Package, name string) string {
 		prefix = pkg.name + "."
 	}
 	return " (in goty, it is " + prefix + v.String() + ")"
+}
+
+// hiddenName returns the same as nameInGoty for a name without a package, which can also be
+// one that the file imports with a ".".
+func (check *Checker) hiddenName(name string) string {
+	for s := check.scope; s != nil; s = s.parent {
+		pkgName := check.dotImportMap[dotImportKey{s, name}]
+		if pkgName == nil {
+			continue
+		}
+		if v := VariantOf(s.elems[name]); v != nil {
+			check.usedPkgNames[pkgName] = true // that error is not that the import is not used
+			return " (in goty, it is " + v.String() + ")"
+		}
+	}
+	return check.nameInGoty(check.pkg, name)
 }
 
 // sourceName returns the name of obj, which the package declares, in the source: Level.Debug
@@ -494,7 +447,7 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 
 	iface := check.newInterface()
 	named.fromRHS = iface
-	enum.marker = check.markerOf(enum)
+	enum.marker = check.names.markers[enum.obj.name]
 
 	for i, v := range enum.variants {
 		types[i].fromRHS = check.variantStruct(v, smaps[i])
@@ -553,7 +506,13 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		return new(Struct)
 	}
 	var fields []*Var
-	names := check.fieldNames(v)
+	var params []string
+	for _, f := range v.decl.Params.List {
+		for _, name := range f.Names {
+			params = append(params, name.Name)
+		}
+	}
+	v.fields = check.names.fields(v, params)
 	for _, f := range v.decl.Params.List {
 		ftype := f.Type
 		if t, _ := ftype.(*ast.Ellipsis); t != nil {
@@ -563,7 +522,7 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		typ := check.varType(ftype)
 		typ = check.subst(ftype.Pos(), typ, smap, nil, check.context())
 		for _, name := range f.Names {
-			fld := NewField(name.Pos(), check.pkg, names[len(fields)], typ, false)
+			fld := NewField(name.Pos(), check.pkg, v.fields[len(fields)], typ, false)
 			check.recordDef(name, fld)
 			if !fld.Exported() {
 				check.errorf(name, BadDecl, "the name of the data of a variant must begin with a letter that has upper case: %s", name.Name)
@@ -578,32 +537,6 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		}
 	}
 	return &Struct{fields: fields} // NewStruct does not accept repeated names
-}
-
-// fieldNames returns the names in Go of the data of v: with their first letter in upper
-// case, and different from the others and from those of the methods of the enum.
-func (check *Checker) fieldNames(v *Variant) []string {
-	var params []string
-	for _, f := range v.decl.Params.List {
-		for _, name := range f.Names {
-			params = append(params, name.Name)
-		}
-	}
-	v.fields = make([]string, len(params))
-	taken := make(map[string]bool)
-	for _, isSame := range []bool{true, false} { // what has that name already, first
-		for i, name := range params {
-			field := upperFirst(name)
-			if (field == name) != isSame {
-				continue
-			}
-			for taken[field] || check.hasMethod(v.enum, field) {
-				field += "_"
-			}
-			v.fields[i], taken[field] = field, true
-		}
-	}
-	return v.fields
 }
 
 // enumMethod adds m, a method declared for an enum with data, to its type and
@@ -685,21 +618,6 @@ func (check *Checker) nameTParams(tparams *TypeParamList) {
 	}
 }
 
-// isDeclared reports whether the package, or one of its files, declares name. What a "." of a
-// test imports does not count, because IsTaken does not know it.
-func (check *Checker) isDeclared(name string) bool {
-	if check.pkg.scope.Lookup(name) != nil {
-		return true
-	}
-	for _, file := range check.pkg.scope.children {
-		if obj := file.Lookup(name); obj != nil {
-			_, isImport := obj.(*PkgName)
-			return isImport || !check.inTest(file.pos)
-		}
-	}
-	return false
-}
-
 // addEnumMethod adds the method m, whose signature has the type parameters of
 // the enum and no receiver, to the type of the enum and to those of its
 // variants.
@@ -732,25 +650,6 @@ func typeArgs(tparams *TypeParamList) []Type {
 		targs[i] = t
 	}
 	return targs
-}
-
-// nameEnumMethods gives the functions with the bodies of the methods of enums
-// names that the package does not use.
-func (check *Checker) nameEnumMethods() {
-	taken := make(map[string]bool)
-	for _, obj := range check.objList {
-		obj, _ := obj.(*TypeName)
-		if obj == nil || obj.enum == nil {
-			continue
-		}
-		for _, m := range obj.enum.methods {
-			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
-			for taken[m.name] || check.isTaken(obj.enum, m.name) {
-				m.name += "_"
-			}
-			taken[m.name] = true
-		}
-	}
 }
 
 // denotesEnum returns the enum that e, the operand of a selector, denotes, with

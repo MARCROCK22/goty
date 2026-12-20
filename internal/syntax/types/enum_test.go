@@ -233,6 +233,7 @@ func TestEnumDeclErrors(t *testing.T) {
 		{`enum E { A, b, A }`, `1:13: the name of a variant must begin with an upper case letter: B; 1:16: variant A of E redeclared; 1:10: 	other declaration of A`},
 		{`enum E { A }; const x = EA`, `1:25: undefined: EA (in goty, it is E.A)`},
 		{`enum E { A(x int) }; var x EA`, `1:28: undefined: EA (in goty, it is E.A)`},
+		{`enum E[T any] { A(x T) }; var x E[string] = E[int].A(1)`, `1:45: cannot use E[int].A(1) (value of interface type E[int]) as E[string] value in variable declaration: E[int] does not implement E[string] (its type arguments are others)`},
 		{`enum E { A(x int) }; func f(e E) { e.isE(); _ = E.isE }`, `1:38: e.isE undefined (type E has no field or method isE); 1:51: enum E has no variant isE`},
 		{`enum E string { A, B }`, `1:8: the type of an enum must be an integer type, not string`},
 		{`enum E nope { A, B }`, `1:8: undefined: nope`},

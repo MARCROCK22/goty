@@ -1,8 +1,10 @@
 package transpile
 
 import (
+	"cmp"
 	"fmt"
 	"go/token"
+	"go/version"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -81,23 +83,77 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos, what, advice string) (st
 	// file.
 	n = &typeNamer{l: l, pos: token.NoPos}
 	n.visit(t)
+	if n.params != nil && n.problem == "" {
+		if text, ok := l.genericAlias(t, n.params, pos); ok {
+			return text, nil
+		}
+	}
 	if n.hidden || n.problem != "" {
 		return "", &lowerError{pos, fmt.Sprintf("%s, %s: other declarations hide a name in it; %s", what, types.TypeString(t, types.RelativeTo(l.types.Pkg)), advice)}
 	}
-	return l.alias(n.text(t)), nil
+	return l.alias("", n.text(t)), nil
+}
+
+// genericAlias returns the code at pos for t, which has the type parameters params, with an
+// alias that has them too. It is for when something else hides a name of t there. ok is
+// false if that cannot be done.
+func (l *lowerer) genericAlias(t types.Type, params []*types.TypeParam, pos token.Pos) (text string, ok bool) {
+	if v := l.goVersion(); v != "" && version.Compare(v, "go1.24") < 0 {
+		return "", false
+	}
+	names := make([]string, len(params))
+	for i, p := range params {
+		if names[i] = p.Obj().Name(); l.lookup(names[i], pos) != p.Obj() {
+			return "", false
+		}
+	}
+	args := strings.Join(names, ", ")
+	visit := func() *typeNamer {
+		n := &typeNamer{l: l, pos: token.NoPos, tparams: names}
+		n.visit(t)
+		for _, p := range params {
+			n.visit(p.Constraint())
+		}
+		return n
+	}
+	n := visit()
+	if n.hidden { // by a type parameter, which has the name of a type in t
+		for i, j := 0, 1; i < len(names); j++ {
+			if name := "T" + strconv.Itoa(j); l.lookup(name, token.NoPos) == nil {
+				names[i] = name
+				i++
+			}
+		}
+		t, params = types.RenameTypeParams(t, params, names)
+		n = visit()
+	}
+	if n.hidden || n.problem != "" {
+		return "", false
+	}
+	list := make([]string, len(params))
+	for i, p := range params {
+		list[i] = names[i] + " " + n.text(p.Constraint())
+	}
+	return l.alias("["+strings.Join(list, ", ")+"]", n.text(t)) + "[" + args + "]", true
 }
 
 // alias returns the name of a type that the translation declares at the end of the file, where
-// text, the code for another one, has the meaning that it needs.
-func (l *lowerer) alias(text string) string {
+// text, the code for another one, has the meaning that it needs. tparams are the type
+// parameters of the declaration, if it has some.
+func (l *lowerer) alias(tparams, text string) string {
 	for _, a := range l.aliases {
-		if name, ok := strings.CutSuffix(a, " = "+text); ok {
+		if name, ok := strings.CutSuffix(a, tparams+" = "+text); ok && !strings.HasSuffix(name, "]") {
 			return strings.TrimPrefix(name, "type ")
 		}
 	}
 	name := l.aliasName()
-	l.aliases = append(l.aliases, "type "+name+" = "+text)
+	l.aliases = append(l.aliases, "type "+name+tparams+" = "+text)
 	return name
+}
+
+// goVersion returns the version of Go of the file, or "" for the last one.
+func (l *lowerer) goVersion() string {
+	return cmp.Or(l.types.Info.FileVersions[l.AST], l.types.Pkg.GoVersion())
 }
 
 // aliasName returns a name for a type that the translation declares. It has that of
@@ -128,12 +184,13 @@ const invalidType = "invalid type"
 // A typeNamer looks at the names in a type.
 type typeNamer struct {
 	l       *lowerer
-	pos     token.Pos // where the type goes; token.NoPos is the top level of the file
-	tparams []string  // type parameters that the type can have there, whatever they mean at pos
-	hidden  bool      // some name has another meaning at pos
-	problem string    // why the type has no name, if it does not
-	long    bool      // the type has a literal that takes several lines in the code
-	source  bool      // the code is of goty, where the variants of enums are not types
+	pos     token.Pos          // where the type goes; token.NoPos is the top level of the file
+	tparams []string           // type parameters that the type can have there, whatever they mean at pos
+	hidden  bool               // some name has another meaning at pos
+	params  []*types.TypeParam // those in the type
+	problem string             // why the type has no name, if it does not
+	long    bool               // the type has a literal that takes several lines in the code
+	source  bool               // the code is of goty, where the variants of enums are not types
 }
 
 func (n *typeNamer) visit(t types.Type) {
@@ -158,6 +215,9 @@ func (n *typeNamer) visit(t types.Type) {
 		n.object(t.Obj())
 		n.list(t.TypeArgs())
 	case *types.TypeParam:
+		if !slices.Contains(n.params, t) {
+			n.params = append(n.params, t)
+		}
 		n.object(t.Obj())
 	case *types.Pointer:
 		n.visit(t.Elem())

@@ -248,7 +248,9 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 			r.Values = src.ValueUses(t.fset, &info.Types)
 		}
 		results[path] = r
-		cache.put(src, r, pkgs.Inputs(p))
+		if dirs, ok := pkgs.Inputs(p); ok {
+			cache.put(src, r, dirs)
+		}
 	}
 	return nil
 }
@@ -442,18 +444,8 @@ func (c *typeCache) hashDir(dir string) string {
 func hashDir(dir string) string {
 	h := sha256.New()
 	entries, _ := os.ReadDir(dir)
-	names := make(map[string]bool)
-	for _, e := range entries {
-		names[e.Name()] = true
-	}
 	for _, e := range entries {
 		if name := e.Name(); isSourceName(name) || cExts[filepath.Ext(name)] {
-			if strings.HasSuffix(name, ".go") && slices.ContainsFunc(gotyfile.Names(name), func(name string) bool { return names[name] }) {
-				text, _ := os.ReadFile(filepath.Join(dir, name))
-				if transpile.IsExport(name, text) {
-					continue // the types come from the .gty file
-				}
-			}
 			io.WriteString(h, name+"\x00")
 			hashFile(h, filepath.Join(dir, name))
 		}

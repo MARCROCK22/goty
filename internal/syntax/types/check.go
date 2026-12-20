@@ -179,7 +179,7 @@ type Checker struct {
 
 	errors        int                           // goty: how many were reported
 	variants      []*Variant                    // goty: those without a name in Go yet
-	methodNames   map[string]bool               // goty: those that no enum can have as its marker
+	names         *enumNames                    // goty: those of the enums in Go
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
 	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
 	keepVars      bool                          // goty: the scopes that the next expression opens go on after it: see is.go

@@ -228,7 +228,8 @@ fmt.Println(tmp1, tmp2, h())
 - The type of a variable is written as the file would write it, adding the import
   of a package if it is missing. If a local declaration hides a name that the type
   needs, the file gets an alias at its end (`type tmpType1_shapes = *Square`, in
-  `shapes.gty`).
+  `shapes.gty`). If the type has type parameters of the function, the alias has them too, which
+  needs `go 1.24` or later in go.mod.
 - `tmp1`, `tmp2`... skip the names that the file uses. So do the imports and the aliases that a
   file gets with those that anything in the package has, in any of its files: if it declares
   `fmt`, the import is `tmpPkg1 "fmt"`.
@@ -1355,13 +1356,17 @@ type LevelDebug struct{ since time.Time } // has nothing to do with Level.Debug
   tests and the files for other platforms count too, so that the name is the same in all
   of them. What the package declares never has another name because of goty.
 - The same goes for the fields: in `Pair(a int, A int)` they are `A_` and `A`. And for
-  `isShape`, if a type of the package has a method with that name.
+  `isShape`, if a type of the package has a method or a field with that name.
+- The files that count are those of the directory, also for `goty run main.gty`.
 - A local variable, a parameter or a type of a function can have any of these names too. There,
   the translation writes the value, `Level(0)`, or [another name for the type](#translation).
 - A value whose type is `ShapeCircle`, which only a function in a `.go` file can give, has in
   goty what it has in Go: its fields and its methods.
 - A file that imports with a `.` a package that declares `Level` cannot declare
   `LevelDebug`: go does not let the package have both.
+- The editor does not rename something to a name that a variant has in Go at that moment, such as
+  `LevelInfo`. Written by hand, it can have it. And some messages of `go vet`, such as those
+  about copies of a mutex, name the types of the translation.
 
 ### Errors
 
@@ -1382,10 +1387,11 @@ Besides those of Go for what is in the declaration:
 | `a method of E, an enum with data, cannot have a pointer as receiver`, `... must be in a .gty file`, `a method M of E cannot be in a test file: ...` | |
 | `enum E has no variant V` | |
 | `undefined: EV (in goty, it is E.V)` | The name that a variant has in Go. |
-| `T does not implement E (it is not one of its variants)` | For an enum with data. |
+| `T does not implement E (it is not one of its variants)`, `... (its type arguments are others)` | For an enum with data. |
 | `E.V needs its data: E.V(x, y)`, `E.V has no data: write it without ()`, `wrong number of data for E.V: ...` | |
 | `E.V is not a type` | |
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
+| `cannot name the type of this variant, T: ...; declare a type alias for it, or rename what hides it` | The translation needs a type with names that the file cannot write. |
 | `unknown attribute x: an enum can have flag, json`, `unknown attribute x: a variant can have json` | |
 | `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json`, and one for its variants. |
 | `the attribute flag has no value`, `the attribute json of an enum has no value: its variants can have one` | In `@[flag: 1]`. |

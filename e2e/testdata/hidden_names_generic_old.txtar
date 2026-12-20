@@ -1,0 +1,18 @@
+# Before Go 1.24, an alias could not have type parameters.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.23
+-- main.gty --
+package main
+
+enum Box[T any] { Full(v T), None }
+
+func get[T any](b Box[T], BoxFull T) T { return match b { Full(v) => v, None => BoxFull } }
+
+func main() { println(get(Box.Full(2), 3)) }
+-- want/stderr --
+# example.com/m
+./main.gty:5:59: cannot name the type of this variant, BoxFull[T]: other declarations hide a name in it; declare a type alias for it, or rename what hides it

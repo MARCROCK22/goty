@@ -835,7 +835,7 @@ func (l *lowerer) builtin(name string, pos token.Pos) string {
 		return "0 != 0"
 	case "bool":
 		if l.lookup(name, token.NoPos) == types.Universe.Lookup(name) {
-			return l.alias(name)
+			return l.alias("", name)
 		}
 	}
 	l.problem(&lowerError{pos, "the translation needs the predeclared " + name + ", which has another meaning here: rename what hides it"})

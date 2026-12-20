@@ -614,7 +614,11 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 		text = tr.sourceNames(text)
 		if w.variants != nil && !w.names {
 			var ok bool
-			if text, ok = w.variants(tr).inSource(text); !ok {
+			hides := func(name string) bool {
+				at, _, _ := tr.m.SrcRange(tr.out.offset(r.Start, w.enc), tr.out.offset(r.End, w.enc))
+				return tr.usesName(at, name)
+			}
+			if text, ok = w.variants(tr).inSource(text, hides); !ok {
 				w.inexact = true
 			}
 		}
