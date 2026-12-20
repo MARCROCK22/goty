@@ -411,3 +411,30 @@ func fails(id int) (float64, error) {
 	}
 	return 0, nil
 }
+
+func level(id int) (Level, error)
+
+func not(id int) (bool, error) {
+	tmp1, err := level(id)
+	if err != nil {
+		return false, err
+	}
+	tmp2, err := level(1)
+	if err != nil {
+		return false, err
+	}
+	tmp3, err := level(2)
+	if err != nil {
+		return false, err
+	}
+	fmt.Println(!(tmp1 == LevelDebug), (tmp2 == LevelInfo), tmp3)
+	tmp4, err := level(id)
+	if err != nil {
+		return false, err
+	}
+	tmp5, err := level(3)
+	if err != nil {
+		return false, err
+	}
+	return !(tmp4 == LevelDebug) == (tmp5 == LevelDebug), nil
+}

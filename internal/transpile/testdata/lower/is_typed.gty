@@ -146,3 +146,10 @@ func fails(id int) (float64, error) {
 	}
 	return 0, nil
 }
+
+func level(id int) (Level, error)
+
+func not(id int) (bool, error) {
+	fmt.Println(!(level(id)? is Debug), (level(1)? is Info), level(2)?)
+	return !(level(id)? is Debug) == (level(3)? is Debug), nil
+}

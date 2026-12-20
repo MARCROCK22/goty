@@ -243,10 +243,13 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 			return l.define(x, l.expr(x))
 		}
 	case *ast.IsExpr:
-		if l.isComparison(x) {
+		switch {
+		case !l.isComparison(x):
+			return l.expr(x)
+		case x == e:
 			return l.comparison(x, l.evaluate(x.X))
 		}
-		return l.expr(x)
+		// Its parentheses are necessary: !(level is Low).
 	case *ast.BinaryExpr:
 		if l.binds(x) {
 			return l.expr(x)

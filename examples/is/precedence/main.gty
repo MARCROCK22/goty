@@ -64,7 +64,7 @@ func (p *parser) operand() (float64, error) {
 
 func tokens(text string) ([]Token, error) {
 	var list []Token
-	for _, word := range strings.Fields(text) {
+	for word := range strings.FieldsSeq(text) {
 		list = append(list, match word {
 			"("                => Token.Open,
 			")"                => Token.Close,
