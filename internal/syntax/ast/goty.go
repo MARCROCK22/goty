@@ -53,6 +53,19 @@ type CoalesceExpr struct {
 	Y     Expr
 }
 
+// An IsExpr node represents a condition that asks whether a value is of a variant of
+// an enum:
+//
+//	X is Pattern
+//
+// The pattern is like those of an Arm, so it can have variables. They are where the
+// condition holds: at the right of an && after it, and in what runs if it is true.
+type IsExpr struct {
+	X       Expr
+	Is      token.Pos // position of "is"
+	Pattern Expr      // *BadExpr if it is missing
+}
+
 // A Default is the value of a parameter in the calls that do not say it, or of a
 // field in the composite literals that do not:
 //
@@ -260,6 +273,7 @@ func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
+func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 
 func (d *EnumDecl) Pos() token.Pos  { return d.Enum }
 func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
@@ -284,6 +298,7 @@ func (x *TryExpr) End() token.Pos {
 	return x.Question + 1
 }
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
+func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
 func (d *EnumDecl) End() token.Pos {
 	switch n := len(d.Variants); {
 	case d.Rbrace.IsValid():
@@ -344,6 +359,7 @@ func (*LambdaExpr) exprNode() {}
 func (*StringExpr) exprNode() {}
 
 func (*CoalesceExpr) exprNode() {}
+func (*IsExpr) exprNode()       {}
 
 func (*EnumDecl) declNode() {}
 
@@ -406,6 +422,10 @@ func walkGoty(v Visitor, node Node) bool {
 	case *CoalesceExpr:
 		Walk(v, n.X)
 		Walk(v, n.Y)
+
+	case *IsExpr:
+		Walk(v, n.X)
+		Walk(v, n.Pattern)
 
 	case *EnumDecl:
 		if n.Doc != nil {

@@ -1,0 +1,26 @@
+# is, in files that import "C".
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+// static int twice(int x) { return 2 * x; }
+import "C"
+import "fmt"
+
+enum Shape { Side(n C.int), Circle(r float64), Empty }
+
+func main() {
+	s := Shape.Side(C.twice(2))
+	if s is Side(n) && C.twice(n) == 8 {
+		fmt.Println("side", n)
+	}
+	fmt.Println(s is Circle(r) && r > 1, s is Side(4))
+}
+-- want/stdout --
+side 4
+false true

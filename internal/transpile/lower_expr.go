@@ -49,6 +49,14 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.lambda(e)
 	case *ast.StringExpr:
 		return l.stringExpr(e)
+	case *ast.IsExpr:
+		if l.isComparison(e) {
+			return l.comparison(e, l.expr(e.X))
+		}
+		if l.closures || l.mode == reference {
+			return l.closure(e)
+		}
+		return l.asked(e)
 	case *ast.CallExpr:
 		if l.isReordered(e) {
 			return l.reorderedCall(e)
@@ -58,11 +66,21 @@ func (l *lowerer) expr(e ast.Expr) code {
 		if l.chainOf(x) != nil {
 			return l.expr(x)
 		}
-		switch x.(type) {
+		switch x := x.(type) {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr:
 			return l.expr(x)
+		case *ast.IsExpr, *ast.BinaryExpr:
+			if l.asserts(x) || l.binds(x) {
+				return l.expr(x)
+			}
 		}
 	case *ast.BinaryExpr:
+		if l.binds(e) {
+			if l.closures || l.mode == reference {
+				return l.closure(e)
+			}
+			return l.asked(e)
+		}
 		if isLogical(e) && l.hoists[e.Y] && !l.closures {
 			return l.logical(e)
 		}
@@ -224,7 +242,18 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		if x.Op == token.ARROW {
 			return l.define(x, l.expr(x))
 		}
+	case *ast.IsExpr:
+		switch {
+		case !l.isComparison(x):
+			return l.expr(x)
+		case x == e:
+			return l.comparison(x, l.evaluate(x.X))
+		}
+		// Its parentheses are necessary: !(level is Low).
 	case *ast.BinaryExpr:
+		if l.binds(x) {
+			return l.expr(x)
+		}
 		if isLogical(x) && l.ordered(x.Y) {
 			if l.hoists[x.Y] {
 				return l.logical(x)
@@ -271,6 +300,9 @@ func contains(e ast.Expr, isCall func(*ast.CallExpr) bool) bool {
 			return false
 		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr:
 			found = true
+		case *ast.IsExpr: // its pattern has no calls
+			found = found || contains(n.X, isCall)
+			return false
 		case *ast.CallExpr:
 			found = found || isCall(n)
 		case *ast.UnaryExpr:
@@ -479,6 +511,8 @@ func (l *lowerer) closure(e ast.Expr) code {
 				l.markAt(e.Pos())
 			}
 			l.branches(e, sink{use: giveBack, returns: true, typ: l.placeOf(e)})
+		case *ast.IsExpr, *ast.BinaryExpr:
+			giveBack(e, l.asked(e))
 		case *ast.TryExpr:
 			if results, ok := l.tryResults(e); ok && len(results) == 0 {
 				l.tryStmt(e)
@@ -494,23 +528,49 @@ func (l *lowerer) closure(e ast.Expr) code {
 // ifChain writes the if statement for e. inBlock tells whether the statement is
 // alone in a block.
 func (l *lowerer) ifChain(e *ast.IfExpr, to sink, inBlock bool) {
+	next, chain := e.Else.(*ast.IfExpr)
+	if chain && l.takesMore(next.Init, next.Cond, true, l.headerHoists(next.Init, next.Cond)) {
+		chain = false
+	}
+	otherwise := func() {
+		switch x := e.Else.(type) {
+		case *ast.Branch:
+			l.branch(x, to)
+		case *ast.IfExpr:
+			if !chain {
+				l.gen("{ ", x.Pos())
+				l.ifChain(x, to, true)
+				l.gen(" }", x.End())
+			} else {
+				l.ifChain(x, to, false)
+			}
+		default: // it is missing
+			l.fail(e)
+		}
+	}
+	if l.testsIs(e.Cond, true) {
+		then := func() {
+			b := e.Then
+			l.markAt(b.Lbrace + 1)
+			l.comments(b.Lbrace+1, b.X.Pos())
+			l.store(b.X, to)
+			l.between(b.X.End(), max(b.X.End(), b.Rbrace))
+		}
+		c := &ifCode{pos: e.If, init: e.Init, cond: e.Cond, then: then, leaves: to.returns, otherwise: otherwise, chain: chain, from: e.Then.End(), to: e.Else.Pos()}
+		if b, ok := e.Else.(*ast.Branch); ok && !l.hoists[b.X] {
+			c.flat = func() {
+				l.comments(b.Lbrace+1, b.X.Pos())
+				l.store(b.X, to)
+				l.between(b.X.End(), max(b.X.End(), b.Rbrace))
+			}
+		}
+		l.ifHolds(c, inBlock)
+		return
+	}
 	closing := l.ifHeader(e.If, e.Init, e.Cond, e.Then.Lbrace, inBlock)
 	l.branch(e.Then, to)
 	l.copy(e.Then.End(), e.Else.Pos())
-	switch x := e.Else.(type) {
-	case *ast.Branch:
-		l.branch(x, to)
-	case *ast.IfExpr:
-		if l.headerHoists(x.Init, x.Cond) {
-			l.gen("{ ", x.Pos())
-			l.ifChain(x, to, true)
-			l.gen(" }", x.End())
-		} else {
-			l.ifChain(x, to, false)
-		}
-	default: // it is missing
-		l.fail(e)
-	}
+	otherwise()
 	l.gen(closing, e.End())
 }
 
@@ -586,6 +646,9 @@ func (l *lowerer) condAfter(e ast.Expr, before []ast.Expr) code {
 	if c, ok := l.inlineChain(e, before); ok {
 		return c
 	}
+	if l.binds(e) {
+		return l.expr(e)
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		c := l.condAfter(x.X, before)
@@ -649,7 +712,7 @@ func (l *lowerer) isRepeated(e ast.Expr, before []ast.Expr) bool {
 // itself, and what sets that variable, which is false, to a value. It is bool if
 // the types are not known.
 func (l *lowerer) condType(e ast.Expr) (text string, typ types.Type, set func(name string, v ast.Expr, c code)) {
-	if t := l.placeOf(e); t != nil && !types.Identical(t, types.Typ[types.Bool]) && !types.IsInterface(t) {
+	if t := l.placeOf(e); t != nil && !types.Identical(t, types.Typ[types.Bool]) && (isTypeParam(t) || !types.IsInterface(t)) {
 		if text, err := l.typeText(t, e.Pos(), "", ""); err == nil && text != "" {
 			return text, t, func(name string, v ast.Expr, c code) {
 				l.gen(name+" = ", v.Pos())
@@ -684,6 +747,9 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.ParenExpr:
+			return false
+		case *ast.IsExpr:
+			ast.Inspect(n.X, visit)
 			return false
 		case *ast.TryExpr:
 			return n.Chain != nil && l.mode == Editor // with an error, its code can be n.X: see unguarded

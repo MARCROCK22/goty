@@ -1443,6 +1443,173 @@ the data of another one, and the code action "Add the missing cases" adds an arm
 each value that is missing, such as `Some(Rect(_, _))`: an empty block in a statement,
 or a call of `panic("unimplemented")`.
 
+## `is`
+
+```go
+if shape is Circle(r) && r > 10 {
+	fmt.Println("a big circle of", r)
+} else if shape is Empty {
+	fmt.Println("nothing")
+}
+
+for list is Node(value, next) {
+	sum += value
+	list = *next
+}
+
+ready := state is Done || state is Failed
+found := find(id)? is Some(user) && user.Active
+```
+
+`x is Circle` is true if `x`, whose type is an enum, is that variant, and
+`x is Circle(1)` if its data have those patterns too. The variables of the pattern are in
+the code that only runs if it is true.
+
+### Syntax
+
+```ebnf
+IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
+```
+
+- `Variant` and `Data` are those of the [patterns of `match`](#patterns), with the same
+  rules: `x is Level.Warn`, `x is Some(Rect(_, h))`, `x is Circle(r float64)`.
+- `is` has the precedence of a comparison: `a + b is Some(1) && c` is
+  `((a + b) is Some(1)) && c`, and `!x is Circle` is `(!x) is Circle`, so what somebody
+  wants to write is `!(x is Circle)`.
+  In the same way, `p ?? x is None` is `(p ?? x) is None`, because
+  [`??`](#syntax-2) goes before a comparison.
+- `is` is not a keyword. After an operand nothing in Go begins with a name, so it is the
+  operator there, and a name in any other place: `is := is is Is`. In
+  `type T[P is] struct{}` it is the constraint of a type parameter, as in Go.
+- The variant begins on the line of `is`.
+- After the `?` of a call, `is` before a name is the operator, and not the
+  [context](#syntax-1) of the `?`: `find(id)? is Some(user)`.
+- `goty fmt` removes the parentheses of a whole condition, as in `if (x is Circle) {`, as
+  it does in Go.
+
+### Type and value
+
+- The left operand is of an enum, which has data or not. It is evaluated once, before
+  everything that is after the `is`.
+- The right one is a variant. To compare with anything else, such as `nil`, a constant or a
+  variable, there is `==`.
+- The result is an untyped boolean, as that of a comparison. It is not a constant.
+- A value that is not one of the variants, as `Level(7)` or a `nil` `Shape` can be, is none
+  of them: the result is false, and nothing panics.
+
+The variables of a pattern are where the condition holds:
+
+| Code | Where the variables are |
+|---|---|
+| `x is Circle(r) && a` | in `a`, and where the whole condition holds |
+| `if c { ... }`, `if c { v } else { w }` | in the first block or value |
+| `for c { ... }`, `for init; c; post { ... }` | in the body |
+| `P if c => ...` | in the arm |
+
+- They are nowhere else, because the condition does not have to hold there: not in the
+  `else`, in the last statement of the header of a `for`, in a `case` of a `switch` without a
+  value, nor outside of a `!`, an `||`, a `==` or a call. In `!(x is Circle(r) && r > 1)`, `r`
+  is only in the parentheses.
+- Each `is` can hide the variables of the ones before it, as a block inside of another:
+  `o is Some(v) && v is Some(v)`. The block of the statement can declare them again.
+- They must be used, as any variable of Go: `x is Circle`, or `x is Circle(_)`, if not.
+
+### Translation
+
+A variant without data is a comparison, and the others are a type assertion, in the
+header of an `if` statement if there is one:
+
+```go
+if shape is Circle(r) && debug {
+	fmt.Println(r)
+} else if shape is Empty {
+	fmt.Println("nothing")
+}
+```
+```go
+if tmp1, ok := shape.(ShapeCircle); ok && debug {
+	r := tmp1.R
+	fmt.Println(r)
+} else if shape == (ShapeEmpty{}) {
+	fmt.Println("nothing")
+}
+```
+
+- The conditions that use the variables, a pattern in another one and the `is` after the
+  first one are in `if` statements inside. If there is an `else` then, what says that all
+  of them were true is a variable, unless the block leaves the function or the loop:
+
+```go
+if shape is Rect(w, h) && w > h {
+	fmt.Println("wide")
+} else {
+	fmt.Println("no")
+}
+```
+```go
+tmp1 := false
+if tmp2, ok := shape.(ShapeRect); ok {
+	w, h := tmp2.W, tmp2.H
+	if w > h {
+		tmp1 = true
+		fmt.Println("wide")
+	}
+}
+if !tmp1 {
+	fmt.Println("no")
+}
+```
+
+- So is the body of a `for` whose condition has variables:
+
+```go
+for list is Node(value, next) && value > 0 {
+	list = *next
+}
+```
+```go
+for {
+	if tmp1, ok := list.(ListNode); ok {
+		value, next := tmp1.Value, tmp1.Next
+		if value > 0 {
+			list = *next
+			continue
+		}
+	}
+	break
+}
+```
+
+- In any other place, the value is in a variable: `_, tmp1 := shape.(ShapeCircle)`, or one
+  that such `if` statements store it in. It moves out of its statement as
+  [any other expression of goty](#order) does.
+
+### Errors
+
+Besides those of Go for what is in it, and those of the
+[patterns of `match`](#errors-7):
+
+| Error | When |
+|---|---|
+| `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
+| `x (variable of type int) is not of an enum, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Circle`. |
+| `a variant of E must come after is: to compare with nil, use ==` | |
+| `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
+| `declared and not used: r`, `undefined: r` | The variable is used where the condition may not hold, or nowhere. |
+
+### Coverage
+
+With `-cover`, `is` is not a block, as the operands of `&&` are not in Go. The blocks of the
+statement that it is in are those of the source, also if the translation has more.
+
+### Debugger and editor
+
+A step goes from the condition to the block that runs, as in Go. The variables of the pattern
+are among the local variables there.
+
+In the editor, completion offers the variants of the enum after `is`, and those of the data
+in their place, with variables for what they have.
+
 ## Lambdas
 
 ```go
@@ -1763,6 +1930,7 @@ place for them, and so does the editor when it formats a `.gty` file:
 | | `Rect(w, h) => w * h` | `Rect(w, h float64) => w * h` |
 | | `Some(Rect(w, _)) => w` | `Some(Rect(w float64, _)) => w` |
 | | `n if n > 2 => n` | `(n int) if n > 2 => n` |
+| | `if s is Circle(r) && r > 2 {` | `if s is Circle(r float64) && r > 2 {` |
 | Variable with the value of an `if` or a `match` | `x := if c { 1 } else { 2 }` | `var x int = if c { 1 } else { 2 }` |
 | | `var s = match l { ... }` | `var s string = match l { ... }` |
 | Type arguments of an enum | `Option.Some(1)` | `Option[int].Some(1)` |

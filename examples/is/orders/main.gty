@@ -1,0 +1,82 @@
+// Orders looks inside of several enums at once: an order that may not be there, with a
+// state that has data.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+enum Option[T any] { Some(value T); None }
+
+enum State {
+	Waiting
+	Sent(on time.Time, by string)
+	Returned(reason string)
+}
+
+type Order struct {
+	ID    int
+	State State
+}
+
+var first = time.Date(2026, time.March, 2, 10, 0, 0, 0, time.UTC)
+
+var orders = map[int]Order{
+	1: {1, State.Waiting},
+	2: {2, State.Sent(first, "post")},
+	3: {3, State.Sent(first.AddDate(0, 0, 9), "bike")},
+	4: {4, State.Returned("broken")},
+}
+
+func find(id int) (Option[Order], error) {
+	if id < 0 {
+		return Option[Order].None, errors.New("an order has a positive number")
+	}
+	order, ok := orders[id]
+	return if ok { Option[Order].Some(order) } else { Option[Order].None }, nil
+}
+
+func status(id int, today time.Time) (string, error) {
+	if find(id)? is None {
+		return "there is no such order", nil
+	}
+	state := orders[id].State
+	if state is Sent(on time.Time, by string) && today.After(on) {
+		return $"sent by {by} {today.Sub(on).Hours() / 24:.0f} days ago", nil
+	}
+	return if state is Returned("broken") { "we will send another one" } else { "wait a little" }, nil
+}
+
+// late returns the orders that have to leave before others.
+func late(ids ...int) (late []int, err error) {
+	for _, id := range ids {
+		// The ? returns the error, and the is looks at the value.
+		if find(id)? is Some(order Order) && order.State is Waiting && order.ID < 10 {
+			late = append(late, order.ID)
+		}
+	}
+	return late, nil
+}
+
+func main() {
+	today := first.AddDate(0, 0, 5)
+	for _, id := range []int{1, 2, 3, 4, 5, -1} {
+		text, err := status(id, today)
+		fmt.Println(id, text, err)
+	}
+
+	fmt.Println(late(4, 1, 7, 2))
+	fmt.Println(late(1, -2))
+}
+
+// Output:
+// 1 wait a little <nil>
+// 2 sent by post 5 days ago <nil>
+// 3 wait a little <nil>
+// 4 we will send another one <nil>
+// 5 there is no such order <nil>
+// -1  an order has a positive number
+// [1] <nil>
+// [] an order has a positive number

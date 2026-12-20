@@ -1,0 +1,31 @@
+# go vet does not see code after what always leaves a loop.
+goty vet .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Option[T any] { Some(value T), None }
+
+func a(x Option[int]) {
+	for x is Some(v) { panic(v) }
+}
+
+func b(x Option[int], c bool) int {
+	for x is Some(v) && v > 1 {
+		if c { return v } else { panic("x") }
+	}
+	for x is Some(v) {
+		switch v { case 1: return 1; default: return 2 }
+	}
+	for x is Some(v) {
+		for { c = v > 2 }
+	}
+	for x is Some(v) && v > 3 {
+		if c { break }
+		return v
+	}
+	return 0
+}

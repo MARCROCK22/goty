@@ -808,7 +808,8 @@ func (p *printer) binaryExpr(x *ast.BinaryExpr, prec1, cutoff, depth int) {
 }
 
 func isBinary(expr ast.Expr) bool {
-	if _, ok := expr.(*ast.CoalesceExpr); ok { // goty:
+	switch expr.(type) { // goty:
+	case *ast.CoalesceExpr, *ast.IsExpr:
 		return true
 	}
 	_, ok := expr.(*ast.BinaryExpr)
@@ -909,6 +910,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 
 	case *ast.CoalesceExpr: // goty:
 		p.coalesceExpr(x, prec1, depth)
+
+	case *ast.IsExpr: // goty:
+		p.isExpr(x, prec1, depth)
 
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {

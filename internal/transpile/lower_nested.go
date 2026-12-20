@@ -513,6 +513,9 @@ func (m *matcher) then(d *decision) {
 // not go back to the value for each pattern.
 func (m *matcher) at(p *place, pos token.Pos) code {
 	l := m.l
+	if p.of == nil && m.v == nil {
+		return m.x // only once: see hold
+	}
 	if p.of == nil {
 		v := m.v.repeat()
 		if l.mode == Editor {
@@ -583,7 +586,7 @@ func (m *matcher) armIf(rows []*row, last bool) {
 func (m *matcher) condition(t test) {
 	l := m.l
 	v := m.at(t.at, t.Pos())
-	if isBoolean(t.at.typ) && l.mode != Editor {
+	if isBoolean(t.at.typ) && types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor {
 		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
 			if !constant.BoolVal(tv.Value) {
 				l.gen("!", t.Pos())
@@ -634,6 +637,9 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			l.gen(and, t.Pos())
 			and = " && "
 			m.condition(t)
+		}
+		if next.tests == nil && m.and != nil {
+			m.and()
 		}
 		l.gen(" { ", pos)
 		r = &next

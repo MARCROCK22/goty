@@ -94,6 +94,15 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
   algebra.
 - [door](match/door/main.gty): a state machine, which looks at two values at once.
 
+## `is`
+
+- [shapes](is/shapes/main.gty): questions about one variant, where a `match` would need an
+  arm for the others.
+- [orders](is/orders/main.gty): an enum in a struct in another enum, and a call that can fail.
+- [list](is/list/main.gty): loops that go on while a value is a variant.
+- [precedence](is/precedence/main.gty): a parser of arithmetic, which asks what the next
+  token is.
+
 ## Lambdas
 
 - [sorting](lambdas/sorting/main.gty): with the functions of `slices` and `strings`.

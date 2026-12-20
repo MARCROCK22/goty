@@ -165,6 +165,7 @@ type Checker struct {
 	errors        int                           // goty: how many were reported
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
 	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
+	keepVars      bool                          // goty: the scopes that the next expression opens go on after it: see is.go
 
 	// goty: the expressions whose type depends on where they are.
 	openExprs    map[ast.Expr]*openExpr

@@ -200,6 +200,53 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 	return &ast.CoalesceExpr{X: x, OpPos: pos, Y: p.parseBinaryExpr(nil, coalescePrec)}
 }
 
+// isIs reports whether the current token is the operator "is", which is a name for
+// go/token. After an operand, nothing in Go begins with a name, but for the
+// constraint of a type parameter: see noIs.
+func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && p.canBeIs() }
+
+// canBeIs reports whether "is" can be an operator here.
+func (p *parser) canBeIs() bool { return p.noIs == 0 || p.noIs != p.exprLev }
+
+// startsIs reports whether the current token, where an expression can begin too, is the
+// operator "is": there is a name after it, on the same line.
+func (p *parser) startsIs() bool {
+	if p.isIs() {
+		for tok := range p.ahead {
+			return tok == token.IDENT
+		}
+	}
+	return false
+}
+
+// isPrec is the precedence of "is", that of the comparisons.
+const isPrec = 3
+
+// parseIs parses what follows x, the left operand of "is":
+//
+//	"is" Pattern
+//
+// The pattern is that of a variant of an enum.
+func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
+	if p.trace {
+		defer un(trace(p, "Is"))
+	}
+
+	p.goty = true
+	e := &ast.IsExpr{X: x, Is: p.pos}
+	p.next()
+	switch variant := p.look(); {
+	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
+		p.errorExpected(p.pos, "variant of an enum after is")
+		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
+	case variant.variant() != notTyped:
+		e.Pattern = p.parseVariantPattern()
+	default:
+		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
+	}
+	return e
+}
+
 // endChains says to the TryExprs in x that have a selector after them that they
 // skip up to the end of x.
 func endChains(chains []*ast.TryExpr, x ast.Expr) {
@@ -229,7 +276,8 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 //
 // The expression is the context. It begins with a name, a literal, "func" or
 // "if", so that anything else after the "?" goes on with the expression that
-// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i].
+// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i]. The operator "is"
+// does too, as in f()? is Circle: see startsIs.
 //
 // What begins with "func" is a function literal. The conversion func() string(x)
 // cannot be there, because go/printer writes it as (func() string)(x), which would go
@@ -248,7 +296,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 			p.error(t.Question, "? must come after a function call, or before a selector")
 		}
 	}
-	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() {
+	if (p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString()) && !p.startsIs() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")
@@ -294,9 +342,18 @@ func (p *parser) isArrow() bool { return p.tok == token.ILLEGAL && p.lit == "=>"
 //	match *p {
 //
 // it looks for the arms.
+//
+// In match is Circle, it is a variable.
 func (p *parser) startsMatch() bool {
 	if p.lit != "match" {
 		return false
+	}
+	if l := p.look(); p.canBeIs() {
+		if l.next(); l.tok == token.IDENT && l.lit == "is" {
+			if l.next(); l.tok == token.IDENT {
+				return false
+			}
+		}
 	}
 	for tok, lit := range p.ahead {
 		switch {

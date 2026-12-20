@@ -111,6 +111,15 @@ suite('goty', () => {
 			['next *server = nil at struct { x int = ', 'depth', 'variable.other.go'],
 			['next *server = nil at struct { x int = depth; ', 'y', 'variable.other.property.go'],
 			['next *server = nil at struct { x int = depth; y int @[required] } } ', 'var', 'keyword.var.go'],
+			['bool { if m ', 'is', 'keyword.operator.is.gty'],
+			['bool { if m is Step(Point(', 'by', 'variable.parameter.go'],
+			['bool { if m is Step(Point(by ', 'user', 'entity.name.type.go'],
+			['bool { if m is Step(Point(by user), _) ', '&&', 'keyword.operator.logical.go'],
+			['return moves[by.name] ', 'is', 'keyword.operator.is.gty'],
+			['return f is figure.Blank || m ', 'is', 'keyword.operator.is.gty'],
+			['return f is figure.Blank || m is Step(', 'of', 'variable.parameter.go'],
+			['return f is figure.Blank || m is Step(of, count ', 'int', 'storage.type.numeric.go'],
+			['return f is figure.Blank || m is Step(of, count int) && ', 'count', 'variable.other.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

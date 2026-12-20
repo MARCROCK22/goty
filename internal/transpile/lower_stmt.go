@@ -354,6 +354,9 @@ func declaredIn(e ast.Expr) map[string]bool {
 		case *ast.Branch:
 			add(e.X)
 		case *ast.IfExpr:
+			for _, id := range isVars(e.Cond) {
+				names[id.Name] = true
+			}
 			if s, ok := e.Init.(*ast.AssignStmt); ok && s.Tok == token.DEFINE {
 				for _, v := range s.Lhs {
 					if id, ok := v.(*ast.Ident); ok {
@@ -369,7 +372,7 @@ func declaredIn(e ast.Expr) map[string]bool {
 			add(e.Y)
 		case *ast.MatchExpr:
 			for _, a := range e.Arms {
-				for _, id := range patternVars(a) {
+				for _, id := range append(patternVars(a), isVars(a.Guard)...) {
 					names[id.Name] = true
 				}
 				if a.X != nil {
@@ -416,13 +419,20 @@ func addBlock(b *ast.BlockStmt, names map[string]bool) {
 			for _, id := range patternVars(n) {
 				add(id)
 			}
+		case *ast.IsExpr:
+			for _, id := range patternNames(n.Pattern) {
+				add(id)
+			}
 		}
 		return true
 	})
 }
 
 // patternVars returns the names in the patterns of a that can be variables.
-func patternVars(a *ast.Arm) []*ast.Ident {
+func patternVars(a *ast.Arm) []*ast.Ident { return patternNames(a.Patterns...) }
+
+// patternNames returns the names in the patterns that can be variables.
+func patternNames(patterns ...ast.Expr) []*ast.Ident {
 	var list []*ast.Ident
 	var add func(ast.Expr)
 	add = func(p ast.Expr) {
@@ -435,7 +445,7 @@ func patternVars(a *ast.Arm) []*ast.Ident {
 			}
 		}
 	}
-	for _, p := range a.Patterns {
+	for _, p := range patterns {
 		add(p)
 	}
 	return list
@@ -678,11 +688,12 @@ func (l *lowerer) varSpec(s *ast.ValueSpec, keyword code) {
 
 // ifStmt writes the code for s. inBlock tells whether it is alone in a block.
 func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
-	closing := l.ifHeader(s.If, s.Init, s.Cond, s.Body.Lbrace, inBlock)
-	l.block(s.Body)
-	if s.Else != nil {
-		l.copy(s.Body.End(), s.Else.Pos())
-		if e, ok := s.Else.(*ast.IfStmt); ok && l.hoists[e] {
+	e, chain := s.Else.(*ast.IfStmt)
+	if chain && l.takesMore(e.Init, e.Cond, e.Else != nil, l.hoists[e]) {
+		chain = false
+	}
+	otherwise := func() {
+		if e != nil && !chain {
 			l.gen("{ ", e.Pos())
 			l.ifStmt(e, true)
 			l.gen(" }", e.End())
@@ -690,7 +701,35 @@ func (l *lowerer) ifStmt(s *ast.IfStmt, inBlock bool) {
 			l.stmt(s.Else)
 		}
 	}
+	if l.testsIs(s.Cond, s.Else != nil) {
+		c := &ifCode{pos: s.If, init: s.Init, cond: s.Cond, then: func() { l.held(s.Cond, s.Body) }, from: s.Body.End(), to: s.Body.End()}
+		if s.Else != nil {
+			c.leaves, c.otherwise, c.chain, c.to = l.leaves(s.Body), otherwise, chain, s.Else.Pos()
+			if b, ok := s.Else.(*ast.BlockStmt); ok && !slices.ContainsFunc(b.List, func(s ast.Stmt) bool { return l.changes[s] || declares(s) }) {
+				c.flat = func() { l.stmts(b.List, b.Lbrace+1, l.contentEnd(b)) }
+			}
+		}
+		l.ifHolds(c, inBlock)
+		return
+	}
+	closing := l.ifHeader(s.If, s.Init, s.Cond, s.Body.Lbrace, inBlock)
+	l.block(s.Body)
+	if s.Else != nil {
+		l.copy(s.Body.End(), s.Else.Pos())
+		otherwise()
+	}
 	l.gen(closing, s.End())
+}
+
+// contentEnd returns the end of what is in b, without the blanks before its brace.
+func (l *lowerer) contentEnd(b *ast.BlockStmt) token.Pos {
+	if n := len(b.List); n > 0 {
+		last := b.List[n-1].End()
+		if last < b.Rbrace && len(bytes.TrimSpace(l.Src[l.offset(last):l.offset(b.Rbrace)])) == 0 {
+			return last
+		}
+	}
+	return b.Rbrace
 }
 
 // labeled writes the code for a statement with a label.
@@ -750,7 +789,8 @@ func (l *lowerer) keyword(pos token.Pos, tok token.Token) {
 }
 
 func (l *lowerer) forStmt(s *ast.ForStmt) {
-	condHoists := s.Cond != nil && l.hoists[s.Cond]
+	condBinds := s.Cond != nil && l.binds(s.Cond)
+	condHoists := s.Cond != nil && l.hoists[s.Cond] || condBinds
 	postHoists := s.Post != nil && l.hoists[s.Post]
 	if !condHoists && !postHoists {
 		var init code
@@ -819,6 +859,37 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		l.gen("if "+first+" { "+first+" = "+l.builtin("false", s.Post.Pos())+" } else { ", s.Post.Pos())
 		l.stmt(s.Post)
 		l.gen(" }; ", s.Post.End())
+	}
+	if condBinds {
+		// Its variables are in the if statements, and so is the body:
+		//
+		//	for {
+		//		if tmp1, ok := x.(T); ok { v := tmp1.V; ...; continue }
+		//		break
+		//	}
+		jump := func(text string) {
+			l.gen("; ", s.Body.End())
+			if l.mode == Build { // a debugger goes from the body to the condition, as in Go
+				l.gen(text+";", s.Cond.End())
+			} else {
+				l.gen(text, s.Body.End())
+			}
+		}
+		l.hold(l.steps(conditions(s.Cond)), func() {
+			l.held(s.Cond, s.Body)
+			if !l.leaves(s.Body) {
+				jump("continue")
+			}
+		})
+		jump("break")
+		l.gen(" ", s.Body.End())
+		l.gen(end, s.Body.End())
+		if s.Body.Rbrace.IsValid() {
+			l.copy(s.Body.Rbrace, s.Body.End())
+		} else {
+			l.gen("}", s.Body.End())
+		}
+		return
 	}
 	if s.Cond != nil {
 		c := l.cond(s.Cond)
@@ -984,9 +1055,12 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 		}
 		v := l.inHeader(e, l.expr(e))
 		c := append(tag.repeat(), gen(" == ", l.offset(e.Pos()))...)
-		if _, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
-			c = append(c, gen("(", l.offset(e.Pos()))...)
-			v = append(v, gen(")", l.offset(e.End()))...)
+		switch ast.Unparen(e).(type) {
+		case *ast.BinaryExpr, *ast.IsExpr:
+			if !isName(v) {
+				c = append(c, gen("(", l.offset(e.Pos()))...)
+				v = append(v, gen(")", l.offset(e.End()))...)
+			}
 		}
 		return append(c, v...)
 	}

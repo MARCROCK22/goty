@@ -120,6 +120,16 @@ goty's own syntax, so far:
 	}
   ```
 
+- **`is`**, to ask whether a value is one variant, with the names of its data where it is:
+
+  ```go
+	if shape is Circle(r) && r > 10 {
+		fmt.Println("a big circle of", r)
+	}
+	for list is Node(value, next) { ... }
+	ready := state is Done || state is Failed
+  ```
+
 - **Lambdas**: `slices.SortFunc(users, (a, b User) int => cmp.Compare(a.Age, b.Age))`,
   `(x int) int => x + 1` or `() => { ... }`.
 
@@ -128,10 +138,11 @@ goty's own syntax, so far:
   about an error: `data := os.ReadFile(path)? $"reading {path}"`.
 
 The types can come from the place where the code is, as in
-`(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
+`(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r`, `s is Circle(r)` or
+`x := match ...`, and
 then `goty fmt` writes them.
 
-There are [54 small programs](examples/README.md) that show each feature, in
+There are [58 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -158,7 +169,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `?.`, `??`, enums, `match`, lambdas, calls of
+`?`, which returns zero values, and with `?.`, `??`, enums, `match`, `is`, lambdas, calls of
 functions with default values and literals of structs that have them), goty type-checks the package with a fork of `go/types`, for which go compiles what the
 package imports, and keeps the translation in its cache until something in the
 package or its imports changes. Other files are translated on their own. The

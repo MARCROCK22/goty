@@ -33,6 +33,7 @@ type matcher struct {
 	check *Checker
 	x     *subject // the value
 	arm   *ast.Arm
+	is    bool // it is for the pattern after "is", and not for a match expression
 
 	broken  bool      // the value or a pattern has an error, so some value may seem to have no arm
 	seen    []*values // of the patterns without a guard
@@ -59,16 +60,18 @@ func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
 
 	for _, arm := range e.Arms {
 		check.openScope(arm, "arm")
+		scope := check.scope
 		m.arm = arm
 		m.patterns()
 		if arm.Guard != nil {
 			var g operand
-			check.expr(nil, &g, arm.Guard)
+			check.condition(&g, arm.Guard)
 			if g.isValid() && isValid(g.typ()) && !allBoolean(g.typ()) {
 				check.error(arm.Guard, InvalidCond, "non-boolean guard in match expression")
 			}
 		}
 		body(arm)
+		check.closeScopes(scope, arm.End()) // those of the guard
 		check.closeScope()
 	}
 	m.exhaustive(e)
@@ -316,6 +319,12 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 		return nil
 	}
 
+	if call != nil && hasDots(call) {
+		check.errorf(inNode(call, call.Ellipsis), NonVariadicDotDotDot, "cannot use ... in a pattern")
+		m.data(call.Args, nil, nil)
+		return nil
+	}
+
 	if call != nil && call.Names != nil {
 		check.noArgNames(call, check.sprintf("the data in a pattern is in order, as in %s", v.usage()))
 		m.data(call.Args, nil, nil)
@@ -441,11 +450,18 @@ func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
 	var v operand
 	check.expr(nil, &v, p)
-	if !v.isValid() || !x.valid {
+	if !v.isValid() || !isValid(v.typ()) || !x.valid {
 		return nil
 	}
 	if v.mode() != constant_ && !v.isNil() {
-		check.errorf(p, InvalidPattern, "%s is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == %s", p, p)
+		switch {
+		case !m.is:
+			check.errorf(p, InvalidPattern, "%s is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == %s", p, p)
+		case x == m.x:
+			m.noValue(p)
+		default:
+			check.errorf(p, InvalidPattern, "%s is not a constant, a variant or a name for the value: to compare with it, use a name, and && after the pattern", p)
+		}
 		return nil
 	}
 	isNil := v.isNil()
@@ -871,10 +887,11 @@ func (check *Checker) recordPattern(p ast.Expr, pattern *Pattern) {
 	}
 }
 
-// recordTerminating records that arm is a terminating statement.
-func (check *Checker) recordTerminating(arm *ast.Arm) {
+// recordTerminating records that n, an arm of match or the block of an if statement
+// whose condition has "is", is a terminating statement.
+func (check *Checker) recordTerminating(n ast.Node) {
 	if check.Terminating != nil {
-		check.Terminating[arm] = true
+		check.Terminating[n] = true
 	}
 }
 

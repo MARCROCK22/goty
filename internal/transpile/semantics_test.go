@@ -81,6 +81,7 @@ func withCounters(src string, res *transpile.Result) string {
 	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", []byte(src))
 	points := make(map[int]bool)
 	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
+	elses, ends := make(map[int]bool), make(map[int]int) // where to write braces, as cmd/cover does
 	list := func(stmts []ast.Stmt) {
 		for _, s := range stmts {
 			add(s.Pos())
@@ -97,6 +98,12 @@ func withCounters(src string, res *transpile.Result) string {
 			}
 			add(n.Lbrace + 1)
 			list(n.List)
+		case *ast.IfStmt:
+			if n.Else != nil {
+				at := f.File.Offset(n.Body.End())
+				elses[at+strings.Index(src[at:], "else")+len("else")] = true
+				ends[f.File.Offset(n.Else.End())]++
+			}
 		case *ast.CaseClause:
 			add(n.Colon + 1)
 			list(n.Body)
@@ -122,19 +129,31 @@ func withCounters(src string, res *transpile.Result) string {
 		}
 		return true
 	})
-	type insertion struct{ at, point int }
+	type insertion struct {
+		at, src int
+		text    string
+	}
 	var all []insertion
-	for p := range points {
+	insert := func(p int, text string) {
 		for _, at := range res.Insertions(p) {
-			all = append(all, insertion{at, p})
+			all = append(all, insertion{at, p, text})
 		}
 	}
-	slices.SortFunc(all, func(x, y insertion) int { return cmp.Or(x.at-y.at, x.point-y.point) })
+	for p := range points {
+		insert(p, fmt.Sprintf("count(%d);", p))
+	}
+	for p := range elses {
+		insert(p, fmt.Sprintf("{count(%d);", p))
+	}
+	for p, n := range ends {
+		insert(p, strings.Repeat("}", n))
+	}
+	slices.SortFunc(all, func(x, y insertion) int { return cmp.Or(x.at-y.at, x.src-y.src) })
 	var b strings.Builder
 	last := 0
 	for _, i := range all {
 		b.Write(res.Go[last:i.at])
-		fmt.Fprintf(&b, "count(%d);", i.point)
+		b.WriteString(i.text)
 		last = i.at
 	}
 	b.Write(res.Go[last:])
@@ -338,6 +357,10 @@ type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
 
+type Bb bool
+
+func bb(id int, v bool) Bb { return Bb(b(id, v)) }
+
 enum L { A, B, C }
 
 enum Sh { Ci(r int), Re(w, h int), Em }
@@ -365,6 +388,7 @@ func runErr(f func(x, y int) (int, error), x int) (int, error) { return f(x, 3) 
 
 func run(f func()) int { f(); return len(log) & 3 }
 
+func opErr(id, v int) (Op[int], error) { return op(id, v), f0(id, v) }
 func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.No } }
 
 enum N { Pr(a L, s Sh), Nx(o Op[Sh]), Bo(b bool, n int), An(x any), Ze }
@@ -555,8 +579,15 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 		g.ints = append(g.ints, v)
 		cond = v + " > 1 && "
 	}
-	cond += g.boolUnary(d - 1)
+	inThen := len(g.ints)
+	if g.IntN(4) == 0 {
+		is, _ := g.holds(d - 1)
+		cond += is
+	} else {
+		cond += g.boolUnary(d - 1)
+	}
 	s := fmt.Sprintf("if %s%s { %s } else ", init, cond, f(d-1))
+	g.ints = g.ints[:inThen]
 	if g.IntN(4) == 0 {
 		s += g.ifExpr(d-1, f)
 	} else {
@@ -564,6 +595,83 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 	}
 	g.ints = g.ints[:saved]
 	return s
+}
+
+// isExpr returns a condition with is, for an operand, and the names of the variables
+// of its pattern, if it can have some: first the integers, and then the others.
+func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
+	subject, pattern := "", ""
+	switch g.IntN(4) {
+	case 0:
+		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"A", "L.C", "B"}[g.IntN(3)]
+	case 1:
+		subject = fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"Ci(%)", "Sh.Re(%, %)", "Re(1, %)", "Em", "Sh.Em"}[g.IntN(5)]
+	case 2:
+		subject = pick[string](g,
+			2, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
+			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) },
+			g.ifTry(1), func() string { return fmt.Sprintf("opErr(%d, %s)?", g.call(), g.int(d-1)) })
+		pattern = []string{"So(%)", "Op[int].No", "No", "So(2)"}[g.IntN(4)]
+	case 3:
+		subject = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1))
+		list := g.nested()
+		for pattern = list[g.IntN(len(list))]; pattern == "nil"; {
+			pattern = list[g.IntN(len(list))]
+		}
+	}
+	for strings.Contains(pattern, "@") {
+		v := "_"
+		if vars && g.IntN(3) == 0 {
+			v = g.newVar("v")
+			others = append(others, v)
+		}
+		pattern = strings.Replace(pattern, "@", v, 1)
+	}
+	for strings.Contains(pattern, "%") {
+		v := "_"
+		if vars && g.IntN(4) > 0 {
+			v = pick[string](g, 2, func() string { return g.newVar("v") }, 1, "x", 1, "y") // x and y hide others
+			if slices.Contains(ints, v) {
+				v = g.newVar("v")
+			}
+			ints = append(ints, v)
+		}
+		pattern = strings.Replace(pattern, "%", v, 1)
+	}
+	return subject + " is " + pattern, ints, others
+}
+
+// holds returns a condition with is, and perhaps others around it, whose variables are
+// where it holds. Something uses them there: f if it is not nil, which writes the rest
+// of the condition, and otherwise the caller.
+func (g *generator) holds(d int) (cond string, vars []string) {
+	for i := range 1 + g.IntN(3) {
+		if i > 0 {
+			cond += " && "
+		}
+		if i > 0 && g.IntN(3) == 0 {
+			cond += g.boolUnary(d - 1)
+			continue
+		}
+		is, ints, others := g.isExpr(d, true)
+		cond += is
+		g.ints = append(g.ints, ints...)
+		// The ones of an is that a later one hides are used before it.
+		for _, v := range ints {
+			cond += fmt.Sprintf(" && %s != 3", v)
+		}
+		for _, v := range others {
+			cond += fmt.Sprintf(" && fmt.Sprint(%s) != \"1\"", v)
+		}
+		for _, v := range slices.Concat(ints, others) {
+			if !slices.Contains(vars, v) {
+				vars = append(vars, v)
+			}
+		}
+	}
+	return cond, vars
 }
 
 // matchExpr returns a match expression with values that f writes. If it is nil,
@@ -631,7 +739,12 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			for _, v := range others {
 				fmt.Fprintf(&b, "fmt.Sprint(%s) != \"1\" && ", v)
 			}
-			b.WriteString(g.boolUnary(d - 1))
+			if g.IntN(4) == 0 {
+				is, _ := g.holds(d - 1)
+				b.WriteString(is)
+			} else {
+				b.WriteString(g.boolUnary(d - 1))
+			}
 		}
 		b.WriteString(" => ")
 		vars = append(vars, others...)
@@ -1118,6 +1231,27 @@ func (g *generator) bool(d int) string {
 		2, func() string { return "(" + g.matchExpr(d, g.bool) + ")" },
 		1, func() string { return fmt.Sprintf("l(%d, %s) == L.B", g.call(), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("sh(%d, %s) == Sh.Ci(%s)", g.call(), g.int(d-1), g.int(d-1)) },
+		3, func() string { is, _, _ := g.isExpr(d, false); return is },
+		1, func() string { // of another boolean type
+			is, ints, others := g.isExpr(d, true)
+			for _, v := range ints {
+				is += fmt.Sprintf(" && %s != 3", v)
+			}
+			for _, v := range others {
+				is += fmt.Sprintf(" && fmt.Sprint(%s) != \"1\"", v)
+			}
+			return fmt.Sprintf("bool(%s && bb(%d, %s))", is, g.call(), g.bool(d-1))
+		},
+		2, func() string {
+			saved := len(g.ints)
+			is, _ := g.holds(d - 1)
+			s := is + " && " + g.boolUnary(d-1)
+			g.ints = g.ints[:saved]
+			if g.IntN(2) == 0 {
+				s = "(" + s + ") || " + b()
+			}
+			return s
+		},
 		3, func() string { return b() + " && " + b() },
 		3, func() string { return b() + " || " + b() },
 		1, func() string { return "!" + b() },
@@ -1341,13 +1475,27 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 	pick[string](g, append(simple,
 		5, func() string { p("%s", g.matchExpr(2, nil)); return "" },
 		4, func() string {
-			p("if %s {", pick[string](g, 2, func() string { return g.bool(3) }, 1, func() string {
-				return "x := " + g.int(2) + "; x != 100 && " + g.boolUnary(3)
-			}))
+			saved := len(g.ints)
+			holds := func(d int) func() string {
+				return func() string {
+					is, vars := g.holds(d)
+					if len(vars) > 0 && g.IntN(2) == 0 {
+						is += " {\n" + indent + "\tsay(" + strings.Join(vars, ", ") + ")"
+					} else {
+						is += " {"
+					}
+					return is
+				}
+			}
+			p("if %s", pick[string](g, 2, func() string { return g.bool(3) + " {" }, 1, func() string {
+				return "x := " + g.int(2) + "; x != 100 && " + g.boolUnary(3) + " {"
+			}, 2, holds(2), 1, func() string { return "x := " + g.int(2) + "; x != 100 && " + holds(2)() }))
 			nested()
+			g.ints = g.ints[:saved]
 			for range g.IntN(3) {
-				p("} else if %s {", g.bool(2))
+				p("} else if %s", pick[string](g, 2, func() string { return g.bool(2) + " {" }, 1, holds(2)))
 				nested()
+				g.ints = g.ints[:saved]
 			}
 			if g.IntN(2) == 0 {
 				p("} else {")
@@ -1360,7 +1508,10 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			i := g.newVar("i")
 			saved := len(g.ints)
 			g.ints = append(g.ints, i)
-			loop(fmt.Sprintf("%s := 0; %s < 3 && %s; %s += %s", i, i, g.boolUnary(2), i, pick[string](g, 1, "1", 1, "(if p { 1 } else { 2 })")), "")
+			loop(fmt.Sprintf("%s := 0; %s < 3 && %s; %s += %s", i, i, pick[string](g, 3, func() string { return g.boolUnary(2) }, 1, func() string {
+				is, _ := g.holds(2)
+				return is
+			}), i, pick[string](g, 1, "1", 1, "(if p { 1 } else { 2 })")), "")
 			g.ints = g.ints[:saved]
 			return ""
 		},

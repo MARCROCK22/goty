@@ -1,0 +1,103 @@
+# Variables of is with the name of what gets the value, boolean types with a name, and
+# tags of a switch.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+enum Option[T any] { Some(value T), None }
+
+type B bool
+
+enum E { A(b B), Two(a B, b C), Z }
+
+type C bool
+
+enum Event { At(t time.Time, n int), Never }
+
+type P struct{ v int }
+
+func is[T ~bool](x Option[int], t T) T { return x is Some(_) && t }
+
+func isSome[T ~bool](x Option[int]) T { return x is Some(_) }
+
+func isOne[T ~bool](x Option[int]) T { return x is Some(1) }
+
+func isAt(e Event) bool { return e is At(_ time.Time, _) }
+
+func guards() {
+	x := Option.Some(3)
+	v := 1
+	v = match 1 { 1 if x is Some(v) && v > 2 => v * 100, _ => 0 }
+	fmt.Println(v)
+
+	a, i := []int{0, 0, 0, 0}, 1
+	a[i] = match 1 { 1 if x is Some(i) && i > 1 => i * 50, _ => 0 }
+	fmt.Println(a)
+
+	p := &P{}
+	p.v = match 1 { 1 if x is Some(p) && p > 1 => p, _ => 0 }
+	fmt.Println(*p)
+
+	name := ""
+	name = match 1 { 1 if x is Some(name) && name > 2 => "big", _ => "small" }
+	fmt.Println(name)
+}
+
+func booleans(b B, c C) {
+	x := Option.Some(3)
+	if x is Some(_) && b { fmt.Println(1) }
+	if x is Some(v) && b && B(c) { fmt.Println(2, v) } else { fmt.Println(3) }
+	for x is Some(v) && b {
+		fmt.Println(4, v)
+		x = Option[int].None
+	}
+	var r B = x is None && b
+	fmt.Println(r, is(x, b), isSome[C](Option.Some(1)), isOne[B](Option.Some(2)))
+	for _, e := range []E{E.A(true), E.A(false), E.Two(true, false), E.Z} {
+		fmt.Println(e is A(true), e is A(false), e is Two(true, false), match e { A(true) => 1, Two(_, false) if b => 2, _ => 3 })
+	}
+}
+
+func tags(b bool, x Option[int]) {
+	switch b {
+	case x is None:
+		fmt.Println("none is", b)
+	case x is Some(_):
+		fmt.Println("some is", b)
+	}
+}
+
+func main() {
+	guards()
+	booleans(true, false)
+	tags(true, Option.Some(1))
+	tags(true, Option[int].None)
+	tags(false, Option.Some(1))
+	fmt.Println(isAt(Event.Never), isAt(Event.At(time.Time{}, 1)))
+}
+-- want/stdout --
+300
+[0 150 0 0]
+{3}
+big
+1
+3
+4 3
+true false true false
+true false false 1
+false true false 3
+false false true 2
+false false false 3
+some is true
+none is true
+none is false
+false true

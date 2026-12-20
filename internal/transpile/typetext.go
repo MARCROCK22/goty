@@ -39,7 +39,7 @@ func NewInfo() *types.Info {
 		Fields:      make(map[*ast.CompositeLit][]*types.DefaultValue),
 		Required:    make(map[*ast.CompositeLit][]*types.Var),
 		Arguments:   make(map[*ast.CallExpr][]types.Argument),
-		Terminating: make(map[*ast.Arm]bool),
+		Terminating: make(map[ast.Node]bool),
 	}
 }
 
