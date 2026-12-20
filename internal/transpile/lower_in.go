@@ -31,6 +31,9 @@ import (
 // The left operand runs once, before the rest. If it does more than read variables, it goes
 // into a variable.
 
+// adviceForIn says what to do when the type of the left operand of "in" has no name.
+const adviceForIn = "use =="
+
 // inMap reports whether e asks for a key of a map.
 func (l *lowerer) inMap(e *ast.InExpr) bool {
 	_, isMap := l.valuesOf(e).(*types.Map)
@@ -144,15 +147,15 @@ func precAround(stack []ast.Node) int {
 func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	x := l.expr(e.X)
 	if l.keepsLeft(e, list) && !isName(x) {
-		x = l.keep(e.X, x)
+		x = l.keep(e.X, x, "in", adviceForIn)
 	}
-	x = l.inComparison(e.X, x)
-	// equal returns the code for another comparison of x. In the code for the compiler, it is
-	// in the line of the value, where a debugger stops.
-	equal := func(at token.Pos) code {
-		again := x.repeat()
+	// equal returns the code for another comparison of x, with y. In the code for the compiler,
+	// it is in the line of y, where a debugger stops.
+	equal := func(y ast.Expr) code {
+		at := y.Pos()
+		again := l.leftOf(e.X, x.repeat(), y)
 		if l.mode == Build {
-			again = gen(l.text(x), l.offset(at))
+			again = gen(l.text(again), l.offset(at))
 		}
 		return append(again, gen(" == ", l.offset(at))...)
 	}
@@ -180,16 +183,16 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 		value := l.inHeader(y, l.inComparison(y, l.expr(y)))
 		switch {
 		case i == 0:
-			c = slices.Concat(x, l.source(e.X.End(), e.In), gen("==", l.offset(e.In)), l.source(e.In+token.Pos(len("in")), list.Lbrack))
+			c = slices.Concat(l.leftOf(e.X, x, y), l.source(e.X.End(), e.In), gen("==", l.offset(e.In)), l.source(e.In+token.Pos(len("in")), list.Lbrack))
 			if l.mode == Plain {
 				c = append(c, l.inlineComments(pos, y.Pos())...)
 			} else if l.mode == Editor {
 				c = append(c, l.source(pos, y.Pos())...)
 			}
 		case n == 0:
-			c = equal(y.Pos())
+			c = equal(y)
 		default:
-			c = slices.Concat(c, l.or(pos, y.Pos()), equal(y.Pos()))
+			c = slices.Concat(c, l.or(pos, y.Pos()), equal(y))
 			value = l.afterBlanks(y, value)
 		}
 		c = append(c, value...)
@@ -200,7 +203,7 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	case Plain:
 		c = append(c, l.inlineComments(pos, end)...)
 	case Editor:
-		c, n = l.unfinishedList(x, c, n, pos, end)
+		c, n = l.unfinishedList(l.inComparison(e.X, x), c, n, pos, end)
 	}
 	if name == "" {
 		return c, n
@@ -209,6 +212,34 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 	l.add(c)
 	l.gen(" }; ", end)
 	return l.ref(name, e), 0
+}
+
+// leftOf returns x, the code for e, the left operand of an "in", as that of its comparison with
+// y, a value of the list. Go would give the default type to an untyped one if y is an interface,
+// instead of the one that e has.
+func (l *lowerer) leftOf(e ast.Expr, x code, y ast.Expr) code {
+	info := l.types.Info
+	t, typ := info.TypeOf(y), info.TypeOf(e)
+	if isName(x) || t == nil || typ == nil || isTypeParam(t) || !types.IsInterface(t) {
+		return l.inComparison(e, x)
+	}
+	if untyped := l.untyped(e); untyped == nil || types.Identical(types.Default(untyped), typ) {
+		return l.inComparison(e, x)
+	}
+	return l.conversion(e, x, typ, "cannot name the type of this operand of in", adviceForIn)
+}
+
+// conversion returns c, the code for e, as a value of type typ. If that type cannot be in the
+// code, it reports an error: see typeText.
+func (l *lowerer) conversion(e ast.Expr, c code, typ types.Type, what, advice string) code {
+	text, err := l.typeText(typ, e.Pos(), what, advice)
+	if err != nil {
+		l.problem(err)
+	}
+	if strings.HasPrefix(text, "*") || strings.HasPrefix(text, "<-") || strings.HasPrefix(text, "func") || strings.HasPrefix(text, "chan") {
+		text = "(" + text + ")"
+	}
+	return slices.Concat(gen(text+"(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 }
 
 // startIn writes the declaration of a variable for the value of e, with the one of c, and
@@ -323,14 +354,7 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 	}
 	// The types of the elements and of the value have to be the same for the function.
 	if t := info.TypeOf(e.X); elem != nil && t != nil && !types.Identical(t, elem) && l.untyped(e.X) == nil && !info.Types[e.X].IsNil() {
-		text, err := l.typeText(elem, e.Pos(), "cannot name the type of what is in the right operand of this in", "use a loop")
-		if err != nil {
-			l.problem(err)
-		}
-		if strings.HasPrefix(text, "*") || strings.HasPrefix(text, "<-") || strings.HasPrefix(text, "func") || strings.HasPrefix(text, "chan") {
-			text = "(" + text + ")"
-		}
-		x = slices.Concat(gen(text+"(", l.offset(e.Pos())), x, gen(")", l.offset(e.X.End())))
+		x = l.conversion(e.X, x, elem, "cannot name the type of what is in the right operand of this in", "use a loop")
 	}
 	c := slices.Concat(gen(l.stdPackage("slices", e.Pos())+".Contains(", l.offset(e.Pos())), y, gen(", ", l.offset(e.X.Pos())), x)
 	if l.mode == Plain {

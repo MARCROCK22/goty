@@ -1916,20 +1916,21 @@ List   = "[" Expression { "," Expression } [ "," ] "]" .
   `type T[P in] struct{}` it is the constraint of a type parameter, as in Go.
 - What follows begins on the line of `in`.
 - After the `?` of a call, `in` is the operator, and not the [context](#syntax-1) of the `?`:
-  `find(id)? in users`.
+  `find(id)? in users`. But `(`, `*`, `&` and `<-` can come after a name, so it is the context
+  before them, and the call needs parentheses: `(find(id)?) in (users)`.
 - `goty fmt` writes a list as the arguments of a call, in one line or in more.
 
 ### Type and value
 
 - With a list, `x` has to be comparable with each value, as in `x == value`: they can be of
-  other types if one of them is an interface, or `nil`. If `x` is an untyped constant, it has
-  the type of the first value that has one.
+  other types if one of them is an interface, or `nil`. If `x` is untyped, as a constant, it
+  has the type of the first value that has one and is not an interface, also for the rest.
 - With a map, `x` has to be assignable to the type of the keys. `in` only asks whether there is
   a key, whatever its value is: for that, there is `m[x]`. No key is in a `nil` map.
 - With a slice, an array or a pointer to an array, `x` has to be assignable to the type of the
   elements, which have to be comparable.
-- The right operand can be of a type parameter, if all the types that it can be have one of
-  those under them. It cannot be a string: package `strings` says what is in one, and it
+- The right operand can be of a type parameter, if all the types that it can be have the same
+  map, slice or array under them. It cannot be a string: package `strings` says what is in one, and it
   would not be clear whether a byte, a rune or a string is looked for. It cannot be a channel,
   an iterator or a type either.
 - `x` is evaluated once, before the rest. The values of a list are evaluated in order, until
@@ -1976,6 +1977,8 @@ ok := tmp1 == "png" || tmp1 == "jpg"
 
 - In any other place, whether a key is in a map is in a variable: `_, tmp1 := ages[name]`. It
   moves out of its statement as [any other expression of goty](#order) does.
+- An untyped `x` is converted for the values that are interfaces, if it does not have its default
+  type: `7 in [id, v]` is `7 == id || ID(7) == v`.
 - An array is sliced, `slices.Contains(days[:], day)`, in a variable before if it does not have
   an address. An element of another type is converted, as Go would do in an assignment:
   `slices.Contains(values, any(id))`.
@@ -1996,6 +1999,9 @@ Besides those of Go for what is in it:
 | `cannot use x (variable of type int) as string value in the left operand of in` | The type of the keys or the elements is another one. |
 | `cannot use in with s (variable of type string): to look for something in a string, use package strings` | |
 | `cannot use in with n (variable of type int): it is not a list, a map, a slice or an array` | |
+| `cannot use in with xs (...): the types that it can be do not have the same map, slice or array under them` | The type of `xs` is a type parameter. |
+| `cannot name the type of what is in the right operand of this in, ...; use a loop` | `x` has to be converted to a type of another package that is not exported. |
+| `cannot name the type of this operand of in, ...; use ==` | The same, with a list. |
 | `in with a slice or an array requires go1.21 or later` | |
 
 ### Coverage
@@ -2453,6 +2459,7 @@ Besides those of the condition, and of the message as an argument:
 | `cannot use assert here: no function around has a parameter such as t *testing.T` | |
 | `non-boolean condition in assert statement` | |
 | `cannot use assert here: another variable hides t; rename it` | In a lambda without braces, whose value is an expression that has the `assert` inside. |
+| `cannot name the type of this operand of assert, T: ...; assign the condition to a variable before` | As with [`errdefer`](#errdefer-undo-after-an-error). |
 | `undefined: assert` | All the condition is in parentheses, or the call of a method follows them: write it without them. |
 
 ### Coverage

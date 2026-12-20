@@ -268,7 +268,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		if c := l.expr(x); isName(c) {
 			return c
 		} else {
-			return l.defineTyped(x, c)
+			return l.defineTyped(x, l.typeOf(x), c)
 		}
 	case *ast.BinaryExpr:
 		if l.binds(x) {
@@ -278,7 +278,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 			if l.hoists[x.Y] {
 				return l.logical(x)
 			}
-			return l.defineTyped(x, l.expr(x)) // its operands can be of a type other than bool
+			return l.defineTyped(x, l.typeOf(x), l.expr(x)) // its operands can be of a type other than bool
 		}
 	}
 	var c code

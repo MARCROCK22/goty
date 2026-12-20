@@ -44,6 +44,14 @@ func TestNotMap(t *testing.T) {
 func TestPass(t *testing.T) {
 	assert 1 in [1] && 2 in []int{2} && !(3 in map[int]bool{4: true})
 }
+
+type ID int
+
+func TestUntyped(t *testing.T) {
+	id, v, p := ID(1), any(ID(2)), new(int)
+	assert 2 in [id, v] && nil in [error(nil), p]
+	assert nil in [p]
+}
 -- match/stdout --
 ^--- FAIL: TestList
 ^    m_test\.gty:11: assert n in \[1, 2, n-1\]$
@@ -66,6 +74,9 @@ func TestPass(t *testing.T) {
 ^--- FAIL: TestNotMap
 ^    m_test\.gty:33: assert !\("ana" in ages\)$
 ^        ages = map\[ana:1\]$
+^--- FAIL: TestUntyped
+^    m_test\.gty:45: assert nil in \[p\]$
+^        p = 0x[0-9a-f]+$
 ^FAIL$
 ^FAIL\texample\.com/m\t
 ^FAIL$
