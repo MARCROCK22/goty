@@ -300,7 +300,7 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 	elem, under := types.Elements(info.TypeOf(e.Y))
 	switch under.(type) {
 	case *types.Array, *types.Pointer:
-		if l.copiesArray(e) && l.mode != Editor && !isName(y) {
+		if l.copiesArray(e) && !isName(y) {
 			y = l.define(e.Y, y)
 		}
 		y = append(l.primary(e.Y, y), gen("[:]", l.offset(e.Y.End()))...)
@@ -320,7 +320,12 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 	if l.mode == Plain {
 		c = slices.Concat(c, l.inlineComments(e.X.End(), e.In), l.inlineComments(e.In+token.Pos(len("in")), e.Y.Pos()))
 	}
-	return append(c, gen(")", l.offset(e.End()))...)
+	c = append(c, gen(")", l.offset(e.End()))...)
+	if l.isOtherBool(e) { // the function returns a bool
+		text, _, _ := l.condType(e)
+		c = slices.Concat(gen(text+"(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
+	}
+	return c
 }
 
 // inOperands returns the code for the operands of e, which is not a list: the left one runs

@@ -773,7 +773,7 @@ func (g *generator) holds(d int) (cond string, vars []string) {
 			cond += " && "
 		}
 		if i > 0 && g.IntN(3) == 0 {
-			cond += g.boolUnary(d - 1)
+			cond += pick[string](g, 2, func() string { return g.boolUnary(d - 1) }, 1, func() string { return g.in(1) })
 			continue
 		}
 		is, ints, others := g.isExpr(d, true)
@@ -1342,6 +1342,36 @@ func (g *generator) funcLit(d int, header string) string {
 // boolUnary returns a condition that can be an operand.
 func (g *generator) boolUnary(d int) string { return "(" + g.bool(d) + ")" }
 
+// in returns a condition that asks whether a value is one of others.
+func (g *generator) in(d int) string {
+	list := func(f func(int) string) string {
+		s := f(g.IntN(d + 1))
+		for range g.IntN(4) {
+			s += ", " + f(g.IntN(d+1))
+		}
+		return "[" + s + "]"
+	}
+	x := func() string { return g.int(d - 1) }
+	return pick[string](g,
+		6, func() string { return x() + " in " + list(g.int) },
+		1, func() string { return g.text(1) + " in " + list(g.text) },
+		1, func() string {
+			return fmt.Sprintf("l(%d, %s) in [L.B, l(%d, %s)]", g.call(), x(), g.call(), x())
+		},
+		1, func() string {
+			return fmt.Sprintf("sh(%d, %s) in [Sh.Ci(%s), sh(%d, %s)]", g.call(), x(), x(), g.call(), x())
+		},
+		1, func() string { return g.boolUnary(d-1) + " in " + list(g.boolUnary) },
+		5, func() string { return x() + " in m" },
+		1, func() string { return x() + " in map[int]bool{" + x() + ": true}" },
+		4, func() string { return x() + " in xs" },
+		1, func() string { return x() + " in xs[" + g.leaf() + "&3:]" },
+		1, func() string { return x() + " in []int{" + x() + ", " + x() + "}" },
+		1, func() string { return x() + " in [2]int{" + x() + ", " + x() + "}" },
+		1, func() string { return x() + " in []any{" + x() + ", nil}" },
+	)
+}
+
 func (g *generator) bool(d int) string {
 	leaf := func() string {
 		return pick[string](g, 2, func() string { return g.bools[g.IntN(len(g.bools))] },
@@ -1382,6 +1412,9 @@ func (g *generator) bool(d int) string {
 			}
 			return s
 		},
+		4, func() string { return g.in(d) },
+		1, func() string { return g.in(d) + " && " + g.in(d) },
+		1, func() string { return "!(" + g.in(d) + ")" },
 		3, func() string { return b() + " && " + b() },
 		3, func() string { return b() + " || " + b() },
 		1, func() string { return "!" + b() },
@@ -1535,6 +1568,7 @@ func (g *generator) logic(d int) string {
 			2, func() string { return fmt.Sprintf("s.c == %d", g.IntN(4)) },
 			3, func() string { return g.int(1) + []string{" == ", " < "}[g.IntN(2)] + g.int(g.IntN(2)) },
 			2, func() string { return g.boolUnary(1) },
+			2, func() string { return g.in(1) },
 			2, func() string {
 				saved := len(g.ints)
 				is, _ := g.holds(1)

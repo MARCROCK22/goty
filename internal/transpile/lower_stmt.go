@@ -899,8 +899,15 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		return
 	}
 	if s.Cond != nil {
-		c := l.cond(s.Cond)
-		if isName(c) {
+		not, ok := s.Cond.(*ast.UnaryExpr)
+		if ok && not.Op == token.NOT {
+			if l.mode == Plain {
+				l.looseComments(not.OpPos+1, not.X.Pos())
+			}
+			c := l.inHeader(not.X, l.cond(not.X))
+			l.gen("if ", s.Cond.Pos())
+			l.add(c)
+		} else if c := l.cond(s.Cond); isName(c) {
 			l.gen("if !", s.Cond.Pos())
 			l.add(c)
 		} else {

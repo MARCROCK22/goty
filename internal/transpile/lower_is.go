@@ -102,13 +102,17 @@ func conditions(e ast.Expr) []ast.Expr {
 }
 
 // asserts reports whether e is an "is" that is not a comparison, or an "in" that asks for a key
-// of a map: its code goes in the header of an if statement, with a variable for its value.
+// of a map or the opposite: its code goes in the header of an if statement, with a variable for
+// its value.
 func (l *lowerer) asserts(e ast.Expr) bool {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.IsExpr:
 		return !l.isComparison(x)
 	case *ast.InExpr:
 		return l.inMap(x)
+	case *ast.UnaryExpr:
+		in, ok := ast.Unparen(x.X).(*ast.InExpr)
+		return ok && x.Op == token.NOT && l.inMap(in)
 	}
 	return false
 }
@@ -144,7 +148,8 @@ func isVars(e ast.Expr) []*ast.Ident {
 // one if there are patterns in the pattern, and others after it; or only these. What asks for
 // a key of a map is as a type assertion.
 type step struct {
-	is    ast.Expr // an IsExpr or an InExpr; or nil
+	is    ast.Expr       // an IsExpr or an InExpr; or nil
+	not   *ast.UnaryExpr // the operation with it, if it has to be false; or nil
 	conds []ast.Expr
 }
 
@@ -157,6 +162,9 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 		var vars []*ast.Ident
 		if l.asserts(list[0]) {
 			s.is, list = ast.Unparen(list[0]), list[1:]
+			if x, ok := s.is.(*ast.UnaryExpr); ok {
+				s.is, s.not = ast.Unparen(x.X), x
+			}
 			vars = isVars(s.is)
 		}
 		for len(list) > 0 && !l.asserts(list[0]) {
@@ -231,17 +239,22 @@ func (l *lowerer) hold(steps []step, then func()) {
 	}
 
 	if in, ok := s.is.(*ast.InExpr); ok {
-		c := l.keyIndex(in)
+		c, end, not := l.keyIndex(in), in.End(), ""
+		if s.not != nil {
+			end, not = s.not.End(), "!"
+			l.looseComments(s.not.OpPos+1, in.Pos())
+		}
 		l.comments(in.X.End(), in.In)
 		l.comments(in.In+token.Pos(len("in")), in.Y.Pos())
+		l.looseComments(in.End(), end)
 		ok := l.okName()
 		l.gen("if _, "+ok+" := ", in.Pos())
 		l.add(c)
-		l.gen("; "+ok, in.End())
-		and(0, in.End())
-		l.gen(" { ", in.End())
+		l.gen("; "+not+ok, in.End())
+		and(0, end)
+		l.gen(" { ", end)
 		l.hold(steps[1:], then)
-		l.gen(" }", in.End())
+		l.gen(" }", end)
 		return
 	}
 	e := s.is.(*ast.IsExpr)
