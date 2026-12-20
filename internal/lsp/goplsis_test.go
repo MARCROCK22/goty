@@ -39,6 +39,8 @@ func area(s Shape, o Option[Shape]) float64 {
 	return if o is Some(s) && s is Rect(side, _) { side } else { 0 }
 }
 
+func find() (Shape, error) { return Shape.Empty, nil }
+
 func main() {
 	l := level.Level.Low
 	fmt.Println(area(Shape.Empty, Option.None), l is Low, l is level.Level.High)
@@ -94,7 +96,7 @@ func TestGoplsIs(t *testing.T) {
 		{"s is Cir|cle(radius)", "Disk", []string{"x.gty:10:Circle=Disk", "x.gty:17:Circle=Disk", "x.gty:20:Circle=Disk"}},
 		{"3 * rad|ius", "r", []string{"x.gty:20:radius=r", "x.gty:20:radius=r", "x.gty:21:radius=r"}},
 		{"is Some(in|ner)", "shape", []string{"x.gty:28:inner=shape", "x.gty:28:inner=shape"}},
-		{"l is Lo|w", "Little", []string{"level/level.gty:4:Low=Little", "x.gty:35:Low=Little", "x.gty:36:Low=Little"}},
+		{"l is Lo|w", "Little", []string{"level/level.gty:4:Low=Little", "x.gty:37:Low=Little", "x.gty:38:Low=Little"}},
 	} {
 		if got := s.rename(name, c.mark, c.to); !slices.Equal(got, c.want) {
 			t.Errorf("rename at %s: %q", c.mark, got)
@@ -103,7 +105,7 @@ func TestGoplsIs(t *testing.T) {
 	tokens := s.tokens(name, map[string]any{"uri": s.uri(name)})
 	for line, want := range map[string][]string{
 		"20": {"20:s:parameter", "20:Circle:type", "20:radius:variable", "20:radius:variable", "20:>:operator", "20:2:number"},
-		"36": {"36:fmt:namespace", "36:Println:function", "36:area:function"},
+		"38": {"38:fmt:namespace", "38:Println:function", "38:area:function"},
 	} {
 		if got := tokens[line]; !slices.Equal(got[:min(len(got), len(want))], want) {
 			t.Errorf("semantic tokens: %q", got)
@@ -126,6 +128,9 @@ func TestGoplsIs(t *testing.T) {
 		{"if o is Some(|) {\n\t}", shapes, ""},
 		{"if o is Some(C|) {\n\t}", shapes, ""},
 		{"for o is Some(Shape.|) {\n\t}", shapes, ""},
+		{"if find()? is | {\n\t}", shapes, ""},
+		{"_ = find()? is |", shapes, ""},
+		{"if find()? is E| {\n\t}", shapes, ""},
 		{"_ = match s { Empty if o is | => 1, _ => 2 }", []string{"Some: Some(${1:value})", "None: None"}, ""},
 		{"if s is Circle(radius) && | {\n\t}", nil, "radius"},
 		{"if s is Circle(radius) && ra| {\n\t}", nil, "radius"},

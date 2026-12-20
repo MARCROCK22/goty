@@ -205,6 +205,17 @@ func (p *parser) parseCoalesce(x ast.Expr) *ast.CoalesceExpr {
 // constraint of a type parameter: see noIs.
 func (p *parser) isIs() bool { return p.tok == token.IDENT && p.lit == "is" && !p.noIs }
 
+// startsIs reports whether the current token, where an expression can begin too, is the
+// operator "is": there is a name after it, on the same line.
+func (p *parser) startsIs() bool {
+	if p.isIs() {
+		for tok := range p.ahead {
+			return tok == token.IDENT
+		}
+	}
+	return false
+}
+
 // isPrec is the precedence of "is", that of the comparisons.
 const isPrec = 3
 
@@ -262,7 +273,8 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 //
 // The expression is the context. It begins with a name, a literal, "func" or
 // "if", so that anything else after the "?" goes on with the expression that
-// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i].
+// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i]. The operator "is"
+// does too, as in f()? is Circle: see startsIs.
 //
 // What begins with "func" is a function literal. The conversion func() string(x)
 // cannot be there, because go/printer writes it as (func() string)(x), which would go
@@ -281,7 +293,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 			p.error(t.Question, "? must come after a function call, or before a selector")
 		}
 	}
-	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() {
+	if (p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString()) && !p.startsIs() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")

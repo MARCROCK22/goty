@@ -30,6 +30,9 @@ func TestParseIs(t *testing.T) {
 		{src: `(x => x is Some(_))(o)`},
 		{src: `a?.b is Circle(r) && m["a"] ?? b is Empty`},
 		{src: `func() { return s is Circle }`},
+		{src: `f()? is Circle(r) && r > 2 || g()? is shape.Empty`},
+		{src: `func() { if f()? is Circle { }; x := f()? is; x = f()? is + "a"; x = f()? "a" is Circle }`},
+		{src: "func() { f()? is\nCircle() }"},
 		{src: `func() { is is Is; is := is is Is(is) && is }`},
 		{src: `match is Circle && enum is Circle`},
 		{src: `func() { if match is Circle(r) { } }`},
@@ -91,6 +94,7 @@ func TestIsPrecedence(t *testing.T) {
 		{"a.b(c).d is e.F", "(a.b(c).d is e.F)"},
 		{"a is B || c is D", "((a is B) || (c is D))"},
 		{"a is B(-1)", "(a is B(-1))"},
+		{"a()? is B && c", "((a()? is B) && c)"},
 	} {
 		x, err := parser.ParseExprFrom(token.NewFileSet(), "", tt.src, 0)
 		if err != nil {
@@ -141,6 +145,7 @@ func TestFormatIs(t *testing.T) {
 		{"if (T{1}) is Some(_) {\n}", "if (T{1}) is Some(_) {\n}"},
 		{"if (T{1} is Some(_)) {\n}", ""},
 		{"match is Circle(r)", ""},
+		{"if f()?  is Circle(r) {\n}", "if f()? is Circle(r) {\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

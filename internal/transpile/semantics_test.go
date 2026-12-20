@@ -365,6 +365,7 @@ func runErr(f func(x, y int) (int, error), x int) (int, error) { return f(x, 3) 
 
 func run(f func()) int { f(); return len(log) & 3 }
 
+func opErr(id, v int) (Op[int], error) { return op(id, v), f0(id, v) }
 func op(id, v int) Op[int] { return if t(id, v) & 1 == 0 { Op.So(v) } else { Op.No } }
 
 enum N { Pr(a L, s Sh), Nx(o Op[Sh]), Bo(b bool, n int), An(x any), Ze }
@@ -587,7 +588,8 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	case 2:
 		subject = pick[string](g,
 			2, func() string { return fmt.Sprintf("op(%d, %s)", g.call(), g.int(d-1)) },
-			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) })
+			1, func() string { return fmt.Sprintf("Op.So(%s)", g.int(d-1)) },
+			g.ifTry(1), func() string { return fmt.Sprintf("opErr(%d, %s)?", g.call(), g.int(d-1)) })
 		pattern = []string{"So(%)", "Op[int].No", "No", "So(2)"}[g.IntN(4)]
 	case 3:
 		subject = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1))

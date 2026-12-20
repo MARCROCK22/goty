@@ -547,7 +547,7 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 		if _, arm := matchAt(src.AST, at); arm != nil && arm.Pos() <= call.Pos() && call.End() <= arm.Arrow {
 			return nil // a pattern
 		}
-		if is := isAt(src.AST, at); is != nil && is.Pattern.Pos() <= call.Pos() {
+		if is := isAt(src, at); is != nil && is.Pattern.Pos() <= call.Pos() {
 			return nil
 		}
 		place.data = p.dataOf(v)

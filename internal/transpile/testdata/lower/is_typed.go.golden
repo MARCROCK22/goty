@@ -372,3 +372,42 @@ func values(s Shape, o Option[int], n Node) any {
 	}
 	return tmp37
 }
+
+func find(id int) (Option[Shape], error)
+
+func fails(id int) (float64, error) {
+	tmp1, err := find(id)
+	if err != nil {
+		return 0, err
+	}
+	if tmp2, tmp3 := tmp1.(OptionSome[Shape]); tmp3 {
+		if tmp4, tmp5 := tmp2.Value.(ShapeCircle); tmp5 {
+			r := tmp4.R
+			if r > 1 {
+				return r, nil
+			}
+		}
+	}
+	tmp6, err := find(id + 1)
+	if err != nil {
+		return 0, err
+	}
+	none := tmp6 == (OptionNone[Shape]{})
+	if none {
+		tmp7, err := find(id + 2)
+		if err != nil {
+			return 0, err
+		}
+		if tmp8, tmp9 := tmp7.(OptionSome[Shape]); tmp9 {
+			s := tmp8.Value
+			if tmp10, tmp11 := s.(ShapeRect); tmp11 {
+				w := tmp10.W
+				return w, nil
+			}
+		}
+	}
+	if none {
+		return 1, nil
+	}
+	return 0, nil
+}

@@ -131,3 +131,18 @@ func values(s Shape, o Option[int], n Node) any {
 	}
 	return s is Circle(r) && func() bool { return r > 2 }()
 }
+
+func find(id int) (Option[Shape], error)
+
+func fails(id int) (float64, error) {
+	if find(id)? is Some(Circle(r)) && r > 1 {
+		return r, nil
+	}
+	none := find(id + 1)? is None
+	if none && find(id + 2)? is Some(s) && s is Rect(w, _) {
+		return w, nil
+	} else if none {
+		return 1, nil
+	}
+	return 0, nil
+}

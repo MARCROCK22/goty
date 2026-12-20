@@ -42,7 +42,7 @@ func (p *proxy) enumCompletions(m message) []any {
 
 	var place patternPlace
 	pattern, covered := false, map[*types.Variant]bool(nil)
-	if is := isAt(src.AST, src.File.Pos(start)); is != nil {
+	if is := isAt(src, src.File.Pos(start)); is != nil {
 		pattern = place.findIs(is, src, info, src.File.Pos(start))
 	} else if e, arm := matchAt(src.AST, at); e != nil && place.find(e, arm, src, info, start) {
 		pattern, covered = true, place.covered(e, info, src.File.Pos(start))
@@ -232,10 +232,18 @@ func matchAt(file *ast.File, at token.Pos) (e *ast.MatchExpr, arm *ast.Arm) {
 }
 
 // isAt returns the innermost "is" that has at in its pattern, or where it goes, or nil.
-func isAt(file *ast.File, at token.Pos) (is *ast.IsExpr) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		if e, ok := n.(*ast.IsExpr); ok && e.Is+token.Pos(len("is")) < at && at <= e.Pattern.End() {
-			is = e
+func isAt(src *transpile.Source, at token.Pos) (is *ast.IsExpr) {
+	ast.Inspect(src.AST, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.IsExpr:
+			if e.Is+token.Pos(len("is")) < at && at <= e.Pattern.End() {
+				is = e
+			}
+		case *ast.TryExpr: // in f()? is, it is the context until there is a name after it
+			id, ok := e.Context.(*ast.Ident)
+			if ok && id.Name == "is" && id.End() < at && len(bytes.Trim(src.Src[src.File.Offset(id.End()):src.File.Offset(at)], " \t")) == 0 {
+				is = &ast.IsExpr{X: e, Is: id.Pos(), Pattern: &ast.BadExpr{From: at, To: at}}
+			}
 		}
 		return true
 	})
