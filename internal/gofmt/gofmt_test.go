@@ -214,6 +214,9 @@ func TestStdin(t *testing.T) {
 		{"names of goty", "package p\nfunc assert(in  bool) { enum:=in; _ = enum }\n", nil, Options{}},
 		{"names of goty in a fragment", "match  := is(in)\n", nil, Options{}},
 		{"names of goty in a rule", "x  := in\n", []string{"-r", "in -> errdefer"}, Options{Rewrite: "in -> errdefer"}},
+		{"names of goty and an error", "package p\nfunc assert(in bool) { match := in\n_ = match }\nvar = 1\n", nil, Options{}},
+		{"names of goty and an error in a fragment", "in := 1\nvar = 1\n", nil, Options{}},
+		{"names of goty and errors", "package p\nfunc assert(in bool) {}\nvar = 1\nvar = 2\n", []string{"-e"}, Options{AllErrors: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			compare(t, "stdin", run(t, tt.src, tt.opts, Stdin), runGofmt(t, tt.src, tt.args...))
@@ -293,6 +296,14 @@ func TestRewriteKeywords(t *testing.T) {
 	want := outcome{goFile + "\n", gotyFile + ": parsing replacement  in at 1:2: in is a keyword of goty, so it cannot be a name\n", 2}
 	if got := run(t, "", Options{Rewrite: "x -> in", List: true}, goFile, gotyFile); got != want {
 		t.Errorf("a replacement that is a keyword: %+v, want %+v", got, want)
+	}
+	counts := filepath.Join(dir, "c.gty")
+	if err := os.WriteFile(counts, []byte("package p\n\nvar n = count\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want = outcome{"", counts + ": parsing replacement  in at 1:2: in is a keyword of goty, so it cannot be a name\n", 2}
+	if got := run(t, "", Options{Rewrite: "count -> in", List: true}, gotyFile, counts); got != want {
+		t.Errorf("a replacement that is a keyword, where the pattern is: %+v, want %+v", got, want)
 	}
 	if got := run(t, "", Options{Rewrite: "in -> "}, goFile); got.exit != 2 || got.stderr != "parsing replacement   at 1:2: expected operand, found 'EOF'\n" {
 		t.Errorf("a rule that parses in no file: %+v", got)

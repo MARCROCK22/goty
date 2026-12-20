@@ -37,10 +37,12 @@ file cannot write them:
 - The [types that `goty fmt` writes](#types-that-goty-fmt-writes) never have them: it does not
   write a type with a field or a parameter called so.
 - On the standard input, which has no name, `goty fmt` reads Go if the text is Go, and writes
-  what gofmt writes: `assert(x)` is a call there. Otherwise it reads goty. A rule of `-r` is
-  read both ways too, and changes the files where it is right: `in -> input` only changes `.go`
-  files, where `in` can be a name. A rule whose replacement cannot be in a file where its
-  pattern finds something is an error there, as `x -> in` in a `.gty` file.
+  what gofmt writes, also its errors: `assert(x)` is a call there. Otherwise it reads goty. So
+  a text whose only syntax of goty is `assert (x)` or `errdefer (f)()`, which is Go too, keeps
+  them as they are, without the blank; it means the same in goty. A rule of `-r` is read both
+  ways too, and changes the files where it is right: `in -> input` only changes `.go` files,
+  where `in` can be a name. A rule whose replacement cannot be in a file where its pattern
+  finds something is an error there, as `count -> in` in a `.gty` file that uses `count`.
 
 | Error | When |
 |---|---|
@@ -1520,8 +1522,9 @@ Name      = identifier | "_" .
   `match *p {`, `match -n {`, `match <-ch {`. In the header of an `if`, `for` or `switch`, a
   match expression does not need parentheses around it, but they make it easier to read, and
   `goty fmt` keeps them: `if (match *p { 0 => true, _ => false }) { ... }`.
-- As in the header of a `switch` statement, a composite literal such as `Point{}` or
-  `Pair[int]{}` needs parentheses in the value, and `goty fmt` keeps them.
+- A composite literal such as `Point{}` or `Pair[int]{}` needs parentheses in the value, as in
+  the header of a `switch` statement, and `goty fmt` keeps them there. (In the header of an `if`
+  or a `switch`, it removes those of `Pair[int]{}`, as gofmt does.)
 - `goty fmt` removes the parentheses of the whole value, `match (*p) {`, and those of a whole
   guard, `_ if (n > 2) =>`, as it does with the condition of an `if`.
 - It is an operand, like an if expression. As a statement it can be alone.

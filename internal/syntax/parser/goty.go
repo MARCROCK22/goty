@@ -82,6 +82,18 @@ func (p *parser) peek() (tok token.Token, lit string) {
 	return tok, lit
 }
 
+// peek2 is peek for the token after the next one.
+func (p *parser) peek2() (tok token.Token, lit string) {
+	defer func(errors scanner.ErrorList) { p.errors = errors }(p.errors)
+	s := p.scanner
+	for range 2 {
+		for tok = token.COMMENT; tok == token.COMMENT; {
+			_, tok, lit = s.Scan()
+		}
+	}
+	return tok, lit
+}
+
 // parseBranch parses an expression in braces.
 //
 //	Branch = "{" Expression "}"
@@ -195,18 +207,18 @@ func (p *parser) isBadName() bool {
 	if !p.atKeyword() {
 		return false
 	}
-	p.badName(p.pos, p.lit)
+	msg := p.lit + " is a keyword of goty, so it cannot be a name"
+	if tok, _ := p.peek(); tok == token.PERIOD && slices.ContainsFunc(p.imports, func(s *ast.ImportSpec) bool { return s.Name == nil && importName(s) == p.lit }) {
+		msg += ": import the package with another one" // as testify's assert
+	}
+	p.error(p.pos, msg)
 	p.tok = token.IDENT
 	return true
 }
 
 // badName reports that the keyword at pos is not a name.
 func (p *parser) badName(pos token.Pos, keyword string) {
-	msg := keyword + " is a keyword of goty, so it cannot be a name"
-	if slices.ContainsFunc(p.imports, func(s *ast.ImportSpec) bool { return s.Name == nil && importName(s) == keyword }) {
-		msg += ": import the package with another one"
-	}
-	p.error(pos, msg)
+	p.error(pos, keyword+" is a keyword of goty, so it cannot be a name")
 }
 
 // importName returns the name that the package that s imports seems to have, as goimports
@@ -233,8 +245,14 @@ func (p *parser) isMisused() bool {
 	case tok.IsLiteral(), tok == token.LPAREN, startsOperand[tok], startsSubject[tok], beginsString(tok, lit),
 		tok == token.LBRACE && p.isKeyword("match") && p.exprLev >= 0:
 		return false
+	case tok == token.ILLEGAL && (lit == "in" || lit == "is"):
+		// An operator, after a name: return match in xs. Unless nothing follows it, as in
+		// assert in, where in is the name.
+		if tok, lit := p.peek2(); tok == token.SEMICOLON && lit == "\n" || tok == token.RBRACE || tok == token.EOF {
+			return false
+		}
 	case tok == token.ILLEGAL && scanner.IsKeyword(lit):
-		return false // match begins an operand; the error of another one is its own: assert in
+		return false // match begins an operand; the error of another one is its own: assert enum
 	case tok == token.SEMICOLON && lit == "\n", tok == token.RBRACE, tok == token.EOF:
 		p.error(p.pos+token.Pos(len(p.lit)), "expected an expression after "+p.lit)
 		p.tok = token.IDENT
