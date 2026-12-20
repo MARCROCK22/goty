@@ -1,0 +1,52 @@
+package cart
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// filled returns a cart with items. It is a function for tests: what fails is the test
+// that calls it, in the line of the call.
+func filled(t testing.TB, items ...Item) *Cart {
+	t.Helper()
+	cart := &Cart{}
+	for _, item := range items {
+		err := cart.Add(item)
+		assert err == nil, $"adding {item.Name}"
+	}
+	return cart
+}
+
+func TestTotal(t *testing.T) {
+	cart := filled(t, Item{Name: "milk", Price: 110}, Item{Name: "bread", Price: 90, Count: 2})
+	total, err := cart.Total()
+	assert err == nil && total == 290
+
+	// If the discount were not there, the test would fail with this:
+	//
+	//	cart_test.gty:32: with a discount: assert total == 261
+	//	    total = 290
+	cart.Discount = 10
+	total, _ = cart.Total()
+	assert total == 261, "with a discount"
+}
+
+func TestAddTwice(t *testing.T) {
+	cart := filled(t, Item{Name: "milk", Price: 110}, Item{Name: "milk", Price: 110, Count: 3})
+	assert len(cart.Items) == 1 && cart.Items[0].Count == 4
+
+	// Another price is another item.
+	assert cart.Add(Item{Name: "milk", Price: 95}) == nil
+	assert cart.Items[1] == Item{Name: "milk", Price: 95}
+}
+
+func TestErrors(t *testing.T) {
+	cart := &Cart{}
+	_, err := cart.Total()
+	assert errors.Is(err, ErrEmpty)
+
+	err = cart.Add(Item{Name: "bread", Price: 90, Count: -1})
+	assert err != nil && strings.Contains(err.Error(), "-1 bread"), "the error says what is wrong"
+	assert cart.Items == nil
+}

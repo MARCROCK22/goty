@@ -2187,6 +2187,147 @@ goty-lsp has an action of the kind `source.convertToString` for that. It leaves 
 one string would be in another, as in `fmt.Printf("%s\n", fmt.Sprintf("%d", n))`: there it
 converts the one inside. `goty fmt` does not change any of them.
 
+## `assert`: what has to be true in a test
+
+```go
+func TestParse(t *testing.T) {
+	shape, err := Parse("circle 2")
+	assert err == nil
+	assert shape is Circle(r) && r == 2, "the radius"
+}
+```
+
+`assert Condition` makes the test fail, and end, if the condition is false. The message has the
+condition and the values in it:
+
+```
+--- FAIL: TestParse (0.00s)
+    shape_test.gty:8: the radius: assert shape is Circle(r) && r == 2
+        r = 3
+```
+
+### Syntax
+
+```ebnf
+Statement  = /* those of Go */ | AssertStmt .
+AssertStmt = "assert" Expression [ "," Expression ] .
+```
+
+- The first expression is the condition, and the second one the message that goes before it.
+- `assert` is not a keyword. It is the statement at the beginning of one, before what cannot come
+  after a name in Go, and a name in any other place. So `assert.Equal(t, a, b)`,
+  `assert(a == b)` and `assert := 1` are those of Go, and packages such as testify go on
+  working.
+- The condition cannot be all in parentheses, which would be the call of a function called
+  `assert`, but it can begin with them: `assert (a || b) && c`. Nor can it begin with `<-`, which
+  would be a send: write `assert 1 == <-ch`.
+- The condition begins on the line of `assert`.
+
+### Type and value
+
+- It is only for files with tests, as `x_test.gty`.
+- What makes the test fail is a parameter of the function around, or its receiver: the first
+  one whose type has the methods `Helper()` and `Fatalf(format string, args ...any)`, as
+  `*testing.T`, `*testing.B`, `*testing.F` and `testing.TB` do. In a function literal or a
+  lambda without one, it is that of the function around it. It does not need to be
+  called `t`, and another variable can have its name where the `assert` is. It cannot be
+  `_`.
+- The condition can be of any boolean type. The variables of its [`is`](#is) are for the
+  rest of the condition, and not for the message nor for what comes after.
+- The message is a string, which is evaluated only if the condition is false.
+- The operands of the condition are evaluated as those of any other, from left to right and once.
+- A test ends with `runtime.Goexit`, as with `t.Fatalf`: the deferred functions run, and it has
+  to be in the goroutine of the test, as `go vet` says. In a function for tests that calls
+  `t.Helper()`, the line of the message is that of its call.
+
+### What the message has
+
+The condition is in one line, as it is in the source and without its comments. After it
+there is a line for each operand whose value is not in the code already:
+
+- The two sides of a comparison, what is on the left of an `is`, and the arguments of a call that
+  returns a boolean, with the value of its method if a text says something of it.
+  The argument of `len` and `cap` has a line too.
+- Only those of the conditions that were false. With `&&`, that is one, and the operands of
+  those after it are not evaluated. With `||` all of them are false.
+- Not literals, constants, functions nor channels, nor what has a `sync.Mutex` or
+  something else that cannot be copied.
+
+A string goes in quotes, a struct with the names of its fields, and what is in an interface,
+with its type: `v = 5 (string)`. Types with a method `String` or `Error` have what it returns. A
+value that the condition compares with a rune is written as one.
+
+### Translation
+
+Each condition of an `&&` is an `if` with the opposite comparison. The example at the beginning
+becomes:
+
+```go
+func TestParse(t *testing.T) {
+	shape, err := Parse("circle 2")
+	if err != nil {
+		t.Fatalf("assert err == nil\nerr = %v", err)
+	}
+	if tmp1, ok := shape.(ShapeCircle); ok {
+		r := tmp1.R
+		if r != 2 {
+			t.Fatalf("the radius: assert shape is Circle(r) && r == 2\nr = %v", r)
+		}
+	} else {
+		t.Fatalf("the radius: assert shape is Circle(r) && r == 2\nshape = %#v", shape)
+	}
+}
+```
+
+- An operand that calls something goes into a variable, and so does one that the rest of the
+  condition could change before the message has it:
+
+```go
+assert Add(2, 3) == want, $"small numbers, {want}"
+assert ok || p.n == 1
+assert !slices.Contains(list, want)
+```
+```go
+tmp1 := Add(2, 3)
+if tmp1 != want {
+	t.Fatalf("small numbers, %v: assert Add(2, 3) == want\nAdd(2, 3) = %v\nwant = %v", want, tmp1, want)
+}
+if !ok && p.n != 1 {
+	t.Fatalf("assert ok || p.n == 1\np.n = %v", p.n)
+}
+if slices.Contains(list, want) {
+	t.Fatalf("assert !slices.Contains(list, want)\nlist = %v\nwant = %v", list, want)
+}
+```
+
+- The opposite of `a < b` is `a >= b`, but for numbers with decimals and type parameters it is
+  `!(a < b)`, since one of them can be a NaN.
+- Where another variable hides the parameter, the function begins with one more name for it:
+  `tmp1 := t`.
+
+### Errors
+
+Besides those of the condition, and of the message as an argument:
+
+| Error | When |
+|---|---|
+| `assert is only for tests, in files such as x_test.gty` | |
+| `cannot use assert here: no function around has a parameter such as t *testing.T` | |
+| `non-boolean condition in assert statement` | |
+| `cannot use assert here: another variable hides t; rename it` | In a lambda without braces, whose value is an expression that has the `assert` inside. |
+| `undefined: assert` | All the condition is in parentheses: write it without them. |
+
+### Coverage
+
+The files with tests are not part of the coverage of a package, and neither are their
+conditions.
+
+### Debugger and editor
+
+A step goes through the lines of the condition, and then to the next statement. In the editor,
+`assert` has a color of its own, and everything works in the condition and in the message as in
+any other expression.
+
 ## Types that `goty fmt` writes
 
 The types that goty infers are optional. `goty fmt` writes them where the syntax has a

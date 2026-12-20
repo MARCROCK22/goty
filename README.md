@@ -161,12 +161,25 @@ goty's own syntax, so far:
   of package `fmt`, and the same between back quotes, for several lines. As what they say
   about an error: `data := os.ReadFile(path)? $"reading {path}"`.
 
+- **`assert` in tests**, whose message has the condition and the values in it:
+
+  ```go
+	func TestAdd(t *testing.T) {
+		assert Add(2, 3) == want, "small numbers"
+	}
+  ```
+  ```
+	add_test.gty:8: small numbers: assert Add(2, 3) == want
+	    Add(2, 3) = 5
+	    want = 6
+  ```
+
 The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r`, `s is Circle(r)` or
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [64 small programs](examples/README.md) that show each feature, in
+There are [67 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -193,9 +206,9 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`, lambdas,
-calls of functions with default values and literals of structs that have them), goty
-type-checks the package with a fork of `go/types`, for which go compiles what the package
+`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`,
+`assert`, lambdas, calls of functions with default values and literals of structs that have
+them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its
 imports changes. Other files are translated on their own. The cache, which also remembers
 which files have no goty syntax so as not to parse them again, is in `goty/translations`

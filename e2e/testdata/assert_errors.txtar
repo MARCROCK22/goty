@@ -74,7 +74,17 @@ import "testing"
 func Test(t *testing.T) {
 	go func(t int) { assert t > n }(1)
 }
+-- i/i_test.gty --
+package i
+
+import "testing"
+
+func Test(t *testing.T) {
+	run := func(name string, f func(t *testing.T) int) { t.Run(name, t => { f(t) }) }
+	run("a", t => func() int { t := 1; assert t == 1; return t }())
+}
 -- match/stderr --
+^i/i_test\.gty:7:37: cannot use assert here: another variable hides t; rename it$
 ^# example\.com/m/a$
 ^a/a_test\.gty:4:2: cannot use assert here: no function around has a parameter such as t \*testing\.T$
 ^# example\.com/m/b$

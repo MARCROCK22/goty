@@ -1,0 +1,53 @@
+package queue
+
+import "testing"
+
+func TestQueue(t *testing.T) {
+	q := &Queue[string]{}
+	// pop takes one element, which must be there: what fails is the test around.
+	pop := () string => {
+		v, ok := q.Pop()
+		assert ok, $"a pop from a queue of {q.Len()}"
+		return v
+	}
+
+	q.Push("a")
+	q.Push("b")
+	assert q.Len() == 2
+	assert pop() == "a"
+	q.Push("c")
+
+	// Each call happens once, from left to right, whatever the message needs.
+	assert pop() == "b" && pop() == "c"
+	assert q.Pop() ?? "nothing" == "nothing"
+}
+
+func FuzzQueue(f *testing.F) {
+	f.Add([]byte("push and pop"))
+	f.Fuzz((t *testing.T, data []byte) => {
+		q, want := &Queue[byte]{}, []byte(nil)
+		for i, b := range data {
+			if b%3 > 0 {
+				q.Push(b)
+				want = append(want, b)
+			} else {
+				v, ok := q.Pop()
+				assert ok == (len(want) > 0), $"pop number {i}"
+				if ok {
+					assert v == want[0]
+					want = want[1:]
+				}
+			}
+			assert q.Len() == len(want)
+		}
+	})
+}
+
+func BenchmarkQueue(b *testing.B) {
+	q := &Queue[int]{}
+	for b.Loop() {
+		q.Push(1)
+		v, _ := q.Pop()
+		assert v == 1
+	}
+}
