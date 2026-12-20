@@ -1362,7 +1362,11 @@ func (g *generator) lambda(d int) string {
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string {
 				g.try = true
-				return "{ return " + i() + ", " + g.error(d-1) + " }"
+				first := ""
+				if g.IntN(2) == 0 {
+					first = "errdefer say(" + i() + "); "
+				}
+				return "{ " + first + "return " + i() + ", " + g.error(d-1) + " }"
 			}), i())
 		},
 	)
@@ -1426,7 +1430,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 		}
 	}
 	receiver := func() string {
-		return pick[string](g, 2, "s", 1, "s.p", 1, func() string { return fmt.Sprintf("ptr(%d)", g.call()) })
+		return pick[string](g, 2, "s", 1, func() string { return fmt.Sprintf("ptr(%d)", g.call()) })
 	}
 	pick[string](g,
 		3, func() string { p("errdefer say(%s, %s)", g.int(2), g.int(1)); return "" },
@@ -1438,6 +1442,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 		2, func() string { p("errdefer %s.vs(%s, %s)", receiver(), g.leaf(), g.int(1)); return "" },
 		1, func() string { p("errdefer %s.vs()", receiver()); return "" },
 		2, func() string { p("errdefer %s.ps(%s)", receiver(), g.int(1)); return "" },
+		1, func() string { p("errdefer s.p.ps(%s)", g.int(1)); return "" }, // s.p is nil
 		1, func() string { p("errdefer S.vs(s, xs...)"); return "" },
 		4, func() string {
 			p("errdefer %s", call(func() string { return pick[string](g, 1, g.defaults(2), 1, g.named(2)) }))

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -941,7 +942,7 @@ func (l *lowerer) body(fn *function, body *ast.BlockStmt) {
 			if fn.typ != nil {
 				l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
 			} else {
-				l.add(l.typeList(l.resultTypes(), body.Lbrace))
+				l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), body.Lbrace)), ", ")+")", body.Lbrace)
 			}
 			l.funcBlock(fn, body)
 			l.gen(") }", body.End())

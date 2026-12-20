@@ -135,6 +135,15 @@ suite('goty', () => {
 			['Touch Break @[json: `break`] } @[json] enum ', 'place', 'entity.name.type.gty'],
 			['enum place { Inside, Outside @[', 'json', 'entity.other.attribute-name.gty'],
 			['enum place { Inside, Outside @[json: "out"] } ', 'var', 'keyword.var.go'],
+			['Host: path}\n\t', 'errdefer', 'keyword.control.errdefer.gty'],
+			['Host: path}\n\terrdefer s.', 'stop', 'entity.name.function.support.go'],
+			['errdefer s.stop()\n\t', 'errdefer', 'keyword.control.errdefer.gty'],
+			['errdefer s.stop()\n\terrdefer ', 'func', 'keyword.function.go'],
+			['if path == "" { ', 'errdefer', 'keyword.control.errdefer.gty'],
+			['case "a": ', 'errdefer', 'keyword.control.errdefer.gty'],
+			['case "a": errdefer ', 'is', 'entity.name.function.support.go'],
+			['return s, nil } func ', 'errdefer', 'entity.name.function.go'],
+			['errdefer int) { ', 'errdefer', 'variable.other.assignment.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

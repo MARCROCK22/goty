@@ -358,6 +358,11 @@ func (l *lowerer) typeList(list []types.Type, pos token.Pos) code {
 	if len(list) == 0 {
 		return nil
 	}
+	return gen("("+strings.Join(l.typeTexts(list, pos), ", ")+")", l.offset(pos))
+}
+
+// typeTexts returns the code for the types in list.
+func (l *lowerer) typeTexts(list []types.Type, pos token.Pos) []string {
 	texts := make([]string, len(list))
 	for i, t := range list {
 		texts[i], _ = l.typeText(t, pos, "", "")
@@ -365,7 +370,7 @@ func (l *lowerer) typeList(list []types.Type, pos token.Pos) code {
 			texts[i] = "any"
 		}
 	}
-	return gen("("+strings.Join(texts, ", ")+")", l.offset(pos))
+	return texts
 }
 
 // mentionsResults reports whether name appears in the types of the results of
