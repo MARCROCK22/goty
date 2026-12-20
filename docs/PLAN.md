@@ -731,3 +731,4 @@ that does the same.
   the debugging of a test ended that of the other programs too. A package that is new in the
   disk had no buttons, because gopls does not know it until it has loaded it. And the output
   of the debugger is not read here any more: `go tool test2json` does it, as for `go test`.
+- 2026-12-20: the user chose to publish v0.5.0, with milestone 24.
