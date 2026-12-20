@@ -76,6 +76,7 @@ func TestEnumAttributes(t *testing.T) {
 func TestEnumAttributeErrors(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
 		{`@[required] enum E { A }`, `1:3: unknown attribute required: an enum can have flag, json`},
+		{`@[jsn] enum E { A @[json: "a"] }`, `1:3: unknown attribute jsn: an enum can have flag, json`},
 		{`@[flag, flag] enum E { A }`, `1:9: the attribute flag is there twice`},
 		{`enum E { A @[flag] }`, `1:14: unknown attribute flag: a variant can have json`},
 		{`type T struct { a int @[json] }`, `1:25: unknown attribute json: a field can have required`},

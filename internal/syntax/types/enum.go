@@ -282,7 +282,7 @@ func (check *Checker) plainEnum(named *Named, enum *Enum) {
 	} else if enum.hasValues() {
 		for _, v := range enum.variants {
 			if v.decl.Value == nil {
-				check.errorf(v.decl, BadDecl, "variant %s must have a value, as others of %s do", v.Name(), enum.obj.name)
+				check.errorf(v.decl.Name, BadDecl, "variant %s must have a value, as others of %s do", v.Name(), enum.obj.name)
 				break
 			}
 		}
@@ -346,7 +346,7 @@ func (check *Checker) variantConst(obj *Const, v *Variant) {
 	default:
 		obj.typ = typ
 		if !representableConst(val, check, typ.Underlying().(*Basic), nil) {
-			check.errorf(v.decl, NumericOverflow, "enum %s has more variants than values has %s", v.enum.obj.name, v.enum.decl.Type)
+			check.errorf(v.decl.Name, NumericOverflow, "enum %s has more variants than values has %s", v.enum.obj.name, v.enum.decl.Type)
 			return
 		}
 		obj.val = val

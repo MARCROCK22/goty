@@ -73,6 +73,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [levels](enums/levels/main.gty): integers with names.
 - [permissions](enums/permissions/main.gty): bits, with the values and the type that you
   choose.
+- [flags](enums/flags/main.gty): bits that goty counts, of which a value can have several.
+- [json](enums/json/main.gty): enums with names in JSON.
 - [machine](enums/machine/main.gty): the instructions of a small computer.
 - [shapes](enums/shapes/main.gty): variants with data, and methods.
 - [option](enums/option/main.gty): generic enums, for what can be missing or fail.

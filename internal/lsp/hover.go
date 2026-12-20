@@ -44,10 +44,14 @@ func (p *proxy) enumHover(m message) *enumHover {
 		prefix = obj.Pkg().Name() + "."
 	}
 	if v := types.VariantOf(obj); v != nil && v.Name() == id.Name {
-		text := prefix + v.Enum().Obj().Name() + "." + p.sourceOf(v.Decl())
+		text := p.sourceOf(v.Decl())
 		if c, ok := obj.(*types.Const); ok && v.Decl().Value == nil {
-			text += " = " + c.Val().ExactString()
+			text = v.Name() + " = " + c.Val().ExactString()
+			if attrs := v.Decl().Attrs; attrs != nil {
+				text += " " + p.sourceOf(attrs)
+			}
 		}
+		text = prefix + v.Enum().Obj().Name() + "." + text
 		return &enumHover{decl: text, variant: true}
 	}
 	if name, ok := obj.(*types.TypeName); ok && !name.IsAlias() {

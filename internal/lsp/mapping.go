@@ -434,8 +434,7 @@ func (w *mapper) textRange(r textRange, tr *translation) (map[string]any, bool) 
 			r, exact = tr.toOut(r, w.enc)
 		}
 	}
-	point := func(p position) map[string]any { return map[string]any{"line": p.Line, "character": p.Character} }
-	return map[string]any{"start": point(r.Start), "end": point(r.End)}, exact
+	return r.object(), exact
 }
 
 // list maps the elements of a list. It removes the ones that are not in the
@@ -624,6 +623,12 @@ func (w *mapper) folding(m map[string]any, start json.Number, tr *translation) b
 	set("endLine", r.End.Line)
 	set("endCharacter", r.End.Character)
 	return r.Start.Line < r.End.Line
+}
+
+// object returns the object that rangeIn returns r for.
+func (r textRange) object() map[string]any {
+	point := func(p position) map[string]any { return map[string]any{"line": p.Line, "character": p.Character} }
+	return map[string]any{"start": point(r.Start), "end": point(r.End)}
 }
 
 // rangeIn returns the range that m is, if it is one.

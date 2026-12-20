@@ -84,8 +84,10 @@ func stringLit(e ast.Expr) (string, bool) {
 
 // enumAttributes checks the attributes of an enum and of its variants.
 func (check *Checker) enumAttributes(enum *Enum) {
-	list := check.attributes(enum.decl.Attrs, "an enum", "flag", "json")
-	for _, name := range []string{"flag", "json"} {
+	known := []string{"flag", "json"}
+	list := check.attributes(enum.decl.Attrs, "an enum", known...)
+	unknown := list != nil && slices.ContainsFunc(list.List, func(a *ast.Attribute) bool { return !slices.Contains(known, a.Name.Name) })
+	for _, name := range known {
 		switch a := list.Get(name); {
 		case a == nil:
 		case enum.HasData():
@@ -110,6 +112,8 @@ func (check *Checker) enumAttributes(enum *Enum) {
 		case a.Value == nil:
 			check.errorf(a, BadDecl, "the attribute json of a variant needs its name: @[json: %q]", lowerFirst(v.Name()))
 			continue
+		case !enum.json && unknown:
+			continue // it can be json, not well written
 		case !enum.json:
 			check.errorf(a, BadDecl, "the attribute json of a variant needs another one before the enum: @[json]")
 			continue
@@ -199,7 +203,7 @@ func (check *Checker) flagConst(obj *Const, v *Variant) {
 	typ := obj.typ.Underlying().(*Basic)
 	val := constant.Shift(constant.MakeInt64(1), token.SHL, uint(bit))
 	if !representableConst(val, check, typ, nil) {
-		check.errorf(v.decl, NumericOverflow, "the flag %s does not fit in %s: it is the bit %d", v.Name(), typ, bit)
+		check.errorf(v.decl.Name, NumericOverflow, "the flag %s does not fit in %s: it is the bit %d", v.Name(), typ, bit)
 		return
 	}
 	obj.val = val

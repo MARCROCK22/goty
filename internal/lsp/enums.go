@@ -1,6 +1,9 @@
 package lsp
 
 import (
+	goast "go/ast"
+	goparser "go/parser"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,9 +19,9 @@ import (
 //
 // The translation of Level.Warn depends on whether Level is an enum, which is in
 // another file, and that of connect("localhost") on whether it has all the
-// arguments. The errors in Server{} depend on the fields that are required. goty-lsp knows what the documents declare and use from their names
-// alone (see transpile.Names), so that most edits do not change it, and those
-// documents depend on types.
+// arguments. The errors in Server{} depend on the fields that are required. goty-lsp knows
+// what the documents declare and use from their names alone (see transpile.Names), so that
+// most edits do not change it, and those documents depend on types.
 //
 // Who holds proxy.editing uses an enumNames.
 type enumNames struct {
@@ -312,4 +315,43 @@ func (e *enumNames) scan() {
 	for path := range e.p.types.files { // open, and maybe outside the workspace
 		e.aliases(path)
 	}
+}
+
+// declared returns the range of what declares the name at r in gopls's text: that of the
+// enum, also in gopls's text, if it is a method that only the translation of the enum has,
+// such as Has. Otherwise it returns r.
+func (t *translation) declared(r textRange, enc encoding) textRange {
+	if _, exact := t.toText(r, enc); exact {
+		return r
+	}
+	fset := token.NewFileSet()
+	file, _ := goparser.ParseFile(fset, "", t.out.text, goparser.SkipObjectResolution)
+	if file == nil {
+		return r
+	}
+	offset := func(pos token.Pos) int { return fset.PositionFor(pos, false).Offset }
+	at, recv := t.out.offset(r.Start, enc), ""
+	for _, decl := range file.Decls {
+		if decl, ok := decl.(*goast.FuncDecl); ok && decl.Recv != nil && offset(decl.Name.Pos()) == at {
+			typ := decl.Recv.List[0].Type
+			if star, ok := typ.(*goast.StarExpr); ok {
+				typ = star.X
+			}
+			if id, ok := typ.(*goast.Ident); ok {
+				recv = id.Name
+			}
+		}
+	}
+	for _, decl := range file.Decls {
+		decl, ok := decl.(*goast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range decl.Specs {
+			if spec, ok := spec.(*goast.TypeSpec); ok && spec.Name.Name == recv {
+				return textRange{t.out.position(offset(spec.Name.Pos()), enc), t.out.position(offset(spec.Name.End()), enc)}
+			}
+		}
+	}
+	return r
 }

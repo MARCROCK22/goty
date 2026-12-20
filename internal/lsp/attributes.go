@@ -1,10 +1,12 @@
 package lsp
 
 import (
-	"bytes"
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
@@ -14,11 +16,28 @@ import (
 // Attributes, such as @[required], which gopls does not know: what they are, and their
 // names as completions.
 
-// An attribute is one that goty has.
-type attribute struct{ name, doc string }
+// An attributePlace is what an attribute is for.
+type attributePlace int
+
+const (
+	onNothing attributePlace = iota // where no attribute can be
+	onEnum
+	onVariant
+	onField
+)
+
+// An attribute is one that goty has, for one thing.
+type attribute struct {
+	name  string
+	place attributePlace
+	doc   string
+}
 
 var attributes = []attribute{
-	{"required", "The composite literals of the struct must have a value for this field. It is an error in the files of goty; nothing else looks at it, such as `new`, `json.Unmarshal` or the code in .go files."},
+	{"required", onField, "The composite literals of the struct must have a value for this field. It is an error in the files of goty; nothing else looks at it, such as `new`, `json.Unmarshal` or the code in .go files."},
+	{"flag", onEnum, "Each variant without a value is a bit, so a value can have several: `Read | Write`. The method `Has` tells if a value has some, and `String` gives the names of all: `Read|Write`."},
+	{"json", onEnum, "In JSON, the values are the names of the variants, and not numbers: the enum has the methods `MarshalText` and `UnmarshalText`. Another name for a variant is an attribute after it: `Admin @[json: \"admin\"]`."},
+	{"json", onVariant, "The name of the variant in JSON, if the enum has the attribute `json`: `Admin @[json: \"admin\"]`."},
 }
 
 // attributeHover returns the answer to a hover request about the name of an attribute,
@@ -29,12 +48,15 @@ func (p *proxy) attributeHover(m message) any {
 		return nil
 	}
 	var found *ast.Ident
+	place := onNothing
 	ast.Inspect(src.AST, func(n ast.Node) bool {
-		if list, ok := n.(*ast.Attributes); ok {
-			for _, a := range list.List {
-				if a.Name.Pos() <= at && at <= a.Name.End() {
-					found = a.Name
-				}
+		list, of := attributesOf(n)
+		if list == nil {
+			return found == nil
+		}
+		for _, a := range list.List {
+			if a.Name.Pos() <= at && at <= a.Name.End() {
+				found, place = a.Name, of
 			}
 		}
 		return found == nil
@@ -43,16 +65,29 @@ func (p *proxy) attributeHover(m message) any {
 		return nil
 	}
 	text := newIndexedText(src.Src)
-	place := func(pos token.Pos) position { return text.position(src.File.Offset(pos), p.encoding()) }
+	position := func(pos token.Pos) position { return text.position(src.File.Offset(pos), p.encoding()) }
 	for _, a := range attributes {
-		if a.name == found.Name {
+		if a.name == found.Name && a.place == place {
 			return map[string]any{
 				"contents": map[string]any{"kind": "markdown", "value": "```goty\n@[" + a.name + "]\n```\n\n" + a.doc},
-				"range":    textRange{place(found.Pos()), place(found.End())},
+				"range":    textRange{position(found.Pos()), position(found.End())},
 			}
 		}
 	}
 	return nil
+}
+
+// attributesOf returns the attributes of n, if it can have some, and what n is.
+func attributesOf(n ast.Node) (*ast.Attributes, attributePlace) {
+	switch n := n.(type) {
+	case *ast.EnumDecl:
+		return n.Attrs, onEnum
+	case *ast.Variant:
+		return n.Attrs, onVariant
+	case *ast.Field:
+		return n.Attrs, onField
+	}
+	return nil, onNothing
 }
 
 // attributeCompletions returns the names of the attributes that can be at the position
@@ -67,25 +102,37 @@ func (p *proxy) attributeCompletions(m message) []any {
 	for start > 0 && isNameByte(src.Src[start-1]) {
 		start--
 	}
-	given, ok := attributesBefore(src.Src[:start])
-	if !ok || inComment(src, at) || inString(src, at) {
+	list := attributesAt(src.Src, start, end)
+	if list.place == onNothing {
 		return nil
 	}
-	if rest, _, ok := bytes.Cut(src.Src[end:], []byte("]")); ok && !bytes.ContainsAny(rest, "\n@") {
-		given = append(given, strings.FieldsFunc(string(rest), func(r rune) bool { return r < 0x80 && !isNameByte(byte(r)) })...)
+	name := "name" // for the one in JSON
+	for _, decl := range src.AST.Decls {
+		enum, ok := decl.(*ast.EnumDecl)
+		if !ok {
+			continue
+		}
+		hasData, here := false, enum.Attrs != nil && src.File.Offset(enum.Attrs.At) == list.at
+		for _, v := range enum.Variants {
+			hasData = hasData || v.Params != nil
+			if v.Attrs != nil && src.File.Offset(v.Attrs.At) == list.at {
+				here = true
+				r, n := utf8.DecodeRuneInString(v.Name.Name)
+				name = string(unicode.ToLower(r)) + v.Name.Name[n:]
+			}
+		}
+		if here && hasData { // which cannot have any of those that there are
+			return nil
+		}
 	}
 	enc := p.encoding()
 	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
 	var items []any
 	for i, a := range attributes {
-		has := false
-		for _, name := range given {
-			has = has || name == a.name
-		}
-		if has {
+		if a.place != list.place || slices.Contains(list.names, a.name) {
 			continue
 		}
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"label":            a.name,
 			"kind":             14, // a keyword
 			"detail":           "attribute",
@@ -93,23 +140,142 @@ func (p *proxy) attributeCompletions(m message) []any {
 			"sortText":         fmt.Sprintf(firstItems+"%05d", i),
 			"insertTextFormat": 1,
 			"textEdit":         textEdit{Range: cursor, NewText: a.name},
-		})
+		}
+		if a.place == onVariant && !list.hasValue && p.features.snippets {
+			item["insertTextFormat"] = 2
+			item["textEdit"] = textEdit{Range: cursor, NewText: a.name + `: "${1:` + name + `}"`}
+		}
+		items = append(items, item)
 	}
 	return items
 }
 
-// attributesBefore returns the words in the list of attributes that text ends in, where
-// another one can begin. It reports whether there is such a list.
-func attributesBefore(text []byte) ([]string, bool) {
-	i := bytes.LastIndex(text, []byte("@["))
-	if i < 0 {
-		return nil, false
+// An attributeList is a list of attributes where somebody writes the name of one.
+type attributeList struct {
+	place    attributePlace
+	at       int      // offset of the list
+	names    []string // of the other attributes
+	hasValue bool     // whether the attribute has one already
+}
+
+// attributesAt returns the list of attributes of src that can have the name of one at
+// start, where the name that there is now, if any, ends at end. Its place is onNothing
+// if there is no such list. It only needs the tokens, because the tree of a list that
+// somebody is writing is not reliable.
+func attributesAt(src []byte, start, end int) attributeList {
+	const begin = token.Token(-1) // what prev is after @[
+	// What the brackets that are open are for.
+	const (
+		other = iota
+		ofStruct
+		ofEnum
+		ofAttributes
+	)
+	type bracket struct {
+		kind int
+		list attributeList
 	}
-	list := text[i+len("@["):]
-	if trimmed := bytes.TrimSpace(list); bytes.ContainsAny(trimmed, "]{};") || len(trimmed) > 0 && trimmed[len(trimmed)-1] != ',' {
-		return nil, false
+	var open []bracket
+	top := func() int {
+		if len(open) == 0 {
+			return other
+		}
+		return open[len(open)-1].kind
 	}
-	return strings.FieldsFunc(string(list), func(r rune) bool { return r < 0x80 && !isNameByte(byte(r)) }), true
+	var s scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(src))
+	s.Init(file, src, nil, scanner.ScanComments)
+	prev, inEnum := token.SEMICOLON, false // inEnum: before the variants of an enum
+	for {
+		pos, tok, lit := s.Scan()
+		offset := file.Offset(pos)
+		if tok == token.EOF || offset >= start {
+			if top() != ofAttributes || prev != token.COMMA && prev != begin {
+				return attributeList{}
+			}
+			list := open[len(open)-1].list
+			if tok == token.IDENT && offset == start {
+				prev = tok
+				_, tok, lit = s.Scan()
+			}
+			list.hasValue = tok == token.COLON
+			for depth := 0; ; _, tok, lit = s.Scan() {
+				switch tok {
+				case token.COMMENT:
+					continue
+				case token.LPAREN, token.LBRACK:
+					depth++
+				case token.RPAREN, token.RBRACK:
+					depth--
+				case token.IDENT:
+					if depth == 0 && (prev == token.COMMA || prev == begin) {
+						list.names = append(list.names, lit)
+					}
+				}
+				if depth < 0 || tok == token.SEMICOLON || tok == token.LBRACE || tok == token.RBRACE || tok == token.EOF {
+					return list
+				}
+				prev = tok
+			}
+		}
+		if end < offset+len(lit) || end == offset+len(lit) && strings.HasPrefix(lit, "//") {
+			return attributeList{} // in a comment or in a string
+		}
+		if (lit == "@[" || lit == "enum" && prev != token.RBRACK) && (offset == 0 || src[offset-1] == '\n') {
+			open, prev = nil, token.SEMICOLON // a declaration, also if what is before does not end
+		}
+		switch tok {
+		case token.COMMENT:
+			continue
+		case token.ILLEGAL:
+			if lit != "@[" {
+				break
+			}
+			b := bracket{ofAttributes, attributeList{at: offset}}
+			switch after := prev != token.SEMICOLON && prev != token.LBRACE && prev != token.COMMA; {
+			case top() == ofStruct && after:
+				b.list.place = onField
+			case top() == ofEnum && after:
+				b.list.place = onVariant
+			case len(open) == 0 && prev == token.SEMICOLON:
+				b.list.place = onEnum
+			}
+			open = append(open, b)
+			prev = begin
+			continue
+		case token.IDENT:
+			if top() == ofAttributes && (prev == token.COMMA || prev == begin) {
+				list := &open[len(open)-1].list
+				list.names = append(list.names, lit)
+			}
+			if lit == "enum" && (prev == token.SEMICOLON || prev == token.RBRACK) {
+				inEnum = len(open) == 0
+			}
+		case token.SEMICOLON:
+			if len(open) == 0 {
+				inEnum = false
+			}
+			for top() == ofAttributes { // one that does not end
+				open = open[:len(open)-1]
+			}
+		case token.LPAREN, token.LBRACK:
+			open = append(open, bracket{kind: other})
+		case token.LBRACE:
+			b := bracket{kind: other}
+			switch {
+			case prev == token.STRUCT:
+				b.kind = ofStruct
+			case inEnum && len(open) == 0 && prev != token.INTERFACE:
+				b.kind, inEnum = ofEnum, false
+			}
+			open = append(open, b)
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			if len(open) > 0 {
+				open = open[:len(open)-1]
+			}
+		}
+		prev = tok
+	}
 }
 
 // inComment reports whether at is in a comment of src, whose tree does not have them.
@@ -125,19 +291,4 @@ func inComment(src *transpile.Source, at token.Pos) bool {
 			return true
 		}
 	}
-}
-
-// inString reports whether at is in a string of src.
-func inString(src *transpile.Source, at token.Pos) bool {
-	in := false
-	ast.Inspect(src.AST, func(n ast.Node) bool {
-		if n != nil && n.Pos() < at && at < n.End() {
-			switch n.(type) {
-			case *ast.BasicLit, *ast.StringExpr:
-				in = true
-			}
-		}
-		return !in
-	})
-	return in
 }

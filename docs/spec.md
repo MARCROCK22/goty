@@ -796,7 +796,8 @@ Attribute  = identifier [ ":" Expression ] .
   embedded field. The value begins in the line of the `=`.
 - `required` is the only attribute that a field has, and it has no value. `@[required]` is for
   all the names before it, `a, b int @[required]`, and can be in an embedded field.
-- Any other name is an error, as are the same one twice, and attributes anywhere else.
+- Any other name is an error, as are the same one twice, two lists, and attributes anywhere
+  else. Those of [enums](#attributes) are others.
 - `@` means nothing else in goty, as in Go.
 
 `goty fmt` puts the default values, the tags and the attributes in the column where Go has the
@@ -898,9 +899,9 @@ required fields or default values in the module, or in those that it requires.
 | `missing the default value, which must be on the line of the '='` | |
 | `the default value of a field must come before its tag` | Or `before its attributes`. |
 | `the tag of a field must come before its attributes` | |
-| `all the attributes of a field must be in one list: @[a, b]` | |
-| `attributes must come after the field, on its line` | |
-| `attributes must come after a field of a struct, on its line` | Before a declaration, or in a parameter. |
+| `all the attributes of a field must be in one list: @[a, b]` | Also `of an enum`, and `of a variant`. |
+| `attributes must come after the field, on its line` | Or `after the variant`. |
+| `attributes must come before an enum, or after a field or a variant, on its line` | Before another declaration, or in a parameter. |
 | `unknown attribute x: a field can have required` | |
 | `the attribute required is there twice` | |
 | `the attribute required has no value` | In `@[required: true]`. |
@@ -959,8 +960,8 @@ each with a name and a type.
 
 ```ebnf
 TopLevelDecl = /* those of Go */ | EnumDecl .
-EnumDecl     = "enum" identifier [ TypeParameters ] [ Type ] "{" Variant { Separator Variant } [ Separator ] "}" .
-Variant      = identifier [ Parameters | "=" Expression ] .
+EnumDecl     = [ Attributes ] "enum" identifier [ TypeParameters ] [ Type ] "{" Variant { Separator Variant } [ Separator ] "}" .
+Variant      = identifier [ Parameters | "=" Expression ] [ Attributes ] .
 Separator    = "," | ";" | newline .
 ```
 
@@ -975,6 +976,8 @@ Separator    = "," | ";" | newline .
 - `goty fmt` leaves an enum on one line if it is on one line, with `,` between
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
+- The [attributes](#attributes) of an enum are in the line before it, after its comment, and
+  those of a variant in its line. Both are written as [those of a field](#syntax-5).
 
 ### Enums without data
 
@@ -994,6 +997,55 @@ constants of it:
   `Level(7)` for a value that has none, unless the package declares that method.
 - As with any integer type of Go, a conversion such as `Level(7)` gives values
   that no variant has.
+
+### Attributes
+
+An enum without data can have two, in any order:
+
+```go
+// Role is what somebody does.
+@[json]
+enum Role {
+	Admin  @[json: "admin"]
+	Editor @[json: "editor"]
+	Guest
+}
+
+@[flag, json]
+enum Perm uint8 { Read, Write, Exec }
+
+json.Marshal(Role.Admin)    // "admin"
+p := Perm.Read | Perm.Write // Read|Write
+p.Has(Perm.Read)            // true
+```
+
+With `@[flag]`, a value can have several variants, because each one is a bit:
+
+- A variant without a value is the bit after the highest one of those before it: 1, 2, 4...
+- Some variants can have a value, in contrast to the other enums: one bit, zero, or the bits of
+  other variants, as in `All = Perm.Read | Perm.Write`.
+- The type has the method `Has(flags Perm) bool`, which tells if a value has all the bits of
+  `flags`. The operators are those of Go: `p | q`, `p & q`, `p &^ q`.
+- `String` gives the name of the variant that is the whole value, if there is one, or else those
+  of its bits: `Read|Write`. The bits of no variant are as in `Read|Perm(64)`, and zero is
+  `Perm(0)` if it has no name.
+- [`match`](#match) and [`is`](#is) compare the whole value, as `==`: `p is Read` is false if `p`
+  has another flag too, and `p.Has(Perm.Read)` is true. So a `match` needs an arm for any other
+  value: `_`.
+
+With `@[json]`, the values are their names in JSON, and not numbers:
+
+- The name is that of the variant, or the one in its attribute, which is the literal of a string:
+  `Admin @[json: "admin"]`. A new name for a variant without the attribute is a new name in JSON.
+- The type has the methods `MarshalText() ([]byte, error)` and `UnmarshalText(text []byte) error`,
+  the latter with a pointer as receiver. `encoding/json` uses them for values and for the keys of
+  maps, and so do other packages, such as `encoding/xml` and `flag`.
+- A value that no variant has is an error when it is written, as is a name that no variant has when
+  it is read, and then the value stays as it was: `unknown Role "boss"`. So is a number.
+- With `@[flag]` too, the names of several flags have a `|` between them: `"Read|Write"`. Zero is
+  `""`, unless a variant has that value.
+
+A package cannot declare the methods that the attributes give, but `String`.
 
 ### Enums with data
 
@@ -1041,6 +1093,55 @@ func (l Level) String() string {
 		return "Info"
 	}
 	return "Level(" + strconv.Itoa(int(l)) + ")"
+}
+```
+
+```go
+@[flag, json]
+enum Perm { Read, Write @[json: "write"] }
+```
+```go
+type Perm int
+
+const (
+	PermRead Perm = 1 << iota
+	PermWrite
+)
+
+func (p Perm) String() string {
+	var names []string
+	if p&PermRead != 0 {
+		names = append(names, "Read")
+	}
+	if p&PermWrite != 0 {
+		names = append(names, "Write")
+	}
+	if rest := p &^ (PermRead | PermWrite); rest != 0 || p == 0 {
+		names = append(names, "Perm("+strconv.Itoa(int(rest))+")")
+	}
+	return strings.Join(names, "|")
+}
+
+func (p Perm) Has(flags Perm) bool { return p&flags == flags }
+
+func (p Perm) MarshalText() ([]byte, error) { ... }
+
+func (p *Perm) UnmarshalText(text []byte) error {
+	var flags Perm
+	if len(text) > 0 {
+		for _, name := range strings.Split(string(text), "|") {
+			switch name {
+			case "Read":
+				flags |= PermRead
+			case "write":
+				flags |= PermWrite
+			default:
+				return fmt.Errorf("unknown Perm %q", name)
+			}
+		}
+	}
+	*p = flags
+	return nil
 }
 ```
 
@@ -1105,6 +1206,15 @@ Besides those of Go for what is in the declaration:
 | `E.V needs its data: E.V(x, y)`, `E.V has no data: write it without ()`, `wrong number of data for E.V: ...` | |
 | `E.V is not a type` | |
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
+| `unknown attribute x: an enum can have flag, json`, `unknown attribute x: a variant can have json` | |
+| `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json`, and one for its variants. |
+| `the attribute json of a variant needs another one before the enum: @[json]` | |
+| `the attribute json of a variant needs its name: @[json: "v"]`, `the name of a variant in JSON must be a literal of a string, not x` | |
+| `variants V and W have the same name in JSON, "v"` | |
+| `the name of a variant in JSON must be valid UTF-8: ...`, `the name of a flag in JSON cannot have \|, which is between the names of several: ...`, `the name of a flag in JSON cannot be empty, unless its value is zero` | |
+| `method E.Has already declared: the attribute flag of the enum gives it one` | Or those of `json`. |
+| `the value of V has a bit that no flag is, ...`, `the value of V, a flag, cannot be negative` | |
+| `the flag V does not fit in T: it is the bit n` | |
 
 ### Coverage
 
@@ -1120,7 +1230,9 @@ In the editor, a variant is one thing in all the files: its declaration, the
 patterns, `Level.Warn` in `.gty` files and `LevelWarn` in `.go` files. So
 references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
-After `Level.`, completion offers the variants.
+After `Level.`, completion offers the variants, and after `@[` the attributes that can
+be there. The definition of a method that only the translation has, such as `Has`, is
+the enum.
 
 ## `match`
 

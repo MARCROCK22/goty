@@ -1183,7 +1183,9 @@ func (g *generator) text(d int) string {
 			2, func() string { return g.bool(d-1) + pick[string](g, 2, "", 1, ":5t", 1, ":-6v") },
 			1, func() string { return g.ifExpr(d-1, g.int) },
 			1, func() string { return fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1)) },
-			1, func() string { return fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)) + pick[string](g, 1, "", 1, ":d") },
+			1, func() string {
+				return fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)) + pick[string](g, 1, "", 1, ":d")
+			},
 			1, func() string { return fmt.Sprintf("js(fl(%d, %s))", g.call(), g.int(d-1)) },
 			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)? %s", g.call(), g.int(d-1), g.string(d-1)) },
 			1, func() string {

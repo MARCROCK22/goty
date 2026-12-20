@@ -365,6 +365,16 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		obj["items"] = kept
 		return addCompletions(obj, q.completions), nil
 
+	case "textDocument/definition":
+		for _, loc := range list {
+			uri, _ := object(loc)["uri"].(string)
+			if tr := q.find(uri); tr != nil {
+				if r, ok := rangeIn(object(object(loc)["range"])); ok {
+					object(loc)["range"] = tr.declared(r, enc).object()
+				}
+			}
+		}
+
 	case "textDocument/documentSymbol":
 		list := w.list(list, q.tr)
 		if q.tr != nil {
