@@ -369,6 +369,19 @@ func MissingMethod(V Type, T *Interface, static bool) (method *Func, wrongType b
 	return (*Checker)(nil).missingMethod(V, T, static, Identical, nil)
 }
 
+// goty: hasMarker reports whether V has, if methods are those of an enum, the one that only
+// its variants have.
+func hasMarker(V Type, methods []*Func) bool {
+	for _, m := range methods {
+		if m.onlyGo {
+			if f, _, _ := lookupFieldOrMethodImpl(V, false, m.pkg, m.name, false); f == nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // missingMethod is like MissingMethod but accepts a *Checker as receiver,
 // a comparator equivalent for type comparison, and a *string for error causes.
 // The receiver may be nil if missingMethod is invoked through an exported
@@ -473,7 +486,9 @@ func (check *Checker) missingMethod(V, T Type, static bool, equivalent func(x, y
 		return nil, false
 	}
 
-	if cause != nil {
+	if cause != nil && (static || !IsInterface(V)) && !isInterfacePtr(V) && !hasMarker(V, methods) { // goty:
+		*cause = "(it is not one of its variants)"
+	} else if cause != nil {
 		if f != nil {
 			// This method may be formatted in funcString below, so must have a fully
 			// set up signature.

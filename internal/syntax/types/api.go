@@ -157,8 +157,9 @@ type Config struct {
 	IsTest func(file string) bool
 
 	// goty: IsTaken reports whether the package declares name in one of the files that
-	// are not among those to check: its tests. It can be nil.
-	IsTaken func(name string) bool
+	// are not among those to check, its tests and those of other platforms, so that the
+	// given enum cannot use it in Go. It can be nil.
+	IsTaken func(enum, name string) bool
 
 	// If _Trace is set, a debug trace is printed to stdout.
 	_Trace bool

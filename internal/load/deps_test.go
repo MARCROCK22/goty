@@ -38,6 +38,10 @@ func (f FigureEmpty) Big() bool  { return false }
 func (FigureCircle) isFigure() {}
 func (FigureEmpty) isFigure()  {}
 `,
+	// Its test, which is not here, has the first name of a variant.
+	"levels/level.gty": "package levels\n\nenum Level { Low, High }\n",
+	"levels/level.go":  transpile.ExportHeader("level.gty") + "\n\npackage levels\n\ntype Level int\n\nconst (\n\tLevelLow_ Level = iota\n\tLevelHigh\n)\n",
+
 	// Only the first one is of goty export.
 	"other.gty":     "package figures\n\nenum Other { A }\n",
 	"other.go":      "package figures\n\ntype Other int\n",
@@ -86,6 +90,7 @@ func TestEnumsOfLibraries(t *testing.T) {
 
 import (
 	"example.com/figures"
+	"example.com/figures/levels"
 	"example.com/figures/opt"
 	"example.com/user"
 )
@@ -102,11 +107,13 @@ var (
 	def     = match user.Default { Circle(r) => r, _ => 0 }
 	some    = opt.Opt.Some(user.Alias.Empty)
 	another = figures.Other(1)
+	low     = levels.Level.Low
 )
 `,
+		"a/c.go":  "package a\n\nimport \"example.com/figures/levels\"\n\nvar high = levels.LevelLow_ + levels.LevelHigh\n",
 		"b/b.gty": "package b\n\nimport \"example.com/figures/broken\"\n\nvar b broken.B = 1\n",
 	})
-	ps := tr.load([]string{"./..."}, false, "a/a.go", "b/b.go")
+	ps := tr.load([]string{"./..."}, false, "a/a.go", "a/c.go", "b/b.go")
 	for _, name := range []string{"a/a.go", "b/b.go"} {
 		if errs := tr.errors(ps, name); errs != nil {
 			t.Errorf("the errors in %s are %q", name, errs)
@@ -114,6 +121,7 @@ var (
 	}
 	for name, want := range map[string]string{
 		"big": "bool", "def": "float64", "some": "example.com/figures/opt.Opt[example.com/user.Alias]", "another": "example.com/figures.Other",
+		"low": "example.com/figures/levels.Level", "high": "example.com/figures/levels.Level",
 	} {
 		if got := tr.typeOf(ps, "a/a.go", name); got != want {
 			t.Errorf("the type of %s is %s, want %s", name, got, want)

@@ -649,7 +649,7 @@ func TestMatchErrors(t *testing.T) {
 		{`L: match l { Debug => { break L }; _ => {} }`, `1:31: invalid break label L; 1:1: label L declared and not used`},
 		{`match l { Debug => { x := 1 }; _ => {} }`, `1:22: declared and not used: x`},
 		{`go match l { _ => fail }()`, ``},
-		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (missing method Area)`},
+		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (it is not one of its variants)`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {

@@ -217,7 +217,7 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 func (check *Checker) declareVariants() {
 	for _, v := range check.variants {
 		name := v.enum.obj.name + v.Name()
-		for check.isTaken(name) {
+		for check.isTaken(v.enum, name) {
 			name += "_"
 		}
 		switch obj := v.obj.(type) {
@@ -232,26 +232,33 @@ func (check *Checker) declareVariants() {
 }
 
 // isTaken reports whether the package has something called name, or is going to have it
-// with its tests. go compiles the same files with them and without them, so they count
-// too, although what is checked does not have them.
-func (check *Checker) isTaken(name string) bool {
-	return check.isDeclared(name) || check.conf.IsTaken != nil && check.conf.IsTaken(name)
+// with its tests or in another platform. The names that enum adds are the same in all of
+// those cases, so they count too, although what is checked does not have them.
+func (check *Checker) isTaken(enum *Enum, name string) bool {
+	return check.isDeclared(name) || check.conf.IsTaken != nil && check.conf.IsTaken(enum.obj.name, name)
 }
 
 // markerOf returns the name of the method that only the variants of enum have, which
 // nothing else of the package has.
 func (check *Checker) markerOf(enum *Enum) string {
-	if check.methodNames == nil { // those of the interfaces, and the other markers
+	if check.methodNames == nil { // those of the package, and the other markers
 		check.methodNames = make(map[string]bool)
 		for _, file := range check.files {
 			if check.inTest(file.Package) {
-				continue // see isTaken: the enum cannot depend on it
+				continue // the names in Go cannot depend on what not all have, and these clash with nothing
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
-				if t, ok := n.(*ast.InterfaceType); ok && t.Methods != nil {
-					for _, m := range t.Methods.List {
-						for _, name := range m.Names {
-							check.methodNames[name.Name] = true
+				switch n := n.(type) {
+				case *ast.FuncDecl:
+					if n.Recv != nil {
+						check.methodNames[n.Name.Name] = true
+					}
+				case *ast.InterfaceType:
+					if n.Methods != nil {
+						for _, m := range n.Methods.List {
+							for _, name := range m.Names {
+								check.methodNames[name.Name] = true
+							}
 						}
 					}
 				}
@@ -260,7 +267,7 @@ func (check *Checker) markerOf(enum *Enum) string {
 		}
 	}
 	name := "is" + upperFirst(enum.obj.name)
-	for check.methodNames[name] || check.hasMethod(enum, name) {
+	for check.methodNames[name] {
 		name += "_"
 	}
 	check.methodNames[name] = true
@@ -271,6 +278,9 @@ func (check *Checker) markerOf(enum *Enum) string {
 // with that name in Go. Otherwise, it returns nothing.
 func (check *Checker) nameInGoty(pkg *Package, name string) string {
 	obj := pkg.scope.Lookup(name)
+	for tail := "_"; obj == nil && tail != "____"; tail += "_" { // it can have another because of a test
+		obj = pkg.scope.Lookup(name + tail)
+	}
 	if obj == nil || !check.isHidden(obj) {
 		return ""
 	}
@@ -735,7 +745,7 @@ func (check *Checker) nameEnumMethods() {
 		}
 		for _, m := range obj.enum.methods {
 			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
-			for taken[m.name] || check.isTaken(m.name) {
+			for taken[m.name] || check.isTaken(obj.enum, m.name) {
 				m.name += "_"
 			}
 			taken[m.name] = true

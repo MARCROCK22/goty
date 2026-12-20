@@ -29,14 +29,20 @@ type Names struct {
 	Aliases []Alias
 	Uses    []string // those that may be of enums
 
+	// Variants has the names that only the translation of the enums of the file has, such
+	// as LevelDebug, and MayBe those in the file that can be one of them: goty has to
+	// type-check it to say that there is no such thing. They are without any _ at their
+	// end, because the enum has another name if something else has this one.
+	Variants, MayBe []string
+
 	// Funcs has the calls with fewer arguments than parameters that the functions
 	// and methods of the file can have, each one as their name and the number of
 	// arguments: connect/1. Calls has those that are in the file. Both can have
 	// FieldsCall too.
 	Funcs, Calls []string
 
-	// Imports are the paths of the packages that Uses and Aliases may name a
-	// type of.
+	// Imports are the paths of the packages that Uses, MayBe and Aliases may name
+	// something of.
 	Imports []string
 }
 
@@ -70,7 +76,7 @@ func (f *Source) Names() *Names {
 			imports[name] = true // if it has another name, it is one use more
 		}
 	}
-	uses, pkgs, calls := make(map[string]bool), make(map[string]bool), make(map[string]bool)
+	uses, pkgs, calls, maybe := make(map[string]bool), make(map[string]bool), make(map[string]bool), make(map[string]bool)
 	marked := false // whether some field is
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
@@ -78,6 +84,13 @@ func (f *Source) Names() *Names {
 			n.Enums = append(n.Enums, node.Name.Name)
 			if node.TypeParams != nil {
 				n.Generic = append(n.Generic, node.Name.Name)
+			}
+			if node.HasData() {
+				r, size := utf8.DecodeRuneInString(node.Name.Name)
+				n.Variants = append(n.Variants, variantName("is"+string(unicode.ToUpper(r))+node.Name.Name[size:]))
+			}
+			for _, v := range node.Variants {
+				n.Variants = append(n.Variants, variantName(node.Name.Name+v.Name.Name))
 			}
 		case *ast.TypeSpec:
 			if pkg, name := typeName(node.Type); node.Assign.IsValid() && name != "" {
@@ -104,6 +117,12 @@ func (f *Source) Names() *Names {
 			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
 				uses[name] = true
 				pkgs[pkg] = true
+			} else if isCompound(node.Sel.Name) {
+				pkgs[name] = true
+			}
+		case *ast.Ident:
+			if isCompound(node.Name) {
+				maybe[variantName(node.Name)] = true
 			}
 		}
 		return true
@@ -114,8 +133,20 @@ func (f *Source) Names() *Names {
 	delete(uses, "")
 	n.Uses = slices.Sorted(maps.Keys(uses))
 	n.Calls = slices.Sorted(maps.Keys(calls))
+	n.MayBe = slices.Sorted(maps.Keys(maybe))
 	n.Imports = importsOf(f.AST.Imports, pkgs)
 	return n
+}
+
+// variantName returns name, that of something in the translation of an enum, as it is in
+// Names.
+func variantName(name string) string { return strings.TrimRight(name, "_") }
+
+// isCompound reports whether name can be the one of an enum and the one of a variant, which
+// begins with an upper case letter.
+func isCompound(name string) bool {
+	_, size := utf8.DecodeRuneInString(name)
+	return strings.ContainsFunc(name[size:], unicode.IsUpper)
 }
 
 // hasMarks reports whether a field of s is required or has a default value.
@@ -276,9 +307,9 @@ func typeName(e ast.Expr) (pkg, name string) {
 }
 
 // Enums returns the names that denote enums in the files with the given names,
-// and what is in their Funcs: what Names.Use needs.
+// and what is in their Funcs and Variants: what Names.Use needs.
 func Enums(files []*Names) map[string]bool {
-	return enumNames(files, func(n *Names) []string { return slices.Concat(n.Enums, n.Funcs) })
+	return enumNames(files, func(n *Names) []string { return slices.Concat(n.Enums, n.Funcs, n.Variants) })
 }
 
 // GenericEnums is Enums for those with type parameters.
@@ -311,7 +342,7 @@ func enumNames(files []*Names, declared func(*Names) []string) map[string]bool {
 // calls there.
 func (n *Names) Use(enums map[string]bool) bool {
 	in := func(name string) bool { return enums[name] }
-	return len(enums) > 0 && (slices.ContainsFunc(n.Uses, in) || slices.ContainsFunc(n.Calls, in))
+	return len(enums) > 0 && (slices.ContainsFunc(n.Uses, in) || slices.ContainsFunc(n.Calls, in) || slices.ContainsFunc(n.MayBe, in))
 }
 
 // String returns n as ParseNames reads it.
@@ -321,7 +352,7 @@ func (n *Names) String() string {
 		aliases = append(aliases, a.Name, a.Pkg+"."+a.Type)
 	}
 	var lines []string
-	for _, list := range [][]string{n.Enums, n.Generic, aliases, n.Uses, n.Imports, n.Funcs, n.Calls} {
+	for _, list := range [][]string{n.Enums, n.Generic, aliases, n.Uses, n.Imports, n.Funcs, n.Calls, n.Variants, n.MayBe} {
 		lines = append(lines, strings.Join(list, " "))
 	}
 	return strings.Join(lines, "\n")
@@ -331,7 +362,7 @@ func (n *Names) String() string {
 func ParseNames(s string) *Names {
 	n := new(Names)
 	var aliases []string
-	for _, list := range []*[]string{&n.Enums, &n.Generic, &aliases, &n.Uses, &n.Imports, &n.Funcs, &n.Calls} {
+	for _, list := range []*[]string{&n.Enums, &n.Generic, &aliases, &n.Uses, &n.Imports, &n.Funcs, &n.Calls, &n.Variants, &n.MayBe} {
 		var line string
 		line, s, _ = strings.Cut(s, "\n")
 		if line != "" {
@@ -369,7 +400,7 @@ func GoAliases(src []byte) *Names {
 func Declared(src []byte) *Names {
 	n := GoAliases(src)
 	all := Parse(token.NewFileSet(), "", src).Names()
-	n.Enums, n.Generic, n.Funcs = all.Enums, all.Generic, all.Funcs
+	n.Enums, n.Generic, n.Funcs, n.Variants = all.Enums, all.Generic, all.Funcs, all.Variants
 	return n
 }
 

@@ -5,10 +5,12 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/testutil"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -310,5 +312,81 @@ func TestDownloads(t *testing.T) {
 	}
 	if got, want := b.String(), "go: downloading example.com/a v1.0.0\ngo: downloading b v1\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The names of an enum in Go are the same with the tests, without them and in all the
+// platforms.
+func TestNamesOfVariants(t *testing.T) {
+	other := "windows"
+	if runtime.GOOS == other {
+		other = "linux"
+	}
+	tr := newTree(t, map[string]string{
+		"go.mod":                      "module example.com/m\n\ngo 1.27\n",
+		"level.gty":                   "package m\n\nenum Level { Debug, Info, Warn, Error, Off }\n\nvar L = Level.Debug\n",
+		"level_test.gty":              "package m\n\ntype LevelDebug int\n",
+		"out_test.go":                 "package m_test\n\ntype LevelInfo int\n",
+		"level_" + other + ".go":      "package m\n\nconst LevelWarn = \"mine\"\n",
+		"level_" + other + "_test.go": "package m\n\nimport LevelError \"fmt\"\n\nvar _ = LevelError.Sprint()\n",
+		"tool.go":                     "//go:build ignore\n\npackage main\n\nfunc LevelOff() {}\n",
+		// Another enum for the other platform, which common.go uses too.
+		"mode.gty":               "//go:build !" + other + "\n\npackage m\n\nenum Mode { On }\n",
+		"mode_" + other + ".go":  "package m\n\ntype Mode int\n\nconst ModeOn Mode = 1\n",
+		"common.go":              "package m\n\nvar M = ModeOn\n",
+		"user/user.go":           "package user\n\nimport \"example.com/m\"\n\nvar D = m.LevelDebug_\n",
+		"user/broken/broken.gty": "package broken\n\nimport \"example.com/m\"\n\nvar D, W = m.LevelDebug, m.LevelWarn_\n",
+	})
+	names := func(ps *Packages, p *Package) string {
+		var names []string
+		scope := ps.Check(p).Pkg.Scope()
+		for _, name := range scope.Names() {
+			if v := types.VariantOf(scope.Lookup(name)); v != nil {
+				names = append(names, v.Name()+":"+name)
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	const want = "Debug:LevelDebug_ Error:LevelError_ Info:LevelInfo Off:LevelOff Warn:LevelWarn_ On:ModeOn"
+	for _, tests := range []bool{false, true} {
+		ps := tr.load([]string{"./..."}, tests, "level.go", "user/user.go", "user/broken/broken.go")
+		for _, p := range ps.list {
+			if p.name != "m" || !slices.Contains(p.GoFiles, tr.path("level.go")) {
+				continue
+			}
+			if got := names(ps, p); got != want {
+				t.Errorf("the names in %s are %s\nwant %s", p.ID, got, want)
+			}
+			if errs := ps.Check(p).Errors; errs != nil {
+				t.Errorf("the errors of %s are %v", p.ID, errs)
+			}
+		}
+		if errs := tr.errors(ps, "user/user.go"); errs != nil {
+			t.Errorf("the errors of user are %q", errs)
+		}
+		wantErrs := []string{
+			"user/broken/broken.gty:5:14: undefined: m.LevelDebug (in goty, it is m.Level.Debug)",
+			"user/broken/broken.gty:5:28: undefined: m.LevelWarn_ (in goty, it is m.Level.Warn)",
+		}
+		if errs := tr.errors(ps, "user/broken/broken.go"); !slices.Equal(errs, wantErrs) {
+			t.Errorf("the errors of broken are %q\nwant %q", errs, wantErrs)
+		}
+	}
+
+	ps := tr.load([]string{"./..."}, false, "level.go", "user/user.go")
+	m := ps.Find(tr.path("level.go"))
+	first := ps.Check(m)
+	tr.write("level_test.gty", "package m\n\ntype LevelDebug uint\n")
+	ps.Changed(tr.path("level_test.go"))
+	if ps.Check(m) != first {
+		t.Error("the package was checked again for a change in its test that has nothing to do with it")
+	}
+	tr.write("level_test.gty", "package m\n\ntype LevelInfo uint\n")
+	ps.Changed(tr.path("level_test.go"))
+	if got, want := names(ps, m), "Debug:LevelDebug Error:LevelError_ Info:LevelInfo_ Off:LevelOff Warn:LevelWarn_ On:ModeOn"; got != want {
+		t.Errorf("the names after a change in the test are %s\nwant %s", got, want)
+	}
+	if errs := tr.errors(ps, "user/user.go"); len(errs) != 1 {
+		t.Errorf("the errors of user after a change in the test of m are %q", errs)
 	}
 }

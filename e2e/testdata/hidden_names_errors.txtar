@@ -35,9 +35,31 @@ var (
 	_ = LevelDebug
 	_ = ShapeCircle{R: 1}.Area()
 )
+-- forms/forms.gty --
+package forms
+
+enum Level { Debug, Info }
+
+enum Shape { Circle(r float64), Empty }
+-- user/user.gty --
+package user
+
+import "example.com/m/forms"
+
+// Nothing here is syntax of goty.
+var level = forms.LevelDebug
+
+type T struct{}
+
+func (T) Area() float64 { return 1 }
+
+var shape forms.Shape = T{}
 -- want/stderr --
 # example.com/m/shapes
 shapes/same.gty:4:13: undefined: LevelDebug (in goty, it is Level.Debug)
 shapes/same.gty:6:12: undefined: shapeArea
 shapes/same.gty:9:17: undefined: ShapeCircle (in goty, it is Shape.Circle)
 shapes/same.gty:12:4: s.isShape undefined (type Shape has no field or method isShape)
+# example.com/m/user
+user/user.gty:6:19: undefined: forms.LevelDebug (in goty, it is forms.Level.Debug)
+user/user.gty:12:25: cannot use T{} (value of struct type T) as forms.Shape value in variable declaration: T does not implement forms.Shape (it is not one of its variants)

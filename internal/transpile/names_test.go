@@ -15,10 +15,11 @@ import (
 	lv "m/levels"
 	"m/other"
 	"m/shapes"
+	"m/third"
 	"m/unused"
 )
 
-enum Color { Red, Green }
+enum Color { Red, Green_ }
 
 enum Opt[T any] { Some(v T), None }
 
@@ -35,6 +36,7 @@ func f() {
 	var _ = S.Circle(2)
 	other.Do()
 	g().X.Y()
+	_, _ = third.LevelWarn__, third.Level
 }
 
 func dial(host string, port, retries int, name string = "", wait int = 1, more ...int) {}
@@ -49,9 +51,12 @@ func (N) Send(s string, n int = 1) { dial("a", 1, 2); (dial)("b", 1, 2, 3); (N.D
 		Generic: []string{"Opt"},
 		Aliases: []Alias{{"L", "lv", "Level"}, {"O", "shapes", "Option"}, {"S", "shapes", "Shape"}},
 		Uses:    []string{"Kind", "L", "N", "Opt", "S", "l"},
-		Imports: []string{"m/levels", "m/shapes"},
+		Imports: []string{"m/levels", "m/shapes", "m/third"},
 		Funcs:   []string{"dial/3", "dial/4", "Send/1"},
 		Calls:   []string{"Circle/1", "Do/0", "Do/1", "Println/5", "Some/1", "Y/0", "dial/3", "dial/4", "f/1", "g/0", "x/1"},
+
+		Variants: []string{"ColorRed", "ColorGreen", "isOpt", "OptSome", "OptNone"},
+		MayBe:    []string{"LevelWarn"},
 	}
 	got := src.Names()
 	if !reflect.DeepEqual(got, want) {
@@ -123,13 +128,17 @@ func TestEnums(t *testing.T) {
 		{Enums: []string{"A"}, Uses: []string{"D"}, Calls: []string{"f/1", "f/4"}},
 		{Uses: []string{"C", "D"}},
 		{Funcs: []string{"f/2", "f/3"}, Calls: []string{"f/3"}},
+		{Variants: []string{"AOne"}, MayBe: []string{"ATwo"}},
+		{MayBe: []string{"ATwo", "AOne"}},
 	}
 	enums := Enums(files)
-	if want := map[string]bool{"A": true, "B": true, "C": true, "f/2": true, "f/3": true}; !reflect.DeepEqual(enums, want) {
+	if want := map[string]bool{"A": true, "B": true, "C": true, "f/2": true, "f/3": true, "AOne": true}; !reflect.DeepEqual(enums, want) {
 		t.Errorf("the enums are %v, want %v", enums, want)
 	}
-	if files[2].Use(enums) || !files[3].Use(enums) || !files[4].Use(enums) {
-		t.Error("only the last files use enums or default values")
+	for i, want := range []bool{false, false, false, true, true, false, true} {
+		if files[i].Use(enums) != want {
+			t.Errorf("file %d uses enums, or default values: %t", i, !want)
+		}
 	}
 }
 
