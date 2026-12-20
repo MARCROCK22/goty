@@ -34,6 +34,11 @@ func Test(t *testing.T) {
 	assert len(list) == 2, fmt.Sprintf("%d", want)
 	assert s.same(s) || s.n == 0
 	assert n == 1<<want
+	assert float64(n) != 'a'
+	var t2 *store
+	assert !(t2?.n == 1 && t2?.same(s))
+	assert !(t2?.n == 1 && t2 != nil)
+	assert t2 == nil || t2 == s
 	assert !errors.Is(err, fs.ErrNotExist)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -53,6 +58,6 @@ func bad(t *testing.T, err error) {
 	assert copied.n == 1
 }
 -- match/stderr --
-^m_test\.gty:43:22: fmt\.Sprintf format %d has arg "a" of wrong type string$
-^m_test\.gty:37:21: call to \(\*testing\.T\)\.Fatalf from a non-test goroutine$
+^m_test\.gty:48:22: fmt\.Sprintf format %d has arg "a" of wrong type string$
+^m_test\.gty:42:21: call to \(\*testing\.T\)\.Fatalf from a non-test goroutine$
 ^(m_test\.gty.*\n){2}\z

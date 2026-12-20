@@ -2219,8 +2219,10 @@ AssertStmt = "assert" Expression [ "," Expression ] .
   `assert(a == b)` and `assert := 1` are those of Go, and packages such as testify go on
   working.
 - The condition cannot be all in parentheses, which would be the call of a function called
-  `assert`, but it can begin with them: `assert (a || b) && c`. Nor can it begin with `<-`, which
-  would be a send: write `assert 1 == <-ch`.
+  `assert`, but it can begin with them: `assert (a || b) && c`, `assert (u).Active`. If what comes
+  after them is a call, as in `assert (x).IsZero()`, it is that of a method of what `assert(x)`
+  returns, as in Go: write `assert x.IsZero()`. Nor can it begin with `<-`, which would be a send:
+  write `assert 1 == <-ch`.
 - The condition begins on the line of `assert`.
 
 ### Type and value
@@ -2231,7 +2233,8 @@ AssertStmt = "assert" Expression [ "," Expression ] .
   `*testing.T`, `*testing.B`, `*testing.F` and `testing.TB` do. In a function literal or a
   lambda without one, it is that of the function around it. It does not need to be
   called `t`, and another variable can have its name where the `assert` is. It cannot be
-  `_`.
+  `_`. `Fatalf` must not return, as those of package testing: the code after the `assert` is
+  for when the condition is true.
 - The condition can be of any boolean type. The variables of its [`is`](#is) are for the
   rest of the condition, and not for the message nor for what comes after.
 - The message is a string, which is evaluated only if the condition is false.
@@ -2249,13 +2252,18 @@ there is a line for each operand whose value is not in the code already:
   returns a boolean, with the value of its method if a text says something of it.
   The argument of `len` and `cap` has a line too.
 - Only those of the conditions that were false. With `&&`, that is one, and the operands of
-  those after it are not evaluated. With `||` all of them are false.
+  those after it are not evaluated. With `||` all of them are false. If one of these has an `&&`
+  inside, as in `a == 1 || b == 2 && c`, it has the operands of its first condition.
+- The values are those that the condition had: what a call or the message changes after that is
+  shown as it was. If an operand is there twice, and something between them can change it, it
+  has two lines.
 - Not literals, constants, functions nor channels, nor what has a `sync.Mutex` or
   something else that cannot be copied.
 
 A string goes in quotes, a struct with the names of its fields, and what is in an interface,
 with its type: `v = 5 (string)`. Types with a method `String` or `Error` have what it returns. A
-value that the condition compares with a rune is written as one.
+number that the condition compares with a rune is written as one, an error that had to be `nil` has
+its type too, and two pointers that had to be equal, their addresses.
 
 ### Translation
 
@@ -2266,7 +2274,7 @@ becomes:
 func TestParse(t *testing.T) {
 	shape, err := Parse("circle 2")
 	if err != nil {
-		t.Fatalf("assert err == nil\nerr = %v", err)
+		t.Fatalf("assert err == nil\nerr = %v (%T)", err, err)
 	}
 	if tmp1, ok := shape.(ShapeCircle); ok {
 		r := tmp1.R
@@ -2280,7 +2288,8 @@ func TestParse(t *testing.T) {
 ```
 
 - An operand that calls something goes into a variable, and so does one that the rest of the
-  condition could change before the message has it:
+  condition could change before the message has it. Functions such as `slices.Contains` and
+  `strings.HasPrefix` change nothing:
 
 ```go
 assert Add(2, 3) == want, $"small numbers, {want}"
@@ -2303,7 +2312,7 @@ if slices.Contains(list, want) {
 - The opposite of `a < b` is `a >= b`, but for numbers with decimals and type parameters it is
   `!(a < b)`, since one of them can be a NaN.
 - Where another variable hides the parameter, the function begins with one more name for it:
-  `tmp1 := t`.
+  `tmp1 := t`. If it can have another value later, that is its address: `tmp1 := &t`.
 
 ### Errors
 
@@ -2315,7 +2324,7 @@ Besides those of the condition, and of the message as an argument:
 | `cannot use assert here: no function around has a parameter such as t *testing.T` | |
 | `non-boolean condition in assert statement` | |
 | `cannot use assert here: another variable hides t; rename it` | In a lambda without braces, whose value is an expression that has the `assert` inside. |
-| `undefined: assert` | All the condition is in parentheses: write it without them. |
+| `undefined: assert` | All the condition is in parentheses, or the call of a method follows them: write it without them. |
 
 ### Coverage
 

@@ -19,6 +19,8 @@ func (s suite) colors(n *int, list []rune) {
 	switch *n {
 	case 8: assert figure.Blank is figure.Point(_, at) && at.name == "c"
 	}
+	assert [2]int{1, 2} == [...]int{1, 10}
+	assert /* why */ *n == 11
 	s.assert.Log(9)
 	assert := s.assert
 	assert.Log(10)

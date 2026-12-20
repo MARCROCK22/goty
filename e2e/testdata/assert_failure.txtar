@@ -16,6 +16,14 @@ enum Color { Red, Green }
 type Point struct{ X, Y int; next *Point }
 
 func Add(a, b int) int { return a + b }
+
+type counter int
+
+func (c *counter) next() bool { *c++; return *c > 5 }
+
+type badError struct{}
+
+func (*badError) Error() string { return "<nil>" }
 -- m_test.gty --
 package m
 
@@ -62,6 +70,16 @@ func Test(t *testing.T) {
 			})) == 2,
 			"in lines"
 	})
+	t.Run("nested", t => { yes := true; assert !(yes && (want == 1 || len(list) == 2)) })
+	t.Run("twice_not", t => { assert !(!(shape is Circle(r) && r > 2)) })
+	t.Run("receiver", t => { c := counter(1); assert c.next() })
+	t.Run("changed", t => { assert calls == 5 || next() == 1 || calls == 1 })
+	t.Run("changed_by_the_message", t => { assert want == 7, (() => { want = 7; return "now it is" })() })
+	t.Run("strings_inside", t => { assert $"{strings.ToUpper("http://a  b")}" == list[0] })
+	t.Run("nil_of_a_type", t => { var bad *badError; err = bad; assert err == nil })
+	t.Run("pointers", t => { assert p == &Point{X: 1} })
+	t.Run("length", t => { assert 1 == len(strings.Fields(list[1])) })
+	t.Run("constant", t => { assert len([2]int{}) == 3 })
 	t.Run("helper", t => { positive(t, -want) })
 	t.Run("hidden", t => { for _, t := range list { assert t == "a" } })
 }
@@ -120,7 +138,7 @@ func positive(t testing.TB, n int) {
 ^            v = 5 \(string\)$
 ^    --- FAIL: Test/error
 ^        m_test\.gty:33: assert err == nil$
-^            err = bad$
+^            err = bad \(\*errors\.errorString\)$
 ^    --- FAIL: Test/once
 ^        m_test\.gty:34: assert next\(\) == next\(\)$
 ^            next\(\) = 1$
@@ -140,11 +158,44 @@ func positive(t testing.TB, n int) {
 ^        m_test\.gty:40: in lines: assert want == 6 && len\(slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\)\) == 2$
 ^            len\(slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\)\) = 1$
 ^            slices\.DeleteFunc\(slices\.Clone\(list\), s => \{ return s == "a" \}\) = \["b c"\]$
+^    --- FAIL: Test/nested
+^        m_test\.gty:46: assert !\(yes && \(want == 1 \|\| len\(list\) == 2\)\)$
+^            want = 6$
+^    --- FAIL: Test/twice_not
+^        m_test\.gty:47: assert !\(!\(shape is Circle\(r\) && r > 2\)\)$
+^            r = 1$
+^    --- FAIL: Test/receiver
+^        m_test\.gty:48: assert c\.next\(\)$
+^            c = 1$
+^    --- FAIL: Test/changed
+^        m_test\.gty:49: assert calls == 5 \|\| next\(\) == 1 \|\| calls == 1$
+^            calls = 2$
+^            next\(\) = 3$
+^            calls = 3$
+^    --- FAIL: Test/changed_by_the_message
+^        m_test\.gty:50: now it is: assert want == 7$
+^            want = 6$
+^    --- FAIL: Test/strings_inside
+^        m_test\.gty:51: assert \$"\{strings\.ToUpper\("http://a  b"\)\}" == list\[0\]$
+^            \$"\{strings\.ToUpper\("http://a  b"\)\}" = "HTTP://A  B"$
+^            list\[0\] = "a"$
+^    --- FAIL: Test/nil_of_a_type
+^        m_test\.gty:52: assert err == nil$
+^            err = <nil> \(\*m\.badError\)$
+^    --- FAIL: Test/pointers
+^        m_test\.gty:53: assert p == &Point\{X: 1\}$
+^            p = &\{X:1 Y:0 next:<nil>\} \(0x[0-9a-f]+\)$
+^    --- FAIL: Test/length
+^        m_test\.gty:54: assert 1 == len\(strings\.Fields\(list\[1\]\)\)$
+^            len\(strings\.Fields\(list\[1\]\)\) = 2$
+^            strings\.Fields\(list\[1\]\) = \["b" "c"\]$
+^    --- FAIL: Test/constant
+^        m_test\.gty:55: assert len\(\[2\]int\{\}\) == 3$
 ^    --- FAIL: Test/helper
-^        m_test\.gty:46: assert n > 0$
-^            n = -6$
+^        m_test\.gty:56: assert n > 0$
+^            n = -7$
 ^    --- FAIL: Test/hidden
-^        m_test\.gty:47: assert t == "a"$
+^        m_test\.gty:57: assert t == "a"$
 ^            t = "b c"$
 ^FAIL$
 ^FAIL\texample\.com/m\t

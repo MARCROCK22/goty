@@ -977,7 +977,11 @@ func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
 		l.gen(" "+fn.pointer+" := &"+fn.failure+"; ", body.Lbrace+1)
 	}
 	for _, t := range l.hiddenTests[body] {
-		l.gen(" "+l.testNames[t]+" := "+t.Name()+"; ", body.Lbrace+1)
+		value := t.Name()
+		if l.needsPointer(t) {
+			value = "&" + value
+		}
+		l.gen(" "+l.testNames[t]+" := "+value+"; ", body.Lbrace+1)
 	}
 	l.blockEnd(body)
 }

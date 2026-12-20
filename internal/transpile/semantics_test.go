@@ -275,7 +275,15 @@ func pair(x, y int) (int, int) { return x, y }
 type S struct {
 	f, g int
 	p    *S
+	c    Ct
 }
+
+// A Ct is a number with a text, which a method changes.
+type Ct int
+
+func (c Ct) String() string { return "ct" }
+
+func (c *Ct) up(id int) bool { *c++; return t(id, int(*c))&3 != 0 }
 
 func (s S) m(x int) int { return s.f*3 + x }
 
@@ -1026,7 +1034,7 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("m[%s]", i()) },
 		1, func() string { return fmt.Sprintf("len(xs[%s&1:%s&1+2])", i(), i()) },
 		1, func() string { return fmt.Sprintf("(S{f: %s, g: %s}).g", i(), i()) },
-		1, func() string { return fmt.Sprintf("(&S{%s, %s, ptr(%d)}).p.f", i(), i(), g.call()) },
+		1, func() string { return fmt.Sprintf("(&S{%s, %s, ptr(%d), 0}).p.f", i(), i(), g.call()) },
 		1, func() string { return fmt.Sprintf("<-c(%d, %s)", g.call(), i()) },
 		1, func() string { return fmt.Sprintf("sum(%s, %s, %s)", i(), i(), i()) },
 		1, func() string { return fmt.Sprintf("min(%s, %s)", i(), i()) },
@@ -1487,13 +1495,7 @@ func (g *generator) assert(p func(format string, args ...any)) {
 		1, func() string { return ", " + g.text(2) },
 	)
 	cond := pick[string](g,
-		3, func() string {
-			c := g.bool(3)
-			if c[0] == '(' { // it can be the call of a function called assert
-				c = "x == x && " + c
-			}
-			return c
-		},
+		3, func() string { return g.bool(3) },
 		3, func() string {
 			saved := len(g.ints)
 			is, _ := g.holds(2)
@@ -1507,11 +1509,12 @@ func (g *generator) assert(p func(format string, args ...any)) {
 			}
 			return g.int(2) + " " + op + " " + g.int(2)
 		},
+		4, func() string { return g.logic(3) },
 		5, func() string { // more often true
 			return fmt.Sprintf("%s || b(%d, true)", g.boolUnary(2), g.call())
 		},
 	)
-	if strings.HasPrefix(cond, "<-") || strings.HasPrefix(cond, "()") { // a send, and a call before the => of a lambda
+	if strings.HasPrefix(cond, "<-") || cond[0] == '(' { // a send, and a call
 		cond = "x == x && " + cond
 	}
 	switch s := "assert " + cond + message; where {
@@ -1522,6 +1525,29 @@ func (g *generator) assert(p func(format string, args ...any)) {
 	default:
 		p("%s", s)
 	}
+}
+
+// logic returns a condition with others inside, with many "!" and parentheses.
+func (g *generator) logic(d int) string {
+	if d <= 0 {
+		return pick[string](g,
+			2, func() string { return fmt.Sprintf("s.c.up(%d)", g.call()) },
+			2, func() string { return fmt.Sprintf("s.c == %d", g.IntN(4)) },
+			1, func() string { return g.leaf() + " == " + g.leaf() },
+			2, func() string { return g.boolUnary(1) },
+			2, func() string {
+				saved := len(g.ints)
+				is, _ := g.holds(1)
+				g.ints = g.ints[:saved]
+				return "(" + is + ")"
+			},
+		)
+	}
+	list := g.logic(d - 1)
+	for range g.IntN(3) {
+		list += []string{" && ", " || "}[g.IntN(2)] + g.logic(d-1-g.IntN(2))
+	}
+	return []string{"", "", "!", "!", "!!"}[g.IntN(5)] + "(" + list + ")"
 }
 
 // errdefer writes a call for when the function returns an error, with p.

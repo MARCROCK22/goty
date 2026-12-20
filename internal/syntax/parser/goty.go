@@ -1685,23 +1685,26 @@ func (p *parser) startsAssert() bool {
 	if p.lit != assertWord {
 		return false
 	}
-	isList := false
-	for tok, lit := range p.ahead {
-		switch tok {
-		case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
-			token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, token.NOT, token.IF:
-			return !isList
-		case token.LBRACK: // assert []int{1}[0] == 1
-			if !isList {
-				isList = true
-				continue
-			}
-		case token.RBRACK:
-			return isList
+	l := p.look()
+	switch l.next(); l.tok {
+	case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
+		token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE, token.NOT, token.IF:
+		return true
+	case token.LBRACK: // assert [2]int{1, 2} == a
+		array := *l
+		if l.next(); l.tok == token.RBRACK || l.tok == token.ELLIPSIS {
+			return true
 		}
-		return !isList && beginsString(tok, lit)
+		if !array.group() {
+			return false
+		}
+		switch array.tok { // what comes after an index cannot begin with a name
+		case token.IDENT, token.FUNC, token.STRUCT, token.MAP, token.CHAN, token.INTERFACE:
+			return true
+		}
+		return false
 	}
-	return false
+	return beginsString(l.tok, l.lit)
 }
 
 // parseAssert parses a condition that has to be true in a test:
@@ -1731,13 +1734,14 @@ func (p *parser) parseAssert() ast.Stmt {
 //
 //	assert *p == 1           // (assert * p) == 1
 //	assert (a || b) && c     // assert(a || b) && c
+//	assert (a).b             // assert(a).b
 //	assert (a || b), "text"
 func (p *parser) asserted(list []ast.Expr) ast.Stmt {
 	if len(list) > 2 || p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.tok != token.EOF {
 		return nil
 	}
 	switch list[0].(type) {
-	case *ast.BinaryExpr, *ast.IsExpr, *ast.CoalesceExpr:
+	case *ast.BinaryExpr, *ast.IsExpr, *ast.CoalesceExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.TypeAssertExpr:
 	default:
 		if len(list) == 1 {
 			return nil
