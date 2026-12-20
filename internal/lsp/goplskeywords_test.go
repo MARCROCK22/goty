@@ -95,7 +95,7 @@ func TestGoplsKeywords(t *testing.T) {
 		{name, "|", "", "", ""},
 		{"x_test.gty", "ass|", "assert", "", ""},
 		{"x_test.gty", "x := ass|", "", "", ""},
-		{"x_test.gty", "errd|", "errdefer", "", ""},
+		{"x_test.gty", "errd|", "", "", ""}, // TestX does not return an error
 		{"y.go", "errd|", "", "", ""},
 		{"y.go", "mat|", "", "", ""},
 	} {
