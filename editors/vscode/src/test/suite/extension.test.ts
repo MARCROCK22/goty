@@ -160,7 +160,7 @@ suite('goty', () => {
 			['{ n = ', 'in', 'variable.other.go'],
 			['in, n := ', 'in', 'variable.other.go'],
 			['in + 1, ', 'in', 'variable.other.go'],
-			['return ', 'in', 'variable.other.go'],
+			['goto in }\nin:\n\treturn ', 'in', 'variable.other.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}
