@@ -3,6 +3,7 @@ package transpile
 import (
 	"bytes"
 	"go/token"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -683,7 +684,7 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 			}
 			a.use(x, codes[i])
 			for _, e := range append(path, x) {
-				a.changes[e], a.changes[ast.Unparen(e)] = true, true
+				a.change(e)
 			}
 		}
 		return values
@@ -822,7 +823,7 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 			}
 		}
 		a.use(x, a.evaluate(x))
-		a.changes[ast.Unparen(e)], a.changes[e] = true, true
+		a.change(e)
 	}
 	for i, e := range list {
 		if x := measured(e); a.isShown(e) && a.runs(e) && (x == nil || a.evaluated[x] == nil) {
@@ -852,7 +853,29 @@ func (a *assertion) operands(list []ast.Expr, early int, later bool) (codes []co
 
 // use makes c the code for e, which is already evaluated.
 func (l *lowerer) use(e ast.Expr, c code) {
-	l.evaluated[e], l.evaluated[ast.Unparen(e)] = c, c
+	for e := range inParens(e) {
+		l.evaluated[e] = c
+	}
+}
+
+// change notes that the code of e is not the one of the source.
+func (l *lowerer) change(e ast.Expr) {
+	for e := range inParens(e) {
+		l.changes[e] = true
+	}
+}
+
+// inParens returns e, and what is in each of its parentheses.
+func inParens(e ast.Expr) iter.Seq[ast.Expr] {
+	return func(yield func(ast.Expr) bool) {
+		for yield(e) {
+			p, ok := e.(*ast.ParenExpr)
+			if !ok {
+				return
+			}
+			e = p.X
+		}
+	}
 }
 
 // shown returns how to show e, whose code is c.
