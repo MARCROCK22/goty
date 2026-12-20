@@ -1,0 +1,56 @@
+// Cases has structs without a name, as those of the table of a test: each case says only
+// what matters to it.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// split cuts text at the separators, up to some parts.
+func split(text string, sep string, parts int, trim bool) []string {
+	list := strings.SplitN(text, sep, parts)
+	if trim {
+		for i, s := range list {
+			list[i] = strings.TrimSpace(s)
+		}
+	}
+	return list
+}
+
+func main() {
+	cases := []struct {
+		name  string @[required]
+		text  string
+		sep   string = ","
+		parts int    = -1
+		trim  bool   = true
+		want  int    @[required]
+	}{
+		{name: "empty", want: 1},
+		{name: "spaces", text: "a, b , c", want: 3},
+		{name: "as they are", text: "a, b", trim: false, want: 2},
+		{name: "colons", text: "a:b:c", sep: ":", want: 3},
+		{name: "two parts", text: "key, a, b", parts: 2, want: 2},
+	}
+	for _, c := range cases {
+		got := split(c.text, c.sep, c.parts, c.trim)
+		fmt.Printf("%-12s %-5v %q\n", c.name, len(got) == c.want, got)
+	}
+
+	// Local types, and generic ones, too.
+	type Page[T any] struct {
+		Items []T @[required]
+		Size  int = 2
+	}
+	p := Page[int]{Items: []int{1, 2, 3, 4}}
+	fmt.Println(p.Items[:p.Size], p.Size)
+}
+
+// Output:
+// empty        true  [""]
+// spaces       true  ["a" "b" "c"]
+// as they are  true  ["a" " b"]
+// colons       true  ["a" "b" "c"]
+// two parts    true  ["key" "a, b"]
+// [1 2] 2

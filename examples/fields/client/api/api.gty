@@ -1,0 +1,30 @@
+// Package api has the requests to a server.
+package api
+
+import "net/http"
+
+type Request struct {
+	Path   string @[required]
+	Method string = http.MethodGet
+	Body   string
+}
+
+func (r Request) String() string { return $"{r.Method} {r.Path} {r.Body:q}" }
+
+// Client sends requests.
+type Client struct {
+	url   string @[required]
+	tries int    = 3 // how many requests are left
+}
+
+// New returns a client for the server at url.
+func New(url string) *Client { return &Client{url: url} }
+
+// Do sends r, if there are tries left.
+func (c *Client) Do(r Request) string {
+	if c.tries == 0 {
+		return "no more requests"
+	}
+	c.tries--
+	return $"{r.Method} {c.url}{r.Path}"
+}

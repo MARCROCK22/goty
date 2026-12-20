@@ -78,6 +78,19 @@ goty's own syntax, so far:
 	Shape.Rect(w: 1, h: 2)
   ```
 
+- **Required fields** and **default values of fields**, for the literals of a struct:
+
+  ```go
+	type Server struct {
+		Host string        @[required]
+		Port int           = 8080
+		Wait time.Duration = 30 * time.Second
+	}
+
+	Server{Host: "localhost"} // port 8080, waits for 30 seconds
+	Server{Port: 80}          // an error: Host is missing
+  ```
+
 - **Enums**, with data or without, and **`match`**, which checks that no variant is
   missing:
 
@@ -118,7 +131,7 @@ The types can come from the place where the code is, as in
 `(a, b) => cmp.Compare(a.Age, b.Age)`, `Circle(r) => r * r` or `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [50 small programs](examples/README.md) that show each feature, in
+There are [54 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -145,8 +158,8 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `?.`, `??`, enums, `match`, lambdas and calls of
-functions with default values), goty type-checks the package with a fork of `go/types`, for which go compiles what the
+`?`, which returns zero values, and with `?.`, `??`, enums, `match`, lambdas, calls of
+functions with default values and literals of structs that have them), goty type-checks the package with a fork of `go/types`, for which go compiles what the
 package imports, and keeps the translation in its cache until something in the
 package or its imports changes. Other files are translated on their own. The
 cache, which also remembers which files have no goty syntax so as not to parse
@@ -276,7 +289,7 @@ writes over another `.go` file. `goty help export` has the flags, and
 files for other platforms.
 
 Publish the `.gty` files too. The modules of go that import the library use the `.go`
-files, and those of goty also have [its enums as such and the default values of its functions](docs/spec.md#libraries-with-enums-and-default-values),
+files, and those of goty also have [its enums as such and the default values of its functions and structs](docs/spec.md#libraries-with-enums-and-default-values),
 with `shapes.Shape.Circle(2)` and `match`.
 
 ## Editor: goty-lsp
@@ -312,7 +325,8 @@ from one to the other. It adds to what gopls offers the completion of variants,
 the names of the data of one while you write them, the declaration of an enum in
 goty when you hover over it, and code actions: "Convert error check to ?",
 `Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
-like, and "Add the missing cases" to a match that does not have them all.
+like, "Add the missing cases" to a match that does not have them all, and "Add the required
+fields" to the literal of a struct.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with
 its `expandWorkspaceToModule` setting (on by default), those of the main modules

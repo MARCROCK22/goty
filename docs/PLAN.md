@@ -419,7 +419,7 @@ if id in ids { ... }                  // an element of a slice
 
 ### Milestones of phase 4
 
-25. [ ] **Required fields and default values of fields** (issue #68).
+25. [x] **Required fields and default values of fields** (issue #68).
 26. [ ] **`is`** (issue #69).
 27. [ ] **`@[json]` and `@[flag]` in enums** (issue #70).
 28. [ ] **`errdefer`** (issue #71).
@@ -843,3 +843,13 @@ if id in ids { ... }                  // an element of a slice
   disk had no buttons, because gopls does not know it until it has loaded it. And the output
   of the debugger is not read here any more: `go tool test2json` does it, as for `go test`.
 - 2026-12-20: the user chose to publish v0.5.0, with milestone 24.
+- 2026-12-20: the user asked what other languages have that goty could take, chose
+  `@[required]` of V, and then phase 4: attributes, `is`, `errdefer`, `assert` and `in`.
+- 2026-12-20: milestone 25. A literal does not say if its type has required fields, and that
+  type can come from a `.go` file, so goty does not compare names: if there is such a struct in
+  the modules, the packages with literals of types that could be one are type-checked. It takes
+  longer, and their translation is the same. The value of a field has to begin in the line of
+  its `=`: otherwise, while somebody writes it, it would be the name of the next field. The
+  fields of an embedded struct are like those of the struct itself, since Go 1.27 lets a literal
+  have them. Fuzzing found a program that crashed goty since the first milestones: a recursive
+  type with an `if` in the length of an array.

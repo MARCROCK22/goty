@@ -761,6 +761,158 @@ Completion offers the names of the parameters that a call does not have yet, and
 the arguments shows the one of the name. There are no hints for arguments that have their
 name already.
 
+## Required fields and default values of fields
+
+```go
+type Server struct {
+	Host string        @[required]
+	Port int           = 8080
+	Wait time.Duration = 30 * time.Second
+}
+
+Server{Host: "localhost"}           // port 8080, waits for 30 seconds
+Server{Host: "localhost", Port: 80} // waits for 30 seconds
+Server{Port: 80}                    // an error: Host is missing
+```
+
+A composite literal can leave out the fields that have a default value, and not those that are
+required.
+
+### Syntax
+
+```ebnf
+FieldDecl  = ( IdentifierList Type | EmbeddedField ) [ "=" Expression ] [ Tag ] [ Attributes ] .
+Attributes = "@[" Attribute { "," Attribute } [ "," ] "]" .
+Attribute  = identifier [ ":" Expression ] .
+```
+
+- They are in that order, in the line of the field: first the default value, then the tag, and
+  the attributes at the end.
+- They can be in any struct type: that of a declaration, in a function too, and the one of a
+  literal, as in `[]struct { in string @[required]; want int = -1 }{...}`.
+- The field with a default value needs its name and its own type: not `a, b int = 1`, nor an
+  embedded field. The value begins in the line of the `=`.
+- `required` is the only attribute that a field has, and it has no value. `@[required]` is for
+  all the names before it, `a, b int @[required]`, and can be in an embedded field.
+- Any other name is an error, as are the same one twice, and attributes anywhere else.
+- `@` means nothing else in goty, as in Go.
+
+`goty fmt` puts the default values, the tags and the attributes in the column where Go has the
+tags, and the fields of a struct that has any of the first or the last in their own lines.
+
+### Type and value
+
+- The default value is a constant or `nil`, with the rules of [those of
+  parameters](#default-values-of-parameters): it can be assigned to the field, its names mean what they do
+  where the struct is declared, and for a field of an interface type it is `nil` or an untyped
+  constant. If the type of the field is a type parameter, it cannot have one.
+- A literal with the names of the fields, or without any, gets the default values of those that
+  it leaves out, and it is an error if one of them is required. One without names,
+  `Server{"localhost", 80, 0}`, already has them all in Go.
+- A field cannot be required and have a default value, and one called `_` can be neither.
+- All this is for composite literals in `.gty` files: `Server{...}`, `&Server{...}`, and those
+  without their type, in a slice, an array or a map. Whatever else makes a struct gives it the
+  zero value, as in Go: `var s Server`, `new(Server)`, the elements that `make` adds, a field
+  that a literal leaves out, whatever its type has, or `json.Unmarshal`. And so do the literals
+  in `.go` files, which do not need the required fields either.
+- A type whose definition has another struct, `type Proxy Server`, has its fields, with their
+  default values and those that are required. An alias is the same type.
+- The literals of a generic struct, `List[int]{}`, are like the others.
+
+The fields of an embedded struct, if it is not a pointer, are also those of the struct around it:
+
+```go
+type Base struct {
+	ID   string @[required]
+	Kind string = "user"
+}
+
+type User struct {
+	Base
+	Name string
+}
+
+User{ID: "a", Name: "Ann"}      // Base: Base{ID: "a", Kind: "user"}
+User{Base: Base{ID: "a"}}       // the same: this literal has its own fields
+User{Name: "Ann"}               // an error: Base.ID is missing
+User{Base: base}                // base has what it has
+```
+
+- A literal that has the embedded struct, with its name, says all that is in it. Otherwise, it
+  needs its required fields, and gets its default values.
+- `@[required]` in the embedded field asks for the struct itself, or for one of its fields.
+- A literal can have the fields of an embedded struct since Go 1.27. If the go.mod file says an
+  older version, the ones with a default value are an error that asks for the embedded struct.
+
+The fields that are not exported are only for the package that declares the struct. If one that is
+required, or has a default value, is missing in a literal of another package, it is an error: the
+package has to have a function that makes the struct.
+
+### Translation
+
+The struct loses the default values and the attributes, and the literals get the former:
+
+```go
+type Server struct {
+	Host string @[required]
+	Port int    = DefaultPort `json:"port"`
+}
+
+s := Server{Host: "localhost"}
+```
+```go
+type Server struct {
+	Host string
+	Port int `json:"port"`
+}
+
+s := Server{Host: "localhost", Port: DefaultPort}
+```
+
+The value is written as in [those of parameters](#default-values-of-parameters), and as a literal if its names
+mean something else there. `nil` is not written: it is already the zero value. The fields go at
+the end, so what the literal has is evaluated in the same order.
+
+A package that has a composite literal of a named type is type-checked if there is a struct with
+required fields or default values in the module, or in those that it requires.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `missing required field X in struct literal of type T` | With all that are missing. Those of an embedded struct have its name: `Base.ID`. |
+| `only package p can have a struct literal of type p.T: its field x, which is required, is not exported` | Or `which has a default value`. |
+| `missing field Base in struct literal of type T: its field x, which is required, is not exported by package p` | A field of an embedded struct, as the next two. |
+| `missing field Base in struct literal of type T: its field X, which has a default value, is hidden by another with the same name` | |
+| `default value of promoted field Base.X in struct literal of type T requires go1.27 or later` | |
+| `a required field cannot have a default value, since all the literals have the field` | |
+| `a field called _ cannot be required, since no literal can give it one` | Or `cannot have a default value`. |
+| `the default value of a field must be a constant or nil: ...` | And the others of the default values of parameters. |
+| `a default value must come after the name and the type of its field` | In an embedded field, or without a type. |
+| `a default value is for one field, which needs its own type` | In `a, b int = 1`. |
+| `missing the default value, which must be on the line of the '='` | |
+| `the default value of a field must come before its tag` | Or `before its attributes`. |
+| `the tag of a field must come before its attributes` | |
+| `all the attributes of a field must be in one list: @[a, b]` | |
+| `attributes must come after the field, on its line` | |
+| `attributes must come after a field of a struct, on its line` | Before a declaration, or in a parameter. |
+| `unknown attribute x: a field can have required` | |
+| `the attribute required is there twice` | |
+| `the attribute required has no value` | In `@[required: true]`. |
+
+### Coverage
+
+The literals have the positions of the source, with or without the fields that goty adds. A
+default value is not a block.
+
+### Debugger and editor
+
+In a debugger, the struct has all its fields. In the editor, hovering over a struct or a field
+shows its default values and attributes, and `@[` completes the names of the attributes. The code
+action "Add the required fields" adds to a literal those that it does not have, with their zero
+values, for the error that says that they are missing. "Fill T", of gopls, adds all the fields, also
+those with a default value.
+
 ## Enums
 
 ```go
@@ -1719,9 +1871,10 @@ code can notice it:
 - Code that has another type in each platform, such as
   `x := if c { stat.Nlink } else { 0 }`: the variable gets the type of the platform where
   `goty export` runs.
-- Calls that get a default value that is another one in each platform: they have the one
-  of that platform. `goty export` says which values come from a file that is not for all
-  the platforms of the call; the solution is to write the argument.
+- Calls and literals of structs that get a default value that is another one in each
+  platform: they have the one of that platform. `goty export` says which values come from a
+  file that is not for all the platforms of the code; the solution is to write the argument,
+  or the field.
 
 `GOOS=windows goty export -check` tells whether the translation for another one is the
 same.
@@ -1811,7 +1964,9 @@ the module too: `shapes.Shape.Circle(2)`, a `match` with its variants and the re
 this document are the same as with an enum of the module itself, in commands and in
 the editor. In the same way, for go a function with [default values of
 parameters](#default-values-of-parameters) needs all its arguments, and for goty it does
-not.
+not; and a literal of a struct with [required fields or default
+values](#required-fields-and-default-values-of-fields) has for go only the fields that it
+says, and can leave out any.
 
 This needs both files in the module, the `.gty` file and the `.go` file that
 `goty export` wrote from it, which is what `git tag` publishes if both are in the

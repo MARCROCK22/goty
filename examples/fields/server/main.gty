@@ -1,0 +1,63 @@
+// Server has a struct with the settings of a server: a literal has to have those without
+// which it makes no sense, and can leave out those that almost always have the same value.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// DefaultPort is the port of the servers.
+const DefaultPort = 8080
+
+enum Level int { Debug, Info, Error }
+
+type Server struct {
+	Host    string        `json:"host"` @[required]
+	Port    int           = DefaultPort `json:"port"`
+	Timeout time.Duration = 30 * time.Second `json:"-"`
+	Log     Level         = Level.Info `json:"-"`
+	Proxy   *Server       = nil `json:"proxy,omitempty"` // as without it, but it says so
+	Tags    []string      `json:"tags,omitempty"`
+}
+
+func (s *Server) String() string {
+	return $"{s.Host}:{s.Port}, {s.Timeout}, {s.Log}, proxy {s.Proxy?.Host ?? "none"}, {s.Tags}"
+}
+
+// decode reads the settings of a server from JSON, over those of the literal.
+func decode(text string) (*Server, error) {
+	s := &Server{Host: "localhost"}
+	json.Unmarshal([]byte(text), s)?
+	return s, nil
+}
+
+func main() {
+	fmt.Println(&Server{Host: "localhost"})
+	fmt.Println(&Server{Host: "localhost", Port: 80, Log: Level.Debug})
+	// Server{Port: 80} is an error: missing required field Host
+
+	// In a list, they are also literals of a server.
+	servers := []*Server{
+		{Host: "a.example.com"},
+		{Host: "b.example.com", Proxy: &Server{Host: "c.example.com"}, Tags: []string{"new"}},
+	}
+	for _, s := range servers {
+		fmt.Println(s)
+	}
+
+	fmt.Println(decode(`{"port": 9000}`) ?? nil)
+
+	// What is not a literal is as in Go.
+	var zero Server
+	fmt.Println(&zero)
+}
+
+// Output:
+// localhost:8080, 30s, Info, proxy none, []
+// localhost:80, 30s, Debug, proxy none, []
+// a.example.com:8080, 30s, Info, proxy none, []
+// b.example.com:8080, 30s, Info, proxy c.example.com, [new]
+// localhost:9000, 30s, Info, proxy none, []
+// :0, 0s, Debug, proxy none, []

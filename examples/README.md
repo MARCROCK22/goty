@@ -59,6 +59,15 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [drawing](names/drawing/main.gty): the data of an enum, and the order in which the
   arguments are evaluated.
 
+## Required fields and default values of fields
+
+- [server](fields/server/main.gty): the settings of a server, also from JSON.
+- [widgets](fields/widgets/main.gty): the fields of embedded structs.
+- [cases](fields/cases/main.gty): structs without a name, as those of the table of a test, and
+  generic ones.
+- [client](fields/client/main.gty): the structs of
+  [another package](fields/client/api/api.gty), also those that only it can make.
+
 ## Enums
 
 - [levels](enums/levels/main.gty): integers with names.
