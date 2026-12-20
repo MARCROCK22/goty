@@ -1,0 +1,53 @@
+# goty fmt writes errdefer as defer.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "os"
+
+func a(path string,f func(string,int) error) (*os.File,error) {
+	file:=os.Create(path)?
+	errdefer   file.Close( ) // closes it
+	errdefer /* this */ func( ){
+	os.Remove( path )
+		}( )
+	if path=="" { errdefer f( path,1 ) ; return nil,nil }
+	errdefer f(path,2);errdefer func(n int) { }(1)
+
+
+	errdefer func() {}()
+	errdefer f(
+		path,
+	3)
+	return file,nil
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import "os"
+
+func a(path string, f func(string, int) error) (*os.File, error) {
+	file := os.Create(path)?
+	errdefer file.Close() // closes it
+	errdefer /* this */ func() {
+		os.Remove(path)
+	}()
+	if path == "" {
+		errdefer f(path, 1)
+		return nil, nil
+	}
+	errdefer f(path, 2)
+	errdefer func(n int) {}(1)
+
+	errdefer func() {}()
+	errdefer f(
+		path,
+		3)
+	return file, nil
+}
