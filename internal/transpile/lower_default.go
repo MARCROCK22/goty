@@ -211,7 +211,12 @@ func (l *lowerer) defaultArgs(call *ast.CallExpr) code {
 // hasComma reports whether there is a comma from from to to, which has nothing
 // else but comments.
 func (l *lowerer) hasComma(from, to token.Pos) bool {
-	text := string(l.Src[l.offset(from):l.offset(to)])
+	return HasComma(string(l.Src[l.offset(from):l.offset(to)]))
+}
+
+// HasComma reports whether text, some code that has nothing else but comments, has a
+// comma.
+func HasComma(text string) bool {
 	for {
 		text = strings.TrimLeft(text, " \t\r\n")
 		switch {

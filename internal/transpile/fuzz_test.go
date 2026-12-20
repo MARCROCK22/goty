@@ -71,6 +71,7 @@ func addSeeds(f *testing.F) {
 		"package p\ntype A [if func() A { return 1 }; true { 1 } else { 2 }]int\ntype B struct { x [if func(B); true { 1 } else { 2 }]int }\nenum C([if func(C); true { 1 } else { 2 }]int)\n",
 		"package p\ntype T struct { a int @[\nrequired,\n]; b int @[; c int = ; @[a]; d int @[a] @[b] }\n@[c]\nfunc f(a int @[b]) { @[c]; _ = T{ }; T{a: \n",
 		"package p\nfunc f(a int, b = 1) int { return f(1, b: 2) }\nfunc g(a = 1, b ...int, c = f(1), d int) (x int, y = 2; z\n",
+		"package p\nfunc f() { if ~(0); 0()? {}; switch ~a = 1; 0()? {} }\n",
 		"package p\n//line parser.y:12\nvar x = 1\n",
 		"\uFEFFpackage p\n/*line a.y:1:2*/ var y = 2\n",
 		"//line :1\n/*line \nx.y:3*/",

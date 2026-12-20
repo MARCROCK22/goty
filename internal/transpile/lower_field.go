@@ -47,6 +47,15 @@ func (l *lowerer) inspectField(stack []ast.Node, f *ast.Field) {
 			if l.defaults.local == nil {
 				l.defaults.local = make(map[ast.Stmt][]*ast.Field)
 			}
+			for {
+				labeled, ok := s.(*ast.LabeledStmt)
+				if !ok || isLoop(labeled.Stmt) {
+					break
+				}
+				// What is before the label may be unreachable.
+				l.changes[labeled] = true
+				s = labeled.Stmt
+			}
 			l.defaults.local[s] = append(l.defaults.local[s], f)
 			for _, n := range stack[:i] {
 				l.changes[n] = true // so that the code for s is the one of stmts

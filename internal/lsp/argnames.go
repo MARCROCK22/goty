@@ -69,7 +69,7 @@ func (p *proxy) argNameAt(m message, all map[string]*translation) *argName {
 			return nil
 		}
 	}
-	f := p.functionName(d, src, nameOf(call.Fun), all)
+	f := p.functionName(d.goPath, src, nameOf(call.Fun), all)
 	if f == nil {
 		return nil
 	}
@@ -550,7 +550,7 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 		place.data = p.dataOf(v)
 		return place
 	}
-	if place.function = p.functionName(d, src, nameOf(call.Fun), all); place.function == nil {
+	if place.function = p.functionName(d.goPath, src, nameOf(call.Fun), all); place.function == nil {
 		return nil
 	}
 	fun := ast.Unparen(call.Fun)
@@ -560,7 +560,7 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 			x = star.X
 		}
 		if name := nameOf(x); name != nil {
-			place.operand = p.functionName(d, src, name, all)
+			place.operand = p.functionName(d.goPath, src, name, all)
 		}
 	}
 	return place

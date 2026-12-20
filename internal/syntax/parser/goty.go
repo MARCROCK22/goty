@@ -1037,12 +1037,17 @@ func (p *parser) parseFieldDefault(names []*ast.Ident) *ast.Default {
 	p.next()
 	if p.lineFor(p.pos) > p.lineFor(d.Assign) {
 		p.error(d.Assign+1, "missing the default value, which must be on the line of the '='")
-		end := d.Assign + 1
-		for c := p.src[p.file.Offset(end):]; len(c) > 0 && (c[0] == ' ' || c[0] == '\t'); c = c[1:] {
-			end++
+		switch p.tok {
+		case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING, token.ADD, token.SUB, token.NOT, token.XOR:
+			// It is there: no field begins with it.
+		default:
+			end := d.Assign + 1
+			for c := p.src[p.file.Offset(end):]; len(c) > 0 && (c[0] == ' ' || c[0] == '\t'); c = c[1:] {
+				end++
+			}
+			d.Value = &ast.BadExpr{From: end, To: end}
+			return d
 		}
-		d.Value = &ast.BadExpr{From: end, To: end}
-		return d
 	}
 	defer func(lev int, inField bool) { p.exprLev, p.inField = lev, inField }(p.exprLev, p.inField)
 	p.exprLev = 0 // the field is in braces

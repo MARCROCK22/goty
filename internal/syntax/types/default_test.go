@@ -35,6 +35,13 @@ type Options struct {
 type Client struct { URL string; retries int = 3 }
 type Token  struct { Text string; kind int @[required] }
 type Box[T any] struct { V T @[required]; Tags []T = nil; N int = 1 }
+
+type base   struct { ID string @[required]; Kind string = "k" }
+type Conn   struct { base; N int }
+type secret struct { key string @[required] }
+type Pool   struct { base; secret }
+type Hidden struct { base; Other struct{}; ids }
+type ids    struct { ID, Kind string }
 `},
 }
 

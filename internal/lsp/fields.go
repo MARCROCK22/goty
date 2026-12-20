@@ -27,7 +27,7 @@ func (p *proxy) fieldAt(m message, all map[string]*translation) *functionName {
 	if d == nil {
 		return nil
 	}
-	return p.functionName(d, src, identAt(src.AST, at), all)
+	return p.functionName(d.goPath, src, identAt(src.AST, at), all)
 }
 
 // addFields adds to result, the answer of gopls to the hover request q about a field or
@@ -42,11 +42,33 @@ func (p *proxy) addFields(result any, q *pending, enc encoding) {
 	if !ok || !ok2 || before != "" || !isField && !strings.HasPrefix(code, "type ") {
 		return
 	}
-	uri, at, ok := p.place(p.ask("textDocument/definition", map[string]any{"textDocument": map[string]any{"uri": q.field.uri}, "position": q.field.at}))
-	if !ok {
-		return
+	definition := func(name *functionName) (path string, src *transpile.Source, decl ast.Node) {
+		uri, at, ok := p.place(p.ask("textDocument/definition", map[string]any{"textDocument": map[string]any{"uri": name.uri}, "position": name.at}))
+		if !ok {
+			return "", nil, nil
+		}
+		src, decl = p.fieldDecl(uri, at, q.all, enc)
+		return pathFromURI(uri), src, decl
 	}
-	src, decl := p.fieldDecl(uri, at, q.all, enc)
+	path, src, decl := definition(q.field)
+	if _, ok := decl.(*ast.TypeSpec); ok && isField { // the name of the type is the one of an embedded field
+		src, decl = p.fieldDecl(q.field.uri, q.field.at, q.all, enc)
+	}
+	for range 5 { // code has the declaration of the type after that of another name for it
+		spec, ok := decl.(*ast.TypeSpec)
+		if !ok || !spec.Assign.IsValid() || q.all[path] == nil {
+			break
+		}
+		names := fieldNames(&ast.Field{Type: spec.Type})
+		if names == nil {
+			break
+		}
+		name := p.functionName(path, src, names[0], q.all)
+		if name == nil {
+			break
+		}
+		path, src, decl = definition(name)
+	}
 	switch decl := decl.(type) {
 	case *ast.Field:
 		if !isField || decl.Default == nil && decl.Attrs == nil {
@@ -71,17 +93,17 @@ func (p *proxy) addFields(result any, q *pending, enc encoding) {
 	text["value"] = "```goty\n" + code + end + after
 }
 
-// withFields returns code, the declaration of a type, with what the fields of goty have
-// and those of Go do not. pairs calls add for each two that are the same, and src is the
+// withFields returns code, the declaration of a type, which can be after that of another
+// name for it, with what the fields of goty have and those of Go do not. pairs calls add for each two that are the same, and src is the
 // source of the former.
 func withFields(code string, pairs func(t goast.Expr, add func(*goast.Field, *ast.Field)), src *transpile.Source) string {
 	const header = "package p\n\n"
 	fset := token.NewFileSet()
 	file, err := goparser.ParseFile(fset, "", header+code, goparser.SkipObjectResolution)
-	if err != nil || len(file.Decls) != 1 {
+	if err != nil || len(file.Decls) == 0 {
 		return code
 	}
-	decl, ok := file.Decls[0].(*goast.GenDecl)
+	decl, ok := file.Decls[len(file.Decls)-1].(*goast.GenDecl)
 	if !ok || len(decl.Specs) != 1 {
 		return code
 	}

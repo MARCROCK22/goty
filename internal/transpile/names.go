@@ -13,7 +13,6 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/parser"
-	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Names are the names in a file that tell whether its translation depends on
@@ -98,7 +97,7 @@ func (f *Source) Names() *Names {
 		case *ast.StructType:
 			marked = marked || hasMarks(node)
 		case *ast.CompositeLit:
-			if canHaveMarks(node.Type) {
+			if node.Type != nil && canHaveMarks(node.Type, []*ast.CompositeLit{node}) {
 				calls[FieldsCall] = true
 			}
 		case *ast.SelectorExpr:
@@ -124,26 +123,50 @@ func hasMarks(s *ast.StructType) bool {
 	return slices.ContainsFunc(s.Fields.List, func(f *ast.Field) bool { return f.Attrs != nil || f.Default != nil })
 }
 
-// canHaveMarks reports whether typ, the type of a composite literal, or that of an
-// element of it, can be a struct with fields that are required or have default values.
-func canHaveMarks(typ ast.Expr) bool {
+// canHaveMarks reports whether lits, composite literals of type typ, or those of their
+// elements that do not say their type, can be of structs with fields that are required
+// or have default values. Any name can be one of them: even int can be another type.
+func canHaveMarks(typ ast.Expr, lits []*ast.CompositeLit) bool {
+	if len(lits) == 0 {
+		return false
+	}
 	switch typ := typ.(type) {
-	case *ast.Ident:
-		return types.Universe.Lookup(typ.Name) == nil
-	case *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
 		return true
 	case *ast.ParenExpr:
-		return canHaveMarks(typ.X)
+		return canHaveMarks(typ.X, lits)
 	case *ast.StarExpr:
-		return canHaveMarks(typ.X)
+		return canHaveMarks(typ.X, lits)
 	case *ast.ArrayType:
-		return canHaveMarks(typ.Elt)
+		_, values := untyped(lits)
+		return canHaveMarks(typ.Elt, values)
 	case *ast.MapType:
-		return canHaveMarks(typ.Key) || canHaveMarks(typ.Value)
+		keys, values := untyped(lits)
+		return canHaveMarks(typ.Key, keys) || canHaveMarks(typ.Value, values)
 	case *ast.StructType:
 		return hasMarks(typ) || slices.ContainsFunc(typ.Fields.List, func(f *ast.Field) bool { return f.Names == nil })
 	}
 	return false
+}
+
+// untyped returns the elements of lits that are composite literals without a type, and
+// the keys of them that are.
+func untyped(lits []*ast.CompositeLit) (keys, values []*ast.CompositeLit) {
+	add := func(list *[]*ast.CompositeLit, e ast.Expr) {
+		if lit, ok := e.(*ast.CompositeLit); ok && lit.Type == nil {
+			*list = append(*list, lit)
+		}
+	}
+	for _, lit := range lits {
+		for _, e := range lit.Elts {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				add(&keys, kv.Key)
+				e = kv.Value
+			}
+			add(&values, e)
+		}
+	}
+	return keys, values
 }
 
 // shortCalls returns the calls of the function or method d with fewer arguments

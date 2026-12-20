@@ -49,7 +49,20 @@ type (
 	Plain struct { Server *Server; Inner Server }
 	Open = struct { A int = 4 }
 	In   struct { Open }
+
+	Kind  struct { Kind string }
+	Kinds struct { Kind string = "b" }
+	Same  struct { Amb; Kinds }
+	Amb   struct { Kind string }
+	Ptrs  struct { *Amb; Kinds }
+	Getter struct { Kinds; N int }
+	Needs struct { Kind string @[required] }
+	NeedsGetter struct { Needs }
 )
+
+func (Getter) Kind() string { return "" }
+
+func (NeedsGetter) Kind() string { return "" }
 `
 
 // TestFields tests the values that the composite literals of the code get.
@@ -89,10 +102,19 @@ func TestFields(t *testing.T) {
 		{`_ = List[[]int]{Head: nil, Max: 1}`, ""},
 		{`_ = Ints{Head: 1}`, "9"},
 		{`_ = In{}`, "4"},
+		{`_ = Getter{Kinds: Kinds{Kind: "a"}}`, ""},
+		{`_ = Getter{Kinds: Kinds{}}`, `"b"`},
+		{`_ = NeedsGetter{Needs: Needs{"a"}}`, ""},
+
+		// Instances of a generic type with types that are the same in Go.
+		{`type L[T any] []T; _ = L[struct{ X int = 5 }]{{}}; _ = L[struct{ X int }]{{}}; _ = L[struct{ X int = 6 }]{{}}`, "5 6"},
+		{`type L[T any] []T; _ = L[struct{ X int }]{{}}; _ = L[struct{ X int = 5 }]{{}}`, "5"},
+		{`type L[T any] []T; var a L[struct{ X int = 5 }] = L[struct{ X int }]{{}}; a = L[struct{ X int = 5 }](a); _ = a`, ""},
 
 		{`_ = lib.Options{Name: "a"}`, "size 2 * time.Second"},
 		{`_ = Opts{Name: "a"}`, "size 2 * time.Second"},
 		{`_ = lib.Box[int]{V: 1}`, "1"},
+		{`_ = lib.Conn{ID: "a"}`, `"k"`},
 		{`var c lib.Client; _ = Net{Client: c}`, ""},
 	} {
 		info, errs := checkDefaults(t, fieldPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}")
@@ -131,12 +153,27 @@ func TestFieldErrors(t *testing.T) {
 		{`var _ = Own{}`, `1:13: missing required field Base in struct literal of type Own`},
 		{`var _ = Own{Size: 1}`, `1:20: missing required field Base.ID in struct literal of type Own`},
 		{`var _ = Both{ID: "a"}`, `1:21: missing field Base in struct literal of type Both: its field Size, which has a default value, is hidden by another with the same name`},
+		{`var _ = Same{}`, `1:14: missing field Kinds in struct literal of type Same: its field Kind, which has a default value, is hidden by another with the same name`},
+		{`var _ = Ptrs{}`, `1:14: missing field Kinds in struct literal of type Ptrs: its field Kind, which has a default value, is hidden by another with the same name`},
+		{`var _ = Getter{N: 1}`, `1:20: missing field Kinds in struct literal of type Getter: its field Kind, which has a default value, is hidden by another with the same name`},
+		{`var _ = NeedsGetter{}`, `1:21: missing required field Needs.Kind in struct literal of type NeedsGetter`},
+		{`func _[T Server | Proxy]() any { return T{} }`, `1:43: missing field Host in struct literal of type T, a type parameter: it is required in Server`},
+		{`func _[T Server | Proxy]() any { return T{Host: "a", Port: 1, Wait: 1, Any: nil} }`, `1:80: missing field Level in struct literal of type T, a type parameter: it has a default value in Server`},
+		{`func _[T Server | Proxy]() any { return []T{{Host: "a", Port: 1, Wait: 1, Any: nil, Level: 1}} }`, ``},
+		{`func _[T Point | Kind]() any { return new(T) }`, ``},
+		{`func _[T ~[]Server]() any { return T{} }`, ``},
+		{`func _[T interface{ Point; ~struct { X, Y int } }]() any { return T{} }`, ``},
+		{`type B int; type C struct { X int }; type D struct { X int = 1 }; func _[T C | D]() any { return T{} }`, `1:100: missing field X in struct literal of type T, a type parameter: it has a default value in D`},
 		{`var _ = List[int]{}`, `1:19: missing required field Head in struct literal of type List[int]`},
 		{`func _() { for _, s := range []Server{{}} { _ = s } }`, `1:40: missing required field Host in struct literal of type Server`},
 
 		{`var _ = lib.Client{URL: "a"}`, `1:28: only package lib can have a struct literal of type lib.Client: its field retries, which has a default value, is not exported`},
 		{`var _ = lib.Token{}`, `1:19: only package lib can have a struct literal of type lib.Token: its field kind, which is required, is not exported`},
 		{`var _ = Net{}`, `1:13: missing field Client in struct literal of type Net: its field retries, which has a default value, is not exported by package lib`},
+		{`var _ = lib.Conn{}`, `1:18: missing required field base.ID in struct literal of type lib.Conn`},
+		{`var _ = lib.Pool{Kind: "a", ID: "b"}`, `1:36: only package lib can have a struct literal of type lib.Pool: its field secret.key, which is required, is not exported`},
+		{`var _ = struct { lib.Pool }{}`, `1:29: missing field Pool in struct literal of type struct{lib.Pool}: its field secret.key, which is required, is not exported by package lib`},
+		{`var _ = lib.Hidden{}`, `1:20: only package lib can have a struct literal of type lib.Hidden: its field base.ID, which is required, is hidden by another with the same name`},
 		{`var _ = lib.Options{}`, `1:21: missing required field Name in struct literal of type lib.Options`},
 
 		{`type S struct { A int = "a" }`, `1:25: cannot use "a" (untyped string constant) as int value in default value`},
@@ -146,6 +183,7 @@ func TestFieldErrors(t *testing.T) {
 		{`type S struct { A int; B int = A }`, `1:32: undefined: A`},
 		{`type S struct { A int = 1 @[required] }`, `1:29: a required field cannot have a default value, since all the literals have the field`},
 		{`type S struct { _ int = 1; _ int @[required] }`, `1:17: a field called _ cannot have a default value, since no literal can give it one; 1:28: a field called _ cannot be required, since no literal can give it one`},
+		{`type S struct { A, _ int @[required] }; var _ = S{}`, `1:20: a field called _ cannot be required, since no literal can give it one; 1:51: missing required field A in struct literal of type S`},
 		{`type S struct { A int @[requierd] }`, `1:25: unknown attribute requierd: a field can have required`},
 		{`type S struct { A int @[flag, required] }`, `1:25: unknown attribute flag: a field can have required`},
 		{`type S struct { A int @[required, required] }`, `1:35: the attribute required is there twice`},

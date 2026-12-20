@@ -229,23 +229,46 @@ func (p *printer) fieldEnd(f *ast.Field) {
 // attributesStart is the token "@[", for which go/token has no token.
 type attributesStart struct{}
 
-// attributes prints a list of attributes, on one line.
+// attributes prints a list of attributes, on one line, unless there are comments in
+// the lines of the list.
 func (p *printer) attributes(list *ast.Attributes) {
 	p.setPos(list.At)
 	p.print(attributesStart{})
+	if p.lineFor(list.At) < p.lineFor(list.Rbrack) && p.hasComment(list.At, list.Rbrack) {
+		p.print(indent)
+		for i, a := range list.List {
+			p.linebreak(p.lineFor(a.Pos()), 1, ignore, i == 0) // the field is not aligned with them
+			p.attribute(a)
+			p.print(token.COMMA)
+		}
+		p.print(unindent, formfeed)
+		p.setPos(list.Rbrack)
+		p.print(token.RBRACK)
+		return
+	}
 	for i, a := range list.List {
 		if i > 0 {
 			p.print(token.COMMA, blank)
 		}
-		p.expr(a.Name)
-		if a.Value != nil {
-			p.setPos(a.Colon)
-			p.print(token.COLON, blank)
-			p.expr(a.Value)
-		}
+		p.attribute(a)
 	}
 	p.setPos(list.Rbrack)
 	p.print(token.RBRACK)
+}
+
+func (p *printer) attribute(a *ast.Attribute) {
+	p.expr(a.Name)
+	if a.Value != nil {
+		p.setPos(a.Colon)
+		p.print(token.COLON, blank)
+		p.expr(a.Value)
+	}
+}
+
+// hasComment reports whether there is a comment from from to to, which is after what is
+// printed.
+func (p *printer) hasComment(from, to token.Pos) bool {
+	return slices.ContainsFunc(p.comments, func(c *ast.CommentGroup) bool { return from < c.Pos() && c.Pos() < to })
 }
 
 // depthInParams is the depth of the expressions in a list of several: see exprList.

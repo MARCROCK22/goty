@@ -1,0 +1,45 @@
+# The types of the literals, in a file that has no syntax of goty: some have names that Go
+# declares, and others are the same for Go as the ones of other literals.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- types.gty --
+package main
+
+type copy struct { src string @[required]; retries int = 3 }
+
+type error struct { Code int = 500 }
+
+type len struct { copy }
+
+type List[T any] []T
+
+func five() any { return List[struct { X int = 5 }]{{}} }
+
+type Base struct { Name string = "anonymous" }
+
+type User struct { Base; Age int }
+
+func (u User) Name() string { return u.Base.Name }
+-- main.gty --
+package main
+
+import "fmt"
+
+func none() any { return List[struct { X int }]{{}} }
+
+func main() {
+	fmt.Printf("%+v\n", copy{src: "a"})
+	fmt.Printf("%+v\n", []error{{}, {Code: 4}})
+	fmt.Printf("%+v\n", map[string]*len{"b": {copy{src: "b"}}}["b"])
+	fmt.Println(five(), none(), five())
+	fmt.Println(User{Base: Base{}}.Name())
+}
+-- want/stdout --
+{src:a retries:3}
+[{Code:500} {Code:4}]
+&{copy:{src:b retries:3}}
+[{5}] [{0}] [{5}]
+anonymous

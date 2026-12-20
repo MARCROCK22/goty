@@ -174,6 +174,9 @@ func (w *typeWriter) typ(typ Type) {
 				w.string(f.pkg.Path())
 				w.string(" */ ")
 			}
+			if w.ctxt != nil { // goty: instances with the same fields, but not the same marks, are others
+				w.string(f.marks())
+			}
 			if tag := t.Tag(i); tag != "" {
 				w.byte(' ')
 				// TODO(gri) If tag contains blanks, replacing them with '#'

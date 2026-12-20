@@ -39,6 +39,10 @@ type Base struct { ID int @[required]; Kind string = "base" }
 
 // String returns its name.
 func (s Server) String() string { return s.Host }
+
+type Other = Base
+
+type Owner struct { Base @[required]; *Other }
 `,
 		"main.gty": `package main
 
@@ -126,6 +130,9 @@ var B = []server.Base{{}, {ID: 1}, {Kind: "a"}}
 		{"server/server.gty", "Po|rt int", "field Port int = DefaultPort `json:\"port\"`"},
 		{"server/server.gty", "type Ser|ver", "```goty\ntype Server struct { //"},
 		{"server/server.gty", "type Ba|se", "\tID   int    @[required]\n\tKind string = \"base\"\n}"},
+		{"server/server.gty", "type Oth|er", "type Other = Base // size=24 (0x18)\n\ntype Base struct {\n\tID   int    @[required]\n\tKind string = \"base\"\n}"},
+		{"server/server.gty", "{ Ba|se @", "```goty\nfield Base Base @[required] //"},
+		{"server/server.gty", "*Ot|her }", "```go\nfield Other *Other //"},
 		{"server/server.gty", "{ N| int", "```goty\nfield N int = 1"},
 		{"server/server.gty", "Inn|er", "```go\nfield Inner struct{N int}"},
 		{"server/server.gty", "Host string @[req|uired]", "```goty\n@[required]\n```\n\nThe composite literals of the struct must have a value"},
@@ -221,7 +228,7 @@ var B = []server.Base{{}, {ID: 1}, {Kind: "a"}}
 			names = append(names, "."+field.Name)
 		}
 	}
-	if want := []string{"DefaultPort", "Server", ".Host", ".Port", ".Wait", ".Inner", "Base", ".ID", ".Kind", "(Server).String"}; !slices.Equal(names, want) {
+	if want := []string{"DefaultPort", "Server", ".Host", ".Port", ".Wait", ".Inner", "Base", ".ID", ".Kind", "(Server).String", "Other", "Owner", ".Base", ".Other"}; !slices.Equal(names, want) {
 		t.Errorf("symbols: %q, want %q", names, want)
 	}
 	tokens := s.tokens("server/server.gty", doc)
@@ -257,6 +264,8 @@ func TestGoplsRequiredFields(t *testing.T) {
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
 		"lib/lib.gty": `package lib
 
+import "time"
+
 type Point struct { X, Y int }
 
 type Conf struct {
@@ -268,6 +277,14 @@ type Conf struct {
 }
 
 type Base struct { ID int @[required] }
+
+type Timed struct { Base; At time.Time @[required]; Tries [2]int @[required]; Conf Conf2 @[required] }
+
+type Conf2 struct { Base; Name string @[required]; Size int; Max int = 2 }
+
+type Secret struct { Level level @[required] }
+
+type level struct { n int }
 `,
 		"x.gty": `package main
 
@@ -290,6 +307,12 @@ func main() {
 	f := l.Conf{
 	}
 	println(a, b, c, d, e, f, box[string]{})
+	g := l.Conf{Name: "g", At: l.Point{} /* b */, Next: nil /* c */ }
+	h := l.Conf{
+		Name: "h" /* d */, /* e */
+	}
+	i := l.Timed{}
+	println(g, h, i, l.Secret{})
 }
 
 func g[T any]() any { return box[T]{} }
@@ -305,14 +328,24 @@ func g[T any]() any { return box[T]{} }
 		"x.gty:16:l.Conf{\n\t\tName: \"e\",\n\t\tSize: 3}: missing required fields At, Next, Fast in struct literal of type lib.Conf",
 		"x.gty:19:l.Conf{\n\t}: missing required fields Name, At, Next, Fast in struct literal of type lib.Conf",
 		"x.gty:21:box[string]{}: missing required fields V, A in struct literal of type box[string]",
-		"x.gty:24:box[T]{}: missing required fields V, A in struct literal of type box[T]")
+		`x.gty:22:l.Conf{Name: "g", At: l.Point{} /* b */, Next: nil /* c */ }: missing required field Fast in struct literal of type lib.Conf`,
+		"x.gty:23:l.Conf{\n\t\tName: \"h\" /* d */, /* e */\n\t}: missing required fields At, Next, Fast in struct literal of type lib.Conf",
+		"x.gty:26:l.Timed{}: missing required fields Base.ID, At, Tries, Conf in struct literal of type lib.Timed",
+		"x.gty:27:l.Secret{}: missing required field Level in struct literal of type lib.Secret",
+		"x.gty:30:box[T]{}: missing required fields V, A in struct literal of type box[T]")
 	const title = "Add the required fields"
 	if actions := s.actions(name, "l.Conf{|}\n\tb", "l.Conf{|}\n\tb"); actions[title] != nil {
 		t.Errorf("without the error, there are fields to add: %s", actions[title])
 	}
-	for _, mark := range []string{"|l.Conf{}\n\tb", "|l.Conf{Name: \"b\"", "|{Name: \"c\"", "|user{\n", "|l.Conf{\n\t\tName: \"e\"", "|l.Conf{\n\t}", "|box[string]{", "|box[T]{"} {
+	for _, mark := range []string{"|l.Conf{}\n\tb", "|l.Conf{Name: \"b\"", "|{Name: \"c\"", "|user{\n", "|l.Conf{\n\t\tName: \"e\"", "|l.Conf{\n\t}", "|box[string]{", "|box[T]{", "|l.Conf{Name: \"g\"", "|l.Conf{\n\t\tName: \"h\"", "|l.Timed{", "|l.Secret{"} {
 		diag := map[string]any{"range": textRange{s.at(name, mark), s.at(name, mark)}, "code": "InvalidStructLit", "source": "compiler", "message": "missing required field"}
 		action := s.actions(name, mark, mark, diag)[title]
+		if mark == "|l.Secret{" {
+			if action != nil {
+				t.Errorf("an action writes the zero value of a type that is not exported: %s", action)
+			}
+			continue
+		}
 		if action == nil {
 			t.Fatalf("no action at %s", mark)
 		}
@@ -341,12 +374,24 @@ func g[T any]() any { return box[T]{} }
 		Fast: false,
 	}
 	println(a, b, c, d, e, f, box[string]{V: "", A: [2]int{}})
+	g := l.Conf{Name: "g", At: l.Point{} /* b */, Next: nil /* c */, Fast: false }
+	h := l.Conf{
+		Name: "h" /* d */, /* e */
+		At: l.Point{},
+		Next: nil,
+		Fast: false,
+	}
+	i := l.Timed{ID: 0, At: time.Time{}, Tries: [2]int{}, Conf: l.Conf2{Base: l.Base{ID: 0}, Name: ""}}
+	println(g, h, i, l.Secret{})
 }
 
 func g[T any]() any { return box[T]{V: *new(T), A: [2]int{}} }
 `; !strings.HasSuffix(s.texts[name], want) {
 		t.Errorf("the file is now\n%s", s.texts[name])
 	}
-	s.wait(name)
+	if !strings.Contains(s.texts[name], "import (\n\t\"time\"\n\n\tl \"example.com/m/lib\"\n)\n") {
+		t.Errorf("the imports are now\n%s", s.texts[name])
+	}
+	s.wait(name, "x.gty:44:l.Secret{}: missing required field Level in struct literal of type lib.Secret")
 	s.stop(served)
 }

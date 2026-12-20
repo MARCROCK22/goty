@@ -790,6 +790,8 @@ Attribute  = identifier [ ":" Expression ] .
   the attributes at the end.
 - They can be in any struct type: that of a declaration, in a function too, and the one of a
   literal, as in `[]struct { in string @[required]; want int = -1 }{...}`.
+- A list of attributes can have several lines, with a comma after the last one. `goty fmt` joins
+  them in one, unless there are comments in it.
 - The field with a default value needs its name and its own type: not `a, b int = 1`, nor an
   embedded field. The value begins in the line of the `=`.
 - `required` is the only attribute that a field has, and it has no value. `@[required]` is for
@@ -817,7 +819,9 @@ tags, and the fields of a struct that has any of the first or the last in their 
   in `.go` files, which do not need the required fields either.
 - A type whose definition has another struct, `type Proxy Server`, has its fields, with their
   default values and those that are required. An alias is the same type.
-- The literals of a generic struct, `List[int]{}`, are like the others.
+- The literals of a generic struct, `List[int]{}`, are like the others. One whose type is a type
+  parameter, `T{}`, must have the fields that are required or have a default value in some type
+  of the constraint of `T`, since each of them can have its own.
 
 The fields of an embedded struct, if it is not a pointer, are also those of the struct around it:
 
@@ -845,8 +849,8 @@ User{Base: base}                // base has what it has
   older version, the ones with a default value are an error that asks for the embedded struct.
 
 The fields that are not exported are only for the package that declares the struct. If one that is
-required, or has a default value, is missing in a literal of another package, it is an error: the
-package has to have a function that makes the struct.
+required, or has a default value other than `nil`, is missing in a literal of another package, it
+is an error: the package has to have a function that makes the struct.
 
 ### Translation
 
@@ -881,9 +885,10 @@ required fields or default values in the module, or in those that it requires.
 | Error | When |
 |---|---|
 | `missing required field X in struct literal of type T` | With all that are missing. Those of an embedded struct have its name: `Base.ID`. |
-| `only package p can have a struct literal of type p.T: its field x, which is required, is not exported` | Or `which has a default value`. |
+| `only package p can have a struct literal of type p.T: its field x, which is required, is not exported` | Or `which has a default value`. If the field is in an embedded struct that is not exported, it has its name: `base.x`. |
 | `missing field Base in struct literal of type T: its field x, which is required, is not exported by package p` | A field of an embedded struct, as the next two. |
-| `missing field Base in struct literal of type T: its field X, which has a default value, is hidden by another with the same name` | |
+| `missing field Base in struct literal of type T: its field X, which has a default value, is hidden by another with the same name` | By a field, or by a method. |
+| `missing field X in struct literal of type T, a type parameter: it is required in A` | Or `it has a default value in A`. |
 | `default value of promoted field Base.X in struct literal of type T requires go1.27 or later` | |
 | `a required field cannot have a default value, since all the literals have the field` | |
 | `a field called _ cannot be required, since no literal can give it one` | Or `cannot have a default value`. |
@@ -1874,7 +1879,8 @@ code can notice it:
 - Calls and literals of structs that get a default value that is another one in each
   platform: they have the one of that platform. `goty export` says which values come from a
   file that is not for all the platforms of the code; the solution is to write the argument,
-  or the field.
+  or the field. It says nothing of those that depend on the size of a word, such as
+  `unsafe.Sizeof(uintptr(0))`, if their names are not exported.
 
 `GOOS=windows goty export -check` tells whether the translation for another one is the
 same.

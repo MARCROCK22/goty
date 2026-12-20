@@ -34,7 +34,8 @@ func TestParseField(t *testing.T) {
 		{"type T struct { A = 1 }", nil, "1:29: a default value must come after the name and the type of its field"},
 		{"type T struct { *A = nil }", nil, "1:30: a default value must come after the name and the type of its field"},
 		{"type T struct { p.A = 1 }", nil, "1:31: a default value must come after the name and the type of its field"},
-		{"type T struct { A int =\n\t1; B int }", nil, "1:34: missing the default value, which must be on the line of the '='"},
+		{"type T struct { A int =\n\t1 @[a]; B int }", nil, "1:34: missing the default value, which must be on the line of the '='"},
+		{"type T struct { A int =\n\t-x.Y\n}", nil, "1:34: missing the default value, which must be on the line of the '='"},
 		{"type T struct { A int = // 1\n\tB int }", nil, "1:34: missing the default value, which must be on the line of the '='"},
 		{"type T struct { A int = p.\n\tB int }", nil, "1:37: expected selector"},
 		{"type T struct { A int = ; B int }", nil, "1:35: expected operand, found ';'"},
@@ -108,7 +109,7 @@ func TestParseField(t *testing.T) {
 			return true
 		})
 		if tt.err != "" {
-			if err == nil || !strings.HasPrefix(err.Error(), tt.err) {
+			if err == nil || !strings.HasPrefix(err.Error(), tt.err) || strings.Contains(tt.err, "on the line of the '='") && strings.Contains(err.Error(), "more error") {
 				t.Errorf("%s: error %v, want %s", tt.src, err, tt.err)
 			}
 			continue
@@ -137,6 +138,9 @@ func TestFormatField(t *testing.T) {
 		{"type T struct {\n\tBase @[required]\n\t*Other `o` @[required]\n\n\tA int = -1\n}", "type T struct {\n\tBase   @[required]\n\t*Other `o` @[required]\n\n\tA int = -1\n}"},
 		{"type T struct {\n\tA string = \"x\" +\n\t\"y\" @[a]\n\tB int = 1\n}", "type T struct {\n\tA string = \"x\" +\n\t\t\"y\" @[a]\n\tB int = 1\n}"},
 		{"type T struct {\n\tA int @[\n\t\ta,\n\t\tb,\n\t]\n}", "type T struct {\n\tA int @[a, b]\n}"},
+		{"type T struct {\n\tA int @[\n\t\trequired,\n\t\t/* more */\n\t]\n\tBbb int = 1\n}", ""},
+		{"type T struct {\n\tA int @[\n\t\ta, // why\n\n\t\t// b\n\t\tb: 1,\n\t] // c\n\tBbb int @[c]\n}", ""},
+		{"type T struct {\n\tA int @[a, // why\n\tb]\n}", "type T struct {\n\tA int @[\n\t\ta, // why\n\t\tb,\n\t]\n}"},
 		{"type T struct {\n\tA int /* a */ = /* b */ 1 /* c */ @[a /* d */] // e\n}", ""},
 		{"type T struct {\n\t// Doc.\n\tA int = 1\n\n\t// Doc.\n\tB string @[required]\n}", ""},
 		{"var x = []struct {\n\tA int = 1\n}{{}, {A: 2}}", ""},
