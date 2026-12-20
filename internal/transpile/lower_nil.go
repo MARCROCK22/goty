@@ -216,9 +216,19 @@ func (l *lowerer) unguarded(e ast.Expr, points []*ast.TryExpr) code {
 // chainFunc writes the call of a function literal for e, as closure does.
 func (l *lowerer) chainFunc(e ast.Expr, points []*ast.TryExpr) {
 	list, ok := l.chainTypes(e)
-	if !ok {
+	if !ok { // an Editor translation
 		l.fail(e)
-		l.add(l.unguarded(e, points))
+		var c code
+		before := l.capture(func() { c = l.unguarded(e, points) })
+		if len(before) == 0 {
+			l.add(c)
+			return
+		}
+		l.gen("func() { ", e.Pos()) // it has statements, as the context of a "?"
+		l.add(before)
+		l.gen("return ", e.Pos())
+		l.add(c)
+		l.gen(" }()", e.End())
 		return
 	}
 	var results, names []string

@@ -86,12 +86,12 @@
 					"type": "string",
 					"default": "",
 					"scope": "machine-overridable",
-					"description": "Path to goty, which Delve builds with when debugging. Empty: goty from PATH, GOBIN, GOPATH/bin or ~/go/bin."
+					"description": "Path to goty, which runs the tests, and which Delve builds with when debugging. Empty: goty from PATH, GOBIN, GOPATH/bin or ~/go/bin."
 				},
 				"goty.disableGoLanguageServer": {
 					"type": "boolean",
 					"default": true,
-					"description": "In workspaces with .gty files, turn off vscode-go's language server (go.useLanguageServer) and its checks on save (go.buildOnSave, go.vetOnSave, go.lintOnSave), which do not see .gty files, in the workspace settings, so that goty-lsp alone serves the .go and .gty files. It also formats the .go files if no other formatter is chosen."
+					"description": "In workspaces with .gty files, turn off vscode-go's language server (go.useLanguageServer) and its checks on save (go.buildOnSave, go.vetOnSave, go.lintOnSave), which do not see .gty files, in the workspace settings, so that goty-lsp alone serves the .go and .gty files. It also formats the .go files if no other formatter is chosen. vscode-go's part of the Testing view (go.testExplorer.enable) is turned off too, as Goty has the tests, and its commands run goty in place of go (go.alternateTools)."
 				},
 				"goty.trace.server": {
 					"type": "string",

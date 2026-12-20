@@ -1,0 +1,26 @@
+package calc
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPort(t *testing.T) {
+	t.Run("é nil", (t *testing.T) => {
+		if got := Port(nil); got != 8080 {
+			t.Error($"got {got}")
+		}
+	})
+	t.Run("later", func(t *testing.T) { t.Skip("not yet") })
+}
+
+func BenchmarkPort(b *testing.B) {
+	for b.Loop() {
+		Port(nil)
+	}
+}
+
+func ExamplePort() {
+	fmt.Println(Port(nil))
+	// Output: 8080
+}

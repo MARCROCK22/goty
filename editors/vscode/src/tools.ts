@@ -10,13 +10,19 @@ export function findTool(name: string, setting: string | undefined, env: NodeJS.
 	if (setting) {
 		return setting.startsWith('~/') ? path.join(os.homedir(), setting.slice(2)) : setting;
 	}
+	return (
+		inPath(name, env) ??
+		search(name, [...(env.GOPATH ?? '').split(path.delimiter).map((p) => (p ? path.join(p, 'bin') : '')), path.join(os.homedir(), 'go', 'bin')])
+	);
+}
+
+// inPath returns the path of the program name if it is on PATH or in GOBIN.
+export function inPath(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+	return search(name, [...(env.PATH ?? '').split(path.delimiter), env.GOBIN]);
+}
+
+function search(name: string, dirs: (string | undefined)[]): string | undefined {
 	const exe = process.platform === 'win32' ? `${name}.exe` : name;
-	const dirs = [
-		...(env.PATH ?? '').split(path.delimiter),
-		env.GOBIN,
-		...(env.GOPATH ?? '').split(path.delimiter).map((p) => (p ? path.join(p, 'bin') : '')),
-		path.join(os.homedir(), 'go', 'bin'),
-	];
 	for (const dir of dirs) {
 		if (!dir || !path.isAbsolute(dir)) {
 			continue;

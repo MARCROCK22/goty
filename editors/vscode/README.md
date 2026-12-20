@@ -14,6 +14,8 @@ Support for [goty](https://github.com/MARCROCK22/goty) in VS Code:
 - Saving a `.gty` file converts all its `fmt.Sprintf` and the like. To turn that off:
   `"[goty]": {"editor.codeActionsOnSave": {"source.convertToString": "never"}}`.
 - Debugging of `.gty` files with the debugger of vscode-go (Delve).
+- "run test" and "debug test" over each test, and the Testing view, with
+  coverage, for `_test.go` and `_test.gty` files: they run `goty test`.
 
 It needs `goty` and `goty-lsp`
 ([how to install them](https://github.com/MARCROCK22/goty/blob/main/docs/install.md));

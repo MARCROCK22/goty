@@ -1,0 +1,18 @@
+package fails
+
+import "testing"
+
+func TestName(t *testing.T) {
+	t.Run("same", (t *testing.T) => {
+		t.Log("a log")
+		t.Errorf("got %s\nwant %s", Name(nil), "somebody")
+	})
+	t.Run("ok", (t *testing.T) => { Name(nil) })
+}
+
+func TestPanic(t *testing.T) {
+	var list []int
+	println(list[0])
+}
+
+func TestOther(t *testing.T) {}

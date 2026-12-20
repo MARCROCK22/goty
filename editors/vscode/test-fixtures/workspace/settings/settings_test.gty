@@ -1,0 +1,15 @@
+package settings
+
+import (
+	"flag"
+	"os"
+	"testing"
+)
+
+var word = flag.String("word", "", "a flag of this package")
+
+func TestSettings(t *testing.T) {
+	if *word == "" || os.Getenv("GOTY_TEST_WORD") != *word {
+		t.Skip($"the flag is {*word:q}")
+	}
+}

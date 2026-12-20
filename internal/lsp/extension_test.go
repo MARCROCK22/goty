@@ -179,6 +179,8 @@ func TestGoplsExtensions(t *testing.T) {
 	writeFile(t, filepath.Join(s.dir, "level.gty"), "package main\n\nenum Level { Debug }\n")
 	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.gty"), "type": 1}}})
 	s.wait("level.goty", "level.goty:1:: both level.goty and level.gty exist; remove one of them")
+	// Until it has an error, nothing says that it has none later.
+	s.wait("main.gty", "main.gty:4:Off: enum Level has no variant Off")
 	remove(t, filepath.Join(s.dir, "level.gty"))
 	s.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": s.uri("level.gty"), "type": 3}}})
 	s.wait("level.goty")

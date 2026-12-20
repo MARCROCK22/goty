@@ -1,0 +1,10 @@
+package calc
+
+func Port(p *int) int { return p ?? 8080 }
+
+func Max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

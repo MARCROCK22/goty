@@ -378,6 +378,22 @@ code --install-extension goty.vsix
   can.
   `"goty.disableGoLanguageServer": false` avoids that, but then there are two
   gopls, and the one of vscode-go marks as undefined what `.gty` files declare.
+- Tests: "run test" and "debug test" over each test, example, benchmark and
+  subtest whose name is a constant, the icons beside them, and the Testing view,
+  in `_test.go` and `_test.gty` files. They run `goty test`, and "Run with
+  Coverage" colors the `.gty` files. Only "debug" needs vscode-go. They follow the
+  settings that it has for its own tests: `go.testFlags`, `go.testTags`,
+  `go.testTimeout`, `go.testEnvVars`, `go.testEnvFile`, and
+  `"go.enableCodeLens": {"runtest": false}` to have no buttons over the tests. To
+  see those of files with a build tag, gopls needs it too:
+  `"gopls": {"build.buildFlags": ["-tags=integration"]}`.
+- vscode-go finds no tests without its language server, so its part of the Testing
+  view is turned off in the workspace settings (`"go.testExplorer.enable": false`).
+  They also get `"go.alternateTools": {"go": "goty"}`, if `goty` is in PATH or
+  `GOBIN`, where vscode-go looks for it. With that, its tasks, and its commands for
+  whole packages, such as "Go: Test Package", run goty (the first time, after a
+  reload of the window). For somebody who opens the project without goty, vscode-go
+  may find no `go` then: to keep the `go` of always, write `{"go": "go"}` there.
 - Debugging, with vscode-go and Delve: a normal launch configuration of
   vscode-go (`"type": "go"`) builds with goty. The extension puts first in
   Delve's PATH a directory of its own with a `go` that is goty (a link; a copy on
@@ -417,7 +433,7 @@ code --install-extension goty.vsix
 | `e2e` | The whole binary on small projects: one scenario per file `testdata/*.txtar`; and the same coverage and `fmt` commands with go in a module of `.go` files and with goty in the same module with `.gty` files, which must do the same; the coverage of goty's syntax (each branch, arm and lambda has to count as many times as it runs), breakpoints and steps in it with Delve; and that what `goty export` writes, also with `-o`, works the same with go, also as a published module, whose enums a module of goty uses from the module cache, `vendor`, a `replace` and a workspace | `go test ./e2e` (`TestDebug*` need `dlv`; `GOTY_REQUIRE_DLV=1` makes it fail without it). `GOTY_OVERHEAD=1 go test -run TestOverhead -v ./e2e` measures how much goty adds to the commands of go |
 | `internal/lsp` | goty-lsp: the proxy against a fake gopls (virtual files, renaming of URIs, progress, diagnostics, folders), against the real gopls (`TestGopls*`: diagnostics, reloading the workspace, and the requests of an editor in files with goty's syntax), the positions and edits in files with goty's syntax (with fuzzing, `FuzzMapResult`), and reading JSON-RPC messages (`FuzzParseMessage`). `TestConvertStd` converts the error checks of packages of the standard library to `?` with the code action, and runs their tests with goty. `TestGoplsSame` checks that each feature of goty leaves the completions, hovers and signatures of the Go code around it as they are. `TestLatency` measures how much goty-lsp adds to gopls in a pure Go project, and in a file whose translation depends on types | `go test ./internal/lsp` (the `TestGopls*` tests are skipped without gopls v0.25.0; `GOTY_REQUIRE_GOPLS=1` installs it), `GOTY_CONFORMANCE=full go test -run TestConvertStd -timeout 60m ./internal/lsp` for the whole library, the same with `TestGoplsSame` for all its places, and `GOTY_LATENCY=1 go test -run TestLatency -v ./internal/lsp` |
 | `internal/parity` | Parity with gopls: runs the marker and integration tests of gopls v0.25.0 against gopls and against goty-lsp, with every `.go` file of the test project turned into a `.gty` file, and compares them test by test; the known differences, with their reason, are in `internal/parity/known.txt` | `go run ./internal/parity` (about 40 minutes on 4 cores; CI splits it into 6 jobs) |
-| `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
+| `editors/vscode` | The extension in a real VS Code: the language of `.gty` files, errors of a closed `.gty` file, hover and definition from a `.go` to a `.gty` file, gopls commands, formatting, vscode-go's server turned off, the tests of `.go` and `.gty` files (their buttons, results, coverage and debugging), and a breakpoint and a step in a `.gty` file with Delve | `cd editors/vscode && npm ci && npm run compile && GOTY_VSCODE_GO=1 xvfb-run -a npm test` (downloads VS Code and vscode-go into `.vscode-test`; needs `dlv`) |
 | `conformance` | goty against go with real code: the compiler's test corpus (`$GOROOT/test`) and the tests of the standard library packages with their `.go` files turned into `.gty` files, in two ways: copied out of GOROOT (`TestStdPackagesAsGoty`) and in place, with an `-overlay` that deletes each `NAME.go` and adds `NAME.gty` without writing into GOROOT (`TestStdPackagesInGOROOT`) | `go test ./conformance` (a sample) or `GOTY_CONFORMANCE=full go test -timeout 120m ./conformance` |
 
 `go test ./...` runs everything with the conformance sample (about a minute on 4
