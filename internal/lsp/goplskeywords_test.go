@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const keywordsSource = `package main
@@ -76,7 +77,13 @@ func TestGoplsKeywords(t *testing.T) {
 		{name, "if s i|", "is in", "is", "is"},
 		{name, "if u.level i| {\n\t}", "is in", "is", "is"},
 		{name, "if u.name i| {\n\t}", "in", "in", ""},
-		{name, "if missing i| {\n\t}", "is in", "is", "is"},
+		{name, "if missing i| {\n\t}", "in is", "in", ""},
+		{name, "for s i| {\n\t}", "is", "is", ""},
+		{name, "for matched i| {\n\t}", "", "", ""},
+		{name, "for n := 0; s i|; n++ {\n\t}", "is in", "is", "is"},
+		{name, "x := if matched { 1 } else i|", "if", "", ""},
+		{name, "_ = match s {\n\t\tCircle(r) => i|\n\t}", "if", "", ""},
+		{name, "err| := errors.New(\"\")", "", "", ""},
 		{name, "if matched && u.name i|", "in", "in", ""},
 		{name, "ok := l i|", "is in", "is", "is"},
 		{name, "ok := l.i|", "", "", ""},
@@ -109,6 +116,19 @@ func TestGoplsKeywords(t *testing.T) {
 		s.edit(c.file, "\t"+before+after+"\n"+here, here)
 	}
 
+	// "is" is there only after an enum also if nothing in the file needed the types, which may
+	// not be there yet the first time.
+	s.edit("x_test.gty", "\t// here", "\tname := \"a\"\n\tif name i\n\t// here")
+	for range 100 {
+		if s.items("x_test.gty", "name i|\n"); slices.Equal(s.keywords, []string{"in"}) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !slices.Equal(s.keywords, []string{"in"}) {
+		t.Errorf("the keywords after a string are %q", s.keywords)
+	}
+
 	// At the top of the file.
 	s.edit(name, "func main", "en\n\nfunc main")
 	if _, all := s.items(name, "en|\n\nfunc main"); !slices.Contains(all, "enum") {
@@ -119,4 +139,35 @@ func TestGoplsKeywords(t *testing.T) {
 		t.Errorf("the completions after the attributes are %q", all)
 	}
 	s.stop(served)
+}
+
+// TestGoplsFirstKeyword checks the same in a module without any syntax of goty yet: nothing is
+// translated there.
+func TestGoplsFirstKeyword(t *testing.T) {
+	for _, name := range []string{"x.gty", "x.goty", "x_test.gty"} {
+		t.Run(name, func(t *testing.T) {
+			s, served := startGotySession(t, map[string]string{
+				"go.mod": enumFiles["go.mod"],
+				name:     "package main\n\nfunc show(name string) error {\n\t// here\n\treturn nil\n}\n\n// top\n",
+			})
+			s.open(name)
+			for _, c := range []struct{ place, code, keyword string }{
+				{"\t// here", "\terrd|", "errdefer"},
+				{"\t// here", "\tx := mat|", "match"},
+				{"\t// here", "\tx := i|", "if"},
+				{"\t// here", "\tif name i|", "in"},
+				{"\t// here", "\tass|", "assert"},
+				{"// top", "en|", "enum"},
+			} {
+				code := strings.Replace(c.code, "|", "", 1)
+				s.edit(name, c.place, code+"\n"+c.place)
+				s.items(name, c.code+"\n"+c.place)
+				if got, want := slices.Contains(s.keywords, c.keyword), c.keyword != "assert" || name == "x_test.gty"; got != want {
+					t.Errorf("%s: the keywords are %q", c.code, s.keywords)
+				}
+				s.edit(name, code+"\n"+c.place, c.place)
+			}
+			s.stop(served)
+		})
+	}
 }

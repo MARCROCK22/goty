@@ -162,6 +162,8 @@ func isNameByte(b byte) bool {
 	return b == '_' || b >= utf8.RuneSelf || '0' <= b && b <= '9' || 'a' <= b|0x20 && b|0x20 <= 'z'
 }
 
+func isNameRune(r rune) bool { return r >= 0x80 || isNameByte(byte(r)) }
+
 // exportedName returns name with its first letter in upper case.
 func exportedName(name string) string {
 	_, n := utf8.DecodeRuneInString(name)

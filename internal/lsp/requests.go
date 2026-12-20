@@ -101,7 +101,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			q.completions, q.place = append(q.completions, q.place.dataNames()...), nil
 		}
 	}
-	if len(q.all) == 0 && q.place == nil {
+	if len(q.all) == 0 && q.place == nil && len(q.completions) == 0 {
 		return body, nil, true
 	}
 	v, ok := decode(body)
@@ -231,7 +231,7 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		}
 		return respond(), nil
 	}
-	if q.tr == nil && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && len(q.completions) == 0 && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)

@@ -553,7 +553,8 @@ In the editor, `errdefer` has the color of `defer`, and everything works in the 
 other. Completion offers it as it offers `defer`, at the beginning of a statement, and the other
 words of goty where they can be: `enum` in a declaration, `assert` in a statement of a test file,
 `match` and the `if` of an if expression where there can be a value, `is` after a value of an
-enum, and `in` after any.
+enum, and `in` after any. After the first name of a `for` there is only `is`, and only if it is
+of an enum: it is where `:=` and `range` go.
 
 ## `?.` and `??`: values that can be missing
 
