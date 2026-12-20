@@ -369,7 +369,7 @@ func debug(t *testing.T, commands ...string) func(source string) string {
 		if err != nil {
 			t.Fatalf("dlv: %v\n%s", err, out)
 		}
-		return string(out)
+		return regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(string(out), "") // without colors
 	}
 }
 
