@@ -1,0 +1,46 @@
+# go vet finds the problems of the source, at their place, and none in the code for is.
+goty vet .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"errors"
+	"fmt"
+)
+
+enum Option[T any] { Some(value T), None }
+
+enum Level { Low, High }
+
+func find(n int) (Option[int], error) {
+	if n < 0 {
+		return Option.None, errors.New("negative")
+	}
+	return Option.Some(n), nil
+}
+
+func Use(o Option[Option[int]], l Level, s *struct { o Option[int] }) (int, error) {
+	if o is Some(Some(n)) && n > 1 && l is Low {
+		fmt.Printf("%s\n", n)
+	}
+	ok := l is Low || l is High
+	if s?.o is Some(n) && s?.o is Some(m) && ok {
+		return n + m, nil
+	}
+	for find(1)? is Some(n) && n > 2 {
+		return n, nil
+	}
+	if l is Low && l is Low {
+		return 1, nil
+	}
+	return 0, nil
+}
+-- match/stderr --
+^m\.gty:21:15: fmt\.Printf format %s has arg n of wrong type int$
+^m\.gty:30:5: redundant and: l == LevelLow && l == LevelLow$
+^(m\.gty.*\n){2}\z

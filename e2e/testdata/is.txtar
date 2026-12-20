@@ -1,0 +1,111 @@
+# goty run: is tells whether a value is a variant of its enum, with the names of the data
+# where it is.
+goty run ./cmd
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shape/shape.gty --
+package shape
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Group(of []Shape, name string)
+	Empty
+}
+
+func (s Shape) Area() float64 {
+	return if s is Circle(r) { 3 * r * r } else if s is Rect(w, h) { w * h } else { 0 }
+}
+
+func (s Shape) IsSquare() bool { return s is Rect(w, h) && w == h }
+
+// Found is at the beginning of the package.
+var Found = Shape.Rect(1, 2) is Rect(w, _) && w == 1
+-- cmd/main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"example.com/m/shape"
+)
+
+enum Option[T any] { Some(value T), None }
+
+enum Level { Debug, Info, Warn }
+
+enum List { Node(value int, next *List), End }
+
+func find(name string) (Option[shape.Shape], error) {
+	if name == "" {
+		return Option.None, errors.New("no name")
+	}
+	return match name {
+		"c"  => Option.Some(shape.Shape.Circle(2)),
+		"r"  => Option.Some(shape.Shape.Rect(2, 2)),
+		"g"  => Option.Some(shape.Shape.Group([]shape.Shape{shape.Shape.Empty}, "all")),
+		_    => Option.None,
+	}, nil
+}
+
+func describe(name string) (string, error) {
+	if find(name)? is Some(Circle(r)) && r > 1 {
+		return $"circle of {r}", nil
+	} else if find(name)? is Some(s) && s is Group(of, title) && of[0] is Empty {
+		return $"{len(of)} in {title}", nil
+	}
+	none := find(name)? is None
+	return $"{none}", nil
+}
+
+func sum(l List) (n int) {
+	for l is Node(value, next) && value != 9 {
+		n += value
+		if next == nil { break }
+		l = *next
+	}
+	return
+}
+
+func main() {
+	for _, name := range []string{"c", "r", "g", "x", ""} {
+		fmt.Println(describe(name))
+	}
+	s := shape.Shape.Rect(3, 3)
+	fmt.Println(s.Area(), s.IsSquare(), shape.Found, !(s is shape.Shape.Circle), s is Rect(3, _), s is Rect(_, 4))
+
+	l := Level.Info
+	fmt.Println(l is Info, l is Debug || l is Warn, l is Level.Warn)
+	switch {
+	case l is Debug:
+		fmt.Println("debug")
+	case l is Info && s is Rect(w, _) && w > 2:
+		fmt.Println("info")
+	}
+
+	last := List.Node(9, nil)
+	two := List.Node(2, &last)
+	fmt.Println(sum(List.Node(1, &two)), sum(List.Node(1, nil)), sum(List.End))
+
+	is := s is shape.Shape.Empty // a name too
+	if is || s is Rect(w, h) && w*h > 1 {
+		fmt.Println("is", is)
+	}
+	var missing shape.Shape
+	fmt.Println(missing is Empty, missing is Circle(_))
+}
+-- want/stdout --
+circle of 2 <nil>
+false <nil>
+1 in all <nil>
+true <nil>
+ no name
+9 true true true true false
+true false false
+info
+3 1 0
+is false
+false false

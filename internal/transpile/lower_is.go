@@ -296,6 +296,7 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 	switch {
 	case s.otherwise == nil:
 		l.hold(steps, s.then)
+		l.markAt(s.from)
 	case l.isOne(steps) && l.mode != reference:
 		l.hold(steps, s.then)
 		l.copy(s.from, s.to)
@@ -304,6 +305,7 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 		l.hold(steps, s.then)
 		l.gen("; ", s.from)
 		l.between(s.from, s.to)
+		l.markAt(l.afterElse(s.from, s.to))
 		s.otherwise()
 	default:
 		name := l.newName()
@@ -315,6 +317,7 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 		l.gen("; ", s.from)
 		l.between(s.from, s.to)
 		l.gen("if !"+name+" ", s.to)
+		l.markAt(l.afterElse(s.from, s.to))
 		if s.chain {
 			l.gen("{ ", s.to)
 			defer l.gen(" }", s.to)
@@ -325,6 +328,25 @@ func (l *lowerer) ifHolds(s *ifCode, inBlock bool) {
 		}
 		l.add(block)
 	}
+}
+
+// afterElse returns the end of the "else" that is between from and to, with comments
+// perhaps, or to if it is missing.
+func (l *lowerer) afterElse(from, to token.Pos) token.Pos {
+	for pos := from; pos < to; pos++ {
+		text := l.Src[l.offset(pos):l.offset(to)]
+		end := -1
+		switch {
+		case bytes.HasPrefix(text, []byte("else")):
+			return pos + token.Pos(len("else"))
+		case bytes.HasPrefix(text, []byte("//")):
+			end = bytes.IndexByte(text, '\n')
+		case bytes.HasPrefix(text, []byte("/*")):
+			end = bytes.Index(text, []byte("*/"))
+		}
+		pos += token.Pos(max(end, 0))
+	}
+	return to
 }
 
 // leaves reports whether nothing runs after the block b, of an if statement whose

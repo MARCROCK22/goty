@@ -1,0 +1,70 @@
+# The profile has the blocks of the if statements and expressions whose condition has is,
+# each one once, although the translation has more.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+func Text(s Shape, big bool) string {
+	if s is Circle(r) && r > 1 && big { return "big circle" } else if s is Rect(w, h) && w == h {
+		return "square"
+	} else {
+		if s is Empty { return "empty" }
+	}
+	return if s is Circle(r) && r > 0 { "circle" } else if s is Rect(0, _) || s is Rect(_, 0) { "flat" } else { "other" }
+}
+
+func Count(list []Shape) (n int) {
+	for i := 0; i < len(list) && list[i] is Circle(r) && r > 1; i++ {
+		n++
+	}
+	n += if list[0] is Circle(r) && r > 3 { 10 } else { 20 }; if list[0] is Empty { n = 0 }
+	return n
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	for _, test := range []struct { s Shape; want string }{
+		{Shape.Circle(2), "big circle"},
+		{Shape.Rect(2, 2), "square"},
+		{Shape.Rect(0, 2), "flat"},
+		{Shape.Circle(0), "other"},
+	} {
+		if got := Text(test.s, true); got != test.want {
+			t.Errorf("got %q, want %q", got, test.want)
+		}
+	}
+	if got := Count([]Shape{Shape.Circle(2), Shape.Circle(5), Shape.Empty}); got != 22 {
+		t.Errorf("got %d", got)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:6.2,6.36 1 1
+example.com/m/m.gty:6.38,6.59 1 1
+example.com/m/m.gty:6.65,6.94 1 1
+example.com/m/m.gty:7.3,8.1 1 1
+example.com/m/m.gty:9.3,9.17 1 1
+example.com/m/m.gty:9.19,9.35 1 0
+example.com/m/m.gty:11.2,11.36 1 1
+example.com/m/m.gty:11.38,11.48 1 0
+example.com/m/m.gty:11.94,11.102 1 1
+example.com/m/m.gty:11.110,11.119 1 1
+example.com/m/m.gty:15.2,15.66 1 1
+example.com/m/m.gty:16.3,17.1 1 1
+example.com/m/m.gty:18.2,18.40 1 1
+example.com/m/m.gty:18.42,18.46 1 0
+example.com/m/m.gty:18.54,18.58 1 1
+example.com/m/m.gty:18.60,18.80 1 1
+example.com/m/m.gty:18.82,18.89 1 0
+example.com/m/m.gty:19.2,19.10 1 1

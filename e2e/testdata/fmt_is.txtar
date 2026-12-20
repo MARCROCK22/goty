@@ -1,0 +1,52 @@
+# goty fmt writes the types of the names after is, and the spaces.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+enum Option[T any] { Some(value T), None }
+
+func a(s Shape,o Option[Shape], f func() (Option[int], error)) (bool, error) {
+	if (s is  Circle( r )&&r>2) { return true, nil }
+	for o is Some(Rect(w,h)) && w>h||o is None { o=Option.None }
+	if f()?  is Some(n) && n > 1 { return false, nil }
+	ok := s is Rect(w float64,_)&&w>1
+	if s is Empty {  // nothing
+		return ok&&s is Circle, nil
+	}
+	return s is Circle(r) &&
+	r > 1 &&
+	o is Some(_), nil
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+enum Shape { Circle(r float64); Rect(w, h float64); Empty }
+
+enum Option[T any] { Some(value T); None }
+
+func a(s Shape, o Option[Shape], f func() (Option[int], error)) (bool, error) {
+	if s is Circle(r float64) && r > 2 {
+		return true, nil
+	}
+	for o is Some(Rect(w, h float64)) && w > h || o is None {
+		o = Option[Shape].None
+	}
+	if f()? is Some(n int) && n > 1 {
+		return false, nil
+	}
+	ok := s is Rect(w float64, _) && w > 1
+	if s is Empty { // nothing
+		return ok && s is Circle, nil
+	}
+	return s is Circle(r float64) &&
+		r > 1 &&
+		o is Some(_), nil
+}

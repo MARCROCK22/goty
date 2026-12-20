@@ -217,6 +217,46 @@ func main() {
 	}
 }
 
+// TestDebugIs steps through conditions with is, whose translation can have several if
+// statements. The variables of the pattern are in the block.
+func TestDebugIs(t *testing.T) {
+	out := debug(t, "break main.area", "continue", "next 2", "locals", "continue", "next 5", "continue", "next 14")(`package main
+
+enum Shape {
+	Circle(r int)
+	Rect(w, h int)
+	Empty
+}
+
+func area(s Shape, n int) int {
+	if s is Circle(r) && r > n {
+		return 3 * r * r
+	} else if s is Rect(w, h) {
+		println(w)
+		return w * h
+	}
+	for s is Circle(r) {
+		r--
+		s = Shape.Circle(r)
+		if s is Circle(0) { s = Shape.Empty }
+	}
+	big := s is Circle(r) &&
+		r > 1
+	return if big { 1 } else { 0 }
+}
+
+func main() {
+	area(Shape.Circle(2), 1)
+	area(Shape.Rect(2, 3), 1)
+	area(Shape.Circle(2), 2)
+}
+`)
+	checkSteps(t, out, "area", "9 10 11 "+"9 10 12 13 14 "+"9 10 12 16 17 18 19 16 17 18 19 16 21 23")
+	if !regexp.MustCompile(`(?m)^r = 2$`).MatchString(out) {
+		t.Errorf("no r among the variables:\n%s", out)
+	}
+}
+
 // TestDebugLambda stops at the bodies of lambdas and steps out of them into the
 // function that calls them. The parameters are there.
 func TestDebugLambda(t *testing.T) {

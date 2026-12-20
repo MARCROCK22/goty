@@ -81,6 +81,7 @@ func withCounters(src string, res *transpile.Result) string {
 	f := transpile.Parse(token.NewFileSet(), "/src/p.gty", []byte(src))
 	points := make(map[int]bool)
 	add := func(pos token.Pos) { points[f.File.Offset(pos)] = true }
+	elses, ends := make(map[int]bool), make(map[int]int) // where to write braces, as cmd/cover does
 	list := func(stmts []ast.Stmt) {
 		for _, s := range stmts {
 			add(s.Pos())
@@ -97,6 +98,12 @@ func withCounters(src string, res *transpile.Result) string {
 			}
 			add(n.Lbrace + 1)
 			list(n.List)
+		case *ast.IfStmt:
+			if n.Else != nil {
+				at := f.File.Offset(n.Body.End())
+				elses[at+strings.Index(src[at:], "else")+len("else")] = true
+				ends[f.File.Offset(n.Else.End())]++
+			}
 		case *ast.CaseClause:
 			add(n.Colon + 1)
 			list(n.Body)
@@ -122,19 +129,31 @@ func withCounters(src string, res *transpile.Result) string {
 		}
 		return true
 	})
-	type insertion struct{ at, point int }
+	type insertion struct {
+		at, src int
+		text    string
+	}
 	var all []insertion
-	for p := range points {
+	insert := func(p int, text string) {
 		for _, at := range res.Insertions(p) {
-			all = append(all, insertion{at, p})
+			all = append(all, insertion{at, p, text})
 		}
 	}
-	slices.SortFunc(all, func(x, y insertion) int { return cmp.Or(x.at-y.at, x.point-y.point) })
+	for p := range points {
+		insert(p, fmt.Sprintf("count(%d);", p))
+	}
+	for p := range elses {
+		insert(p, fmt.Sprintf("{count(%d);", p))
+	}
+	for p, n := range ends {
+		insert(p, strings.Repeat("}", n))
+	}
+	slices.SortFunc(all, func(x, y insertion) int { return cmp.Or(x.at-y.at, x.src-y.src) })
 	var b strings.Builder
 	last := 0
 	for _, i := range all {
 		b.Write(res.Go[last:i.at])
-		fmt.Fprintf(&b, "count(%d);", i.point)
+		b.WriteString(i.text)
 		last = i.at
 	}
 	b.Write(res.Go[last:])

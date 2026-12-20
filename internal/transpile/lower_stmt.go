@@ -853,13 +853,22 @@ func (l *lowerer) forStmt(s *ast.ForStmt) {
 		//		if tmp1, ok := x.(T); ok { v := tmp1.V; ...; continue }
 		//		break
 		//	}
+		jump := func(text string) {
+			l.gen("; ", s.Body.End())
+			if l.mode == Build { // a debugger goes from the body to the condition, as in Go
+				l.gen(text+";", s.Cond.End())
+			} else {
+				l.gen(text, s.Body.End())
+			}
+		}
 		l.hold(l.steps(conditions(s.Cond)), func() {
 			l.held(s.Cond, s.Body)
 			if !l.leaves(s.Body) {
-				l.gen("; continue", s.Body.End())
+				jump("continue")
 			}
 		})
-		l.gen("; break ", s.Body.End())
+		jump("break")
+		l.gen(" ", s.Body.End())
 		l.gen(end, s.Body.End())
 		if s.Body.Rbrace.IsValid() {
 			l.copy(s.Body.Rbrace, s.Body.End())

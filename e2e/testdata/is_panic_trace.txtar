@@ -1,0 +1,31 @@
+# The lines of a panic in the code around is are those of the source.
+goty run main.gty
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+enum Shape { Circle(r []float64), Empty }
+
+func first(s Shape) bool {
+	return s is Circle(r) &&
+		r[0] > 1
+}
+
+func main() {
+	s := Shape.Circle(nil)
+	if s is Circle(r) &&
+		len(r) == 0 &&
+		first(s) {
+		println("no")
+	}
+}
+-- match/stderr --
+^panic: runtime error: index out of range \[0\] with length 0$
+^main\.first\(
+^\t\$WORK/main\.gty:7
+^main\.main\(
+^\t\$WORK/main\.gty:14
