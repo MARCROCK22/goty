@@ -156,6 +156,10 @@ type Config struct {
 	// file set has, is for tests. If it is nil, the name says it.
 	IsTest func(file string) bool
 
+	// goty: IsTaken reports whether the package declares name in one of the files that
+	// are not among those to check: its tests. It can be nil.
+	IsTaken func(name string) bool
+
 	// If _Trace is set, a debug trace is printed to stdout.
 	_Trace bool
 

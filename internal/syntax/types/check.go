@@ -61,12 +61,27 @@ type environment struct {
 // time (see Scope.Insert). This can only happen for dot-imported objects
 // whose parent is the scope of the package that exported them.
 func (env *environment) lookupScope(name string) (*Scope, Object) {
+	isGoty := false // goty:
 	for s := env.scope; s != nil; s = s.parent {
-		if obj := s.Lookup(name); obj != nil && (!env.exprPos.IsValid() || cmpPos(obj.scopePos(), env.exprPos) <= 0) {
+		isGoty = isGoty || s.isGoty
+		if obj := s.Lookup(name); obj != nil && (!env.exprPos.IsValid() || cmpPos(obj.scopePos(), env.exprPos) <= 0) && !(isGoty && obj.isOnlyGo()) {
 			return s, obj
 		}
 	}
 	return nil, nil
+}
+
+// isHidden reports whether obj has no name here, because it is only in the translation, and
+// this is a file in goty.
+func (env *environment) isHidden(obj Object) bool {
+	if !obj.isOnlyGo() {
+		return false
+	}
+	s := env.scope
+	for s != nil && !s.isGoty {
+		s = s.parent
+	}
+	return s != nil
 }
 
 // lookup is like lookupScope but it only returns the object (or nil).
@@ -163,6 +178,8 @@ type Checker struct {
 	cleaners   []cleaner             // list of types that may need a final cleanup at the end of type-checking
 
 	errors        int                           // goty: how many were reported
+	variants      []*Variant                    // goty: those without a name in Go yet
+	methodNames   map[string]bool               // goty: those that no enum can have as its marker
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
 	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
 	keepVars      bool                          // goty: the scopes that the next expression opens go on after it: see is.go

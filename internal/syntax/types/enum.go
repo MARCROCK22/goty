@@ -30,12 +30,17 @@ import (
 // implements it: ShapeCircle, with a field R, and ShapeEmpty. The methods of
 // Shape are those that the package declares for it, and isShape, which no type
 // outside the package has.
+//
+// These names are for code in Go. In goty, they do not exist: a variant is
+// Level.Debug. If the package has something else with one of them, the enum takes
+// another: LevelDebug_.
 type Enum struct {
 	decl     *ast.EnumDecl
 	obj      *TypeName
 	variants []*Variant
 	methods  []*EnumMethod
 	gives    []string // the methods of an enum without data that the package does not declare
+	marker   string   // the method that only the variants have, if it has data
 
 	flag, json bool // it has these attributes, and no data
 }
@@ -45,7 +50,8 @@ type Variant struct {
 	decl   *ast.Variant
 	enum   *Enum
 	obj    Object   // a *Const, or a *TypeName if the enum has data
-	params []string // the names of its data, whose fields are exported
+	params []string // the names of its data
+	fields []string // those of the fields for each one, which are exported
 }
 
 // An EnumMethod is a method that the package declares for an enum with data.
@@ -81,7 +87,7 @@ func (e *Enum) Methods() []*EnumMethod { return e.methods }
 
 // Marker returns the name of the method that only the variants of an enum with
 // data have.
-func (e *Enum) Marker() string { return "is" + upperFirst(e.obj.name) }
+func (e *Enum) Marker() string { return e.marker }
 
 // Variant returns the variant with the given name, or nil.
 func (e *Enum) Variant(name string) *Variant {
@@ -129,6 +135,9 @@ func (v *Variant) Decl() *ast.Variant { return v.decl }
 func (v *Variant) Enum() *Enum        { return v.enum }
 func (v *Variant) Obj() Object        { return v.obj }
 func (v *Variant) Params() []string   { return v.params }
+
+// Fields returns the names that the data has in Go.
+func (v *Variant) Fields() []string { return v.fields }
 
 // String returns the variant as in an expression: Level.Warn.
 func (v *Variant) String() string { return v.enum.obj.name + "." + v.Name() }
@@ -186,17 +195,108 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 		names[name] = v
 		enum.variants = append(enum.variants, v)
 
-		id := &ast.Ident{NamePos: vd.Name.Pos(), Name: d.Name.Name + name}
 		if d.HasData() {
-			v.obj = NewTypeName(id.Pos(), check.pkg, id.Name, nil)
+			obj := NewTypeName(vd.Name.Pos(), check.pkg, "", nil)
+			obj.onlyGo = true
+			v.obj = obj
 		} else {
-			v.obj = NewConst(id.Pos(), check.pkg, id.Name, nil, constant.MakeInt64(int64(i)))
+			obj := NewConst(vd.Name.Pos(), check.pkg, "", nil, constant.MakeInt64(int64(i)))
+			obj.onlyGo = true
+			v.obj = obj
 		}
-		check.declare(check.pkg.scope, nil, v.obj, nopos)
+		check.variants = append(check.variants, v)
 		check.recordDef(vd.Name, v.obj)
 		check.objMap[v.obj] = &declInfo{file: file, version: check.version, init: vd.Value, enum: enum, variant: v}
 		v.obj.setOrder(uint32(len(check.objMap)))
 	}
+}
+
+// declareVariants declares in the package the variants of its enums. It is for when the
+// names of everything else are there, because they take others: what is called
+// LevelDebug in the source has nothing to do with Level.Debug.
+func (check *Checker) declareVariants() {
+	for _, v := range check.variants {
+		name := v.enum.obj.name + v.Name()
+		for check.isTaken(name) {
+			name += "_"
+		}
+		switch obj := v.obj.(type) {
+		case *Const:
+			obj.name = name
+		case *TypeName:
+			obj.name = name
+		}
+		check.declare(check.pkg.scope, nil, v.obj, nopos)
+	}
+	check.variants = nil
+}
+
+// isTaken reports whether the package has something called name, or is going to have it
+// with its tests. go compiles the same files with them and without them, so they count
+// too, although what is checked does not have them.
+func (check *Checker) isTaken(name string) bool {
+	return check.isDeclared(name) || check.conf.IsTaken != nil && check.conf.IsTaken(name)
+}
+
+// markerOf returns the name of the method that only the variants of enum have, which
+// nothing else of the package has.
+func (check *Checker) markerOf(enum *Enum) string {
+	if check.methodNames == nil { // those of the interfaces, and the other markers
+		check.methodNames = make(map[string]bool)
+		for _, file := range check.files {
+			if check.inTest(file.Package) {
+				continue // see isTaken: the enum cannot depend on it
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				if t, ok := n.(*ast.InterfaceType); ok && t.Methods != nil {
+					for _, m := range t.Methods.List {
+						for _, name := range m.Names {
+							check.methodNames[name.Name] = true
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	name := "is" + upperFirst(enum.obj.name)
+	for check.methodNames[name] || check.hasMethod(enum, name) {
+		name += "_"
+	}
+	check.methodNames[name] = true
+	return name
+}
+
+// nameInGoty returns, for the message of an error, how goty writes name if pkg has a variant
+// with that name in Go. Otherwise, it returns nothing.
+func (check *Checker) nameInGoty(pkg *Package, name string) string {
+	obj := pkg.scope.Lookup(name)
+	if obj == nil || !check.isHidden(obj) {
+		return ""
+	}
+	v := VariantOf(obj)
+	if v == nil {
+		return ""
+	}
+	prefix := ""
+	if pkg != check.pkg {
+		prefix = pkg.name + "."
+	}
+	return " (in goty, it is " + prefix + v.String() + ")"
+}
+
+// sourceName returns the name of obj, which the package declares, in the source: Level.Debug
+// for a variant.
+func (check *Checker) sourceName(obj Object) string {
+	if d := check.objMap[obj]; d != nil && d.variant != nil {
+		return d.variant.String()
+	}
+	return obj.Name()
+}
+
+// hasMethod reports whether the package declares the method for enum.
+func (check *Checker) hasMethod(enum *Enum, name string) bool {
+	return slices.ContainsFunc(check.methods[enum.obj], func(m *Func) bool { return m.name == name })
 }
 
 // rhs returns the type that the declaration of a type gives it, or nil. An enum
@@ -384,6 +484,7 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 
 	iface := check.newInterface()
 	named.fromRHS = iface
+	enum.marker = check.markerOf(enum)
 
 	for i, v := range enum.variants {
 		types[i].fromRHS = check.variantStruct(v, smaps[i])
@@ -396,7 +497,8 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 	for _, t := range named.tparams.list() {
 		params = append(params, newVar(ParamVar, nopos, check.pkg, "", t))
 	}
-	marker := NewFunc(d.Name.Pos(), check.pkg, enum.Marker(), &Signature{params: NewTuple(params...)})
+	marker := NewFunc(d.Name.Pos(), check.pkg, enum.marker, &Signature{params: NewTuple(params...)})
+	marker.onlyGo = true
 	var mset objset
 	mset.insert(marker)
 	check.addEnumMethod(named, types, smaps, marker)
@@ -441,7 +543,7 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		return new(Struct)
 	}
 	var fields []*Var
-	var fset objset
+	names := check.fieldNames(v)
 	for _, f := range v.decl.Params.List {
 		ftype := f.Type
 		if t, _ := ftype.(*ast.Ellipsis); t != nil {
@@ -451,21 +553,47 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 		typ := check.varType(ftype)
 		typ = check.subst(ftype.Pos(), typ, smap, nil, check.context())
 		for _, name := range f.Names {
-			fld := NewField(name.Pos(), check.pkg, upperFirst(name.Name), typ, false)
+			fld := NewField(name.Pos(), check.pkg, names[len(fields)], typ, false)
 			check.recordDef(name, fld)
-			fields = append(fields, fld)
-			v.params = append(v.params, name.Name)
 			if !fld.Exported() {
 				check.errorf(name, BadDecl, "the name of the data of a variant must begin with a letter that has upper case: %s", name.Name)
-			} else if alt := fset.insert(fld); alt != nil {
+			} else if i := slices.Index(v.params, name.Name); i >= 0 {
 				err := check.newError(DuplicateDecl)
-				err.addf(name, "%s redeclared: in Go, it is the field %s", name.Name, fld.name)
-				err.addAltDecl(alt)
+				err.addf(name, "%s redeclared", name.Name)
+				err.addAltDecl(fields[i])
 				err.report()
 			}
+			fields = append(fields, fld)
+			v.params = append(v.params, name.Name)
 		}
 	}
 	return &Struct{fields: fields} // NewStruct does not accept repeated names
+}
+
+// fieldNames returns the names in Go of the data of v: with their first letter in upper
+// case, and different from the others and from those of the methods of the enum.
+func (check *Checker) fieldNames(v *Variant) []string {
+	var params []string
+	for _, f := range v.decl.Params.List {
+		for _, name := range f.Names {
+			params = append(params, name.Name)
+		}
+	}
+	v.fields = make([]string, len(params))
+	taken := make(map[string]bool)
+	for _, isSame := range []bool{true, false} { // what has that name already, first
+		for i, name := range params {
+			field := upperFirst(name)
+			if (field == name) != isSame {
+				continue
+			}
+			for taken[field] || check.hasMethod(v.enum, field) {
+				field += "_"
+			}
+			v.fields[i], taken[field] = field, true
+		}
+	}
+	return v.fields
 }
 
 // enumMethod adds m, a method declared for an enum with data, to its type and
@@ -492,14 +620,6 @@ func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap,
 	case sig.rparams.Len() != named.tparams.Len():
 		return // an error was reported
 	}
-	for _, v := range enum.variants {
-		for i, name := range v.params {
-			if upperFirst(name) == m.name {
-				check.errorf(v.decl.Params, DuplicateFieldAndMethod, "the data %s of %s has the name of a method of %s: in Go, it is the field %s", name, v.Name(), enum.obj.name, upperFirst(v.params[i]))
-			}
-		}
-	}
-
 	decl := &Signature{params: sig.params, results: sig.results, variadic: sig.variadic}
 	if sig.rparams != nil {
 		check.nameTParams(sig.rparams)
@@ -555,14 +675,16 @@ func (check *Checker) nameTParams(tparams *TypeParamList) {
 	}
 }
 
-// isDeclared reports whether the package, or one of its files, declares name.
+// isDeclared reports whether the package, or one of its files, declares name. What a "." of a
+// test imports does not count, because IsTaken does not know it.
 func (check *Checker) isDeclared(name string) bool {
 	if check.pkg.scope.Lookup(name) != nil {
 		return true
 	}
 	for _, file := range check.pkg.scope.children {
-		if file.Lookup(name) != nil {
-			return true
+		if obj := file.Lookup(name); obj != nil {
+			_, isImport := obj.(*PkgName)
+			return isImport || !check.inTest(file.pos)
 		}
 	}
 	return false
@@ -603,8 +725,7 @@ func typeArgs(tparams *TypeParamList) []Type {
 }
 
 // nameEnumMethods gives the functions with the bodies of the methods of enums
-// names that the package does not use. go compiles the same files with and
-// without the tests of the package, so those cannot change the names.
+// names that the package does not use.
 func (check *Checker) nameEnumMethods() {
 	taken := make(map[string]bool)
 	for _, obj := range check.objList {
@@ -614,15 +735,7 @@ func (check *Checker) nameEnumMethods() {
 		}
 		for _, m := range obj.enum.methods {
 			m.name = lowerFirst(obj.name) + upperFirst(m.fun.name)
-			for {
-				other := check.pkg.scope.Lookup(m.name)
-				if other != nil && check.inTest(other.Pos()) && !check.inTest(obj.pos) {
-					check.errorf(other, DuplicateDecl, "%s redeclared: in Go, it is the function for the method %s of %s", m.name, m.fun.name, obj.name)
-					break
-				}
-				if !taken[m.name] && !check.isDeclared(m.name) {
-					break
-				}
+			for taken[m.name] || check.isTaken(m.name) {
 				m.name += "_"
 			}
 			taken[m.name] = true
@@ -697,7 +810,7 @@ func (check *Checker) enumSelector(x *operand, e *ast.SelectorExpr, wantType boo
 			x.expr = e
 			return true
 		}
-		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil {
+		if obj, _, _ := lookupFieldOrMethod(enum.obj.typ, false, check.pkg, e.Sel.Name, false); obj != nil && !check.isHidden(obj) {
 			return false
 		}
 	}

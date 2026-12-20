@@ -748,6 +748,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 				check.objDecl(exp)
 			} else {
 				exp = pkg.scope.Lookup(sel)
+				if exp != nil && check.isHidden(exp) { // goty:
+					check.errorf(e.Sel, UndeclaredImportedName, "undefined: %s%s", ast.Expr(e), check.nameInGoty(pkg, sel))
+					goto Error
+				}
 				if exp == nil {
 					if !pkg.fake && isValidName(sel) {
 						// Try to give a better error message when selector matches an object name ignoring case.
@@ -851,6 +855,9 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 	}
 
 	obj, index, indirect = lookupFieldOrMethod(x.typ(), x.mode() == variable, check.pkg, sel, false)
+	if obj != nil && check.isHidden(obj) { // goty:
+		obj, index, indirect = nil, nil, false
+	}
 	if obj == nil {
 		// Don't report another error if the underlying type was invalid (go.dev/issue/49541).
 		if !isValid(x.typ().Underlying()) {
@@ -877,6 +884,9 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 			why = check.interfacePtrError(x.typ())
 		} else {
 			alt, _, _ := lookupFieldOrMethod(x.typ(), x.mode() == variable, check.pkg, sel, true)
+			if alt != nil && check.isHidden(alt) { // goty:
+				alt = nil
+			}
 			why = check.lookupError(x.typ(), sel, alt, false)
 		}
 		check.errorf(e.Sel, MissingFieldOrMethod, "%s.%s undefined (%s)", x.expr, sel, why)

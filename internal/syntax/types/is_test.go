@@ -84,7 +84,7 @@ func TestIsErrors(t *testing.T) {
 		{`c = sh is Debug`, `1:11: enum Shape has no variant Debug`},
 		{`c = sh is Level.Debug`, `1:11: Level.Debug is not a variant of Shape, the type of sh`},
 		{`c = l is 1`, `1:10: a variant of Level must come after is: to compare with 1, use ==`},
-		{`c = l is LevelWarn + 1`, `1:10: a variant of Level must come after is: to compare with LevelWarn + 1, use ==`},
+		{`c = l is Level.Warn + 1`, `1:10: a variant of Level must come after is: to compare with Level.Warn + 1, use ==`},
 		{`c = sh is nil`, `1:11: a variant of Shape must come after is: to compare with nil, use ==`},
 		{`c = l is _`, `1:10: a variant of Level must come after is: any value is _`},
 		{`c = sh is x`, `1:11: enum Shape has no variant x`},

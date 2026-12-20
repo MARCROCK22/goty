@@ -85,6 +85,7 @@ func TestNestedPatterns(t *testing.T) {
 		}
 		write(name+"/p.go", string(res.Go))
 		write(name+"/catch.go", semanticsCatch)
+		write(name+"/show.go", nestedShow)
 	}
 	cmd := exec.Command("go", "run", ".")
 	cmd.Dir = dir
@@ -104,26 +105,8 @@ enum C { R, G, B }
 
 enum T { Leaf(n int), Node(l, r T), Col(c C, t T), On(b bool), Zero }
 
-// Show writes a value as the test does.
-func Show(x any) string {
-	switch x := x.(type) {
-	case TLeaf:
-		return fmt.Sprintf("Leaf(%d)", x.N)
-	case TNode:
-		return fmt.Sprintf("Node(%s, %s)", Show(x.L), Show(x.R))
-	case TCol:
-		return fmt.Sprintf("Col(%d, %s)", x.C, Show(x.T))
-	case TOn:
-		return fmt.Sprintf("On(%t)", x.B)
-	case TZero:
-		return "Zero"
-	case nil:
-		return "nil"
-	case C:
-		return fmt.Sprintf("%d", x)
-	}
-	return fmt.Sprint(x)
-}
+// Show writes a value as the test does. A file in Go gives it a value.
+var Show func(x any) string
 
 func show(arm int, vars ...any) string {
 	s := fmt.Sprint(arm)
@@ -135,6 +118,33 @@ func show(arm int, vars ...any) string {
 
 func guard(mask, n int) bool { return mask & (1 << n) != 0 }
 
+`
+
+const nestedShow = `package p
+
+import "fmt"
+
+func init() {
+	Show = func(x any) string {
+		switch x := x.(type) {
+		case TLeaf:
+			return fmt.Sprintf("Leaf(%d)", x.N)
+		case TNode:
+			return fmt.Sprintf("Node(%s, %s)", Show(x.L), Show(x.R))
+		case TCol:
+			return fmt.Sprintf("Col(%d, %s)", x.C, Show(x.T))
+		case TOn:
+			return fmt.Sprintf("On(%t)", x.B)
+		case TZero:
+			return "Zero"
+		case nil:
+			return "nil"
+		case C:
+			return fmt.Sprintf("%d", x)
+		}
+		return fmt.Sprint(x)
+	}
+}
 `
 
 const nestedMain = `package main
@@ -207,7 +217,7 @@ func (p *pattern) String() string {
 	return p.name + "(" + strings.Join(data, ", ") + ")"
 }
 
-// code returns the value as Go code.
+// code returns the value as goty code.
 func (p *pattern) code() string {
 	switch p.name {
 	case "Leaf", "Node", "On", "Zero", "Col":
@@ -215,7 +225,10 @@ func (p *pattern) code() string {
 		for _, d := range p.data {
 			data = append(data, d.code())
 		}
-		return "T" + p.name + "{" + strings.Join(data, ", ") + "}"
+		if data == nil {
+			return "T." + p.name
+		}
+		return "T." + p.name + "(" + strings.Join(data, ", ") + ")"
 	}
 	return p.name
 }

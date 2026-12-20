@@ -68,6 +68,10 @@ type Result struct {
 	// that are not in the source.
 	Added []string
 
+	// Variants has, for an Editor translation, how the source writes the variants of the
+	// enums that it declares, by their names in Go: Level.Debug for LevelDebug.
+	Variants map[string]string
+
 	// Errors has, for an Editor translation, what makes a Build translation
 	// fail and is neither a syntax error nor one of the type checker.
 	Errors scanner.ErrorList
@@ -172,7 +176,7 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 	if f.Err != nil && mode != Editor {
 		return nil, f.Err
 	}
-	pieces, added, problems, err := f.lower(mode, t)
+	pieces, l, err := f.lower(mode, t)
 	var le *lowerError
 	if errors.As(err, &le) {
 		return nil, f.errorList([]*lowerError{le})
@@ -181,8 +185,8 @@ func (f *Source) Translate(mode Mode, t *Types) (*Result, error) {
 		return nil, err
 	}
 	r := f.render(pieces, mode)
-	r.Errors = f.errorList(problems)
-	r.Added = added
+	r.Errors = f.errorList(l.problems)
+	r.Added, r.Variants = l.added, l.variantNames
 	return r, nil
 }
 

@@ -79,15 +79,20 @@ func (l *lowerer) typeText(t types.Type, pos token.Pos, what, advice string) (st
 	if n.hidden || n.problem != "" {
 		return "", &lowerError{pos, fmt.Sprintf("%s, %s: other declarations hide a name in it; %s", what, types.TypeString(t, types.RelativeTo(l.types.Pkg)), advice)}
 	}
-	text := n.text(t)
+	return l.alias(n.text(t)), nil
+}
+
+// alias returns the name of a type that the translation declares at the end of the file, where
+// text, the code for another one, has the meaning that it needs.
+func (l *lowerer) alias(text string) string {
 	for _, a := range l.aliases {
 		if name, ok := strings.CutSuffix(a, " = "+text); ok {
-			return strings.TrimPrefix(name, "type "), nil
+			return strings.TrimPrefix(name, "type ")
 		}
 	}
 	name := l.aliasName()
 	l.aliases = append(l.aliases, "type "+name+" = "+text)
-	return name, nil
+	return name
 }
 
 // aliasName returns a name for a type that the translation declares. It has that of
@@ -123,6 +128,7 @@ type typeNamer struct {
 	hidden  bool      // some name has another meaning at pos
 	problem string    // why the type has no name, if it does not
 	long    bool      // the type has a literal that takes several lines in the code
+	source  bool      // the code is of goty, where the variants of enums are not types
 }
 
 func (n *typeNamer) visit(t types.Type) {
@@ -251,6 +257,10 @@ func (n *typeNamer) cType(name string) string {
 // object looks at the name of a type or constant.
 func (n *typeNamer) object(obj types.Object) {
 	pkg := obj.Pkg()
+	if n.source && types.VariantOf(obj) != nil {
+		n.problem = "it has no name in goty"
+		return
+	}
 	if slices.Contains(n.tparams, obj.Name()) && (pkg == nil || pkg == n.l.types.Pkg) {
 		if t, ok := obj.(*types.TypeName); !ok || !isTypeParam(t.Type()) {
 			n.hidden = true

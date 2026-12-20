@@ -37,6 +37,8 @@ type pending struct {
 	completions []any
 	// added are the names of the package that only the translations have.
 	added []string
+	// completion is where the completions go, in a .gty file.
+	completion *completionPlace
 	// enum is the enum that a rename is about, once gopls answers, if any.
 	enum *enumRename
 	// function is the one that the request is about, if it can have default
@@ -94,6 +96,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		q.field = p.fieldAt(m, q.all)
 	}
 	if m.Method == "textDocument/completion" {
+		q.completion = p.completionPlace(m, q.all)
 		if q.place = p.argPlace(m, q.all); q.place != nil && q.place.data != nil {
 			q.completions, q.place = append(q.completions, q.place.dataNames()...), nil
 		}
@@ -168,6 +171,19 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	p.pending[string(m.ID)] = q
 	p.mu.Unlock()
 	return body, nil, true
+}
+
+// variants returns mapper.variants for the translations that gopls had.
+func (q *pending) variants() func(tr *translation) goNames {
+	known := make(map[*translation]goNames)
+	return func(tr *translation) goNames {
+		names, ok := known[tr]
+		if !ok {
+			names = goNamesIn(q.all, tr.path)
+			known[tr] = names
+		}
+		return names
+	}
 }
 
 func (q *pending) find(uri string) *translation { return q.all[pathFromURI(uri)] }
@@ -289,7 +305,7 @@ func markCanceled(m message, body []byte) []byte {
 // mapResult returns the result of a request with the editor's positions, or an
 // error instead.
 func (q *pending) mapResult(result any, enc encoding) (any, error) {
-	w := &mapper{enc: enc, find: q.find, toText: true}
+	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants()}
 	obj := object(result)
 	list, _ := result.([]any)
 	switch q.method {
@@ -353,6 +369,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			label, _ := object(item)["label"].(string)
 			if label != old && labels[label] {
 				continue // what it names has that name in the translation too
+			}
+			if q.completion != nil && q.completion.hides(old) {
+				continue
 			}
 			name, _, _ := strings.Cut(label, "(")
 			if !w.inexact && !strings.HasPrefix(label, transpile.EditorPrefix) && !slices.Contains(q.added, name) {
@@ -513,7 +532,7 @@ func (p *proxy) mapServerRequest(m message, body []byte) ([]byte, error) {
 	if !ok || params == nil {
 		return body, nil
 	}
-	w := &mapper{enc: enc, find: q.find, toText: true}
+	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants()}
 	w.object(params, nil)
 	if refusal := w.refusal(); refusal != nil {
 		if err := p.client.writeJSON(notification("window/showMessage", map[string]any{"type": 1, "message": refusal.Error()})); err != nil {

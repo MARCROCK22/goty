@@ -20,6 +20,7 @@ type piece struct {
 	kind       pieceKind
 	start, end int    // offsets in the source: the text, or what the added text stands for
 	text       string // the added text
+	goesOn     bool   // it goes on with the name that the piece before ends with
 }
 
 type pieceKind int
@@ -38,6 +39,11 @@ type code []piece
 // belongs at the offset at.
 func gen(text string, at int) code {
 	return code{{kind: generated, start: at, end: at, text: text}}
+}
+
+// ending returns the code for text that goes on with the name that ends at the offset at.
+func ending(text string, at int) code {
+	return code{{kind: generated, start: at, end: at, text: text, goesOn: true}}
 }
 
 // mark returns the code for a Mark of the offset at.
@@ -150,6 +156,9 @@ func (f *Source) needsSpace(pieces code, i int) bool {
 		return f.Src[p.start:p.end]
 	}
 	next := pieces[i]
+	if next.goesOn {
+		return false
+	}
 	for i--; i >= 0 && len(text(pieces[i])) == 0; i-- {
 	}
 	if i < 0 || pieces[i].kind == generated || next.kind != generated && pieces[i].end == next.start {

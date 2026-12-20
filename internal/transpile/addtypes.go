@@ -491,7 +491,7 @@ func (l *lowerer) missingArgs(sel *ast.SelectorExpr, use *types.VariantUse) addi
 // lines, such as a struct with some fields and no name: the code is easier to read
 // without it.
 func (l *lowerer) sourceType(t types.Type, pos token.Pos) string {
-	n := &typeNamer{l: l, pos: pos}
+	n := &typeNamer{l: l, pos: pos, source: true}
 	n.visit(t)
 	if n.hidden || n.problem != "" || n.long || l.imports != nil {
 		l.imports = nil

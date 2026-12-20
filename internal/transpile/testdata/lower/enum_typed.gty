@@ -46,8 +46,8 @@ enum Shape {
 
 // Area returns the area of s.
 func (s Shape) Area() float64 {
-	if c, ok := s.(ShapeCircle); ok {
-		return math.Pi * c.R * c.R
+	if s is Circle(r) {
+		return math.Pi * r * r
 	}
 	return 0
 }
@@ -67,8 +67,8 @@ func (s Shape) Write(w io.Writer) {
 enum Option[T any] { Some(value T), None }
 
 func (o Option[U]) Or(def U) U {
-	if s, ok := o.(OptionSome[U]); ok {
-		return s.Value
+	if o is Some(value) {
+		return value
 	}
 	return def
 }

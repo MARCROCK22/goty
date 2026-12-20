@@ -1081,10 +1081,10 @@ func (p *proxy) translate(d *document) ([]byte, *translation) {
 		return d.text, nil
 	} else {
 		tr = newTranslation(d.text, d.text, res.Go, res.Map)
-		tr.file, tr.added, tr.marks = src, res.Added, res.Marks
+		tr.file, tr.added, tr.marks, tr.variants = src, res.Added, res.Marks, res.Variants
 		problems = res.Errors
 	}
-	tr.version = d.version
+	tr.path, tr.version = d.goPath, d.version
 	tr.typed = p.types.needs(d)
 	tr.broken = src.Err != nil
 	tr.own = p.ownDiagnostics(src, info, problems, loadErr, enc)

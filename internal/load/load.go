@@ -75,7 +75,8 @@ type Packages struct {
 
 	mu       sync.Mutex // guards the rest
 	imported map[string]*types.Package
-	parsed   map[string]*parsedFile // the .go files, by path
+	parsed   map[string]*parsedFile     // the .go files, by path
+	names    map[string]map[string]bool // see publishedNames
 }
 
 // A parsedFile is a .go file.
@@ -91,9 +92,10 @@ type Package struct {
 	GoFiles []string // absolute paths; .gty files with their .go name
 
 	standard  bool
-	fixed     bool // its files never change: it is in the module cache or the standard library
-	main      bool // in a main module
-	source    bool // checked from source
+	fixed     bool     // its files never change: it is in the module cache or the standard library
+	main      bool     // in a main module
+	source    bool     // checked from source
+	tests     []string // the names of its test files that are not in GoFiles, as those
 	usesCgo   bool
 	cgoTypes  string // the file with the declarations that cgo writes; "" if there is none yet, or cgo fails
 	goVersion string
@@ -101,6 +103,9 @@ type Package struct {
 	importMap map[string]string
 
 	full, light *check
+
+	mu    sync.Mutex
+	asked map[string]bool // the names that isTaken was asked for, and what it said
 }
 
 // A check is the result of type-checking a package.
@@ -137,10 +142,11 @@ type listed struct {
 		Dir       string
 		GoVersion string
 	}
-	GoFiles   []string
-	CgoFiles  []string
-	Imports   []string
-	ImportMap map[string]string
+	GoFiles     []string
+	CgoFiles    []string
+	TestGoFiles []string
+	Imports     []string
+	ImportMap   map[string]string
 
 	CompiledGoFiles []string
 }
@@ -159,7 +165,7 @@ func (l *listed) fixed(mainDirs []string) bool {
 // List returns the packages that patterns name, in the syntax of the go
 // command, with their dependencies. tests adds the variants for tests.
 func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
-	args := []string{"-deps", "-json=ImportPath,Dir,Standard,Module,GoFiles,CgoFiles,Imports,ImportMap"}
+	args := []string{"-deps", "-json=ImportPath,Dir,Standard,Module,GoFiles,CgoFiles,TestGoFiles,Imports,ImportMap"}
 	if tests {
 		args = append(args, "-test")
 	}
@@ -167,7 +173,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile)}
+	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile), names: make(map[string]map[string]bool)}
 	var mainDirs []string
 	for _, l := range list {
 		if l.Module != nil && l.Module.Main {
@@ -192,6 +198,11 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 			p.source = p.source || cfg.IsGoty(f)
 		}
 		slices.Sort(p.GoFiles)
+		for _, f := range l.TestGoFiles {
+			if f = filepath.Join(l.Dir, f); !slices.Contains(p.GoFiles, f) {
+				p.tests = append(p.tests, f)
+			}
+		}
 		if !p.source && !p.standard {
 			sources := cfg.enumSources(p.GoFiles)
 			maps.Copy(ps.published, sources)
@@ -564,7 +575,7 @@ func (ps *Packages) Changed(path string) bool {
 	}
 	changed := make(map[*Package]bool)
 	for _, p := range ps.list { // dependencies come first
-		if slices.Contains(p.GoFiles, path) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
+		if slices.Contains(p.GoFiles, path) || slices.Contains(p.tests, path) && ps.takesOthers(p) || slices.ContainsFunc(p.imports, func(id string) bool { return changed[ps.byID[id]] }) {
 			changed[p] = true
 			p.full, p.light = new(check), new(check)
 		}
@@ -730,6 +741,7 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 
 	conf := types.Config{
 		IsTest:           func(file string) bool { return tests[file] },
+		IsTaken:          func(name string) bool { return ps.isTaken(p, name) },
 		GoVersion:        goVersion(p.goVersion),
 		IgnoreFuncBodies: light,
 		FakeImportC:      p.cgoTypes == "",
@@ -759,6 +771,108 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 		return cmp.Or(strings.Compare(a.Pos.Filename, b.Pos.Filename), cmp.Compare(a.Pos.Line, b.Pos.Line), cmp.Compare(a.Pos.Column, b.Pos.Column))
 	})
 	return res
+}
+
+// isTaken reports whether something of p has the given name in Go and is not in what
+// goty checks, which is for the names of the variants of an enum.
+func (ps *Packages) isTaken(p *Package, name string) bool {
+	taken := ps.declaresName(p, name)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.asked == nil {
+		p.asked = make(map[string]bool)
+	}
+	p.asked[name] = taken
+	return taken
+}
+
+// takesOthers reports whether the enums of p have other names in Go after its tests change.
+func (ps *Packages) takesOthers(p *Package) bool {
+	for name, taken := range p.asked {
+		if ps.declaresName(p, name) != taken {
+			return true
+		}
+	}
+	return false
+}
+
+// declaresName reports whether the tests of p declare name. In a library that goty export
+// has prepared, the .go files say which name an enum took then: the tests may not be there
+// anymore, as in a vendor directory.
+func (ps *Packages) declaresName(p *Package, name string) bool {
+	var published []map[string]bool
+	for _, f := range p.GoFiles {
+		if ps.published[f] != "" {
+			published = append(published, ps.publishedNames(f))
+		}
+	}
+	if published == nil {
+		return slices.ContainsFunc(p.tests, func(f string) bool {
+			file, _ := ps.parse(f)
+			return file != nil && declared(file)[name]
+		})
+	}
+	isThere := func(name string) bool {
+		return slices.ContainsFunc(published, func(names map[string]bool) bool { return names[name] })
+	}
+	if isThere(name) {
+		return false
+	}
+	for range 10 { // or else there is something wrong with them
+		if name += "_"; isThere(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// publishedNames returns the names that path, a .go file that goty export wrote, declares.
+func (ps *Packages) publishedNames(path string) map[string]bool {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	names := ps.names[path]
+	if names == nil {
+		names = make(map[string]bool)
+		if src, err := ps.cfg.ReadFile(path); err == nil {
+			if file, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution); file != nil {
+				names = declared(file)
+			}
+		}
+		ps.names[path] = names
+	}
+	return names
+}
+
+// declared returns the names that file declares in its package, and those that it gives to
+// its imports.
+func declared(file *ast.File) map[string]bool {
+	names := make(map[string]bool)
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				names[d.Name.Name] = true
+			}
+		case *ast.EnumDecl:
+			names[d.Name.Name] = true
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					names[spec.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, id := range spec.Names {
+						names[id.Name] = true
+					}
+				case *ast.ImportSpec:
+					if spec.Name != nil {
+						names[spec.Name.Name] = true
+					}
+				}
+			}
+		}
+	}
+	return names
 }
 
 // cNames puts the names of C in msg in the place of those that cgo gives them,

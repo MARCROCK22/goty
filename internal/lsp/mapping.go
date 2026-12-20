@@ -45,8 +45,10 @@ type translation struct {
 	args     []namedArg // see argNames
 	argsOnce sync.Once
 
-	added []string         // the functions and methods that are only in out
-	marks []transpile.Mark // see missingValue
+	added    []string          // the functions and methods that are only in out
+	variants map[string]string // see transpile.Result
+	path     string            // the .go name of the file
+	marks    []transpile.Mark  // see missingValue
 
 	version int32        // the document's, if it is open in the editor
 	typed   bool         // the translation depends on types
@@ -73,10 +75,17 @@ func newTranslation(text, src, out []byte, m *srcmap.Map) *translation {
 
 // A changedName is a name of the source that has another one in the translation,
 // which ends in it: that of a variant of an enum has the one of the enum before,
-// and the data of a variant begin with an upper case letter.
+// and the data of a variant begin with an upper case letter. If the package has something
+// else called so, there is something after it.
 type changedName struct {
 	src, srcEnd int
 	out, outEnd int
+	tail        int // the length of what is after
+}
+
+// withoutTail returns the name in the translation, without what is after it.
+func (t *translation) withoutTail(n *changedName) string {
+	return string(t.out.text[n.out : n.outEnd-n.tail])
 }
 
 // changedNames returns the names that are another one in out, the translation of
@@ -84,7 +93,29 @@ type changedName struct {
 func changedNames(src, out []byte, m *srcmap.Map) []changedName {
 	var list []changedName
 	segs := m.Segments()
+	// tailAt returns the length of what the segment i adds to the name before it.
+	tailAt := func(i int) int {
+		n := 0
+		if i < len(segs) && !segs[i].Copied {
+			for n < segs[i].OutLen && out[segs[i].Out+n] == '_' {
+				n++
+			}
+		}
+		return n
+	}
 	for i, s := range segs {
+		if tail := tailAt(i); tail > 0 && i > 0 && segs[i-1].Copied && segs[i-1].OutLen > 0 && isNameByte(out[s.Out-1]) {
+			prev := segs[i-1]
+			n := changedName{out: s.Out, outEnd: s.Out + tail, srcEnd: prev.Src + prev.SrcLen, tail: tail}
+			for n.out > prev.Out && isNameByte(out[n.out-1]) {
+				n.out--
+			}
+			n.src = n.srcEnd - (s.Out - n.out)
+			if isWholeName(src, n.src, n.srcEnd) && isWholeName(out, n.out, n.outEnd) {
+				list = append(list, n)
+			}
+			continue
+		}
 		if s.Copied || s.OutLen == 0 || !isNameByte(out[s.Out+s.OutLen-1]) {
 			continue
 		}
@@ -102,8 +133,13 @@ func changedNames(src, out []byte, m *srcmap.Map) []changedName {
 			if whole && s.SrcLen > 0 && s.Src+s.SrcLen == next.Src {
 				n.src = s.Src
 			}
+			if n.outEnd == next.Out+next.OutLen {
+				n.tail = tailAt(i + 2)
+				n.outEnd += n.tail
+			}
 		} else if whole && s.SrcLen > 0 && exportedName(string(src[s.Src:s.Src+s.SrcLen])) == string(out[s.Out:n.outEnd]) {
-			n.src, n.srcEnd = s.Src, s.Src+s.SrcLen
+			n.src, n.srcEnd, n.tail = s.Src, s.Src+s.SrcLen, tailAt(i+1)
+			n.outEnd += n.tail
 		} else {
 			continue
 		}
@@ -170,7 +206,7 @@ func (t *translation) nameAround(start, end int) *changedName {
 // renamed returns the new name in the translation if name is the one in the
 // source.
 func (t *translation) renamed(n *changedName, name string) string {
-	old, long := string(t.src[n.src:n.srcEnd]), string(t.out.text[n.out:n.outEnd])
+	old, long := string(t.src[n.src:n.srcEnd]), t.withoutTail(n)
 	if prefix, ok := strings.CutSuffix(long, old); ok {
 		return prefix + name
 	}
@@ -180,7 +216,7 @@ func (t *translation) renamed(n *changedName, name string) string {
 // renamedInSource is the opposite of renamed. It reports false if name cannot be
 // the one in the translation, whatever it is in the source.
 func (t *translation) renamedInSource(n *changedName, name string) (string, bool) {
-	old, long := string(t.src[n.src:n.srcEnd]), string(t.out.text[n.out:n.outEnd])
+	old, long := string(t.src[n.src:n.srcEnd]), t.withoutTail(n)
 	if prefix, ok := strings.CutSuffix(long, old); ok {
 		rest, ok := strings.CutPrefix(name, prefix)
 		return rest, ok && rest != "" && exportedName(rest) == rest
@@ -205,11 +241,11 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	if !exact && ok1 && ok2 {
 		if n := t.nameAround(start, end); n != nil {
 			if a = n.out; start > n.src {
-				a = n.outEnd - (n.srcEnd - start)
+				a = n.outEnd - n.tail - (n.srcEnd - start)
 			}
 			b, exact = a, true
 			if start < end {
-				b = n.outEnd - (n.srcEnd - end)
+				b = n.outEnd - n.tail - (n.srcEnd - end)
 			}
 		}
 	}
@@ -380,6 +416,8 @@ type mapper struct {
 	goNames bool
 	// completion is set for the edits of a completion, which are at the cursor.
 	completion bool
+	// variants returns the names that only Go has for the file of tr. It can be nil.
+	variants func(tr *translation) goNames
 	// inexact is set when an edit changes something that the translation added.
 	// Nobody can apply it.
 	inexact bool
@@ -571,7 +609,14 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 			a, b, _ := tr.m.SrcRange(tr.out.offset(r.Start, w.enc), tr.out.offset(r.End, w.enc))
 			w.enum = tr.renamedEnum(a, b, text)
 		}
-		m["newText"] = tr.sourceNames(text)
+		text = tr.sourceNames(text)
+		if w.variants != nil && !w.names {
+			var ok bool
+			if text, ok = w.variants(tr).inSource(text); !ok {
+				w.inexact = true
+			}
+		}
+		m["newText"] = text
 		switch {
 		case w.names && !exact && len(old) > 0:
 			if tr.isGiven(r, w.enc) {

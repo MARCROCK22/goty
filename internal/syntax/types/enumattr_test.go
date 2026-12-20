@@ -102,7 +102,7 @@ func TestEnumAttributeErrors(t *testing.T) {
 		{`@[flag] enum E uint8 { A = 1 << 7, B, C }`, `1:36: the flag B does not fit in uint8: it is the bit 8`},
 		{`@[flag] enum E { A, B = -1, C = 3, D = 6 }`, `1:25: the value of B, a flag, cannot be negative; 1:33: the value of C has a bit that no flag is, 2; 1:40: the value of D has a bit that no flag is, 2`},
 		{`@[flag] enum E { A, B = 1, C = 0, D = 0 }`, `1:25: variants A and B have the same value, 1; 1:39: variants C and D have the same value, 0`},
-		{`@[flag] enum E { A, B = E.A | E.C, C }`, `1:21: initialization cycle for EB; 1:21: 	EB refers to EC; 1:36: 	EC refers to EB`},
+		{`@[flag] enum E { A, B = E.A | E.C, C }`, `1:21: initialization cycle for E.B; 1:21: 	E.B refers to E.C; 1:36: 	E.C refers to E.B`},
 		{`@[flag] enum E { A = x, B }`, `1:22: undefined: x`},
 		{`@[flag] enum E string { A, B }`, `1:16: the type of an enum must be an integer type, not string`},
 		{`@[flag] enum E { A, A, B }; var x [E.B]int = 1`, `1:21: variant A of E redeclared; 1:18: 	other declaration of A; 1:46: cannot use 1 (untyped int constant) as [2]int value in variable declaration`},

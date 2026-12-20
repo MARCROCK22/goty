@@ -7,6 +7,7 @@ package types
 import (
 	"cmp"
 	"fmt"
+	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
@@ -252,6 +253,7 @@ func (check *Checker) collectObjects() {
 			pos, end = token.Pos(f.Base()), f.End()
 		}
 		fileScope := NewScope(pkg.scope, pos, end, check.filename(fileNo))
+		fileScope.isGoty = gotyfile.Is(check.fset.PositionFor(file.Package, false).Filename) // goty:
 		fileScopes[fileNo] = fileScope
 		check.recordScope(file, fileScope)
 
@@ -462,6 +464,8 @@ func (check *Checker) collectObjects() {
 			}
 		})
 	}
+
+	check.declareVariants() // goty:
 
 	// verify that objects in package and file scopes have different names
 	for _, scope := range fileScopes {
