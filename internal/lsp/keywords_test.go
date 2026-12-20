@@ -1,8 +1,11 @@
 package lsp
 
 import (
+	"go/token"
 	"strings"
 	"testing"
+
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 func TestKeywordsAt(t *testing.T) {
@@ -143,8 +146,8 @@ func TestKeywordsAt(t *testing.T) {
 		{in("x = match s { l if l i| => 1 }"), "is in"},
 		{in("x = if s i| { 1 } else { 2 }"), "is in"},
 		{in("a(s => s i|)"), "is in"},
-		{in("for s i| {\n\t}"), ""},
-		{in("for s i|"), ""},
+		{in("for s i| {\n\t}"), "is?"},
+		{in("for s i|"), "is?"},
 		{in("for s, t i|"), ""},
 		{in("var s i|"), ""},
 		{in("s\n\ti|"), ""},
@@ -158,6 +161,44 @@ func TestKeywordsAt(t *testing.T) {
 		{"package p\n\ntype T i|\n", ""},
 		{"package p\n\ntype T struct {\n\tx i|\n}\n", ""},
 		{"package p\n\nenum A {\n\tB(x i|)\n}\n", ""},
+
+		{in("for x := 0; s i|; x++ {\n\t}"), "is in"},
+		{in("for x := 0; x < 1 && s i|; x++ {\n\t}"), "is in"},
+		{in("for ; s i|; {\n\t}"), "is in"},
+		{in("x = if y == 1 { 1 } else i|"), "if"},
+		{in("match i|"), "if"},
+		{in("match i| {\n\t}"), "if"},
+		{in("x = s.match i|"), "is in"},
+		{in("assert i|"), "if"},
+		{in("assert s i|"), "is in"},
+		{in("a(() i| => 1)"), ""},
+
+		// Where there is another name.
+		{in("er|r := a()"), ""},
+		{in("m| := 1"), ""},
+		{in("x, m| := 1, 2"), ""},
+		{in("m|, x := 1, 2"), ""},
+		{in("m| = 1"), "match"},
+		{in("for i| := 0; i < 1; i++ {\n\t}"), ""},
+		{in("for _, m| := range xs {\n\t}"), ""},
+		{in("if m|, ok := a(); ok {\n\t}"), ""},
+		{in("e|: for {\n\t}"), ""},
+		{in("a((i| int) => 1)"), ""},
+		{in("a(i| => 1)"), ""},
+		{"package p\n\ntype Box[i| any] struct{}\n", ""},
+		{"package p\n\n@[e|]\nenum A { B }\n", ""},
+		{"package p\n\n@[flag, e|]\nenum A { B }\n", ""},
+		{in("x = match s { Shape.i| => 1 }"), ""},
+		{in("x = match s { Circle(m|) => 1 }"), ""},
+		{in("ok := s is m|"), ""},
+		{in("ok := s is Circle(m|)"), ""},
+		{in("ok := s is Circle(i|)"), ""},
+		{in("ok := s is Circle(x) && m|"), "match"},
+
+		// An arm and a lambda without braces have a value, and not a statement.
+		{in("match s { Circle(x) => e| }"), ""},
+		{in("a(() => e|)"), ""},
+		{in("x = if y == 1 { 1 }\n\te|"), "errdefer"},
 
 		// Nothing is written.
 		{in("|"), ""},
@@ -179,7 +220,10 @@ func TestKeywordsAt(t *testing.T) {
 				want = "" // it is only for the tests
 			}
 			var got []string
-			for _, k := range keywordsAt(name, []byte(src), start, end, before[start:]) {
+			for _, k := range keywordsAt(name, transpile.Parse(token.NewFileSet(), name, []byte(src)), start, end, before[start:]) {
+				if k.unlikely {
+					k.name += "?"
+				}
 				got = append(got, k.name)
 				if x := src[k.before[0]:k.before[1]]; k.before[1] > 0 && !strings.HasPrefix(src[k.before[0]:start], x) {
 					t.Errorf("%s in %q: the operand is %q", k.name, c.src, x)

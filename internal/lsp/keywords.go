@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"go/token"
 	"slices"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -76,51 +79,138 @@ var keywords = []keyword{
 // isOperator is the find of those that go after an operand.
 func isOperator(n ast.Node, at token.Pos) bool {
 	e, ok := n.(*ast.InExpr)
-	return ok && e.In == at
+	if !ok || e.In != at {
+		return false
+	}
+	_, isBad := ast.Unparen(e.X).(*ast.BadExpr)
+	return !isBad && e.X.Pos() < e.X.End()
 }
+
+// beforeOperand are the words after which an operand goes, although the parser can take some
+// of them for a variable.
+var beforeOperand = []string{"assert", "else", "errdefer", "in", "is", "match"}
 
 // hasNone reports whether none of the words can be at at although the parser takes it,
 // because n has there something else:
 //
 //   - A pattern, which the parser reads as an expression.
-//   - The name after a for. With "in" or "is" it would be a condition with a variable from
-//     outside of the loop, but it looks like a range over values, as in other languages.
+//   - An attribute.
 func hasNone(n ast.Node, at token.Pos) bool {
 	switch n := n.(type) {
 	case *ast.Arm:
 		return slices.ContainsFunc(n.Patterns, func(p ast.Expr) bool { return p.Pos() <= at && at < p.End() })
-	case *ast.ForStmt:
-		cond := n.Cond
-		if init, ok := n.Init.(*ast.ExprStmt); ok { // without its body
-			cond = init.X
-		}
-		if in, ok := cond.(*ast.InExpr); ok && in.In == at {
-			_, ok = in.X.(*ast.Ident)
-			return ok
-		}
+	case *ast.IsExpr:
+		return n.Pattern.Pos() <= at && at < n.Pattern.End()
+	case *ast.Attributes:
+		return true
 	}
 	return false
+}
+
+// looksLikeRange reports whether n, in the tree of src, is a for with nothing but the
+// operator at at, after a name. It would be a condition with a variable from outside of the loop, but it looks like a
+// range over values, as in other languages.
+func looksLikeRange(src *transpile.Source, n ast.Node, at token.Pos) bool {
+	loop, ok := n.(*ast.ForStmt)
+	if !ok {
+		return false
+	}
+	cond := loop.Cond
+	if init, ok := loop.Init.(*ast.ExprStmt); ok { // without its body
+		cond = init.X
+	}
+	in, ok := cond.(*ast.InExpr)
+	if !ok || in.In != at {
+		return false
+	}
+	_, isName := in.X.(*ast.Ident)
+	before := src.Src[src.File.Offset(loop.For)+len("for") : src.File.Offset(in.X.Pos())]
+	return isName && len(bytes.TrimSpace(before)) == 0 // and not a ";"
+}
+
+// isDeclared reports whether the name at at is one that file declares there, or a label.
+func isDeclared(file *ast.File, at token.Pos) (found bool) {
+	isThere := func(e ast.Expr) { found = found || e != nil && e.Pos() == at }
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE {
+				for _, e := range n.Lhs {
+					isThere(e)
+				}
+			}
+		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				isThere(n.Key)
+				isThere(n.Value)
+			}
+		case *ast.LabeledStmt:
+			isThere(n.Label)
+		case *ast.Field:
+			for _, name := range n.Names {
+				isThere(name)
+			}
+		}
+		return !found && n != nil
+	})
+	return found
+}
+
+// inBody reports whether at is in the body of a function of file.
+func inBody(file *ast.File, at token.Pos) bool {
+	return slices.ContainsFunc(file.Decls, func(d ast.Decl) bool {
+		f, ok := d.(*ast.FuncDecl)
+		return ok && f.Body != nil && f.Body.Lbrace < at && at <= f.Body.End()
+	})
 }
 
 // A foundKeyword is a word that can be at a place of a source.
 type foundKeyword struct {
 	keyword
-	order int
 	// before is, for one that goes after an operand, where that is in the source.
 	before [2]int
+	// unlikely is set if it is only there when the operand is for sure of an enum.
+	unlikely bool
 }
 
 // keywordsAt returns the words of goty's syntax that can be in the place of the one in
-// src[start:end], which begins with prefix. filename is that of src.
-func keywordsAt(filename string, src []byte, start, end int, prefix string) []foundKeyword {
-	if prefix == "" {
+// src.Src[start:end], which begins with prefix. filename is that of src.
+func keywordsAt(filename string, source *transpile.Source, start, end int, prefix string) []foundKeyword {
+	src := source.Src
+	if prefix == "" || start > 0 && src[start-1] == '.' {
 		return nil
 	}
+	inFunction := false
+	if source.AST != nil && source.File != nil {
+		at := source.File.Pos(start)
+		if isDeclared(source.AST, at) {
+			return nil
+		}
+		inFunction = inBody(source.AST, at)
+	}
+	line := bytes.TrimRight(src[bytes.LastIndexByte(src[:start], '\n')+1:start], " \t")
+	last := line[len(bytes.TrimRightFunc(line, isNameRune)):]
+	noOperand := slices.Contains(beforeOperand, string(last)) && !bytes.HasSuffix(line[:len(line)-len(last)], []byte("."))
+
 	trees := make(map[string]*transpile.Source) // by what they have instead of the word
 	var all []foundKeyword
-	for i, k := range keywords {
+	for _, k := range keywords {
 		if !strings.HasPrefix(k.name, strings.ToLower(prefix)) || k.name == "assert" && !gotyfile.IsTest(filename) {
 			continue
+		}
+		switch k.name { // what does not need another tree
+		case "enum":
+			if inFunction {
+				continue
+			}
+		case "else":
+			if len(line) == 0 { // it goes on the line of the }
+				continue
+			}
+		case "is", "in":
+			if noOperand {
+				continue
+			}
 		}
 		tree := trees[k.instead]
 		if tree == nil {
@@ -132,6 +222,7 @@ func keywordsAt(filename string, src []byte, start, end int, prefix string) []fo
 		}
 		at := tree.File.Pos(start)
 		var found ast.Node
+		unlikely := false
 		ast.Inspect(tree.AST, func(n ast.Node) bool {
 			if n == nil || found != nil {
 				return false
@@ -139,18 +230,25 @@ func keywordsAt(filename string, src []byte, start, end int, prefix string) []fo
 			if k.find(n, at) {
 				found = n
 			}
+			unlikely = unlikely || looksLikeRange(tree, n, at)
 			return !hasNone(n, at)
 		})
-		if found == nil {
+		if found == nil || unlikely && k.name != "is" || isWrongAt(tree.Err, start) {
 			continue
 		}
-		f := foundKeyword{keyword: k, order: i}
+		f := foundKeyword{keyword: k, unlikely: unlikely}
 		if in, ok := found.(*ast.InExpr); ok {
 			f.before = [2]int{tree.File.Offset(in.X.Pos()), tree.File.Offset(in.X.End())}
 		}
 		all = append(all, f)
 	}
 	return all
+}
+
+// isWrongAt reports whether err, the errors of a source, has one at the offset at.
+func isWrongAt(err error, at int) bool {
+	var list scanner.ErrorList
+	return errors.As(err, &list) && slices.ContainsFunc(list, func(e *scanner.Error) bool { return e.Pos.Offset == at })
 }
 
 // keywordCompletions returns the words of goty's syntax that can be at the position of a
@@ -170,11 +268,21 @@ func (p *proxy) keywordCompletions(m message) []any {
 	}
 	enc := p.encoding()
 	word := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
-	var items []any
-	for _, k := range keywordsAt(d.goty, src.Src, start, end, string(src.Src[start:cursor])) {
-		if k.name == "is" && !p.canBeEnum(m, k.before) {
-			continue
+	words := keywordsAt(d.goty, src, start, end, string(src.Src[start:cursor]))
+	words = slices.DeleteFunc(words, func(k foundKeyword) bool {
+		if k.name != "is" {
+			return false
 		}
+		isEnum, known := p.isEnum(d, src, k.before)
+		return known && !isEnum || !known && k.unlikely
+	})
+	if len(words) > 1 && words[0].name == "is" {
+		if _, known := p.isEnum(d, src, words[0].before); !known {
+			slices.Reverse(words) // "in" can be there for sure
+		}
+	}
+	var items []any
+	for i, k := range words {
 		order := inScope
 		if k.alone {
 			order = firstItems
@@ -183,7 +291,7 @@ func (p *proxy) keywordCompletions(m message) []any {
 			"label":            k.name,
 			"kind":             14, // a keyword
 			"documentation":    map[string]any{"kind": "markdown", "value": k.doc},
-			"sortText":         fmt.Sprintf(order+"%05d", k.order),
+			"sortText":         fmt.Sprintf(order+"%05d", i),
 			"insertTextFormat": 1,
 			"textEdit":         textEdit{Range: word, NewText: k.name},
 		})
@@ -191,14 +299,14 @@ func (p *proxy) keywordCompletions(m message) []any {
 	return items
 }
 
-// canBeEnum reports whether the type of the operand at what, two offsets of the document
-// of a request, is an enum, or is not known.
-func (p *proxy) canBeEnum(m message, what [2]int) bool {
-	d, info, _ := p.typesAt(m.Params)
-	if info == nil {
-		return true
+// isEnum reports whether the type of the operand at what, two offsets of src, the source of
+// d, is an enum. It may not be known: if nothing in the document needed the types, they will
+// be there the next time.
+func (p *proxy) isEnum(d *document, src *transpile.Source, what [2]int) (is, known bool) {
+	info, _ := p.types.ask(d)
+	if info == nil || info.Info.Scopes[src.AST] == nil {
+		return false, false
 	}
-	src := p.parse(d)
 	pos, end := src.File.Pos(what[0]), src.File.Pos(what[1])
 	var typ types.Type
 	ast.Inspect(src.AST, func(n ast.Node) bool {
@@ -207,5 +315,8 @@ func (p *proxy) canBeEnum(m message, what [2]int) bool {
 		}
 		return typ == nil && n != nil && n.Pos() <= pos && end <= n.End()
 	})
-	return typ == nil || typ == types.Typ[types.Invalid] || types.EnumOf(typ) != nil
+	if typ == nil || typ == types.Typ[types.Invalid] {
+		return false, false
+	}
+	return types.EnumOf(typ) != nil, true
 }

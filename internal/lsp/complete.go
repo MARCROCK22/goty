@@ -393,8 +393,19 @@ func addCompletions(result any, items []any) any {
 	if obj != nil {
 		list, _ = obj["items"].([]any)
 	}
+	isKeyword := func(item any, label any) bool {
+		return fmt.Sprint(object(item)["kind"]) == "14" && object(item)["label"] == label
+	}
 	var before, middle, after []any
 	for _, item := range items {
+		if label := object(item)["label"]; isKeyword(item, label) { // gopls can have it too: "if"
+			if i := slices.IndexFunc(list, func(other any) bool { return isKeyword(other, label) }); i >= 0 {
+				if !strings.HasPrefix(object(item)["sortText"].(string), firstItems) {
+					continue
+				}
+				list = slices.Delete(list, i, i+1)
+			}
+		}
 		switch order, _ := object(item)["sortText"].(string); {
 		case strings.HasPrefix(order, lastItems):
 			after = append(after, item)
@@ -445,6 +456,9 @@ func needsImport(item any) bool {
 	edits, _ := object(item)["additionalTextEdits"].([]any)
 	return slices.ContainsFunc(edits, func(e any) bool {
 		text, _ := object(e)["newText"].(string)
+		if e, ok := e.(textEdit); ok { // of goty-lsp: see editImports
+			text = e.NewText
+		}
 		return strings.Contains(text, `"`)
 	})
 }
