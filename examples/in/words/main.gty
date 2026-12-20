@@ -1,0 +1,65 @@
+// Words asks whether a key is in a map, whatever its value is.
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// A set is a map whose values do not matter.
+type set map[string]struct{}
+
+func setOf(words ...string) set {
+	s := set{}
+	for _, w := range words {
+		s[w] = struct{}{}
+	}
+	return s
+}
+
+// common returns the words that are in both, in order.
+func common(a, b set) []string {
+	var both []string
+	for w := range a {
+		if w in b {
+			both = append(both, w)
+		}
+	}
+	slices.Sort(both)
+	return both
+}
+
+// free returns the first name that nobody has: name, name2, name3...
+func free(name string, taken set) string {
+	candidate := name
+	for n := 2; candidate in taken; n++ {
+		candidate = $"{name}{n}"
+	}
+	return candidate
+}
+
+func main() {
+	small := setOf("the", "a", "of", "and")
+	count := map[string]int{}
+	for _, w := range strings.Fields("the cat and the hat of the cat") {
+		if !(w in small) {
+			count[w]++
+		}
+	}
+	fmt.Println(slices.Sorted(maps.Keys(count)), "hat" in count, "the" in count)
+
+	// A key can be there with a zero.
+	count["dog"] = 0
+	fmt.Println("dog" in count, count["dog"] > 0, "bird" in count)
+
+	fmt.Println(common(setOf("x", "y", "z"), setOf("z", "a", "y")))
+	fmt.Println(free("ana", setOf("ana", "ana2")), free("bo", nil))
+}
+
+// Output:
+// [cat hat] true false
+// true false false
+// [y z]
+// ana3 bo

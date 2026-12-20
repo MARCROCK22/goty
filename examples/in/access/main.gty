@@ -1,0 +1,65 @@
+// Access asks whether a value is one of a list: names, numbers and variants of an enum.
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+enum Role int { Guest, Writer, Editor, Admin }
+
+type user struct {
+	Name string
+	Role Role
+}
+
+func (u user) can(action string) bool {
+	return match action {
+		"read"    => true,
+		"write"   => u.Role in [Role.Writer, Role.Editor, Role.Admin],
+		"publish" => u.Role in [Role.Editor, Role.Admin] && !(u.Name in ["trial", "demo"]),
+		_         => u.Role is Admin,
+	}
+}
+
+// status says what happens with a request.
+func status(method, path string, u user) int {
+	// The method is in capital letters once, and not once for each value.
+	if !(strings.ToUpper(method) in [http.MethodGet, http.MethodPost, http.MethodPut]) {
+		return http.StatusMethodNotAllowed
+	}
+	if path in ["/", "/login", "/about"] {
+		return http.StatusOK
+	}
+	var action string = if method in ["GET", "get"] { "read" } else { strings.TrimPrefix(path, "/") }
+	return if u.can(action) { http.StatusOK } else { http.StatusForbidden }
+}
+
+func main() {
+	ana := user{Name: "ana", Role: Role.Writer}
+	demo := user{Name: "demo", Role: Role.Editor}
+	fmt.Println(ana.can("write"), ana.can("publish"), demo.can("publish"), demo.can("delete"))
+
+	fmt.Println(status("delete", "/", ana), status("get", "/posts", ana), status("post", "/write", ana), status("POST", "/publish", demo))
+
+	for _, code := range []int{200, 301, 404, 500} {
+		var kind string = match code {
+			(c int) if c in [301, 302, 307, 308] => "go somewhere else",
+			(c int) if c in [
+				http.StatusNotFound,
+				http.StatusGone, // it was there
+			] => "nothing here",
+			(c int) => if c < 400 { "fine" } else { "wrong" },
+		}
+		fmt.Println(code, kind)
+	}
+}
+
+// Output:
+// true false false false
+// 405 200 200 403
+// 200 fine
+// 301 go somewhere else
+// 404 nothing here
+// 500 wrong

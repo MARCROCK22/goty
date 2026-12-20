@@ -147,7 +147,15 @@ func (l *lowerer) inList(e *ast.InExpr, list *ast.ListExpr) (c code, n int) {
 		x = l.keep(e.X, x)
 	}
 	x = l.inComparison(e.X, x)
-	equal := func(at token.Pos) code { return append(x.repeat(), gen(" == ", l.offset(at))...) }
+	// equal returns the code for another comparison of x. In the code for the compiler, it is
+	// in the line of the value, where a debugger stops.
+	equal := func(at token.Pos) code {
+		again := x.repeat()
+		if l.mode == Build {
+			again = gen(l.text(x), l.offset(at))
+		}
+		return append(again, gen(" == ", l.offset(at))...)
+	}
 	name := ""                             // of the variable for the comparisons, if it has one
 	pos, end := list.Lbrack+1, list.Rbrack // of what comes next
 	if !end.IsValid() {

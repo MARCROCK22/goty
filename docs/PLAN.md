@@ -424,7 +424,7 @@ if id in ids { ... }                  // an element of a slice
 27. [x] **`@[json]` and `@[flag]` in enums** (issue #70, PR #76).
 28. [x] **`errdefer`** (issue #71, PR #77).
 29. [x] **`assert` in tests** (issue #72, PR #78).
-30. [ ] **`in`** (issue #73).
+30. [x] **`in`** (issue #73, PR #79).
 
 ## Out of the plan
 
@@ -891,3 +891,9 @@ if id in ids { ... }                  // an element of a slice
   shown after something had changed them: now each one is kept before what can change it, and
   the functions of the standard library that only read are known, for the code to go on
   being what people write.
+- 2026-12-20: milestone 30. `in` is a name too, and a list is only what comes after it: goty has no
+  list literals. What it gives is what one would write: comparisons, the second value of an
+  index, or `slices.Contains`. So that `_, known := ages[name]` is what `known := name in ages`
+  gives, an assignment has that value without another variable, also with `is`. A list that is
+  not closed ends with its line, or else the editor would take the rest of the file for its
+  values while somebody writes it.
