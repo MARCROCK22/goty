@@ -34,6 +34,8 @@ func Test(t *testing.T) {
 		t.Error(text, err)
 	}
 }
+-- match/stdout --
+^ok\s+example\.com/m\s+\S+\s+coverage: 66\.7% of statements$
 -- after/c.out --
 mode: set
 example.com/m/m.gty:10.2,10.22 1 1
