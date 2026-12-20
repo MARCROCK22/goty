@@ -43,7 +43,7 @@ func free(name string, taken set) string {
 func main() {
 	small := setOf("the", "a", "of", "and")
 	count := map[string]int{}
-	for _, w := range strings.Fields("the cat and the hat of the cat") {
+	for w := range strings.FieldsSeq("the cat and the hat of the cat") {
 		if !(w in small) {
 			count[w]++
 		}
