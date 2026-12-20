@@ -522,8 +522,10 @@ func onCall[F any](e *onErr, f F) F {
 // look looks at whether the function returns an error.
 func (e *onErr) look() {
 	r := recover()
-	_, failed := r.(tryError)
-	if e.failed = failed || *e.err != nil; r != nil {
+	if try, ok := r.(tryError); ok { // the call can panic with something else
+		*e.err = try.error
+	}
+	if e.failed = *e.err != nil; r != nil {
 		panic(r)
 	}
 }
