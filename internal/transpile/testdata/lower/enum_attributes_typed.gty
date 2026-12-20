@@ -1,0 +1,65 @@
+// Enums with attributes: flags, and names in JSON.
+package p
+
+import (
+	text "fmt"
+	"strings"
+)
+
+// Perm is what a user can do.
+//
+//goty:is not a directive
+@[flag, json] // bits
+// More.
+enum Perm uint8 {
+	None = 0 @[json: "-"] // nothing
+	Read     @[json: "r"]
+	Write    @[json: "w"] // w
+
+	// All is both.
+	All = Perm.Read | Perm.Write
+	Exec
+}
+
+@[flag] enum One { A }
+
+@[flag]
+enum Zero int8 { No = 0 }
+
+@[
+	// why
+	json,
+	flag,
+]
+enum flags int64 { A, B = 8, C, D; E }
+
+@[json]
+enum Role {
+	Admin @[json: "admin"] // the boss
+	Guest @[json: `"guest"`]
+	Other
+}
+
+@[json]
+enum Code uint16 { OK = 200, NotFound = 404 @[json: "not found"] }
+
+@[flag, json]
+enum text_ { X }
+
+@[flag]
+enum strs { X }
+
+func (strs) String() string { return strings.ToUpper("strs") }
+
+func use(p Perm, r Role) string {
+	p |= Perm.Write
+	if p.Has(Perm.Read | Perm.Write) && !p.Has(flags: Perm.Exec) {
+		return text.Sprint(p, r)
+	}
+	return match p {
+		None       => "none",
+		Read, Exec => "one",
+		All if r is Admin => "all",
+		_          => $"{p}",
+	}
+}

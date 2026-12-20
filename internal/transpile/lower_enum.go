@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -48,6 +47,12 @@ func (l *lowerer) enumDecl(d *ast.EnumDecl) {
 	}
 	if enum == nil {
 		l.fail(d)
+	}
+	if d.Attrs != nil { // without them, the comments around are the documentation
+		between := l.Src[l.offset(d.Attrs.End()):l.offset(d.Enum)]
+		if comments := bytes.TrimSpace(between); len(comments) > 0 {
+			l.copy(d.Attrs.End()+token.Pos(bytes.Index(between, comments)), d.Enum)
+		}
 	}
 	l.gen("type ", d.Enum)
 	l.copy(d.Name.Pos(), d.Name.End())
@@ -146,26 +151,34 @@ func (l *lowerer) plainEnum(d *ast.EnumDecl, enum *types.Enum) {
 	if len(d.Variants) == 0 {
 		return
 	}
-	values := false
-	for _, v := range d.Variants {
-		values = values || v.Value != nil
+	isFlag := enum != nil && enum.IsFlag()
+	counter := ""
+	if !isFlag && !slices.ContainsFunc(d.Variants, func(v *ast.Variant) bool { return v.Value != nil }) {
+		counter = l.predeclared("iota", d.Name)
 	}
-	counter := l.predeclared("iota", d.Name)
 	l.nextDecl(d.Lbrace)
 	l.gen("const (", d.Lbrace)
+	last := ""
 	l.variants(d, func(i int, v *ast.Variant) {
 		l.variantName(d, v)
-		switch {
-		case v.Value != nil:
+		if v.Value != nil {
 			l.gen(" "+name+" = ", v.Assign)
 			l.add(l.expr(v.Value))
-		case i == 0 && !values:
-			l.gen(" "+name+" = "+counter, v.End())
+			last = ""
+			return
+		}
+		value := counter
+		if isFlag {
+			value = l.flagValue(d, enum, i, v)
+		}
+		if value != last { // it is also for the next ones
+			l.gen(" "+name+" = "+value, v.Name.End())
+			last = value
 		}
 	})
 	l.gen(")", d.End())
-	if enum != nil && enum.Stringer() {
-		l.stringer(d, enum)
+	if enum != nil {
+		l.givenMethods(d, enum)
 	}
 }
 
@@ -176,33 +189,6 @@ func (l *lowerer) predeclared(name string, at ast.Node) string {
 		l.problem(&lowerError{at.Pos(), "the declaration of an enum needs the predeclared " + name + ", but the package declares another " + name})
 	}
 	return name
-}
-
-// stringer writes the String method of an enum without data.
-func (l *lowerer) stringer(d *ast.EnumDecl, enum *types.Enum) {
-	end := d.End()
-	name := d.Name.Name
-	strconvName := l.importName("strconv", "strconv", token.NoPos)
-	recv := strings.ToLower(name[:firstLen(name)])
-	if recv == strconvName || !unicode.IsLetter([]rune(recv)[0]) {
-		recv = l.prefix() + "1"
-	}
-	str := l.predeclared("string", d.Name)
-	l.nextDecl(end)
-	l.gen("func ("+recv+" "+name+") String() "+str+" { switch "+recv+" { ", end)
-	for _, v := range enum.Variants() {
-		l.gen("case "+v.Obj().Name()+": return "+strconv.Quote(v.Name())+"; ", end)
-	}
-	number := strconvName + ".FormatInt(" + l.predeclared("int64", d.Name) + "(" + recv + "), 10)"
-	if b, ok := enum.Obj().Type().Underlying().(*types.Basic); ok {
-		switch {
-		case b.Info()&types.IsUnsigned != 0:
-			number = strconvName + ".FormatUint(" + l.predeclared("uint64", d.Name) + "(" + recv + "), 10)"
-		case b.Kind() == types.Int:
-			number = strconvName + ".Itoa(" + l.predeclared("int", d.Name) + "(" + recv + "))"
-		}
-	}
-	l.gen("}; return "+strconv.Quote(name+"(")+" + "+number+` + ")" }`, end)
 }
 
 func firstLen(name string) int {

@@ -35,7 +35,9 @@ type Enum struct {
 	obj      *TypeName
 	variants []*Variant
 	methods  []*EnumMethod
-	stringer bool
+	gives    []string // the methods of an enum without data that the package does not declare
+
+	flag, json bool // it has these attributes, and no data
 }
 
 // A Variant describes a variant of an enum.
@@ -76,10 +78,6 @@ func (e *Enum) HasData() bool { return e.decl.HasData() }
 
 // Methods returns the methods that the package declares for an enum with data.
 func (e *Enum) Methods() []*EnumMethod { return e.methods }
-
-// Stringer reports whether the enum, without data, gets a String method,
-// because the package does not declare one.
-func (e *Enum) Stringer() bool { return e.stringer }
 
 // Marker returns the name of the method that only the variants of an enum with
 // data have.
@@ -157,6 +155,10 @@ func (d enumDecl) node() ast.Node { return d.decl }
 func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	obj := NewTypeName(d.Name.Pos(), check.pkg, d.Name.Name, nil)
 	enum := &Enum{decl: d, obj: obj}
+	if !d.HasData() {
+		enum.flag = d.Attrs.Get("flag") != nil
+		enum.json = d.Attrs.Get("json") != nil
+	}
 	obj.enum = enum
 	check.declarePkgObj(d.Name, obj, &declInfo{file: file, version: check.version, enum: enum})
 	if check.objMap[obj] == nil {
@@ -231,6 +233,7 @@ func (check *Checker) variantDecl(obj Object) bool {
 func (check *Checker) enumDecl(enum *Enum) {
 	named := check.newNamed(enum.obj, nil, nil)
 	check.validLater(named)
+	check.enumAttributes(enum)
 	if enum.HasData() {
 		check.dataEnum(named, enum)
 	} else {
@@ -269,15 +272,14 @@ func (check *Checker) plainEnum(named *Named, enum *Enum) {
 		}
 	}
 	check.collectMethods(enum.obj)
-	if named.methodIndex("String", false) < 0 {
-		pos := d.Name.Pos()
-		recv := newVar(RecvVar, pos, check.pkg, "", named)
-		result := newVar(ResultVar, pos, check.pkg, "", Typ[String])
-		named.AddMethod(NewFunc(pos, check.pkg, "String", NewSignatureType(recv, nil, nil, nil, NewTuple(result), false)))
-		enum.stringer = true
-	}
+	check.enumMethods(named, enum)
 
-	if enum.hasValues() {
+	if enum.flag {
+		check.later(func() {
+			check.distinctValues(enum)
+			check.flagValues(enum)
+		}).describef(d, "check values of flags")
+	} else if enum.hasValues() {
 		for _, v := range enum.variants {
 			if v.decl.Value == nil {
 				check.errorf(v.decl, BadDecl, "variant %s must have a value, as others of %s do", v.Name(), enum.obj.name)
@@ -336,6 +338,9 @@ func (check *Checker) variantConst(obj *Const, v *Variant) {
 		var x operand
 		check.expr(nil, &x, v.decl.Value)
 		check.initConst(obj, &x)
+	case v.enum.flag:
+		obj.typ = typ
+		check.flagConst(obj, v)
 	case v.enum.hasValues():
 		obj.typ = typ
 	default:
