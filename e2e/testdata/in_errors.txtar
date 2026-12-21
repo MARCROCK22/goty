@@ -11,28 +11,28 @@ package m
 type ages map[string]int
 
 func a(name string, n int, list []string, m ages, fs []func()) {
-	_ = n in ["a", 1, name]
+	_ = n in []string{"a", name}
 	_ = n in list
 	_ = n in m
 	_ = name in "abc"
 	_ = n in 10
 	_ = nil in fs
-	_ = list in [list]
+	_ = list in [][]string{list}
 	for x in list { println(x) }
-	n in [1]
-	var b int = n in [1]
-	const c = 1 in [1, 2]
+	n in []int{1}
+	var b int = n in []int{1}
+	const c = 1 in []int{1, 2}
 }
 -- want/stderr --
 # example.com/m
-./m.gty:6:12: invalid operation: n == "a" (mismatched types int and untyped string)
-./m.gty:6:20: invalid operation: n == name (mismatched types int and string)
+./m.gty:6:6: cannot use n (variable of type int) as string value in the left operand of in
 ./m.gty:7:6: cannot use n (variable of type int) as string value in the left operand of in
 ./m.gty:8:6: cannot use n (variable of type int) as string value in the left operand of in
 ./m.gty:9:14: cannot use in with "abc" (untyped string constant): to look for something in a string, use package strings
-./m.gty:10:11: cannot use in with 10 (untyped int constant): it is not a list, a map, a slice or an array
+./m.gty:10:11: cannot use in with 10 (untyped int constant): it is not a map, a slice or an array
 ./m.gty:11:13: invalid operation: nil in fs (func can only be compared to nil)
-./m.gty:12:6: invalid operation: list == list (slice can only be compared to nil)
+./m.gty:12:14: invalid operation: list in [][]string{…} (slice can only be compared to nil)
 ./m.gty:13:6: undefined: x (to loop over values, use for _, x := range)
 ./m.gty:13:26: undefined: x
-./m.gty:13:26: too many errors
+./m.gty:14:2: n in []int{…} (untyped bool value) is not used
+./m.gty:14:2: too many errors

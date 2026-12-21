@@ -783,10 +783,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 		case *ast.IsExpr:
 			ast.Inspect(n.X, visit)
 			return false
-		case *ast.InExpr:
-			if _, isList := n.Y.(*ast.ListExpr); isList {
-				ast.Inspect(n.X, visit) // the others have their parentheses
-			}
+		case *ast.InExpr: // its code has its own parentheses
 			return false
 		case *ast.TryExpr:
 			return n.Chain != nil && l.mode == Editor // with an error, its code can be n.X: see unguarded

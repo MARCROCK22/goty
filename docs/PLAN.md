@@ -416,9 +416,9 @@ func TestAdd(t *testing.T) {
 ### `in`
 
 ```go
-if role in ["admin", "owner"] { ... } // role == "admin" || role == "owner"
-if "dark" in prefs { ... }            // a key of a map
-if id in ids { ... }                  // an element of a slice
+if role in []string{"admin", "owner"} { ... } // until milestone 34, also ["admin", "owner"]
+if "dark" in prefs { ... }                    // a key of a map
+if id in ids { ... }                          // an element of a slice
 ```
 
 ### Milestones of phase 4

@@ -1,4 +1,4 @@
-// Access asks whether a value is one of a list: names, numbers and variants of an enum.
+// Access asks whether a value is in a slice: names, numbers and variants of an enum.
 package main
 
 import (
@@ -17,22 +17,21 @@ type user struct {
 func (u user) can(action string) bool {
 	return match action {
 		"read"    => true,
-		"write"   => u.Role in [Role.Writer, Role.Editor, Role.Admin],
-		"publish" => u.Role in [Role.Editor, Role.Admin] && !(u.Name in ["trial", "demo"]),
+		"write"   => u.Role in []Role{Role.Writer, Role.Editor, Role.Admin},
+		"publish" => u.Role in []Role{Role.Editor, Role.Admin} && !(u.Name in []string{"trial", "demo"}),
 		_         => u.Role is Role.Admin,
 	}
 }
 
 // status says what happens with a request.
 func status(method, path string, u user) int {
-	// The method is in capital letters once, and not once for each value.
-	if !(strings.ToUpper(method) in [http.MethodGet, http.MethodPost, http.MethodPut]) {
+	if !(strings.ToUpper(method) in []string{http.MethodGet, http.MethodPost, http.MethodPut}) {
 		return http.StatusMethodNotAllowed
 	}
-	if path in ["/", "/login", "/about"] {
+	if path in []string{"/", "/login", "/about"} {
 		return http.StatusOK
 	}
-	var action string = if method in ["GET", "get"] { "read" } else { strings.TrimPrefix(path, "/") }
+	var action string = if method in []string{"GET", "get"} { "read" } else { strings.TrimPrefix(path, "/") }
 	return if u.can(action) { http.StatusOK } else { http.StatusForbidden }
 }
 
@@ -45,11 +44,11 @@ func main() {
 
 	for _, code := range []int{200, 301, 404, 500} {
 		var kind string = match code {
-			(c int) if c in [301, 302, 307, 308] => "go somewhere else",
-			(c int) if c in [
+			(c int) if c in []int{301, 302, 307, 308} => "go somewhere else",
+			(c int) if c in []int{
 				http.StatusNotFound,
 				http.StatusGone, // it was there
-			] => "nothing here",
+			} => "nothing here",
 			(c int) => if c < 400 { "fine" } else { "wrong" },
 		}
 		fmt.Println(code, kind)

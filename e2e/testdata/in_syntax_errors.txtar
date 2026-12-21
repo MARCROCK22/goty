@@ -18,8 +18,8 @@ func a(n int, list []int) {
 -- want/stderr --
 # example.com/m
 ./m.gty:4:11: syntax error: expected range clause (to loop over values, use for i, x := range)
-./m.gty:5:10: syntax error: the list after in is empty
-./m.gty:6:13: syntax error: missing ',' in list
-./m.gty:7:10: syntax error: expected list, map, slice or array after in, found newline
+./m.gty:5:10: syntax error: a list after in is not Go: write a slice, as in x in []int{1, 2}
+./m.gty:6:10: syntax error: a list after in is not Go: write a slice, as in x in []int{1, 2}
+./m.gty:7:10: syntax error: expected map, slice or array after in, found newline
 ./m.gty:8:8: syntax error: unexpected comma; expecting ]
 ./m.gty:9:3: syntax error: expected '}', found 'EOF'

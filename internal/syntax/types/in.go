@@ -1,14 +1,12 @@
 package types
 
 import (
-	"go/token"
-
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 )
 
-// This file type-checks x in ys, which asks whether a value is one of others: those of a
-// list, the keys of a map, or the elements of a slice or an array.
+// This file type-checks x in ys, which asks whether a value is one of others: the keys of a
+// map, or the elements of a slice or an array.
 
 // leftOfIn is how the errors call the left operand of "in".
 const leftOfIn = "the left operand of in"
@@ -17,59 +15,13 @@ const leftOfIn = "the left operand of in"
 func (check *Checker) inExpr(x *operand, e *ast.InExpr) {
 	check.expr(nil, x, e.X)
 	check.hasCallOrRecv = true // it is never a constant
-	if list, ok := e.Y.(*ast.ListExpr); ok {
-		check.inList(x, list)
-	} else {
-		check.inValue(x, e)
-	}
+	check.inValue(x, e)
 	if !x.isValid() {
 		return
 	}
 	x.mode_ = value
 	x.typ_ = Typ[UntypedBool]
 	x.val = nil
-}
-
-// inList checks that x can be compared with each of the values of list. Otherwise, x
-// becomes invalid.
-func (check *Checker) inList(x *operand, list *ast.ListExpr) {
-	values := make([]operand, len(list.Elts))
-	for i, e := range list.Elts {
-		check.expr(nil, &values[i], e)
-	}
-	// An untyped x takes the type of the first one that has a type. An interface can have any.
-	for i := range values {
-		if v := &values[i]; x.isValid() && isUntyped(x.typ()) && v.isValid() && isTyped(v.typ()) && !isNonTypeParamInterface(v.typ()) {
-			y := *v
-			if check.matchTypes(x, &y); !x.isValid() {
-				return
-			}
-		}
-	}
-	if !x.isNil() || check.openExprOf(x.expr) != nil {
-		check.assignment(x, nil, leftOfIn)
-	}
-	valid := x.isValid()
-	for i := range values {
-		v := &values[i]
-		if !x.isValid() || !v.isValid() {
-			valid = false
-			continue
-		}
-		res := *x
-		if check.matchTypes(&res, v); res.isValid() {
-			check.comparison(&res, v, token.EQL, false)
-		}
-		if !res.isValid() {
-			valid = false
-			if !Comparable(x.typ()) {
-				break // it would be the same error
-			}
-		}
-	}
-	if !valid {
-		x.invalidate()
-	}
 }
 
 // Elements returns the type of what "in" looks for in a value of type t, the keys of a map or
@@ -111,7 +63,7 @@ func (check *Checker) inValue(x *operand, e *ast.InExpr) {
 	case isTypeParam(y.typ()):
 		check.errorf(&y, UndefinedOp, "cannot use in with %s: the types that it can be do not have the same map, slice or array under them", &y)
 	default:
-		check.errorf(&y, UndefinedOp, "cannot use in with %s: it is not a list, a map, a slice or an array", &y)
+		check.errorf(&y, UndefinedOp, "cannot use in with %s: it is not a map, a slice or an array", &y)
 	}
 	if elem == nil {
 		x.invalidate()
@@ -146,10 +98,6 @@ func (check *Checker) lacksRange(s *ast.ForStmt) bool {
 		return false
 	}
 	check.errorf(x, UndeclaredName, "undefined: %s (to loop over values, use for _, %s := range)", x.Name, x.Name)
-	if list, ok := in.Y.(*ast.ListExpr); ok {
-		check.use(list.Elts...)
-	} else {
-		check.use(in.Y)
-	}
+	check.use(in.Y)
 	return true
 }

@@ -331,7 +331,7 @@ func (a *assertion) check(e ast.Expr, want bool) {
 			}
 		}
 		before := a.capture(func() { c, shown = a.failure(o, holding, later) })
-		if o.value == nil && !o.want {
+		if !o.want {
 			holding = append(holding, o.e)
 		}
 		for i := range shown {
@@ -349,9 +349,6 @@ func (a *assertion) check(e ast.Expr, want bool) {
 			c = slices.Concat(gen("(", a.offset(o.e.Pos())), c, gen(")", a.offset(o.e.End())))
 		}
 		at := o.e.Pos()
-		if o.value != nil && i > 0 && claims[i-1].e == o.e {
-			at = o.value.Pos()
-		}
 		if len(before) > 0 && i > 0 {
 			a.gen("if ", at)
 			a.add(conds)
@@ -389,22 +386,14 @@ func (a *assertion) isBareBool(e ast.Expr) bool {
 	return ok && a.types.Info.Uses[id].Parent() == types.Universe
 }
 
-// A claim is one of the conditions of an || operation: e, which has to be want. If e is an
-// "in" with a list that has to be true, there is one for each value of it.
+// A claim is one of the conditions of an || operation: e, which has to be want.
 type claim struct {
-	e     ast.Expr
-	want  bool
-	value ast.Expr // the one that e is compared with; or nil
+	e    ast.Expr
+	want bool
 }
 
 // claimChanges is canChange for what o evaluates.
-func (a *assertion) claimChanges(o claim) bool {
-	if o.value == nil {
-		return a.canChange(o.e)
-	}
-	in := o.e.(*ast.InExpr)
-	return a.canChange(o.value) || o.value == in.Y.(*ast.ListExpr).Elts[0] && a.canChange(in.X)
-}
+func (a *assertion) claimChanges(o claim) bool { return a.canChange(o.e) }
 
 // claims returns the conditions, one of which has to hold for e to be want.
 func (a *assertion) claims(e ast.Expr, want bool) []claim {
@@ -417,16 +406,8 @@ func (a *assertion) claims(e ast.Expr, want bool) []claim {
 		if (x.Op == token.LOR && want || x.Op == token.LAND && !want) && !a.binds(x) {
 			return append(a.claims(x.X, want), a.claims(x.Y, want)...)
 		}
-	case *ast.InExpr:
-		if list, ok := x.Y.(*ast.ListExpr); ok && want {
-			var all []claim
-			for _, y := range list.Elts {
-				all = append(all, claim{x, true, y})
-			}
-			return all
-		}
 	}
-	return []claim{{e, want, nil}}
+	return []claim{{e, want}}
 }
 
 // opposite has the operators of the comparisons that are true when others are false.
@@ -523,9 +504,6 @@ func (a *assertion) messageChanges() bool {
 // must run before. The conditions of before hold there, and the code is empty if they say
 // that too. later tells whether something can change the values before the test shows them.
 func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, values []shownValue) {
-	if o.value != nil {
-		return a.isOther(o.e.(*ast.InExpr), o.value, later)
-	}
 	e := ast.Unparen(o.e)
 	a.comments(e.Pos())
 	a.done = e.End()
@@ -600,62 +578,9 @@ func (a *assertion) failure(o claim, before []ast.Expr, later bool) (c code, val
 	return slices.Concat(gen("!(", a.offset(e.Pos())), c, gen(")", a.offset(e.End()))), values
 }
 
-// isOther returns the code for a comparison that is true if the left operand of e, an "in", is
-// not y, a value of its list, and the values to show then. It writes the statements that must
-// run before. The first one evaluates the operand.
-func (a *assertion) isOther(e *ast.InExpr, y ast.Expr, later bool) (code, []shownValue) {
-	list := e.Y.(*ast.ListExpr)
-	comparison := &ast.BinaryExpr{X: e.X, Op: token.EQL, Y: y}
-	var values []shownValue
-	isFirst := y == list.Elts[0]
-	if isFirst {
-		a.comments(e.Pos())
-		a.done = e.X.End()
-		values = a.leftOfIn(e, list, later || a.canChange(y))
-		a.compared(comparison, values, false)
-	}
-	a.comments(y.Pos())
-	a.done = y.End()
-	codes, more := a.operands([]ast.Expr{y}, 0, later)
-	a.compared(comparison, more, false)
-	x := a.evaluated[e.X]
-	if !isFirst {
-		x = x.repeat()
-	}
-	return slices.Concat(a.inHeader(e.X, a.leftOf(e.X, x, y)), gen(" != ", a.offset(y.Pos())), a.inHeader(y, a.inComparison(y, codes[0]))), append(values, more...)
-}
-
-// leftOfIn evaluates the left operand of e, and returns the value to show.
-func (a *assertion) leftOfIn(e *ast.InExpr, list *ast.ListExpr, later bool) []shownValue {
-	early := 0
-	if a.runs(e.X) {
-		early = 1
-	}
-	codes, values := a.operands([]ast.Expr{e.X}, early, later)
-	if !a.isShown(e.X) && !isName(codes[0]) && a.keepsLeft(e, list) {
-		codes[0] = a.keep(e.X, codes[0], "in", adviceForIn)
-	}
-	a.use(e.X, codes[0])
-	return values
-}
-
 // isIn returns the code for the condition that is true when e is not want, and the values to
-// show then. If it is a list, e must not be true. It writes the statements that must run before.
+// show then. It writes the statements that must run before.
 func (a *assertion) isIn(e *ast.InExpr, want, later bool) (c code, values []shownValue) {
-	list, isList := e.Y.(*ast.ListExpr)
-	if isList {
-		values = a.leftOfIn(e, list, later || slices.ContainsFunc(list.Elts, a.canChange))
-		if !slices.ContainsFunc(list.Elts, a.runs) {
-			codes, more := a.operands(list.Elts, 0, later)
-			for i, y := range list.Elts {
-				a.use(y, codes[i])
-			}
-			values = append(values, more...)
-		}
-		a.compared(&ast.BinaryExpr{X: e.X, Y: list.Elts[0]}, values, true)
-		c, _ = a.inList(e, list)
-		return c, values
-	}
 	early := 0
 	if a.isLeftEarly(e) {
 		early = 1
@@ -715,14 +640,7 @@ func (a *assertion) firstOperands(e ast.Expr, later bool) []shownValue {
 		case *ast.IsExpr:
 			return operands(x.X)
 		case *ast.InExpr:
-			list, ok := x.Y.(*ast.ListExpr)
-			if !ok {
-				return operands(x.X, x.Y)
-			}
-			later = later || slices.ContainsFunc(list.Elts, a.canChange)
-			values := operands(x.X)
-			a.compared(&ast.BinaryExpr{X: x.X, Y: list.Elts[0]}, values, false)
-			return values
+			return operands(x.X, x.Y)
 		}
 		return nil
 	}
