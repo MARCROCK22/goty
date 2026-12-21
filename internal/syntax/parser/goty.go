@@ -459,9 +459,10 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 //
 // Before a selector, x can be any operand.
 //
-// The expression is the context. It begins with a name, a literal, "func", "if" or
-// "match", so that anything else after the "?" goes on with the expression that
-// the call is in, as after any operand: f()?.x, f()? + 1, f()?[i], f()? is Shape.Circle.
+// The expression is the context. It begins with a name, a literal, "func", "if",
+// "match" or the parameters of a lambda, so that anything else after the "?" goes on
+// with the expression that the call is in, as after any operand: f()?.x, f()? + 1,
+// f()?[i], f()?(x), f()? is Shape.Circle.
 //
 // What begins with "func" is a function literal. The conversion func() string(x)
 // cannot be there, because go/printer writes it as (func() string)(x), which would go
@@ -480,7 +481,8 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 			p.error(t.Question, "? must come after a function call, or before a selector")
 		}
 	}
-	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() || p.isKeyword("match") {
+	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() || p.isKeyword("match") ||
+		p.tok == token.LPAREN && p.startsLambda() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")

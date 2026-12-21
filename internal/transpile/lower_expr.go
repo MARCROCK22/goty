@@ -418,6 +418,9 @@ type sink struct {
 	typ types.Type
 	// zeroed tells that the place is a variable that has its zero value.
 	zeroed bool
+	// lambda, if it is not nil, writes the statements for a value that is a lambda,
+	// in place of use, and reports whether it could.
+	lambda func(*ast.LambdaExpr) bool
 }
 
 // branching returns e, without parentheses, if it is an expression that has its
@@ -462,6 +465,9 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 	}
 	if x := ast.Unparen(e); l.storesChain(x, to) {
 		l.storeChain(x, to)
+		return
+	}
+	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {
 		return
 	}
 	to.use(e, l.expr(e))

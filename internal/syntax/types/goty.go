@@ -446,9 +446,61 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	}
 
 	if e.Context != nil {
-		var y operand
-		check.expr(nil, &y, e.Context)
+		check.tryContext(e.Context)
+	}
+}
+
+// tryContext type-checks the context of a "?": a string to put before the error, or
+// a function that takes the error and returns the one that the function around
+// returns. A lambda that does not say its types takes them from there.
+func (check *Checker) tryContext(e ast.Expr) {
+	var y operand
+	check.expr(nil, &y, e)
+	if info := check.openExprOf(e); info != nil && info.hasLambdas(check) {
+		param := NewParam(nopos, nil, "", universeError)
+		result := NewParam(nopos, nil, "", universeError)
+		check.assignment(&y, NewSignatureType(nil, nil, nil, NewTuple(param), NewTuple(result), false), "the context of ?")
+		check.nilWrappers(info)
+		return
+	}
+	if !y.isValid() {
+		return
+	}
+	u, _ := commonUnder(y.typ(), nil)
+	sig, _ := u.(*Signature)
+	if sig == nil {
 		check.assignment(&y, Typ[String], "the context of ?")
+		return
+	}
+	if sig.params.Len() != 1 || sig.variadic || sig.results.Len() != 1 {
+		check.errorf(&y, WrongArgCount, "cannot use %s as the context of ?: a function there must have one parameter, for the error, and one result, the error to return", &y)
+		return
+	}
+	err := operand{mode_: value, typ_: universeError}
+	if ok, _ := err.assignableTo(check, sig.params.vars[0].typ, nil); !ok {
+		check.errorf(&y, IncompatibleAssign, "cannot use %s as the context of ?: an error cannot be assigned to its parameter, of type %s", &y, sig.params.vars[0].typ)
+		return
+	}
+	result := operand{mode_: value, typ_: sig.results.vars[0].typ}
+	if ok, _ := result.assignableTo(check, universeError, nil); !ok {
+		check.errorf(&y, IncompatibleAssign, "cannot use %s as the context of ?: its result, of type %s, is not an error", &y, sig.results.vars[0].typ)
+		return
+	}
+	if info := check.openExprOf(e); info != nil && info.hasBranches() {
+		check.nilWrappers(info)
+	}
+}
+
+// nilWrappers reports an error for each branch of info, the context of a "?", that is
+// nil: the function would be called.
+func (check *Checker) nilWrappers(info *openExpr) {
+	if !info.hasBranches() {
+		return
+	}
+	for _, v := range info.leaves(check, nil) {
+		if v.isNil() {
+			check.error(v, InvalidCall, "the function after ? cannot be nil: it is called when there is an error")
+		}
 	}
 }
 
