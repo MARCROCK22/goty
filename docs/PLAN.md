@@ -514,7 +514,7 @@ desc := match v {
 33. [x] **`?` with a function** (issue #93, PR #99).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
 35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
-36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103).
+36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103, PR #104).
 
 ## Out of the plan
 
