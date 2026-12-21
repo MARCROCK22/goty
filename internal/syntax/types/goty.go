@@ -456,10 +456,11 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 func (check *Checker) tryContext(e ast.Expr) {
 	var y operand
 	check.expr(nil, &y, e)
-	if info := check.openExprOf(e); info != nil && info.hasLambdas(check) {
-		param := NewParam(nopos, nil, "", universeError)
-		result := NewParam(nopos, nil, "", universeError)
-		check.assignment(&y, NewSignatureType(nil, nil, nil, NewTuple(param), NewTuple(result), false), "the context of ?")
+	wrapper := NewSignatureType(nil, nil, nil, NewTuple(NewParam(nopos, nil, "", universeError)), NewTuple(NewParam(nopos, nil, "", universeError)), false)
+	// Branches with that type take it, without the names of their parameters, as if
+	// some of them were lambdas without types: those that goty fmt writes change nothing.
+	if info := check.openExprOf(e); info != nil && (info.hasLambdas(check) || info.hasBranches() && y.isValid() && Identical(y.typ(), wrapper)) {
+		check.assignment(&y, wrapper, "the context of ?")
 		check.nilWrappers(info)
 		return
 	}

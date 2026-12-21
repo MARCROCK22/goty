@@ -34,6 +34,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.
+- [wrap](errors/wrap/main.gty): a function after the `?`, which gives the error to return.
 
 ## `errdefer` to undo after an error
 
