@@ -111,6 +111,8 @@ func TestEnumAttributeErrors(t *testing.T) {
 		{`@[flag] enum E { A, B }; func f(e E) int { return match e { E.A => 1, E.B => 2 } }`, `1:51: match is not exhaustive: missing _, since a value of E can have several flags`},
 		{`@[flag] enum E { A, B }; func f(e E) int { return match e { E.A => 1, E.B => 2, E.A | E.B => 3, _ => 4 } }`, ``},
 		{`@[flag] enum E { A, B }; enum O { S(e E), N }; func f(o O) int { return match o { O.S(E.A) => 1, O.S(E.B) => 2, O.N => 3 } }`, `1:73: match is not exhaustive: missing O.S(_)`},
+		{`@[flag] enum E { A, B }; func f(e E, b bool) int { return match (e, b) { (E.A, _) => 1, (E.B, _) => 2 } }`, `1:59: match is not exhaustive: missing (_, _), since a value of E can have several flags`},
+		{`@[flag] enum E { A, B }; func f(e E, b bool) int { return match (e, b) { (_, true) => 1 } }`, `1:59: match is not exhaustive: missing (_, false)`},
 		{`@[flag] enum E { A, B }; func f(e E) bool { return e is E.A || e.Has(E.A) || e.Has(flags: E.B) }`, ``},
 	} {
 		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")

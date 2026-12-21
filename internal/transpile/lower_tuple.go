@@ -156,20 +156,30 @@ func (m *matcher) testsEnum() bool {
 }
 
 // tupleRows returns the rows of the arm a of a match on several values. If a pattern
-// has all the values, it is the only one.
+// has all the values, as _ alone, it is the only one. A pattern with an error has no
+// row, in an Editor translation: if the arm has no other, its only row is never.
 func (m *matcher) tupleRows(a *matchArm) []*row {
 	var rows []*row
 	for i, p := range a.Patterns {
+		known := a.patterns[i]
+		t, ok := p.(*ast.TupleExpr)
+		if known != nil && (known.Kind == types.AnyPattern || known.Kind == types.VarPattern) {
+			return []*row{{arm: a}}
+		}
+		if !ok || known == nil || len(t.Elts) != len(m.places) {
+			continue
+		}
 		r := &row{arm: a}
-		if t, ok := p.(*ast.TupleExpr); ok && a.patterns[i] != nil && len(t.Elts) == len(m.places) {
-			for k, elt := range t.Elts {
-				r.add(elt, m.l.types.Info.Patterns[elt], m.places[k])
-			}
+		for k, elt := range t.Elts {
+			r.add(elt, m.l.types.Info.Patterns[elt], m.places[k])
 		}
 		if a.all && len(r.tests) == 0 {
 			return []*row{r}
 		}
 		rows = append(rows, r)
+	}
+	if len(rows) == 0 {
+		return []*row{{arm: a, never: true}}
 	}
 	return rows
 }
@@ -244,7 +254,14 @@ func (m *matcher) tupleSequence(rows map[*matchArm][]*row, covered bool) {
 		m.useTypes(a)
 		// An arm that tests nothing and is not the last one has a guard, and its
 		// variables are in the header of its if statement, or in a block: see armIf.
-		m.armIf(rows[a], last)
+		if rs := rows[a]; rs[0].never && !last {
+			// Its patterns have errors: the arms after it are not unreachable.
+			l.gen("if "+l.builtin("false", a.Pos())+" { ", a.Pos())
+			m.armIf(rs, false)
+			l.gen(" }", a.End())
+		} else {
+			m.armIf(rs, last)
+		}
 		l.gen("; ", a.End())
 		pos = a.End()
 	}

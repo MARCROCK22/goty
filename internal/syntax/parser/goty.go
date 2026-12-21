@@ -562,10 +562,12 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 		x.X = p.parseRhs()
 	}
 	if p.tok != token.LBRACE {
-		if _, ok := x.X.(*ast.TupleExpr); ok {
-			p.errorExpected(p.pos, "'{' after the values to match")
-		} else if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
+		if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
 			p.badName(x.Match, "match") // a call, as in Go
+		} else if t, ok := x.X.(*ast.TupleExpr); ok && t.Lparen == x.Match+token.Pos(len("match")) {
+			p.badName(x.Match, "match") // a call with several arguments
+		} else if ok {
+			p.errorExpected(p.pos, "'{' after the values to match")
 		} else {
 			p.errorExpected(p.pos, "'{' after the value to match")
 		}

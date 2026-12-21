@@ -921,7 +921,27 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	if check.Missing != nil {
 		check.Missing[e] = patterns
 	}
-	check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s", strings.Join(missing, ", "))
+	check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s%s", strings.Join(missing, ", "), m.flagReason(xs, found))
+}
+
+// flagReason returns why a pattern of a match on several values is missing, if it is
+// because a value of an enum of flags can have several: some arms have its variants,
+// and what is missing has any value there.
+func (m *matcher) flagReason(xs []*subject, found [][]*values) string {
+	if m.tuple == nil {
+		return ""
+	}
+	for i, x := range xs {
+		if x.enum == nil || !x.enum.flag {
+			continue
+		}
+		tested := slices.ContainsFunc(m.seen, func(v *values) bool { return i < len(v.data) && !v.data[i].any() })
+		lacks := slices.ContainsFunc(found, func(row []*values) bool { return row[i].any() })
+		if tested && lacks {
+			return m.check.sprintf(", since a value of %s can have several flags", x.enum.obj.name)
+		}
+	}
+	return ""
 }
 
 // A search looks for the values that no pattern has.

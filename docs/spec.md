@@ -1664,7 +1664,8 @@ light := match (color, blinking) {
   order: any of the patterns of a match, with the types of their variables as the data of a
   variant have them, so that `(w, h float64)` is for both. `_` alone is for any values. A
   name alone is an error: there is no value with all of them.
-- The values are evaluated once, from left to right, before the patterns.
+- The values are evaluated once, before the patterns, in the [order](#order) of Go: as in
+  `a, b := x, f()`, a variable can be read after a call that changes it.
 - goty looks at the combinations of the values to know whether the match is exhaustive, as it
   does with the data of a variant: after `(Color.Red, _)` and `(Color.Yellow, true)`, what is
   missing is `(Color.Yellow, false)` and `(Color.Green, _)`. A combination that no arm has when

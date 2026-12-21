@@ -126,6 +126,7 @@ type row struct {
 	arm   *matchArm
 	tests []test
 	vars  []patternVar
+	never bool // all the patterns of the arm have errors, in an Editor translation
 }
 
 // A patternVar is a variable of a pattern, and the place of its value.

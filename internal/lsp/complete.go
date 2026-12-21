@@ -322,6 +322,9 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 				}
 			case *ast.ParenExpr: // the name of a variable, or its type
 				if at > p.Pos() && at <= p.End() {
+					if _, isVar := p.X.(*ast.PatternVar); values != nil && !isVar && (at <= p.Rparen || !p.Rparen.IsValid()) {
+						return place.enterTuple([]ast.Expr{p.X}, values, src, info, at) // that of the first value, before the comma
+					}
 					return false
 				}
 			}

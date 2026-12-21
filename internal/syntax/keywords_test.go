@@ -122,6 +122,8 @@ func TestKeywordNameErrors(t *testing.T) {
 		{"func f() {\n\ta.\n\tmatch b { _ => 1 }\n}", "4:2: expected selector or type assertion, found 'match', a keyword of goty"},
 		{"func f() {\n\tassert(t, a == b)\n}", "3:10: expected ')', found ','"},
 		{"func f() {\n\tmatch(a)\n}", "3:2: match is a keyword of goty, so it cannot be a name"},
+		{"func f() {\n\tprintln(match(a, b))\n}", "3:10: match is a keyword of goty, so it cannot be a name"},
+		{"func f() {\n\tprintln(match (a, b))\n}", "3:22: expected '{' after the values to match, found ')'"},
 		{"import \"x/match\"\n\nvar a = match(1)", "4:9: match is a keyword of goty, so it cannot be a name"}, // a package is not called
 		{"import \"x/match\"\n\nvar a = match.F(1)", "4:9: match is a keyword of goty, so it cannot be a name: import the package with another one"},
 		{"import \"x/in-progress\"\n\nvar in = progress.X", "4:5: in is a keyword of goty, so it cannot be a name"},

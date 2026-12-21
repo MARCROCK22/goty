@@ -85,7 +85,18 @@ func TestGoplsTuplePatterns(t *testing.T) {
 	check("\t\t(State.|, )\n", "Idle: Idle", "Running: Running(${1:speed})", "Done: Done")
 	s.edit(name, "\t\t(State., )\n", "\t\t(State.Done, E)\n")
 	check("\t\t(State.Done, E|)\n", "Event.Start: Event.Start")
-	s.edit(name, "\t\t(_, Event.Stop) => s\n\t\t(State.Done, E)\n", "\t\t(_, _) => s\n")
+	// Before a comma, a pattern in parentheses is for the first value.
+	s.edit(name, "\t\t(State.Done, E)\n", "\t\t(Sta)\n")
+	check("\t\t(Sta|)\n", "State.Idle: State.Idle", "State.Running: State.Running(${1:speed})", "State.Done: State.Done")
+	s.edit(name, "\t\t(Sta)\n", "\t\t(State.) => s\n")
+	check("\t\t(State.|) => s\n", "Idle: Idle", "Running: Running(${1:speed})", "Done: Done")
+	s.edit(name, "\t\t(_, Event.Stop) => s\n\t\t(State.) => s\n", "\t\t(_, _) => s\n")
+	s.wait(name)
+
+	// An arm whose pattern has an error does not make the others unreachable.
+	s.edit(name, "(State.Running, Event.Stop) =>", "(State.Running, Event.Stop, 1) =>")
+	s.wait(name, "x.gty:13:(State.Running, Event.Stop, 1): (State.Running, Event.Stop, 1) has 3 patterns, but the match has 2 values")
+	s.edit(name, "(State.Running, Event.Stop, 1) =>", "(State.Running, Event.Stop) =>")
 	s.wait(name)
 
 	// Errors, once each.
