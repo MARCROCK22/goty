@@ -2606,15 +2606,16 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
   compilation: it gives `%!d(string=hi)`. `go vet`, which `go test` runs, and the editor
   do say it. The position in the message of `go vet` can be another one in the string,
   or have the line where a string of several begins.
-- The format `w` is for errors that the error of `errors.New` wraps, as `%w` in
-  `fmt.Errorf`: `errors.New($"read {path}: {err:w}")`, which `errors.Is` and `errors.As`
-  look into. The string has to be the whole argument of the call, which cannot be that of a
-  `go` or `defer` statement, and the value has to be assignable to `error`. The format is
-  `w` alone, without flags, width or precision. The call is then one of `fmt.Errorf`, as
-  the translation below says.
+- The format `w` is for errors that the error of `errors.New` or `fmt.Errorf` wraps, as
+  `%w` in `fmt.Errorf`: `errors.New($"read {path}: {err:w}")`, which `errors.Is` and
+  `errors.As` look into. The string has to be the whole argument of the call, which cannot
+  be that of a `go` or `defer` statement, and the value has to be assignable to `error`.
+  The format is `w` alone, without flags, width or precision. The call is then one of
+  `fmt.Errorf` with the format, as the translation below says.
 
-A string with values is not a format: in `t.Errorf($"got {x}")`, a `%` in `x` would be a
-verb, and `go vet` says so. It is `t.Error($"got {x}")`.
+A string with values that is the format of a function of `fmt`, `log` or `testing`, with
+nothing after it, is its text: `t.Errorf($"got {x}")` writes what `t.Error($"got {x}")`
+does, and a `%` in `x` is not a verb.
 
 ### Translation
 
@@ -2661,14 +2662,31 @@ return fmt.Errorf("read %v: %w", path, err)
 | `errors.New` | `fmt.Errorf`, which gives the same error if it wraps none |
 | `log.Print`, `log.Println`, and also `Fatal`, `Fatalln`, `Panic` and `Panicln`, of package `log` or of a `*log.Logger` | `log.Printf`, `log.Fatalf`, `log.Panicf` |
 
+A function that takes a format gets that of the string, and its values:
+
+```go
+t.Errorf($"got {x}, want {want}")
+return fmt.Errorf($"read {path}: {err:w}")
+```
+```go
+t.Errorf("got %v, want %v", x, want)
+return fmt.Errorf("read %v: %w", path, err)
+```
+
+Those are `fmt.Printf`, `Sprintf`, `Fprintf`, `Appendf` and `Errorf`; `log.Printf`, `Fatalf`
+and `Panicf`, also of a `*log.Logger`; and `Errorf`, `Fatalf`, `Logf` and `Skipf` of package
+`testing`.
+
 It is not so in a `go` or `defer` statement, which puts the values in the string when it
 runs, and prints it later: `defer fmt.Println($"{n}")` is
-`defer fmt.Println(fmt.Sprintf("%v", n))`. Nor with a method of a type that has a
-`*log.Logger` inside and its own method with the other name, nor with the functions of
-package `testing`, which add a line break. With a dot import of `fmt`, `Println($"{n}")` is
-`Printf("%v\n", n)`, but `fmt.Printf("%v\n", n)` where `Printf` is something else, such as
-a variable, and the file imports `fmt` with its name too. A file of `goty export` that no
-longer needs package `errors`, or a dot import, does not import it.
+`defer fmt.Println(fmt.Sprintf("%v", n))`, and `defer t.Logf($"{n}")` is
+`defer t.Logf("%s", fmt.Sprintf("%v", n))`; `errdefer` too. Nor with a method of a type
+that has a `*log.Logger` inside and its own method with the other name, nor with `Error`,
+`Log` and the like of package `testing`, which add a line break. With a dot import of
+`fmt`, `Println($"{n}")` is `Printf("%v\n", n)`, but `fmt.Printf("%v\n", n)` where `Printf`
+is something else, such as a variable, and the file imports `fmt` with its name too. A
+file of `goty export` that no longer needs package `errors`, or a dot import, does not
+import it.
 
 What is printed is the same. A log whose output is `io.Discard` does not format what it
 gets, so the methods `String`, `Error` and `Format` of the values are not called then.
@@ -2718,6 +2736,8 @@ they format have the same action, which calls the one that does it with a string
 | `fmt.Errorf("read %s: %w", path, err)` | `errors.New($"read {path}: {err:w}")` |
 | `log.Printf("took %v", d)`, also `Fatalf`, `Panicf` and those of a `log.Logger` | `log.Print($"took {d}")` |
 | `t.Errorf("got %v, want %v", got, want)`, also `Fatalf`, `Logf` and `Skipf` | `t.Error($"got {got}, want {want}")` |
+| `fmt.Printf($"{name} has {n}\n")`, and the others with a string with values as the format | `fmt.Println($"{name} has {n}")` |
+| `fmt.Errorf($"read {path}: {err:w}")` | `errors.New($"read {path}: {err:w}")` |
 
 They write the same, with one exception: in a test, if the last value ends in a line break,
 there is an empty line after it. `%w` becomes `{err:w}` only in a call of `fmt.Errorf`, and
@@ -2725,9 +2745,10 @@ without flags. There is no action in a `defer` or `go` statement, where the valu
 their format before the call. It changes the imports if they have to.
 
 The editor can do it with all the calls of a `.gty` file when it saves it, as VS Code does:
-goty-lsp has an action of the kind `source.convertToString` for that. It leaves a call where
-one string would be in another, as in `fmt.Printf("%s\n", fmt.Sprintf("%d", n))`: there it
-converts the one inside. `goty fmt` does not change any of them.
+goty-lsp has an action of the kind `source.convertToString` for that. It converts the calls
+in another one too, also those in a string, and then that one:
+`fmt.Printf("%s: %v\n", fmt.Sprintf("%d", n), errors.New($"no {x}"))` is
+`fmt.Println($"{$"{n}"}: {errors.New($"no {x}")}")`. `goty fmt` does not change any of them.
 
 ## `assert`: what has to be true in a test
 

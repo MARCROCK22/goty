@@ -207,6 +207,9 @@ fmt.Println($"hello {name}, you are {age:3d} years old")
 - `errors.New($"read {path}: {err:w}")` wraps `err`: the call is one of `fmt.Errorf`, and the
   format `w` is only there. `fmt.Println($"...")` and the other functions of `fmt` and `log`
   that print a string are those that take a format, which do the same (milestone 37).
+- A string that is the format of a function of `fmt`, `log` or `testing` is its text, and
+  `fmt.Errorf($"...")` can wrap errors too. The editor converts those calls into the ones
+  without a format when it saves, and the calls in another one too (milestone 38).
 
 ### Examples
 
@@ -519,6 +522,7 @@ desc := match v {
 35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
 36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103, PR #104).
 37. [x] **Strings for the functions with a format** (issue #105, PR #106).
+38. [ ] **A string as the format of the functions with one** (issue #107).
 
 ## Out of the plan
 
@@ -1053,3 +1057,14 @@ desc := match v {
   `Panic` and `Panicln` of `log` and of a `*log.Logger` (milestone 37). Those of `testing` stay,
   as they add a line break. The editor keeps the calls of the source, for what it shows of them,
   with `%v` for `w`, and `goty export` does without the import of `errors` if nothing else uses it.
+- 2026-12-21: the user saw that saving left `fmt.Printf("...: %v\n", errors.New($"asd {err:w}"))`
+  as it was, because a string would be in another one, and that `fmt.Errorf($"asdasd:
+  {err:w}")` was an error. The user chose that saving converts every call, also those with a
+  string inside, and the calls in them first; and that a string that is the only text of a
+  function that takes a format, of `fmt`, `log` or `testing`, is that text: the translation
+  gives the function the format of the string and its values, and `w` is for `fmt.Errorf` as
+  for `errors.New`. Saving changes those calls into the ones without a format:
+  `fmt.Errorf($"...")` into `errors.New($"...")`, `fmt.Printf($"...\n")` into
+  `fmt.Println($"...")` (milestone 38). In a `go`, `defer` or `errdefer` statement the format
+  is `"%s"`, and the string gets its values there. So does the editor, as `go vet` would see a
+  format that is not a constant, and a `%` in a value is no longer a verb.

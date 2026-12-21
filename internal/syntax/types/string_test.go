@@ -96,15 +96,22 @@ func TestStringWrap(t *testing.T) {
 		{`go func() { _ = errors.New($"{err:w}") }()`, ``},
 		{`defer f(errors.New($"{err:w}"))`, ``},
 		{`_ = errors.New($"{if c { err } else { nil }:w}")`, ``},
+		{`_ = fmt.Errorf($"read: {err:w}")`, ``},
+		{`_ = fmt.Errorf(format: ($"{err:w}"))`, ``},
 
-		{`_ = $"{err:w}"`, `1:12: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`f($"{err:w}")`, `1:10: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`_ = errors.New($"{err:w}" + "")`, `1:23: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`_ = errors.New($"{$"{err:w}"}")`, `1:26: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`_ = other.New($"{err:w}")`, `1:22: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`g := errors.New; _ = g($"{err:w}")`, `1:31: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
-		{`defer errors.New($"{err:w}")`, `1:25: the format w is not for errors.New in a go or defer statement, which stays as it is`},
-		{`go errors.New($"{err:w}")`, `1:22: the format w is not for errors.New in a go or defer statement, which stays as it is`},
+		{`_ = $"{err:w}"`, `1:12: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`f($"{err:w}")`, `1:10: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`_ = errors.New($"{err:w}" + "")`, `1:23: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`_ = errors.New($"{$"{err:w}"}")`, `1:26: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`_ = other.New($"{err:w}")`, `1:22: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`g := errors.New; _ = g($"{err:w}")`, `1:31: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`_ = fmt.Errorf($"{err:w}", 1)`, `1:23: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`_ = fmt.Errorf("%w", $"{err:w}")`, `1:29: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`fmt.Printf($"{err:w}")`, `1:19: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`},
+		{`defer fmt.Errorf($"{err:w}")`, `1:25: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs`},
+		{`_ = fmt.Errorf($"{s:w}")`, `1:19: cannot use s (variable of type string) as error value in a string, with the format w: string does not implement error (missing method Error)`},
+		{`defer errors.New($"{err:w}")`, `1:25: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs`},
+		{`go errors.New($"{err:w}")`, `1:22: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs`},
 		{`_ = errors.New($"{1:w} {s:w} {my{}:w}")`, `1:19: cannot use 1 (constant of type int) as error value in a string, with the format w: int does not implement error (missing method Error); 1:25: cannot use s (variable of type string) as error value in a string, with the format w: string does not implement error (missing method Error); 1:31: cannot use my{} (value of struct type my) as error value in a string, with the format w: my does not implement error (method Error has pointer receiver)`},
 		{`_ = errors.New($"{nope:w}")`, `1:19: undefined: nope`},
 	} {
@@ -114,13 +121,13 @@ func TestStringWrap(t *testing.T) {
 		}
 	}
 	_, errs := checkWrap(t, "func _() (err error) {\n//line f:1:1\nerrdefer errors.New($\"{err:w}\")\nreturn nil\n}")
-	if got, want := strings.Join(errs, "; "), `1:28: the format w is not for errors.New in a go or defer statement, which stays as it is`; got != want {
+	if got, want := strings.Join(errs, "; "), `1:28: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs`; got != want {
 		t.Errorf("errdefer:\n\tgot  %s\n\twant %s", got, want)
 	}
 }
 
-// checkWrap type-checks decl with package errors, its functions as names of the
-// file, and another package with a function New.
+// checkWrap type-checks decl with packages errors and fmt, the functions of errors
+// as names of the file, and another package with a function New.
 func checkWrap(t *testing.T, decl string) (checkedFile, []string) {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -147,6 +154,7 @@ func checkWrap(t *testing.T, decl string) (checkedFile, []string) {
 	for path, src := range map[string]string{
 		"errors":      "package errors\nfunc New(text string) error { return nil }",
 		"mine/errors": "package errors\nfunc New(text string) error { return nil }",
+		"fmt":         "package fmt\nfunc Errorf(format string, a ...any) error { return nil }\nfunc Printf(format string, a ...any) {}",
 	} {
 		if _, errs := check(path, src); errs != nil {
 			t.Fatalf("%s: %v", path, errs)
@@ -156,6 +164,7 @@ func checkWrap(t *testing.T, decl string) (checkedFile, []string) {
 import (
 	"errors"
 	. "errors"
+	"fmt"
 	other "mine/errors"
 )
 var (
@@ -166,6 +175,6 @@ var (
 type my struct{}
 func (*my) Error() string { return "" }
 func f(...any) {}
-var _, _, _ = errors.New, New, other.New
+var _, _, _, _ = errors.New, New, other.New, fmt.Errorf
 `+decl)
 }

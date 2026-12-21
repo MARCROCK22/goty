@@ -509,6 +509,28 @@ func TestConvertFormat(t *testing.T) {
 		{"an error with %w", `_ = fmt.Errorf|("no %d: %w", n, error(nil))`, `_ = errors.New($"no {n}: {error(nil):w}")`},
 		{"two errors with %w", `_ = fmt.Errorf|("%w, %v: %w", error(nil), n, nil)`, `_ = errors.New($"{error(nil):w}, {n}: {nil:w}")`},
 		{"%w in an argument of a later call", `defer fmt.Println(fmt.Errorf|("a: %w", error(nil)))`, `defer fmt.Println(errors.New($"a: {error(nil):w}"))`},
+		{"a string in a value", `fmt.Printf("%|v\n", errors.New($"{n}"))`, `fmt.Println($"{errors.New($"{n}")}")`},
+		{"a string as the format", `fmt.Printf|($"{s} has {n}")`, `fmt.Print($"{s} has {n}")`},
+		{"a string with a line", `fmt.Printf|($"{s}\n")`, `fmt.Println($"{s}")`},
+		{"a string without values", `fmt.Printf|($"a\n")`, `fmt.Println($"a")`},
+		{"a string with two line breaks", `fmt.Printf|($"{n}\n\n")`, `fmt.Print($"{n}\n\n")`},
+		{"a string with a backslash and an n", `fmt.Printf|($"{n}\\n")`, `fmt.Print($"{n}\\n")`},
+		{"a raw string", "fmt.Printf|($`{n}\n`)", "fmt.Print($`{n}\n`)"},
+		{"a string with braces", `fmt.Printf|($"{{{n}}}\n")`, `fmt.Println($"{{{n}}}")`},
+		{"a string for Fprintf", `fmt.Fprintf|(w, $"{n}\n")`, `fmt.Fprintln(w, $"{n}")`},
+		{"a string for Appendf", `_ = fmt.Appendf|(nil, $"{n}")`, `_ = fmt.Append(nil, $"{n}")`},
+		{"a string for Sprintf", `s = fmt.Sprintf|($"{n}\n")`, `s = $"{n}\n"`},
+		{"a string for Errorf", `err := fmt.Errorf|($"no {n}"); _ = err`, `err := errors.New($"no {n}"); _ = err`},
+		{"a string for Errorf, with w", `_ = fmt.Errorf|($"a: {error(nil):w}")`, `_ = errors.New($"a: {error(nil):w}")`},
+		{"a string for log", `log.Printf|($"{n}\n")`, `log.Print($"{n}\n")`},
+		{"a string for a logger", `new(log.Logger).Printf|($"{n}")`, `new(log.Logger).Print($"{n}")`},
+		{"a string for testing", `t.Errorf|($"got {n}")`, `t.Error($"got {n}")`},
+		{"a string for testing, with a line", `t.Logf|($"{n}\n")`, `t.Log($"{n}")`},
+		{"a string for testing.TB", `tb.Skipf|($"{n}")`, `tb.Skip($"{n}")`},
+		{"a string in parentheses", `fmt.Printf|(($"{n}"))`, same},
+		{"a string with another value", `fmt.Printf|($"{n}", n)`, same},
+		{"a string for its own Print", `own.Printf|($"{n}")`, same},
+		{"a later call with a string", `defer fmt.Printf|($"{n}")`, same},
 
 		{"%w for what is not an error", `_ = fmt.Errorf|("no %d: %w", n, x)`, same},
 		{"%w with a flag", `_ = fmt.Errorf|("%+w", error(nil))`, same},
@@ -640,7 +662,7 @@ func g(n int) error { return errors.New($"g {n}") }
 `, `func f(n int) string { return $"{n}" }
 `},
 		{"one in another", fmtOnly + `func f(n int) { fmt.Printf("%s %d\n", fmt.Sprintf("%03d", n), n) }
-`, fmtOnly + `func f(n int) { fmt.Printf("%s %d\n", $"{n:03d}", n) }
+`, fmtOnly + `func f(n int) { fmt.Println($"{$"{n:03d}"} {n}") }
 `},
 		{"one in a function in another", fmtOnly + `func f(n int) {
 	fmt.Printf("%v %d\n", func() string {
@@ -683,7 +705,39 @@ func f(n int, err error) error {
 	return errors.New($"{n}: {err:w}, {err:w}")
 }
 `},
-		{"none", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Println($\"{fmt.Sprintf(\"%d\", n)}\") }\n", ""},
+		{"in a string", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Println($\"{fmt.Sprintf(\"%d\", n)}\") }\n",
+			"import \"fmt\"\n\nfunc f(n int) { fmt.Printf(\"a\"); fmt.Println($\"{$\"{n}\"}\") }\n"},
+		{"in another", fmtOnly + `func f(n int, err error) {
+	fmt.Printf("fmt.Errorf(\"asd %%s\", \"asd\"): %v\n", fmt.Errorf("asd %w", err))
+	fmt.Printf("%s\n", fmt.Sprintf("%d: %s", n, fmt.Sprintf("%x", n)))
+	fmt.Printf(` + "`%d %s`" + `, n, fmt.Sprintf(` + "`%x`" + `, n))
+}
+`, `import (
+	"errors"
+	"fmt"
+)
+
+func f(n int, err error) {
+	fmt.Println($"fmt.Errorf(\"asd %s\", \"asd\"): {errors.New($"asd {err:w}")}")
+	fmt.Println($"{$"{n}: {$"{n:x}"}"}")
+	fmt.Print($` + "`{n} {$`{n:x}`}`" + `)
+}
+`},
+		{"strings as the formats", fmtOnly + `func f(n int, err error) error {
+	fmt.Printf($"{fmt.Sprintf("%d", n)}\n")
+	return fmt.Errorf($"n: {err:w}")
+}
+`, `import (
+	"errors"
+	"fmt"
+)
+
+func f(n int, err error) error {
+	fmt.Println($"{$"{n}"}")
+	return errors.New($"n: {err:w}")
+}
+`},
+		{"none", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Printf($\"{n}\", n) }\n", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			convert := func(src string) string {

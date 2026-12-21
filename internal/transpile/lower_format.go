@@ -23,13 +23,26 @@ import (
 //
 //	fmt.Errorf("read %v: %w", path, err)
 //
+// A function that takes a format, of fmt, log or testing, gets the string as its
+// text. The format is that of the string, which can wrap errors in fmt.Errorf:
+//
+//	t.Errorf($"got {x}")
+//
+//	t.Errorf("got %v", x)
+//
 // The string is the last argument of the call, and the only one that the function
-// takes for its text. It is not so in an Editor translation, which keeps the calls
-// of the source, nor in the call of a go or defer statement: that one puts the
-// values in the string when the statement runs, and prints it later. A reference
-// translation only changes the calls of errors.New that wrap errors.
+// takes for its text. Those calls are not so in an Editor translation, which keeps
+// the calls of the source, nor in the call of a go or defer statement: that one puts
+// the values in the string when the statement runs, and prints it later. There, the
+// format of a function that takes one is "%s", and the string comes after it:
+//
+//	defer t.Logf("%s", fmt.Sprintf("got %v", x))
+//
+// A reference translation does that too, and only changes the calls of errors.New
+// and fmt.Errorf that wrap errors.
 
-// A formatFunc is a function, or a method of *log.Logger, that becomes another one.
+// A formatFunc is a function, or a method of *log.Logger or of package testing,
+// that becomes another one, or the one that takes a format, which stays.
 type formatFunc struct {
 	name string // the one that takes a format
 	line bool   // whether the format ends in a line break
@@ -47,6 +60,12 @@ var formatFuncs = map[string]map[string]formatFunc{
 		"Fprintln": {"Fprintf", true, 1},
 		"Append":   {"Appendf", false, 1},
 		"Appendln": {"Appendf", true, 1},
+
+		"Printf":  {"Printf", false, 0},
+		"Sprintf": {"Sprintf", false, 0},
+		"Fprintf": {"Fprintf", false, 1},
+		"Appendf": {"Appendf", false, 1},
+		"Errorf":  {"Errorf", false, 0},
 	},
 	"errors": {
 		"New": {"Errorf", false, 0}, // of package fmt
@@ -58,6 +77,16 @@ var formatFuncs = map[string]map[string]formatFunc{
 		"Fatalln": {"Fatalf", true, 0},
 		"Panic":   {"Panicf", false, 0},
 		"Panicln": {"Panicf", true, 0},
+
+		"Printf": {"Printf", false, 0},
+		"Fatalf": {"Fatalf", false, 0},
+		"Panicf": {"Panicf", false, 0},
+	},
+	"testing": { // methods
+		"Errorf": {"Errorf", false, 0},
+		"Fatalf": {"Fatalf", false, 0},
+		"Logf":   {"Logf", false, 0},
+		"Skipf":  {"Skipf", false, 0},
 	},
 }
 
@@ -67,14 +96,13 @@ type formatCall struct {
 	pkg    *types.Package    // of the function
 	method *ast.SelectorExpr // what the call calls, if it is a method
 	str    *ast.StringExpr   // the last argument
+	takes  bool              // whether the function takes a format already
+	text   bool              // whether the format is "%s", with the string after it
 }
 
 // inspectFormat looks for the call whose last argument is the string at the end of
-// stack, which becomes another one.
+// stack, which becomes another one, or gets it as its text.
 func (l *lowerer) inspectFormat(stack []ast.Node) {
-	if l.mode == Editor {
-		return
-	}
 	s := stack[len(stack)-1].(*ast.StringExpr)
 	i := len(stack) - 2
 	for i >= 0 && isParen(stack[i]) {
@@ -87,20 +115,24 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 	if !ok || len(call.Args) == 0 || ast.Unparen(call.Args[len(call.Args)-1]) != s || call.Ellipsis.IsValid() {
 		return
 	}
+	suspended := false
 	if i > 0 {
 		switch st := stack[i-1].(type) {
 		case *ast.DeferStmt:
-			if st.Call == call {
-				return
-			}
+			suspended = st.Call == call
 		case *ast.GoStmt:
-			if st.Call == call {
-				return
-			}
+			suspended = st.Call == call
 		}
 	}
 	f, ok := l.formatFuncOf(call)
-	if !ok || len(call.Args) != f.lead+1 || l.mode == reference && !(f.pkg.Path() == "errors" && wraps(s)) {
+	if !ok || len(call.Args) != f.lead+1 {
+		return
+	}
+	switch {
+	case !suspended && l.mode != Editor && (l.mode != reference || wraps(s) && (f.pkg.Path() == "errors" || f.takes)):
+	case f.takes && (l.mode != Editor || l.Err == nil):
+		f.text = true
+	default:
 		return
 	}
 	f.str = s
@@ -143,15 +175,28 @@ func (l *lowerer) formatFuncOf(call *ast.CallExpr) (f formatCall, ok bool) {
 	if f.formatFunc, ok = formatFuncs[f.pkg.Path()][fn.Name()]; !ok {
 		return f, false
 	}
+	f.takes = f.name == fn.Name()
 	recv := fn.Signature().Recv()
 	if recv == nil {
 		return f, f.method == nil
 	}
-	// A method of *log.Logger, whose other method has to be the one that the
-	// receiver has with that name, and not one of a type around it.
+	// A method of *log.Logger or of package testing. If it is not the one that takes
+	// a format, the other method has to be the one that the receiver has with that
+	// name, and not one of a type around it.
 	sel := info.Selections[f.method]
-	if f.pkg.Path() != "log" || sel == nil || sel.Kind() != types.MethodVal {
+	if f.pkg.Path() != "log" && f.pkg.Path() != "testing" || sel == nil {
 		return f, false
+	}
+	switch sel.Kind() {
+	case types.MethodVal:
+	case types.MethodExpr: // the receiver is the first argument
+		f.method = nil
+		f.lead++
+	default:
+		return f, false
+	}
+	if f.takes {
+		return f, true
 	}
 	obj, _, _ := types.LookupFieldOrMethod(sel.Recv(), true, fn.Pkg(), f.name)
 	other, _ := obj.(*types.Func)
@@ -161,8 +206,8 @@ func (l *lowerer) formatFuncOf(call *ast.CallExpr) (f formatCall, ok bool) {
 	return f, true
 }
 
-// formatCall returns the code for call, which becomes a call of f.name. It writes
-// the statements that must run before.
+// formatCall returns the code for call, which becomes a call of f.name, or has
+// the string as its text. It writes the statements that must run before.
 func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 	s := f.str
 	var list []ast.Expr
@@ -221,9 +266,15 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 	if lost := l.lostComments(arg.Pos(), s.Pos()); lost != "" { // in the parentheses around the string
 		c = append(c, gen(lost+" ", l.offset(s.Pos()))...)
 	}
+	if f.text {
+		c = append(c, gen(`"%s", `+l.stdPackage("fmt", s.Pos())+".Sprintf(", l.offset(s.Pos()))...)
+	}
 	c = append(c, l.formatOf(s, f.line)...)
 	for i, v := range s.Values {
 		c = slices.Concat(c, gen(", ", l.offset(v.Lbrace)), l.source(v.Lbrace+1, v.X.Pos()), values[i])
+	}
+	if f.text {
+		c = append(c, gen(")", l.offset(s.End()))...)
 	}
 	if lost := l.lostComments(s.End(), arg.End()); lost != "" {
 		c = append(c, gen(lost, l.offset(s.End()))...)

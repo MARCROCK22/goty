@@ -361,7 +361,8 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 	return l.withOperands(call, values)
 }
 
-// withOperands returns the code for call, whose operands have the given code.
+// withOperands returns the code for call, whose operands have the given code. The
+// string of a function that takes a format is its text: see formatCall.
 func (l *lowerer) withOperands(call *ast.CallExpr, values []code) code {
 	if l.isReordered(call) {
 		return l.argsInOrder(call, values)
@@ -369,6 +370,9 @@ func (l *lowerer) withOperands(call *ast.CallExpr, values []code) code {
 	c, pos := values[0], call.Fun.End()
 	for i, e := range call.Args {
 		c = append(c, l.source(pos, e.Pos())...)
+		if f := l.formats[call]; f.text && i == len(call.Args)-1 {
+			c = append(c, gen(`"%s", `, l.offset(e.Pos()))...)
+		}
 		c = append(c, values[1+i]...)
 		pos = e.End()
 	}

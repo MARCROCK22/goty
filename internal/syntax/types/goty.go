@@ -633,7 +633,7 @@ func isCallOrTry(e ast.Expr) bool {
 // stringExpr type-checks a string with values inside. It is never a constant,
 // and each value is like an argument of a function that takes any of them. One
 // with the format w is an error, in the string of a call of errors.New, which
-// becomes one of fmt.Errorf.
+// becomes one of fmt.Errorf, or of fmt.Errorf.
 func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 	wrap, inNew := check.wrapStrings[e]
 	for _, v := range e.Values {
@@ -644,9 +644,9 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 		} else if wrap {
 			check.assignment(&y, universeError, "a string, with the format w")
 		} else if inNew {
-			check.error(atPos(v.Colon+1), InvalidCall, "the format w is not for errors.New in a go or defer statement, which stays as it is")
+			check.error(atPos(v.Colon+1), InvalidCall, "the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs")
 		} else {
-			check.error(atPos(v.Colon+1), InvalidCall, `the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`)
+			check.error(atPos(v.Colon+1), InvalidCall, `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`)
 		}
 	}
 	x.mode_ = value
@@ -657,12 +657,15 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 func isError(t Type) bool { return Identical(t, universeError) }
 
 // wrapping notes the string that is the whole argument of the call, if fn is
-// errors.New. Its values can have the format w, as those of fmt.Errorf, which the
-// call becomes, if it is not that of a go or defer statement: there the values
-// are put in the string when the statement runs, and in the error later.
+// errors.New or fmt.Errorf. Its values can have the format w, as those of
+// fmt.Errorf, which the call is then, if it is not that of a go or defer
+// statement: there the values are put in the string when the statement runs, and
+// in the error later.
 func (check *Checker) wrapping(call *ast.CallExpr, fn *Func) {
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "errors" || fn.Name() != "New" ||
-		len(call.Args) != 1 || call.Ellipsis.IsValid() {
+	if fn == nil || fn.Pkg() == nil || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return
+	}
+	if path, name := fn.Pkg().Path(), fn.Name(); !(path == "errors" && name == "New" || path == "fmt" && name == "Errorf") {
 		return
 	}
 	if s, ok := ast.Unparen(call.Args[0]).(*ast.StringExpr); ok {

@@ -23,8 +23,8 @@ import (
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
 	if l.mode != Editor && wraps(e) {
-		// The type checker only lets it be in a call of errors.New that becomes
-		// one of fmt.Errorf: see formatCall.
+		// The type checker only lets it be in a call of errors.New or fmt.Errorf,
+		// which is one of fmt.Errorf with the format: see formatCall.
 		l.problem(&lowerError{e.Pos(), "goty cannot translate this string with the format w here: write the call of errors.New where it is apart"})
 	}
 	args := l.stringArgs(e)

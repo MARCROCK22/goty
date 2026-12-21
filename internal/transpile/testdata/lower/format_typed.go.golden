@@ -36,7 +36,7 @@ func logs(lg *log.Logger, my myLogger, o other, n int) {
 	(lg.Printf)("%v", n)
 	my.Printf("%v\n", n)
 	o.Println(f.Sprintf("%v", n)) // its Printf is another
-	(*log.Logger).Println(lg, f.Sprintf("%v", n))
+	(*log.Logger).Printf(lg, "%v\n", n)
 	if n > 1 {
 		log.Fatalf("%v\n", n)
 	}

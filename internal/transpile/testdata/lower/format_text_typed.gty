@@ -1,0 +1,57 @@
+package p
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"testing"
+)
+
+// A function that takes a format gets the string as its text, and its format. A %
+// in a value is not a verb.
+func texts(w io.Writer, lg *log.Logger, name string, err error) error {
+	fmt.Printf($"hello {name}, 100%\n")
+	s := fmt.Sprintf($"{name:q}")
+	fmt.Fprintf(w, ($"{s}"))
+	_ = fmt.Appendf(nil, $"{len(s):03d}")
+	log.Printf($"{name}")
+	lg.Printf($"{name}")
+	(*log.Logger).Printf(lg, $"{name}")
+	if name == "" {
+		log.Fatalf($"{name}")
+	}
+	lg.Panicf($"{name}")
+	return fmt.Errorf($"read {name}: {err:w}")
+}
+
+// The methods of package testing too.
+func inTests(t *testing.T, b *testing.B, tb testing.TB, name string) {
+	t.Errorf($"got {name}")
+	t.Logf($"got {name}")
+	b.Logf($"{name}")
+	tb.Skipf($"skip {name}")
+	testing.TB.Logf(tb, $"{name}")
+	t.Fatalf($"{name}")
+}
+
+// In a go or defer statement, the format is "%s", and the string gets its values
+// there.
+func later(t *testing.T, name string) {
+	defer t.Logf($"{name}")
+	go fmt.Printf($"{name}")
+	defer fmt.Fprintf(io.Discard, ($"{name}"))
+}
+
+// So in an errdefer statement, which gets the values when it runs.
+func withErrdefer(name string) (err error) {
+	errdefer log.Printf($"{name}: {err}")
+	errdefer log.Printf(($"{name}"))
+	return nil
+}
+
+// Another value after the string, or a value of a function, is not of those.
+func others(name string) {
+	printf := fmt.Printf
+	printf($"{name}")
+	fmt.Printf($"{name} %v", 1)
+}
