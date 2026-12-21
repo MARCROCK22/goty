@@ -133,8 +133,9 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 		}
 		y = append(l.primary(e.Y, y), gen("[:]", l.offset(e.Y.End()))...)
 	}
-	// The types of the elements and of the value have to be the same for the function.
-	if t := info.TypeOf(e.X); elem != nil && t != nil && !types.Identical(types.Default(t), elem) && (l.untyped(e.X) == nil || hasConditions(e.X)) && !info.Types[e.X].IsNil() {
+	// The types of the elements and of the value have to be the same for the function. An
+	// untyped value that is not a constant, a condition, can be in a variable in the code.
+	if t := info.TypeOf(e.X); elem != nil && t != nil && !types.Identical(types.Default(t), elem) && (l.untyped(e.X) == nil || info.Types[e.X].Value == nil) && !info.Types[e.X].IsNil() {
 		x = l.conversion(e.X, x, elem, "cannot name the type of what is in the right operand of this in", "use a loop")
 	}
 	c := slices.Concat(gen(l.stdPackage("slices", e.Pos())+".Contains(", l.offset(e.Pos())), y, gen(", ", l.offset(e.X.Pos())), x)
@@ -147,20 +148,6 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 		c = slices.Concat(gen(text+"(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 	}
 	return c
-}
-
-// hasConditions reports whether e has an "in" or an "is": if it is untyped, its code can be a
-// bool all the same, a call or a variable.
-func hasConditions(e ast.Expr) bool {
-	found := false
-	ast.Inspect(e, func(n ast.Node) bool {
-		switch n.(type) {
-		case *ast.InExpr, *ast.IsExpr:
-			found = true
-		}
-		return !found
-	})
-	return found
 }
 
 // inOperands returns the code for the operands of e: the left one runs first. It writes the statements that must run before.

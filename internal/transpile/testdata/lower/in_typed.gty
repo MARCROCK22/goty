@@ -177,3 +177,14 @@ func generic[T comparable, S ~[]T, M ~map[T]int](x T, s S, m M, l []T) bool {
 
 // The package can be a name too.
 func hidden(slices int, ns []int) bool { return slices in ns }
+
+// The left operand runs before a literal whose keys can make it panic.
+func hashed(n int, v any) bool {
+	ok := f(n) in map[any]bool{v: true}
+	return ok || f(n) in map[int]bool{n: true}
+}
+
+// An untyped condition that goes into a variable is a bool there.
+func conditions(n int, b isDone) bool {
+	return f(1) == n in []any{f(2)} && f(1) == n in []isDone{b, isDone(f(2) == 1)}
+}

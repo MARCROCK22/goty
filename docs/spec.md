@@ -515,9 +515,10 @@ func Create(path string, data []byte) (_ *os.File, err error) {
 }
 ```
 
-- What the call needs stays in it if nothing can change it before: a constant, a function or a
-  variable that the file never gives another value. The rest goes into variables before the
-  `defer`:
+- What the call needs stays in it if nothing can change it before: a constant, a function, a
+  variable that the file never gives another value, or a composite literal of these. A map
+  literal whose keys can have an interface is not one of them, since hashing a key can panic.
+  The rest goes into variables before the `defer`:
 
 ```go
 errdefer s.file.Close()
@@ -2073,8 +2074,8 @@ statement that it is in are those of the source, also if the translation has mor
 
 ### Debugger and editor
 
-A step goes to each line of the elements of a literal after `in`, and then back to the line of
-`in`, as with the arguments of a call in Go.
+A step goes to each line of the elements of a literal after `in`, and then back to the line
+where the value before `in` begins, as with the arguments of a call in Go.
 
 In the editor, completion in the literal after `in` is that of Go: it knows which type its
 elements have.
