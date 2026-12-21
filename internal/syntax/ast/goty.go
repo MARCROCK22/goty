@@ -72,17 +72,7 @@ type IsExpr struct {
 type InExpr struct {
 	X  Expr
 	In token.Pos // position of "in"
-	Y  Expr      // a *ListExpr, or what has them: a map, a slice or an array; *BadExpr if it is missing
-}
-
-// A ListExpr node represents the values of an InExpr, when they are in the source:
-//
-//	[Elts]
-type ListExpr struct {
-	Lbrack token.Pos // position of "["
-	Elts   []Expr
-	Comma  token.Pos // position of the "," that goes after the last one, if there is no "]"
-	Rbrack token.Pos // position of "]", if any
+	Y  Expr      // what has them: a map, a slice or an array; *BadExpr if it is missing
 }
 
 // An AssertStmt node represents a condition that has to be true in a test:
@@ -306,7 +296,6 @@ func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 func (x *InExpr) Pos() token.Pos       { return x.X.Pos() }
-func (x *ListExpr) Pos() token.Pos     { return x.Lbrack }
 
 func (s *AssertStmt) Pos() token.Pos { return s.Assert }
 
@@ -340,18 +329,6 @@ func (x *TryExpr) End() token.Pos {
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
 func (x *InExpr) End() token.Pos       { return x.Y.End() }
-func (x *ListExpr) End() token.Pos {
-	if x.Rbrack.IsValid() {
-		return x.Rbrack + 1
-	}
-	if x.Comma.IsValid() {
-		return x.Comma + 1
-	}
-	if n := len(x.Elts); n > 0 {
-		return x.Elts[n-1].End()
-	}
-	return x.Lbrack + 1
-}
 func (s *AssertStmt) End() token.Pos {
 	if s.Message != nil {
 		return s.Message.End()
@@ -422,7 +399,6 @@ func (*StringExpr) exprNode() {}
 func (*CoalesceExpr) exprNode() {}
 func (*IsExpr) exprNode()       {}
 func (*InExpr) exprNode()       {}
-func (*ListExpr) exprNode()     {}
 
 func (*AssertStmt) stmtNode() {}
 
@@ -500,8 +476,6 @@ func walkGoty(v Visitor, node Node) bool {
 	case *InExpr:
 		Walk(v, n.X)
 		Walk(v, n.Y)
-	case *ListExpr:
-		walkList(v, n.Elts)
 
 	case *EnumDecl:
 		if n.Doc != nil {

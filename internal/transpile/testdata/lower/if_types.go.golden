@@ -325,10 +325,10 @@ func conditions(a, b bool, t T, f func(bool) bool) {
 			tmp11 = 2
 		}
 	}
-	if tmp11 == 0 && (t.ok) {
+	if tmp11 == 0 && t.ok {
 		tmp11 = 2
 	}
-	if tmp11 == 0 && (f(b)) {
+	if tmp11 == 0 && f(b) {
 		tmp11 = 3
 	}
 	switch tmp11 {

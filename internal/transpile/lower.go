@@ -89,11 +89,10 @@ type lowerer struct {
 	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
 	uses     []ast.Expr              // the variants of enums, in the order of the source
 	defaults defaults
-	ins      [][]ast.Node        // the nodes around the conditions with "in", and them
-	around   map[*ast.InExpr]int // the precedence of the operations that have them as operands
-	named    [][]ast.Node        // the nodes around the calls that have their arguments in another order, and them
-	bare     map[ast.Expr]bool   // those that get their type from where they are
-	hiding   []string            // the names of the variables that the statement being written declares
+	ins      [][]ast.Node      // the nodes around the conditions with "in", and them
+	named    [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
+	bare     map[ast.Expr]bool // those that get their type from where they are
+	hiding   []string          // the names of the variables that the statement being written declares
 	imports  []addedImport
 	stdNames map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
@@ -165,7 +164,6 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
 		blocks:   make(map[*ast.BlockStmt]bool),
 		bare:     make(map[ast.Expr]bool),
-		around:   make(map[*ast.InExpr]int),
 		stdNames: make(map[string]string),
 
 		testNames:   make(map[*types.Var]string),
@@ -514,7 +512,6 @@ func (l *lowerer) inspect() {
 			l.markAs(stack, l.mode != reference && !l.isComparison(n))
 		case *ast.InExpr:
 			l.needTypes()
-			l.around[n] = precAround(stack)
 			l.ins = append(l.ins, slices.Clone(stack))
 		case *ast.BlockStmt:
 			if l.blocks[n] {

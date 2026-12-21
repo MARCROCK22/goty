@@ -46,7 +46,7 @@ func run() error {
 
 func main() {
 	check.Equal(1, 1)
-	fmt.Println(fromGo(), 2 in [1, 2], Level.Low is Level.Low, match Level.High { Level.Low => 1, Level.High => 2 })
+	fmt.Println(fromGo(), 2 in []int{1, 2}, Level.Low is Level.Low, match Level.High { Level.Low => 1, Level.High => 2 })
 	fmt.Println(run())
 }
 -- want/stdout --

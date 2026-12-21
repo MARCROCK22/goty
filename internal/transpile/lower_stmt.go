@@ -1104,8 +1104,12 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 				count++
 			}
 			l.gen("if ", e.Pos())
+			parens := started && (count > 1 || s.Tag == nil && isOr(ast.Unparen(e)))
 			if started {
-				l.gen(n+" == 0 && (", e.Pos())
+				l.gen(n+" == 0 && ", e.Pos())
+			}
+			if parens {
+				l.gen("(", e.Pos())
 			}
 			for j, e := range list[:count] {
 				if j > 0 {
@@ -1113,7 +1117,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt) {
 				}
 				l.add(test(e))
 			}
-			if started {
+			if parens {
 				l.gen(")", e.Pos())
 			}
 			l.gen(set+"; ", e.End())

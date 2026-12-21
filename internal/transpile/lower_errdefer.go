@@ -567,6 +567,24 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		return l.isInstance(e.X)
 	case *ast.IndexListExpr:
 		return l.isInstance(e.X)
+	case *ast.CompositeLit: // a new value each time, but with the same elements
+		t := info.TypeOf(e)
+		if t == nil {
+			return false
+		}
+		_, isStruct := t.Underlying().(*types.Struct)
+		for _, elt := range e.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if !isStruct && !l.isSame(kv.Key, changing) { // the key of a struct is the name of a field
+					return false
+				}
+				elt = kv.Value
+			}
+			if !l.isSame(elt, changing) {
+				return false
+			}
+		}
+		return true
 	case *ast.UnaryExpr:
 		switch e.Op {
 		case token.AND:
@@ -579,9 +597,6 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.LAND, token.LOR:
 			return l.isSame(e.X, changing) && l.isSame(e.Y, changing)
 		}
-	case *ast.InExpr:
-		list, ok := e.Y.(*ast.ListExpr)
-		return ok && l.isSame(e.X, changing) && !slices.ContainsFunc(list.Elts, func(y ast.Expr) bool { return !l.isSame(y, changing) })
 	case *ast.CallExpr:
 		if len(e.Args) != 1 {
 			break

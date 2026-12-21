@@ -116,7 +116,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 
 ## `in`
 
-- [access](in/access/main.gty): lists of names, numbers and variants of an enum, also in the
+- [access](in/access/main.gty): slices of names, numbers and variants of an enum, also in the
   arms of a `match`.
 - [words](in/words/main.gty): the keys of maps, whatever their values are, and a loop.
 - [draw](in/draw/main.gty): the elements of slices and arrays.

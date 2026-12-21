@@ -1967,68 +1967,61 @@ in their place, with variables for what they have.
 ## `in`
 
 ```go
-if role in ["admin", "owner"] && !(name in banned) {
+if role in []string{"admin", "owner"} && !(name in banned) {
 	fmt.Println("welcome")
 }
 
 known := name in ages
 kind := match ext {
-	e if e in ["png", "jpg"] => "image"
+	e if e in []string{"png", "jpg"} => "image"
 	_ => "other"
 }
 ```
 
-`x in y` is true if `x` is one of the values of `y`: a list, the keys of a map, or the
-elements of a slice or an array.
+`x in y` is true if `x` is one of the values of `y`: the keys of a map, or the elements of a
+slice or an array. `y` is a value of Go, as any other: a variable, a call or a literal.
 
 ### Syntax
 
 ```ebnf
-InExpr = Expression "in" ( Expression | List ) .
-List   = "[" Expression { "," Expression } [ "," ] "]" .
+InExpr = Expression "in" Expression .
 ```
 
 - `in` has the precedence of a comparison: `a + b in xs && c` is `((a + b) in xs) && c`, and
   `!x in xs` is `(!x) in xs`, so what somebody wants to write is `!(x in xs)`. In the same way,
   `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-3) goes before a comparison.
-- A `[` after `in` is always a list, unless it is the type of a literal of a slice or an
-  array: `x in []int{1, 2}`. There are lists only there: they are not values. Everywhere else,
-  `[1, 2]` is the syntax error that it is in Go. A list has at least one value.
+- A list in brackets, as `x in [1, 2]` in other languages, is not a value of Go, and it is an
+  error: the slice is `x in []int{1, 2}`.
 - `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`
   is an error, `in is a keyword of goty, so it cannot be a name`.
 - What follows begins on the line of `in`.
 - After the `?` of a call, `in` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? in users`, `find(id)? in (users)`.
-- `goty fmt` writes a list as the arguments of a call, in one line or in more.
 
 ### Type and value
 
-- With a list, `x` has to be comparable with each value, as in `x == value`: they can be of
-  other types if one of them is an interface, or `nil`. If `x` is untyped, as a constant, it
-  has the type of the first value that has one and is not an interface, also for the rest.
 - With a map, `x` has to be assignable to the type of the keys. `in` only asks whether there is
   a key, whatever its value is: for that, there is `m[x]`. No key is in a `nil` map.
 - With a slice, an array or a pointer to an array, `x` has to be assignable to the type of the
-  elements, which have to be comparable.
+  elements, which have to be comparable. An untyped `x` has the type that it would have in an
+  assignment to an element: in `7 in []any{id, v}`, it is an `int`.
 - The right operand can be of a type parameter, if all the types that it can be have the same
   map, slice or array under them. It cannot be a string: package `strings` says what is in one, and it
   would not be clear whether a byte, a rune or a string is looked for. It cannot be a channel,
   an iterator or a type either.
-- `x` is evaluated once, before the rest. The values of a list are evaluated in order, until
-  one is equal.
+- `x` is evaluated once, before the right operand.
 - The result is an untyped boolean, as that of a comparison. It is not a constant, not even in
-  `1 in [1, 2]`.
-- The values are equal as with `==`: a NaN is in no list, and an interface that has a slice
+  `1 in []int{1, 2}`.
+- The values are equal as with `==`: a NaN is in no slice, and an interface that has a slice
   panics.
 
 ### Translation
 
-A list is a comparison with each value. A map is an index, in the header of an `if` statement
-if there is one, and a slice or an array is a call to `slices.Contains`, whose import goty adds
-to the file if it is not there:
+A map is an index, in the header of an `if` statement if there is one, and a slice or an array
+is a call to `slices.Contains`, whose import goty adds to the file if it is not there:
 
 ```go
-if role in ["admin", "owner"] || id in ids {
+if role in []string{"admin", "owner"} || id in ids {
 	fmt.Println("yes")
 }
 if name in ages && ages[name] > 17 {
@@ -2037,7 +2030,7 @@ if name in ages && ages[name] > 17 {
 known := name in ages
 ```
 ```go
-if role == "admin" || role == "owner" || slices.Contains(ids, id) {
+if slices.Contains([]string{"admin", "owner"}, role) || slices.Contains(ids, id) {
 	fmt.Println("yes")
 }
 if _, ok := ages[name]; ok && ages[name] > 17 {
@@ -2046,20 +2039,10 @@ if _, ok := ages[name]; ok && ages[name] > 17 {
 _, known := ages[name]
 ```
 
-- If `x` does more than read variables and a list has more than one value, it is in a variable:
-
-```go
-ok := strings.ToLower(ext) in ["png", "jpg"]
-```
-```go
-tmp1 := strings.ToLower(ext)
-ok := tmp1 == "png" || tmp1 == "jpg"
-```
-
 - In any other place, whether a key is in a map is in a variable: `_, tmp1 := ages[name]`. It
   moves out of its statement as [any other expression of goty](#order) does.
-- An untyped `x` is converted for the values that are interfaces, if it does not have its default
-  type: `7 in [id, v]` is `7 == id || ID(7) == v`.
+- If `x` has a call, and the right operand has one too or reads what that of `x` can change,
+  `x` is in a variable before, since it is the second argument of `slices.Contains`.
 - An array is sliced, `slices.Contains(days[:], day)`, in a variable before if it does not have
   an address. An element of another type is converted, as Go would do in an assignment:
   `slices.Contains(values, any(id))`.
@@ -2072,17 +2055,15 @@ Besides those of Go for what is in it:
 
 | Error | When |
 |---|---|
-| `expected list, map, slice or array after in, found ...` | Also if there is a line break after `in`. |
-| `the list after in is empty` | |
+| `expected map, slice or array after in, found ...` | Also if there is a line break after `in`. |
+| `a list after in is not Go: write a slice, as in x in []int{1, 2}` | `x in [1, 2]`, or `x in []`. |
 | `expected range clause (to loop over values, use for i, x := range)` | `for i, x in xs {`, as in other languages. |
 | `undefined: x (to loop over values, use for _, x := range)` | `for x in xs {`, where no `x` is declared. If there is one, it is a condition. |
-| `invalid operation: x == "a" (mismatched types int and untyped string)` | The value of a list that has another type. |
 | `cannot use x (variable of type int) as string value in the left operand of in` | The type of the keys or the elements is another one. |
 | `cannot use in with s (variable of type string): to look for something in a string, use package strings` | |
-| `cannot use in with n (variable of type int): it is not a list, a map, a slice or an array` | |
+| `cannot use in with n (variable of type int): it is not a map, a slice or an array` | |
 | `cannot use in with xs (...): the types that it can be do not have the same map, slice or array under them` | The type of `xs` is a type parameter. |
 | `cannot name the type of what is in the right operand of this in, ...; use a loop` | `x` has to be converted to a type of another package that is not exported. |
-| `cannot name the type of this operand of in, ...; use ==` | The same, with a list. |
 | `in with a slice or an array requires go1.21 or later` | |
 
 ### Coverage
@@ -2092,10 +2073,11 @@ statement that it is in are those of the source, also if the translation has mor
 
 ### Debugger and editor
 
-A step goes to each line of a list, as to those of an `||` in Go.
+A step goes to each line of the elements of a literal after `in`, and then back to the line of
+`in`, as with the arguments of a call in Go.
 
-In the editor, completion in a list knows which type its values have, also before the list is
-closed.
+In the editor, completion in the literal after `in` is that of Go: it knows which type its
+elements have.
 
 ## Lambdas
 

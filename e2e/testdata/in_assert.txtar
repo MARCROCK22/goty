@@ -14,14 +14,14 @@ enum Level { Low, High }
 
 func roles(name string) []string { return []string{name, "guest"} }
 
-func TestList(t *testing.T) {
+func TestLiteral(t *testing.T) {
 	n := 4
-	assert n in [1, 2, n-1]
+	assert n in []int{1, 2, n - 1}
 }
 
-func TestNotList(t *testing.T) {
+func TestNotLiteral(t *testing.T) {
 	l := Level.High
-	assert !(l in [Level.Low, Level.High]), "the level"
+	assert !(l in []Level{Level.Low, Level.High}), "the level"
 }
 
 func TestSlice(t *testing.T) { assert "admin" in roles("ana") }
@@ -42,23 +42,23 @@ func TestNotMap(t *testing.T) {
 }
 
 func TestPass(t *testing.T) {
-	assert 1 in [1] && 2 in []int{2} && !(3 in map[int]bool{4: true})
+	assert 1 in []int{1} && 2 in [1]int{2} && !(3 in map[int]bool{4: true})
 }
 
 type ID int
 
-func TestUntyped(t *testing.T) {
+func TestAny(t *testing.T) {
 	id, v, p := ID(1), any(ID(2)), new(int)
-	assert 2 in [id, v] && nil in [error(nil), p]
-	assert nil in [p]
+	assert ID(2) in []any{id, v} && nil in []any{error(nil), p} // 2 alone would be an int
+	assert nil in []*int{p}
 }
 -- match/stdout --
-^--- FAIL: TestList
-^    m_test\.gty:11: assert n in \[1, 2, n-1\]$
+^--- FAIL: TestLiteral
+^    m_test\.gty:11: assert n in \[\]int\{1, 2, n - 1\}$
 ^        n = 4$
-^        n-1 = 3$
-^--- FAIL: TestNotList
-^    m_test\.gty:16: the level: assert !\(l in \[Level\.Low, Level\.High\]\)$
+^        \[\]int\{1, 2, n - 1\} = \[1 2 3\]$
+^--- FAIL: TestNotLiteral
+^    m_test\.gty:16: the level: assert !\(l in \[\]Level\{Level\.Low, Level\.High\}\)$
 ^        l = High$
 ^--- FAIL: TestSlice
 ^    m_test\.gty:19: assert "admin" in roles\("ana"\)$
@@ -74,9 +74,9 @@ func TestUntyped(t *testing.T) {
 ^--- FAIL: TestNotMap
 ^    m_test\.gty:33: assert !\("ana" in ages\)$
 ^        ages = map\[ana:1\]$
-^--- FAIL: TestUntyped
-^    m_test\.gty:45: assert nil in \[p\]$
-^        p = 0x[0-9a-f]+$
+^--- FAIL: TestAny
+^    m_test\.gty:45: assert nil in \[\]\*int\{p\}$
+^        \[\]\*int\{p\} = \[0x[0-9a-f]+\]$
 ^FAIL$
 ^FAIL\texample\.com/m\t
 ^FAIL$
