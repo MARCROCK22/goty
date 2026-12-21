@@ -29,10 +29,14 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 		return false
 	}
 	lacks := false
+	after := make(map[*ast.LambdaExpr]bool)
 	ast.Inspect(f.AST, func(n ast.Node) bool {
+		if e := afterTry(n); e != nil {
+			after[e] = true
+		}
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			lacks = lacks || !hasParamTypes(n) || n.Results == nil && mayReturn(n)
+			lacks = lacks || !after[n] && (!hasParamTypes(n) || n.Results == nil && mayReturn(n))
 		case *ast.Arm:
 			lacks = lacks || hasUntypedVars(n)
 		case *ast.IsExpr:
@@ -49,6 +53,18 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 		return !lacks
 	})
 	return lacks
+}
+
+// afterTry returns the lambda that is all that follows the ? of n, if n is a TryExpr with
+// one, or nil. Its types are always those of func(error) error, so they stay as they are:
+// written, they would say nothing. One in a branch of an if or a match can have another
+// type, that of the other branch, as any other lambda.
+func afterTry(n ast.Node) *ast.LambdaExpr {
+	if t, ok := n.(*ast.TryExpr); ok && t.Context != nil {
+		e, _ := ast.Unparen(t.Context).(*ast.LambdaExpr)
+		return e
+	}
+	return nil
 }
 
 // mayReturn reports whether e can give back some value, as far as its syntax
@@ -272,10 +288,16 @@ func (f *Source) missingTypes(t *Types) []addition {
 			list = append(list, a)
 		}
 	}
+	after := make(map[*ast.LambdaExpr]bool)
 	ast.Inspect(f.AST, func(n ast.Node) bool {
+		if e := afterTry(n); e != nil {
+			after[e] = true
+		}
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			add(l.missingSignature(n))
+			if !after[n] {
+				add(l.missingSignature(n))
+			}
 		case *ast.Arm:
 			if hasUntypedVars(n) {
 				for _, a := range l.missingVars(n) {

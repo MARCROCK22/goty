@@ -40,7 +40,7 @@ func missing(err error) error {
 
 func (r reader) port(file string) (int, error) {
 	data := fs.ReadFile(r.dir, file)? missing
-	n := strconv.Atoi(string(data))? (err error) error => &ConfigError{File: file, Setting: "port", Err: err}
+	n := strconv.Atoi(string(data))? err => &ConfigError{File: file, Setting: "port", Err: err}
 	if n <= 0 || n > 65535 {
 		return 0, &ConfigError{File: file, Setting: "port", Err: errors.New("out of range")}
 	}

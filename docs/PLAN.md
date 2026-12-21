@@ -479,6 +479,8 @@ data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}
 
 - After the `?` of a call, a function instead of a string: it takes the error and gives the
   one that is returned. It runs only if there is an error.
+- `goty fmt` does not write the types of a lambda that is all of it, which are always those of
+  `func(error) error` (milestone 36).
 
 ### `in` with values of Go only
 
@@ -512,6 +514,7 @@ desc := match v {
 33. [x] **`?` with a function** (issue #93, PR #99).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
 35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
+36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103, PR #104).
 
 ## Out of the plan
 
@@ -1030,3 +1033,9 @@ desc := match v {
   have those names, because it has no translation; that `goty fmt -` wrote `assert (x)` for
   Go, which is now always what gofmt writes when the input is Go, also its errors; and that
   `match (T[int]{}) {` lost the parentheses that it needs, as gofmt does with those of `switch`.
+- 2026-12-21: the user saw `(err error) error =>` in the example of `?` with a function, and
+  asked whether it was not just `err =>`: it was `goty fmt`, which writes the types that goty
+  infers (milestone 9). The user chose that it does not write those of the lambda that is all
+  the context of a `?`, which are always those of `func(error) error` (milestone 36). One in a
+  branch of an `if` or a `match` after the `?` keeps them, as it can have the type of another
+  branch, and so do the lambdas inside of it.
