@@ -152,6 +152,19 @@ goty's own syntax, so far:
 	}
   ```
 
+  On a value of another interface, such as `any`, a variable with another type asks whether
+  the value has it, as a type switch does:
+
+  ```go
+	text := match v {
+		nil              => "nothing",
+		(n int) if n < 0 => "a negative number",
+		(s string)       => s,
+		(s fmt.Stringer) => s.String(),
+		_                => fmt.Sprintf("a %T", v),
+	}
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go

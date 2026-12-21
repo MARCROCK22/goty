@@ -76,9 +76,9 @@ func TestIs(t *testing.T) {
 func TestIsErrors(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
 		// What can be there.
-		{`c = i is Level.Debug`, `1:5: i (variable of type int) is not of an enum nor an error, so it cannot be one of its variants`},
-		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum nor an error, so it cannot be one of its variants`},
-		{`c = a is Shape.Circle(x)`, `1:5: a (variable of interface type any) is not of an enum nor an error, so it cannot be one of its variants`},
+		{`c = i is Level.Debug`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`c = a is Shape.Circle(x)`, `1:10: Shape.Circle is not a variant of any, the type of a`},
 		{`c = nil is Level.Debug`, `1:5: use of untyped nil in is`},
 		{`c = l is Nope`, `1:10: enum Level has no variant Nope`},
 		{`c = sh is Nope(x)`, `1:11: enum Shape has no variant Nope`},
@@ -109,7 +109,7 @@ func TestIsErrors(t *testing.T) {
 		{`const x = l is Level.Debug`, `1:11: l is Level.Debug (untyped bool value) is not constant`},
 		{`i = l is Level.Debug`, `1:5: cannot use l is Level.Debug (untyped bool value) as int value in assignment`},
 		{`l is Level.Debug`, `1:1: l is Level.Debug (untyped bool value) is not used`},
-		{`c = l is Level.Debug is Level.Info`, `1:5: l is Level.Debug (value of type bool) is not of an enum nor an error, so it cannot be one of its variants`},
+		{`c = l is Level.Debug is Level.Info`, `1:5: l is Level.Debug (value of type bool) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
 
 		// Where the variables are.
 		{`c = oi is Option.Some(x)`, `1:23: declared and not used: x`},

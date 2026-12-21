@@ -147,7 +147,7 @@ func (l *lowerer) binds(e ast.Expr) bool {
 			ast.Inspect(x.Pattern, func(n ast.Node) bool {
 				p, _ := n.(ast.Expr)
 				known := l.types.Info.Patterns[p]
-				found = found || known != nil && known.Kind == types.VarPattern || isNamedAs(p, known)
+				found = found || known != nil && known.Kind == types.VarPattern || isNamedAs(p, known) || isNamedType(p, known)
 				return !found
 			})
 		}
@@ -203,7 +203,7 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 }
 
 // isOne reports whether the steps are one if statement, which can have an "else". A
-// variant and a variable for errors.As need an if statement each.
+// variant, a variable for errors.As and a type need an if statement each.
 func (l *lowerer) isOne(steps []step) bool {
 	if len(steps) != 1 {
 		return false
@@ -211,7 +211,7 @@ func (l *lowerer) isOne(steps []step) bool {
 	levels := 0
 	var visit func(p ast.Expr, known *types.Pattern)
 	visit = func(p ast.Expr, known *types.Pattern) {
-		if known != nil && known.Kind == types.VariantPattern || isNamedAs(p, known) {
+		if known != nil && known.Kind == types.VariantPattern || isNamedAs(p, known) || isTypePattern(known) {
 			levels++
 		}
 		for _, d := range l.data(p, known) {
@@ -506,7 +506,7 @@ func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
 			return false
 		}
 		m, r := l.isMatcher(e)
-		if len(r.tests) != 1 || !r.tests[0].isVariant() {
+		if len(r.tests) != 1 || !r.tests[0].isVariant() && !r.tests[0].isType() {
 			return false
 		}
 		x := m.asserted(l.expr(e.X))

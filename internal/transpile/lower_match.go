@@ -38,10 +38,13 @@ type matcher struct {
 	enum   *types.Enum // of the value, or nil
 	data   bool        // it is an enum with data
 	arms   []*matchArm
-	x      code   // the value
-	v      code   // the code to read the value again: a variable, or nil if it has none yet
-	inCase code   // the variable of a type switch, which has the type of the case
-	and    func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	x      code // the value
+	v      code // the code to read the value again: a variable, or nil if it has none yet
+	inCase code // the variable of a type switch, which has the type of the case
+	// The variable of a type switch, if it has the name of the variables of the patterns
+	// that take the values of a type; or nil.
+	typeName *ast.Ident
+	and      func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
 	// The variables for errors.As of the arms, in the header of the statement.
 	targets map[*matchArm]code
 	// For a match on several values.
@@ -129,9 +132,14 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		} else {
 			m.sequence()
 		}
-	case !guards && len(m.arms) > 0 && !m.arms[0].all && !m.testsErrors():
+	case m.testsTypes() && !guards && m.typeCases():
+		for _, a := range m.arms {
+			groups = append(groups, []*matchArm{a})
+		}
+		m.typeSwitch(groups)
+	case !guards && len(m.arms) > 0 && !m.arms[0].all && !m.testsErrors() && !m.testsTypes():
 		m.valueSwitch()
-	case m.simpleGuards() && m.targetsFit():
+	case m.simpleGuards() && m.targetsFit() && !m.testsTypes():
 		m.conditions()
 	default:
 		m.sequence()
@@ -220,7 +228,7 @@ func (m *matcher) typeSwitch(groups [][]*matchArm) {
 	// The variable of the switch is only there if something needs it.
 	needsVar := m.v == nil && !m.covered()
 	for _, a := range m.arms {
-		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && a.variable != nil
+		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && a.variable != nil || m.typeArm(a) != nil
 	}
 	m.typeHeader(needsVar)
 	m.body(groups, func(a *matchArm) {
@@ -239,7 +247,12 @@ func (m *matcher) typeHeader(needsVar bool) {
 	l := m.l
 	l.gen("switch ", m.e.Match)
 	if needsVar {
-		name := l.newName()
+		var name string
+		if m.typeName = m.typeVar(); m.typeName != nil {
+			name = m.typeName.Name
+		} else {
+			name = l.newName()
+		}
 		l.gen(name+" := ", m.e.Match)
 		m.inCase = l.ref(name, m.e.X)
 		if m.v == nil {
@@ -254,6 +267,10 @@ func (m *matcher) typeHeader(needsVar bool) {
 func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) {
 	if known != nil && known.Kind == types.VariantPattern {
 		m.l.add(m.l.structName(known.Variant, known.Struct, patternName(p), p))
+		return
+	}
+	if isTypePattern(known) {
+		m.l.add(m.typeOf(p))
 		return
 	}
 	m.l.add(m.expr(p)) // nil
@@ -580,6 +597,9 @@ func (m *matcher) covered() bool {
 			return true
 		}
 	}
+	if m.asksTypes() { // only an arm for any value covers them, which is missing in an editor
+		return false
+	}
 	if m.tuple != nil {
 		return len(m.arms) > 0 && !m.testsEnum()
 	}
@@ -729,13 +749,13 @@ func isGeneric(t types.Type) bool {
 }
 
 // patternTypes returns the types that the patterns say, but for those that errors.As
-// looks for, which the code has.
+// looks for, or a type switch or assertion, which the code has.
 func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
 	var visit func(p ast.Expr, as bool)
 	visit = func(p ast.Expr, as bool) {
 		known := l.needTypes().Patterns[p]
-		as = as || known != nil && known.Kind == types.ErrorTypePattern
+		as = as || known != nil && (known.Kind == types.ErrorTypePattern || known.Kind == types.TypePattern)
 		switch p := p.(type) {
 		case *ast.PatternVar:
 			if !as {
@@ -836,6 +856,12 @@ func (m *matcher) declaration(a *matchArm, v code) code {
 	l := m.l
 	if a.variable != nil {
 		return slices.Concat(l.source(a.variable.Pos(), a.variable.End()), gen(" := ", l.offset(a.variable.End())), m.v.repeat())
+	}
+	if tv := m.typeArm(a); tv != nil {
+		if m.typeName != nil {
+			return nil // the variable of the type switch has its name
+		}
+		return slices.Concat(l.source(tv.Name.Pos(), tv.Name.End()), gen(" := ", l.offset(a.arrow)), v.repeat())
 	}
 	list := m.bindings(a)
 	if list == nil {
@@ -1167,8 +1193,9 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 
 	m.useTypes(a)
 	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
+	typed := !a.all && slices.ContainsFunc(a.patterns, isTypePattern)
 	switch {
-	case last && len(m.bindings(a)) == 0 && m.namedAs(a) == nil:
+	case last && len(m.bindings(a)) == 0 && m.namedAs(a) == nil && !typed:
 		m.bind(a)
 		guarded()
 	case a.all:
@@ -1176,7 +1203,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		m.bind(a)
 		guarded()
 		l.gen(" }", a.End())
-	case m.isNested(a) || m.namedAs(a) != nil:
+	case m.isNested(a) || m.namedAs(a) != nil || typed && (len(a.Patterns) == 1 || !m.typesOnly(a)):
 		m.armIf(m.rows([]*matchArm{a}, &place{typ: m.typ}), last)
 	case variant && len(a.Patterns) == 1:
 		v := code(nil)
@@ -1200,7 +1227,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		}
 		guarded()
 		l.gen(" }", a.End())
-	case variant:
+	case variant || typed:
 		name := l.newName()
 		l.gen(name+" := "+l.builtin("false", a.Pos())+"; switch ", a.Pos())
 		l.add(m.v.repeat())

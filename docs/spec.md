@@ -1565,8 +1565,9 @@ message := match err {
 
 A match expression compares a value with the patterns of its arms, from the first
 to the last, and evaluates the arm of the first one that has the value. It can
-also compare [several values](#several-values) at the same time, and look for
-[errors in an error](#an-error-as-the-value).
+also compare [several values](#several-values) at the same time, look for
+[errors in an error](#an-error-as-the-value), and ask which type
+[a value of an interface](#a-value-of-an-interface) has.
 
 ### Syntax
 
@@ -1612,6 +1613,7 @@ Name      = identifier | "_" .
 | `nil` | `nil`, if the value can be it |
 | `io.EOF`, `ErrNotFound`, `(errClosed)`, if the value is an [error](#an-error-as-the-value) | an error that has that one in it, as `errors.Is` says |
 | `(e *fs.PathError)`, `(_ interface{ Timeout() bool })`, if the value is an error and the type is another one | an error that has one of that type in it, as `errors.As` says, which is the variable `e` |
+| `(n int)`, `(s fmt.Stringer)`, if the value is of [another interface](#a-value-of-an-interface) and the type is another one | a value of that type, as in a type switch, which is the variable `n` |
 
 - A variant always goes after its enum, as in any other place, also in the data of another:
   `Warn` alone is an error, also if a constant has that name, which needs parentheses to be
@@ -1626,7 +1628,9 @@ Name      = identifier | "_" .
 - An arm with several patterns has the values of all of them, and no variables.
 - The types of the variables are optional. They are there for who reads the code, and
   they change nothing: the type must be the one that the variable has without it, and
-  not another one to which the value could be assigned. A type is for the variables
+  not another one to which the value could be assigned. (For a value of an interface,
+  another type asks whether the value has it: see [errors](#an-error-as-the-value) and
+  [other interfaces](#a-value-of-an-interface).) A type is for the variables
   just before it that have none, as in parameters: in `Shape.Rect(w, h float64)` it is that
   of both, and in `Figure.Line(1, w, h float64)`, that of `w` and `h`. `goty fmt`
   [writes them](#types-that-goty-fmt-writes).
@@ -1771,6 +1775,42 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
   `(e *fs.PathError, _)`. As in the parameters of a function, `(x, y *fs.PathError)` gives
   the type to both variables, but `errors.As` only looks for it in the value of `y`, so `x`
   needs a type of its own: `(x error, y *fs.PathError)`.
+
+### A value of an interface
+
+```go
+text := match v {
+	nil                            => "nothing",
+	(n int) if n < 0               => "a negative number",
+	(n int)                        => $"the number {n}",
+	(s string)                     => $"the text {s}",
+	(_ []any), (_ map[string]any)  => "a collection",
+	(s fmt.Stringer)               => s.String(),
+	_                              => fmt.Sprintf("a %T", v),
+}
+```
+
+If the type of the value is an interface that is neither an enum nor an error, such as `any`
+or `fmt.Stringer`, `(x T)` with a type that is not that of the value asks whether the value has
+type `T`, as a type switch does, and `x` is the value with that type.
+
+- `T` is any type that the value can have: a type that implements the interface, or another
+  interface. If it cannot have it, as `int` for a `fmt.Stringer`, that is an error. A type
+  parameter is asked for as any other type.
+- With the type of the value, `(x any)` for an `any`, it is a variable for any value, as `x`.
+- A constant and `nil` are compared with `==`, as in a `case` of a `switch` on the value: `1`
+  is the `int` 1, and not an `int64` 1. So is a variant of an enum without data.
+- A value of an interface can always have another type, so a match on one needs an arm for
+  any other value: `_`, or a variable.
+- A pattern is an error if one before it without a guard asks for the same type, or for the
+  type of a constant: `1` after `(_ int)`, `Level.Info` after `(_ Level)`. An interface before
+  a type that has its methods, as `(s fmt.Stringer)` before `(c celsius)`, is not one, as in a
+  type switch, but no value gets to the second.
+- In the data of a variant, and in a match on several values, the patterns are the same,
+  without the parentheses: `Option.Some(n int)`, `(n int, _)`. As with errors, `(x, y int)`
+  gives the type to both variables, but only the value of `y` is asked whether it has it, so
+  `x` needs a type of its own: `(x any, y int)`.
+- [`is`](#is) asks it too: `v is (n int) && n > 0`.
 
 ### Translation
 
@@ -1940,6 +1980,37 @@ with the variable in its header: `if e := (*fs.PathError)(nil); errors.As(err, &
 the value has its name, as in `match err { (err *fs.PathError) => ... }`, the variable has
 another one there, and the arm declares its own: `err := tmp1`.
 
+In a match on a value of another interface, a type switch asks for the types, if the patterns
+are only types, `nil`, `_` and variables, and no arm has a guard. The variable of the switch has
+the name of those of the arms, if they all have the same one, the other arms do not use it, and
+nothing around the match has it but the value, since the code that the translation writes in
+the arms can need it, as `fmt` for `$"{x}"`:
+
+```go
+size := match v {
+	(n int)    => n,
+	(n string) => len(n),
+	_          => -1,
+}
+```
+```go
+var size int
+switch n := v.(type) {
+case int:
+	size = n
+case string:
+	size = len(n)
+default:
+	size = -1
+}
+```
+
+Otherwise each arm declares its own: `c := tmp1`. With guards or constants, or in the data of a
+variant, each pattern of a type is an `if` statement with a type assertion, and the arms are
+one after the other, as for patterns in others: `if n, tmp1 := v.(int); tmp1 {`. An arm with
+several types, as `(_ string), (_ []byte)`, is a small type switch that says whether the value
+has one of them.
+
 ### Errors
 
 Besides those of Go for what is in it:
@@ -1977,6 +2048,8 @@ Besides those of Go for what is in it:
 | `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
 | `T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface` | `T` is a type parameter. |
 | `x cannot have the type of y: errors.As looks for *fs.PathError only in y; say a type for x` | `(x, y *fs.PathError)`, in a match on several errors. |
+| `s cannot have type int, which does not implement fmt.Stringer (missing method String)` | The value is of an interface that a value of that type cannot be. |
+| `x cannot have the type of y: only the value of y is asked whether it has type int; say a type for x` | `(x, y int)`, in a match on several values of interfaces. |
 | `non-boolean guard in match expression` | |
 | `duplicate pattern Option.Some(Shape.Circle) in match expression` | A pattern before it has all its values. |
 | `no value gets to this arm of match` | It is after one that has all the values. |
@@ -2024,7 +2097,8 @@ the code that only runs if it is true.
 
 If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`, and
 `x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
-the variable `e`.
+the variable `e`. If it is a value of [another interface](#a-value-of-an-interface), such as
+`any`, `x is (n int)` is true if it has type `int`, which `n` is.
 
 ### Syntax
 
@@ -2036,7 +2110,8 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | "(" N
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
 - For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a variable
   with its type in parentheses, `err is (e *fs.PathError)`. There, `(e *T)` is always that,
-  and not a product.
+  and not a product. For a value of another interface, there is a variable with its type,
+  `v is (n int)`; to compare with a constant or a variant, use `==`.
 - `is` has the precedence of a comparison: `a + b is Option.Some(1) && c` is
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
@@ -2149,6 +2224,8 @@ for {
 - For an error, `err is io.EOF` is `errors.Is(err, io.EOF)`, and `err is (_ *fs.PathError)`
   is `errors.As(err, new(*fs.PathError))`. With a variable, the variable is in the header of
   the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`.
+- For a value of another interface, `v is (n int)` is a type assertion: `_, tmp1 := v.(int)`,
+  or `if n, tmp1 := v.(int); tmp1 {` with the variable.
 
 ### Errors
 
@@ -2158,13 +2235,16 @@ Besides those of Go for what is in it, and those of the
 | Error | When |
 |---|---|
 | `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
-| `x (variable of type int) is not of an enum nor an error, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
+| `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `a variant of E must come after is: to compare with nil, use ==` | |
 | `an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==` | |
 | `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or a variable of the type that errors.As looks for, as in (e *T)` | |
 | `an error, or the type that errors.As looks for, must come after is: any value is _` | `err is _` |
 | `(e error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)` | The type is that of the value. |
 | `a variant of E must come after is: (x E) takes any value` | |
+| `a variable of another type than any must come after is, as in (x T): to compare with nil, use ==` | |
+| `a variable of another type than any must come after is, as in (v T): v is a name for any value` | |
+| `a variable of another type than any must come after is: (x any) takes any value` | The type is that of the value. |
 | `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, call errors.Is(err, f())` | |
 | `V needs its enum: E.V`, `E needs its package: p.E` | |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |

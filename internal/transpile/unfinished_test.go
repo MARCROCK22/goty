@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,6 +139,69 @@ func TestTupleArmErrors(t *testing.T) {
 		}
 		if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
 			t.Errorf("%s:\ngo vet: %v\n%s\n%s", arms, err, out, numbered(string(res.Go)))
+		}
+	}
+}
+
+// TestUnfinishedTypes checks that in a match on a value of an interface that is missing
+// the arm for any other value, as it is while somebody writes it, the last arm keeps its
+// type in the translation for the editor, where gopls reads its variables.
+func TestUnfinishedTypes(t *testing.T) {
+	for _, match := range []string{
+		"match v { (n int) => n, (s string) => len(s) }",
+		"match v { (n int) if n > 0 => n, (s string) => len(s) }",
+		"match (v, v) { (n int, s string) => n + len(s) }",
+		"match v { 1 => 1, (s string) => len(s) }",
+		"match v { (n int) => n, (s fmt.Stringer) => len(s.String()) }",
+	} {
+		src := "package p\n\nimport \"fmt\"\n\nvar _ fmt.Stringer\n\nfunc f(v any) int {\n\treturn " + match + "\n}\n"
+		res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+		if res == nil || err == nil || !strings.Contains(err.Error(), "match is not exhaustive: missing ") {
+			t.Errorf("%s:\n%v", match, err)
+			continue
+		}
+		file := filepath.Join(t.TempDir(), "p.go")
+		if err := os.WriteFile(file, res.Go, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
+			t.Errorf("%s:\ngo vet: %v\n%s\n%s", match, err, out, numbered(string(res.Go)))
+		}
+	}
+}
+
+// TestInvalidPatternTypes checks that a variable whose type in a pattern does not exist, as
+// while somebody writes it, is still declared in the translation for the editor, with the
+// type of the value, where that is not an error nor another interface.
+func TestInvalidPatternTypes(t *testing.T) {
+	for _, fn := range []string{
+		"func f(o Option[int]) int {\n\treturn match o {\n\t\tOption.Some(x Nope) => x + 1\n\t\tOption.None => 0\n\t}\n}",
+		"func f(n int) int {\n\treturn match n { (y Nope) if y > 0 => y, _ => 0 }\n}",
+		"func f(o Option[int]) bool {\n\treturn o is Option.Some(x Nope) && x > 0\n}",
+		"func f(o Option[int], n int) int {\n\treturn match (o, n) { (Option.Some(x Nope), y) => x + y, _ => 0 }\n}",
+	} {
+		src := "package p\n\nenum Option[T any] { Some(value T), None }\n\n" + fn + "\n"
+		res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+		if res == nil || err == nil || !strings.Contains(err.Error(), "undefined: Nope") {
+			t.Errorf("%s:\n%v", fn, err)
+			continue
+		}
+		// The type is still there, for the editor: it is the only thing that is wrong.
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, "p.go", res.Go, 0)
+		if err != nil {
+			t.Errorf("%s: %v", fn, err)
+			continue
+		}
+		var errs []string
+		conf := types.Config{Error: func(err error) {
+			if !strings.Contains(err.Error(), "undefined: Nope") {
+				errs = append(errs, err.Error())
+			}
+		}}
+		conf.Check("p", fset, []*ast.File{file}, nil)
+		if len(errs) > 0 {
+			t.Errorf("%s:\n%s\n%s", fn, strings.Join(errs, "\n"), numbered(string(res.Go)))
 		}
 	}
 }

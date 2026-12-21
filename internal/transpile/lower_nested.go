@@ -254,8 +254,8 @@ func (m *matcher) decideSwitch(rows []*row) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
-		if isErrorPattern(t.known) {
-			return nil // a case would compare the errors
+		if isErrorPattern(t.known) || t.isType() {
+			return nil // a case would compare the errors, or the interfaces
 		}
 		k := key{value: "nil"}
 		if t.isVariant() {
@@ -567,7 +567,7 @@ func (m *matcher) armIf(rows []*row, last bool) {
 	}
 
 	if !slices.ContainsFunc(rows, func(r *row) bool {
-		return slices.ContainsFunc(r.tests, func(t test) bool { return t.isVariant() || t.isNamedAs() })
+		return slices.ContainsFunc(r.tests, func(t test) bool { return t.isVariant() || t.isNamedAs() || t.isType() })
 	}) {
 		l.gen("if ", a.Pos())
 		for i, r := range rows {
@@ -622,8 +622,9 @@ func (m *matcher) condition(t test) {
 }
 
 // inside writes if statements for the tests of the row, and in them what then
-// writes for the declaration of its variables. A pattern of a variant, and one that
-// errors.As looks for with a variable, need one each, for their variables.
+// writes for the declaration of its variables. A pattern of a variant, one that
+// errors.As looks for with a variable, and one that takes the values of a type need one
+// each, for their variables.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
@@ -651,11 +652,14 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 		} else if i := slices.IndexFunc(r.tests, test.isNamedAs); i >= 0 {
 			r = m.asIf(r, i)
 			and = " && "
+		} else if i := slices.IndexFunc(r.tests, test.isType); i >= 0 {
+			r = m.typeIf(r, i)
+			and = " && "
 		}
 		next := *r
 		next.tests = nil
 		for _, t := range r.tests {
-			if t.isVariant() || t.isNamedAs() {
+			if t.isVariant() || t.isNamedAs() || t.isType() {
 				next.tests = append(next.tests, t)
 				continue
 			}

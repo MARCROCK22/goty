@@ -489,12 +489,29 @@ if role in []string{"admin", "owner"} { ... } // slices.Contains([]string{"admin
 - The user asked for it while phase 5 was being done: nothing magic after `in`, which has at its
   right what is valid Go. The list `["admin", "owner"]`, which is not a value in Go, goes away.
 
+### `match` on the type of a value of an interface
+
+```go
+desc := match v {
+	(n int) => $"int {n}"
+	(s string) => s
+	_ => "something else"
+}
+```
+
+- Issue #97, in place of unions of existing types (`type Value = int | string`, as in the Go
+  proposal #57644): where the value is an interface that is not an enum nor an error, a variable
+  with another type, as in `(n int)`, takes the values of that type, as a case of a type switch.
+  `_` is necessary, since any package can put another type in the interface. It also works in
+  the data of variants, in a `match` on several values, and after `is`.
+
 ### Milestones of phase 5
 
 31. [x] **`match` on several values** (issue #91, PR #95).
 32. [x] **`match` on errors** (issue #92, PR #98).
 33. [x] **`?` with a function** (issue #93, PR #99).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
+35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
 
 ## Out of the plan
 

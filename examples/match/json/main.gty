@@ -1,0 +1,83 @@
+// Json walks what encoding/json decodes into an any: a match on the type of each value,
+// and of those in its arrays and objects.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Show writes v on one line, with the keys of each object in order.
+func Show(v any) string {
+	return match v {
+		nil                                   => "null",
+		(s string)                            => fmt.Sprintf("%q", s),
+		(n float64) if n == float64(int64(n)) => fmt.Sprint(int64(n)),
+		(n float64)                           => fmt.Sprint(n),
+		(b bool)                              => fmt.Sprint(b),
+		(list []any) => {
+			var parts []string
+			for _, x := range list {
+				parts = append(parts, Show(x))
+			}
+			return "[" + strings.Join(parts, ", ") + "]"
+		},
+		(object map[string]any) => {
+			var parts []string
+			for _, k := range slices.Sorted(maps.Keys(object)) {
+				parts = append(parts, k+": "+Show(object[k]))
+			}
+			return "{" + strings.Join(parts, ", ") + "}"
+		},
+		_ => fmt.Sprintf("a %T", v),
+	}
+}
+
+// Numbers returns the sum of the numbers in v, at any depth.
+func Numbers(v any) float64 {
+	sum := 0.0
+	match v {
+		(n float64) => { sum = n },
+		(list []any) => {
+			for _, x := range list {
+				sum += Numbers(x)
+			}
+		},
+		(object map[string]any) => {
+			for _, x := range object {
+				sum += Numbers(x)
+			}
+		},
+		_ => {},
+	}
+	return sum
+}
+
+// Name looks for the name of a user: an object with a string in "name".
+func Name(v any) string {
+	if v is (user map[string]any) && user["name"] is (name string) {
+		return name
+	}
+	return "nobody"
+}
+
+func main() {
+	text := `{"name": "Ada", "age": 36, "langs": ["en", "fr"], "score": 9.5, "admin": false, "boss": null}`
+	var v any
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		panic(err)
+	}
+	fmt.Println(Show(v))
+	fmt.Println("the numbers add up to", Numbers(v))
+	fmt.Println("the name is", Name(v), "and in the list,", Name(v.(map[string]any)["langs"]))
+	fmt.Println(Show([]any{1, struct{}{}}))
+}
+
+// Output:
+// {admin: false, age: 36, boss: null, langs: ["en", "fr"], name: "Ada", score: 9.5}
+// the numbers add up to 45.5
+// the name is Ada and in the list, nobody
+// [a int, a struct {}]

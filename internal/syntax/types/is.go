@@ -51,8 +51,8 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	check.assignment(x, nil, "is")
 	check.hasCallOrRecv = true // it is never a constant
 	subject := check.subject(*x)
-	if subject.valid && subject.enum == nil && !subject.isError() {
-		check.errorf(e.X, InvalidPattern, "%s is not of an enum nor an error, so it cannot be one of its variants", x)
+	if subject.valid && subject.enum == nil && !subject.isError() && !subject.isInterface() {
+		check.errorf(e.X, InvalidPattern, "%s is not of an enum nor an interface, so it cannot be one of its variants nor have another type", x)
 		subject.valid = false
 	}
 
@@ -69,6 +69,8 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 			check.error(name, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: any value is _")
 		case subject.isError():
 			check.errorf(name, InvalidPattern, "%s is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (%s), or a variable of the type that errors.As looks for, as in (e *T)", name.Name, name.Name)
+		case subject.isInterface():
+			check.errorf(name, InvalidPattern, "a variable of another type than %s must come after is, as in (%s T): %s is a name for any value", x.typ(), name.Name, name.Name)
 		case name.Name == "_":
 			check.errorf(name, InvalidPattern, "a variant of %s must come after is: any value is _", x.typ())
 		default:
@@ -85,7 +87,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 			vals = nil
 		}
 	}
-	if vals != nil && vals.variant == nil && vals.kind != ErrorPattern && vals.kind != ErrorTypePattern {
+	if vals != nil && vals.variant == nil && vals.kind != ErrorPattern && vals.kind != ErrorTypePattern && vals.kind != TypePattern {
 		m.noValue(e.Pattern)
 		vals = nil
 	}
@@ -105,6 +107,10 @@ func (m *matcher) anyValue(p ast.Expr) {
 	m.useVar(p)
 	if m.x.isError() {
 		check.errorf(p, InvalidPattern, "%s takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)", p)
+		return
+	}
+	if m.x.isInterface() {
+		check.errorf(p, InvalidPattern, "a variable of another type than %s must come after is: %s takes any value", m.x.typ(), p)
 		return
 	}
 	check.errorf(p, InvalidPattern, "a variant of %s must come after is: %s takes any value", m.x.typ(), p)
@@ -129,6 +135,10 @@ func (m *matcher) useVar(p ast.Expr) {
 func (m *matcher) noValue(p ast.Expr) {
 	if m.x.isError() {
 		m.check.errorf(p, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: to compare with %s, use ==", p)
+		return
+	}
+	if m.x.isInterface() {
+		m.check.errorf(p, InvalidPattern, "a variable of another type than %s must come after is, as in (x T): to compare with %s, use ==", m.x.typ(), p)
 		return
 	}
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)
