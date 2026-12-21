@@ -175,7 +175,7 @@ func TestGoplsIs(t *testing.T) {
 	s.edit(name, "s is nil", "s is Shape.Circle(other)")
 	s.wait(name, "x.gty:22:other: declared and not used: other")
 	s.edit(name, "s is Shape.Circle(other)", "1 is Shape.Empty")
-	s.wait(name, "x.gty:22:1: 1 (constant of type int) is not of an enum, so it cannot be one of its variants")
+	s.wait(name, "x.gty:22:1: 1 (constant of type int) is not of an enum nor an error, so it cannot be one of its variants")
 	s.edit(name, "1 is Shape.Empty", "s is Shape.Empty")
 	s.edit(name, "\treturn if o", "\tprintln(radius)\n\treturn if o")
 	s.wait(name, "x.gty:31:radius: undefined: radius")

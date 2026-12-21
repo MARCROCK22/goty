@@ -140,6 +140,17 @@ goty's own syntax, so far:
 	}
   ```
 
+  On an error, the patterns are what `errors.Is` and `errors.As` look for in it:
+
+  ```go
+	match err {
+		nil               => fmt.Println("done"),
+		fs.ErrNotExist    => create(name),
+		(e *fs.PathError) => fmt.Println("cannot", e.Op, e.Path),
+		_                 => log.Fatal(err),
+	}
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go

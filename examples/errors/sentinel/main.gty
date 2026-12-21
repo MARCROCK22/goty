@@ -1,5 +1,6 @@
 // Sentinel shows that the error of the call is still inside of the one that a ?
-// returns, whatever the contexts are: errors.Is and errors.As find it.
+// returns, whatever the contexts are: errors.Is and errors.As find it, and so does
+// a match on the error.
 package main
 
 import (
@@ -39,14 +40,11 @@ func main() {
 	stock := map[string]int{"apple": 3}
 	for _, name := range []string{"apple", "apple", "pear"} {
 		bought, err := buy(stock, name, 2)
-		var limit *LimitError
-		switch {
-		case errors.Is(err, ErrNotFound):
-			fmt.Println("we do not sell that:", err)
-		case errors.As(err, &limit):
-			fmt.Println("only", limit.Limit, "left:", err)
-		default:
-			fmt.Println("bought", bought)
+		match err {
+			nil                 => fmt.Println("bought", bought),
+			ErrNotFound         => fmt.Println("we do not sell that:", err),
+			(limit *LimitError) => fmt.Println("only", limit.Limit, "left:", err),
+			_                   => fmt.Println("something else:", err),
 		}
 	}
 }

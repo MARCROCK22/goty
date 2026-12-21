@@ -492,7 +492,7 @@ if role in []string{"admin", "owner"} { ... } // slices.Contains([]string{"admin
 ### Milestones of phase 5
 
 31. [x] **`match` on several values** (issue #91, PR #95).
-32. [ ] **`match` on errors** (issue #92).
+32. [x] **`match` on errors** (issue #92, PR #98).
 33. [ ] **`?` with a function** (issue #93).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
 

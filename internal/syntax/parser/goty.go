@@ -311,7 +311,9 @@ const isPrec = 3
 //
 //	"is" Pattern
 //
-// The pattern is that of a variant of an enum.
+// The pattern is that of a variant of an enum, or what errors.Is or errors.As looks
+// for in an error. A variable with its type is in parentheses, even with a "*" after
+// its name, since a product cannot be what follows "is".
 func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	if p.trace {
 		defer un(trace(p, "Is"))
@@ -326,6 +328,8 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
 	case variant.variant() != notTyped:
 		e.Pattern = p.parseVariantPattern()
+	case p.tok == token.LPAREN && !p.look().tuple() && p.look().parens() != notTyped:
+		e.Pattern = p.parseParenPattern()
 	default:
 		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
 	}
@@ -700,6 +704,11 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 	if p.tok != token.LPAREN {
 		return p.parseVariantPattern()
 	}
+	return p.parseParenPattern()
+}
+
+// parseParenPattern parses a variable with its type in parentheses.
+func (p *parser) parseParenPattern() ast.Expr {
 	lparen := p.pos
 	p.next()
 	vars := p.parsePatternData(true)
@@ -925,18 +934,24 @@ func (l *lookahead) parens() patternVars {
 }
 
 // variable goes to the token after the variable with its type that begins at the
-// current one, and reports whether there is one.
+// current one, and reports whether there is one. With a "*" after it, "_" is one,
+// since it cannot be in a product.
 func (l *lookahead) variable(products bool) patternVars {
 	if l.tok != token.IDENT {
 		return notTyped
 	}
+	blank := l.lit == "_"
 	l.next()
 	first := l.tok
 	if after := *l; first == token.LPAREN || first == token.LBRACK && after.group() && (after.tok == token.LPAREN || after.tok == token.PERIOD) {
 		return notTyped // a conversion, or a variant
 	}
 	switch {
-	case !l.typ() || !l.endsDatum() || first == token.MUL && !products:
+	case !l.typ() || !l.endsDatum():
+		return notTyped
+	case first == token.MUL && blank:
+		return typed
+	case first == token.MUL && !products:
 		return notTyped
 	case first == token.MUL:
 		return maybeTyped

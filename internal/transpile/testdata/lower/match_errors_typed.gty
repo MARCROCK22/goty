@@ -1,0 +1,125 @@
+// Package p has match expressions on errors.
+package p
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+)
+
+var errBad = fmt.Errorf("bad")
+
+type code string
+
+func (c code) Error() string { return string(c) }
+
+const errCode code = "code"
+
+type valueError struct{ n int }
+
+func (v valueError) Error() string { return fmt.Sprint(v.n) }
+
+enum Result {
+	Ok(n int)
+	Failed(err error)
+}
+
+// Describe has variables and constants that errors.Is looks for, and types that
+// errors.As looks for: the variable of the only one is in the header of the switch.
+func Describe(err error) string {
+	return match err {
+		nil => "fine"
+		io.EOF, io.ErrUnexpectedEOF => "end"
+		(errBad), errCode => "bad"
+		(_ valueError) => "value"
+		(e *fs.PathError) if e.Op == "open" => "cannot open " + e.Path
+		(t interface{ Timeout() bool }) => fmt.Sprint(t.Timeout())
+		_ => err.Error()
+	}
+}
+
+// Two names are the same, so each one has its if statement.
+func Same(err error) string {
+	match err {
+		(e *fs.PathError) => { return e.Path }
+		(e *net.OpError) => { return e.Op }
+		(_ code) => fmt.Println("code")
+		_ => {}
+	}
+	return ""
+}
+
+// Shadow has a variable with the name of the value.
+func Shadow(err error) string {
+	return match err {
+		(err *fs.PathError) => err.Path
+		(v valueError) => fmt.Sprint(v.n)
+		(c code) => string(c)
+		_ => "other"
+	}
+}
+
+func conditions(err error) {
+	if err is io.EOF {
+		fmt.Println("end")
+	}
+	if !(err is fs.ErrNotExist) {
+		fmt.Println("exists")
+	}
+	if err is (e *fs.PathError) && e.Op == "open" {
+		fmt.Println(e.Path)
+	}
+	if err is (err *fs.PathError) {
+		fmt.Println(err.Path)
+	} else {
+		fmt.Println("other")
+	}
+	found := err is (_ *fs.PathError)
+	fmt.Println(found)
+}
+
+func data(r Result) string {
+	return match r {
+		Result.Ok(n) => fmt.Sprint(n)
+		Result.Failed(io.EOF) => "end"
+		Result.Failed(e *fs.PathError) => e.Path
+		Result.Failed(err) => err.Error()
+	}
+}
+
+func tuple(err error, n int) string {
+	return match (err, n) {
+		(io.EOF, 0) => "empty"
+		(e *fs.PathError, _) => e.Path
+		(_, m) => fmt.Sprint(m)
+	}
+}
+
+func generic[T error](err error) string {
+	return match err {
+		(_ T) => "T"
+		_ => "other"
+	}
+}
+
+func named[T error](err error) string {
+	return match err {
+		(t T) => t.Error()
+		_ => "other"
+	}
+}
+
+type flag bool
+
+// The result of is is untyped, as that of a comparison, and errors.Is returns a bool.
+func flagged(err error, f flag) (flag, flag) {
+	a := err is io.EOF && f
+	var b flag = !(err is (_ *fs.PathError))
+	c := match err {
+		io.EOF if f => f
+		(_ *fs.PathError) if f && a => b
+		_ => false
+	}
+	return a || b, c
+}
