@@ -493,7 +493,7 @@ if role in []string{"admin", "owner"} { ... } // slices.Contains([]string{"admin
 
 31. [x] **`match` on several values** (issue #91, PR #95).
 32. [x] **`match` on errors** (issue #92, PR #98).
-33. [ ] **`?` with a function** (issue #93).
+33. [x] **`?` with a function** (issue #93, PR #99).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
 
 ## Out of the plan

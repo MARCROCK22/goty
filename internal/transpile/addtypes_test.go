@@ -192,6 +192,9 @@ func TestAddTypes(t *testing.T) {
 		{"one of several", `var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, u => u.Age), Option.None }`,
 			`var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, (u User) int => u.Age), Option.None }`},
 
+		{"after ?", `func _(c bool) (int, error) { n := strconv.Atoi("1")? err => err; strconv.Atoi("2")? if c { _ => nil } else { (e) => e }; return n, nil }`,
+			`func _(c bool) (int, error) { n := strconv.Atoi("1")? (err error) error => err; strconv.Atoi("2")? if c { (_ error) error => nil } else { (e error) error => e }; return n, nil }`},
+
 		{"errors", `var _ = Map(users, u => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`,
 			`var _ = Map(users, (u User) => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`},
 	} {

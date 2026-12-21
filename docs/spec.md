@@ -315,7 +315,8 @@ func Load(path string) (*Config, error) {
 `f()?` does the call and, if its error is not nil, returns it from the function
 at once. With a context, `f()? "context"`, it returns
 `fmt.Errorf("context: %w", err)`, so `errors.Is` and `errors.As` still find the
-error of the call.
+error of the call. With a function, `f()? err => &ConfigError{Path: path, Err: err}`,
+it returns what the function gives for the error.
 
 ### Syntax
 
@@ -327,13 +328,15 @@ Context     = Expression .
 - What is before the `?` is a function or method call, in parentheses or not. A
   conversion is not a call, nor is a `?` without one: `err?` is an error.
 - The context begins with a name, a literal, a [string with
-  values](#strings-with-values-inside), `func`, `if` or `match`, and takes all the
+  values](#strings-with-values-inside), `func`, `if`, `match` or the parameters of a
+  [lambda](#lambdas), as in `f()? (err error) error => wrap(err)`, and takes all the
   expression that follows, up to a comma, a closing parenthesis, bracket or
   brace, or the end of the statement: in `f()? "a" + b, c`, the context is
   `"a" + b`. Anything else after the `?` goes on with the expression that the call
   is in, as after the call itself: `open()?.Name()`, `count()? + 1`, `list()?[0]`.
   To go on after a context, put the call in parentheses:
-  `(open()? "opening").Name()`.
+  `(open()? "opening").Name()`. Other parentheses go on with the expression too, even
+  around a lambda: `f()? (x)` and `f()? (e => wrap(e))` call what `f` returns.
 - After a call whose last result is not an `error`, `?.` is the operator for [values that
   can be nil](#-and--values-that-can-be-missing).
 - The `func` of a context is that of a function literal: a conversion to a function
@@ -354,8 +357,18 @@ Context     = Expression .
 - When there is an error, the rest of the results of the function are the zero
   values of their types, even if they have names and other values. Deferred
   functions run as with any `return`, and see those values.
-- The context is a `string`. It is evaluated only if there is an error, before
-  returning it. It can have calls with a `?` of its own.
+- The context is a `string`, or a function that takes the error and gives the one to
+  return: it has one parameter, to which an `error` can be assigned, and one result,
+  which can be assigned to `error`. It can be a function with a name, `f()? wrap`, a
+  method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, a generic
+  function, which takes its type arguments from `func(error) error`, or a lambda. A lambda without types, `err => ...`, has those of `func(error) error`, which
+  [`goty fmt` writes](#types-that-goty-fmt-writes): `(err error) error => ...`.
+- The context is evaluated only if there is an error, before returning it, and the
+  function is called then with the error. It can have calls with a `?` of their own; in
+  the lambda, one returns from the lambda, whose result the function around returns.
+- An `if` or `match` with a value can give the function, but none of its branches can
+  be `nil`, nor can the right operand of a `??`. A variable whose function is nil when there is an error panics, as with any
+  call of a nil function.
 - It works wherever an expression does: `for` and `switch` headers, the right
   operand of `&&`, a branch of an if expression. It respects the
   [order](#order) of the statement: `g(f(), h()?)` calls `f` before `h`.
@@ -387,6 +400,29 @@ if err != nil {
 total += tmp1 * 2
 ```
 
+With a function, the `return` calls it with the error. A lambda whose body is an
+expression is not called: its expression is there, after `e := err` if its parameter
+has another name than the variable of the error and the expression uses it:
+
+```go
+data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}
+n := count(data)? wrap
+```
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, &ConfigError{Path: path, Err: err}
+}
+n, err := count(data)
+if err != nil {
+	return nil, wrap(err)
+}
+```
+
+A lambda with a block, or with other types than `func(error) error`, is a function
+literal that the `return` calls with the error, as are the lambdas whose parameter has
+the name of something that the `return` writes, such as the type of a result.
+
 How many results the call has, and the zero values of those of the function,
 take types, so goty type-checks every package with a `?`. If the file uses the
 name `err` in the declaration in another way, the variables are called `err1`,
@@ -405,7 +441,13 @@ Besides those of Go for the call and the context:
 | `cannot use ? in a function whose last result is not error` | |
 | `cannot use ? on a call whose last result is not error: ...` | |
 | `cannot use ? on a conversion: ...` | |
-| `cannot use ... as string value in the context of ?` | |
+| `cannot use ... as string value in the context of ?` | It is not a function either. |
+| `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
+| `cannot use f (value of type func(errs ...error) error) as the context of ?: its parameter, for the error, cannot be variadic` | |
+| `cannot use f (value of type func(float64) error) as the context of ?: an error cannot be assigned to its parameter, of type float64` | |
+| `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | |
+| `cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?` | A lambda whose types cannot be those. |
+| `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function, or the right operand of a `??`, is `nil`. |
 | `f()? (no value) used as value` | `f` returns nothing but the error. |
 | `cannot use ? here: cannot name the type of a result of the function, T: ...; declare it with another name` | The zero value needs a type with names that the file cannot write, because a local declaration hides them. |
 
@@ -429,9 +471,13 @@ if err != nil {
 }
 ```
 
-into ``data := os.ReadFile(path)? "reading"``. It is there only when the function
-would do the same: the other results are zero values, the error is returned as it
-is or with a context in front of it, and nothing uses `err` later.
+into ``data := os.ReadFile(path)? "reading"``. When the error that is returned is
+another expression, the context is a lambda that gives it:
+`return nil, &ConfigError{Path: path, Err: err}` becomes
+``data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}``, with `_` as
+the parameter if the expression does not use `err`. The code action is there only when
+the function would do the same: the other results are zero values, the expression does
+not use the other results of the call, and nothing uses `err` later.
 
 ## `errdefer`: undo after an error
 

@@ -123,8 +123,12 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 		return nil
 	}
 	context, ok := c.context(info, file, src, err)
+	wraps := false
 	if !ok {
-		return nil
+		if context, ok = c.wrapper(info, file, src, err); !ok {
+			return nil
+		}
+		wraps = true
 	}
 
 	off := file.Offset
@@ -171,7 +175,7 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 	if rest == callEnd {
 		edits = append(edits[:1], offsetEdit{rest, end, "?" + context})
 	}
-	if call, ok := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr); ok {
+	if call, ok := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr); ok && !wraps {
 		name := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
 		drop, ok := unusedImport(c.stack[0].(*ast.File), name, info, file, src)
 		if ok && !strings.HasPrefix(context, " "+name.Name+".") {
@@ -575,6 +579,24 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 		text += ", " + source(a)
 	}
 	return text + ")", true
+}
+
+// wrapper returns the source code for a lambda that returns what the return statement
+// returns for the error, with a space before it: the context of the "?" when it is not
+// the error, nor the error with a context in front of it. ok is false if the value
+// cannot be there.
+func (c *errorCheck) wrapper(info *types.Info, file *token.File, src []byte, err *types.Var) (text string, ok bool) {
+	result := c.ret.Results[len(c.ret.Results)-1]
+	for _, v := range c.assign.Lhs[:len(c.assign.Lhs)-1] {
+		if id, ok := v.(*ast.Ident); ok && id.Name != "_" && uses(info, result, info.ObjectOf(id)) {
+			return "", false // it does not have the value of the call yet
+		}
+	}
+	name := err.Name()
+	if !uses(info, result, err) {
+		name = "_"
+	}
+	return " " + name + " => " + string(src[file.Offset(result.Pos()):file.Offset(result.End())]), true
 }
 
 // unusedImport returns the edit that removes the import of a package if name is

@@ -110,6 +110,18 @@ func TestParseTry(t *testing.T) {
 		{src: `func() { for x := range f()? { } }`, want: `func() { for x := range TRY(f()) { } }`},
 		{src: `func() { switch x := f()? a; x { case f()?: case f()? b: } }`, want: `func() { switch x := TRY(f(), a); x { case TRY(f()): case TRY(f(), b): } }`},
 
+		// A function as the context.
+		{src: `f()? err => g(err)`, want: `TRY(f(), err => g(err))`},
+		{src: `f()? (err error) error => err`, want: `TRY(f(), (err error) error => err)`},
+		{src: `f()? (err) => err`, want: `TRY(f(), (err) => err)`},
+		{src: `f()? () => err`, want: `TRY(f(), () => err)`},
+		{src: `g(f()? err => a, b)`, want: `g(TRY(f(), err => a), b)`},
+		{src: `f()? err => if c { a } else { err }`, want: `TRY(f(), err => if c { a } else { err })`},
+		{src: `f()? err => { return err }`, want: `TRY(f(), err => { return err })`},
+		{src: `f()? err => g()? e => e`, want: `TRY(f(), err => TRY(g(), e => e))`},
+		{src: `f()? a.wrap`, want: `TRY(f(), a.wrap)`},
+		{src: `f()?(x) + 1`, want: `TRY(f())(x) + 1`},
+
 		// Line 1 is before the expression.
 		{src: `x?`, err: "2:2: ? must come after a function call"},
 		{src: `x.y? "a"`, err: "2:4: ? must come after a function call"},
@@ -624,6 +636,9 @@ func TestFormatTry(t *testing.T) {
 		{"for x := range f()? {\n}", ""},
 		{"return f()?, nil", ""},
 		{"x := T{\n\ta:   f()?,\n\tbcd: f()? \"a\", // why\n\te:   1,        // one\n}", ""},
+		{"x := f()?   err=>wrap( err )", "x := f()? err => wrap(err)"},
+		{"x := f()? (err error) error => err", ""},
+		{"f()? err => {\nlog(err); return err }", "f()? err => {\n\tlog(err)\n\treturn err\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

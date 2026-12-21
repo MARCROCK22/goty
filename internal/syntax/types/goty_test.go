@@ -71,6 +71,8 @@ func tryFn() (func(int) (*S1, error), error) { return nil, nil }
 func tryID[T any](x T) (T, error)          { return x, nil }
 func two2(int, string) int                 { return 0 }
 
+type Func3 func(error) error
+
 type S1 struct{ n int }
 
 func (*S1) try() (S1, error) { return S1{}, nil }
@@ -372,10 +374,50 @@ func TestTryErrors(t *testing.T) {
 		{`func _() error { try0()? e; return nil }`, `1:26: cannot use e (variable of interface type error) as string value in the context of ?`},
 		{`func _() error { try0()? try0()?; return nil }`, `1:26: try0()? (no value) used as value`},
 		{`func _() error { try0()? if c { 1 } else { s }; return nil }`, `1:33: cannot use 1 (untyped int constant) as string value in the context of ?`},
+
+		// A function in the context.
+		{`func _() error { try0()? id[error]; try0()? (x any) error => e; try0()? func(error) *MyErr { return me }; return nil }`, ``},
+		{`func _() error { try0()? takesErr; return nil }`, `1:26: cannot use takesErr (value of type func(error) int) as the context of ?: its result, of type int, is not an error`},
+		{`func _() error { try0()? takesF; return nil }`, `1:26: cannot use takesF (value of type func(float64) int) as the context of ?: an error cannot be assigned to its parameter, of type float64`},
+		{`func _() error { try0()? takesAny; return nil }`, `1:26: cannot use takesAny (value of type func(...any)) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return`},
+		{`func _() error { try0()? two[error]; return nil }`, `1:26: cannot use two[error] (value of type func(x error, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return`},
+		{`func _() error { try0()? two; return nil }`, `1:26: type func(error) error of the context of ? does not match func(x T, y T) T (cannot infer T)`},
+		{`func _() error { try0()? (err error) int => 1; return nil }`, `1:26: cannot use (err error) int => 1 (value of type func(err error) int) as the context of ?: its result, of type int, is not an error`},
+		{`func _() error { try0()? err => 1; return nil }`, `1:33: cannot use 1 (constant of type int) as error value in return statement: int does not implement error (missing method Error)`},
+		{`func _() error { try0()? (x int) => e; return nil }`, `1:26: cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?`},
+		{`func _() error { try0()? if c { nil } else { id[error] }; return nil }`, `1:33: the function after ? cannot be nil: it is called when there is an error`},
+		{`func _() error { try0()? if c { err => err } else { nil }; return nil }`, `1:53: the function after ? cannot be nil: it is called when there is an error`},
+		{`func _() error { try0()? if c { err => err } else { "a" }; return nil }`, `1:53: cannot use "a" (untyped string constant) as func(error) error value in the context of ?`},
+		{`func _() error { try0()? func(...error) error { return nil }; return nil }`, `1:26: cannot use (func(...error) error literal) (value of type func(...error) error) as the context of ?: its parameter, for the error, cannot be variadic`},
+		{`func _(w func(error) error) error { try0()? w ?? nil; return nil }`, `1:50: the function after ? cannot be nil: it is called when there is an error`},
+		{`func _() error { try0()? if c { id[error] } else { takesErr }; return nil }`, `1:26: the branches of the if expression have different types: func(x error) error and func(error) int`},
+		{`func _() error { try0()? id; try0()? mapper[error, error]; return nil }`, `1:38: cannot use mapper[error, error] (value of type func(x error, f func(error) error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return`},
+		{`func _[F interface{ func(error) error }, G interface{ Func3 }, H interface{ Func3 | func(error) error }](f F, g G, h H) error { try0()? f; try0()? g; try0()? h; return nil }`, ``},
+		{`func _() int { try0()? err => err; return 0 }`, `1:22: cannot use ? in a function whose last result is not error`},
 	} {
 		_, errs := checkGotyDecl(t, "//line f:1:1\n"+test.decl+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, got, test.want)
+		}
+	}
+}
+
+// TestTryWrapperTypes tests the types of the lambdas after a "?".
+func TestTryWrapperTypes(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`try1()? err => err`, "func(err error) error"},
+		{`try1()? _ => me`, "func(_ error) error"},
+		{`try1()? if c { err => err } else { e => me }`, "func(err error) error func(e error) error"},
+		{`try1()? (x any) error => e`, "func(x any) error"},
+		{`try1()? err => mapper(err, (x error) => x)`, "func(err error) error func(x error) error"},
+	} {
+		info, errs := checkGotyDecl(t, "func _() (string, error) {\n//line f:1:1\n"+test.code+"\nreturn \"\", nil }")
+		if errs != nil {
+			t.Errorf("%s:\n\t%v", test.code, errs)
+			continue
+		}
+		if got := nodeTypes[*ast.LambdaExpr](info.info, info.file); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}
 	}
 }

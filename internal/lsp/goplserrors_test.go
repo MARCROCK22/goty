@@ -91,6 +91,24 @@ func TestGoplsErrorPatterns(t *testing.T) {
 		t.Errorf("semantic tokens: %q", tokens["16"])
 	}
 
+	// The code while somebody writes it: the fields of the variable, the types after it,
+	// and the variables and constants that errors.Is looks for.
+	s.edit(name, "(e *fs.PathError) => e.Path\n", "(e *fs.PathError) => e.\n")
+	if items := s.complete(name, "(e *fs.PathError) => e.|"); !slices.Contains(items, "Path") || !slices.Contains(items, "Op") {
+		t.Errorf("completion of the variable of errors.As: %q", items)
+	}
+	s.edit(name, "(e *fs.PathError) => e.\n", "(e *fs.Pa) => e.Path\n")
+	if items := s.complete(name, "(e *fs.Pa|) =>"); !slices.Contains(items, "PathError") {
+		t.Errorf("completion of the type: %q", items)
+	}
+	s.edit(name, "(e *fs.Pa) => e.Path\n", "(e *fs.PathError) => e.Path\n")
+	s.edit(name, "io.EOF, ErrBad =>", "io.EOF, ErrB =>")
+	if items := s.complete(name, "io.EOF, ErrB| =>"); !slices.Contains(items, "ErrBad") {
+		t.Errorf("completion of a variable for errors.Is: %q", items)
+	}
+	s.edit(name, "io.EOF, ErrB =>", "io.EOF, ErrBad =>")
+	s.wait(name)
+
 	// The errors of the patterns, once each.
 	s.edit(name, "(e *fs.PathError) =>", "(e fs.PathError) =>")
 	s.wait(name, "x.gty:16:(e fs.PathError): fs.PathError is not an interface and does not implement error, so errors.As cannot look for it in err")

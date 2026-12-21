@@ -90,6 +90,8 @@ func addSeeds(f *testing.F) {
 		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
 		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
 		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
+		"package p\nfunc f(w func(error) error, c bool) (int, error) { g()? err => err; g()? w; g()? (e error) error => { return e }; x := g()? if c { w } else { _ => nil }; g()? (e) => h(e)? err => err; return x, nil }\nfunc g() (int, error)\nfunc h(error) (error, error)\n",
+		"package p\nfunc f() error { g()? (; g()? (x int) =>; g()? err => ; g()? () => nil; g()? (a, b) => a; g()? nil; return g()? err\n => err }\nfunc g() error\n",
 		"package p\nenum L { A, B = 2; C }\nenum S[T any, _ any] { X(a, b T), Y(c []L)\n Z }\nfunc (s S[_, T]) M(T) T { match s { S.X(a, _) if a == nil => { break }; S.Y(c) => c, nil => 1; _ => {} }; return L.A }\nvar x = match L.A { L.A => S.Z, L.B if x => S.X(1, 2), v => v.A }\n",
 		"package p\nenum L { A, \nenum (M) { _, b(x) }\nenum N int {}\nfunc f() { for { match x { => 1; 2 => ; A() { break } } }; match L. { A }; enum P { A } }\nfunc (L) String()\n",
 		"package p\ntype O func(a, b int) int\nvar m = map[string]O{\"a\": (a, b) => a + b, \"b\": (_, b) => { return b }}\nfunc M[T, R any](xs []T, f func(T) R) []R { return M(xs, x => f(x)) }\nvar x = M([]int{1}, x => M([]string{}, y => len(y) + x)), () => {}\n",

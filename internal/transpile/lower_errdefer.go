@@ -133,7 +133,7 @@ func (l *lowerer) panics(body *ast.BlockStmt) bool {
 				return false
 			}
 		case *ast.TryExpr:
-			found = found || n.Context != nil && !isSafe(n.Context)
+			found = found || n.Context != nil && (l.isWrapper(n) || !isSafe(n.Context)) // a function can panic
 		}
 		return !found
 	}
