@@ -500,11 +500,20 @@ func (m *matcher) test(a *matchArm, or string, and bool) {
 			l.add(m.errorTest(p, a.patterns[i], m.v.repeat(), m.targets[a]))
 			continue
 		}
-		l.add(m.v.repeat())
-		l.gen(" == ", p.Pos())
-		l.add(m.operand(p, a.patterns[i]))
+		l.add(m.compare(m.v.repeat(), p, a.patterns[i]))
 	}
 	l.gen(end, a.Pos())
+}
+
+// compare returns the comparison of v, the code for a value, with p, a constant or nil.
+// If p ends in a type, which is an error, it is in parentheses: see endsInType.
+func (m *matcher) compare(v code, p ast.Expr, known *types.Pattern) code {
+	at := m.l.offset(p.Pos())
+	c := slices.Concat(v, gen(" == ", at), m.operand(p, known))
+	if endsInType(p) {
+		c = slices.Concat(gen("(", at), c, gen(")", m.l.offset(p.End())))
+	}
+	return c
 }
 
 // guard writes the guard of an arm. and tells whether it is an operand of &&.
