@@ -90,7 +90,7 @@ func withCounters(src string, res *transpile.Result) string {
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
-			return n.Name.Name != "String" // for the values of an assert, which the reference does not have
+			return n.Name.Name != "String" && n.Name.Name != "Error" // for the values of an assert, which the reference does not have
 		case *ast.BlockStmt:
 			for _, s := range n.List {
 				switch s.(type) {
