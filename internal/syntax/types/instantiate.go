@@ -95,6 +95,13 @@ func Instantiate(ctxt *Context, orig Type, targs []Type, validate bool) (Type, e
 //
 // check may be nil (when not type-checking syntax); pos is used only if check is non-nil.
 func (check *Checker) instance(pos token.Pos, orig genericType, targs []Type, expanding *Named, ctxt *Context) (res Type) {
+	// goty: an alias that its own type parameters use has no type yet, which its hash
+	// needs (go.dev/issue/78296). Go has no such program either.
+	if a, _ := orig.(*Alias); a != nil && check != nil && Unalias(a) == nil {
+		check.errorf(atPos(pos), InvalidDeclCycle, "invalid recursive type: %s refers to itself", a.obj.name)
+		return Typ[Invalid]
+	}
+
 	// The order of the contexts below matters: we always prefer instances in the
 	// expanding instance context in order to preserve reference cycles.
 	//
