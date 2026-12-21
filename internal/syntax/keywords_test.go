@@ -103,7 +103,7 @@ func TestKeywordNameErrors(t *testing.T) {
 			"6:2: assert is a keyword of goty, so it cannot be a name: import the package with another one"},
 		{"import \"match\"\n\nvar a = match.New()", "4:9: match is a keyword of goty, so it cannot be a name: import the package with another one"},
 		{"import m \"match\"\n\nvar a = match.New()", "4:9: match is a keyword of goty, so it cannot be a name"},
-		{"type T[P in] struct{}", "2:12: expected list, map, slice or array after in, found ']'"},
+		{"type T[P in] struct{}", "2:12: expected map, slice or array after in, found ']'"},
 		{"type T[P in []int] struct{}", "2:10: in is a keyword of goty, so it cannot be a name"},
 		{"type T[P is int] struct{}", "2:10: is is a keyword of goty, so it cannot be a name"},
 		{"type T[P is int, Q any] struct{}", "2:10: is is a keyword of goty, so it cannot be a name"},

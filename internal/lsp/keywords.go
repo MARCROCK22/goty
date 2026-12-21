@@ -73,7 +73,7 @@ var keywords = []keyword{
 	}, true, "The value if the condition is false:\n\n```goty\nif n == 1 { \"file\" } else { \"files\" }\n```"},
 
 	{"is", "in y", isOperator, true, "Tells if a value is of a variant of its enum, whose data can have names where it is true:\n\n```goty\nif shape is Shape.Circle(r) && r > 1 {\n```"},
-	{"in", "in y", isOperator, true, "Tells if a value is one of a list, a key of a map, or in a slice or an array:\n\n```goty\nif role in [\"admin\", \"owner\"] {\n```"},
+	{"in", "in y", isOperator, true, "Tells if a value is a key of a map, or in a slice or an array:\n\n```goty\nif role in []string{\"admin\", \"owner\"} {\n```"},
 }
 
 // isOperator is the find of those that go after an operand.

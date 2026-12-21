@@ -247,7 +247,7 @@ func TestRewriteKeywords(t *testing.T) {
 		{"(a) -> a", "assert (x == y)", "assert x == y"},
 		{"(a) -> a", "errdefer (f)()", "errdefer f()"},
 		{"(a) -> a", "errdefer(f)()", "errdefer f()"},
-		{"in -> input", "x := 1 in [1]", "x := 1 in [1]"},
+		{"in -> input", "x := 1 in []int{1}", "x := 1 in []int{1}"},
 	} {
 		if err := os.WriteFile(file, []byte(before+test.stmt+after), 0o644); err != nil {
 			t.Fatal(err)
@@ -276,14 +276,14 @@ func TestRewriteKeywords(t *testing.T) {
 		}
 	}
 	// A replacement that cannot be written where its pattern has something.
-	in := before + "x := 1 in [1]" + after
+	in := before + "x := 1 in []int{1}" + after
 	if got := run(t, in, Options{Rewrite: "x -> in"}, Stdin); got.exit != 2 || got.stderr != "<standard input>: parsing replacement  in at 1:2: in is a keyword of goty, so it cannot be a name\n" {
 		t.Errorf("a replacement that is a keyword: %+v", got)
 	}
 
 	dir := t.TempDir()
 	goFile, gotyFile := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.gty")
-	for name, text := range map[string]string{goFile: "package p\n\nvar in, x = 1, 2\n", gotyFile: "package p\n\nvar x = 1 in [1]\n"} {
+	for name, text := range map[string]string{goFile: "package p\n\nvar in, x = 1, 2\n", gotyFile: "package p\n\nvar x = 1 in []int{1}\n"} {
 		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}

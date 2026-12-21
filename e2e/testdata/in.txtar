@@ -1,5 +1,5 @@
-# goty run: in asks whether a value is one of others: those of a list, the keys of a map, or
-# the elements of a slice or an array.
+# goty run: in asks whether a value is one of others: the keys of a map, or the elements of a
+# slice or an array.
 goty run ./cmd
 -- go.mod --
 module example.com/m
@@ -17,7 +17,7 @@ var Writers = Set{"ana": true, "bo": false}
 
 // CanWrite reports whether a user can write.
 func CanWrite(name string, role Role) bool {
-	return role in [Role.Writer, Role.Admin] || name in Writers && Writers[name]
+	return role in []Role{Role.Writer, Role.Admin} || name in Writers && Writers[name]
 }
 -- cmd/main.gty --
 package main
@@ -44,14 +44,14 @@ func call[T any](name string, x T) T {
 
 func word(n int) string {
 	return match n {
-		k if k in [1, 2] => "few"
+		k if k in []int{1, 2} => "few"
 		k if k in map[int]bool{3: true} => "three"
-		_ => if n in [4, 5, 6] { "some" } else { "many" }
+		_ => if n in []int{4, 5, 6} { "some" } else { "many" }
 	}
 }
 
 func read(err error) (string, error) {
-	if err in [nil, io.EOF] { return "end", nil }
+	if err in []error{nil, io.EOF} { return "end", nil }
 	return "", err
 }
 
@@ -69,32 +69,32 @@ func main() {
 	primes := [...]int{2, 3, 5, 7}
 	fmt.Println(3 in primes, 4 in primes, 7 in primes[1:], 7 in &primes, 7 in primes[:3], 1 in []int(nil))
 	fmt.Println(1 in []any{"1", 1.0}, 1 in []any{1}, nil in []error{io.EOF, nil})
-	fmt.Println(point{1, 2} in []point{{2, 1}, {1, 2}}, Shape.Circle(2) in [Shape.Empty, Shape.Circle(2)])
+	fmt.Println(point{1, 2} in []point{{2, 1}, {1, 2}}, Shape.Circle(2) in []Shape{Shape.Empty, Shape.Circle(2)})
 
-	// The left operand runs once, before the others. Those of a list run until one is equal.
-	fmt.Println(call("x", 2) in [call("1", 1), call("2", 2), call("3", 3)], calls)
+	// The left operand runs once, before the others, and then all the elements, as in Go.
+	fmt.Println(call("x", 2) in []int{call("1", 1), call("2", 2), call("3", 3)}, calls)
 	calls = nil
 	fmt.Println(call("x", 2) in call("list", []int{1}), calls)
 	calls = nil
 	fmt.Println(call("x", "a") in call("map", map[string]bool{"a": false}), calls)
 	calls = nil
-	fmt.Println(call("x", 1) in [if len(calls) > 0 { call("then", 1) } else { call("else", 2) }, call("no", 1)], calls)
+	fmt.Println(call("x", 1) in []int{if len(calls) > 0 { call("then", 1) } else { call("else", 2) }, call("too", 1)}, calls)
 
 	for n := range 8 { fmt.Print(word(n), " ") }
 	fmt.Println()
 	for _, err := range []error{nil, io.EOF, os.ErrExist, errors.New("bad")} { fmt.Println(read(err)) }
 
 	switch n := 5; {
-	case n in [1, 2]: fmt.Println("one or two")
+	case n in []int{1, 2}: fmt.Println("one or two")
 	case n in primes, n in []int{9}: fmt.Println("prime")
 	}
 	var any1 any = 'a'
-	isA := any1 in ['a', "a"]
-	fmt.Println($"{isA}, {'a' in ['b']}, {2 in primes}")
+	isA := any1 in []any{'a', "a"}
+	fmt.Println($"{isA}, {'a' in []rune{'b'}}, {2 in primes}")
 	func() {
 		defer func() { fmt.Println("recovered:", recover()) }()
 		var list any = []int{1}
-		fmt.Println(list in [1, 2], list in [[]int{1}[0], any(primes[:])])
+		fmt.Println(list in []any{1, 2}, list in []any{[]int{1}[0], any(primes[:])})
 	}()
 }
 -- want/stdout --
@@ -104,10 +104,10 @@ false 1 false
 true false true true false false
 false true true
 true true
-true [x 1 2]
+true [x 1 2 3]
 false [x list]
 true [x map]
-true [x then]
+true [x then too]
 many few few three some some some many 
 end <nil>
 end <nil>

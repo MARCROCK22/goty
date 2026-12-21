@@ -1,4 +1,4 @@
-# goty fmt writes in as an operator of Go, and its list as the arguments of a call.
+# goty fmt writes in as an operator of Go, and what is at its right as any value.
 goty fmt ./...
 -- go.mod --
 module example.com/m
@@ -8,19 +8,19 @@ go 1.27
 package m
 
 func a(n int, name string, list []int, m map[string]int) {
-	ok:=n   in  [ 1,2 , 3,]
+	ok:=n   in  []int{ 1,2 , 3,}
 	ok = n+1 in list&&!( name in m )
 	if (name in m) { }
-	ok = name in [
+	ok = name in []string{
 	"a",// the first
 		"bcd", // the last
-	]
-	ok = n in [1,
-		2]||n in /* all */ list[ 1: ]
-	ok = ok in [ n*2+1 == 3,true ]
+	}
+	ok = n in []int{1,
+		2}||n in /* all */ list[ 1: ]
+	ok = ok in []bool{ n*2+1 == 3,true }
 	has := (x)=>x in list
 	_ = has(n)
-	switch { case n in [1,2],name in m: }
+	switch { case n in []int{1,2},name in m: }
 }
 -- want/stdout --
 m.gty
@@ -28,20 +28,20 @@ m.gty
 package m
 
 func a(n int, name string, list []int, m map[string]int) {
-	ok := n in [1, 2, 3]
+	ok := n in []int{1, 2, 3}
 	ok = n+1 in list && !(name in m)
 	if name in m {
 	}
-	ok = name in [
+	ok = name in []string{
 		"a",   // the first
 		"bcd", // the last
-	]
-	ok = n in [1,
-		2] || n in /* all */ list[1:]
-	ok = ok in [n*2+1 == 3, true]
+	}
+	ok = n in []int{1,
+		2} || n in /* all */ list[1:]
+	ok = ok in []bool{n*2+1 == 3, true}
 	has := (x) => x in list
 	_ = has(n)
 	switch {
-	case n in [1, 2], name in m:
+	case n in []int{1, 2}, name in m:
 	}
 }

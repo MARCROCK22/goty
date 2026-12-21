@@ -122,8 +122,8 @@ func opened(path string) (*server, error) {
 }
 
 func roles(n int, all []string, seen map[int]bool) (int, bool) {
-	for "a" in all && n in [1, 2, n] { n++ }
-	if !(n in seen) && n in (seen) || all[0] in ["a"] { n = n * 2 }
+	for "a" in all && n in []int{1, 2, n} { n++ }
+	if !(n in seen) && n in (seen) || all[0] in []string{"a"} { n = n * 2 }
 	ok := n in seen
 	ok = n in(seen) && match -n { 1 => true, _ => false }
 	return n, ok
