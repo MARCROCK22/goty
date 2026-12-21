@@ -710,19 +710,36 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match e { (x MyErr) => 1; _ => 2 }`, `1:15: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
 		{`i = match e { (_ int) => 1; _ => 2 }`, `1:15: int is not an interface and does not implement error, so errors.As cannot look for it in e`},
 		{`i = match e { 1 => 1; _ => 2 }`, `1:15: 1 is not an error, so errors.Is cannot look for it in e`},
-		{`i = match e { id(e) => 1; _ => 2 }`, `1:15: id(e) is not nil, a constant or a variable, which errors.Is can look for in e: to compare with it, use a guard, as in e if errors.Is(e, id(e))`},
+		{`i = match e { id(e) => 1; _ => 2 }`, `1:15: id(e) is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, use a guard, as in e if errors.Is(e, id(e))`},
 		{`i = match e { e => 1; me => 2 }`, `1:23: no value gets to this arm of match; 1:15: 	this pattern has them all; 1:15: declared and not used: e; 1:23: declared and not used: me`},
 		{`i = match e { (me), (e) => 1; (me) => 2; (x *MyErr) => len(x.Error()); (_ *MyErr) => 3; _ => 4 }`, `1:31: duplicate pattern (me) in match expression; 1:15: 	previous pattern; 1:72: duplicate pattern (_ *MyErr) in match expression; 1:42: 	previous pattern`},
 		{`i = match e { (x interface{ Timeout() bool }), (me) => 1; _ => 2 }`, `1:16: a pattern with variables must be the only one of its arm: x; 1:16: declared and not used: x`},
 		{`i = match e { (x *MyErr) => 1; _ => 2 }`, `1:16: declared and not used: x`},
 		{`i = match e { (limit) => 1; _ => 2 }`, `1:15: (limit) is not an error, so errors.Is cannot look for it in e`},
 		{`i = match a { (x *MyErr) => len(x.Error()); _ => 2 }`, `1:18: x has type any, not *MyErr; 1:45: no value gets to this arm of match; 1:15: 	this pattern has them all`},
+		{`i = match (e, e) { (x, y *MyErr) => len(x.Error() + y.Error()); _ => 2 }`, `1:21: x cannot have the type of y: errors.As looks for *MyErr only in y; say a type for x`},
+		{`i = match (e, e) { (_, y *MyErr) => len(y.Error()); (x error, _ *MyErr) => len(x.Error()); _ => 2 }`, `1:53: duplicate pattern (_, _ *MyErr) in match expression; 1:20: 	previous pattern`},
 
 		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (it is not one of its variants)`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+// TestMatchErrorTypeParams tests type parameters as the types that errors.As looks for.
+func TestMatchErrorTypeParams(t *testing.T) {
+	for _, test := range []struct{ decl, want string }{
+		{`func _[T any](err error) int { return match err { (_ T) => 1; _ => 2 } }`, `1:51: T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface`},
+		{`func _[T interface{ Timeout() bool }](err error) bool { return err is (_ T) }`, `1:71: T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface`},
+		{`func _[T interface{ error; Timeout() bool }](err error) int { return match err { (x T) => len(x.Error()); _ => 2 } }`, ``},
+		{`func _[T *MyErr](err error) bool { return err is (_ T) }`, `1:50: T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface`},
+	} {
+		_, errs := checkGotySrc(t, enumPrelude+"//line f:1:1\n"+test.decl+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, got, test.want)
 		}
 	}
 }

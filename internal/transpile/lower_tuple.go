@@ -79,7 +79,7 @@ func (m *matcher) tupleMatch() {
 		case isName(c) && l.mode != Editor:
 			m.places[i].elem = c
 			continue
-		case isIdent && l.mode != Editor && !m.guardsRun():
+		case isIdent && l.mode != Editor && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(elt)):
 			m.places[i].elem = c.repeat()
 			continue
 		default:

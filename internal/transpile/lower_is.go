@@ -202,16 +202,17 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 	return all
 }
 
-// isOne reports whether the steps are one if statement, which can have an "else".
+// isOne reports whether the steps are one if statement, which can have an "else". A
+// variant and a variable for errors.As need an if statement each.
 func (l *lowerer) isOne(steps []step) bool {
 	if len(steps) != 1 {
 		return false
 	}
-	variants := 0
+	levels := 0
 	var visit func(p ast.Expr, known *types.Pattern)
 	visit = func(p ast.Expr, known *types.Pattern) {
-		if known != nil && known.Kind == types.VariantPattern {
-			variants++
+		if known != nil && known.Kind == types.VariantPattern || isNamedAs(p, known) {
+			levels++
 		}
 		for _, d := range l.data(p, known) {
 			visit(d.Expr, d.known)
@@ -220,7 +221,7 @@ func (l *lowerer) isOne(steps []step) bool {
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern, l.types.Info.Patterns[e.Pattern])
 	}
-	return variants <= 1
+	return levels <= 1
 }
 
 // hold writes if statements for the steps, one in the other, with what then writes in

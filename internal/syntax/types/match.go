@@ -612,11 +612,16 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 	// for it, which errors.As looks for.
 	first := 0
 	said := make([]Type, len(args))
+	wrong := make([]bool, len(args)) // it has an error, which its uses must not repeat
 	for i, arg := range args {
 		if v, ok := arg.(*ast.PatternVar); ok {
 			said[i] = m.check.varType(v.Type)
 			if !m.asksAs(xs[i], said[i]) {
 				m.types(v.Type, said[i], args[first:i+1], typs[first:i+1])
+			} else if j := slices.IndexFunc(args[first:i], func(e ast.Expr) bool { return e.(*ast.Ident).Name != "_" }); j >= 0 {
+				name := args[first+j].(*ast.Ident).Name
+				m.check.errorf(args[first+j], InvalidPattern, "%s cannot have the type of %s: errors.As looks for %s only in %s; say a type for %s", name, v.Name.Name, said[i], v.Name.Name, name)
+				wrong[first+j] = true
 			}
 			first = i + 1
 		} else if !m.isVariable(arg, xs[i]) {
@@ -632,7 +637,7 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 				list[i] = m.variable(arg, v.Name, typs[i], xs[i].valid)
 			}
 		} else if m.isVariable(arg, xs[i]) {
-			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid)
+			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid && !wrong[i])
 		} else {
 			list[i] = m.pattern(arg, xs[i])
 		}
@@ -707,8 +712,13 @@ func (m *matcher) asksAs(x *subject, T Type) bool {
 // of type T, which errors.As looks for in x.
 func (m *matcher) errorType(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
 	check := m.check
-	valid := IsInterface(T) || Implements(T, universeError.Underlying().(*Interface))
-	if !valid {
+	// A type parameter can be any type, so it has to implement error.
+	implements := Implements(T, universeError.Underlying().(*Interface))
+	valid := implements || IsInterface(T) && !isTypeParam(T)
+	switch {
+	case !valid && isTypeParam(T):
+		check.errorf(p, InvalidPattern, "%s does not implement error, so errors.As cannot look for it in %s: it could be another type than an interface", T, x.expr)
+	case !valid:
 		check.errorf(p, InvalidPattern, "%s is not an interface and does not implement error, so errors.As cannot look for it in %s", T, x.expr)
 	}
 	if id.Name == "_" {
@@ -746,7 +756,7 @@ func (m *matcher) errorValue(p ast.Expr, v *operand, x *subject) *values {
 		if m.is {
 			advice = fmt.Sprintf("call errors.Is(%s, %s)", ExprString(x.expr), ExprString(p))
 		}
-		check.errorf(p, InvalidPattern, "%s is not nil, a constant or a variable, which errors.Is can look for in %s: to compare with it, %s", p, x.expr, advice)
+		check.errorf(p, InvalidPattern, "%s is not nil, a constant or the name of a variable, which errors.Is can look for in %s: to compare with it, %s", p, x.expr, advice)
 		return nil
 	}
 	if ok, _ := v.assignableTo(check, universeError, nil); !ok {

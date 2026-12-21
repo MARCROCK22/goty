@@ -65,6 +65,8 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
 	} else if subject.valid && m.isVariable(e.Pattern, subject) {
 		switch name := e.Pattern.(*ast.Ident); {
+		case name.Name == "_" && subject.isError():
+			check.error(name, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: any value is _")
 		case subject.isError():
 			check.errorf(name, InvalidPattern, "%s is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (%s), or a variable of the type that errors.As looks for, as in (e *T)", name.Name, name.Name)
 		case name.Name == "_":
@@ -73,7 +75,15 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 			m.noVariant(name, subject)
 		}
 	} else {
+		errors := check.errors
 		vals = m.pattern(e.Pattern, subject)
+		if check.errors > errors {
+			m.useVar(e.Pattern)
+			vals = nil // the error says what is wrong
+		} else if vals != nil && vals.kind == VarPattern {
+			m.anyValue(e.Pattern)
+			vals = nil
+		}
 	}
 	if vals != nil && vals.variant == nil && vals.kind != ErrorPattern && vals.kind != ErrorTypePattern {
 		m.noValue(e.Pattern)
@@ -86,6 +96,33 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	x.mode_ = value
 	x.typ_ = Typ[UntypedBool]
 	x.val = nil
+}
+
+// anyValue reports that p, what is after "is", is a variable with its type, which takes
+// any value.
+func (m *matcher) anyValue(p ast.Expr) {
+	check := m.check
+	m.useVar(p)
+	if m.x.isError() {
+		check.errorf(p, InvalidPattern, "%s takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)", p)
+		return
+	}
+	check.errorf(p, InvalidPattern, "a variant of %s must come after is: %s takes any value", m.x.typ(), p)
+}
+
+// useVar marks the variable with its type that p, after "is", can be as used, after an
+// error, so that there is no other.
+func (m *matcher) useVar(p ast.Expr) {
+	v, _ := p.(*ast.PatternVar)
+	if paren, ok := p.(*ast.ParenExpr); ok {
+		v, _ = paren.X.(*ast.PatternVar)
+	}
+	if v == nil {
+		return
+	}
+	if obj, ok := m.check.scope.Lookup(v.Name.Name).(*Var); ok {
+		m.check.usedVars[obj] = true
+	}
 }
 
 // noValue reports that p, what is after "is", is a value.

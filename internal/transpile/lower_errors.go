@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"go/token"
 	"slices"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -116,14 +117,94 @@ func (m *matcher) reads() []code {
 }
 
 // asTarget returns the variable for errors.As in the pattern whose variable is v: v
-// itself, unless what reads the values of the match expression has its name; then it
-// is another, and direct is false.
-func (m *matcher) asTarget(v *ast.PatternVar) (name code, direct bool) {
+// itself, unless the code after its declaration could need something else with its
+// name: what reads the values of the match expression, the other tests, which are
+// written after it, or the code that the translation writes. Then it is another, and
+// direct is false.
+func (m *matcher) asTarget(v *ast.PatternVar, others []test) (name code, direct bool) {
 	l := m.l
-	if !slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, v.Name.Name) }) {
+	n := v.Name.Name
+	if !slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, n) }) &&
+		!slices.ContainsFunc(others, func(t test) bool { return hasIdent(t.Expr, n) }) && !l.codeNeeds(n) {
 		return l.source(v.Name.Pos(), v.Name.End()), true
 	}
 	return gen(l.newName(), l.offset(v.Name.Pos())), false
+}
+
+// codeNeeds reports whether code that the translation writes could need name: the name
+// of a package of the file, of one that the translation imports (fmt, errors and
+// slices), or a predeclared one.
+func (l *lowerer) codeNeeds(name string) bool {
+	switch name {
+	case "errors", "fmt", "slices":
+		return true
+	}
+	if types.Universe.Lookup(name) != nil {
+		return true
+	}
+	if l.types == nil {
+		return false
+	}
+	_, isPkg := l.types.Info.Scopes[l.AST].Lookup(name).(*types.PkgName)
+	return isPkg
+}
+
+// looksForErrors reports whether a pattern of the arms, or one inside one, is one that
+// errors.Is or errors.As looks for. Those call methods of the error, which could change
+// a variable.
+func (m *matcher) looksForErrors() bool {
+	if m.l.types == nil {
+		return false
+	}
+	found := false
+	for _, a := range m.e.Arms {
+		for _, p := range a.Patterns {
+			ast.Inspect(p, func(n ast.Node) bool {
+				if e, ok := n.(ast.Expr); ok && isErrorPattern(m.l.types.Info.Patterns[e]) {
+					found = true
+				}
+				return !found
+			})
+		}
+	}
+	return found
+}
+
+// isPrivate reports whether e is the name of a local variable that only the code of its
+// function can change: nothing takes its address, and no function literal or lambda uses
+// it.
+func (l *lowerer) isPrivate(e ast.Expr) bool {
+	if !l.isLocal(e) {
+		return false
+	}
+	obj := l.types.Info.Uses[ast.Unparen(e).(*ast.Ident)]
+	private := true
+	ast.Inspect(l.AST, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && n.Op == token.AND && l.types.Info.Uses[id] == obj {
+				private = false
+			}
+		case *ast.FuncLit, *ast.LambdaExpr:
+			if hasObject(l.types.Info, n, obj) {
+				private = false
+			}
+			return false
+		}
+		return private
+	})
+	return private
+}
+
+// hasObject reports whether n uses obj.
+func hasObject(info *types.Info, n ast.Node, obj types.Object) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && info.Uses[id] == obj
+		return !found
+	})
+	return found
 }
 
 // asIf writes the header of an if statement up to the condition that the value has the
@@ -134,7 +215,7 @@ func (m *matcher) asIf(r *row, i int) *row {
 	t := r.tests[i]
 	v := asVar(t.Expr)
 	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Delete(slices.Clone(r.tests), i, i+1)}
-	target, direct := m.asTarget(v)
+	target, direct := m.asTarget(v, next.tests)
 	if !direct {
 		next.vars = append(next.vars, patternVar{v.Name, &place{elem: target}})
 	}
@@ -149,7 +230,7 @@ func (m *matcher) asIf(r *row, i int) *row {
 
 // targetsFit reports whether the variables for errors.As that the patterns of the arms
 // need can be in the header of a switch statement: their names are nothing else in the
-// other arms or in the value.
+// other arms, in the value, or in the code that the translation writes for them.
 func (m *matcher) targetsFit() bool {
 	for _, a := range m.arms {
 		v := m.namedAs(a)
@@ -157,7 +238,8 @@ func (m *matcher) targetsFit() bool {
 			continue
 		}
 		name := v.Name.Name
-		if m.l.textMentions(m.x, name) || slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && hasIdent(b.Arm, name) }) {
+		if m.l.textMentions(m.x, name) || m.l.codeNeeds(name) ||
+			slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && hasIdent(b.Arm, name) }) {
 			return false
 		}
 	}

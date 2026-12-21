@@ -104,7 +104,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	m.x = l.expr(e.X)
 	if len(m.x) == 1 && isName(m.x) {
 		m.v = m.x
-	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() {
+	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(e.X)) {
 		m.v = m.x.repeat()
 	}
 

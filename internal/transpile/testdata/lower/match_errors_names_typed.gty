@@ -1,0 +1,87 @@
+// Package p has matches on errors whose variables have names that the calls of errors.Is
+// and errors.As need, and values that can change while they look.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+)
+
+// e is a variable of the package that errors.Is looks for.
+var e = errors.New("e")
+
+var global error
+
+enum Result {
+	Ok(n int)
+	Failed(err error)
+}
+
+enum Both {
+	Of(a error, b error)
+}
+
+// check has errors.As in the data of a variant, with else: the condition has more than
+// one step.
+func check(r Result, x Both) {
+	if r is Result.Failed(e *fs.PathError) {
+		fmt.Println("then:", e.Path)
+	} else {
+		fmt.Println("else")
+	}
+	if x is Both.Of(p *fs.PathError, io.EOF) {
+		fmt.Println("then:", p.Path)
+	} else {
+		fmt.Println("else")
+	}
+}
+
+// pair has a variable with the name of the one that errors.Is looks for after it.
+func pair(a, b error, x Both) (string, string) {
+	first := match (a, b) {
+		(e *fs.PathError, (e)) => e.Path
+		_ => "other"
+	}
+	second := match x {
+		Both.Of(e *fs.PathError, (e)) => e.Path
+		Both.Of(_, _) => "other"
+	}
+	return first, second
+}
+
+// names has variables with the names of the packages that the translation calls.
+func names(err error) (string, bool) {
+	s := match err {
+		(errors *fs.PathError) => errors.Path
+		(fmt *os.LinkError) => fmt.Op
+		io.EOF => "eof"
+		_ => "other"
+	}
+	if err is (errors *fs.PathError) {
+		return errors.Path, true
+	}
+	return s, false
+}
+
+// values are read once, since errors.Is and errors.As could change them.
+func values(p *error, err error) (string, func()) {
+	a := match global {
+		io.EOF => "eof"
+		io.ErrClosedPipe => "closed"
+		_ => "other"
+	}
+	b := match *p {
+		io.EOF => "eof"
+		(e *fs.PathError) => e.Path
+		_ => "other"
+	}
+	c := match err {
+		io.EOF => "eof"
+		io.ErrClosedPipe => "closed"
+		_ => "other"
+	}
+	return a + b + c, func() { err = nil }
+}

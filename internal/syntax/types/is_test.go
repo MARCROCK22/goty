@@ -141,7 +141,12 @@ func TestIsErrors(t *testing.T) {
 		{`c = e is me`, `1:10: me is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (me), or a variable of the type that errors.As looks for, as in (e *T)`},
 		{`c = e is (x *MyErr)`, `1:11: declared and not used: x`},
 		{`c = e is (x MyErr) && x == MyErr{}`, `1:10: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
-		{`c = e is id(e)`, `1:10: id(e) is not nil, a constant or a variable, which errors.Is can look for in e: to compare with it, call errors.Is(e, id(e))`},
+		{`c = e is id(e)`, `1:10: id(e) is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, call errors.Is(e, id(e))`},
+		{`c = e is (x error)`, `1:10: (x error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)`},
+		{`c = e is _`, `1:10: an error, or the type that errors.As looks for, must come after is: any value is _`},
+		{`c = e is (_ *Nope)`, `1:14: undefined: Nope`},
+		{`c = oi is (x *int)`, `1:14: x has type Option[int], not *int`},
+		{`c = oi is (x Option[int])`, `1:11: a variant of Option[int] must come after is: (x Option[int]) takes any value`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {

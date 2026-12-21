@@ -1705,18 +1705,26 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
   variable of the pattern, which has any value: for a variable of the package, such as
   `errMissing`, the parentheses say that it is not a new one.
 - `(e T)`, with a type that is not that of the value, is looked for with `errors.As`, and `e`
-  is the error of type `T` that it finds. `T` must be an interface, or implement `error`.
+  is the error of type `T` that it finds. `T` must be an interface, or implement `error`; a
+  type parameter must implement `error`, since it could be another type than an interface.
   With the type of the value, `(e error)`, it is a variable for any value, as `e`.
 - `nil` is still compared with `==`.
 - An error can always be another one, so a match on an error needs an arm for any other value:
   `_`, or a variable.
 - A pattern is an error if one before it without a guard is the same variable or constant, or
   `errors.As` looks for the same type in it.
-- The patterns are tried in order, and each call of `errors.Is` or `errors.As` can call the
-  methods `Is`, `As` and `Unwrap` of the errors.
+- The arms are tried in order, but the calls of `errors.Is` and `errors.As` that try them
+  are not always in that order, nor one for each pattern: with variants or several values,
+  a call for an arm can be made before the arms before it are tried, or once for several
+  arms. Each call can call the methods `Is`, `As` and `Unwrap` of the errors, so these
+  should only say whether one error is another, and not change anything.
+- The value is read once, in a variable, unless it is a variable of the function that only
+  the function can change: no pointer to it and no function literal uses it.
 - In the data of a variant, and in a match on several values, the patterns of an error are
   the same, without the parentheses of a variable with its type: `Result.Failed(e *fs.PathError)`,
-  `(e *fs.PathError, _)`.
+  `(e *fs.PathError, _)`. As in the parameters of a function, `(x, y *fs.PathError)` gives
+  the type to both variables, but `errors.As` only looks for it in the value of `y`, so `x`
+  needs a type of its own: `(x error, y *fs.PathError)`.
 
 ### Translation
 
@@ -1918,9 +1926,11 @@ Besides those of Go for what is in it:
 | `a pattern in another cannot be in parentheses` | `Option.Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
-| `f() is not nil, a constant or a variable, which errors.Is can look for in err: to compare with it, use a guard, as in e if errors.Is(e, f())` | The value is an error. |
+| `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, use a guard, as in e if errors.Is(e, f())` | The value is an error. |
 | `x is not an error, so errors.Is cannot look for it in err` | |
 | `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
+| `T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface` | `T` is a type parameter. |
+| `x cannot have the type of y: errors.As looks for *fs.PathError only in y; say a type for x` | `(x, y *fs.PathError)`, in a match on several errors. |
 | `non-boolean guard in match expression` | |
 | `duplicate pattern Option.Some(Shape.Circle) in match expression` | A pattern before it has all its values. |
 | `no value gets to this arm of match` | It is after one that has all the values. |
@@ -2106,7 +2116,10 @@ Besides those of Go for what is in it, and those of the
 | `a variant of E must come after is: to compare with nil, use ==` | |
 | `an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==` | |
 | `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or a variable of the type that errors.As looks for, as in (e *T)` | |
-| `f() is not nil, a constant or a variable, which errors.Is can look for in err: to compare with it, call errors.Is(err, f())` | |
+| `an error, or the type that errors.As looks for, must come after is: any value is _` | `err is _` |
+| `(e error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)` | The type is that of the value. |
+| `a variant of E must come after is: (x E) takes any value` | |
+| `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, call errors.Is(err, f())` | |
 | `V needs its enum: E.V`, `E needs its package: p.E` | |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `declared and not used: r`, `undefined: r` | The variable is used where the condition may not hold, or nowhere. |
