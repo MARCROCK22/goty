@@ -125,6 +125,11 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 	}
 	for i, c := range pieces {
 		addMarks(i)
+		if c.kind == generated && !c.isRef() && i > 0 && pieces[i-1].kind != generated && pieces[i-1].end == c.start {
+			// The text goes on from the source before it, which is not where the source
+			// has it if a name before it stands for something longer, as in a[tmp1][T.V(x)].
+			p.sync(c.start)
+		}
 		if f.needsSpace(pieces, i) {
 			p.add(" ", c.start)
 		}
