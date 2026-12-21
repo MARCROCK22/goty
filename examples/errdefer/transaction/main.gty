@@ -17,10 +17,10 @@ type bank struct {
 func (b *bank) add(name string, amount int) error {
 	balance, ok := b.accounts[name]
 	if !ok {
-		return fmt.Errorf("no account %q", name)
+		return errors.New($"no account {name:q}")
 	}
 	if balance+amount < 0 {
-		return fmt.Errorf("%s: %w", name, ErrFunds)
+		return errors.New($"{name}: {ErrFunds:w}")
 	}
 	b.accounts[name] = balance + amount
 	b.log = append(b.log, $"{name} {amount:+d}")

@@ -1780,8 +1780,9 @@ func (p *parser) checkFormat(v *ast.StringValue) {
 	verb, ok := v.Verb()
 	if !ok {
 		p.error(v.Colon+1, "the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d")
-	} else if strings.HasSuffix(verb, "w") {
-		p.error(v.Colon+1, "a value in a string cannot have the format w: only fmt.Errorf has it")
+	} else if strings.HasSuffix(verb, "w") && v.Format != "w" {
+		// Only errors.New can have it, which the type checker sees.
+		p.error(v.Colon+1, "the format w has no flags, width or precision: it is {err:w}")
 	}
 }
 

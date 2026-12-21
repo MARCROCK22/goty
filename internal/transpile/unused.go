@@ -3,6 +3,7 @@ package transpile
 import (
 	"go/parser"
 	"go/token"
+	"slices"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -18,14 +19,19 @@ import (
 // They are still there, because of what the package does when it starts:
 //
 //	import _ "example.com/shapes"
+//
+// So is package errors when its New is only in the calls that become calls of
+// fmt.Errorf, and a dot import whose functions are only in calls that become
+// others: see formatCall. An exported translation does without them: errors does
+// nothing when it starts, and the other package is imported with a name too.
 
 // withoutUnused returns pieces, all the code of the file, with a "_" for the name of the
-// imports that the source uses only in patterns, and that the code does not.
+// imports that the source uses only where the code does not, and that the code does not.
 func (l *lowerer) withoutUnused(pieces code) code {
 	if l.mode == Editor {
 		return pieces // all the enums are there
 	}
-	specs := l.onlyInPatterns()
+	specs := l.onlyDropped()
 	if specs == nil {
 		return pieces
 	}
@@ -37,21 +43,46 @@ func (l *lowerer) withoutUnused(pieces code) code {
 	for _, id := range file.Unresolved {
 		used[id.Name] = true
 	}
+	var blank []*ast.ImportSpec
 	for _, spec := range l.AST.Imports {
 		if name := specs[spec]; name != nil && !isUsed(name, used) {
 			pieces = l.unnamed(pieces, spec)
+			blank = append(blank, spec)
+		}
+	}
+	for _, spec := range blank {
+		if path := specs[spec].Imported().Path(); l.unused != nil && (path == "errors" || l.importsAgain(path, blank)) {
+			*l.unused = append(*l.unused, Import{"_", path})
 		}
 	}
 	return pieces
 }
 
-// onlyInPatterns returns the imports that the file uses in patterns and nowhere else.
-func (l *lowerer) onlyInPatterns() map[*ast.ImportSpec]*types.PkgName {
+// importsAgain reports whether the file imports the package at path with a name, as
+// the translation has it: blank has the imports whose names are "_" now.
+func (l *lowerer) importsAgain(path string, blank []*ast.ImportSpec) bool {
+	for _, imp := range l.imports {
+		if imp.path == path {
+			return true
+		}
+	}
+	for _, spec := range l.AST.Imports {
+		imp, ok := ImportOf(spec)
+		if ok && imp.Path == path && imp.Name != "_" && !slices.Contains(blank, spec) {
+			return true
+		}
+	}
+	return false
+}
+
+// onlyDropped returns the imports that the file uses in patterns, and in the
+// functions of the calls that become others, and nowhere else.
+func (l *lowerer) onlyDropped() map[*ast.ImportSpec]*types.PkgName {
 	if l.types == nil {
 		return nil
 	}
 	inPatterns, elsewhere := make(map[types.Object]bool), make(map[types.Object]bool)
-	patterns := make(map[ast.Node]bool)
+	patterns := make(map[ast.Node]bool) // and those functions
 	visit := func(uses map[types.Object]bool) func(n ast.Node) bool {
 		return func(n ast.Node) bool {
 			e, _ := n.(ast.Expr)
@@ -71,6 +102,10 @@ func (l *lowerer) onlyInPatterns() map[*ast.ImportSpec]*types.PkgName {
 			}
 		case *ast.IsExpr:
 			patterns[n.Pattern] = true
+		case *ast.CallExpr:
+			if l.dropped[n.Fun] {
+				patterns[n.Fun] = true
+			}
 		}
 		if n != nil && patterns[n] {
 			ast.Inspect(n, inside)

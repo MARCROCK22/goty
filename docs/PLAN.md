@@ -204,6 +204,9 @@ fmt.Println($"hello {name}, you are {age:3d} years old")
 - As the context of a `?`, it is part of the format of `fmt.Errorf`.
 - The code action `Convert fmt.Sprintf to $"..."`, and "Convert error check to ?" writes
   the context this way.
+- `errors.New($"read {path}: {err:w}")` wraps `err`: the call is one of `fmt.Errorf`, and the
+  format `w` is only there. `fmt.Println($"...")` and the other functions of `fmt` and `log`
+  that print a string are those that take a format, which do the same (milestone 37).
 
 ### Examples
 
@@ -515,6 +518,7 @@ desc := match v {
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
 35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
 36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103, PR #104).
+37. [x] **Strings for the functions with a format** (issue #105, PR #106).
 
 ## Out of the plan
 
@@ -1039,3 +1043,13 @@ desc := match v {
   the context of a `?`, which are always those of `func(error) error` (milestone 36). One in a
   branch of an `if` or a `match` after the `?` keeps them, as it can have the type of another
   branch, and so do the lambdas inside of it.
+- 2026-12-21: the user saw that the editor did not convert `fmt.Errorf("xd: %w", err)`, and
+  that `errors.New($"asd {x}")` was `errors.New(fmt.Sprintf(...))` in Go, and not
+  `fmt.Errorf`. The user chose `errors.New($"xd: {err:w}")`: the format `w` is only in a string
+  that is the whole argument of `errors.New`, outside `go` and `defer`, and that call is one
+  of `fmt.Errorf`. And that all the functions that the editor converts become again the one
+  with a format where that does the same: `Print`, `Println`, `Sprint`, `Sprintln`, `Fprint`,
+  `Fprintln`, `Append` and `Appendln` of `fmt`, and `Print`, `Println`, `Fatal`, `Fatalln`,
+  `Panic` and `Panicln` of `log` and of a `*log.Logger` (milestone 37). Those of `testing` stay,
+  as they add a line break. The editor keeps the calls of the source, for what it shows of them,
+  with `%v` for `w`, and `goty export` does without the import of `errors` if nothing else uses it.

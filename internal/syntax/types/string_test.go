@@ -1,10 +1,14 @@
 package types_test
 
 import (
+	"fmt"
+	"go/token"
 	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // TestStringExprType tests that a string with values inside is always a string,
@@ -78,4 +82,90 @@ func TestStringExprErrors(t *testing.T) {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}
 	}
+}
+
+// TestStringWrap tests where a value can have the format w: in a string that is
+// the whole argument of errors.New, outside go and defer.
+func TestStringWrap(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`_ = errors.New($"read: {err:w}")`, ``},
+		{`_ = errors.New(($"{err:w}: {err:w} {1:d}"))`, ``},
+		{`_ = (errors.New)($"{&my{}:w}{(*my)(nil):w}")`, ``},
+		{`_ = errors.New(text: $"{err:w}")`, ``},
+		{`_ = New($"{err:w}")`, ``},
+		{`go func() { _ = errors.New($"{err:w}") }()`, ``},
+		{`defer f(errors.New($"{err:w}"))`, ``},
+		{`_ = errors.New($"{if c { err } else { nil }:w}")`, ``},
+
+		{`_ = $"{err:w}"`, `1:12: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`f($"{err:w}")`, `1:10: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`_ = errors.New($"{err:w}" + "")`, `1:23: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`_ = errors.New($"{$"{err:w}"}")`, `1:26: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`_ = other.New($"{err:w}")`, `1:22: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`g := errors.New; _ = g($"{err:w}")`, `1:31: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")`},
+		{`defer errors.New($"{err:w}")`, `1:25: the format w is not for errors.New in a go or defer statement, which stays as it is`},
+		{`go errors.New($"{err:w}")`, `1:22: the format w is not for errors.New in a go or defer statement, which stays as it is`},
+		{`_ = errors.New($"{1:w} {s:w} {my{}:w}")`, `1:19: cannot use 1 (constant of type int) as error value in a string, with the format w: int does not implement error (missing method Error); 1:25: cannot use s (variable of type string) as error value in a string, with the format w: string does not implement error (missing method Error); 1:31: cannot use my{} (value of struct type my) as error value in a string, with the format w: my does not implement error (method Error has pointer receiver)`},
+		{`_ = errors.New($"{nope:w}")`, `1:19: undefined: nope`},
+	} {
+		_, errs := checkWrap(t, "func _() {\n//line f:1:1\n"+test.code+"\n}")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+	_, errs := checkWrap(t, "func _() (err error) {\n//line f:1:1\nerrdefer errors.New($\"{err:w}\")\nreturn nil\n}")
+	if got, want := strings.Join(errs, "; "), `1:28: the format w is not for errors.New in a go or defer statement, which stays as it is`; got != want {
+		t.Errorf("errdefer:\n\tgot  %s\n\twant %s", got, want)
+	}
+}
+
+// checkWrap type-checks decl with package errors, its functions as names of the
+// file, and another package with a function New.
+func checkWrap(t *testing.T, decl string) (checkedFile, []string) {
+	t.Helper()
+	fset := token.NewFileSet()
+	imported := make(packages)
+	var errs []string
+	check := func(path, src string) (checkedFile, []string) {
+		file, err := parser.ParseFile(fset, path+".gty", src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, src)
+		}
+		info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Uses: make(map[*ast.Ident]types.Object)}
+		errs = nil
+		conf := types.Config{
+			Importer: imported,
+			Error: func(err error) {
+				e := err.(types.Error)
+				pos := fset.Position(e.Pos)
+				errs = append(errs, fmt.Sprintf("%d:%d: %s", pos.Line, pos.Column, e.Msg))
+			},
+		}
+		imported[path], _ = conf.Check(path, fset, []*ast.File{file}, info)
+		return checkedFile{file, info, imported[path]}, errs
+	}
+	for path, src := range map[string]string{
+		"errors":      "package errors\nfunc New(text string) error { return nil }",
+		"mine/errors": "package errors\nfunc New(text string) error { return nil }",
+	} {
+		if _, errs := check(path, src); errs != nil {
+			t.Fatalf("%s: %v", path, errs)
+		}
+	}
+	return check("p", `package p
+import (
+	"errors"
+	. "errors"
+	other "mine/errors"
+)
+var (
+	err error
+	c   bool
+	s   string
+)
+type my struct{}
+func (*my) Error() string { return "" }
+func f(...any) {}
+var _, _, _ = errors.New, New, other.New
+`+decl)
 }

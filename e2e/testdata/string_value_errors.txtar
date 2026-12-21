@@ -11,7 +11,7 @@ package syntax
 var a = $"{}"
 var b = $"{n"
 var c = $"n}"
-var d = $"{n:w}"
+var d = $"{n:+w}"
 var e = $"{n:.2}{n:5.1fx}{n:}"
 var f = $"{n +}"
 var g = $"{n m}"
@@ -22,7 +22,7 @@ var i = $"\q{n}"
 ./syntax.gty:3:11: syntax error: expected a value in the braces of a string: a brace is written {{
 ./syntax.gty:4:11: syntax error: this { in a string has no }
 ./syntax.gty:5:12: syntax error: a } in a string with values is written }}
-./syntax.gty:6:14: syntax error: a value in a string cannot have the format w: only fmt.Errorf has it
+./syntax.gty:6:14: syntax error: the format w has no flags, width or precision: it is {err:w}
 ./syntax.gty:7:20: syntax error: the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d
 ./syntax.gty:8:15: syntax error: expected operand, found '}'
 ./syntax.gty:9:14: syntax error: expected '}' after a value in a string, found m

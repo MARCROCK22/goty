@@ -222,7 +222,7 @@ func goty(ok bool, c *Conn) error {
 	fmt.Println(tmp4, tmp5, Max(math.MaxInt64, bits.UintSize))
 	f := func(x int) int { return Max(x, bits.UintSize) }
 	f(1)
-	fmt.Println(fmt.Sprintf("%v %v", Max(math.MaxInt64, bits.UintSize), Join([]string{"a"}, ", ", nil, nil)))
+	fmt.Printf("%v %v\n", Max(math.MaxInt64, bits.UintSize), Join([]string{"a"}, ", ", nil, nil))
 	return nil
 }
 

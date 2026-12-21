@@ -158,7 +158,7 @@ func (m *matcher) several(p ast.Expr) bool {
 		case *ast.Ident:
 			return m.x.variant(p.Name) != nil
 		case *ast.SelectorExpr:
-			return m.check.denotesEnum(p.X) == m.x.enum && !m.x.enum.flag && m.x.variant(p.Sel.Name) != nil
+			return m.x.enum != nil && m.check.denotesEnum(p.X) == m.x.enum && !m.x.enum.flag && m.x.variant(p.Sel.Name) != nil
 		}
 		return false
 	}

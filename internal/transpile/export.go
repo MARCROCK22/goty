@@ -56,18 +56,18 @@ func (f *Source) Export(t *Types) ([]byte, error) {
 	if base := filepath.Base(f.Name); strings.ContainsAny(base, "\r\n") {
 		return nil, fmt.Errorf("transpile: file name %q contains a line break", base)
 	}
-	var added []Import
+	var added, unused []Import
 	src := *f
-	src.imports = &added
+	src.imports, src.unused = &added, &unused
 	res, err := src.Translate(Plain, t)
 	if err != nil {
 		return nil, err
 	}
 	text := bytes.TrimPrefix(res.Go, bom) // it cannot be after the header
-	if added != nil {
+	if added != nil || unused != nil {
 		var ok bool
-		if text, ok = EditImports(text, nil, added); !ok {
-			return nil, errors.New("goty cannot add the imports that the translation needs")
+		if text, ok = EditImports(text, unused, added); !ok {
+			return nil, errors.New("goty cannot change the imports as the translation needs")
 		}
 	}
 	if text, err = format.Source(text); err != nil {

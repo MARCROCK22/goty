@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/srcmap"
@@ -27,8 +28,10 @@ func FuzzTranslate(f *testing.F) {
 		const name = "/proj/dir/a.gty"
 		fset := token.NewFileSet()
 		src := transpile.Parse(fset, name, data)
+		var typeErr error
 		types := func() *transpile.Types {
-			types, _ := typecheck(src, fset)
+			var types *transpile.Types
+			types, typeErr = typecheck(src, fset)
 			return types
 		}
 
@@ -47,6 +50,9 @@ func FuzzTranslate(f *testing.F) {
 			t.Fatalf("Build translation of a Go file: %v", err)
 		case !errors.Is(err, transpile.ErrTypes) && !errors.As(err, &list):
 			t.Fatalf("Build translation: %v", err)
+		case src.Err == nil && typeErr == nil && strings.Contains(err.Error(), "the format w here"):
+			// The type checker only lets the format be where the translation can have it.
+			t.Fatalf("Build translation of a valid file: %v", err)
 		}
 
 		r, err = src.Translate(transpile.Editor, nil)
@@ -139,6 +145,9 @@ func addSeeds(f *testing.F) {
 		"package p\nimport \"fmt\"\nfunc f(v any, s fmt.Stringer, n int) { _ = match v { (n int) => n }; _ = match s { (n int) => n, _ => 0 }; _ = match v { (n Nope) => 1, _ => 0 }; _ = match (v, v) { (x, y int) => y, _ => 0 }; _ = v is nil; _ = v is y; _ = v is (x any); _ = n is (m int); _ = match v { (n int), (s string) => 1, _ => 0 }; _ = match v { _ => 0, (n int) => n } }\n",
 		// Types where there are values, before the brace of an if statement.
 		"package p\nimport \"fmt\"\nenum E { X(v any), Y }\nfunc f(v any, e E, n int) { _ = match v { ([]int), (s fmt.Stringer) => 0, []E, *[]int, func() => 1, (struct{}) if n > 0 => 2, _ if ([2]int) => 3, (m int) if -(map[int]int) => m, _ => 4 }; _ = match e { E.X(([]E)), E.Y => 0, _ => 1 }; _ = v is ([]int) && !(v is -(struct{})) }\n",
+		// Calls that become those of the functions with a format.
+		"package p\nimport (\"errors\"; \"fmt\"; \"log\"; \"os\")\ntype U struct{ l *log.Logger; u *U }\nfunc f(u *U, err error, n int, g func() (int, error)) (_ int, e error) { u?.l.Println($\"{n}\"); u?.u?.l.Print($\"{g()?}\"); (u ?? u.u).l.Panicln($\"{u?.u}\"); fmt.Fprintln(os.Stdout, $\"{g()?} {n}\"); _ = errors.New($\"{err:w} {u?.u ?? u}\"); _ = (errors.New($\"{err:w}\")).Error(); defer fmt.Println(errors.New($\"{err:w}\")); go fmt.Print($\"{n}\"); errdefer fmt.Println($\"{e}\"); errdefer log.Print(errors.New($\"{e:w}\")); _ = errors.New(text: $\"{err:w}\"); _ = (errors.New)(($\"{if n > 0 { err } else { nil }:w}\")); x := match n { 1 => errors.New($\"{g()?}: {err:w}\"), _ => fmt.Errorf(\"%w\", err) }; log.Fatalln($`{n}\n{x}`); return n, errors.New($\"{err:w}{fmt.Sprint($\"{n}\")}\") }\n",
+		"package p\nimport (\"errors\"; \"fmt\")\nfunc f(err error, n int) { _ = $\"{err:w}\"; _ = errors.New($\"{err:w}\" + \"\"); _ = errors.New($\"{n:w}\"); defer errors.New($\"{err:w}\"); go errors.New($\"{err:+w}\"); fmt.Println($\"{err:w}\"); _ = errors.New($\"{$\"{err:w}\"}\"); g := errors.New; _ = g($\"{err:w}\"); _ = errors.New($\"{err:5w}{nope:w}\") }\n",
 	} {
 		f.Add([]byte(s))
 	}

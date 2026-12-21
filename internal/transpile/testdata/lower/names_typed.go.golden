@@ -170,7 +170,7 @@ func effects(n *int) (int, error) {
 	tmp18 := next(n)
 	draw(draw(next(n), tmp18, 1), tmp17, 1)
 	tmp19 := next(n)
-	fmt.Println(fmt.Sprintf("%v %03d", draw(next(n), tmp19, 1), draw(2, 1, 1)))
+	fmt.Printf("%v %03d\n", draw(next(n), tmp19, 1), draw(2, 1, 1))
 	tmp20 := next(n)
 	switch draw(next(n), tmp20, 1) {
 	case draw(2, 1, 1):

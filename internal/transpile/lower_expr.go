@@ -67,6 +67,9 @@ func (l *lowerer) expr(e ast.Expr) code {
 		if l.isReordered(e) {
 			return l.reorderedCall(e)
 		}
+		if f, ok := l.formats[e]; ok {
+			return l.formatCall(e, f)
+		}
 	case *ast.ParenExpr:
 		x := ast.Unparen(e)
 		if l.chainOf(x) != nil {

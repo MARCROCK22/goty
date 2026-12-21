@@ -102,6 +102,8 @@ func TestIsErrors(t *testing.T) {
 		{`c = sh is Circle | Rect(_, 1) | Empty`, `1:11: only one variant can come after is: for others, use another is after ||`},
 		{`c = l is Level.Debug | Level.Info`, `1:10: only one variant can come after is: for others, use another is after ||`},
 		{`c = sh is Shape.Circle | Shape.Rect(_, 1) | Shape.Empty`, `1:11: only one variant can come after is: for others, use another is after ||`},
+		{`c = e is x.Y | 1`, `1:10: undefined: x`},
+		{`c = a is x.Y | 1`, `1:10: undefined: x`},
 		{`c = sh is Shape.Circle | nope`, `1:11: Shape.Circle needs its data: Shape.Circle(r); 1:26: undefined: nope`},
 		{`c = oi is Option.Some(x...) && x > 1`, `1:24: cannot use ... in a pattern`},
 		{`c = sh is Shape.Rect(w)`, `1:23: Shape.Rect has 2 data, not 1: Shape.Rect(w, h)`},
