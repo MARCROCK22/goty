@@ -289,7 +289,8 @@ type patternPlace struct {
 	in  []datum    // the patterns around, from the outer one
 }
 
-// A datum is one of the data of a variant.
+// A datum is one of the data of a variant, or one of the values of a match on
+// several if variant is nil.
 type datum struct {
 	variant *types.Variant
 	index   int
@@ -299,6 +300,7 @@ type datum struct {
 // at the offset start of the source. It reports whether there is one.
 func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, info *transpile.Types, start int) bool {
 	place.typ = info.Info.TypeOf(e.X)
+	values, _ := e.X.(*ast.TupleExpr)
 	at := src.File.Pos(start)
 	if arm != nil {
 		end := arm.Arrow
@@ -310,12 +312,19 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 		}
 		for _, p := range arm.Patterns {
 			switch p := p.(type) {
+			case *ast.TupleExpr:
+				if values != nil && at > p.Lparen && (at < p.Rparen || !p.Rparen.IsValid()) {
+					return place.enterTuple(p.Elts, values, src, info, at)
+				}
 			case *ast.CallExpr:
 				if at > p.Fun.End() && at <= p.End() {
 					return place.enter(p, src, info, at)
 				}
 			case *ast.ParenExpr: // the name of a variable, or its type
 				if at > p.Pos() && at <= p.End() {
+					if _, isVar := p.X.(*ast.PatternVar); values != nil && !isVar && (at <= p.Rparen || !p.Rparen.IsValid()) {
+						return place.enterTuple([]ast.Expr{p.X}, values, src, info, at) // that of the first value, before the comma
+					}
 					return false
 				}
 			}
@@ -325,10 +334,90 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 		}
 	}
 	before := bytes.TrimRight(src.Src[:start], " \t\r")
+	if values != nil { // a pattern for the values is in parentheses
+		index, ok := tupleIndex(before)
+		if !ok || index >= len(values.Elts) {
+			return false
+		}
+		place.typ = info.Info.TypeOf(values.Elts[index])
+		place.in = append(place.in, datum{nil, index})
+		return before[len(before)-1] != '.' || arm != nil
+	}
 	if len(before) > 0 && before[len(before)-1] == '.' { // after the name of the enum
 		return arm != nil
 	}
 	return len(before) == 0 || strings.ContainsRune("{,;\n", rune(before[len(before)-1]))
+}
+
+// tupleIndex returns which value of a match on several a pattern is for, if it
+// ends src, after the "(" of those for all the values or a comma between them,
+// or the name of an enum and a dot.
+func tupleIndex(src []byte) (index int, ok bool) {
+	src = bytes.TrimRight(src, " \t\r")
+	if n := len(src); n > 0 && src[n-1] == '.' {
+		src = bytes.TrimRightFunc(src[:n-1], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
+	}
+	if n := len(src); n == 0 || src[n-1] != '(' && src[n-1] != ',' {
+		return 0, false
+	}
+	depth := 0
+	for i := len(src) - 1; i >= 0; i-- {
+		switch src[i] {
+		case ')', ']', '}':
+			depth++
+		case '[', '{':
+			if depth == 0 {
+				return 0, false
+			}
+			depth--
+		case '(':
+			if depth == 0 {
+				return index, true
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				index++
+			}
+		case '\n', ';', '>':
+			if depth == 0 {
+				return 0, false
+			}
+		}
+	}
+	return 0, false
+}
+
+// enterTuple is find for a place in elts, the patterns for the values of a match on
+// several.
+func (place *patternPlace) enterTuple(elts []ast.Expr, values *ast.TupleExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	index := 0
+	for i, elt := range elts {
+		if at > elt.End() {
+			if bytes.ContainsRune(src.Src[src.File.Offset(elt.End()):src.File.Offset(at)], ',') {
+				index = i + 1
+			}
+			continue
+		}
+		if at < elt.Pos() {
+			break
+		}
+		if _, ok := elt.(*ast.PatternVar); ok {
+			return false
+		}
+		index = i
+	}
+	if index >= len(values.Elts) {
+		return false
+	}
+	place.typ = info.Info.TypeOf(values.Elts[index])
+	place.in = append(place.in, datum{nil, index})
+	if index < len(elts) {
+		if call, ok := elts[index].(*ast.CallExpr); ok && at > call.Fun.End() && at <= call.End() {
+			return place.enter(call, src, info, at)
+		}
+	}
+	return true
 }
 
 // findIs is find for the pattern of e, where at is.
@@ -391,6 +480,19 @@ func (place *patternPlace) covered(e *ast.MatchExpr, info *transpile.Types, at t
 				continue
 			}
 			for _, d := range place.in {
+				if d.variant == nil {
+					t, _ := p.(*ast.TupleExpr)
+					if t == nil || d.index >= len(t.Elts) {
+						continue patterns
+					}
+					for i, elt := range t.Elts {
+						if i != d.index && !isAny(elt) {
+							continue patterns
+						}
+					}
+					p = t.Elts[d.index]
+					continue
+				}
 				call, _ := p.(*ast.CallExpr)
 				if known := info.Info.Patterns[p]; call == nil || known == nil || known.Variant != d.variant || d.index >= len(call.Args) {
 					continue patterns

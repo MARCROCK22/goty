@@ -20,6 +20,7 @@ const (
 	VarPattern                        // a variable for the value
 	ValuePattern                      // a constant or nil
 	VariantPattern                    // a variant of an enum with data
+	TuplePattern                      // patterns in parentheses for the values of a match on several
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
@@ -32,7 +33,8 @@ type Pattern struct {
 // A matcher checks the arms of a match expression.
 type matcher struct {
 	check *Checker
-	x     *subject // the value
+	x     *subject   // the value
+	tuple []*subject // the values of a match on several, or nil
 	arm   *ast.Arm
 	is    bool // it is for the pattern after "is", and not for a match expression
 
@@ -53,11 +55,22 @@ type subject struct {
 // match type-checks the match expression e. For each arm, in its scope, it
 // calls body.
 func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
-	var x operand
-	check.expr(nil, &x, e.X)
-	check.assignment(&x, nil, "match expression")
-	m := &matcher{check: check, x: check.subject(x)}
-	m.broken = !m.x.valid
+	m := &matcher{check: check}
+	if t, ok := e.X.(*ast.TupleExpr); ok {
+		m.x = new(subject)
+		m.broken = len(t.Elts) < 2
+		for _, elt := range t.Elts {
+			x := check.matched(elt)
+			m.tuple = append(m.tuple, x)
+			m.broken = m.broken || !x.valid
+		}
+		if m.tuple == nil {
+			m.tuple = []*subject{} // there is an error
+		}
+	} else {
+		m.x = check.matched(e.X)
+		m.broken = !m.x.valid
+	}
 
 	for _, arm := range e.Arms {
 		check.openScope(arm, "arm")
@@ -76,6 +89,14 @@ func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
 		check.closeScope()
 	}
 	m.exhaustive(e)
+}
+
+// matched type-checks e, a value of a match expression.
+func (check *Checker) matched(e ast.Expr) *subject {
+	var x operand
+	check.expr(nil, &x, e)
+	check.assignment(&x, nil, "match expression")
+	return check.subject(x)
 }
 
 func (check *Checker) subject(x operand) *subject {
@@ -114,7 +135,12 @@ func (m *matcher) patterns() {
 		err.report()
 	}
 	for _, p := range m.arm.Patterns {
-		vals := m.pattern(p, m.x)
+		var vals *values
+		if m.tuple != nil {
+			vals = m.tuplePattern(p)
+		} else {
+			vals = m.pattern(p, m.x)
+		}
 		switch {
 		case vals == nil:
 			m.broken = true
@@ -148,12 +174,49 @@ func (m *matcher) cover(p ast.Expr, vals *values) {
 	}
 }
 
+// tuplePattern checks the pattern p for the values of a match on several, and
+// returns the values that it has, or nil if there is an error.
+func (m *matcher) tuplePattern(p ast.Expr) *values {
+	check := m.check
+	t, ok := p.(*ast.TupleExpr)
+	switch {
+	case !ok:
+		if id, ok := p.(*ast.Ident); ok && id.Name == "_" {
+			return m.variable(p, id, nil, true)
+		}
+		if _, bad := p.(*ast.BadExpr); !bad {
+			check.errorf(p, InvalidPattern, "the match has %d values, so a pattern for them is %d in parentheses, or _", len(m.tuple), len(m.tuple))
+		}
+		m.pattern(p, new(subject)) // for its variables
+		return nil
+	case len(t.Elts) != len(m.tuple):
+		if len(m.tuple) >= 2 {
+			check.errorf(t, WrongArgCount, "%s has %d patterns, but the match has %d values", ast.Expr(t), len(t.Elts), len(m.tuple))
+		}
+		m.data(t.Elts, nil, nil)
+		return nil
+	}
+	data := m.patternsFor(t.Elts, m.tuple)
+	if slices.Contains(data, nil) {
+		return nil
+	}
+	check.recordPattern(p, &Pattern{Kind: TuplePattern})
+	return &values{expr: p, kind: TuplePattern, data: data}
+}
+
 // pattern checks the pattern p for x, and returns the values that it has, or nil
 // if there is an error.
 func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 	check := m.check
 	switch p := p.(type) {
 	case *ast.BadExpr:
+		return nil
+
+	case *ast.TupleExpr:
+		if x.valid {
+			check.errorf(p, InvalidPattern, "the match has one value, so a pattern for it cannot be several in parentheses")
+		}
+		m.data(p.Elts, nil, nil) // for their variables
 		return nil
 
 	case *ast.Ident:
@@ -525,6 +588,12 @@ func (m *matcher) data(args []ast.Expr, v *Variant, fields []*Var) []*values {
 		name := &ast.Ident{NamePos: arg.Pos(), Name: v.params[i]}
 		xs[i] = check.subject(operand{mode_: variable, expr: name, typ_: fields[i].typ})
 	}
+	return m.patternsFor(args, xs)
+}
+
+// patternsFor checks the patterns args, each one for the value of the same index in
+// xs, as the data of a variant, and returns the values that each one has.
+func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 	typs := make([]Type, len(args))
 	for i, x := range xs {
 		typs[i] = x.varType()
@@ -675,7 +744,12 @@ func constValues(p ast.Expr, v *Variant, typ Type, val constant.Value) *values {
 }
 
 // any reports whether v has all the values that can be there.
-func (v *values) any() bool { return v.kind == AnyPattern || v.kind == VarPattern }
+func (v *values) any() bool {
+	if v.kind == TuplePattern {
+		return !slices.ContainsFunc(v.data, func(d *values) bool { return !d.any() })
+	}
+	return v.kind == AnyPattern || v.kind == VarPattern
+}
 
 // same reports whether v and w are the same constant, or the same variant with
 // any data.
@@ -750,6 +824,12 @@ func (v *values) pattern(full bool, name func(*Variant) string) string {
 		name = func(v *Variant) string { return v.String() }
 	}
 	switch {
+	case v.kind == TuplePattern:
+		data := make([]string, len(v.data))
+		for i, d := range v.data {
+			data[i] = d.pattern(full, name)
+		}
+		return "(" + strings.Join(data, ", ") + ")"
 	case v.any():
 		return "_"
 	case v.kind == ValuePattern && v.variant == nil:
@@ -780,14 +860,25 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	}
 	check := m.check
 	s := &search{check: check, limit: 100}
-	if m.x.enum != nil {
-		s.limit = max(s.limit, len(m.x.enum.variants))
+	xs := []*subject{m.x}
+	if m.tuple != nil {
+		xs = m.tuple
+	}
+	typs := make([]Type, len(xs))
+	for i, x := range xs {
+		typs[i] = x.typ()
+		if x.enum != nil {
+			s.limit = max(s.limit, len(x.enum.variants))
+		}
 	}
 	rows := make([][]*values, len(m.seen))
 	for i, v := range m.seen {
 		rows[i] = []*values{v}
+		if m.tuple != nil {
+			rows[i] = v.data
+		}
 	}
-	found := s.missing(rows, []Type{m.x.typ()}, true)
+	found := s.missing(rows, typs, true)
 	at := posSpan{e.Match, e.Match, e.X.End()}
 	if s.steps > maxSteps {
 		check.errorf(at, NonExhaustiveMatch, "match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _")
@@ -807,13 +898,16 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	var patterns []MissingPattern
 	for _, row := range found {
 		v := row[0]
+		if m.tuple != nil {
+			v = &values{kind: TuplePattern, data: row}
+		}
 		p := MissingPattern{check.nameable(v)}
 		if slices.ContainsFunc(patterns, func(q MissingPattern) bool { return q.values.pattern(true, nil) == p.values.pattern(true, nil) }) {
 			continue // the same variants, which have no name here
 		}
 		name := check.sprintf("%s", p.values)
 		for _, g := range m.guarded {
-			if m.x.enum != nil && !g.any() && g.have(v) {
+			if (m.x.enum != nil || m.tuple != nil) && !g.any() && g.have(v) {
 				name += " (without a guard)"
 				break
 			}
@@ -827,7 +921,27 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	if check.Missing != nil {
 		check.Missing[e] = patterns
 	}
-	check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s", strings.Join(missing, ", "))
+	check.errorf(at, NonExhaustiveMatch, "match is not exhaustive: missing %s%s", strings.Join(missing, ", "), m.flagReason(xs, found))
+}
+
+// flagReason returns why a pattern of a match on several values is missing, if it is
+// because a value of an enum of flags can have several: some arms have its variants,
+// and what is missing has any value there.
+func (m *matcher) flagReason(xs []*subject, found [][]*values) string {
+	if m.tuple == nil {
+		return ""
+	}
+	for i, x := range xs {
+		if x.enum == nil || !x.enum.flag {
+			continue
+		}
+		tested := slices.ContainsFunc(m.seen, func(v *values) bool { return i < len(v.data) && !v.data[i].any() })
+		lacks := slices.ContainsFunc(found, func(row []*values) bool { return row[i].any() })
+		if tested && lacks {
+			return m.check.sprintf(", since a value of %s can have several flags", x.enum.obj.name)
+		}
+	}
+	return ""
 }
 
 // A search looks for the values that no pattern has.

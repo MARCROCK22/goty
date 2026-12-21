@@ -1,5 +1,5 @@
-// Door is a state machine. To look at two values at once, put them in a variant: the
-// match says which combinations are missing.
+// Door is a state machine, which looks at two values at once: the match says which
+// combinations of them are missing.
 package main
 
 import "fmt"
@@ -8,24 +8,22 @@ enum State { Open; Closed; Locked(code string) }
 
 enum Action { Push; Pull; Lock(code string); Unlock(code string) }
 
-enum Step { Of(from State, action Action) }
-
 func (s State) Next(a Action) State {
-	return match Step.Of(s, a) {
-		Step.Of(State.Open, Action.Push)                                                 => State.Closed,
-		Step.Of(State.Closed, Action.Pull)                                               => State.Open,
-		Step.Of(State.Closed, Action.Lock(code string))                                  => State.Locked(code),
-		Step.Of(State.Locked(code string), Action.Unlock(other string)) if code == other => State.Closed,
-		Step.Of(State.Locked, Action.Unlock) => {
+	return match (s, a) {
+		(State.Open, Action.Push)                                                 => State.Closed,
+		(State.Closed, Action.Pull)                                               => State.Open,
+		(State.Closed, Action.Lock(code string))                                  => State.Locked(code),
+		(State.Locked(code string), Action.Unlock(other string)) if code == other => State.Closed,
+		(State.Locked, Action.Unlock) => {
 			fmt.Print("wrong code, ")
 			return s
 		},
 
 		// Nothing else does anything. An arm with _ would do, but this way a new state or
 		// a new action is an error here until somebody thinks of it.
-		Step.Of(State.Open, Action.Pull), Step.Of(State.Open, Action.Lock), Step.Of(State.Open, Action.Unlock) => s,
-		Step.Of(State.Closed, Action.Push), Step.Of(State.Closed, Action.Unlock) => s,
-		Step.Of(State.Locked, Action.Push), Step.Of(State.Locked, Action.Pull), Step.Of(State.Locked, Action.Lock) => s,
+		(State.Open, Action.Pull), (State.Open, Action.Lock), (State.Open, Action.Unlock)     => s,
+		(State.Closed, Action.Push), (State.Closed, Action.Unlock)                            => s,
+		(State.Locked, Action.Push), (State.Locked, Action.Pull), (State.Locked, Action.Lock) => s,
 	}
 }
 

@@ -5,6 +5,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -107,6 +110,34 @@ func TestUnfinished(t *testing.T) {
 				t.Errorf("%s:\ngo/parser does not find %s in the translation:\n%s", src, name, res.Go)
 				break
 			}
+		}
+	}
+}
+
+// TestTupleArmErrors checks that an arm of a match on several values whose patterns
+// have errors does not take every value in the translation for the editor, where the
+// arms after it would be unreachable code.
+func TestTupleArmErrors(t *testing.T) {
+	const enums = "enum Level { Debug, Info }\n\n"
+	for _, arms := range []string{
+		"(Level.Debug, true, 1) => 1\n\t\t(_, false) => 2\n\t\t_ => 3",
+		"(Level.Debug, true) => 1\n\t\tLevel.Info => 2\n\t\t(_, false) => 3\n\t\t_ => 4",
+		"(Level.Debug, true) => 1\n\t\t(Level.Info, _, _), (_, true, 2) => 2\n\t\t(_, _) => 3",
+		"(Level.Debug, true) => 1\n\t\t(Level.Info, _, _), (_, true) => 2\n\t\t(_, _) => 3",
+		"(Level.Debug, true, 1) => 1\n\t\t(x Level, y bool) if y && x == Level.Info => 2\n\t\t(_, _) => 3",
+	} {
+		src := "package p\n\n" + enums + "func f(l Level, b bool) int {\n\treturn match (l, b) {\n\t\t" + arms + "\n\t}\n}\n"
+		res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+		if res == nil {
+			t.Errorf("%s:\n%v", arms, err)
+			continue
+		}
+		file := filepath.Join(t.TempDir(), "p.go")
+		if err := os.WriteFile(file, res.Go, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
+			t.Errorf("%s:\ngo vet: %v\n%s\n%s", arms, err, out, numbered(string(res.Go)))
 		}
 	}
 }

@@ -104,6 +104,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [derivative](match/derivative/main.gty): more patterns in patterns, for the rules of
   algebra.
 - [door](match/door/main.gty): a state machine, which looks at two values at once.
+- [hands](match/hands/main.gty): rock, paper, scissors, with a match on the hands of both
+  players, and one on two booleans.
 
 ## `is`
 

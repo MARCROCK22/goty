@@ -301,6 +301,8 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"errdefer (f)(); assert (a)\n",
 		"func f() { assert (a) }\n",
 		"package p\n\nfunc f() { errdefer (f)(); assert (a).b?.c(); errdefer(a, b)(); { assert(a || /* b */ c) }; l: errdefer (*p).c[1]() }\n",
+		"package p\n\nvar x = match (a, f(b, c), T{1}) { (A.B(r float64), 1, _), (_, x, T{2}) if x > r => 1; (_, _, _) => 2\n}\n",
+		"package p\n\nvar x = match (\n\ta, // a\n\tb,\n) { (A(x, _), (y)) => 1; ((1, 2), 3) => 2; (a,) => 3 }\n\nvar y = match (a,) { _ => 1 }\n",
 		"package p\n\nfunc f() { x.f(\n\tlong: 1,\n\tb: 2, // c\n); go f(a:1,b :2); f(a: ); f(a: , b); f(: 1, a: b: c, a.b: 1); switch { case f(a: 1): } }\n",
 	} {
 		f.Add([]byte(seed))

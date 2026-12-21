@@ -479,3 +479,18 @@ func TestParenthesizedCycle(t *testing.T) {
 		}
 	}
 }
+
+// TestAliasInItsTypeParams tests an alias that its type parameters use: it has no type
+// yet, which go/types needs (go.dev/issue/78296), and panics.
+func TestAliasInItsTypeParams(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`type L[T L[T]] = int`, `1:10: invalid recursive type: L refers to itself`},
+		{`type L[T interface{ ~[]L[T] }] = []T`, `1:24: invalid recursive type: L refers to itself`},
+		{`type L[T any] = int; type M[T L[M[T]]] = int`, `1:33: invalid recursive type: M refers to itself`},
+	} {
+		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+test.code+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}

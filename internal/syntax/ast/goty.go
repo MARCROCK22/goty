@@ -75,6 +75,18 @@ type InExpr struct {
 	Y  Expr      // what has them: a map, a slice or an array; *BadExpr if it is missing
 }
 
+// A TupleExpr node represents several values in parentheses: those of a match
+// expression, or the patterns for them in an arm:
+//
+//	(Elts)
+//
+// There are at least two, unless there is an error.
+type TupleExpr struct {
+	Lparen token.Pos // position of "("
+	Elts   []Expr
+	Rparen token.Pos // position of ")", if any (may be missing due to syntax error)
+}
+
 // An AssertStmt node represents a condition that has to be true in a test:
 //
 //	assert Cond, Message
@@ -296,6 +308,7 @@ func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 func (x *InExpr) Pos() token.Pos       { return x.X.Pos() }
+func (x *TupleExpr) Pos() token.Pos    { return x.Lparen }
 
 func (s *AssertStmt) Pos() token.Pos { return s.Assert }
 
@@ -329,6 +342,15 @@ func (x *TryExpr) End() token.Pos {
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
 func (x *InExpr) End() token.Pos       { return x.Y.End() }
+func (x *TupleExpr) End() token.Pos {
+	if x.Rparen.IsValid() {
+		return x.Rparen + 1
+	}
+	if n := len(x.Elts); n > 0 {
+		return x.Elts[n-1].End()
+	}
+	return x.Lparen + 1
+}
 func (s *AssertStmt) End() token.Pos {
 	if s.Message != nil {
 		return s.Message.End()
@@ -399,6 +421,7 @@ func (*StringExpr) exprNode() {}
 func (*CoalesceExpr) exprNode() {}
 func (*IsExpr) exprNode()       {}
 func (*InExpr) exprNode()       {}
+func (*TupleExpr) exprNode()    {}
 
 func (*AssertStmt) stmtNode() {}
 
@@ -476,6 +499,9 @@ func walkGoty(v Visitor, node Node) bool {
 	case *InExpr:
 		Walk(v, n.X)
 		Walk(v, n.Y)
+
+	case *TupleExpr:
+		walkList(v, n.Elts)
 
 	case *EnumDecl:
 		if n.Doc != nil {

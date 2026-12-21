@@ -77,6 +77,7 @@ func unwrap[T any](o Option[T]) T           { return o.Or(*new(T)) }
 func or[T any](o Option[T], def T) T        { return o.Or(def) }
 func takesAny(...any)                       {}
 func takesShape(Shape) Shape                { return nil }
+func takesPair(Pair) float64                { return 0 }
 func takesOpt(Option[float64]) Option[int]  { return nil }
 func try1() (int, error)                    { return 0, nil }
 func fail()                                 {}
@@ -492,6 +493,16 @@ func TestMatchType(t *testing.T) {
 		{`i = match pair { Pair.Levels(Level.Debug, b Level) => int(b); Pair.Levels(a, Level.Info) => int(a); Pair.Levels(a, b Level) => int(a + b); _ => 2 }`, "int | b Level | a Level | a Level | b Level"},
 		{`i = match oi { Option.Some(limit int) => limit; Option.None => 0 }`, "int | limit int"},
 
+		// Several values.
+		{`i = match (l, c) { (Level.Debug, true) => 1; (Level.Debug, false) => 2; (_, true), (Level.Info, false) => 3; (x, false) => int(x) }`, "int | x Level"},
+		{`f = match (sh, c) { (Shape.Circle(r), true) => r; (Shape.Rect(w, h float64), true) => w * h; (_, false) => 0; (s, _) => s.Area() }`, "float64 | r float64 | w float64 | h float64 | s Shape"},
+		{`i = match (i, s, c) { (1, "a", _) => 1; (n int, x, true) if n > len(x) => n; _ => 0 }`, "int | n int | x string"},
+		{`f = match (osh, pair) { (Option.Some(Shape.Circle(r)), Pair.Both(Shape.Empty, true)) => r; (Option.None, Pair.Levels(Level.Debug, _)) => 1; (a, b) => a.Or(nil).Area() + takesPair(b) }`, "float64 | r float64 | a Option[Shape] | b Pair"},
+		{`i = match (c, d) { (true, true) => 1; (true, false) => 2; (false, _) => 3 }`, "int"},
+		{`i = match (p, e, a) { (nil, nil, nil) => 0; (x, _, _) if x != nil => *x; (_, nil, 1) => 1; _ => 2 }`, "int | x *int"},
+		{`i = match (try1()?, l) { (1, Level.Debug) => 1; (n, _) => n }`, "int | n int"},
+		{`match (l, sh) { (Level.Debug, Shape.Circle(r)) => { f = r }; (_, Shape.Empty) => fail(); _ => {} }`, "novalue | r float64"},
+
 		// Blocks that return the value.
 		{`x := match l { Level.Debug => { return 1 }; _ => { if c { return 2.5 }; return 3 } }; f = x`, "float64"},
 		{`e = match i { 0 => { return nil }; 1 => { return me }; _ => { panic("no") } }`, "error"},
@@ -670,6 +681,25 @@ func TestMatchErrors(t *testing.T) {
 		{`L: match l { Level.Debug => { break L }; _ => {} }`, `1:37: invalid break label L; 1:1: label L declared and not used`},
 		{`match l { Level.Debug => { x := 1 }; _ => {} }`, `1:28: declared and not used: x`},
 		{`go match l { _ => fail }()`, ``},
+		// Several values.
+		{`i = match (l, c) { (Level.Debug, true) => 1; (Level.Info, _) => 2 }`, `1:5: match is not exhaustive: missing (Level.Debug, false), (Level.Warn, _), (Level.Error, _)`},
+		{`i = match (c, d) { (true, true) => 1; (false, false) => 2 }`, `1:5: match is not exhaustive: missing (true, false), (false, true)`},
+		{`i = match (sh, l) { (Shape.Circle(r), _) => int(r); (Shape.Rect, Level.Debug) => 1; (Shape.Empty, _) => 2 }`, `1:5: match is not exhaustive: missing (Shape.Rect, Level.Info), (Shape.Rect, Level.Warn), (Shape.Rect, Level.Error)`},
+		{`i = match (oi, c) { (Option.Some(x), true) if x > 1 => x; (Option.None, _) => 1; (_, false) => 2 }`, `1:5: match is not exhaustive: missing (Option.Some, true) (without a guard)`},
+		{`i = match (i, s) { (1, "a") => 1 }`, `1:5: match is not exhaustive: missing (_, _)`},
+		{`i = match (l, c) { (_, _) => 1; (Level.Debug, true) => 2 }`, `1:33: no value gets to this arm of match; 1:20: 	this pattern has them all`},
+		{`i = match (l, c) { (Level.Debug, true) => 1; (Level.Debug, true) => 2; (Level.Debug, _) => 3; (Level.Debug, false) => 4; _ => 5 }`, `1:46: duplicate pattern (Level.Debug, true) in match expression; 1:20: 	previous pattern; 1:95: duplicate pattern (Level.Debug, false) in match expression; 1:72: 	previous pattern`},
+		{`i = match (l, c) { (Level.Debug, true, 1) => 1; (Level.Info) => 2; _ => 3 }`, `1:20: (Level.Debug, true, 1) has 3 patterns, but the match has 2 values; 1:49: the match has 2 values, so a pattern for them is 2 in parentheses, or _`},
+		{`i = match (l, c) { x => 1 }`, `1:20: the match has 2 values, so a pattern for them is 2 in parentheses, or _`},
+		{`i = match (l, c) { Level.Debug => 1; _ => 2 }`, `1:20: the match has 2 values, so a pattern for them is 2 in parentheses, or _`},
+		{`i = match l { (Level.Debug, true) => 1; _ => 2 }`, `1:15: the match has one value, so a pattern for it cannot be several in parentheses`},
+		{`i = match (l, c) { (x, true), (Level.Info, y) => 1; _ => 2 }`, `1:21: a pattern with variables must be the only one of its arm: x; 1:44: a pattern with variables must be the only one of its arm: y; 1:21: declared and not used: x; 1:44: declared and not used: y`},
+		{`i = match (l, c) { (x, x) => 1 }`, `1:24: x redeclared in this block; 1:21: 	other declaration of x; 1:21: declared and not used: x`},
+		{`i = match (l, c) { (Shape.Circle, true) => 1; _ => 2 }`, `1:21: Shape.Circle is not a variant of Level, the type of l`},
+		{`i = match (l, c) { (x Shape, true) => 1; _ => 2 }`, `1:23: x has type Level, not Shape; 1:21: declared and not used: x`},
+		{`i = match (fail(), l) { _ => 1 }`, `1:12: fail() (no value) used as value`},
+		{`i = match (nil, l) { _ => 1 }`, `1:12: use of untyped nil in match expression`},
+
 		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (it is not one of its variants)`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")

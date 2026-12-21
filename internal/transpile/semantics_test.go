@@ -815,8 +815,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		sep = "\n"
 	}
 	subject, patterns := "", []string(nil)
-	isInt, isFlag, inOrder := false, false, false
-	switch g.IntN(7) {
+	isInt, isFlag, inOrder, tuple := false, false, false, false
+	switch g.IntN(8) {
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -836,6 +836,42 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		subject, patterns, inOrder = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1)), g.nested(), true
 	case 6:
 		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"Fl.X", "Fl.Y", "Fl.Y | Fl.Z", "Fl.XY"}, true
+	case 7: // several values, and the patterns for all their combinations
+		tuple, inOrder = true, true
+		n := 2
+		if g.IntN(4) == 0 {
+			n = 3
+		}
+		var subjects []string
+		patterns = []string{""}
+		for range n {
+			var values []string
+			switch g.IntN(4) {
+			case 0:
+				subjects, values = append(subjects, fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))), []string{"L.A", "L.B", "L.C"}
+			case 1:
+				subjects, values = append(subjects, g.boolUnary(d-1)), []string{"true", "false"}
+			case 2:
+				subjects, values = append(subjects, fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1))), []string{"Sh.Ci(%)", "Sh.Re(%, %)", "Sh.Em", "nil"}
+			case 3:
+				subjects, values, isInt = append(subjects, g.int(d-1)), []string{"0", "1 + 2"}, true
+			}
+			var next []string
+			for _, p := range patterns {
+				for _, v := range values {
+					next = append(next, strings.TrimPrefix(p+", "+v, ", "))
+				}
+			}
+			patterns = next
+		}
+		for i, p := range patterns {
+			patterns[i] = "(" + p + ")"
+		}
+		if g.IntN(2) == 0 { // one for any values, after the others
+			patterns = append(patterns, "("+strings.Repeat("@, ", n-1)+"@)")
+			isInt = false
+		}
+		subject = strings.Join(subjects, ", ")
 	}
 	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
 
@@ -909,7 +945,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	left := slices.Clone(patterns)
 	exhaustive := g.IntN(2) == 0
 	for len(left) > 0 && (exhaustive || g.IntN(4) > 0) {
-		if isInt && g.IntN(5) == 0 {
+		if isInt && !tuple && g.IntN(5) == 0 {
 			arm("%", true)
 			continue
 		}
@@ -935,7 +971,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		arm(p, false)
 	}
 	if len(left) > 0 || isInt || isFlag {
-		if isInt && g.IntN(2) == 0 {
+		if isInt && !tuple && g.IntN(2) == 0 {
 			arm("%", false)
 		} else {
 			arm("_", false)

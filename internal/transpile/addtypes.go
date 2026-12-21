@@ -77,12 +77,17 @@ func hasUntypedVars(a *ast.Arm) bool {
 }
 
 func hasUntypedData(p ast.Expr) bool {
-	call, ok := p.(*ast.CallExpr)
-	if !ok {
+	var args []ast.Expr
+	switch p := p.(type) {
+	case *ast.CallExpr:
+		args = p.Args
+	case *ast.TupleExpr:
+		args = p.Elts
+	default:
 		return false
 	}
 	typed := false // by the variable after them
-	for _, arg := range slices.Backward(call.Args) {
+	for _, arg := range slices.Backward(args) {
 		switch arg := arg.(type) {
 		case *ast.PatternVar:
 			typed = true
@@ -411,9 +416,23 @@ func (l *lowerer) missingVars(a *ast.Arm) []addition {
 // missingData is missingVars for p, a pattern that can be a variant with data, in
 // the arm at pos.
 func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) []addition {
-	data := l.data(p, known)
-	if data == nil || len(data) != len(p.(*ast.CallExpr).Args) {
-		return nil
+	var data []datum
+	if t, ok := p.(*ast.TupleExpr); ok {
+		if known == nil || known.Kind != types.TuplePattern {
+			return nil
+		}
+		for _, elt := range t.Elts {
+			d := datum{Expr: elt, known: l.types.Info.Patterns[elt]}
+			if id, ok := elt.(*ast.Ident); ok && l.types.Info.Defs[id] != nil {
+				d.typ = l.types.Info.Defs[id].Type()
+			}
+			data = append(data, d)
+		}
+	} else {
+		data = l.data(p, known)
+		if data == nil || len(data) != len(p.(*ast.CallExpr).Args) {
+			return nil
+		}
 	}
 	var all []addition
 	texts := make([]string, len(data)) // those that are missing
