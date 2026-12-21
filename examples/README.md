@@ -107,6 +107,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [door](match/door/main.gty): a state machine, which looks at two values at once.
 - [hands](match/hands/main.gty): rock, paper, scissors, with a match on the hands of both
   players, and one on two booleans.
+- [json](match/json/main.gty): a match on the type of what `encoding/json` decodes into an
+  `any`, and `is` for an object with a name.
 
 ## `is`
 

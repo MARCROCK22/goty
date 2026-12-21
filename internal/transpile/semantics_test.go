@@ -409,6 +409,13 @@ func er(id, v int) error {
 	return ErB
 }
 
+// an is a call that leaves a trace, and returns a value of one of several types.
+func an(id, v int) any {
+	return match t(id, v) & 7 {
+		0 => nil, 1 => v, 2 => "s", 3 => &E{id}, 4 => Ve{v}, 5 => L(v & 3), 6 => v & 1 == 0, _ => Sh.Ci(v),
+	}
+}
+
 type Bb bool
 
 func bb(id int, v bool) Bb { return Bb(b(id, v)) }
@@ -759,13 +766,16 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 // of its pattern, if it can have some: first the integers, and then the others.
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
-	switch g.IntN(6) {
+	switch g.IntN(7) {
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"L.A", "L.C", "L.B"}[g.IntN(3)]
 	case 5:
 		subject = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"ErA", "ErB", "(@ *E)", "(@ Ve)"}[g.IntN(4)]
+	case 6:
+		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"(% int)", "(@ string)", "(@ *E)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)"}[g.IntN(7)]
 	case 4:
 		subject = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Fl.X", "Fl.XY", "Fl.Z"}[g.IntN(3)]
@@ -847,8 +857,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		sep = "\n"
 	}
 	subject, patterns := "", []string(nil)
-	isInt, isFlag, isErr, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(9) {
+	// open is whether the subject is an error or another interface, whose values the
+	// patterns cannot all have.
+	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
+	switch g.IntN(10) {
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -869,7 +881,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	case 6:
 		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"Fl.X", "Fl.Y", "Fl.Y | Fl.Z", "Fl.XY"}, true
 	case 8:
-		subject, patterns, isErr = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"nil", "ErA", "ErB", "(@ *E)", "(@ Ve)"}, true
+		subject, patterns, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"nil", "ErA", "ErB", "(@ *E)", "(@ Ve)"}, true
+	case 9:
+		subject, patterns, open = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1)), []string{"nil", "(% int)", "(@ string)", "(@ *E)", "(@ Ve)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)"}, true
 	case 7: // several values, and the patterns for all their combinations
 		tuple, inOrder = true, true
 		n := 2
@@ -880,7 +894,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		patterns = []string{""}
 		for range n {
 			var values []string
-			switch g.IntN(5) {
+			switch g.IntN(6) {
 			case 0:
 				subjects, values = append(subjects, fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))), []string{"L.A", "L.B", "L.C"}
 			case 1:
@@ -890,7 +904,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			case 3:
 				subjects, values, isInt = append(subjects, g.int(d-1)), []string{"0", "1 + 2"}, true
 			case 4:
-				subjects, values, isErr = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{"ErA", "@ *E", "nil"}, true
+				subjects, values, open = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{"ErA", "@ *E", "nil"}, true
+			case 5:
+				subjects, values, open = append(subjects, fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))), []string{"% int", "@ string", "nil"}, true
 			}
 			var next []string
 			for _, p := range patterns {
@@ -905,7 +921,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		if g.IntN(2) == 0 { // one for any values, after the others
 			patterns = append(patterns, "("+strings.Repeat("@, ", n-1)+"@)")
-			isInt, isErr = false, false
+			isInt, open = false, false
 		}
 		subject = strings.Join(subjects, ", ")
 	}
@@ -985,7 +1001,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			arm("%", true)
 			continue
 		}
-		if isErr && !tuple && g.IntN(5) == 0 {
+		if open && !tuple && g.IntN(5) == 0 {
 			arm("@", true)
 			continue
 		}
@@ -1010,7 +1026,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		arm(p, false)
 	}
-	if len(left) > 0 || isInt || isFlag || isErr {
+	if len(left) > 0 || isInt || isFlag || open {
 		if isInt && !tuple && g.IntN(2) == 0 {
 			arm("%", false)
 		} else {
@@ -1047,7 +1063,7 @@ func (g *generator) nested() []string {
 		pick[[]string](g,
 			1, func() []string { return some("N.Bo(true, 1)", "N.Bo(@, 2)", "!N.Bo(false, %)", "!N.Bo(true, %)") },
 			1, func() []string { return some("N.Bo(true, %)", "N.Bo(@, 1 + 2)", "!N.Bo(@, %)") }),
-		some("N.An(1)", "N.An(\"a\")", "N.An(L.B)", "N.An(nil)", "N.An(true)", "!N.An(@)"),
+		some("N.An(1)", "N.An(\"a\")", "N.An(L.B)", "N.An(nil)", "N.An(true)", "N.An(% int)", "N.An(@ string)", "N.An(@ L)", "!N.An(@)"),
 		{"N.Ze"},
 	}
 	if !slices.Contains(groups[1], "N.Nx(Op[Sh].No)") {

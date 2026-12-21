@@ -141,3 +141,30 @@ func TestTupleArmErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestUnfinishedTypes checks that in a match on a value of an interface that is missing
+// the arm for any other value, as it is while somebody writes it, the last arm keeps its
+// type in the translation for the editor, where gopls reads its variables.
+func TestUnfinishedTypes(t *testing.T) {
+	for _, match := range []string{
+		"match v { (n int) => n, (s string) => len(s) }",
+		"match v { (n int) if n > 0 => n, (s string) => len(s) }",
+		"match (v, v) { (n int, s string) => n + len(s) }",
+		"match v { 1 => 1, (s string) => len(s) }",
+		"match v { (n int) => n, (s fmt.Stringer) => len(s.String()) }",
+	} {
+		src := "package p\n\nimport \"fmt\"\n\nvar _ fmt.Stringer\n\nfunc f(v any) int {\n\treturn " + match + "\n}\n"
+		res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+		if res == nil || err == nil || !strings.Contains(err.Error(), "match is not exhaustive: missing ") {
+			t.Errorf("%s:\n%v", match, err)
+			continue
+		}
+		file := filepath.Join(t.TempDir(), "p.go")
+		if err := os.WriteFile(file, res.Go, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("go", "vet", file).CombinedOutput(); err != nil {
+			t.Errorf("%s:\ngo vet: %v\n%s\n%s", match, err, out, numbered(string(res.Go)))
+		}
+	}
+}

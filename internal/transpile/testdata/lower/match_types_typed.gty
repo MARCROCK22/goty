@@ -1,0 +1,96 @@
+// Package p has match expressions on values of interfaces, whose patterns take the values
+// of a type.
+package p
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+enum Option[T any] {
+	Some(value T)
+	None
+}
+
+type celsius float64
+
+func (c celsius) String() string { return fmt.Sprint(float64(c), "C") }
+
+// The same name: the variable of the type switch.
+func same(v any) int {
+	return match v {
+		(n int) => n
+		(n int64) => int(n)
+		(n string) => len(n)
+		_ => -1
+	}
+}
+
+// Guards and constants: if statements.
+func guards(v any) string {
+	return match v {
+		(n int) if n > 10 => "big"
+		(n int) => $"small {n}"
+		"a", "b" => "letter"
+		(_ string), (_ []byte) => "text"
+		nil => "nil"
+		_ => "other"
+	}
+}
+
+// An interface that is not any.
+func stringer(s fmt.Stringer) string {
+	return match s {
+		(c celsius) => fmt.Sprint(float64(c))
+		(b *strings.Builder) => b.String()
+		_ => s.String()
+	}
+}
+
+// In the data of a variant, and with several values.
+func data(o Option[any], r io.Reader) string {
+	a := match o {
+		Option.Some(n int) => $"some int {n}"
+		Option.Some(_ string) => "some string"
+		Option.Some(x) => $"some {x}"
+		Option.None => "none"
+	}
+	b := match (o, r) {
+		(Option.Some(n int), w io.Writer) => $"{n} and a writer {w != nil}"
+		(_, _ *strings.Reader) => "a strings.Reader"
+		_ => "other"
+	}
+	return a + "; " + b
+}
+
+func conditions(v any) {
+	if v is (n int) && n > 0 {
+		fmt.Println("positive", n)
+	} else if v is (s string) {
+		fmt.Println("string", s)
+	} else {
+		fmt.Println("else")
+	}
+	ok := v is (_ bool)
+	fmt.Println(ok, !(v is (_ float64)))
+}
+
+// A value that is not a name, and a block.
+func block(f func() any) (n int) {
+	match f() {
+		(i int) => { n = i }
+		(_ string) => { n = -1 }
+		_ => {}
+	}
+	return n
+}
+
+// Variables of the types with the names of what the translation needs.
+func names(v any) string {
+	return match v {
+		(ok bool) => fmt.Sprint(ok)
+		(fmt fmt.Stringer) => fmt.String()
+		_ => "other"
+	}
+}
