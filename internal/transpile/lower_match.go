@@ -42,6 +42,8 @@ type matcher struct {
 	v      code   // the code to read the value again: a variable, or nil if it has none yet
 	inCase code   // the variable of a type switch, which has the type of the case
 	and    func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	// The variables for errors.As of the arms, in the header of the statement.
+	targets map[*matchArm]code
 	// For a match on several values.
 	tuple  *ast.TupleExpr
 	places []*place // where each value is
@@ -102,7 +104,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	m.x = l.expr(e.X)
 	if len(m.x) == 1 && isName(m.x) {
 		m.v = m.x
-	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() {
+	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(e.X)) {
 		m.v = m.x.repeat()
 	}
 
@@ -127,9 +129,9 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		} else {
 			m.sequence()
 		}
-	case !guards && len(m.arms) > 0 && !m.arms[0].all:
+	case !guards && len(m.arms) > 0 && !m.arms[0].all && !m.testsErrors():
 		m.valueSwitch()
-	case m.simpleGuards():
+	case m.simpleGuards() && m.targetsFit():
 		m.conditions()
 	default:
 		m.sequence()
@@ -146,32 +148,40 @@ func (m *matcher) guardsRun() bool {
 // with the value, if there is none yet. If nothing reads the value, it is only
 // evaluated: a variable needs that too, because Go could see no other use of it.
 func (m *matcher) variable() (header code) {
+	name, assign, value := m.variableParts()
+	return slices.Concat(name, assign, value)
+}
+
+// variableParts returns what variable writes: the variable, the assignment and the
+// value; or nils.
+func (m *matcher) variableParts() (name, assign, value code) {
 	l := m.l
+	at := l.offset(m.e.Match)
 	read := !m.covered()
 	for i, a := range m.arms {
 		// The last arm has all the values that are left, if there are no others.
 		read = read || a.variable != nil || !a.all && i < len(m.arms)-1
 	}
 	if !read || l.mode == Editor && len(m.arms) == 0 { // somebody is going to write the arms
-		return append(gen("_ = ", l.offset(m.e.Match)), l.inHeader(m.e.X, m.x)...)
+		return gen("_", at), gen(" = ", at), l.inHeader(m.e.X, m.x)
 	}
 	if m.v != nil {
-		return nil
+		return nil, nil, nil
 	}
 	if id := m.sharedVariable(); id != nil {
-		header = append(l.source(id.Pos(), id.End()), gen(" := ", l.offset(m.e.Match))...)
-		m.v = header[:1].repeat()
+		name = l.source(id.Pos(), id.End())
+		m.v = name[:1].repeat()
 		for _, a := range m.arms {
 			if a.variable != nil {
 				a.variable = nil
 			}
 		}
 	} else {
-		name := l.newName()
-		header = gen(name+" := ", l.offset(m.e.Match))
-		m.v = l.ref(name, m.e.X)
+		temp := l.newName()
+		name = gen(temp, at)
+		m.v = l.ref(temp, m.e.X)
 	}
-	return append(header, l.inHeader(m.e.X, m.x)...)
+	return name, gen(" := ", at), l.inHeader(m.e.X, m.x)
 }
 
 // sharedVariable returns the variable that all the arms with one have for the
@@ -418,12 +428,21 @@ func (m *matcher) simpleGuards() bool {
 
 // conditions writes a switch statement without a value, with a condition for
 // each arm. That includes a match whose only arm has any value, which can be one
-// that Go does not compare.
+// that Go does not compare. The variables for errors.As are in its header.
 func (m *matcher) conditions() {
 	l := m.l
 	l.gen("switch ", m.e.Match)
-	if header := m.variable(); header != nil {
-		l.add(header)
+	name, assign, value := m.variableParts()
+	if targets, zeros := m.headerTargets(); targets != nil {
+		at := l.offset(m.e.Match)
+		if name != nil {
+			targets = slices.Concat(name, gen(", ", at), targets)
+			zeros = slices.Concat(value, gen(", ", at), zeros)
+		}
+		name, assign, value = targets, gen(" := ", at), zeros
+	}
+	if name != nil {
+		l.add(slices.Concat(name, assign, value))
 		l.gen("; ", m.e.X.End())
 	}
 	l.gen("{", m.e.X.End())
@@ -444,8 +463,8 @@ func (m *matcher) conditions() {
 	})
 }
 
-// test writes the condition that the value is one of the constants of the arm.
-// If it is not an operand of &&, or separates the conditions.
+// test writes the condition that the value is one of the constants of the arm, or
+// has one of its errors. If it is not an operand of &&, or separates the conditions.
 func (m *matcher) test(a *matchArm, or string, and bool) {
 	l := m.l
 	open, end := "", ""
@@ -459,6 +478,10 @@ func (m *matcher) test(a *matchArm, or string, and bool) {
 	for i, p := range a.Patterns {
 		if i > 0 {
 			l.gen(or, p.Pos())
+		}
+		if isErrorPattern(a.patterns[i]) {
+			l.add(m.errorTest(p, a.patterns[i], m.v.repeat(), m.targets[a]))
+			continue
 		}
 		l.add(m.v.repeat())
 		l.gen(" == ", p.Pos())
@@ -635,7 +658,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 			if l.mode == Editor {
 				l.eachEnum(p, a.patterns[i], use)
 			}
-			for _, t := range patternTypes(p) {
+			for _, t := range l.patternTypes(p) {
 				if l.mode == Editor || l.onlyThere(t) {
 					use(t, "")
 				}
@@ -705,13 +728,33 @@ func isGeneric(t types.Type) bool {
 	return false
 }
 
-// patternTypes returns the types that the patterns say.
-func patternTypes(patterns ...ast.Expr) []ast.Expr {
+// patternTypes returns the types that the patterns say, but for those that errors.As
+// looks for, which the code has.
+func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
-	for _, p := range patterns {
-		for _, v := range typedVars(p) {
-			list = append(list, v.Type)
+	var visit func(p ast.Expr, as bool)
+	visit = func(p ast.Expr, as bool) {
+		known := l.needTypes().Patterns[p]
+		as = as || known != nil && known.Kind == types.ErrorTypePattern
+		switch p := p.(type) {
+		case *ast.PatternVar:
+			if !as {
+				list = append(list, p.Type)
+			}
+		case *ast.ParenExpr:
+			visit(p.X, as)
+		case *ast.CallExpr:
+			for _, arg := range p.Args {
+				visit(arg, false)
+			}
+		case *ast.TupleExpr:
+			for _, elt := range p.Elts {
+				visit(elt, false)
+			}
 		}
+	}
+	for _, p := range patterns {
+		visit(p, false)
 	}
 	return list
 }
@@ -725,11 +768,11 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 		ast.Inspect(l.AST, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Arm:
-				for _, t := range patternTypes(n.Patterns...) {
+				for _, t := range l.patternTypes(n.Patterns...) {
 					removed[t] = true
 				}
 			case *ast.IsExpr:
-				for _, t := range patternTypes(n.Pattern) {
+				for _, t := range l.patternTypes(n.Pattern) {
 					removed[t] = true
 				}
 			case *ast.Field:
@@ -1125,7 +1168,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 	m.useTypes(a)
 	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
 	switch {
-	case last && len(m.bindings(a)) == 0:
+	case last && len(m.bindings(a)) == 0 && m.namedAs(a) == nil:
 		m.bind(a)
 		guarded()
 	case a.all:
@@ -1133,7 +1176,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		m.bind(a)
 		guarded()
 		l.gen(" }", a.End())
-	case m.isNested(a):
+	case m.isNested(a) || m.namedAs(a) != nil:
 		m.armIf(m.rows([]*matchArm{a}, &place{typ: m.typ}), last)
 	case variant && len(a.Patterns) == 1:
 		v := code(nil)

@@ -45,6 +45,9 @@ func TestIs(t *testing.T) {
 		{`c = [1]Option[int]{oi}[0] is Option.Some(_) && id(oi) is Option[int].Some(_)`, ""},
 		{`c = oi is Option.Some(1) && oi is Option.Some(limit) && oi is Option.Some(-1)`, ""},
 		{`takesAny(sh is Shape.Circle)`, ""},
+		{`c = e is (x *MyErr) && x.Error() != ""`, "x *MyErr"},
+		{`c = e is (me) || e is (_ *MyErr) || e is (_ interface{ Timeout() bool })`, "Timeout func() bool"},
+		{`if e is (x *MyErr) { s = x.Error() }`, "x *MyErr"},
 	} {
 		info, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if errs != nil {
@@ -73,9 +76,9 @@ func TestIs(t *testing.T) {
 func TestIsErrors(t *testing.T) {
 	for _, test := range []struct{ code, want string }{
 		// What can be there.
-		{`c = i is Level.Debug`, `1:5: i (variable of type int) is not of an enum, so it cannot be one of its variants`},
-		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum, so it cannot be one of its variants`},
-		{`c = a is Shape.Circle(x)`, `1:5: a (variable of interface type any) is not of an enum, so it cannot be one of its variants`},
+		{`c = i is Level.Debug`, `1:5: i (variable of type int) is not of an enum nor an error, so it cannot be one of its variants`},
+		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum nor an error, so it cannot be one of its variants`},
+		{`c = a is Shape.Circle(x)`, `1:5: a (variable of interface type any) is not of an enum nor an error, so it cannot be one of its variants`},
 		{`c = nil is Level.Debug`, `1:5: use of untyped nil in is`},
 		{`c = l is Nope`, `1:10: enum Level has no variant Nope`},
 		{`c = sh is Nope(x)`, `1:11: enum Shape has no variant Nope`},
@@ -106,7 +109,7 @@ func TestIsErrors(t *testing.T) {
 		{`const x = l is Level.Debug`, `1:11: l is Level.Debug (untyped bool value) is not constant`},
 		{`i = l is Level.Debug`, `1:5: cannot use l is Level.Debug (untyped bool value) as int value in assignment`},
 		{`l is Level.Debug`, `1:1: l is Level.Debug (untyped bool value) is not used`},
-		{`c = l is Level.Debug is Level.Info`, `1:5: l is Level.Debug (value of type bool) is not of an enum, so it cannot be one of its variants`},
+		{`c = l is Level.Debug is Level.Info`, `1:5: l is Level.Debug (value of type bool) is not of an enum nor an error, so it cannot be one of its variants`},
 
 		// Where the variables are.
 		{`c = oi is Option.Some(x)`, `1:23: declared and not used: x`},
@@ -132,6 +135,18 @@ func TestIsErrors(t *testing.T) {
 		{`c = oo is Option.Some(x) && x is Option.Some(x)`, `1:46: declared and not used: x`},
 		{`c = pair is Pair.Levels(x, x) && x > 1`, `1:28: x redeclared in this block; 1:25: 	other declaration of x`},
 		{`if oi is Option.Some(x) { x = 1 }`, `1:22: declared and not used: x`},
+
+		// Errors.
+		{`c = e is nil`, `1:10: an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==`},
+		{`c = e is me`, `1:10: me is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (me), or a variable of the type that errors.As looks for, as in (e *T)`},
+		{`c = e is (x *MyErr)`, `1:11: declared and not used: x`},
+		{`c = e is (x MyErr) && x == MyErr{}`, `1:10: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`c = e is id(e)`, `1:10: id(e) is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, call errors.Is(e, id(e))`},
+		{`c = e is (x error)`, `1:10: (x error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)`},
+		{`c = e is _`, `1:10: an error, or the type that errors.As looks for, must come after is: any value is _`},
+		{`c = e is (_ *Nope)`, `1:14: undefined: Nope`},
+		{`c = oi is (x *int)`, `1:14: x has type Option[int], not *int`},
+		{`c = oi is (x Option[int])`, `1:11: a variant of Option[int] must come after is: (x Option[int]) takes any value`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {

@@ -44,9 +44,13 @@ import (
 //		b()
 //	}
 
-// isComparison reports whether e is a comparison in Go.
+// isComparison reports whether e is a comparison in Go, or a call of errors.Is or
+// errors.As without a variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	known := l.needTypes().Patterns[e.Pattern]
+	if isErrorPattern(known) {
+		return !isNamedAs(e.Pattern, known)
+	}
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
 
@@ -54,6 +58,20 @@ func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 // is !=. x is the one for its left operand.
 func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	m, _ := l.isMatcher(e)
+	if known := l.types.Info.Patterns[e.Pattern]; isErrorPattern(known) {
+		c := m.errorTest(e.Pattern, known, x, nil)
+		switch {
+		case l.isOtherBool(e): // the result of the call is a bool, and that of e is untyped
+			want := "true"
+			if op == token.NEQ {
+				want = "false"
+			}
+			return append(c, gen(" == "+l.builtin(want, e.End()), l.offset(e.End()))...)
+		case op == token.NEQ:
+			return slices.Concat(gen("!", l.offset(e.Pos())), c)
+		}
+		return c
+	}
 	var y code
 	if known := l.types.Info.Patterns[e.Pattern]; known.Kind == types.VariantPattern {
 		off := l.offset(e.Pattern.End())
@@ -129,7 +147,7 @@ func (l *lowerer) binds(e ast.Expr) bool {
 			ast.Inspect(x.Pattern, func(n ast.Node) bool {
 				p, _ := n.(ast.Expr)
 				known := l.types.Info.Patterns[p]
-				found = found || known != nil && known.Kind == types.VarPattern
+				found = found || known != nil && known.Kind == types.VarPattern || isNamedAs(p, known)
 				return !found
 			})
 		}
@@ -184,16 +202,17 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 	return all
 }
 
-// isOne reports whether the steps are one if statement, which can have an "else".
+// isOne reports whether the steps are one if statement, which can have an "else". A
+// variant and a variable for errors.As need an if statement each.
 func (l *lowerer) isOne(steps []step) bool {
 	if len(steps) != 1 {
 		return false
 	}
-	variants := 0
+	levels := 0
 	var visit func(p ast.Expr, known *types.Pattern)
 	visit = func(p ast.Expr, known *types.Pattern) {
-		if known != nil && known.Kind == types.VariantPattern {
-			variants++
+		if known != nil && known.Kind == types.VariantPattern || isNamedAs(p, known) {
+			levels++
 		}
 		for _, d := range l.data(p, known) {
 			visit(d.Expr, d.known)
@@ -202,7 +221,7 @@ func (l *lowerer) isOne(steps []step) bool {
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern, l.types.Info.Patterns[e.Pattern])
 	}
-	return variants <= 1
+	return levels <= 1
 }
 
 // hold writes if statements for the steps, one in the other, with what then writes in

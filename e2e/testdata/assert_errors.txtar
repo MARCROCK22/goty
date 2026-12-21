@@ -96,7 +96,7 @@ func Test(t *testing.T) {
 ^# example\.com/m/f$
 ^f/f_test\.gty:6:21: invalid operation: len\("a"\) == "a" \(mismatched types int and untyped string\)$
 ^# example\.com/m/g$
-^g/g_test\.gty:7:9: err \(variable of interface type error\) is not of an enum, so it cannot be one of its variants$
+^g/g_test\.gty:7:16: an error, or the type that errors\.As looks for, must come after is: to compare with nil, use ==$
 ^# example\.com/m/h$
 ^h/h_test\.gty:6:30: undefined: n$
 ^# example\.com/m$

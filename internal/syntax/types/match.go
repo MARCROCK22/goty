@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"go/constant"
 	"go/token"
 	"slices"
@@ -16,11 +17,13 @@ import (
 type PatternKind int
 
 const (
-	AnyPattern     PatternKind = iota // _
-	VarPattern                        // a variable for the value
-	ValuePattern                      // a constant or nil
-	VariantPattern                    // a variant of an enum with data
-	TuplePattern                      // patterns in parentheses for the values of a match on several
+	AnyPattern       PatternKind = iota // _
+	VarPattern                          // a variable for the value
+	ValuePattern                        // a constant or nil
+	VariantPattern                      // a variant of an enum with data
+	TuplePattern                        // patterns in parentheses for the values of a match on several
+	ErrorPattern                        // a variable or a constant that errors.Is looks for in an error
+	ErrorTypePattern                    // a variable of a type that errors.As looks for in an error
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
@@ -106,6 +109,16 @@ func (check *Checker) subject(x operand) *subject {
 		s.enum = EnumOf(x.typ())
 	}
 	return s
+}
+
+// isError reports whether the value is an error: its type is an interface with the
+// method of error, and not an enum. A variable or a constant is compared with it with
+// errors.Is, and a variable of another type asks errors.As.
+func (x *subject) isError() bool {
+	if !x.valid || x.enum != nil || !IsInterface(x.typ()) {
+		return false
+	}
+	return Implements(x.typ(), universeError.Underlying().(*Interface))
 }
 
 // varType returns the type of a variable for the value.
@@ -257,15 +270,11 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		}
 
 	case *ast.PatternVar:
-		typs := []Type{x.varType()}
-		m.types(p.Type, []ast.Expr{p}, typs)
-		return m.variable(p, p.Name, typs[0], x.valid)
+		return m.typedVariable(p, p, x)
 
 	case *ast.ParenExpr:
 		if v, ok := p.X.(*ast.PatternVar); ok {
-			typs := []Type{x.varType()}
-			m.types(v.Type, []ast.Expr{v}, typs)
-			return m.variable(p, v.Name, typs[0], x.valid)
+			return m.typedVariable(p, v, x)
 		}
 		inner := ast.Unparen(p)
 		call, _ := inner.(*ast.CallExpr)
@@ -599,11 +608,21 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 		typs[i] = x.varType()
 	}
 	// The type after some names is that of them all. As in a function, a variable
-	// can have the name of a type.
+	// can have the name of a type. One of another type than that of an error is only
+	// for it, which errors.As looks for.
 	first := 0
+	said := make([]Type, len(args))
+	wrong := make([]bool, len(args)) // it has an error, which its uses must not repeat
 	for i, arg := range args {
 		if v, ok := arg.(*ast.PatternVar); ok {
-			m.types(v.Type, args[first:i+1], typs[first:i+1])
+			said[i] = m.check.varType(v.Type)
+			if !m.asksAs(xs[i], said[i]) {
+				m.types(v.Type, said[i], args[first:i+1], typs[first:i+1])
+			} else if j := slices.IndexFunc(args[first:i], func(e ast.Expr) bool { return e.(*ast.Ident).Name != "_" }); j >= 0 {
+				name := args[first+j].(*ast.Ident).Name
+				m.check.errorf(args[first+j], InvalidPattern, "%s cannot have the type of %s: errors.As looks for %s only in %s; say a type for %s", name, v.Name.Name, said[i], v.Name.Name, name)
+				wrong[first+j] = true
+			}
 			first = i + 1
 		} else if !m.isVariable(arg, xs[i]) {
 			first = i + 1
@@ -612,9 +631,13 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 	list := make([]*values, len(args))
 	for i, arg := range args {
 		if v, ok := arg.(*ast.PatternVar); ok {
-			list[i] = m.variable(arg, v.Name, typs[i], xs[i].valid)
+			if m.asksAs(xs[i], said[i]) {
+				list[i] = m.errorType(arg, v.Name, said[i], xs[i])
+			} else {
+				list[i] = m.variable(arg, v.Name, typs[i], xs[i].valid)
+			}
 		} else if m.isVariable(arg, xs[i]) {
-			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid)
+			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid && !wrong[i])
 		} else {
 			list[i] = m.pattern(arg, xs[i])
 		}
@@ -622,11 +645,10 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 	return list
 }
 
-// types checks the type that the pattern says for vars, which must be the ones
+// types checks the type T, which the pattern e says for vars, which must be the ones
 // in typs. They have it even if it is not, so that there is only one error.
-func (m *matcher) types(e ast.Expr, vars []ast.Expr, typs []Type) {
+func (m *matcher) types(e ast.Expr, T Type, vars []ast.Expr, typs []Type) {
 	check := m.check
-	T := check.varType(e)
 	if !isValid(T) {
 		return
 	}
@@ -668,13 +690,114 @@ func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *val
 	return vals
 }
 
-// value checks the pattern p for x, a constant or nil.
+// typedVariable checks the pattern p for x, the variable v with its type, which can be
+// in parentheses.
+func (m *matcher) typedVariable(p ast.Expr, v *ast.PatternVar, x *subject) *values {
+	T := m.check.varType(v.Type)
+	if m.asksAs(x, T) {
+		return m.errorType(p, v.Name, T, x)
+	}
+	typs := []Type{x.varType()}
+	m.types(v.Type, T, []ast.Expr{v}, typs)
+	return m.variable(p, v.Name, typs[0], x.valid)
+}
+
+// asksAs reports whether a variable of type T, for x, is one that errors.As looks for:
+// x is an error, and T is another type.
+func (m *matcher) asksAs(x *subject, T Type) bool {
+	return x.isError() && isValid(T) && !Identical(T, x.typ())
+}
+
+// errorType checks the pattern p for x, an error: the variable id, which can be "_",
+// of type T, which errors.As looks for in x.
+func (m *matcher) errorType(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
+	check := m.check
+	// A type parameter can be any type, so it has to implement error.
+	implements := Implements(T, universeError.Underlying().(*Interface))
+	valid := implements || IsInterface(T) && !isTypeParam(T)
+	switch {
+	case !valid && isTypeParam(T):
+		check.errorf(p, InvalidPattern, "%s does not implement error, so errors.As cannot look for it in %s: it could be another type than an interface", T, x.expr)
+	case !valid:
+		check.errorf(p, InvalidPattern, "%s is not an interface and does not implement error, so errors.As cannot look for it in %s", T, x.expr)
+	}
+	if id.Name == "_" {
+		check.recordDef(id, nil)
+	} else {
+		if len(m.arm.Patterns) > 1 {
+			check.errorf(id, InvalidPattern, "a pattern with variables must be the only one of its arm: %s", id.Name)
+		}
+		v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, T)
+		if !valid {
+			check.usedVars[v] = true // avoid follow-on errors
+		}
+		check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+	}
+	if !valid {
+		return nil
+	}
+	check.recordPattern(p, &Pattern{Kind: ErrorTypePattern})
+	return &values{expr: p, kind: ErrorTypePattern, typ: T}
+}
+
+// errorValue checks the pattern p, whose value is v, for x, an error: a variable or a
+// constant that errors.Is looks for in x.
+func (m *matcher) errorValue(p ast.Expr, v *operand, x *subject) *values {
+	check := m.check
+	var vals *values
+	switch {
+	case v.mode() == constant_:
+		vals = constValues(p, nil, v.typ(), v.val)
+		vals.kind = ErrorPattern
+	case v.mode() == variable && check.variableOf(p) != nil:
+		vals = &values{expr: p, kind: ErrorPattern, obj: check.variableOf(p)}
+	default:
+		advice := fmt.Sprintf("use a guard, as in e if errors.Is(e, %s)", ExprString(p))
+		if m.is {
+			advice = fmt.Sprintf("call errors.Is(%s, %s)", ExprString(x.expr), ExprString(p))
+		}
+		check.errorf(p, InvalidPattern, "%s is not nil, a constant or the name of a variable, which errors.Is can look for in %s: to compare with it, %s", p, x.expr, advice)
+		return nil
+	}
+	if ok, _ := v.assignableTo(check, universeError, nil); !ok {
+		check.errorf(p, MismatchedTypes, "%s is not an error, so errors.Is cannot look for it in %s", p, x.expr)
+		return nil
+	}
+	check.recordPattern(p, &Pattern{Kind: ErrorPattern})
+	return vals
+}
+
+// variableOf returns the variable that p is, if it is its name, maybe after that of
+// its package and in parentheses, or nil.
+func (check *Checker) variableOf(p ast.Expr) *Var {
+	switch p := ast.Unparen(p).(type) {
+	case *ast.Ident:
+		v, _ := check.lookup(p.Name).(*Var)
+		return v
+	case *ast.SelectorExpr:
+		id, ok := p.X.(*ast.Ident)
+		if !ok {
+			return nil
+		}
+		if pkg, ok := check.lookup(id.Name).(*PkgName); ok {
+			v, _ := pkg.imported.scope.Lookup(p.Sel.Name).(*Var)
+			return v
+		}
+	}
+	return nil
+}
+
+// value checks the pattern p for x, a constant or nil; or for an error, a variable that
+// errors.Is looks for.
 func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
 	var v operand
 	check.expr(nil, &v, p)
 	if !v.isValid() || !isValid(v.typ()) || !x.valid {
 		return nil
+	}
+	if x.isError() && !v.isNil() {
+		return m.errorValue(p, &v, x)
 	}
 	if v.mode() != constant_ && !v.isNil() {
 		switch {
@@ -717,10 +840,12 @@ type values struct {
 	expr    ast.Expr // the pattern; nil for one that is missing
 	kind    PatternKind
 	variant *Variant // if it is the name of one, also for a ValuePattern
-	// For a ValuePattern.
+	// For a ValuePattern, and an ErrorPattern with a constant.
 	isNil bool
-	val   any // the constant, as the key of a map; nil if it cannot be one
-	typ   Type
+	val   any  // the constant, as the key of a map; nil if it cannot be one
+	typ   Type // also of the variable of an ErrorTypePattern
+	// For an ErrorPattern with a variable.
+	obj Object
 	// For a VariantPattern, what each one of its data can be, or nil if they can
 	// be anything.
 	data []*values
@@ -761,6 +886,10 @@ func (v *values) same(w *values) bool {
 		return v.variant == w.variant
 	case v.kind == ValuePattern:
 		return v.isNil && w.isNil || v.val != nil && v.val == w.val && Identical(v.typ, w.typ)
+	case v.kind == ErrorPattern:
+		return v.obj != nil && v.obj == w.obj || v.val != nil && v.val == w.val && Identical(v.typ, w.typ)
+	case v.kind == ErrorTypePattern:
+		return Identical(v.typ, w.typ)
 	}
 	return true
 }
@@ -836,6 +965,8 @@ func (v *values) pattern(full bool, name func(*Variant) string) string {
 		if v.expr == nil { // a boolean
 			return constant.MakeBool(v.val.(bool)).String()
 		}
+		return ExprString(v.expr)
+	case v.kind == ErrorPattern || v.kind == ErrorTypePattern:
 		return ExprString(v.expr)
 	}
 	data := make([]string, len(v.variant.params))

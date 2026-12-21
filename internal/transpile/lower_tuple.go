@@ -56,7 +56,7 @@ func (m *matcher) tupleMatch() {
 		for _, r := range rs {
 			for _, t := range r.tests {
 				used[index[t.at]] = true
-				conditions = conditions && !t.isVariant()
+				conditions = conditions && !t.isVariant() && !t.isNamedAs()
 			}
 			for _, v := range r.vars {
 				used[index[v.at]] = true
@@ -79,7 +79,7 @@ func (m *matcher) tupleMatch() {
 		case isName(c) && l.mode != Editor:
 			m.places[i].elem = c
 			continue
-		case isIdent && l.mode != Editor && !m.guardsRun():
+		case isIdent && l.mode != Editor && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(elt)):
 			m.places[i].elem = c.repeat()
 			continue
 		default:

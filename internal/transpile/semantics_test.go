@@ -90,7 +90,7 @@ func withCounters(src string, res *transpile.Result) string {
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
-			return n.Name.Name != "String" // for the values of an assert, which the reference does not have
+			return n.Name.Name != "String" && n.Name.Name != "Error" // for the values of an assert, which the reference does not have
 		case *ast.BlockStmt:
 			for _, s := range n.List {
 				switch s.(type) {
@@ -211,6 +211,7 @@ func main() {
 const semanticsPrelude = `package p
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -388,6 +389,34 @@ func ew(id int) *E { t(id, 3); return &E{id} }
 func wf(id int) func(error) error {
 	t(id, 0)
 	return func(err error) error { t(id, 1); return fmt.Errorf("w%d: %w", id, err) }
+}
+
+var ErA, ErB = errors.New("a"), errors.New("b")
+
+type Ve struct{ n int }
+
+func (v Ve) Error() string { return fmt.Sprint("Ve", v.n) }
+
+// er is a call that leaves a trace, and returns one of several errors, which can be
+// in others.
+func er(id, v int) error {
+	switch t(id, v) & 7 {
+	case 0:
+		return nil
+	case 1:
+		return ErA
+	case 2:
+		return fmt.Errorf("w: %w", ErB)
+	case 3:
+		return &E{id}
+	case 4:
+		return fmt.Errorf("w: %w", &E{v})
+	case 5:
+		return Ve{v}
+	case 6:
+		return errors.Join(ErA, Ve{id})
+	}
+	return ErB
 }
 
 type Bb bool
@@ -740,10 +769,13 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 // of its pattern, if it can have some: first the integers, and then the others.
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
-	switch g.IntN(5) {
+	switch g.IntN(6) {
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"L.A", "L.C", "L.B"}[g.IntN(3)]
+	case 5:
+		subject = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"ErA", "ErB", "(@ *E)", "(@ Ve)"}[g.IntN(4)]
 	case 4:
 		subject = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Fl.X", "Fl.XY", "Fl.Z"}[g.IntN(3)]
@@ -825,8 +857,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		sep = "\n"
 	}
 	subject, patterns := "", []string(nil)
-	isInt, isFlag, inOrder, tuple := false, false, false, false
-	switch g.IntN(8) {
+	isInt, isFlag, isErr, inOrder, tuple := false, false, false, false, false
+	switch g.IntN(9) {
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -846,6 +878,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		subject, patterns, inOrder = fmt.Sprintf("nest(%d, %s)", g.call(), g.int(d-1)), g.nested(), true
 	case 6:
 		subject, patterns, isFlag = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)), []string{"Fl.X", "Fl.Y", "Fl.Y | Fl.Z", "Fl.XY"}, true
+	case 8:
+		subject, patterns, isErr = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"nil", "ErA", "ErB", "(@ *E)", "(@ Ve)"}, true
 	case 7: // several values, and the patterns for all their combinations
 		tuple, inOrder = true, true
 		n := 2
@@ -856,7 +890,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		patterns = []string{""}
 		for range n {
 			var values []string
-			switch g.IntN(4) {
+			switch g.IntN(5) {
 			case 0:
 				subjects, values = append(subjects, fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))), []string{"L.A", "L.B", "L.C"}
 			case 1:
@@ -865,6 +899,8 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 				subjects, values = append(subjects, fmt.Sprintf("sh(%d, %s)", g.call(), g.int(d-1))), []string{"Sh.Ci(%)", "Sh.Re(%, %)", "Sh.Em", "nil"}
 			case 3:
 				subjects, values, isInt = append(subjects, g.int(d-1)), []string{"0", "1 + 2"}, true
+			case 4:
+				subjects, values, isErr = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{"ErA", "@ *E", "nil"}, true
 			}
 			var next []string
 			for _, p := range patterns {
@@ -879,7 +915,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		if g.IntN(2) == 0 { // one for any values, after the others
 			patterns = append(patterns, "("+strings.Repeat("@, ", n-1)+"@)")
-			isInt = false
+			isInt, isErr = false, false
 		}
 		subject = strings.Join(subjects, ", ")
 	}
@@ -959,6 +995,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			arm("%", true)
 			continue
 		}
+		if isErr && !tuple && g.IntN(5) == 0 {
+			arm("@", true)
+			continue
+		}
 		i := 0
 		if !inOrder {
 			i = g.IntN(len(left))
@@ -980,7 +1020,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		}
 		arm(p, false)
 	}
-	if len(left) > 0 || isInt || isFlag {
+	if len(left) > 0 || isInt || isFlag || isErr {
 		if isInt && !tuple && g.IntN(2) == 0 {
 			arm("%", false)
 		} else {
