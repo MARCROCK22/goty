@@ -192,8 +192,12 @@ func TestAddTypes(t *testing.T) {
 		{"one of several", `var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, u => u.Age), Option.None }`,
 			`var op Op; var _ = []any{ if ok { x => x } else { op }, Map(users, (u User) int => u.Age), Option.None }`},
 
-		{"after ?", `func _(c bool) (int, error) { n := strconv.Atoi("1")? err => err; strconv.Atoi("2")? if c { _ => nil } else { (e) => e }; return n, nil }`,
-			`func _(c bool) (int, error) { n := strconv.Atoi("1")? (err error) error => err; strconv.Atoi("2")? if c { (_ error) error => nil } else { (e error) error => e }; return n, nil }`},
+		// The lambda after a ? always has the types of func(error) error; one in a branch can
+		// have those of the other branch.
+		{"after ?", `func _(c bool) (int, error) { n := strconv.Atoi("1")? err => err; strconv.Atoi("3")? (e) => e; strconv.Atoi("4")? (_ => nil); strconv.Atoi("5")? (e error) => e; strconv.Atoi("2")? if c { _ => nil } else { (e) => e }; return n, nil }`,
+			`func _(c bool) (int, error) { n := strconv.Atoi("1")? err => err; strconv.Atoi("3")? (e) => e; strconv.Atoi("4")? (_ => nil); strconv.Atoi("5")? (e error) => e; strconv.Atoi("2")? if c { (_ error) error => nil } else { (e error) error => e }; return n, nil }`},
+		{"in the lambda after ?", `func _() error { strconv.Atoi("1")? err => { _ = Map(users, u => u.Age); return err }; return nil }`,
+			`func _() error { strconv.Atoi("1")? err => { _ = Map(users, (u User) int => u.Age); return err }; return nil }`},
 
 		{"errors", `var _ = Map(users, u => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`,
 			`var _ = Map(users, (u User) => u.Name + wrong); var _ = undefined(x => x); var _ = Option.None; var _ Option[Wrong] = Option.None`},

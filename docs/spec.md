@@ -361,8 +361,9 @@ Context     = Expression .
   return: it has one parameter, to which an `error` can be assigned, and one result,
   which can be assigned to `error`. It can be a function with a name, `f()? wrap`, a
   method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, a generic
-  function, which takes its type arguments from `func(error) error`, or a lambda. A lambda without types, `err => ...`, has those of `func(error) error`, which
-  [`goty fmt` writes](#types-that-goty-fmt-writes): `(err error) error => ...`.
+  function, which takes its type arguments from `func(error) error`, or a lambda. A lambda
+  without types, `err => ...`, has those of `func(error) error`, which [`goty fmt` does
+  not write](#types-that-goty-fmt-writes), since they are always those.
 - The context is evaluated only if there is an error, before returning it, and the
   function is called then with the error. It can have calls with a `?` of their own; in
   the lambda, one returns from the lambda, whose result the function around returns.
@@ -2852,6 +2853,12 @@ place for them, and so does the editor when it formats a `.gty` file:
 | Type arguments of an enum | `Option.Some(1)` | `Option[int].Some(1)` |
 | | `return Option.None` | `return Option[User].None` |
 | Type of an enum without data | `enum Level { Low, High }` | `enum Level int { Low, High }` |
+
+The lambda that is all the [context of a `?`](#syntax-1), as in
+`f()? err => &ConfigError{path, err}`, stays as it is: its types are always those of
+`func(error) error`, so they would say nothing. The lambdas in it have theirs written, and
+so does one in a branch of an `if` or a `match` after the `?`, which can have the type of
+another branch.
 
 There is no place for the type of a variable in the header of a statement, as in
 `if x := match y { ... }; x > 0 {`, or for that of one among several, so they stay as
