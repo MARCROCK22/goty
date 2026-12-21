@@ -616,9 +616,7 @@ func (m *matcher) condition(t test) {
 			return
 		}
 	}
-	l.add(v)
-	l.gen(" == ", t.Pos())
-	l.add(m.operand(t.Expr, t.known))
+	l.add(m.compare(v, t.Expr, t.known))
 }
 
 // inside writes if statements for the tests of the row, and in them what then

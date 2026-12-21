@@ -780,6 +780,9 @@ func (l *lowerer) setBool(name string, e ast.Expr, c code) {
 // inHeader returns c, the code for e, to write it before the brace of a
 // statement, where a composite literal needs parentheses.
 func (l *lowerer) inHeader(e ast.Expr, c code) code {
+	if !isName(c) && endsInType(e) {
+		return l.notType(e, c)
+	}
 	found := false
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
@@ -810,6 +813,38 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	}
 	if !found {
 		return c
+	}
+	return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
+}
+
+// endsInType reports whether e, a value, ends in a type literal, as ([]T) or x == -struct{}.
+// That is an error, since a type is not a value; but before the brace of a statement, Go
+// would take that brace for the one of a composite literal or of a function literal, even
+// if the type is in parentheses.
+func endsInType(e ast.Expr) bool {
+	for {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.ArrayType, *ast.StructType, *ast.MapType, *ast.FuncType:
+			return true
+		case *ast.UnaryExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.BinaryExpr:
+			e = x.Y
+		default:
+			return false
+		}
+	}
+}
+
+// notType returns c, the code for e, for which endsInType holds, in parentheses, so that a
+// brace after it is that of a statement. Go ignores them around a type, so if e is one, it
+// is compared with true in them: either way, the error is that the type is not a value.
+func (l *lowerer) notType(e ast.Expr, c code) code {
+	switch ast.Unparen(e).(type) {
+	case *ast.ArrayType, *ast.StructType, *ast.MapType, *ast.FuncType:
+		c = append(c, gen(" == "+l.builtin("true", e.End()), l.offset(e.End()))...)
 	}
 	return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 }
