@@ -1,7 +1,6 @@
 package cart
 
 import (
-	"errors"
 	"strings"
 	"testing"
 )
@@ -44,7 +43,7 @@ func TestAddTwice(t *testing.T) {
 func TestErrors(t *testing.T) {
 	cart := &Cart{}
 	_, err := cart.Total()
-	assert errors.Is(err, ErrEmpty)
+	assert err is ErrEmpty
 
 	err = cart.Add(Item{Name: "bread", Price: 90, Count: -1})
 	assert err != nil && strings.Contains(err.Error(), "-1 bread"), "the error says what is wrong"

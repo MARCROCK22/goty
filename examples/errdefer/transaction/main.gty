@@ -52,7 +52,7 @@ func main() {
 
 	b.log = nil
 	err := b.move(50, "ana", "eva")
-	fmt.Println(err, errors.Is(err, ErrFunds))
+	fmt.Println(err, err is ErrFunds)
 	fmt.Println(b.accounts, b.log)
 }
 

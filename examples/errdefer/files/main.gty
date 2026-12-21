@@ -4,7 +4,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -46,7 +45,7 @@ func run() error {
 	bad := filepath.Join(dir, "bad.txt")
 	fmt.Println(show(bad, "one", "", "three"))
 	_, err := os.Stat(bad)
-	fmt.Println("bad.txt is there:", !errors.Is(err, os.ErrNotExist))
+	fmt.Println("bad.txt is there:", !(err is os.ErrNotExist))
 	return nil
 }
 

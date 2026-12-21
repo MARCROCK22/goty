@@ -63,13 +63,10 @@ func (e Expr) Eval(env *Env) (Value, error) {
 
 func bad(text string) (Value, error) { return nil, errors.New(text) }
 
-// Operands is for looking at two values at once.
-enum Operands { Of(x, y Value) }
-
 func apply(op string, x, y Value) (Value, error) {
-	return match Operands.Of(x, y) {
-		Operands.Of(a, b Value) if op == "==" => Value.Bool(a == b),
-		Operands.Of(Value.Number(a float64), Value.Number(b float64)) => match op {
+	return match (x, y) {
+		(a, b Value) if op == "==" => Value.Bool(a == b),
+		(Value.Number(a float64), Value.Number(b float64)) => match op {
 			"+"           => Value.Number(a + b),
 			"-"           => Value.Number(a - b),
 			"*"           => Value.Number(a * b),
@@ -77,7 +74,7 @@ func apply(op string, x, y Value) (Value, error) {
 			"/"           => Value.Number(a / b),
 			_             => Value.Bool(a < b),
 		},
-		Operands.Of(Value.Text(a string), Value.Text(b string)) if op == "+" => Value.Text(a + b),
-		Operands.Of(a, b Value) => bad($"cannot do {a} {op} {b}")?,
+		(Value.Text(a string), Value.Text(b string)) if op == "+" => Value.Text(a + b),
+		(a, b Value) => bad($"cannot do {a} {op} {b}")?,
 	}, nil
 }
