@@ -567,6 +567,30 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		return l.isInstance(e.X)
 	case *ast.IndexListExpr:
 		return l.isInstance(e.X)
+	case *ast.CompositeLit: // a new value each time, but with the same elements
+		t := info.TypeOf(e)
+		if t == nil {
+			return false
+		}
+		// Only a struct has no elements: also one whose & is left out, or a type parameter.
+		_, under := types.Elements(t)
+		_, isMap := under.(*types.Map)
+		isStruct := under == nil
+		for _, elt := range e.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if !isStruct && !l.isSame(kv.Key, changing) { // the key of a struct is the name of a field
+					return false
+				}
+				if isMap && canFailHash(info.TypeOf(kv.Key)) { // the literal can panic now
+					return false
+				}
+				elt = kv.Value
+			}
+			if !l.isSame(elt, changing) {
+				return false
+			}
+		}
+		return true
 	case *ast.UnaryExpr:
 		switch e.Op {
 		case token.AND:
@@ -579,9 +603,6 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.LAND, token.LOR:
 			return l.isSame(e.X, changing) && l.isSame(e.Y, changing)
 		}
-	case *ast.InExpr:
-		list, ok := e.Y.(*ast.ListExpr)
-		return ok && l.isSame(e.X, changing) && !slices.ContainsFunc(list.Elts, func(y ast.Expr) bool { return !l.isSame(y, changing) })
 	case *ast.CallExpr:
 		if len(e.Args) != 1 {
 			break
@@ -600,6 +621,28 @@ func (l *lowerer) isSame(e ast.Expr, changing map[types.Object]bool) bool {
 		}
 	case *ast.TryExpr: // the x of x?.f, which is not nil here
 		return l.isNilSafe(e) && l.isSame(e.X, changing)
+	}
+	return false
+}
+
+// canFailHash reports whether hashing a value of type t, as a key of a map, can panic: an
+// interface can have a value whose type cannot be compared. The underlying type of a type
+// parameter is an interface.
+func canFailHash(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return true
+	case *types.Array:
+		return canFailHash(u.Elem())
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if canFailHash(u.Field(i).Type()) {
+				return true
+			}
+		}
 	}
 	return false
 }

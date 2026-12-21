@@ -13,10 +13,10 @@ import "C"
 
 import "fmt"
 
-func warm(c C.enum_color) bool { return c in [C.RED, C.GREEN] }
+func warm(c C.enum_color) bool { return c in []C.enum_color{C.RED, C.GREEN} }
 
 func main() {
-	fmt.Println(warm(C.RED), warm(C.BLUE), C.next(1) in []C.int{1, 2}, C.next(4) in map[C.int]bool{4: true}, C.next(2) in [C.GREEN, 3])
+	fmt.Println(warm(C.RED), warm(C.BLUE), C.next(1) in []C.int{1, 2}, C.next(4) in map[C.int]bool{4: true}, C.next(2) in []C.int{C.GREEN, 3})
 }
 -- want/stdout --
 true false true false true

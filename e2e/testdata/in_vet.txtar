@@ -14,10 +14,10 @@ import (
 )
 
 func a(n int, list []int, m map[int]bool, p *int) {
-	if n in [1, 2] || n in m || n in list { fmt.Println("ok") }
-	fmt.Printf("%t %t %t\n", n in [1, 2], n in list, n in m)
+	if n in []int{1, 2} || n in m || n in list { fmt.Println("ok") }
+	fmt.Printf("%t %t %t\n", n in []int{1, 2}, n in list, n in m)
 	fmt.Printf("%s\n", $"{n in list}", n)
-	if !(n in [1, 2]) && n in [3] { return }
+	if !(n in []int{1, 2}) && n in [1]int{3} { return }
 }
 
 type guarded struct {

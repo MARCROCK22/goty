@@ -136,7 +136,7 @@ func comparisons(l Level, s Shape, o Option[int]) bool {
 			tmp5 = 1
 		}
 	}
-	if tmp5 == 0 && (l == LevelWarn) {
+	if tmp5 == 0 && l == LevelWarn {
 		tmp5 = 1
 	}
 	switch tmp5 {

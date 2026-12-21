@@ -296,3 +296,21 @@ func comments(f *os.File) error {
 	} /* 7 */ ( /* 8 */ ) // 9
 	return nil
 }
+
+type keyed struct {
+	k any
+	n int
+}
+
+func use(v ...any) {}
+
+// A literal stays in the call if its evaluation cannot panic: hashing a key that can have an
+// interface can.
+func literals(k any, s string, n int) error {
+	errdefer use(map[any]bool{k: true})
+	errdefer use(map[any]bool{s: true, 1: false})
+	errdefer use(map[keyed]int{{k, 1}: 2})
+	errdefer use(map[[2]int]int{{n, 1}: 2})
+	errdefer use([]*keyed{{k: k, n: n}}, []any{k}, keyed{k: k})
+	return nil
+}

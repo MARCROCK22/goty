@@ -346,22 +346,6 @@ func (p *printer) tupleExpr(x *ast.TupleExpr, depth int) {
 	p.print(token.RPAREN)
 }
 
-// listExpr prints the values after "in", as those of a composite literal.
-func (p *printer) listExpr(x *ast.ListExpr) {
-	p.level++
-	p.setPos(x.Lbrack)
-	p.print(token.LBRACK)
-	p.exprList(x.Lbrack, x.Elts, 1, commaTerm, x.Rbrack, false)
-	mode := noExtraLinebreak
-	if len(x.Elts) > 0 {
-		mode |= noExtraBlank
-	}
-	p.print(indent, unindent, mode)
-	p.setPos(x.Rbrack)
-	p.print(token.RBRACK, mode)
-	p.level--
-}
-
 // headSize returns the size of what an arm has before its arrow.
 func (p *printer) headSize(a *ast.Arm) int {
 	size := 0

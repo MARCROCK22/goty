@@ -344,10 +344,19 @@ func (m *matcher) expr(p ast.Expr) code {
 // without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
 func (m *matcher) withoutTypes(p ast.Expr) code {
 	l := m.l
-	if typedVars(p) == nil {
+	if typedVars(p) == nil && !hasTuple(p) {
 		return l.expr(p)
 	}
 	switch p := p.(type) {
+	case *ast.TupleExpr: // an error: patterns for several values where there is one
+		c := gen("[]"+l.builtin("any", p.Pos())+"{", l.offset(p.Pos()))
+		for i, elt := range p.Elts {
+			if i > 0 {
+				c = append(c, gen(", ", l.offset(elt.Pos()))...)
+			}
+			c = append(c, m.withoutTypes(elt)...)
+		}
+		return append(c, gen("}", l.offset(p.End()))...)
 	case *ast.PatternVar:
 		return l.source(p.Name.Pos(), p.Name.End())
 	case *ast.ParenExpr:
@@ -362,6 +371,17 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		return append(c, l.source(from, p.End())...)
 	}
 	return l.expr(p) // typedVars has no others
+}
+
+// hasTuple reports whether there are patterns for several values in p, which is an error
+// where p is for one value.
+func hasTuple(p ast.Expr) (has bool) {
+	ast.Inspect(p, func(n ast.Node) bool {
+		_, ok := n.(*ast.TupleExpr)
+		has = has || ok
+		return !has
+	})
+	return has
 }
 
 // typedVars returns the variables with their type that the pattern p has.

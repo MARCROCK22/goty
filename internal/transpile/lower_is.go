@@ -117,9 +117,7 @@ func conditions(e ast.Expr) []ast.Expr {
 	case *ast.IsExpr:
 		return []ast.Expr{x}
 	case *ast.InExpr:
-		if _, isList := x.Y.(*ast.ListExpr); !isList { // the code for a list needs the parentheses
-			return []ast.Expr{x}
-		}
+		return []ast.Expr{x}
 	}
 	return []ast.Expr{e}
 }

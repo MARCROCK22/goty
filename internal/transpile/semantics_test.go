@@ -1431,24 +1431,26 @@ func (g *generator) boolUnary(d int) string { return "(" + g.bool(d) + ")" }
 
 // in returns a condition that asks whether a value is one of others.
 func (g *generator) in(d int) string {
-	list := func(f func(int) string) string {
+	// slice returns a literal of a slice of typ, with values of f.
+	slice := func(typ string, f func(int) string) string {
 		s := f(g.IntN(d + 1))
 		for range g.IntN(4) {
 			s += ", " + f(g.IntN(d+1))
 		}
-		return "[" + s + "]"
+		return "[]" + typ + "{" + s + "}"
 	}
 	x := func() string { return g.int(d - 1) }
 	return pick[string](g,
-		6, func() string { return x() + " in " + list(g.int) },
-		1, func() string { return g.text(1) + " in " + list(g.text) },
+		6, func() string { return x() + " in " + slice("int", g.int) },
+		1, func() string { return g.text(1) + " in " + slice("string", g.text) },
 		1, func() string {
-			return fmt.Sprintf("l(%d, %s) in [L.B, l(%d, %s)]", g.call(), x(), g.call(), x())
+			return fmt.Sprintf("l(%d, %s) in []L{L.B, l(%d, %s)}", g.call(), x(), g.call(), x())
 		},
 		1, func() string {
-			return fmt.Sprintf("sh(%d, %s) in [Sh.Ci(%s), sh(%d, %s)]", g.call(), x(), x(), g.call(), x())
+			return fmt.Sprintf("sh(%d, %s) in []Sh{Sh.Ci(%s), sh(%d, %s)}", g.call(), x(), x(), g.call(), x())
 		},
-		1, func() string { return g.boolUnary(d-1) + " in " + list(g.boolUnary) },
+		1, func() string { return g.boolUnary(d-1) + " in " + slice("bool", g.boolUnary) },
+		1, func() string { return g.boolUnary(d-1) + " in []any{" + g.boolUnary(d-1) + ", " + x() + "}" },
 		5, func() string { return x() + " in m" },
 		1, func() string { return x() + " in map[int]bool{" + x() + ": true}" },
 		4, func() string { return x() + " in xs" },

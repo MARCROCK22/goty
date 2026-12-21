@@ -1,4 +1,4 @@
-# in with a list or a map works with any version of Go, and with a slice from Go 1.21, which
+# in with a map works with any version of Go, and with a slice or an array from Go 1.21, which
 # has package slices.
 goty build ./...
 exit 1
@@ -9,13 +9,14 @@ go 1.18
 -- m.gty --
 package m
 
-func A(n int, m map[int]bool) bool { return n in [1, 2] || n in m }
+func A(n int, m map[int]bool) bool { return n in m }
 
-func B(n int, list []int) bool { return n in list }
+func B(n int, list []int) bool { return n in list || n in []int{1, 2} }
 -- c/c.gty --
 package c
 
-func A(n int, m map[int]bool) bool { return n in [1, 2] || n in m }
+func A(n int, m map[int]bool) bool { return n in m && n in map[int]bool{1: true} }
 -- want/stderr --
 # example.com/m
 ./m.gty:5:46: in with a slice or an array requires go1.21 or later
+./m.gty:5:59: in with a slice or an array requires go1.21 or later

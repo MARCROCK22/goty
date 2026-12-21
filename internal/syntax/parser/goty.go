@@ -338,7 +338,9 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 
 // parseIn parses what follows x, the left operand of "in":
 //
-//	"in" ( List | Expression )
+//	"in" Expression
+//
+// A list of values in brackets is an error.
 func (p *parser) parseIn(x ast.Expr) *ast.InExpr {
 	if p.trace {
 		defer un(trace(p, "In"))
@@ -355,7 +357,7 @@ func (p *parser) parseIn(x ast.Expr) *ast.InExpr {
 	case p.tok.IsLiteral() || p.tok == token.LPAREN || startsOperand[p.tok] || startsSubject[p.tok] || p.isString() || p.isKeyword("match"):
 		e.Y = p.parseBinaryExpr(nil, isPrec+1)
 	default:
-		p.errorExpected(p.pos, "list, map, slice or array after in")
+		p.errorExpected(p.pos, "map, slice or array after in")
 		e.Y = &ast.BadExpr{From: p.pos, To: p.pos}
 	}
 	return e
@@ -390,25 +392,25 @@ func (p *parser) startsList() bool {
 	return true
 }
 
-// parseInList parses the values after "in":
+// parseInList parses a list of values after "in", which is not a value in Go, and
+// reports it:
 //
-//	List = "[" Expression { "," Expression } [ "," ] "]"
+//	"[" Expression { "," Expression } [ "," ] "]"
 //
 // If nothing closes it, somebody is writing it: it ends with the line.
-func (p *parser) parseInList() *ast.ListExpr {
+func (p *parser) parseInList() *ast.BadExpr {
 	if p.trace {
 		defer un(trace(p, "InList"))
 	}
 
-	e := &ast.ListExpr{Lbrack: p.pos}
+	e := &ast.BadExpr{From: p.pos, To: p.pos + 1}
+	p.error(e.From, "a list after in is not Go: write a slice, as in x in []int{1, 2}")
 	isClosed := p.look().group()
 	// next goes to the next token, and reports whether it is in the list.
 	next := func() bool {
 		if l := p.look(); !isClosed {
 			if l.next(); l.tok == token.EOF || p.file.Line(l.pos) > p.file.Line(p.pos) {
-				if p.tok == token.COMMA {
-					e.Comma = p.pos
-				}
+				e.To = p.pos + 1 // after the "[" or the ","
 				p.tok, p.lit = token.SEMICOLON, "\n"
 				return false
 			}
@@ -422,19 +424,15 @@ func (p *parser) parseInList() *ast.ListExpr {
 		defer func() { p.exprLev-- }()
 	}
 	for next() {
-		e.Elts = append(e.Elts, p.parseRhs())
+		e.To = p.parseRhs().End()
 		if p.tok != token.COMMA && !isClosed || !p.atComma("list", token.RBRACK) {
 			break
 		}
 	}
 	if !isClosed && p.tok != token.RBRACK {
-		p.errorExpected(p.pos, "']'")
 		return e
 	}
-	if len(e.Elts) == 0 && p.tok == token.RBRACK {
-		p.error(e.Lbrack, "the list after in is empty")
-	}
-	e.Rbrack = p.expectClosing(token.RBRACK, "list")
+	e.To = p.expectClosing(token.RBRACK, "list") + 1
 	return e
 }
 

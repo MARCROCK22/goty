@@ -17,7 +17,7 @@ import (
 enum Role { Guest, Writer, Admin }
 
 // CanWrite reports whether a role can write.
-func (r Role) CanWrite() bool { return r in [Role.Writer, Role.Admin] }
+func (r Role) CanWrite() bool { return r in []Role{Role.Writer, Role.Admin} }
 
 var reserved = []string{"admin", "root"}
 
@@ -29,7 +29,7 @@ func Check(name string, taken map[string]bool) (string, bool) {
 	}
 	if name in taken {
 		return "taken", false
-	} else if name in ["", "-"] || !(len(name) in [3, 4, 5]) {
+	} else if name in []string{"", "-"} || !(len(name) in []int{3, 4, 5}) {
 		return "bad", false
 	}
 	for name in taken && taken[name] {
@@ -43,12 +43,12 @@ func Check(name string, taken map[string]bool) (string, bool) {
 func Kind(name string, sizes [3]int) string {
 	ext := strings.ToLower(name[strings.LastIndex(name, ".")+1:])
 	return match ext {
-		e if e in [
+		e if e in []string{
 			"png", // with transparency
 			"jpg",
-		] => "image"
+		} => "image"
 		e if len(e) in sizes => "other"
-		_ => if os.Getenv(name) in ["1", "true"] { "set" } else { "none" }
+		_ => if os.Getenv(name) in []string{"1", "true"} { "set" } else { "none" }
 	}
 }
 -- want/stdout --
@@ -88,7 +88,7 @@ func (r Role) String() string {
 }
 
 // CanWrite reports whether a role can write.
-func (r Role) CanWrite() bool { return r == RoleWriter || r == RoleAdmin }
+func (r Role) CanWrite() bool { return slices.Contains([]Role{RoleWriter, RoleAdmin}, r) }
 
 var reserved = []string{"admin", "root"}
 
@@ -100,7 +100,7 @@ func Check(name string, taken map[string]bool) (string, bool) {
 	}
 	if _, ok := taken[name]; ok {
 		return "taken", false
-	} else if name == "" || name == "-" || !(len(name) == 3 || len(name) == 4 || len(name) == 5) {
+	} else if slices.Contains([]string{"", "-"}, name) || !slices.Contains([]int{3, 4, 5}, len(name)) {
 		return "bad", false
 	}
 	for {
@@ -118,14 +118,15 @@ func Check(name string, taken map[string]bool) (string, bool) {
 func Kind(name string, sizes [3]int) string {
 	ext := strings.ToLower(name[strings.LastIndex(name, ".")+1:])
 	switch e := ext; {
-	case e == "png" || // with transparency
-		e == "jpg":
+	case slices.Contains([]string{
+		"png", // with transparency
+		"jpg",
+	}, e):
 		return "image"
 	case slices.Contains(sizes[:], len(e)):
 		return "other"
 	default:
-		tmp1 := os.Getenv(name)
-		if tmp1 == "1" || tmp1 == "true" {
+		if slices.Contains([]string{"1", "true"}, os.Getenv(name)) {
 			return "set"
 		} else {
 			return "none"

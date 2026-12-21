@@ -176,11 +176,10 @@ goty's own syntax, so far:
 	ready := state is State.Done || state is State.Failed
   ```
 
-- **`in`**, to ask whether a value is one of a list, a key of a map, or an element of a slice
-  or an array:
+- **`in`**, to ask whether a value is a key of a map, or an element of a slice or an array:
 
   ```go
-	if role in ["admin", "owner"] && !(name in banned) { ... }
+	if role in []string{"admin", "owner"} && !(name in banned) { ... }
 	known := name in ages
   ```
 

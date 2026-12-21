@@ -917,9 +917,6 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.InExpr: // goty:
 		p.inExpr(x, prec1, depth)
 
-	case *ast.ListExpr: // goty:
-		p.listExpr(x)
-
 	case *ast.TupleExpr: // goty:
 		p.tupleExpr(x, depth)
 
