@@ -1,9 +1,8 @@
 // Errors has strings with values as what a ? says about an error. They are made only if
-// there is one, and errors.Is still finds it.
+// there is one, and the error of the call is still in the one returned: is finds it.
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"testing/fstest"
@@ -24,7 +23,7 @@ func main() {
 
 	_, err := load(files, "a.txt", "c.txt")
 	fmt.Println($"error: {err}")
-	fmt.Println(errors.Is(err, fs.ErrNotExist))
+	fmt.Println(err is fs.ErrNotExist)
 }
 
 // Output:

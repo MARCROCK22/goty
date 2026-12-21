@@ -116,7 +116,7 @@ func main() {
 		fmt.Println($"{name + strings.Repeat(".", width+2-len(name))}{money(l.balance[name]):8s}")
 	}
 	fmt.Println($"errors:\n{err}")
-	fmt.Println("somebody had no money:", errors.Is(err, ErrNoMoney))
+	fmt.Println("somebody had no money:", err is ErrNoMoney)
 }
 
 // Output:

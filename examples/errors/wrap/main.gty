@@ -1,5 +1,6 @@
 // Wrap gives a function to the ?, instead of a string: it takes the error of the call and
-// gives the one to return, such as an error of a type of its own.
+// gives the one to return, such as an error of a type of its own. A match on the error
+// finds it, and the one that it wraps.
 package main
 
 import (
@@ -31,7 +32,10 @@ type reader struct{ dir fs.FS }
 
 // missing turns the error of fs.ErrNotExist into ErrMissing, and leaves the others.
 func missing(err error) error {
-	return if errors.Is(err, fs.ErrNotExist) { ErrMissing } else { err }
+	return match err {
+		fs.ErrNotExist => ErrMissing,
+		_              => err,
+	}
 }
 
 func (r reader) port(file string) (int, error) {
@@ -51,14 +55,11 @@ func main() {
 	}}
 	for _, file := range []string{"web", "mail", "cache", "db"} {
 		n, err := r.port(file)
-		var config *ConfigError
-		switch {
-		case err == nil:
-			fmt.Println(file, n)
-		case errors.As(err, &config):
-			fmt.Println("in", config.File+":", config.Err)
-		case errors.Is(err, ErrMissing):
-			fmt.Println(file, "is missing")
+		match err {
+			nil                   => fmt.Println(file, n),
+			(config *ConfigError) => fmt.Println("in", config.File+":", config.Err),
+			ErrMissing            => fmt.Println(file, "is missing"),
+			_                     => fmt.Println(file+":", err),
 		}
 	}
 }

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -33,7 +32,7 @@ func main() {
 	text, err := roundTrip("note.txt", "hello")
 	fmt.Printf("%q %v\n", text, err)
 	text, err = roundTrip(filepath.Join("no", "note.txt"), "hello")
-	fmt.Printf("%q %t\n", text, errors.Is(err, fs.ErrNotExist))
+	fmt.Printf("%q %t\n", text, err is fs.ErrNotExist)
 }
 
 // Output:
