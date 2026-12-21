@@ -46,8 +46,9 @@ goty's own syntax, so far:
 - **`if` as an expression**: `x := if c { a } else { b }`, with `else if`, in any
   place where Go takes a value.
 - **`?` to return errors**: `data := os.ReadFile(path)?` returns the error from
-  the function, if there is one, and `parse(data)? "parsing " + path` puts a
-  context before it.
+  the function, if there is one, `parse(data)? "parsing " + path` puts a
+  context before it, and `check(cfg)? err => &ConfigError{path, err}` returns the error
+  that a function gives for it.
 
 - **`errdefer`**, a `defer` that only happens if the function returns an error:
 

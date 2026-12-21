@@ -868,7 +868,7 @@ func (l *lowerer) problem(err *lowerError) {
 
 func (l *lowerer) decl(d ast.Decl) {
 	l.temps = 0
-	l.errs, l.errName, l.errTaken = 0, "", hasIdent(d, "err") || l.isGlobal("err")
+	l.errs, l.errName, l.errTaken = 0, "", l.mentionsErr(d) || l.isGlobal("err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:
 		l.closures = true

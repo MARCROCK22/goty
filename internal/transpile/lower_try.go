@@ -180,6 +180,41 @@ func (l *lowerer) notTry(e *ast.TryExpr) code {
 	return l.expr(e.X)
 }
 
+// mentionsErr reports whether the name err is in n, other than as a parameter of a
+// lambda in the context of a "?", and its uses. Inside the lambda, the parameter hides
+// the variable of the error, and the calls with a "?" in a context have other names
+// for theirs: see returnError. So the variable can be err, and the lambda can use it
+// for its parameter, as in the code that people write.
+func (l *lowerer) mentionsErr(n ast.Node) bool {
+	params := make(map[types.Object]bool)
+	if l.types != nil {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if t, ok := n.(*ast.TryExpr); ok && t.Context != nil {
+				ast.Inspect(t.Context, func(n ast.Node) bool {
+					if x, ok := n.(*ast.LambdaExpr); ok {
+						for _, f := range x.Params.List {
+							for _, name := range f.Names {
+								if obj := l.types.Info.Defs[name]; obj != nil && name.Name == "err" {
+									params[obj] = true
+								}
+							}
+						}
+					}
+					return true
+				})
+			}
+			return true
+		})
+	}
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && id.Name == "err" && (l.types == nil || !params[l.types.Info.ObjectOf(id)])
+		return !found
+	})
+	return found
+}
+
 // errorName returns the name for a variable that holds an error. It is always
 // the same one in a declaration, as in the code that people write, unless
 // another one has to stay visible: see returnError.
@@ -228,6 +263,10 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 	savedName, savedTaken := l.errName, l.errTaken
 	l.errName, l.errTaken = "", true
 	defer func() { l.errName, l.errTaken = savedName, savedTaken }()
+	if l.isWrapper(e) {
+		l.wrapError(e, head, end, err)
+		return
+	}
 	if l.mode == Editor {
 		c := l.expr(e.Context)
 		l.gen("var _ string = ", e.Context.Pos())
@@ -255,6 +294,90 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 		l.add(c)
 		l.gen(", "+err+")"+end, v.End())
 	}})
+}
+
+// isWrapper reports whether the context of e is a function, which takes the error
+// and returns another one, rather than a string.
+func (l *lowerer) isWrapper(e *ast.TryExpr) bool {
+	t := l.needTypes().TypeOf(e.Context)
+	if t == nil {
+		return false
+	}
+	_, ok := types.CommonUnder(t).(*types.Signature) // as the type checker sees it
+	return ok
+}
+
+// wrapError writes the statement that returns what the function that is the context of
+// e returns for the error in the variable err: head, the call, and end.
+func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
+	if l.mode == Editor {
+		c := l.expr(e.Context)
+		switch e.Context.(type) {
+		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.CallExpr:
+			// Without parentheses, which a generic function cannot have for its type arguments.
+		default:
+			c = slices.Concat(gen("(", l.offset(e.Context.Pos())), c, gen(")", l.offset(e.Context.End())))
+		}
+		l.gen(head, e.Context.Pos())
+		l.add(c)
+		l.gen("("+err+")"+end, e.Context.End())
+		return
+	}
+	l.comments(e.Question+1, e.Context.Pos())
+	l.store(e.Context, sink{returns: true, typ: l.placeOf(e.Context), lambda: func(x *ast.LambdaExpr) bool {
+		return l.inlineWrapper(x, head, end, err)
+	}, use: func(v ast.Expr, c code) {
+		switch ast.Unparen(v).(type) {
+		case *ast.StarExpr, *ast.UnaryExpr:
+			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+		}
+		l.gen(head, v.Pos())
+		l.add(c)
+		l.gen("("+err+")"+end, v.End())
+	}})
+}
+
+// inlineWrapper writes the statements that return the value of x, a lambda that is the
+// context of a "?", for the error in the variable err, without a function literal: the
+// statements that people write. head and end go around the value. It reports whether it
+// could: a lambda with a block, or with other types than error, is called.
+func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
+	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
+	if x.X == nil || l.mode == reference || sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!isError(sig.Params().At(0).Type()) || !isError(sig.Results().At(0).Type()) {
+		return false
+	}
+	// With the name of the variable, the lambda uses that one. A closure in it can see the
+	// variable later, but nothing changes it, as it is not the one that the function
+	// returns: with a function after the "?", the errors of the calls do not go there
+	// (see panics).
+	param := x.Params.List[0].Names[0]
+	rename := param.Name != "_" && param.Name != err && l.usesObject(x.X, l.types.Info.Defs[param])
+	if rename && hasWord(head+end, param.Name) {
+		return false // the zero values, for example, need the name for something else
+	}
+	l.comments(x.Arrow+2, x.X.Pos())
+	if rename {
+		l.gen(param.Name+" := "+err+"; ", param.Pos())
+	}
+	l.markAt(x.X.Pos()) // where the body of the lambda begins, for coverage
+	l.store(x.X, sink{returns: true, typ: sig.Results().At(0).Type(), use: func(v ast.Expr, c code) {
+		l.gen(head, v.Pos())
+		l.add(c)
+		l.gen(end, v.End())
+	}})
+	return true
+}
+
+// usesObject reports whether e uses obj.
+func (l *lowerer) usesObject(e ast.Expr, obj types.Object) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		found = found || ok && obj != nil && l.types.Info.Uses[id] == obj
+		return !found
+	})
+	return found
 }
 
 // comments writes the comments between from and to, where there is nothing else.

@@ -381,6 +381,16 @@ type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
 
+// wrap and wf are functions for the context of a "?".
+func (e *E) wrap(err error) error { t(e.n, 2); return fmt.Errorf("%w; %w", e, err) }
+
+func ew(id int) *E { t(id, 3); return &E{id} }
+
+func wf(id int) func(error) error {
+	t(id, 0)
+	return func(err error) error { t(id, 1); return fmt.Errorf("w%d: %w", id, err) }
+}
+
 var ErA, ErB = errors.New("a"), errors.New("b")
 
 type Ve struct{ n int }
@@ -1154,7 +1164,7 @@ func (g *generator) int(d int) string {
 		4, func() string { return g.lambda(d) },
 		3, func() string { return "len(" + g.text(d) + ")" },
 		g.ifTry(4), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), i()) },
-		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.string(d-1)) },
+		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.context(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
 		g.ifTry(1), func() string { return g.funcLitErr(d) + "()?" },
 		4, func() string { return g.chain(d, "v", "w", "add(%)", "tags[%]") },
@@ -1357,7 +1367,7 @@ func (g *generator) missing(d int) string {
 		g.ifTry(1), func() string { return g.chain(d, fmt.Sprintf("both(%d, %%)?", g.call())) },
 		g.ifTry(1), func() string { return g.chain(d, fmt.Sprintf("try(%d, %%)?", g.call())) },
 		g.ifTry(1), func() string {
-			return "(" + g.chain(d, fmt.Sprintf("try(%d, %%)? ", g.call())) + g.string(d-1) + ")"
+			return "(" + g.chain(d, fmt.Sprintf("try(%d, %%)? ", g.call())) + g.context(d-1) + ")"
 		},
 	)
 }
@@ -1370,7 +1380,43 @@ func (g *generator) ifTry(weight int) int {
 	return 0
 }
 
-// string returns the context of a "?".
+// context returns the context of a "?": a string, or a function that takes the error
+// and returns another one.
+func (g *generator) context(d int) string {
+	return pick[string](g,
+		6, func() string { return g.string(d) },
+		1, func() string { return fmt.Sprintf("wf(%d)", g.call()) },
+		1, func() string { return fmt.Sprintf("ew(%d).wrap", g.call()) },
+		3, func() string { return g.wrapper(d) },
+		1, func() string {
+			return fmt.Sprintf("if %s { %s } else { wf(%d) }", g.bool(d-1), g.wrapper(d-1), g.call())
+		},
+	)
+}
+
+// wrapper returns a lambda for the context of a "?".
+func (g *generator) wrapper(d int) string {
+	param := pick[string](g, 3, "err", 1, "e", 1, "_")
+	use := param
+	if param == "_" {
+		use = fmt.Sprintf("&E{%d}", g.call())
+	}
+	head := param
+	if g.IntN(4) == 0 {
+		head = "(" + param + " error) error"
+	}
+	saved := g.try
+	g.try = true // the lambda returns an error
+	defer func() { g.try = saved }()
+	return head + " => " + pick[string](g,
+		3, func() string { return fmt.Sprintf(`fmt.Errorf("l%%d: %%w", %s, %s)`, g.int(d-1), use) },
+		1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("if %s { %s } else { &E{%d} }", g.bool(d-1), use, g.call()) },
+		1, func() string { return fmt.Sprintf("{ say(%d); return %s }", g.call(), use) },
+	)
+}
+
+// string returns a string for the context of a "?".
 func (g *generator) string(d int) string {
 	return pick[string](g,
 		2, func() string { return fmt.Sprintf("%q", fmt.Sprint(g.call(), "%")) },
@@ -1396,7 +1442,7 @@ func (g *generator) text(d int) string {
 				return fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1)) + pick[string](g, 1, "", 1, ":d")
 			},
 			1, func() string { return fmt.Sprintf("js(fl(%d, %s))", g.call(), g.int(d-1)) },
-			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)? %s", g.call(), g.int(d-1), g.string(d-1)) },
+			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)? %s", g.call(), g.int(d-1), g.context(d-1)) },
 			1, func() string {
 				if d <= 1 {
 					return "x"
@@ -1793,10 +1839,10 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
-		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.string(2)); return "" },
+		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.context(2)); return "" },
 		g.ifTry(2), func() string {
 			v, w := g.newVar("v"), g.newVar("v")
-			p("%s, %s := f2(%d, %s)? %s", v, w, g.call(), g.int(2), g.string(1))
+			p("%s, %s := f2(%d, %s)? %s", v, w, g.call(), g.int(2), g.context(1))
 			p("_, _ = %s, %s", v, w)
 			g.ints = append(g.ints, v, w)
 			return ""
@@ -1829,7 +1875,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			p("%s", g.chain(2, fmt.Sprintf("try(%d, %%)?", g.call()), fmt.Sprintf("fail(%d, %%)?", g.call())))
 			return ""
 		},
-		g.ifTry(1), func() string { p("%s%s", g.chain(2, fmt.Sprintf("fail(%d, %%)? ", g.call())), g.string(1)); return "" },
+		g.ifTry(1), func() string { p("%s%s", g.chain(2, fmt.Sprintf("fail(%d, %%)? ", g.call())), g.context(1)); return "" },
 	)
 	if g.try && g.value == nil {
 		simple = append(simple,

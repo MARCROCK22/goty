@@ -1,0 +1,144 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	str "strings"
+)
+
+type ConfigError struct {
+	Path string
+	Err  error
+}
+
+func (e *ConfigError) Error() string { return e.Path + ": " + e.Err.Error() }
+
+type Loader struct{ name string }
+
+func (l Loader) wrap(err error) error { return fmt.Errorf("%s: %w", l.name, err) }
+
+var ErrMissing = errors.New("missing")
+
+func run() error                   { return nil }
+func num(s string) (int, error)    { return len(s), nil }
+func two() (int, string, error)    { return 1, "a", nil }
+func wrap(err error) error         { return err }
+func describe(x any) *ConfigError  { return nil }
+func wrapper(path string) func(error) error { return wrap }
+
+// A lambda with the name of the variable of the error.
+func load(path string) ([]byte, error) {
+	data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}
+	return data, nil
+}
+
+// Functions with a name, and method values.
+func named(l Loader, path string) (int, string, error) {
+	n := num(path)? wrap
+	run()? l.wrap
+	_, s := two()? wrapper(path)
+	num(s)? describe
+	return n, s, nil
+}
+
+// Lambdas with other names, and the types that goty fmt writes.
+func others(path string) (int, error) {
+	n := num(path)? e => fmt.Errorf("counting %s: %w", path, e) // the name
+	run()? _ => ErrMissing
+	run()? e => ErrMissing
+	run()? (err error) error => wrap(err)
+	return n + num(path)? (e error) error => /* why */ e, nil
+}
+
+// Lambdas whose value has branches, or that a "?" is in.
+func branches(path string, verbose bool) (int, error) {
+	n := num(path)? err => if errors.Is(err, os.ErrNotExist) { ErrMissing } else { err }
+	run()? if verbose { err => fmt.Errorf("%s: %w", path, err) } else { wrap }
+	run()? err => fmt.Errorf("%d: %w", num(path)? e => errors.Join(e, err), err)
+	return n, nil
+}
+
+// Lambdas that are called.
+func called(path string) error {
+	run()? err => {
+		log.Print(err)
+		return err
+	}
+	run()? err => &ConfigError{Path: path, Err: fmt.Errorf("later: %w", func() error { return err }())}
+	return nil
+}
+
+// Another variable has the name err.
+func taken(err error) error {
+	run()? err => errors.Join(err, ErrMissing)
+	return err
+}
+
+// The type of a result has the name of the parameter.
+type E = int
+
+func result() (E, error) {
+	n := num("a")? E => errors.Join(E, ErrMissing)
+	return n, nil
+}
+
+// A type parameter.
+func generic[F ~func(error) error](f F) error {
+	run()? f
+	return nil
+}
+
+// In lambdas, and in if expressions.
+func inside(ok bool) (int, error) {
+	f := () error => {
+		run()? err => wrap(err)
+		return nil
+	}
+	n := if ok { num("a")? wrap } else { 0 }
+	return n, f()
+}
+
+// With errdefer, the function returns the error in a variable.
+func cleanup(path string) error {
+	errdefer log.Print("failed")
+	run()? err => &ConfigError{Path: path, Err: fmt.Errorf("later: %w", func() error { return err }())}
+	run()? wrap
+	return nil
+}
+
+func cleanupNamed(path string) (n int, err error) {
+	errdefer log.Print("failed")
+	n = num(path)? err => errors.Join(err, ErrMissing)
+	return n, nil
+}
+
+func cleanupAssign(path string) (int, error) {
+	errdefer log.Print("failed")
+	n := num(path)? err => &ConfigError{Path: path, Err: fmt.Errorf("later: %w", func() error { return err }())}
+	return n, nil
+}
+
+// Type parameters whose constraint has only a function type, and a generic function.
+type Wrapper func(error) error
+
+func constrained[F interface{ func(error) error }, G interface{ Wrapper }](f F, g G) error {
+	run()? f
+	run()? g
+	run()? gwrap
+	return nil
+}
+
+func gwrap[T error](err T) error { return err }
+
+// Parameters with names that the return statement needs for something else.
+func predeclared() (*int, error) {
+	run()? nil => errors.Join(nil, ErrMissing)
+	return nil, nil
+}
+
+func aliased() (str.Builder, error) {
+	run()? str => &ConfigError{Err: str}
+	return str.Builder{}, nil
+}
