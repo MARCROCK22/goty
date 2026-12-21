@@ -94,3 +94,22 @@ func names(v any) string {
 		_ => "other"
 	}
 }
+
+// A name that the code of the other arms needs: the package fmt, for $"". The variable of
+// the switch has another one.
+func hides(v any) string {
+	return match v {
+		(fmt fmt.Stringer) => fmt.String()
+		(fmt error) => fmt.Error()
+		_ => $"other {v}"
+	}
+}
+
+// The name of the value: the variable of the switch can have it.
+func itself(v any) int {
+	return match v {
+		(v int) => v
+		(v string) => len(v)
+		_ => 0
+	}
+}

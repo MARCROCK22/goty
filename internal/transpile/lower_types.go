@@ -130,6 +130,14 @@ func (m *matcher) typeVar() *ast.Ident {
 	if id == nil {
 		return nil
 	}
+	// The code that the translation writes in the other arms can need what the name has
+	// around the match, as fmt for $"{x}" or errors for is. The value can have it: where
+	// the code reads the value, the variable of the switch has its type.
+	if obj := m.l.lookup(id.Name, m.e.Pos()); obj != nil {
+		if x, ok := ast.Unparen(m.e.X).(*ast.Ident); !ok || m.l.types.Info.Uses[x] != obj {
+			return nil
+		}
+	}
 	for _, a := range m.arms {
 		if m.typeArm(a) == nil && hasIdent(a.Arm, id.Name) {
 			return nil

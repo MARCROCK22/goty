@@ -762,6 +762,10 @@ func TestMatchTypes(t *testing.T) {
 		{`i = match (a, i) { (n int, 0) => n; (_ string, m) => m; _ => 0 }`, ``},
 		{`i = match (a, a) { (x, y int) => y; _ => 0 }`, `1:21: x cannot have the type of y: only the value of y is asked whether it has type int; say a type for x`},
 		{`i = match (a, a) { (x any, y int) => y + len([]any{x}); _ => 0 }`, ``},
+		{`i = match a { (_ int) => 1; 1 => 2; _ => 0 }`, "1:29: duplicate pattern 1 in match expression; 1:15: \tprevious pattern"},
+		{`i = match a { (_ Level) => 1; Level.Info => 2; (_ int) if i > 0 => 3; 3 => 4; _ => 0 }`, "1:31: duplicate pattern Level.Info in match expression; 1:15: \tprevious pattern"},
+		{`i = match pair { Pair.Any(_ int) => 1; Pair.Any(1) => 2; _ => 0 }`, "1:40: duplicate pattern Pair.Any(1) in match expression; 1:18: \tprevious pattern"},
+		{`i = match a { (_ int64) => 1; 1 => 2; (_ interface{ String() string }) => 3; Level.Info => 4; nil => 5; _ => 0 }`, ``},
 		{`c = a is (n int) && n > 0`, ``},
 		{`c = a is (_ int) || a is (_ string)`, ``},
 	} {

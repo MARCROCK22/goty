@@ -167,3 +167,30 @@ func names(v any) string {
 		return "other"
 	}
 }
+
+// A name that the code of the other arms needs: the package fmt, for $"". The variable of
+// the switch has another one.
+func hides(v any) string {
+	switch tmp1 := v.(type) {
+	case fmt.Stringer:
+		fmt := tmp1
+		return fmt.String()
+	case error:
+		fmt := tmp1
+		return fmt.Error()
+	default:
+		return fmt.Sprintf("other %v", v)
+	}
+}
+
+// The name of the value: the variable of the switch can have it.
+func itself(v any) int {
+	switch v := v.(type) {
+	case int:
+		return v
+	case string:
+		return len(v)
+	default:
+		return 0
+	}
+}

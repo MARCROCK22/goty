@@ -511,7 +511,7 @@ desc := match v {
 32. [x] **`match` on errors** (issue #92, PR #98).
 33. [x] **`?` with a function** (issue #93, PR #99).
 34. [x] **`in` with values of Go only** (issue #94, PR #96).
-35. [ ] **`match` on the type of a value of an interface** (issue #97).
+35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
 
 ## Out of the plan
 

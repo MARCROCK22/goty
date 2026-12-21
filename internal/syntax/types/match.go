@@ -129,6 +129,11 @@ func (x *subject) isInterface() bool {
 	return x.valid && x.enum == nil && IsInterface(x.typ()) && !isTypeParam(x.typ()) && !x.isError()
 }
 
+// asksTypes reports whether a variable of another type than that of the value asks
+// whether it has that type: errors.As does for an error, and a type assertion for
+// another interface.
+func (x *subject) asksTypes() bool { return x.isError() || x.isInterface() }
+
 // varType returns the type of a variable for the value.
 func (x *subject) varType() Type {
 	if !x.valid {
@@ -643,7 +648,7 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 	list := make([]*values, len(args))
 	for i, arg := range args {
 		if v, ok := arg.(*ast.PatternVar); ok {
-			if !isValid(said[i]) {
+			if !isValid(said[i]) && xs[i].asksTypes() {
 				m.typedVar(v.Name, said[i], false) // the error says what is wrong with the type
 			} else if m.asksType(xs[i], said[i]) {
 				list[i] = m.typed(arg, v.Name, said[i], xs[i])
@@ -708,7 +713,7 @@ func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *val
 // in parentheses.
 func (m *matcher) typedVariable(p ast.Expr, v *ast.PatternVar, x *subject) *values {
 	T := m.check.varType(v.Type)
-	if !isValid(T) {
+	if !isValid(T) && x.asksTypes() {
 		m.typedVar(v.Name, T, false) // the error says what is wrong with the type
 		return nil
 	}
@@ -724,7 +729,7 @@ func (m *matcher) typedVariable(p ast.Expr, v *ast.PatternVar, x *subject) *valu
 // those of that type. x is an error, in which errors.As looks for one, or another
 // interface, and T is another type.
 func (m *matcher) asksType(x *subject, T Type) bool {
-	return (x.isError() || x.isInterface()) && isValid(T) && !Identical(T, x.typ())
+	return x.asksTypes() && isValid(T) && !Identical(T, x.typ())
 }
 
 // typed checks the pattern p for x, an interface: the variable id, which can be "_", of
@@ -947,6 +952,9 @@ func (v *values) same(w *values) bool {
 func (v *values) have(w *values) bool {
 	if v.any() {
 		return true
+	}
+	if v.kind == TypePattern && w.kind == ValuePattern && !w.isNil {
+		return Identical(v.typ, w.typ) // a constant of that type
 	}
 	if !v.same(w) {
 		return false

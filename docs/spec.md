@@ -1802,9 +1802,10 @@ type `T`, as a type switch does, and `x` is the value with that type.
   is the `int` 1, and not an `int64` 1. So is a variant of an enum without data.
 - A value of an interface can always have another type, so a match on one needs an arm for
   any other value: `_`, or a variable.
-- A pattern is an error if one before it without a guard asks for the same type. An interface
-  before a type that has its methods, as `(s fmt.Stringer)` before `(c celsius)`, is not one,
-  as in a type switch, but no value gets to the second.
+- A pattern is an error if one before it without a guard asks for the same type, or for the
+  type of a constant: `1` after `(_ int)`, `Level.Info` after `(_ Level)`. An interface before
+  a type that has its methods, as `(s fmt.Stringer)` before `(c celsius)`, is not one, as in a
+  type switch, but no value gets to the second.
 - In the data of a variant, and in a match on several values, the patterns are the same,
   without the parentheses: `Option.Some(n int)`, `(n int, _)`. As with errors, `(x, y int)`
   gives the type to both variables, but only the value of `y` is asked whether it has it, so
@@ -1981,7 +1982,9 @@ another one there, and the arm declares its own: `err := tmp1`.
 
 In a match on a value of another interface, a type switch asks for the types, if the patterns
 are only types, `nil`, `_` and variables, and no arm has a guard. The variable of the switch has
-the name of those of the arms, if they all have the same one and the other arms do not use it:
+the name of those of the arms, if they all have the same one, the other arms do not use it, and
+nothing around the match has it but the value, since the code that the translation writes in
+the arms can need it, as `fmt` for `$"{x}"`:
 
 ```go
 size := match v {
@@ -2004,7 +2007,9 @@ default:
 
 Otherwise each arm declares its own: `c := tmp1`. With guards or constants, or in the data of a
 variant, each pattern of a type is an `if` statement with a type assertion, and the arms are
-one after the other, as for patterns in others: `if n, tmp1 := v.(int); tmp1 {`.
+one after the other, as for patterns in others: `if n, tmp1 := v.(int); tmp1 {`. An arm with
+several types, as `(_ string), (_ []byte)`, is a small type switch that says whether the value
+has one of them.
 
 ### Errors
 
