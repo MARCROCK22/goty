@@ -468,6 +468,12 @@ func TestMatchType(t *testing.T) {
 		{`i = match 1 << 3 { 8 => 1; n => n }`, "int | n int"},
 		{`i = match sh { nil => 0; Shape.Circle(_) => 1; x => int(x.Area()) }`, "int | x Shape"},
 
+		// Errors.
+		{`s = match e { nil => "a"; (x *MyErr) => x.Error(); _ => "b" }`, "string | x *MyErr"},
+		{`i = match e { (me) => 1; (_ *MyErr) => 2; (x interface{ Unwrap() error }) => len(x.Unwrap().Error()); x => len(x.Error()) }`, "int | x interface{Unwrap() error} | Unwrap func() error | x error"},
+		{`var r Result[int, error]; i = match r { Result.Ok(v) => v; Result.Err(x *MyErr) => len(x.Error()); Result.Err(_) => 2 }`, "int | v int | x *MyErr"},
+		{`i = match (e, c) { (x *MyErr, true) => len(x.Error()); (y error, _) => len(y.Error()) }`, "int | x *MyErr | y error"},
+
 		// With the types of the variables.
 		{`s = match sh { Shape.Circle(r float64) if r > 10 => "big"; Shape.Rect(w, h float64) if w > h => string(rune(w + h)); Shape.Rect(w, _ float64) => string(rune(w)); _ => "" }`,
 			"string | r float64 | w float64 | h float64 | w float64"},
@@ -699,6 +705,18 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match (l, c) { (x Shape, true) => 1; _ => 2 }`, `1:23: x has type Level, not Shape; 1:21: declared and not used: x`},
 		{`i = match (fail(), l) { _ => 1 }`, `1:12: fail() (no value) used as value`},
 		{`i = match (nil, l) { _ => 1 }`, `1:12: use of untyped nil in match expression`},
+
+		{`i = match e { (me) => 1 }`, `1:5: match is not exhaustive: missing _`},
+		{`i = match e { (x MyErr) => 1; _ => 2 }`, `1:15: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`i = match e { (_ int) => 1; _ => 2 }`, `1:15: int is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`i = match e { 1 => 1; _ => 2 }`, `1:15: 1 is not an error, so errors.Is cannot look for it in e`},
+		{`i = match e { id(e) => 1; _ => 2 }`, `1:15: id(e) is not nil, a constant or a variable, which errors.Is can look for in e: to compare with it, use a guard, as in e if errors.Is(e, id(e))`},
+		{`i = match e { e => 1; me => 2 }`, `1:23: no value gets to this arm of match; 1:15: 	this pattern has them all; 1:15: declared and not used: e; 1:23: declared and not used: me`},
+		{`i = match e { (me), (e) => 1; (me) => 2; (x *MyErr) => len(x.Error()); (_ *MyErr) => 3; _ => 4 }`, `1:31: duplicate pattern (me) in match expression; 1:15: 	previous pattern; 1:72: duplicate pattern (_ *MyErr) in match expression; 1:42: 	previous pattern`},
+		{`i = match e { (x interface{ Timeout() bool }), (me) => 1; _ => 2 }`, `1:16: a pattern with variables must be the only one of its arm: x; 1:16: declared and not used: x`},
+		{`i = match e { (x *MyErr) => 1; _ => 2 }`, `1:16: declared and not used: x`},
+		{`i = match e { (limit) => 1; _ => 2 }`, `1:15: (limit) is not an error, so errors.Is cannot look for it in e`},
+		{`i = match a { (x *MyErr) => len(x.Error()); _ => 2 }`, `1:18: x has type any, not *MyErr; 1:45: no value gets to this arm of match; 1:15: 	this pattern has them all`},
 
 		{`sh = match nil { _ => 1 }`, `1:12: use of untyped nil in match expression; 1:23: cannot use 1 (constant of type int) as Shape value in assignment: int does not implement Shape (it is not one of its variants)`},
 	} {

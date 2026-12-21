@@ -1507,11 +1507,19 @@ next := match (state, event) {
 	(State.Running, Event.Stop) => State.Idle,
 	(s State, _)                => s,
 }
+
+message := match err {
+	nil               => "done",
+	io.EOF            => "the end",
+	(e *fs.PathError) => "cannot open " + e.Path,
+	_                 => err.Error(),
+}
 ```
 
 A match expression compares a value with the patterns of its arms, from the first
 to the last, and evaluates the arm of the first one that has the value. It can
-also compare [several values](#several-values) at the same time.
+also compare [several values](#several-values) at the same time, and look for
+[errors in an error](#an-error-as-the-value).
 
 ### Syntax
 
@@ -1555,6 +1563,8 @@ Name      = identifier | "_" .
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
 | `nil` | `nil`, if the value can be it |
+| `io.EOF`, `ErrNotFound`, `(errClosed)`, if the value is an [error](#an-error-as-the-value) | an error that has that one in it, as `errors.Is` says |
+| `(e *fs.PathError)`, `(_ interface{ Timeout() bool })`, if the value is an error and the type is another one | an error that has one of that type in it, as `errors.As` says, which is the variable `e` |
 
 - A variant always goes after its enum, as in any other place, also in the data of another:
   `Warn` alone is an error, also if a constant has that name, which needs parentheses to be
@@ -1576,6 +1586,7 @@ Name      = identifier | "_" .
 - `(a * b)` and `Option.Some(a * b)`, when they are the only pattern of the arm, have a
   variable `a` whose type is a pointer, `*b`. To compare with the product of two
   constants, write it without parentheses, `a * b`, or with others, `Option.Some((a * b))`.
+  `_ *T` is always `_` with its type, since `_` cannot be in a product.
 - A variant in a pattern cannot be in parentheses, unless it is one of an enum without data
   in a `match`, which is as any other constant. Nor can a pattern with the type of a variable
   in the data of another.
@@ -1671,6 +1682,40 @@ light := match (color, blinking) {
   missing is `(Color.Yellow, false)` and `(Color.Green, _)`. A combination that no arm has when
   the program runs panics with all the values: `goty: match does not cover (Color(7), true)`.
 - [`is`](#is) has one value, so it cannot have them.
+
+### An error as the value
+
+```go
+match err {
+	nil, io.EOF                         => {},
+	fs.ErrNotExist, (errMissing)        => create(name),
+	(e *fs.PathError) if e.Op == "open" => log.Println("cannot open", e.Path),
+	(_ interface{ Timeout() bool })     => retry(),
+	_                                   => log.Fatal(err),
+}
+```
+
+If the type of the value is an interface with the method `Error() string`, such as `error`,
+the patterns look for errors in it, as `errors.Is` and `errors.As` do: in the error, and in
+those that it has, which its methods `Unwrap() error` or `Unwrap() []error` return.
+
+- A variable or a constant, as `io.EOF` or `(errMissing)`, is looked for with `errors.Is`. It
+  must be assignable to `error`. A name alone that begins with a lower case letter is still a
+  variable of the pattern, which has any value: for a variable of the package, such as
+  `errMissing`, the parentheses say that it is not a new one.
+- `(e T)`, with a type that is not that of the value, is looked for with `errors.As`, and `e`
+  is the error of type `T` that it finds. `T` must be an interface, or implement `error`.
+  With the type of the value, `(e error)`, it is a variable for any value, as `e`.
+- `nil` is still compared with `==`.
+- An error can always be another one, so a match on an error needs an arm for any other value:
+  `_`, or a variable.
+- A pattern is an error if one before it without a guard is the same variable or constant, or
+  `errors.As` looks for the same type in it.
+- The patterns are tried in order, and each call of `errors.Is` or `errors.As` can call the
+  methods `Is`, `As` and `Unwrap` of the errors.
+- In the data of a variant, and in a match on several values, the patterns of an error are
+  the same, without the parentheses of a variable with its type: `Result.Failed(e *fs.PathError)`,
+  `(e *fs.PathError, _)`.
 
 ### Translation
 
@@ -1810,6 +1855,36 @@ If a pattern is a variant with data, or a guard needs statements before it, each
 `if` statement, one after the other, in the `default` of a `switch`, as for patterns in others.
 A value that no arm reads is assigned to `_`, so that it is evaluated.
 
+In a match on an error, the patterns are calls of `errors.Is` and `errors.As`. The variable
+of each one that `errors.As` looks for is in the header of the `switch`:
+
+```go
+message := match err {
+	nil               => "done",
+	io.EOF            => "the end",
+	(e *fs.PathError) => "cannot open " + e.Path,
+	_                 => err.Error(),
+}
+```
+```go
+var message string
+switch e := (*fs.PathError)(nil); {
+case err == nil:
+	message = "done"
+case errors.Is(err, io.EOF):
+	message = "the end"
+case errors.As(err, &e):
+	message = "cannot open " + e.Path
+default:
+	message = err.Error()
+}
+```
+
+If another arm or the value has its name, as `e` in two arms, each arm is an `if` statement,
+with the variable in its header: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`. Where
+the value has its name, as in `match err { (err *fs.PathError) => ... }`, the variable has
+another one there, and the arm declares its own: `err := tmp1`.
+
 ### Errors
 
 Besides those of Go for what is in it:
@@ -1842,6 +1917,9 @@ Besides those of Go for what is in it:
 | `a pattern in another cannot be in parentheses` | `Option.Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
+| `f() is not nil, a constant or a variable, which errors.Is can look for in err: to compare with it, use a guard, as in e if errors.Is(e, f())` | The value is an error. |
+| `x is not an error, so errors.Is cannot look for it in err` | |
+| `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
 | `non-boolean guard in match expression` | |
 | `duplicate pattern Option.Some(Shape.Circle) in match expression` | A pattern before it has all its values. |
 | `no value gets to this arm of match` | It is after one that has all the values. |
@@ -1887,14 +1965,21 @@ found := find(id)? is Option.Some(user) && user.Active
 `x is Shape.Circle(1)` if its data have those patterns too. The variables of the pattern are in
 the code that only runs if it is true.
 
+If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`, and
+`x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
+the variable `e`.
+
 ### Syntax
 
 ```ebnf
-IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
+IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | "(" Name Type ")" | Expression ) .
 ```
 
 - `Variant` and `Data` are those of the [patterns of `match`](#patterns), with the same
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
+- For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a variable
+  with its type in parentheses, `err is (e *fs.PathError)`. There, `(e *T)` is always that,
+  and not a product.
 - `is` has the precedence of a comparison: `a + b is Option.Some(1) && c` is
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
@@ -1910,10 +1995,10 @@ IsExpr = Expression "is" Variant [ "(" Data { "," Data } [ "," ] ")" ] .
 
 ### Type and value
 
-- The left operand is of an enum, which has data or not. It is evaluated once, before
-  everything that is after the `is`.
-- The right one is a variant. To compare with anything else, such as `nil`, a constant or a
-  variable, there is `==`.
+- The left operand is of an enum, which has data or not, or an error. It is evaluated once,
+  before everything that is after the `is`.
+- The right one is a variant, or what `errors.Is` or `errors.As` looks for in an error. To
+  compare with anything else, such as `nil`, a constant or a variable, there is `==`.
 - The result is an untyped boolean, as that of a comparison. It is not a constant.
 - A value that is not one of the variants, as `Level(7)` or a `nil` `Shape` can be, is none
   of them: the result is false, and nothing panics.
@@ -2004,6 +2089,9 @@ for {
 - In any other place, the value is in a variable: `_, tmp1 := shape.(ShapeCircle)`, or one
   that such `if` statements store it in. It moves out of its statement as
   [any other expression of goty](#order) does.
+- For an error, `err is io.EOF` is `errors.Is(err, io.EOF)`, and `err is (_ *fs.PathError)`
+  is `errors.As(err, new(*fs.PathError))`. With a variable, the variable is in the header of
+  the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`.
 
 ### Errors
 
@@ -2013,8 +2101,11 @@ Besides those of Go for what is in it, and those of the
 | Error | When |
 |---|---|
 | `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
-| `x (variable of type int) is not of an enum, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
+| `x (variable of type int) is not of an enum nor an error, so it cannot be one of its variants` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `a variant of E must come after is: to compare with nil, use ==` | |
+| `an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==` | |
+| `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or a variable of the type that errors.As looks for, as in (e *T)` | |
+| `f() is not nil, a constant or a variable, which errors.Is can look for in err: to compare with it, call errors.Is(err, f())` | |
 | `V needs its enum: E.V`, `E needs its package: p.E` | |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `declared and not used: r`, `undefined: r` | The variable is used where the condition may not hold, or nowhere. |

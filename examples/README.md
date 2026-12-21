@@ -30,7 +30,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 ## `?` to return errors
 
 - [config](errors/config/main.gty): reading a file of settings, with contexts.
-- [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error.
+- [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error, and
+  so does a match on it.
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.

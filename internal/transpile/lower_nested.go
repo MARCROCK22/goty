@@ -254,6 +254,9 @@ func (m *matcher) decideSwitch(rows []*row) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
+		if isErrorPattern(t.known) {
+			return nil // a case would compare the errors
+		}
 		k := key{value: "nil"}
 		if t.isVariant() {
 			k = key{variant: t.known.Variant}
@@ -563,7 +566,9 @@ func (m *matcher) armIf(rows []*row, last bool) {
 		return
 	}
 
-	if !slices.ContainsFunc(rows, func(r *row) bool { return slices.ContainsFunc(r.tests, test.isVariant) }) {
+	if !slices.ContainsFunc(rows, func(r *row) bool {
+		return slices.ContainsFunc(r.tests, func(t test) bool { return t.isVariant() || t.isNamedAs() })
+	}) {
 		l.gen("if ", a.Pos())
 		for i, r := range rows {
 			if i > 0 {
@@ -593,10 +598,15 @@ func (m *matcher) armIf(rows []*row, last bool) {
 	l.gen(" }", a.End())
 }
 
-// condition writes the condition that a value is the constant of t, or nil.
+// condition writes the condition that a value is the constant of t, or nil, or has
+// its error.
 func (m *matcher) condition(t test) {
 	l := m.l
 	v := m.at(t.at, t.Pos())
+	if isErrorPattern(t.known) {
+		l.add(m.errorTest(t.Expr, t.known, v, nil))
+		return
+	}
 	if isBoolean(t.at.typ) && types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor {
 		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
 			if !constant.BoolVal(tv.Value) {
@@ -612,7 +622,8 @@ func (m *matcher) condition(t test) {
 }
 
 // inside writes if statements for the tests of the row, and in them what then
-// writes for the declaration of its variables.
+// writes for the declaration of its variables. A pattern of a variant, and one that
+// errors.As looks for with a variable, need one each, for their variables.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
@@ -637,11 +648,14 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			m.typeCase(t.Expr, t.known)
 			l.gen("); "+ok, t.Pos())
 			and = " && "
+		} else if i := slices.IndexFunc(r.tests, test.isNamedAs); i >= 0 {
+			r = m.asIf(r, i)
+			and = " && "
 		}
 		next := *r
 		next.tests = nil
 		for _, t := range r.tests {
-			if t.isVariant() {
+			if t.isVariant() || t.isNamedAs() {
 				next.tests = append(next.tests, t)
 				continue
 			}

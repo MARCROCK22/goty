@@ -44,9 +44,13 @@ import (
 //		b()
 //	}
 
-// isComparison reports whether e is a comparison in Go.
+// isComparison reports whether e is a comparison in Go, or a call of errors.Is or
+// errors.As without a variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	known := l.needTypes().Patterns[e.Pattern]
+	if isErrorPattern(known) {
+		return !isNamedAs(e.Pattern, known)
+	}
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
 
@@ -54,6 +58,20 @@ func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 // is !=. x is the one for its left operand.
 func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	m, _ := l.isMatcher(e)
+	if known := l.types.Info.Patterns[e.Pattern]; isErrorPattern(known) {
+		c := m.errorTest(e.Pattern, known, x, nil)
+		switch {
+		case l.isOtherBool(e): // the result of the call is a bool, and that of e is untyped
+			want := "true"
+			if op == token.NEQ {
+				want = "false"
+			}
+			return append(c, gen(" == "+l.builtin(want, e.End()), l.offset(e.End()))...)
+		case op == token.NEQ:
+			return slices.Concat(gen("!", l.offset(e.Pos())), c)
+		}
+		return c
+	}
 	var y code
 	if known := l.types.Info.Patterns[e.Pattern]; known.Kind == types.VariantPattern {
 		off := l.offset(e.Pattern.End())
@@ -131,7 +149,7 @@ func (l *lowerer) binds(e ast.Expr) bool {
 			ast.Inspect(x.Pattern, func(n ast.Node) bool {
 				p, _ := n.(ast.Expr)
 				known := l.types.Info.Patterns[p]
-				found = found || known != nil && known.Kind == types.VarPattern
+				found = found || known != nil && known.Kind == types.VarPattern || isNamedAs(p, known)
 				return !found
 			})
 		}

@@ -51,8 +51,8 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	check.assignment(x, nil, "is")
 	check.hasCallOrRecv = true // it is never a constant
 	subject := check.subject(*x)
-	if subject.valid && subject.enum == nil {
-		check.errorf(e.X, InvalidPattern, "%s is not of an enum, so it cannot be one of its variants", x)
+	if subject.valid && subject.enum == nil && !subject.isError() {
+		check.errorf(e.X, InvalidPattern, "%s is not of an enum nor an error, so it cannot be one of its variants", x)
 		subject.valid = false
 	}
 
@@ -64,15 +64,18 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	if subject.valid && m.several(e.Pattern) {
 		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
 	} else if subject.valid && m.isVariable(e.Pattern, subject) {
-		if name := e.Pattern.(*ast.Ident); name.Name == "_" {
+		switch name := e.Pattern.(*ast.Ident); {
+		case subject.isError():
+			check.errorf(name, InvalidPattern, "%s is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (%s), or a variable of the type that errors.As looks for, as in (e *T)", name.Name, name.Name)
+		case name.Name == "_":
 			check.errorf(name, InvalidPattern, "a variant of %s must come after is: any value is _", x.typ())
-		} else {
+		default:
 			m.noVariant(name, subject)
 		}
 	} else {
 		vals = m.pattern(e.Pattern, subject)
 	}
-	if vals != nil && vals.variant == nil {
+	if vals != nil && vals.variant == nil && vals.kind != ErrorPattern && vals.kind != ErrorTypePattern {
 		m.noValue(e.Pattern)
 		vals = nil
 	}
@@ -87,6 +90,10 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 
 // noValue reports that p, what is after "is", is a value.
 func (m *matcher) noValue(p ast.Expr) {
+	if m.x.isError() {
+		m.check.errorf(p, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: to compare with %s, use ==", p)
+		return
+	}
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)
 }
 
