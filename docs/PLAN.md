@@ -522,7 +522,7 @@ desc := match v {
 35. [x] **`match` on the type of a value of an interface** (issue #97, PR #100).
 36. [x] **`goty fmt` leaves the lambda after a `?` as it is** (issue #103, PR #104).
 37. [x] **Strings for the functions with a format** (issue #105, PR #106).
-38. [ ] **A string as the format of the functions with one** (issue #107).
+38. [x] **A string as the format of the functions with one** (issue #107, PR #108).
 
 ## Out of the plan
 
