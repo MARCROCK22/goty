@@ -454,14 +454,17 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 // a function that takes the error and returns the one that the function around
 // returns. A lambda that does not say its types takes them from there.
 func (check *Checker) tryContext(e ast.Expr) {
-	var y operand
-	check.expr(nil, &y, e)
 	wrapper := NewSignatureType(nil, nil, nil, NewTuple(NewParam(nopos, nil, "", universeError)), NewTuple(NewParam(nopos, nil, "", universeError)), false)
+	var y operand
+	check.expr(newTarget(wrapper, "the context of ?"), &y, e) // for the type arguments of a generic function
 	// Branches with that type take it, without the names of their parameters, as if
 	// some of them were lambdas without types: those that goty fmt writes change nothing.
 	if info := check.openExprOf(e); info != nil && (info.hasLambdas(check) || info.hasBranches() && y.isValid() && Identical(y.typ(), wrapper)) {
 		check.assignment(&y, wrapper, "the context of ?")
 		check.nilWrappers(info)
+		return
+	}
+	if info := check.openExprOf(e); info != nil && info.hasBranches() && check.differentFuncs(info) {
 		return
 	}
 	if !y.isValid() {
@@ -471,6 +474,10 @@ func (check *Checker) tryContext(e ast.Expr) {
 	sig, _ := u.(*Signature)
 	if sig == nil {
 		check.assignment(&y, Typ[String], "the context of ?")
+		return
+	}
+	if sig.params.Len() == 1 && sig.variadic && sig.results.Len() == 1 {
+		check.errorf(&y, WrongArgCount, "cannot use %s as the context of ?: its parameter, for the error, cannot be variadic", &y)
 		return
 	}
 	if sig.params.Len() != 1 || sig.variadic || sig.results.Len() != 1 {
@@ -490,6 +497,51 @@ func (check *Checker) tryContext(e ast.Expr) {
 	if info := check.openExprOf(e); info != nil && info.hasBranches() {
 		check.nilWrappers(info)
 	}
+	if c, ok := ast.Unparen(e).(*ast.CoalesceExpr); ok && isNilExpr(c.Y) {
+		check.error(c.Y, InvalidCall, "the function after ? cannot be nil: it is called when there is an error")
+	}
+}
+
+// isSignature reports whether t is a function type.
+func isSignature(t Type) bool {
+	_, ok := t.(*Signature)
+	return ok
+}
+
+// isNilExpr reports whether e is the name nil, in parentheses or not.
+func isNilExpr(e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	return ok && id.Name == "nil"
+}
+
+// differentFuncs reports whether the branches of info, the context of a "?", are functions
+// of different types, which have no type together. The if or match expression says it, and
+// they are not strings, which the context could be.
+func (check *Checker) differentFuncs(info *openExpr) bool {
+	leaves := info.leaves(check, nil)
+	var first *operand
+	for _, v := range leaves {
+		if !v.isValid() || v.isNil() {
+			continue
+		}
+		if u, _ := commonUnder(v.typ(), nil); !isSignature(u) {
+			return false // a string, or something else, which the assignment to string reports
+		}
+		if first == nil {
+			first = v
+		} else if !Identical(first.typ(), v.typ()) {
+			return true
+		}
+	}
+	return false
+}
+
+// CommonUnder returns the underlying type that all the types of the type set of t have,
+// or nil if they have several or none. For a type that is not a type parameter, it is its
+// underlying type. The translation sees with it what the type checker does.
+func CommonUnder(t Type) Type {
+	u, _ := commonUnder(t, nil)
+	return u
 }
 
 // nilWrappers reports an error for each branch of info, the context of a "?", that is

@@ -303,33 +303,8 @@ func (l *lowerer) isWrapper(e *ast.TryExpr) bool {
 	if t == nil {
 		return false
 	}
-	_, ok := coreType(t).(*types.Signature)
+	_, ok := types.CommonUnder(t).(*types.Signature) // as the type checker sees it
 	return ok
-}
-
-// coreType returns the underlying type of t, or the one that all the types of its
-// constraint have, if it is a type parameter. It is nil if they have several.
-func coreType(t types.Type) types.Type {
-	tp, ok := types.Unalias(t).(*types.TypeParam)
-	if !ok {
-		return t.Underlying()
-	}
-	var core types.Type
-	all := tp.Underlying().(*types.Interface)
-	for i := range all.NumEmbeddeds() {
-		u, ok := all.EmbeddedType(i).(*types.Union)
-		if !ok {
-			continue
-		}
-		for j := range u.Len() {
-			if t := u.Term(j).Type().Underlying(); core == nil {
-				core = t
-			} else if !types.Identical(core, t) {
-				return nil
-			}
-		}
-	}
-	return core
 }
 
 // wrapError writes the statement that returns what the function that is the context of
@@ -337,9 +312,15 @@ func coreType(t types.Type) types.Type {
 func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
 	if l.mode == Editor {
 		c := l.expr(e.Context)
-		l.gen(head+"(", e.Context.Pos())
+		switch e.Context.(type) {
+		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.CallExpr:
+			// Without parentheses, which a generic function cannot have for its type arguments.
+		default:
+			c = slices.Concat(gen("(", l.offset(e.Context.Pos())), c, gen(")", l.offset(e.Context.End())))
+		}
+		l.gen(head, e.Context.Pos())
 		l.add(c)
-		l.gen(")("+err+")"+end, e.Context.End())
+		l.gen("("+err+")"+end, e.Context.End())
 		return
 	}
 	l.comments(e.Question+1, e.Context.Pos())
@@ -371,12 +352,12 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
 	// returns: with a function after the "?", the errors of the calls do not go there
 	// (see panics).
 	param := x.Params.List[0].Names[0]
+	rename := param.Name != "_" && param.Name != err && l.usesObject(x.X, l.types.Info.Defs[param])
+	if rename && hasWord(head+end, param.Name) {
+		return false // the zero values, for example, need the name for something else
+	}
 	l.comments(x.Arrow+2, x.X.Pos())
-	switch {
-	case param.Name == "_" || param.Name == err || !l.usesObject(x.X, l.types.Info.Defs[param]):
-	case l.mentionsResults(param.Name):
-		return false // the zero values need the name
-	default:
+	if rename {
 		l.gen(param.Name+" := "+err+"; ", param.Pos())
 	}
 	l.markAt(x.X.Pos()) // where the body of the lambda begins, for coverage

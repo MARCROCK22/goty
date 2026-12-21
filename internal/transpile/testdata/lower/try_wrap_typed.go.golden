@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	str "strings"
 )
 
 type ConfigError struct {
@@ -138,7 +139,8 @@ type E = int
 func result() (E, error) {
 	n, err := num("a")
 	if err != nil {
-		return 0, func(E error) error { return errors.Join(E, ErrMissing) }(err)
+		E := err
+		return 0, errors.Join(E, ErrMissing)
 	}
 	return n, nil
 }
@@ -215,4 +217,37 @@ func cleanupAssign(path string) (_ int, err error) {
 		return 0, &ConfigError{Path: path, Err: fmt.Errorf("later: %w", func() error { return err }())}
 	}
 	return n, nil
+}
+
+// Type parameters whose constraint has only a function type, and a generic function.
+type Wrapper func(error) error
+
+func constrained[F interface{ func(error) error }, G interface{ Wrapper }](f F, g G) error {
+	if err := run(); err != nil {
+		return f(err)
+	}
+	if err := run(); err != nil {
+		return g(err)
+	}
+	if err := run(); err != nil {
+		return gwrap(err)
+	}
+	return nil
+}
+
+func gwrap[T error](err T) error { return err }
+
+// Parameters with names that the return statement needs for something else.
+func predeclared() (*int, error) {
+	if err := run(); err != nil {
+		return nil, func(nil error) error { return errors.Join(nil, ErrMissing) }(err)
+	}
+	return nil, nil
+}
+
+func aliased() (str.Builder, error) {
+	if err := run(); err != nil {
+		return str.Builder{}, func(str error) error { return &ConfigError{Err: str} }(err)
+	}
+	return str.Builder{}, nil
 }

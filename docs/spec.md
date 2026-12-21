@@ -335,8 +335,8 @@ Context     = Expression .
   `"a" + b`. Anything else after the `?` goes on with the expression that the call
   is in, as after the call itself: `open()?.Name()`, `count()? + 1`, `list()?[0]`.
   To go on after a context, put the call in parentheses:
-  `(open()? "opening").Name()`. Parentheses that are not those of a lambda go on with
-  the expression too: `f()? (x)` calls what `f` returns.
+  `(open()? "opening").Name()`. Other parentheses go on with the expression too, even
+  around a lambda: `f()? (x)` and `f()? (e => wrap(e))` call what `f` returns.
 - After a call whose last result is not an `error`, `?.` is the operator for [values that
   can be nil](#-and--values-that-can-be-missing).
 - The `func` of a context is that of a function literal: a conversion to a function
@@ -360,14 +360,14 @@ Context     = Expression .
 - The context is a `string`, or a function that takes the error and gives the one to
   return: it has one parameter, to which an `error` can be assigned, and one result,
   which can be assigned to `error`. It can be a function with a name, `f()? wrap`, a
-  method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, or a
-  lambda. A lambda without types, `err => ...`, has those of `func(error) error`, which
+  method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, a generic
+  function, which takes its type arguments from `func(error) error`, or a lambda. A lambda without types, `err => ...`, has those of `func(error) error`, which
   [`goty fmt` writes](#types-that-goty-fmt-writes): `(err error) error => ...`.
 - The context is evaluated only if there is an error, before returning it, and the
   function is called then with the error. It can have calls with a `?` of their own; in
   the lambda, one returns from the lambda, whose result the function around returns.
 - An `if` or `match` with a value can give the function, but none of its branches can
-  be `nil`. A variable whose function is nil when there is an error panics, as with any
+  be `nil`, nor can the right operand of a `??`. A variable whose function is nil when there is an error panics, as with any
   call of a nil function.
 - It works wherever an expression does: `for` and `switch` headers, the right
   operand of `&&`, a branch of an if expression. It respects the
@@ -443,10 +443,11 @@ Besides those of Go for the call and the context:
 | `cannot use ? on a conversion: ...` | |
 | `cannot use ... as string value in the context of ?` | It is not a function either. |
 | `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
+| `cannot use f (value of type func(errs ...error) error) as the context of ?: its parameter, for the error, cannot be variadic` | |
 | `cannot use f (value of type func(float64) error) as the context of ?: an error cannot be assigned to its parameter, of type float64` | |
 | `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | |
 | `cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?` | A lambda whose types cannot be those. |
-| `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function is `nil`. |
+| `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function, or the right operand of a `??`, is `nil`. |
 | `f()? (no value) used as value` | `f` returns nothing but the error. |
 | `cannot use ? here: cannot name the type of a result of the function, T: ...; declare it with another name` | The zero value needs a type with names that the file cannot write, because a local declaration hides them. |
 
