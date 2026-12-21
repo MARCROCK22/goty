@@ -374,6 +374,8 @@ import (
 
 func find(name string) error { return fmt.Errorf("no %q", name) }
 
+func wrap(err error) error { return fmt.Errorf("xd: %w", err) }
+
 func main() {
 	xd := os.Args
 	fmt.Printf("as %v", xd)
@@ -419,6 +421,8 @@ import (
 
 func find(name string) error { return errors.New($"no {name:q}") }
 
+func wrap(err error) error { return errors.New($"xd: {err:w}") }
+
 func main() {
 	xd := os.Args
 	fmt.Print($"as {xd}")
@@ -432,10 +436,14 @@ func main() {
 	if got := save(allStringsKind); len(got) > 0 {
 		t.Errorf("actions after it: %s", got)
 	}
+	// The editor has no fmt.Sprintf with %w, which go vet would see.
+	if got := s.hover(name, "{er|r:w}"); !strings.HasPrefix(got, "```go\nvar err error") {
+		t.Errorf("hover in {err:w}: %q", got)
+	}
 
 	// Nothing changes in a file with errors of syntax, nor where a type is not known.
 	s.edit(name, "fmt.Println($\"{len(xd)}\")", "fmt.Printf(\"%d\", lem(xd))")
-	s.wait(name, "x.gty:14:lem: undefined: lem")
+	s.wait(name, "x.gty:16:lem: undefined: lem")
 	if got := save(allStringsKind); len(got) > 0 {
 		t.Errorf("actions with a name that is not defined: %s", got)
 	}

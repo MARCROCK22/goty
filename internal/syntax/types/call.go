@@ -192,6 +192,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 	}
 	// x.typ may be generic
 	fn := check.calleeOf(call) // goty:
+	check.wrapping(call, fn)   // goty:
 
 	switch x.mode() {
 	case invalid:

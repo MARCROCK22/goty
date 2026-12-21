@@ -1425,7 +1425,32 @@ func (g *generator) string(d int) string {
 		1, func() string { return g.ifExpr(max(d, 0), g.string) },
 		1, func() string { return `"" + (` + g.matchExpr(max(d, 1), g.string) + ")" },
 		3, func() string { return g.text(max(d, 1)) },
+		1, func() string {
+			return fmt.Sprintf("fmt.Sprint%s(%s)", pick[string](g, 1, "", 1, "ln"), g.text(max(d, 1)))
+		},
+		1, func() string {
+			return fmt.Sprintf(`string(fmt.Append%s([]byte("b"), %s))`, pick[string](g, 1, "", 1, "ln"), g.text(max(d, 1)))
+		},
 	)
+}
+
+// errorText returns a string with values inside for errors.New, which can wrap errors.
+// They are not nil, which would be %!w(<nil>) in the string: see fail.
+func (g *generator) errorText(d int) string {
+	var b strings.Builder
+	for range 1 + g.IntN(2) {
+		b.WriteString(pick[string](g, 2, "", 1, "e "))
+		b.WriteString("{" + pick[string](g,
+			1, func() string { return fmt.Sprintf("&E{%s}:w", g.int(d-1)) },
+			1, func() string { return fmt.Sprintf("ew(%d):w", g.call()) },
+			max(min(d-1, 1), 0), func() string { return "errors.New(" + g.errorText(d-1) + "):w" },
+			1, func() string { return g.int(d - 1) },
+		) + "}")
+	}
+	if text := b.String(); strings.Contains(text, "\n") {
+		return "$`" + text + "`"
+	}
+	return `$"` + b.String() + `"`
 }
 
 // text returns a string with values inside.
@@ -1646,7 +1671,7 @@ func (g *generator) error(d int) string {
 		return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.leaf()) })
 	}
 	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) },
-		1, func() string { return g.matchExpr(d, g.error) })
+		1, func() string { return g.matchExpr(d, g.error) }, 1, func() string { return "errors.New(" + g.errorText(d) + ")" })
 }
 
 // lvalue returns something to assign an int to.

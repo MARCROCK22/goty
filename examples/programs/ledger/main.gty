@@ -91,7 +91,7 @@ func Load(text string) (*Ledger, error) {
 	}
 	for i, data := range movements {
 		if err := apply(data); err != nil {
-			errs = append(errs, fmt.Errorf("movement %d: %w", i+1, err))
+			errs = append(errs, errors.New($"movement {i + 1}: {err:w}"))
 		}
 	}
 	return l, errors.Join(errs...)

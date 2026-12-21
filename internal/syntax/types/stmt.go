@@ -174,7 +174,11 @@ func (check *Checker) suspendedCall(keyword string, call *ast.CallExpr) {
 	var x operand
 	var msg string
 	var code Code
-	switch check.rawExpr(nil, &x, call, nil, false) {
+	outer := check.suspended // goty:
+	check.suspended = call
+	kind := check.rawExpr(nil, &x, call, nil, false)
+	check.suspended = outer
+	switch kind {
 	case conversion:
 		msg = "requires function call, not conversion"
 		code = InvalidDefer

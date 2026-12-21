@@ -506,8 +506,14 @@ func TestConvertFormat(t *testing.T) {
 		{"an error", `err := fmt.Errorf|("no %d", n); _ = err`, `err := errors.New($"no {n}"); _ = err`},
 		{"the innermost", `fmt.Printf("%v\n", fmt.Errorf("%|d", n))`, `fmt.Printf("%v\n", errors.New($"{n}"))`},
 		{"the outermost", `fmt.Printf("%|v\n", fmt.Errorf("%d", n))`, `fmt.Println($"{fmt.Errorf("%d", n)}")`},
+		{"an error with %w", `_ = fmt.Errorf|("no %d: %w", n, error(nil))`, `_ = errors.New($"no {n}: {error(nil):w}")`},
+		{"two errors with %w", `_ = fmt.Errorf|("%w, %v: %w", error(nil), n, nil)`, `_ = errors.New($"{error(nil):w}, {n}: {nil:w}")`},
+		{"%w in an argument of a later call", `defer fmt.Println(fmt.Errorf|("a: %w", error(nil)))`, `defer fmt.Println(errors.New($"a: {error(nil):w}"))`},
 
-		{"an error with %w", `_ = fmt.Errorf|("no %d: %w", n, error(nil))`, same},
+		{"%w for what is not an error", `_ = fmt.Errorf|("no %d: %w", n, x)`, same},
+		{"%w with a flag", `_ = fmt.Errorf|("%+w", error(nil))`, same},
+		{"%w out of fmt.Errorf", `t.Errorf|("%w", error(nil))`, same},
+		{"a later call with %w", `defer fmt.Errorf|("%w", error(nil))`, same},
 		{"testing, with a line break that has another form", `t.Logf|("%d\x0a", n)`, same},
 		{"its own Print", `own.Printf|("%d", n)`, same},
 		{"a method with the same name", `mine.Printf|("%d", n)`, same},
@@ -652,14 +658,29 @@ func g(n int) error { return errors.New($"g {n}") }
 	fmt.Printf("%[1]d %[1]x\n", n)
 	fmt.Printf("%d\n" /* c */, n)
 	fmt.Printf("%x\n", n)
-	return fmt.Errorf("n: %w", err)
+	return fmt.Errorf("n: %+w", err)
 }
 `, fmtOnly + `func f(n int, err error) error {
 	defer fmt.Printf("%d", n)
 	fmt.Printf("%[1]d %[1]x\n", n)
 	fmt.Printf("%d\n" /* c */, n)
 	fmt.Println($"{n:x}")
-	return fmt.Errorf("n: %w", err)
+	return fmt.Errorf("n: %+w", err)
+}
+`},
+		{"errors that wrap others", fmtOnly + `func f(n int, err error) error {
+	if n > 1 {
+		return fmt.Errorf("n: %w", err)
+	}
+	return fmt.Errorf("%d: %w, %w", n, err, err)
+}
+`, `import "errors"
+
+func f(n int, err error) error {
+	if n > 1 {
+		return errors.New($"n: {err:w}")
+	}
+	return errors.New($"{n}: {err:w}, {err:w}")
 }
 `},
 		{"none", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Println($\"{fmt.Sprintf(\"%d\", n)}\") }\n", ""},

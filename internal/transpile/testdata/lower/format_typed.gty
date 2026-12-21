@@ -1,0 +1,81 @@
+package p
+
+import (
+	"bytes"
+	e "errors"
+	f "fmt"
+	"io"
+	"log"
+	"os"
+	"testing"
+)
+
+// Each function becomes the one with a format.
+func prints(w io.Writer, name string, n int) []byte {
+	f.Print($"hello {name}")
+	f.Println($"hello {name}, {n:03d} 100%")
+	s := f.Sprint($"{n}") + f.Sprintln($`raw "{name}"`)
+	f.Fprint(w, $"to w {s}")
+	f.Fprintln(os.Stderr, ($"to stderr {n:x}"))
+	b := f.Append(nil, $"{n}")
+	return f.Appendln(b, $"no values")
+}
+
+// The methods of *log.Logger too, and the functions of package log.
+type myLogger struct{ *log.Logger }
+
+type other struct{ *log.Logger }
+
+func (other) Printf(format string, v ...any) {}
+
+func logs(lg *log.Logger, my myLogger, o other, n int) {
+	log.Print($"{n}")
+	log.Println($"{n}")
+	lg.Println($"{n}")
+	(lg.Print)($"{n}")
+	my.Println($"{n}")
+	o.Println($"{n}") // its Printf is another
+	(*log.Logger).Println(lg, $"{n}")
+	if n > 1 {
+		log.Fatalln($"{n}")
+	}
+	lg.Panic($"{n}")
+}
+
+// errors.New becomes fmt.Errorf, which can wrap errors. The file does not need
+// package errors any more.
+func wrap(path string, err error) error {
+	if err == nil {
+		return e.New($"read {path}")
+	}
+	return e.New(text: $"read {path}: {err:w}")
+}
+
+// The values are in the order of the source.
+func next(n *int) int { *n++; return *n }
+
+func get() (*bytes.Buffer, error) { return new(bytes.Buffer), nil }
+
+func ordered(n int) error {
+	f.Fprintln(get()?, $"{next(&n)} {get()?} {next(&n)}")
+	f.Println( // a comment
+		$`{
+		next(&n)}`, /* another */
+	)
+	return nil
+}
+
+// The others stay as they are.
+func others(t *testing.T, n int, err error) {
+	defer f.Println($"{n}")
+	go f.Print($"{n}")
+	f.Println($"{n}", n)
+	f.Println("a", $"{n}")
+	t.Log($"{n}")
+	defer f.Println(e.New($"{err:w}"))
+}
+
+func withErrdefer(n int) (err error) {
+	errdefer f.Println($"{n} {err}")
+	return nil
+}

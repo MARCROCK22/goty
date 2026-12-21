@@ -27,6 +27,7 @@ import (
 //
 //	fmt.Printf("%s has %d\n", name, n)       fmt.Println($"{name} has {n}")
 //	fmt.Errorf("no user %s", name)           errors.New($"no user {name}")
+//	fmt.Errorf("read %s: %w", path, err)     errors.New($"read {path}: {err:w}")
 //	log.Printf("took %v", d)                 log.Print($"took {d}")
 //	t.Errorf("got %v, want %v", got, want)   t.Error($"got {got}, want {want}")
 
@@ -206,7 +207,7 @@ func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imp
 	case inFmt && name != "Sprint" && name != "Error" && ok && literal[0] == '"' && !strings.HasSuffix(line, `\n"`):
 		literal, name = line, name+"ln"
 	}
-	text, ok := interpolate(t.Info, file, src, literal, c.call.Args[first+1:])
+	text, ok := interpolate(t.Info, file, src, literal, c.call.Args[first+1:], inFmt && name == "Error")
 	if !ok {
 		return nil
 	}
@@ -330,8 +331,10 @@ var doubleBraces = strings.NewReplacer("{", "{{", "}", "}}")
 
 // interpolate returns the source code of a string with the arguments inside that
 // is the same as what package fmt makes with them and the format in the literal.
-// ok is false if there is none, or it would not be in a line.
-func interpolate(info *types.Info, file *token.File, src []byte, literal string, args []ast.Expr) (text string, ok bool) {
+// ok is false if there is none, or it would not be in a line. If wrap is set, the
+// string is for errors.New, which can have errors with the format w, as those of
+// %w for fmt.Errorf.
+func interpolate(info *types.Info, file *token.File, src []byte, literal string, args []ast.Expr, wrap bool) (text string, ok bool) {
 	format, err := strconv.Unquote(literal)
 	if err != nil || strings.Count(format, "%") != strings.Count(literal, "%") {
 		return "", false // a % is written in another way
@@ -351,12 +354,13 @@ func interpolate(info *types.Info, file *token.File, src []byte, literal string,
 			continue
 		}
 		verb := formatVerb.FindString(literal)
-		if verb == "" || !strings.HasPrefix(literal, verb) || strings.HasSuffix(verb, "w") || len(args) == 0 {
+		wraps := strings.HasSuffix(verb, "w")
+		if verb == "" || !strings.HasPrefix(literal, verb) || wraps && (!wrap || verb != "%w") || len(args) == 0 {
 			return "", false
 		}
 		arg := ast.Unparen(args[0])
 		t := info.TypeOf(arg)
-		if _, isTuple := t.(*types.Tuple); t == nil || isTuple {
+		if _, isTuple := t.(*types.Tuple); t == nil || isTuple || wraps && !types.AssignableTo(t, universeError) {
 			return "", false
 		}
 		value := string(src[file.Offset(arg.Pos()):file.Offset(arg.End())])
@@ -364,13 +368,15 @@ func interpolate(info *types.Info, file *token.File, src []byte, literal string,
 			return "", false
 		}
 		b.WriteString("{" + value)
-		if !isDefaultVerb(verb, t) {
+		if wraps || !isDefaultVerb(verb, t) {
 			b.WriteString(":" + verb[1:])
 		}
 		b.WriteString("}")
 		literal, args = literal[len(verb):], args[1:]
 	}
 }
+
+var universeError = types.Universe.Lookup("error").Type()
 
 // isDefaultVerb reports whether verb gives the values of type t the same format
 // as %v.

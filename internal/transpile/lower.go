@@ -102,12 +102,13 @@ type lowerer struct {
 	elsewhere map[types.Object]bool
 	added     []string // see Result.Added
 
-	variantNames map[string]string     // see Result.Variants
-	changed      map[types.Object]bool // see changing; nil if it is not known yet
-	shared       map[types.Object]bool // the variables that all the iterations of a loop have; changing sets it
-	reached      map[types.Object]bool // see callsChange; nil if it is not known yet
-	moved        ast.Expr              // the first condition of one that moves before its statement: see asked
-	evaluated    map[ast.Expr]code     // the code for the operands of an assert that are already evaluated
+	variantNames map[string]string            // see Result.Variants
+	changed      map[types.Object]bool        // see changing; nil if it is not known yet
+	shared       map[types.Object]bool        // the variables that all the iterations of a loop have; changing sets it
+	reached      map[types.Object]bool        // see callsChange; nil if it is not known yet
+	moved        ast.Expr                     // the first condition of one that moves before its statement: see asked
+	evaluated    map[ast.Expr]code            // the code for the operands of an assert that are already evaluated
+	formats      map[*ast.CallExpr]formatCall // the calls that become others: see inspectFormat
 
 	// What makes the test fail in an assert, when another variable hides it: its other
 	// name, and those that the body of each function declares.
@@ -538,6 +539,7 @@ func (l *lowerer) inspect() {
 		case *ast.StringExpr:
 			l.needTypes()
 			l.mark(stack)
+			l.inspectFormat(stack)
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
 			if n.Chain != nil && l.isNilSafe(n) {

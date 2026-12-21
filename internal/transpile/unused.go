@@ -18,14 +18,17 @@ import (
 // They are still there, because of what the package does when it starts:
 //
 //	import _ "example.com/shapes"
+//
+// So is package errors when its New is only in the calls that become calls of
+// fmt.Errorf: see formatCall. An exported translation does without it.
 
 // withoutUnused returns pieces, all the code of the file, with a "_" for the name of the
-// imports that the source uses only in patterns, and that the code does not.
+// imports that the source uses only where the code does not, and that the code does not.
 func (l *lowerer) withoutUnused(pieces code) code {
 	if l.mode == Editor {
 		return pieces // all the enums are there
 	}
-	specs := l.onlyInPatterns()
+	specs := l.onlyDropped()
 	if specs == nil {
 		return pieces
 	}
@@ -40,18 +43,22 @@ func (l *lowerer) withoutUnused(pieces code) code {
 	for _, spec := range l.AST.Imports {
 		if name := specs[spec]; name != nil && !isUsed(name, used) {
 			pieces = l.unnamed(pieces, spec)
+			if l.unused != nil && name.Imported().Path() == "errors" {
+				*l.unused = append(*l.unused, Import{"_", "errors"})
+			}
 		}
 	}
 	return pieces
 }
 
-// onlyInPatterns returns the imports that the file uses in patterns and nowhere else.
-func (l *lowerer) onlyInPatterns() map[*ast.ImportSpec]*types.PkgName {
+// onlyDropped returns the imports that the file uses in patterns, and in the
+// functions of the calls that become others, and nowhere else.
+func (l *lowerer) onlyDropped() map[*ast.ImportSpec]*types.PkgName {
 	if l.types == nil {
 		return nil
 	}
 	inPatterns, elsewhere := make(map[types.Object]bool), make(map[types.Object]bool)
-	patterns := make(map[ast.Node]bool)
+	patterns := make(map[ast.Node]bool) // and those functions
 	visit := func(uses map[types.Object]bool) func(n ast.Node) bool {
 		return func(n ast.Node) bool {
 			e, _ := n.(ast.Expr)
@@ -71,6 +78,10 @@ func (l *lowerer) onlyInPatterns() map[*ast.ImportSpec]*types.PkgName {
 			}
 		case *ast.IsExpr:
 			patterns[n.Pattern] = true
+		case *ast.CallExpr:
+			if f, ok := l.formats[n]; ok && f.method == nil {
+				patterns[n.Fun] = true
+			}
 		}
 		if n != nil && patterns[n] {
 			ast.Inspect(n, inside)

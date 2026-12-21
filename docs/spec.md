@@ -2606,6 +2606,12 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
   compilation: it gives `%!d(string=hi)`. `go vet`, which `go test` runs, and the editor
   do say it. The position in the message of `go vet` can be another one in the string,
   or have the line where a string of several begins.
+- The format `w` is for errors that the error of `errors.New` wraps, as `%w` in
+  `fmt.Errorf`: `errors.New($"read {path}: {err:w}")`, which `errors.Is` and `errors.As`
+  look into. The string has to be the whole argument of the call, which cannot be that of a
+  `go` or `defer` statement, and the value has to be assignable to `error`. The format is
+  `w` alone, without flags, width or precision. The call is then one of `fmt.Errorf`, as
+  the translation below says.
 
 A string with values is not a format: in `t.Errorf($"got {x}")`, a `%` in `x` would be a
 verb, and `go vet` says so. It is `t.Error($"got {x}")`.
@@ -2633,6 +2639,38 @@ if err != nil {
 }
 ```
 
+When it is the last argument of a function that prints a string, or makes one, and the
+only one for its text, the call is one of the function that takes a format, which does the
+same:
+
+```go
+fmt.Println($"{name} has {n} files")
+return errors.New($"read {path}: {err:w}")
+```
+```go
+fmt.Printf("%v has %v files\n", name, n)
+return fmt.Errorf("read %v: %w", path, err)
+```
+
+| The call | becomes |
+|---|---|
+| `fmt.Print`, `fmt.Println` | `fmt.Printf`, with a line break at the end of the format for the second |
+| `fmt.Sprint`, `fmt.Sprintln` | `fmt.Sprintf` |
+| `fmt.Fprint(w, …)`, `fmt.Fprintln(w, …)` | `fmt.Fprintf(w, …)` |
+| `fmt.Append(b, …)`, `fmt.Appendln(b, …)` | `fmt.Appendf(b, …)` |
+| `errors.New` | `fmt.Errorf`, which gives the same error if it wraps none |
+| `log.Print`, `log.Println`, and also `Fatal`, `Fatalln`, `Panic` and `Panicln`, of package `log` or of a `*log.Logger` | `log.Printf`, `log.Fatalf`, `log.Panicf` |
+
+It is not so in a `go` or `defer` statement, which puts the values in the string when it
+runs, and prints it later: `defer fmt.Println($"{n}")` is
+`defer fmt.Println(fmt.Sprintf("%v", n))`. Nor with a method of a type that has a
+`*log.Logger` inside and its own method with the other name, nor with the functions of
+package `testing`, which add a line break. A file of `goty export` that no longer needs
+package `errors` does not import it.
+
+What is printed is the same. A log whose output is `io.Discard` does not format what it
+gets, so the methods `String`, `Error` and `Format` of the values are not called then.
+
 ### Errors
 
 Besides those of Go for the values:
@@ -2645,7 +2683,10 @@ Besides those of Go for the values:
 | `a value in a string cannot have comments` | |
 | `the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d` | `$"{x:%d}"`, `$"{x:dd}"` |
 | `the format of a value in a string cannot have braces` | The width cannot be a value. |
-| `a value in a string cannot have the format w: only fmt.Errorf has it` | |
+| `the format w has no flags, width or precision: it is {err:w}` | `$"{err:+w}"` |
+| `the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
+| `the format w is not for errors.New in a go or defer statement, which stays as it is` | `defer errors.New($"{err:w}")` |
+| `cannot use x (variable of type int) as error value in a string, with the format w: …` | |
 | `$"..." is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"..."` | In the pattern of a `match`. |
 
 ### Coverage
@@ -2672,13 +2713,14 @@ they format have the same action, which calls the one that does it with a string
 | `fmt.Printf("%s has %d\n", name, n)` | `fmt.Println($"{name} has {n}")` |
 | `fmt.Fprintf(w, "%d\n", n)`, and `Appendf` | `fmt.Fprintln(w, $"{n}")` |
 | `fmt.Errorf("no user %s", name)` | `errors.New($"no user {name}")` |
+| `fmt.Errorf("read %s: %w", path, err)` | `errors.New($"read {path}: {err:w}")` |
 | `log.Printf("took %v", d)`, also `Fatalf`, `Panicf` and those of a `log.Logger` | `log.Print($"took {d}")` |
 | `t.Errorf("got %v, want %v", got, want)`, also `Fatalf`, `Logf` and `Skipf` | `t.Error($"got {got}, want {want}")` |
 
 They write the same, with one exception: in a test, if the last value ends in a line break,
-there is an empty line after it. There is no action for `fmt.Errorf` with `%w`, which keeps
-the error and is not only a string, nor in a `defer` or `go` statement, where the values would
-get their format before the call. It changes the imports if they have to.
+there is an empty line after it. `%w` becomes `{err:w}` only in a call of `fmt.Errorf`, and
+without flags. There is no action in a `defer` or `go` statement, where the values would get
+their format before the call. It changes the imports if they have to.
 
 The editor can do it with all the calls of a `.gty` file when it saves it, as VS Code does:
 goty-lsp has an action of the kind `source.convertToString` for that. It leaves a call where

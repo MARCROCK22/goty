@@ -121,6 +121,9 @@ type Source struct {
 	// imports, if it is not nil, gets the imports that the translation adds,
 	// which are not in it then.
 	imports *[]Import
+	// unused, if it is not nil, gets the imports of package errors that the
+	// translation keeps with the name _, since it does not use them: they can go.
+	unused *[]Import
 }
 
 // Parse parses the goty source src. filename is the absolute path of the file:

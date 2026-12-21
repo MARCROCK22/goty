@@ -22,6 +22,11 @@ import (
 // call, up to its parenthesis, and the last one is the other parenthesis. What is
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
+	if l.mode != Editor && wraps(e) {
+		// The type checker only lets it be in a call of errors.New that becomes
+		// one of fmt.Errorf: see formatCall.
+		l.problem(&lowerError{e.Pos(), "goty cannot translate this string with the format w here: write the call of errors.New where it is apart"})
+	}
 	args := l.stringArgs(e)
 	return slices.Concat(gen(l.stdPackage("fmt", e.Pos())+".Sprintf(", l.offset(e.Pos())), args, gen(")", l.offset(e.End())))
 }
@@ -79,6 +84,9 @@ func (l *lowerer) stringFormat(e *ast.StringExpr) code {
 		verb, ok := v.Verb()
 		if !ok { // in an Editor translation
 			verb = "%v"
+		} else if l.mode == Editor && strings.HasSuffix(verb, "w") {
+			// The call of errors.New stays, and the string is for fmt.Sprintf.
+			verb = verb[:len(verb)-1] + "v"
 		}
 		if from = v.Rbrace + 1; !v.Rbrace.IsValid() { // and there too
 			from = e.End()

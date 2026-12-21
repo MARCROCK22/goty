@@ -18,7 +18,7 @@ func steps(failAt int) (n int, err error) {
 	errdefer fmt.Println("  errdefer 2: n was", n)
 	errdefer func() {
 		// A function literal sees the values of the end, and can change the error.
-		err = fmt.Errorf("steps: %w", err)
+		err = errors.New($"steps: {err:w}")
 	}()
 	if n = 2; n == failAt {
 		return -1, errors.New("the second step")
