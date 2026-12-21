@@ -109,6 +109,7 @@ type lowerer struct {
 	moved        ast.Expr                     // the first condition of one that moves before its statement: see asked
 	evaluated    map[ast.Expr]code            // the code for the operands of an assert that are already evaluated
 	formats      map[*ast.CallExpr]formatCall // the calls that become others: see inspectFormat
+	dropped      map[ast.Expr]bool            // the functions of those that the translation does not have
 
 	// What makes the test fail in an assert, when another variable hides it: its other
 	// name, and those that the body of each function declares.

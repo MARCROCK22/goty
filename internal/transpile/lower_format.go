@@ -64,7 +64,7 @@ var formatFuncs = map[string]map[string]formatFunc{
 // A formatCall is a call that becomes one of a function that takes a format.
 type formatCall struct {
 	formatFunc
-	path   string            // of the package of the function
+	pkg    *types.Package    // of the function
 	method *ast.SelectorExpr // what the call calls, if it is a method
 	str    *ast.StringExpr   // the last argument
 }
@@ -100,7 +100,7 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 		}
 	}
 	f, ok := l.formatFuncOf(call)
-	if !ok || len(call.Args) != f.lead+1 || l.mode == reference && !(f.path == "errors" && wraps(s)) {
+	if !ok || len(call.Args) != f.lead+1 || l.mode == reference && !(f.pkg.Path() == "errors" && wraps(s)) {
 		return
 	}
 	f.str = s
@@ -139,8 +139,8 @@ func (l *lowerer) formatFuncOf(call *ast.CallExpr) (f formatCall, ok bool) {
 	if fn == nil || fn.Pkg() == nil {
 		return f, false
 	}
-	f.path = fn.Pkg().Path()
-	if f.formatFunc, ok = formatFuncs[f.path][fn.Name()]; !ok {
+	f.pkg = fn.Pkg()
+	if f.formatFunc, ok = formatFuncs[f.pkg.Path()][fn.Name()]; !ok {
 		return f, false
 	}
 	recv := fn.Signature().Recv()
@@ -150,7 +150,7 @@ func (l *lowerer) formatFuncOf(call *ast.CallExpr) (f formatCall, ok bool) {
 	// A method of *log.Logger, whose other method has to be the one that the
 	// receiver has with that name, and not one of a type around it.
 	sel := info.Selections[f.method]
-	if f.path != "log" || sel == nil || sel.Kind() != types.MethodVal {
+	if f.pkg.Path() != "log" || sel == nil || sel.Kind() != types.MethodVal {
 		return f, false
 	}
 	obj, _, _ := types.LookupFieldOrMethod(sel.Recv(), true, fn.Pkg(), f.name)
@@ -175,18 +175,41 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 	}
 	values := l.values(list)
 
+	// The function keeps its place, with the other name: but errors.New, which
+	// becomes fmt.Errorf, and one of a dot import whose other name means something
+	// else at the call.
+	var name *ast.Ident
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		name = fun.Sel
+	case *ast.Ident:
+		if l.lookup(f.name, call.Pos()) == f.pkg.Scope().Lookup(f.name) {
+			name = fun
+		}
+	}
+	if f.pkg.Path() == "errors" {
+		name = nil
+	}
 	var c code
-	if f.method != nil {
-		c = slices.Concat(l.source(call.Pos(), f.method.X.Pos()), values[0], l.source(f.method.X.End(), f.method.Sel.Pos()),
-			gen(f.name, l.offset(f.method.Sel.Pos())), l.source(f.method.Sel.End(), call.Lparen+1))
-		values = values[1:]
-	} else {
-		path := f.path
+	switch {
+	case name == nil:
+		path := f.pkg.Path()
 		if path == "errors" {
 			path = "fmt"
 		}
-		c = gen(l.stdPackage(path, call.Pos())+"."+f.name+"(", l.offset(call.Pos()))
+		if l.dropped == nil {
+			l.dropped = make(map[ast.Expr]bool)
+		}
+		l.dropped[call.Fun] = true
+		c = gen(l.stdPackage(path, call.Pos())+"."+f.name+l.lostComments(call.Pos(), call.Lparen)+"(", l.offset(call.Pos()))
+	case f.method != nil:
+		c = slices.Concat(l.source(call.Pos(), f.method.X.Pos()), values[0], l.source(f.method.X.End(), name.Pos()),
+			gen(f.name, l.offset(name.Pos())), l.source(name.End(), call.Lparen+1))
+		values = values[1:]
+	default:
+		c = slices.Concat(l.source(call.Pos(), name.Pos()), gen(f.name, l.offset(name.Pos())), l.source(name.End(), call.Lparen+1))
 	}
+
 	from := call.Lparen + 1
 	for i, arg := range call.Args[:f.lead] {
 		c = slices.Concat(c, l.source(from, arg.Pos()), values[i])
@@ -194,9 +217,16 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 	}
 	values = values[f.lead:]
 	arg := call.Args[f.lead]
-	c = slices.Concat(c, l.source(from, arg.Pos()), l.formatOf(s, f.line))
+	c = slices.Concat(c, l.source(from, arg.Pos()))
+	if lost := l.lostComments(arg.Pos(), s.Pos()); lost != "" { // in the parentheses around the string
+		c = append(c, gen(lost+" ", l.offset(s.Pos()))...)
+	}
+	c = append(c, l.formatOf(s, f.line)...)
 	for i, v := range s.Values {
 		c = slices.Concat(c, gen(", ", l.offset(v.Lbrace)), l.source(v.Lbrace+1, v.X.Pos()), values[i])
+	}
+	if lost := l.lostComments(s.End(), arg.End()); lost != "" {
+		c = append(c, gen(lost, l.offset(s.End()))...)
 	}
 	return append(c, l.source(arg.End(), call.End())...)
 }

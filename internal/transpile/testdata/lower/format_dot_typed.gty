@@ -1,0 +1,16 @@
+package p
+
+import . "fmt"
+
+// A function of a dot import becomes the other one of its package, with its name.
+func dot(n int) string {
+	Println($"{n}")
+	return Sprint($"{n}")
+}
+
+// But not where the name means something else: there it has the name of the
+// package, which the file imports again.
+func shadowed(n int) {
+	Printf := n
+	Println($"{n} {Printf}")
+}

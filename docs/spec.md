@@ -2665,8 +2665,10 @@ It is not so in a `go` or `defer` statement, which puts the values in the string
 runs, and prints it later: `defer fmt.Println($"{n}")` is
 `defer fmt.Println(fmt.Sprintf("%v", n))`. Nor with a method of a type that has a
 `*log.Logger` inside and its own method with the other name, nor with the functions of
-package `testing`, which add a line break. A file of `goty export` that no longer needs
-package `errors` does not import it.
+package `testing`, which add a line break. With a dot import of `fmt`, `Println($"{n}")` is
+`Printf("%v\n", n)`, but `fmt.Printf("%v\n", n)` where `Printf` is something else, such as
+a variable, and the file imports `fmt` with its name too. A file of `goty export` that no
+longer needs package `errors`, or a dot import, does not import it.
 
 What is printed is the same. A log whose output is `io.Discard` does not format what it
 gets, so the methods `String`, `Error` and `Format` of the values are not called then.

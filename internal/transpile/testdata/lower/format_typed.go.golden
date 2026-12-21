@@ -75,6 +75,13 @@ func ordered(n int) error {
 	return nil
 }
 
+// The comments stay, also those of a function that becomes another.
+func comments(n int) error {
+	f. /* package */ Printf /* name */ ("a %v\n", n)
+	f.Printf( /* in */ "b %v\n", n /* after */)
+	return f.Errorf /* package */ /* name */ ("c %v", n)
+}
+
 // The others stay as they are.
 func others(t *testing.T, n int, err error) {
 	defer f.Println(f.Sprintf("%v", n))

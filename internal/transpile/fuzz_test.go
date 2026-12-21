@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/srcmap"
@@ -27,8 +28,10 @@ func FuzzTranslate(f *testing.F) {
 		const name = "/proj/dir/a.gty"
 		fset := token.NewFileSet()
 		src := transpile.Parse(fset, name, data)
+		var typeErr error
 		types := func() *transpile.Types {
-			types, _ := typecheck(src, fset)
+			var types *transpile.Types
+			types, typeErr = typecheck(src, fset)
 			return types
 		}
 
@@ -47,6 +50,9 @@ func FuzzTranslate(f *testing.F) {
 			t.Fatalf("Build translation of a Go file: %v", err)
 		case !errors.Is(err, transpile.ErrTypes) && !errors.As(err, &list):
 			t.Fatalf("Build translation: %v", err)
+		case src.Err == nil && typeErr == nil && strings.Contains(err.Error(), "the format w here"):
+			// The type checker only lets the format be where the translation can have it.
+			t.Fatalf("Build translation of a valid file: %v", err)
 		}
 
 		r, err = src.Translate(transpile.Editor, nil)

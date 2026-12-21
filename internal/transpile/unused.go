@@ -3,6 +3,7 @@ package transpile
 import (
 	"go/parser"
 	"go/token"
+	"slices"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -20,7 +21,9 @@ import (
 //	import _ "example.com/shapes"
 //
 // So is package errors when its New is only in the calls that become calls of
-// fmt.Errorf: see formatCall. An exported translation does without it.
+// fmt.Errorf, and a dot import whose functions are only in calls that become
+// others: see formatCall. An exported translation does without them: errors does
+// nothing when it starts, and the other package is imported with a name too.
 
 // withoutUnused returns pieces, all the code of the file, with a "_" for the name of the
 // imports that the source uses only where the code does not, and that the code does not.
@@ -40,15 +43,36 @@ func (l *lowerer) withoutUnused(pieces code) code {
 	for _, id := range file.Unresolved {
 		used[id.Name] = true
 	}
+	var blank []*ast.ImportSpec
 	for _, spec := range l.AST.Imports {
 		if name := specs[spec]; name != nil && !isUsed(name, used) {
 			pieces = l.unnamed(pieces, spec)
-			if l.unused != nil && name.Imported().Path() == "errors" {
-				*l.unused = append(*l.unused, Import{"_", "errors"})
-			}
+			blank = append(blank, spec)
+		}
+	}
+	for _, spec := range blank {
+		if path := specs[spec].Imported().Path(); l.unused != nil && (path == "errors" || l.importsAgain(path, blank)) {
+			*l.unused = append(*l.unused, Import{"_", path})
 		}
 	}
 	return pieces
+}
+
+// importsAgain reports whether the file imports the package at path with a name, as
+// the translation has it: blank has the imports whose names are "_" now.
+func (l *lowerer) importsAgain(path string, blank []*ast.ImportSpec) bool {
+	for _, imp := range l.imports {
+		if imp.path == path {
+			return true
+		}
+	}
+	for _, spec := range l.AST.Imports {
+		imp, ok := ImportOf(spec)
+		if ok && imp.Path == path && imp.Name != "_" && !slices.Contains(blank, spec) {
+			return true
+		}
+	}
+	return false
 }
 
 // onlyDropped returns the imports that the file uses in patterns, and in the
@@ -79,7 +103,7 @@ func (l *lowerer) onlyDropped() map[*ast.ImportSpec]*types.PkgName {
 		case *ast.IsExpr:
 			patterns[n.Pattern] = true
 		case *ast.CallExpr:
-			if f, ok := l.formats[n]; ok && f.method == nil {
+			if l.dropped[n.Fun] {
 				patterns[n.Fun] = true
 			}
 		}
