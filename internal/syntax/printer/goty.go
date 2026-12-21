@@ -333,6 +333,19 @@ func (p *printer) inExpr(x *ast.InExpr, prec1, depth int) {
 	p.expr1(x.Y, prec+1, depth+1)
 }
 
+// tupleExpr prints the values of a match expression on several, or the patterns
+// for them, as the arguments of a call.
+func (p *printer) tupleExpr(x *ast.TupleExpr, depth int) {
+	if len(x.Elts) > 1 {
+		depth++
+	}
+	p.setPos(x.Lparen)
+	p.print(token.LPAREN)
+	p.exprList(x.Lparen, x.Elts, depth, commaTerm, x.Rparen, false)
+	p.setPos(x.Rparen)
+	p.print(token.RPAREN)
+}
+
 // listExpr prints the values after "in", as those of a composite literal.
 func (p *printer) listExpr(x *ast.ListExpr) {
 	p.level++

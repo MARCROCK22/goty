@@ -556,9 +556,15 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 
 	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
 	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
-	x.X = p.parseRhs()
+	if p.tok == token.LPAREN && p.look().tuple() {
+		x.X = p.parseTuple()
+	} else {
+		x.X = p.parseRhs()
+	}
 	if p.tok != token.LBRACE {
-		if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
+		if _, ok := x.X.(*ast.TupleExpr); ok {
+			p.errorExpected(p.pos, "'{' after the values to match")
+		} else if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
 			p.badName(x.Match, "match") // a call, as in Go
 		} else {
 			p.errorExpected(p.pos, "'{' after the value to match")
@@ -578,6 +584,32 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 	}
 	x.Rbrace = p.pos
 	p.next()
+	return x
+}
+
+// parseTuple parses the values of a match expression on several:
+//
+//	"(" Expression "," Expression { "," Expression } [ "," ] ")"
+func (p *parser) parseTuple() *ast.TupleExpr {
+	if p.trace {
+		defer un(trace(p, "Tuple"))
+	}
+
+	x := &ast.TupleExpr{Lparen: p.pos}
+	p.next()
+	p.exprLev++
+	for p.tok != token.RPAREN && p.tok != token.EOF {
+		x.Elts = append(x.Elts, p.parseRhs())
+		if !p.atComma("values to match", token.RPAREN) {
+			break
+		}
+		p.next()
+	}
+	p.exprLev--
+	x.Rparen = p.expectClosing(token.RPAREN, "values to match")
+	if len(x.Elts) == 1 {
+		p.error(x.Lparen, "a match on several values needs two at least: without the comma, it is one")
+	}
 	return x
 }
 
@@ -648,6 +680,16 @@ func (p *parser) parseArm() *ast.Arm {
 //
 // first tells whether it is the first one of its arm.
 func (p *parser) parsePattern(first bool) ast.Expr {
+	if p.tok == token.LPAREN && p.look().tuple() {
+		t := p.parseTuplePattern()
+		if len(t.Elts) == 1 {
+			if v, ok := t.Elts[0].(*ast.PatternVar); ok {
+				return &ast.ParenExpr{Lparen: t.Lparen, X: v, Rparen: t.Rparen} // (x int,)
+			}
+			p.error(t.Lparen, "a pattern for several values has two at least: without the comma, it is one")
+		}
+		return t
+	}
 	if !p.hasPatternVars(first) {
 		return p.parseExpr()
 	}
@@ -662,10 +704,7 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 	p.next()
 	vars := p.parsePatternData(true)
 	rparen := p.expectClosing(token.RPAREN, "pattern")
-	if len(vars) > 1 {
-		p.error(vars[1].Pos(), "a value can have only one variable in a pattern")
-	}
-	for _, v := range vars {
+	for _, v := range vars { // there is one at most: with a comma, they are a tuple
 		if v, ok := v.(*ast.PatternVar); ok {
 			return &ast.ParenExpr{Lparen: lparen, X: v, Rparen: rparen}
 		}
@@ -674,6 +713,22 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 		p.error(lparen, "a variant in a pattern cannot be in parentheses")
 	}
 	return &ast.BadExpr{From: lparen, To: rparen}
+}
+
+// parseTuplePattern parses the patterns for the values of a match expression on
+// several. They are as the data of a variant:
+//
+//	"(" Data { "," Data } [ "," ] ")"
+func (p *parser) parseTuplePattern() *ast.TupleExpr {
+	if p.trace {
+		defer un(trace(p, "TuplePattern"))
+	}
+
+	x := &ast.TupleExpr{Lparen: p.pos}
+	p.next()
+	x.Elts = p.parsePatternData(true)
+	x.Rparen = p.expectClosing(token.RPAREN, "patterns")
+	return x
 }
 
 // parseVariantPattern parses the name of a variant and its data.
@@ -717,6 +772,10 @@ func (p *parser) parsePatternData(products bool) []ast.Expr {
 			p.error(lparen, "a pattern in another cannot be in parentheses")
 			p.expectClosing(token.RPAREN, "pattern")
 			list = append(list, vars...)
+		case p.tok == token.LPAREN && p.look().tuple():
+			t := p.parseTuplePattern()
+			p.error(t.Lparen, "a pattern in another cannot be in parentheses")
+			list = append(list, t.Elts...)
 		case variable.variable(products) != notTyped:
 			v := &ast.PatternVar{Name: p.parseIdent()}
 			v.Type = p.parseType()
@@ -826,6 +885,32 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 	}
 	l.next()
 	return vars
+}
+
+// tuple reports whether the parentheses that the current token opens have several
+// values: a comma that is not in other parentheses, brackets or braces.
+func (l *lookahead) tuple() bool {
+	depth := 0
+	for l.tok != token.EOF {
+		switch l.tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			depth++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			if depth--; depth == 0 {
+				return false
+			}
+		case token.COMMA:
+			if depth == 1 {
+				return true
+			}
+		case token.SEMICOLON:
+			if depth == 1 {
+				return false
+			}
+		}
+		l.next()
+	}
+	return false
 }
 
 // parens goes to the token after the data in parentheses that begin at the

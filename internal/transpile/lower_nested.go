@@ -108,6 +108,7 @@ type place struct {
 	typ   types.Type // or nil
 	of    *option    // or nil
 	field string
+	elem  code // the code to read one of the values of a match on several; or nil
 }
 
 // A test is a pattern that does not have all the values, and the place of the
@@ -513,24 +514,33 @@ func (m *matcher) then(d *decision) {
 // not go back to the value for each pattern.
 func (m *matcher) at(p *place, pos token.Pos) code {
 	l := m.l
+	if p.elem != nil {
+		return m.again(p.elem, pos)
+	}
 	if p.of == nil && m.v == nil {
 		return m.x // only once: see hold
 	}
 	if p.of == nil {
-		v := m.v.repeat()
-		if l.mode == Editor {
-			return v
-		}
-		for i, c := range v {
-			if c.kind == again {
-				c.kind, c.text = generated, string(l.Src[c.start:c.end])
-			}
-			c.start, c.end = l.offset(pos), l.offset(pos)
-			v[i] = c
-		}
-		return v
+		return m.again(m.v, pos)
 	}
 	return append(p.of.name.repeat(), gen("."+p.field, l.offset(pos))...)
+}
+
+// again returns the code to read v, a variable or a name, once more at pos.
+func (m *matcher) again(v code, pos token.Pos) code {
+	l := m.l
+	v = v.repeat()
+	if l.mode == Editor {
+		return v
+	}
+	for i, c := range v {
+		if c.kind == again {
+			c.kind, c.text = generated, string(l.Src[c.start:c.end])
+		}
+		c.start, c.end = l.offset(pos), l.offset(pos)
+		v[i] = c
+	}
+	return v
 }
 
 // armIf writes an arm in if statements that test its rows. At the end of it, a

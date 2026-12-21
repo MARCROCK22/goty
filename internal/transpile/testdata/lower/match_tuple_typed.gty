@@ -1,0 +1,145 @@
+// Package p has match expressions on several values.
+package p
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+enum State { Idle, Running, Done }
+
+enum Event { Start, Stop }
+
+enum Shape {
+	Circle(r float64)
+	Rect(w, h float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T), None }
+
+// Step has constants for both values, and a variable for any other.
+func Step(state State, event Event) State {
+	return match (state, event) {
+		(State.Idle, Event.Start) => State.Running // it starts
+		// It stops.
+		(State.Running, Event.Stop) => State.Done
+		(s, _) => s
+	}
+}
+
+// Strict has no arm for any other values, so the ones of no variant panic.
+func Strict(state State, event Event) string {
+	return match (state, event) {
+		(State.Idle, _) => "idle"
+		(State.Running, Event.Start), (State.Done, Event.Start) => "start"
+		(_, Event.Stop) => "stop"
+	}
+}
+
+// Both has all the combinations of two booleans, so the last arm needs no test.
+func Both(a, b bool) int {
+	x := match (a, b) {
+		(true, true) => 1
+		(true, false), (false, true) => 2
+		(false, false) => 3
+	}
+	return x
+}
+
+// Shapes has variants with data.
+func Shapes(s Shape, scale bool) float64 {
+	return match (s, scale) {
+		(Shape.Circle(r), true) => 2 * r
+		(Shape.Circle(r float64), false) => r
+		(Shape.Rect(w, h), _) if w > h => w
+		(Shape.Rect(_, h), _) => h
+		(Shape.Empty, _) => 0
+	}
+}
+
+// Nested has a variant in another.
+func Nested(o Option[Shape], n int) string {
+	return match (o, n) {
+		(Option.Some(Shape.Circle(r)), 0) => fmt.Sprint(r)
+		(Option.Some(Shape.Empty), _), (Option.None, 1) => "nothing"
+		(Option.Some(s), m) if m > 1 => fmt.Sprint(s, m)
+		_ => "other"
+	}
+}
+
+func next(n *int) int {
+	*n++
+	return *n
+}
+
+// Calls has values that run code, which are in variables, in their order.
+func Calls() string {
+	n := 0
+	return match (next(&n), next(&n), strings.ToUpper("x")) {
+		(1, 2, s) => "in order " + s
+		(a, b, _) if a > b => "reversed"
+		_ => "other"
+	}
+}
+
+// Unused has a value that no arm reads.
+func Unused(state State, d time.Duration) int {
+	return match (state, d.Seconds()) {
+		(State.Idle, _) => 1
+		_ => 2
+	}
+}
+
+// Types has the type of a variable of a package.
+func Types(d time.Duration, ok bool) time.Duration {
+	return match (d, ok) {
+		(x time.Duration, true) => x
+		_ => 0
+	}
+}
+
+// Blocks has arms that are blocks, with their values.
+func Blocks(state State, n int) int {
+	return match (state, n) {
+		(State.Idle, 0) => {
+			fmt.Println("idle")
+			return 1
+		}
+		(State.Running, m) => {
+			if m > 10 {
+				return m
+			}
+			return 2
+		}
+		_ => 3
+	}
+}
+
+// Loop has a match that is a statement, with break and continue.
+func Loop(states []State, events []Event) int {
+	total := 0
+	for i, s := range states {
+		match (s, events[i]) {
+			(State.Done, _) => { break }
+			(State.Idle, Event.Stop) => { continue }
+			(State.Running, e) => {
+				total += int(e)
+			}
+			_ => {
+				total++
+			}
+		}
+	}
+	return total
+}
+
+// Guards has guards with a pattern after is.
+func Guards(o Option[int], state State) int {
+	return match (state, o) {
+		(State.Idle, _) if o is Option.Some(n) && n > 1 => n
+		(State.Running, Option.Some(n)) => n
+		_ => 0
+	}
+}

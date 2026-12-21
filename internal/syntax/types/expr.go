@@ -1196,6 +1196,10 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 			goto Error
 		}
 
+	case *ast.TupleExpr: // goty: the parser has them only after match and in the patterns for them
+		check.error(e, InvalidSyntaxTree, "several values in parentheses are only for a match")
+		goto Error
+
 	case *ast.CallExpr:
 		return check.callExpr(x, e)
 

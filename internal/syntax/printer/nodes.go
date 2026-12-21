@@ -920,6 +920,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.ListExpr: // goty:
 		p.listExpr(x)
 
+	case *ast.TupleExpr: // goty:
+		p.tupleExpr(x, depth)
+
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {
 			// don't print parentheses around an already parenthesized expression

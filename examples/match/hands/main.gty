@@ -1,0 +1,51 @@
+// Hands plays rock, paper, scissors: a match on the hands of both players at once.
+package main
+
+import "fmt"
+
+enum Hand int { Rock, Paper, Scissors }
+
+func (h Hand) String() string {
+	return match h { Hand.Rock => "rock", Hand.Paper => "paper", Hand.Scissors => "scissors" }
+}
+
+// Play says what happens to the one who has me.
+func Play(me, you Hand) string {
+	return match (me, you) {
+		(Hand.Rock, Hand.Scissors), (Hand.Paper, Hand.Rock), (Hand.Scissors, Hand.Paper) => "wins",
+		(a, b Hand) if a == b => "draws",
+		_                     => "loses",
+	}
+}
+
+// Score has a value for each player, and a boolean: the last arm needs no condition,
+// because two booleans have no other combinations.
+func Score(mine, yours int, extra bool) string {
+	return match (mine > yours, extra) {
+		(true, true)   => "won after extra time",
+		(true, false)  => "won",
+		(false, true)  => "lost after extra time",
+		(false, false) => "lost",
+	}
+}
+
+func main() {
+	for _, me := range []Hand{Hand.Rock, Hand.Paper, Hand.Scissors} {
+		for _, you := range []Hand{Hand.Rock, Hand.Paper, Hand.Scissors} {
+			fmt.Println(me, Play(me, you), "against", you)
+		}
+	}
+	fmt.Println(Score(3, 2, true), "and", Score(0, 1, false))
+}
+
+// Output:
+// rock draws against rock
+// rock loses against paper
+// rock wins against scissors
+// paper wins against rock
+// paper draws against paper
+// paper loses against scissors
+// scissors loses against rock
+// scissors wins against paper
+// scissors draws against scissors
+// won after extra time and lost

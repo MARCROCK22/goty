@@ -130,6 +130,16 @@ goty's own syntax, so far:
 	}
   ```
 
+  It can look at several values at once too, with a pattern for each one:
+
+  ```go
+	next := match (state, event) {
+		(State.Idle, Event.Start)   => State.Running,
+		(State.Running, Event.Stop) => State.Idle,
+		(s State, _)                => s,
+	}
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go

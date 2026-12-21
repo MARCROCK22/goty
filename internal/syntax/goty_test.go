@@ -212,7 +212,7 @@ func TestParseMatch(t *testing.T) {
 
 		// Line 1 is before the expression.
 		{src: `match s`, err: "2:8: expected '{' after the value to match, found newline"},
-		{src: `match (a, b)`, err: "2:9: expected ')', found ','"},
+		{src: `match (a, b)`, err: "2:13: expected '{' after the values to match, found newline"},
 		{src: `match *p`, err: "2:9: expected '{' after the value to match, found newline"},
 		{src: `match { _ => 1 }`, err: "2:7: expected operand, found '{'"},
 		{src: `func() { if match { } }`, err: "2:13: match is a keyword of goty, so it cannot be a name"},
@@ -235,7 +235,26 @@ func TestParseMatch(t *testing.T) {
 		{src: `match s { Some((1), (a)) => 1 }`},
 		{src: `match s { Some(Circle(r float64)), Rect(1, x int) => 1 }`},
 		{src: `match s { Some(Circle(1), T{2}, a.B[int](-x), _), None => 1; Some(Some(Some(x => 1))) => 2 }`},
-		{src: `match s { (a, b int) => 1 }`, err: "2:15: a value can have only one variable in a pattern"},
+
+		// Several values.
+		{src: `match (a, b) { (1, 2) => x; (_, c int) if c > 0 => y; _ => z }`},
+		{src: `match (a, b,) { (1, 2,), (3, 4) => x }`},
+		{src: "match (a, b) {\n(1, 2) => x\n(x, y int) => { return x }\n}"},
+		{src: "match (\n\ta,\n\tb,\n) {\n\t(\n\t\t1,\n\t\t2,\n\t) => x,\n}"},
+		{src: `match (f(x, y), [2]int{1, 2}[0], T{1}, (a)) { (A.B(r float64), 1, _, _), (_, _, T{2}, x) => x }`},
+		{src: `match (a, b) { (Some(Circle(r float64)), None) => r; (Some(_), _), (None, Some(_)) => 0 }`},
+		{src: `match (match a { _ => 1 }, if c { 2 } else { 3 }) { (1, x int) => x }`},
+		{src: `match s { (a, b int) => 1 }`}, // the checker says that s is one value
+		{src: `match (a,) { _ => 1 }`, err: "2:7: a match on several values needs two at least: without the comma, it is one"},
+		{src: `match (a, (b, c)) { _ => 1 }`, err: "2:13: expected ')', found ','"},
+		{src: `match (a, b) { (a,) => 1 }`, err: "2:16: a pattern for several values has two at least: without the comma, it is one"},
+		{src: `match a { (0,) => 1 }`, err: "2:11: a pattern for several values has two at least: without the comma, it is one"},
+		{src: `match a { (x int,) => 1; (_,) => 2 }`, err: "2:26: a pattern for several values has two at least: without the comma, it is one"},
+		{src: `match (a, b) { ((1, 2), 3) => 1 }`, err: "2:17: a pattern in another cannot be in parentheses"},
+		{src: `match s { Some((1, x int)) => 1 }`, err: "2:16: a pattern in another cannot be in parentheses"},
+		{src: `match (a, b) { (1, 2 => x }`, err: "2:22: expected ')', found '=>'"},
+		{src: `match (a, b) { (1, Circle(r float64) => x }`, err: "2:38: expected ')', found '=>'"},
+		{src: `match (a, b) { (x, y int)) => 1 }`, err: "2:26: expected '=>', found ')'"},
 		{src: `match s { Circle(r []) => 1 }`, err: "2:21: expected operand, found ']'"},
 		{src: `match s { r float64 => 1 }`, err: "2:13: expected '=>', found float64"},
 		{src: `match s { a.B(r float64) + 1 => 1 }`, err: "2:26: expected '=>', found '+'"},
@@ -654,6 +673,12 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match s {\n\tOf(\n\t\tSome( // a\n\t\t\tb B,\n\t\t),\n\t\tNone,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match s {\n\tCircle(r float64) => r,\n\tOf(\n\t\ta A, // a\n\t\tb B,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match f(x => { for { } }) { A => 1 }", "x := match f(x => {\n\tfor {\n\t}\n}) {\n\tA => 1,\n}"},
+		// Several values.
+		{"x:=match(a,b){(1,2)=>x;(_,c int)if c>0=>y}", "x := match (a, b) { (1, 2) => x, (_, c int) if c > 0 => y }"},
+		{"x := match (s, e) {\n(State.Idle, Event.Start)=>1\n(_, _)=>2}", "x := match (s, e) {\n\t(State.Idle, Event.Start) => 1,\n\t(_, _)                    => 2,\n}"},
+		{"match (a, b,) { (1,2,) => 1 }", "match (a, b) { (1, 2) => 1 }"},
+		{"match (\n\ta,\n\tb,\n) {\n\t(\n\t\t1,\n\t\t2,\n\t) => 1,\n}", ""},
+		{"match (a, f(x, y)) { (Some( r float64 ),_)=>r, (_, n  int) => n }", "match (a, f(x, y)) { (Some(r float64), _) => r, (_, n int) => n }"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}

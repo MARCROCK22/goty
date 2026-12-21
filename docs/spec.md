@@ -1501,18 +1501,27 @@ text := match reply {
 	Reply.Failed(404, _)        => "not found",
 	Reply.Failed(_, err)        => err.Error(),
 }
+
+next := match (state, event) {
+	(State.Idle, Event.Start)   => State.Running,
+	(State.Running, Event.Stop) => State.Idle,
+	(s State, _)                => s,
+}
 ```
 
 A match expression compares a value with the patterns of its arms, from the first
-to the last, and evaluates the arm of the first one that has the value.
+to the last, and evaluates the arm of the first one that has the value. It can
+also compare [several values](#several-values) at the same time.
 
 ### Syntax
 
 ```ebnf
 Operand   = /* those of Go */ | MatchExpr .
-MatchExpr = "match" Expression "{" Arm { Separator Arm } [ Separator ] "}" .
+MatchExpr = "match" ( Expression | Values ) "{" Arm { Separator Arm } [ Separator ] "}" .
+Values    = "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Expression .
+Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Patterns | Expression .
+Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
 Data      = Pattern | Name Type .
 Name      = identifier | "_" .
@@ -1637,6 +1646,31 @@ In a match that is a statement, a block has no value, and `return` is for the
 function around. In a lambda, `x => match x { E.A => { return 1 }, _ => 2 }` uses the
 match as its value if the lambda has a result.
 
+### Several values
+
+```go
+light := match (color, blinking) {
+	(Color.Red, _)         => "stop",
+	(Color.Yellow, true)   => "careful",
+	(Color.Green, false)   => "go",
+	(c Color, b bool) if b => $"broken {c}",
+	(c Color, _)           => $"unknown {c}",
+}
+```
+
+- After `match`, two or more values in parentheses, separated by commas, are compared at the
+  same time. A comma tells them from a value in parentheses: `match (x) {` has one.
+- The pattern of an arm for them is as many patterns in parentheses, one for each value, in
+  order: any of the patterns of a match, with the types of their variables as the data of a
+  variant have them, so that `(w, h float64)` is for both. `_` alone is for any values. A
+  name alone is an error: there is no value with all of them.
+- The values are evaluated once, from left to right, before the patterns.
+- goty looks at the combinations of the values to know whether the match is exhaustive, as it
+  does with the data of a variant: after `(Color.Red, _)` and `(Color.Yellow, true)`, what is
+  missing is `(Color.Yellow, false)` and `(Color.Green, _)`. A combination that no arm has when
+  the program runs panics with all the values: `goty: match does not cover (Color(7), true)`.
+- [`is`](#is) has one value, so it cannot have them.
+
 ### Translation
 
 ```go
@@ -1747,6 +1781,34 @@ default:
   statement that a `break` would leave. If there is a `?` in it, the function literal
   has an error as its second result, which the function around returns.
 
+Several values are in variables in the header of the `switch`, but for those that are names
+of variables, when nothing can change them before the arms read them. Each pattern is a
+condition on each one of them, and those of its data are as above:
+
+```go
+next := match (state, event) {
+	(State.Idle, Event.Start)   => State.Running,
+	(State.Running, Event.Stop) => State.Idle,
+	(s State, _)                => s,
+}
+```
+```go
+var next State
+switch {
+case state == StateIdle && event == EventStart:
+	next = StateRunning
+case state == StateRunning && event == EventStop:
+	next = StateIdle
+default:
+	s := state
+	next = s
+}
+```
+
+If a pattern is a variant with data, or a guard needs statements before it, each arm is an
+`if` statement, one after the other, in the `default` of a `switch`, as for patterns in others.
+A value that no arm reads is assigned to `_`, so that it is evaluated.
+
 ### Errors
 
 Besides those of Go for what is in it:
@@ -1770,7 +1832,11 @@ Besides those of Go for what is in it:
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
 | `a pattern with variables must be the only one of its arm: x` | |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
-| `a value can have only one variable in a pattern` | `(a, b int)` |
+| `the match has 2 values, so a pattern for them is 2 in parentheses, or _` | |
+| `(a, b, c) has 3 patterns, but the match has 2 values` | |
+| `the match has one value, so a pattern for it cannot be several in parentheses` | |
+| `a match on several values needs two at least: without the comma, it is one` | `match (x,) {` |
+| `a pattern for several values has two at least: without the comma, it is one` | `(x,) =>` |
 | `a variant in a pattern cannot be in parentheses` | `(Option.Some(x))` |
 | `a pattern in another cannot be in parentheses` | `Option.Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
@@ -1792,10 +1858,11 @@ The variables of the pattern are among the local variables. A block with a value
 is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, with their
-enum, also in the data of another one. If a variant is alone, the code action "Write the enum
-before its variants" fixes all those of the file. The code action "Add the missing cases" adds
-an arm for each value that is missing, such as `Option.Some(Shape.Rect(_, _))`: an empty block
-in a statement, or a call of `panic("unimplemented")`.
+enum, also in the data of another one and in the place of each one of several values. If a
+variant is alone, the code action "Write the enum before its variants" fixes all those of the
+file. The code action "Add the missing cases" adds an arm for each value that is missing, such
+as `Option.Some(Shape.Rect(_, _))` or `(Color.Green, _)`: an empty block in a statement, or a
+call of `panic("unimplemented")`.
 
 ## `is`
 

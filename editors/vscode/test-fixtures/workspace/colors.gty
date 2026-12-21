@@ -33,6 +33,14 @@ func last(m move) user {
 	}
 }
 
+func both(a, b figure, n int) user {
+	return match (a, b, n) {
+		(figure.Point(at user), figure.Blank, 1) => at,
+		(_, g figure, count int) if count > 1    => color(g),
+		(f figure, _, _)                         => color(f),
+	}
+}
+
 func describe(u user, n int) string {
 	plain := "{n} " + $"{{n}} {u.name:q}, {n + 1:03d} of 100%"
 	return plain + $"{if n > 1 { $"in {u.name}? match it" } else { "\n" }} => {last(move.Step(figure.Point(u), n)).name}" + $`

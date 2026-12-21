@@ -42,6 +42,9 @@ type matcher struct {
 	v      code   // the code to read the value again: a variable, or nil if it has none yet
 	inCase code   // the variable of a type switch, which has the type of the case
 	and    func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	// For a match on several values.
+	tuple  *ast.TupleExpr
+	places []*place // where each value is
 }
 
 type matchArm struct {
@@ -78,6 +81,8 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 			} else if known.Kind == types.VarPattern {
 				arm.all = true
 				arm.variable = ast.PatternName(p)
+			} else if known.Kind == types.TuplePattern && l.hasAll(p) {
+				arm.all = true
 			}
 			arm.patterns = append(arm.patterns, known)
 		}
@@ -86,6 +91,12 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		}
 		guards = guards || a.Guard != nil
 		m.arms = append(m.arms, arm)
+	}
+
+	if t, ok := e.X.(*ast.TupleExpr); ok {
+		m.tuple = t
+		m.tupleMatch()
+		return
 	}
 
 	m.x = l.expr(e.X)
@@ -355,6 +366,10 @@ func typedVars(p ast.Expr) []*ast.PatternVar {
 		for _, arg := range p.Args {
 			list = append(list, typedVars(arg)...)
 		}
+	case *ast.TupleExpr:
+		for _, elt := range p.Elts {
+			list = append(list, typedVars(elt)...)
+		}
 	}
 	return list
 }
@@ -522,12 +537,19 @@ func (m *matcher) covered() bool {
 			return true
 		}
 	}
+	if m.tuple != nil {
+		return len(m.arms) > 0 && !m.testsEnum()
+	}
 	return m.enum == nil && len(m.arms) > 0
 }
 
 // panic writes the statement for a value that has no arm.
 func (m *matcher) panic(pos token.Pos) {
 	l := m.l
+	if m.tuple != nil && l.mode != Editor {
+		m.tuplePanic(pos)
+		return
+	}
 	if l.mode == Editor || m.typ == nil {
 		l.gen(l.builtin("panic", pos)+`("goty: match")`, pos)
 		return
@@ -605,6 +627,12 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 // eachEnum calls f with the enum before each variant in the pattern p, and the type
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
+	if t, ok := p.(*ast.TupleExpr); ok {
+		for _, elt := range t.Elts {
+			l.eachEnum(elt, l.types.Info.Patterns[elt], f)
+		}
+		return
+	}
 	name := p
 	if call, ok := p.(*ast.CallExpr); ok {
 		name = call.Fun

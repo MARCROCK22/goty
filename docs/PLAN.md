@@ -430,6 +430,72 @@ if id in ids { ... }                  // an element of a slice
 29. [x] **`assert` in tests** (issue #72, PR #78).
 30. [x] **`in`** (issue #73, PR #79).
 
+## Phase 5
+
+On 2026-12-20 the user chose three of seven new proposals. The way of working and
+[when a feature is done](#when-it-is-done) are those of phase 1, and each feature also has its
+highlighting and examples. Those not chosen: `guard ... else`, ranges `a..b` in `in` and `match`,
+generators with `yield`, and `goty lint`. The user also asked for Go 1.28, but only go1.28rc1
+was there, so they chose to wait for 1.28.0: then goty moves to it with its copies of the
+packages of Go, and literals without their type (`return {Host: "x"}`, new in Go 1.28) will
+need default values of fields, `@[required]` and a decision for `=> {` in an arm.
+
+### `match` on several values
+
+```go
+next := match (state, event) {
+	(State.Idle, Event.Start) => State.Running
+	(State.Running, Event.Stop) => State.Idle
+	(s, _) => s
+}
+```
+
+- Two or more values in parentheses, and in each arm as many patterns, also in parentheses,
+  with the types of their variables as the data of a variant have them: `(w, h float64)`.
+  `_` alone is for any values.
+- The values are evaluated once, from left to right. goty looks at the combinations to know
+  whether the match is exhaustive, as it does with the data of variants.
+
+### `match` on errors
+
+```go
+msg := match err {
+	nil => "ok"
+	ErrNotFound => "not found"
+	(e *ValidationError) => $"bad field: {e.Field}"
+	_ => err.Error()
+}
+```
+
+- Where the value has type `error`, a variable, such as `ErrNotFound`, `io.EOF` or `(errClosed)`
+  in parentheses, is compared with `errors.Is`, and a variable with another type, as in
+  `(e *ValidationError)`, asks `errors.As`. Both see the errors that others wrap.
+
+### `?` with a function
+
+```go
+data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}
+```
+
+- After the `?` of a call, a function instead of a string: it takes the error and gives the
+  one that is returned. It runs only if there is an error.
+
+### `in` with values of Go only
+
+```go
+if role in []string{"admin", "owner"} { ... } // slices.Contains([]string{"admin", "owner"}, role)
+```
+
+- The user asked for it while phase 5 was being done: nothing magic after `in`, which has at its
+  right what is valid Go. The list `["admin", "owner"]`, which is not a value in Go, goes away.
+
+### Milestones of phase 5
+
+31. [ ] **`match` on several values** (issue #91).
+32. [ ] **`match` on errors** (issue #92).
+33. [ ] **`?` with a function** (issue #93).
+34. [ ] **`in` with values of Go only** (issue #94).
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
