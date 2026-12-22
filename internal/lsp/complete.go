@@ -478,6 +478,12 @@ func isBeforeParts(p ast.Expr, at token.Pos) bool {
 	return true
 }
 
+// isAfter reports whether at is after the closing token at end, if it is there: somebody can be
+// writing the pattern.
+func isAfter(src *transpile.Source, end token.Pos, closing byte, at token.Pos) bool {
+	return end.IsValid() && at > end && src.Src[src.File.Offset(end)] == closing
+}
+
 // enter is find for a place in p, a pattern for a value of type place.typ, or nil if there is
 // nothing there yet.
 func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
@@ -491,7 +497,7 @@ func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transp
 	switch p := p.(type) {
 	case *ast.CallExpr:
 		known := info.Info.Patterns[p]
-		if known == nil || known.Struct == nil || p.Rparen.IsValid() && at > p.Rparen {
+		if known == nil || known.Struct == nil || isAfter(src, p.Rparen, ')', at) {
 			return false
 		}
 		index, arg := itemAt(p.Args, src, at)
@@ -504,7 +510,7 @@ func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transp
 		return place.enter(arg, src, info, at)
 
 	case *ast.ListPattern:
-		if place.typ == nil || p.Rbrack.IsValid() && at > p.Rbrack {
+		if place.typ == nil || isAfter(src, p.Rbrack, ']', at) {
 			return false
 		}
 		index, elt := itemAt(p.Elts, src, at)
@@ -520,7 +526,7 @@ func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transp
 		return place.enter(elt, src, info, at)
 
 	case *ast.CompositeLit:
-		if place.typ == nil || p.Rbrace.IsValid() && at > p.Rbrace {
+		if place.typ == nil || isAfter(src, p.Rbrace, '}', at) {
 			return false
 		}
 		if _, ok := place.typ.Underlying().(*types.Struct); !ok {

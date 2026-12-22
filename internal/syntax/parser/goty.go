@@ -873,6 +873,7 @@ func (p *parser) parsePatternData(closing token.Token, products bool) (list []as
 // the arrow of the arm, a block or the next line.
 func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.Pos) {
 	isClosed := p.look().patterns()
+	lineEnds := false
 	// next goes to the next token, and reports whether there is a pattern.
 	next := func() bool {
 		if l := p.look(); !isClosed {
@@ -880,6 +881,7 @@ func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.
 				rest := p.src[p.file.Offset(p.pos)+1:] // after a "," or what opens the patterns
 				p.pos += token.Pos(1 + len(rest) - len(bytes.TrimLeft(rest, " \t")))
 				p.tok, p.lit = token.SEMICOLON, "\n"
+				lineEnds = true
 				return false
 			}
 		}
@@ -900,6 +902,9 @@ func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.
 	}
 	if p.isArrow() || !isClosed && p.tok != closing {
 		p.errorExpected(p.pos, "'"+closing.String()+"'")
+		if lineEnds {
+			return p.pos - 1 // the pattern does not have the line break
+		}
 		return p.pos
 	}
 	return p.expectClosing(closing, "pattern")
