@@ -702,7 +702,7 @@ db.QueryContext(ctx, $"""
 45. [x] **A type alone after `is`** (issue #124, PR #125).
 46. [x] **Patterns that take a text apart** (issue #126, PR #131).
 48. [x] **`??=`** (issue #128, PR #130).
-49. [x] **Texts of several lines without their indentation** (issue #129, PR #NNN).
+49. [x] **Texts of several lines without their indentation** (issue #129, PR #132).
 
 ## Out of the plan
 
