@@ -64,7 +64,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 	case *ast.InExpr:
 		return l.inExpr(e)
 	case *ast.CallExpr:
-		if l.isReordered(e) {
+		if l.isReordered(e) || l.queries[e] != nil {
 			return l.reorderedCall(e)
 		}
 		if f, ok := l.formats[e]; ok {

@@ -27,6 +27,9 @@ func (l *lowerer) stringExpr(e *ast.StringExpr) code {
 		// which is one of fmt.Errorf with the format: see formatCall.
 		l.problem(&lowerError{e.Pos(), "goty cannot translate this string with the format w here: write the call of errors.New where it is apart"})
 	}
+	if l.mode != Editor && isQuery(e) { // the code for its call has it
+		l.fail(e)
+	}
 	args := l.stringArgs(e)
 	return slices.Concat(gen(l.stdPackage("fmt", e.Pos())+".Sprintf(", l.offset(e.Pos())), args, gen(")", l.offset(e.End())))
 }
@@ -81,12 +84,8 @@ func (l *lowerer) stdPackage(path string, pos token.Pos) string {
 // stringFormat returns the code for the format of e, a literal with a verb in
 // the place of each value.
 func (l *lowerer) stringFormat(e *ast.StringExpr) code {
-	open := e.Dollar + 1
-	c := l.source(open, open+1) // its quote
-	from := open + 1
-	for _, v := range e.Values {
-		text, _ := l.formatText(e, from, v.Lbrace)
-		c = append(c, text...)
+	verbs := make([]string, len(e.Values))
+	for i, v := range e.Values {
 		verb, ok := v.Verb()
 		if !ok { // in an Editor translation
 			verb = "%v"
@@ -94,12 +93,26 @@ func (l *lowerer) stringFormat(e *ast.StringExpr) code {
 			// The call of errors.New stays, and the string is for fmt.Sprintf, as that of a message.
 			verb = verb[:len(verb)-1] + "v"
 		}
-		if from = v.Rbrace + 1; !v.Rbrace.IsValid() { // and there too
+		verbs[i] = verb
+	}
+	return l.stringLiteral(e, verbs, true)
+}
+
+// stringLiteral returns the code for e, as a literal with the text of texts in the place of each
+// value. isFormat tells whether it is a format, where a "%" is written twice.
+func (l *lowerer) stringLiteral(e *ast.StringExpr, texts []string, isFormat bool) code {
+	open := e.Dollar + 1
+	c := l.source(open, open+1) // its quote
+	from := open + 1
+	for i, v := range e.Values {
+		text, _ := l.formatText(e, from, v.Lbrace, isFormat)
+		c = append(c, text...)
+		if from = v.Rbrace + 1; !v.Rbrace.IsValid() { // in an Editor translation
 			from = e.End()
 		}
-		c = append(c, piece{kind: generated, start: l.offset(v.Lbrace), end: l.offset(from), text: verb})
+		c = append(c, piece{kind: generated, start: l.offset(v.Lbrace), end: l.offset(from), text: texts[i]})
 	}
-	text, closed := l.formatText(e, from, e.End())
+	text, closed := l.formatText(e, from, e.End(), isFormat)
 	c = append(c, text...)
 	if !closed {
 		c = append(c, gen(string(l.Src[l.offset(open)]), l.offset(e.End()))...)
@@ -129,9 +142,10 @@ func (l *lowerer) stringFormat(e *ast.StringExpr) code {
 	return code{{kind: generated, start: l.offset(open), end: l.offset(e.End()), text: format}}
 }
 
-// formatText returns the code for the text of e from from to to as part of a
-// format. closed reports whether it has the quote at the end of the string.
-func (l *lowerer) formatText(e *ast.StringExpr, from, to token.Pos) (c code, closed bool) {
+// formatText returns the code for the text of e from from to to as part of a literal, or of
+// a format if isFormat is set. closed reports whether it has the quote at the end of the
+// string.
+func (l *lowerer) formatText(e *ast.StringExpr, from, to token.Pos, isFormat bool) (c code, closed bool) {
 	if from >= to {
 		return nil, false
 	}
@@ -149,7 +163,7 @@ func (l *lowerer) formatText(e *ast.StringExpr, from, to token.Pos) (c code, clo
 		switch ch := text[i]; {
 		case ch == quote:
 			closed = true
-		case ch == '%':
+		case ch == '%' && isFormat:
 			replace(i, n, "%%")
 		case (ch == '{' || ch == '}') && i+1 < len(text) && text[i+1] == ch:
 			n = 2
@@ -160,7 +174,7 @@ func (l *lowerer) formatText(e *ast.StringExpr, from, to token.Pos) (c code, clo
 				replace(i, n, `\\`)
 				break
 			}
-			if n = len(text) - i - len(rest); value == '%' {
+			if n = len(text) - i - len(rest); value == '%' && isFormat {
 				replace(i, n, "%%")
 			}
 		}

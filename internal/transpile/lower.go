@@ -110,15 +110,17 @@ type lowerer struct {
 	elsewhere map[types.Object]bool
 	added     []string // see Result.Added
 
-	variantNames map[string]string            // see Result.Variants
-	changed      map[types.Object]bool        // see changing; nil if it is not known yet
-	shared       map[types.Object]bool        // the variables that all the iterations of a loop have; changing sets it
-	reached      map[types.Object]bool        // see callsChange; nil if it is not known yet
-	moved        ast.Expr                     // the first condition of one that moves before its statement: see asked
-	evaluated    map[ast.Expr]code            // the code for the operands of an assert that are already evaluated
-	formats      map[*ast.CallExpr]formatCall // the calls that become others: see inspectFormat
-	dropped      map[ast.Expr]bool            // the functions of those that the translation does not have
-	messages     messages                     // see inspectMessages
+	variantNames map[string]string                 // see Result.Variants
+	changed      map[types.Object]bool             // see changing; nil if it is not known yet
+	shared       map[types.Object]bool             // the variables that all the iterations of a loop have; changing sets it
+	reached      map[types.Object]bool             // see callsChange; nil if it is not known yet
+	moved        ast.Expr                          // the first condition of one that moves before its statement: see asked
+	evaluated    map[ast.Expr]code                 // the code for the operands of an assert that are already evaluated
+	formats      map[*ast.CallExpr]formatCall      // the calls that become others: see inspectFormat
+	queries      map[*ast.CallExpr]*ast.StringExpr // those with a query that has arguments: see inspectQuery
+	queryTexts   map[*ast.StringExpr]code          // the variables with the text of a query: see keepQuery
+	dropped      map[ast.Expr]bool                 // the functions of those that the translation does not have
+	messages     messages                          // see inspectMessages
 
 	// What makes the test fail in an assert, when another variable hides it: its other
 	// name, and those that the body of each function declares.
@@ -562,6 +564,7 @@ func (l *lowerer) inspect() {
 			l.needTypes()
 			l.mark(stack)
 			l.inspectFormat(stack)
+			l.inspectQuery(stack)
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
 			if n.Chain != nil && l.isNilSafe(n) {

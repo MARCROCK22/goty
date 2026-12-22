@@ -111,23 +111,25 @@ func (l *lowerer) markNamed() {
 // translation there are none: the order in which things run is the same for the
 // editor.
 func (l *lowerer) early(call *ast.CallExpr) int {
-	if l.mode == Editor || !l.isReordered(call) {
+	if l.mode == Editor {
 		return 0
 	}
-	n, last := 0, -1 // how many arguments
-	for _, arg := range l.types.Info.Arguments[call] {
-		if arg.Default != nil || !l.ordered(call.Args[arg.Index]) {
+	order := l.orderOf(call)
+	if order == nil {
+		return 0
+	}
+	list := l.operandsOf(call)
+	n, last := 0, 0
+	for _, i := range order {
+		if !l.ordered(list[i]) {
 			continue
 		}
-		if arg.Index < last {
-			n = max(n, arg.Index+1)
+		if i < last {
+			n = max(n, i+1) // with what it calls
 		}
-		last = max(last, arg.Index)
+		last = max(last, i)
 	}
-	if n == 0 {
-		return 0
-	}
-	return n + 1 // with what it calls
+	return n
 }
 
 // trailing returns the default values that go after the last argument of call.
@@ -148,12 +150,12 @@ func (l *lowerer) trailing(call *ast.CallExpr) []*types.DefaultValue {
 }
 
 // reorderedCall returns the code for call, whose arguments are not in the order of its
-// parameters.
+// parameters, or which has a query with arguments.
 func (l *lowerer) reorderedCall(call *ast.CallExpr) code {
 	if (l.closures || l.mode == reference) && l.early(call) > 0 {
 		return l.callClosure(call)
 	}
-	return l.argsInOrder(call, l.valuesAfter(operandsOf(call), l.early(call)))
+	return l.withOperands(call, l.valuesAfter(l.operandsOf(call), l.early(call)))
 }
 
 // callClosure is reorderedCall for a call that needs statements before it where there
@@ -190,7 +192,7 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 			// does the call.
 			l.gen("func() func() "+results+"{ ", call.Pos())
 			values := make([]code, 0, 1+len(call.Args))
-			for i, e := range operandsOf(call) {
+			for i, e := range l.operandsOf(call) {
 				c := l.expr(e)
 				if l.ordered(e) {
 					name := l.newName()
@@ -206,12 +208,12 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 				values = append(values, c)
 			}
 			l.gen("return func() "+results+"{ "+giveBack, call.Pos())
-			l.add(l.argsInOrder(call, values))
+			l.add(l.withOperands(call, values))
 			l.gen(" } }()()", call.End())
 			return
 		}
 		l.gen("func() "+results+"{ ", call.Pos())
-		c := l.argsInOrder(call, l.valuesAfter(operandsOf(call), l.early(call)))
+		c := l.withOperands(call, l.valuesAfter(l.operandsOf(call), l.early(call)))
 		l.gen(giveBack, call.Pos())
 		l.add(c)
 		l.gen(" }()", call.End())
@@ -222,6 +224,7 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 // parameters. values has the code for its operands. The comments of each argument go
 // with it, and the line breaks stay.
 func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
+	values = l.withQuery(call, values)
 	c := append(values[0], l.source(call.Fun.End(), call.Lparen+1)...)
 	args := l.types.Info.Arguments[call]
 	text := func(arg types.Argument) code {

@@ -317,6 +317,7 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 	}
 
 	// evaluate arguments
+	check.findQuery(call, sig) // goty:
 	args, atargs := check.genericExprList(call.Args)
 	if call.Names == nil { // goty:
 		args = check.addDefaults(call, fn, sig, args)

@@ -2,6 +2,7 @@ package ast
 
 import (
 	"go/token"
+	"strconv"
 	"strings"
 )
 
@@ -298,15 +299,63 @@ type StringValue struct {
 	Lbrace token.Pos // position of "{"
 	X      Expr      // the value; *BadExpr if it is missing
 	Colon  token.Pos // position of ":"; or token.NoPos if it has no format
-	Format string    // what is after the colon, as after the "%" of package fmt
+	Format string    // what is after the colon, as after the "%" of package fmt, or "?" or "$"
 	Rbrace token.Pos // position of "}", if any (may be missing due to syntax error)
 }
 
 // IsRaw reports whether the string is between back quotes.
 func (x *StringExpr) IsRaw() bool { return len(x.Text) > 1 && x.Text[1] == '`' }
 
+// TextBefore returns the text that x has before its value i, or after the last one if i is
+// their number, without escapes.
+func (x *StringExpr) TextBefore(i int) string {
+	from, to := x.Dollar+2, x.End()-1
+	if i > 0 {
+		if from = x.Values[i-1].Rbrace + 1; !x.Values[i-1].Rbrace.IsValid() {
+			return "" // there is a syntax error
+		}
+	}
+	if i < len(x.Values) {
+		to = x.Values[i].Lbrace
+	}
+	if from >= to {
+		return ""
+	}
+	text := x.Text[from-x.Dollar : to-x.Dollar]
+	var b strings.Builder
+	for len(text) > 0 {
+		n := 1
+		switch c := text[0]; {
+		case (c == '{' || c == '}') && len(text) > 1 && text[1] == c:
+			b.WriteByte(c)
+			n = 2
+		case c == '\\' && !x.IsRaw():
+			value, multibyte, rest, err := strconv.UnquoteChar(text, '"')
+			if err != nil { // a syntax error too
+				b.WriteByte(c)
+				break
+			}
+			if multibyte {
+				b.WriteRune(value)
+			} else {
+				b.WriteByte(byte(value))
+			}
+			n = len(text) - len(rest)
+		case c == '\r' && x.IsRaw():
+		default:
+			b.WriteByte(c)
+		}
+		text = text[n:]
+	}
+	return b.String()
+}
+
+// IsArg reports whether the value is an argument of a query of SQL, with the format "?" or
+// "$", and not a part of the text.
+func (v *StringValue) IsArg() bool { return v.Format == "?" || v.Format == "$" }
+
 // Verb returns the verb that gives the value its format in those of package fmt,
-// such as %.2f. It reports false if the format is not valid.
+// such as %.2f. It reports false if the format is not valid, or is that of an argument.
 func (v *StringValue) Verb() (verb string, ok bool) {
 	if !v.Colon.IsValid() {
 		return "%v", true
