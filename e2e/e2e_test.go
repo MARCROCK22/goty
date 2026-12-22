@@ -24,7 +24,8 @@
 //
 // A stream with neither file must be empty. Before comparing, the scenario
 // directory in the output is replaced by $WORK and, on Windows, the rest of the
-// output is changed to what it would be elsewhere: see normalizeOutput.
+// output is changed to what it would be elsewhere: see normalizeOutput. The errors
+// of several packages can come in any order: see byPackage.
 //
 // Two more kinds of archive files are not written into the directory either:
 //
@@ -42,6 +43,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -249,7 +251,7 @@ func runScenario(t *testing.T, sc *scenario) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		got := outputs[stream]
 		if want, ok := sc.want[stream]; ok {
-			if got != want {
+			if byPackage(got) != byPackage(want) {
 				t.Errorf("%s:\n--- got ---\n%s--- want ---\n%s", stream, got, want)
 				failed = true
 			}
@@ -346,6 +348,43 @@ func normalizeOutput(s, work string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(path, `\\`, `/`), `\`, `/`)
 	})
 	return strings.ReplaceAll(s, "vet.exe: ", "vet: ")
+}
+
+// byPackage sorts what go says of each package in out, which begins with "# " and
+// its path: go compiles those that do not import each other at the same time, and
+// writes first the one that ends first.
+func byPackage(out string) string {
+	var head string    // what is before the first package
+	var parts []string // one for each package
+	inHeader := false  // go vet has two lines for it: "# p" and "# [p]"
+	for line := range strings.Lines(out) {
+		isHeader := strings.HasPrefix(line, "# ")
+		switch {
+		case isHeader && !inHeader:
+			parts = append(parts, line)
+		case len(parts) == 0:
+			head += line
+		default:
+			parts[len(parts)-1] += line
+		}
+		inHeader = isHeader
+	}
+	slices.Sort(parts)
+	return head + strings.Join(parts, "")
+}
+
+func TestByPackage(t *testing.T) {
+	for _, test := range []struct{ out, want string }{
+		{"", ""},
+		{"b\na\n", "b\na\n"},
+		{"# m/a\n2\n1\n# m/b\n\t3\n", "# m/a\n2\n1\n# m/b\n\t3\n"},
+		{"go: x\n# m/b\n\t3\n# m/a\n2\n1\n", "go: x\n# m/a\n2\n1\n# m/b\n\t3\n"},
+		{"# m/b\n# [m/b]\n3\n# m/a\n# [m/a]\n1\n", "# m/a\n# [m/a]\n1\n# m/b\n# [m/b]\n3\n"},
+	} {
+		if got := byPackage(test.out); got != test.want {
+			t.Errorf("byPackage(%q) = %q, want %q", test.out, got, test.want)
+		}
+	}
 }
 
 // TestBuildThenRunBinary checks that a binary built by goty runs and that its
