@@ -2463,7 +2463,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			if g.try && g.value == nil && g.IntN(4) == 0 {
 				word = fmt.Sprintf("return %s, nil", g.int(1))
 			}
-			if len(g.label) > 0 && g.IntN(2) == 0 {
+			if len(g.label) > 0 && g.IntN(2) == 0 && !strings.HasPrefix(word, "return") {
 				word += " " + g.label[g.IntN(len(g.label))]
 			}
 			p("if %s { %s }", g.bool(2), word)

@@ -49,7 +49,10 @@ func (s *gotySession) params(name, mark string) map[string]any {
 
 // place describes a range by its text, with its line.
 func (s *gotySession) place(uri string, r textRange) string {
-	name, _ := filepath.Rel(s.dir, pathFromURI(uri))
+	name, err := filepath.Rel(s.dir, pathFromURI(uri))
+	if err != nil { // in Windows, it can be in another disk
+		name = pathFromURI(uri)
+	}
 	text := []byte(s.texts[filepath.ToSlash(name)])
 	return fmt.Sprintf("%s:%d:%s", filepath.ToSlash(name), r.Start.Line+1, text[offset(text, r.Start, utf16Enc):offset(text, r.End, utf16Enc)])
 }
