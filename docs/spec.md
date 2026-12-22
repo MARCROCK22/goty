@@ -2212,6 +2212,12 @@ Name      = identifier | "_" .
 - The data of a variant are patterns like any other, so a name in them follows the same
   rules: `Event.Key(quit)` compares with `quit` if it is a constant, and has a variable if
   there is nothing with that name or it is not a constant.
+- A type alone is not a pattern: `(_ int)` has the values of type `int`, and so does `(n int)`,
+  with a name for them. In the data of a variant, an element or a field, that is `_ int`. The name
+  of a type of the language, such as `int` or `error`, is an error there, and not a variable with
+  that name, unless something else has it in scope. Another name that begins with a lower case
+  letter is a variable, also if it is that of a type, `user`. Only after [`is`](#is) a type can be
+  alone.
 - An arm with several patterns has the values of all of them, and no variables.
 - The types of the variables are optional. They are there for who reads the code, and
   they change nothing: the type must be the one that the variable has without it, and
@@ -2465,7 +2471,7 @@ type `T`, as a type switch does, and `x` is the value with that type.
   without the parentheses: `Option.Some(n int)`, `(n int, _)`. As with errors, `(x, y int)`
   gives the type to both variables, but only the value of `y` is asked whether it has it, so
   `x` needs a type of its own: `(x any, y int)`.
-- [`is`](#is) asks it too: `v is (n int) && n > 0`.
+- [`is`](#is) asks it too: `v is (n int) && n > 0`, or `v is int`, without a name for the value.
 
 ### Translation
 
@@ -2769,6 +2775,7 @@ Besides those of Go for what is in it:
 | `V has no name here: package p does not export e` | The arm with `_` is for it. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
+| `int is a type, and a pattern for its values needs a variable or _ before it: (_ int)` | `int =>`, `*User =>`, `Option.Some(string)` |
 | `a pattern with variables must be the only one of its arm: x` | |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
 | `the match has 2 values, so a pattern for them is 2 in parentheses, or _` | |
@@ -2781,6 +2788,7 @@ Besides those of Go for what is in it:
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `a pattern in brackets is for a slice or an array, but x has type T` | |
 | `a pattern for a slice can have ... only once` | |
+| `string is a type, and what ... takes needs none: write ... alone, or with a name` | `["add", ...string]` |
 | `the pattern has 2 elements, but a has 3: its type is [3]int` | |
 | `the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a[:]` | `[first, ...rest]` |
 | `this is a pattern for T, but x has type U` | `T{A: 1}` |
@@ -2843,6 +2851,13 @@ for list is List.Node(value, next) {
 
 ready := state is State.Done || state is State.Failed
 found := find(id)? is Option.Some(user) && user.Active
+
+if v is string || v is []byte {
+	return "text"
+}
+if err is *fs.PathError {
+	return "cannot open the file"
+}
 ```
 
 `x is Shape.Circle` is true if `x`, whose type is an enum, is that variant, and
@@ -2852,23 +2867,37 @@ the code that only runs if it is true.
 If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`,
 `x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
 the variable `e`, and `x is StoreError.NotFound(_, id)`, if it finds that variant. If it is a value of [another interface](#a-value-of-an-interface), such as
-`any`, `x is (n int)` is true if it has type `int`, which `n` is. If it is a
+`any`, `x is (n int)` is true if it has type `int`, which `n` is.
+
+A type alone only asks: `x is int` is `x is (_ int)`, and `err is *fs.PathError` is
+`err is (_ *fs.PathError)`. `x` still has its type after it.
+
+If `x` is a
 [slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
 `(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields.
 
 ### Syntax
 
 ```ebnf
-IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | "(" Name Type ")" | Expression ) .
+IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | "(" Name Type ")" | Type | Expression ) .
 ```
 
 - `Variant`, `Data`, `List` and `Struct` are those of the [patterns of `match`](#patterns), with the same
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
-- For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a variable
-  with its type in parentheses, `err is (e *fs.PathError)`, or a variant of an
-  [enum of errors](#enums-of-errors), `err is StoreError.NotFound(_, id)`. There, `(e *T)` is
-  always that, and not a product. For a value of another interface, there is a variable with its type,
-  `v is (n int)`; to compare with a constant or a variant, use `==`.
+- For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a type,
+  `err is *fs.PathError`, or a variable with its type in parentheses, `err is (e *fs.PathError)`,
+  or a variant of an [enum of errors](#enums-of-errors), `err is StoreError.NotFound(_, id)`.
+  There, `(e *T)` is always that, and not a product. For a value of another interface, there is
+  a type, `v is int`, or a variable with its type, `v is (n int)`; to compare with a constant or
+  a variant, use `==`.
+- `Type` is any type of Go, without parentheses: `v is []any`, `v is map[string]int`,
+  `v is func(int) error`, `v is Option[int]`, `v is interface{ Close() error }`. What a name is,
+  such as `io.EOF` or `fs.File`, says whether it is a variable or a type.
+- After `[]` or `[n]`, a type on the same line makes it that of a slice or an array, `v is []int`.
+  Otherwise it is a [pattern for the elements](#slices-arrays-and-structs): `s is [] || c`,
+  `s is [n] && n > 1`.
+- In the header of an `if`, a `for` or a `switch`, the braces of a type are part of it, and those
+  after it begin the block: `if v is struct{ X int } {`, `if v is func() {`.
 - `is` has the precedence of a comparison: `a + b is Option.Some(1) && c` is
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
@@ -2876,7 +2905,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   [`??`](#syntax-5) goes before a comparison.
 - `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
   is an error, `is is a keyword of goty, so it cannot be a name`.
-- The variant begins on the line of `is`.
+- The variant, or the type, begins on the line of `is`.
 - After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? is Option.Some(user)`.
 - In the header of an `if`, a `for` or a `switch`, a struct after `is` needs parentheses around
@@ -2890,9 +2919,13 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
 
 - The left operand is of an enum, which has data or not, an error, a value of another interface,
   a slice, an array or a struct. It is evaluated once, before everything that is after the `is`.
-- The right one is a variant, what `errors.Is` or `errors.As` looks for in an error, a variable
-  of another type, or a pattern for some elements or fields that not all the values have. To
-  compare with anything else, such as `nil`, a constant or a variable, there is `==`.
+- The right one is a variant, what `errors.Is` or `errors.As` looks for in an error, another
+  type, alone or with a variable, or a pattern for some elements or fields that not all the values
+  have. To compare with anything else, such as `nil`, a constant or a variable, there is `==`.
+- A type has the same rules alone as with a variable: the value must be one that can have it, and
+  a type for an error, an interface or one that implements `error`. A type that all the values
+  have, `v is any` for an `any`, is an error. For a value of an enum, a variant has to come after
+  `is`, and not a type.
 - The result is an untyped boolean, as that of a comparison. It is not a constant.
 - A value that is not one of the variants, as `Level(7)` or a `nil` `Shape` can be, is none
   of them: the result is false, and nothing panics.
@@ -2983,13 +3016,15 @@ for {
 - In any other place, the value is in a variable: `_, tmp1 := shape.(ShapeCircle)`, or one
   that such `if` statements store it in. It moves out of its statement as
   [any other expression of goty](#order) does.
-- For an error, `err is io.EOF` is `errors.Is(err, io.EOF)`, and `err is (_ *fs.PathError)`
+- A type alone is as one with `_`.
+- For an error, `err is io.EOF` is `errors.Is(err, io.EOF)`, and `err is *fs.PathError`
   is `errors.As(err, new(*fs.PathError))`. With a variable, the variable is in the header of
   the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`. So it is for the
   variants of an enum of errors: `errors.Is(err, StoreErrorClosed{})`,
   `errors.As(err, new(StoreErrorNotFound))` and `if tmp1 := (StoreErrorNotFound{}); errors.As(err, &tmp1) {`.
-- For a value of another interface, `v is (n int)` is a type assertion: `_, tmp1 := v.(int)`,
-  or `if n, tmp1 := v.(int); tmp1 {` with the variable.
+- For a value of another interface, `v is int` is a type assertion: `_, tmp1 := v.(int)`,
+  or `if _, ok := v.(int); ok {`. With a variable, `v is (n int)`, it is
+  `if n, ok := v.(int); ok {`.
 - For a slice, an array or a struct, it is a condition on its elements and its fields, and the
   variables are declared where it holds:
 
@@ -3021,14 +3056,17 @@ Besides those of Go for what is in it, and those of the
 | `a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})` | In the header of a statement. |
 | `[...] takes any value, so there is nothing to ask` | Also `Order{}` and `Order{ID: id}`. |
 | `a variant of E must come after is: to compare with nil, use ==` | |
+| `a variant of E must come after is, and int is a type` | |
+| `a type after is has no parentheses: v is int` | `v is (int)` |
+| `v has type any, so there is nothing to ask` | `v is any` |
 | `an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==` | |
-| `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or a variable of the type that errors.As looks for, as in (e *T)` | |
+| `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or the type that errors.As looks for, as in *T or (e *T)` | |
 | `an error, or the type that errors.As looks for, must come after is: any value is _` | `err is _` |
-| `(e error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)` | The type is that of the value. |
+| `(e error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or another type, which errors.As looks for, as in *T or (e *T)` | The type is that of the value. |
 | `a variant of E must come after is: (x E) takes any value` | |
-| `a variable of another type than any must come after is, as in (x T): to compare with nil, use ==` | |
-| `a variable of another type than any must come after is, as in (v T): v is a name for any value` | |
-| `a variable of another type than any must come after is: (x any) takes any value` | The type is that of the value. |
+| `another type than any must come after is, as in T or (x T): to compare with nil, use ==` | |
+| `another type than any must come after is, as in T or (v T): v is a name for any value` | |
+| `another type than any must come after is: (x any) takes any value` | The type is that of the value. |
 | `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, call errors.Is(err, f())` | |
 | `V needs its enum: E.V`, `E needs its package: p.E` | |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
@@ -3045,7 +3083,8 @@ A step goes from the condition to the block that runs, as in Go. The variables o
 are among the local variables there.
 
 In the editor, completion offers the variants of the enum after `is`, and those of the data
-in their place, with variables for what they have.
+in their place, with variables for what they have. For a value of an interface, it offers types.
+The code action "Write (_ int)" is for the name of a type that is alone in another pattern.
 
 ## `in`
 

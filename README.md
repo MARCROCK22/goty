@@ -245,7 +245,8 @@ goty's own syntax, so far:
 	// an error: *recorder does not implement http.Flusher (missing method Flush)
   ```
 
-- **`is`**, to ask whether a value is one variant, with the names of its data where it is:
+- **`is`**, to ask whether a value is one variant, with the names of its data where it is, or
+  whether it has a type, in an `any` or inside an error:
 
   ```go
 	if shape is Shape.Circle(r) && r > 10 {
@@ -253,6 +254,8 @@ goty's own syntax, so far:
 	}
 	for list is List.Node(value, next) { ... }
 	ready := state is State.Done || state is State.Failed
+	text := v is string || v is []byte
+	if err is *fs.PathError { ... } // errors.As
   ```
 
 - **`in`**, to ask whether a value is a key of a map, or an element of a slice or an array:
@@ -309,7 +312,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [80 small programs](examples/README.md) that show each feature, in
+There are [81 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

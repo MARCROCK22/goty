@@ -146,6 +146,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [list](is/list/main.gty): loops that go on while a value is a variant.
 - [precedence](is/precedence/main.gty): a parser of arithmetic, which asks what the next
   token is.
+- [types](is/types/main.gty): the types of what `encoding/json` decodes, and that of an error,
+  without a name for the value.
 
 ## `in`
 
