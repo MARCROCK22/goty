@@ -748,8 +748,8 @@ func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Exp
 // know them.
 func (l *lowerer) enumArgs(enum ast.Expr, typ types.Type) (args string, ok bool) {
 	t := l.types.Info.TypeOf(enum)
-	if t == nil {
-		return "", false // it lacks its package
+	if t == nil || !isType(enum) {
+		return "", false // it lacks its package, or it has a syntax that Go does not take there
 	}
 	if !isGeneric(t) {
 		return "", true
