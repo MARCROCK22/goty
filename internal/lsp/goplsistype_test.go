@@ -31,7 +31,8 @@ func kind(v any, err error) string {
 	if err is *fs.PathError {
 		return "path"
 	}
-	return fmt.Sprint(v is int)
+	ok := v is int || v is bool
+	return fmt.Sprint(v is int) + fmt.Sprint(ok)
 }
 
 func big(s Shape) bool { return s is *Circle && s.Area() > 1 }
@@ -60,6 +61,7 @@ func TestGoplsIsType(t *testing.T) {
 		{"err is *fs.Path|Error", "```go\ntype PathError struct", ""},
 		{"s is *Cir|cle", "```go\ntype Circle struct", "x.gty:11:Circle"},
 		{"(v is in|t)", "```go\ntype int int", ""},
+		{"ok := |v is int", "```go\nvar v any", ""}, // and not what the translation has there
 	} {
 		if got := s.hover(name, c.mark); !strings.HasPrefix(got, c.hover) || strings.Contains(got, "gotyTmp") {
 			t.Errorf("hover at %s: %q, want %q", c.mark, got, c.hover)
@@ -70,7 +72,7 @@ func TestGoplsIsType(t *testing.T) {
 	}
 	params := s.params(name, "type Cir|cle struct")
 	params["context"] = map[string]any{"includeDeclaration": false}
-	if got, want := s.places("textDocument/references", params), []string{"x.gty:13:Circle", "x.gty:18:Circle", "x.gty:20:Circle", "x.gty:29:Circle", "x.gty:32:Circle"}; !slices.Equal(got, want) {
+	if got, want := s.places("textDocument/references", params), []string{"x.gty:13:Circle", "x.gty:18:Circle", "x.gty:20:Circle", "x.gty:30:Circle", "x.gty:33:Circle"}; !slices.Equal(got, want) {
 		t.Errorf("references: %q", got)
 	}
 	if got := s.rename(name, "s is *Cir|cle", "Disc"); len(got) != 6 {
@@ -100,6 +102,8 @@ func TestGoplsIsType(t *testing.T) {
 		{"s is *Circle", "s is *C", "s is *C|", []string{"Circle"}},
 		{"v is *strings.Builder {", "v is *strings. {", "v is *strings.| {", []string{"Builder"}},
 		{"v is *strings.Builder {", "v is  {", "v is | {", []string{"Circle", "Shape"}},
+		{"v is *strings.Builder {", "v is * {", "v is *| {", []string{"Circle", "Shape"}},
+		{"(v is int)", "(v is []*)", "(v is []*|)", []string{"Circle", "Shape"}},
 	} {
 		s.edit(name, c.before, c.after)
 		items := s.complete(name, c.at)
@@ -115,14 +119,14 @@ func TestGoplsIsType(t *testing.T) {
 
 	// Errors, once each.
 	s.edit(name, "(v is int)", "(v is (int))")
-	s.wait(name, "x.gty:26:(int): a type after is has no parentheses: v is int")
+	s.wait(name, "x.gty:27:(int): a type after is has no parentheses: v is int")
 	s.edit(name, "(v is (int))", "(v is any)")
-	s.wait(name, "x.gty:26:any: v has type any, so there is nothing to ask")
+	s.wait(name, "x.gty:27:any: v has type any, so there is nothing to ask")
 	s.edit(name, "(v is any)", "(v is int)")
 	s.edit(name, "s is *Circle", "s is Circle")
-	s.wait(name, "x.gty:29:Circle: s cannot have type Circle, which does not implement Shape (method Area has pointer receiver)")
+	s.wait(name, "x.gty:30:Circle: s cannot have type Circle, which does not implement Shape (method Area has pointer receiver)")
 	s.edit(name, "s is Circle", "s is *Nope")
-	s.wait(name, "x.gty:29:Nope: undefined: Nope")
+	s.wait(name, "x.gty:30:Nope: undefined: Nope")
 	s.edit(name, "s is *Nope", "s is *Circle")
 	s.wait(name)
 	s.stop(served)
@@ -135,6 +139,8 @@ type User struct {
 	Data any
 }
 
+enum Opt { Some(v any), None }
+
 func kind(v any) int {
 	return match v {
 		int => 1
@@ -146,7 +152,9 @@ func kind(v any) int {
 
 func data(u User) bool { return u is User{Data: []byte} }
 
-func main() { println(kind(1), data(User{})) }
+func some(o Opt, list []any) bool { return o is Opt.Some((int)) || list is [( (*User) ), ...] }
+
+func main() { println(kind(1), data(User{}), some(Opt.None, nil)) }
 `
 
 // TestGoplsTypeNames checks the actions that write "_" before a type that is a pattern.
@@ -158,16 +166,20 @@ func TestGoplsTypeNames(t *testing.T) {
 		return typ + " is a type, and a pattern for its values needs a variable or _ before it: " + advice
 	}
 	s.wait(name,
-		"x.gty:10:int: "+message("int", "(_ int)"),
-		"x.gty:11:*User: "+message("*User", "(_ *User)"),
-		"x.gty:12:(string): "+message("string", "(_ string)"),
-		"x.gty:17:[]byte: "+message("[]byte", "_ []byte"))
+		"x.gty:12:int: "+message("int", "(_ int)"),
+		"x.gty:13:*User: "+message("*User", "(_ *User)"),
+		"x.gty:14:(string): "+message("string", "(_ string)"),
+		"x.gty:19:[]byte: "+message("[]byte", "_ []byte"),
+		"x.gty:21:(int): "+message("int", "_ int"),
+		"x.gty:21:( (*User) ): "+message("*User", "_ *User"))
 	want := typeNamesSource
 	for _, c := range []struct{ start, end, typ, advice, old, new string }{
 		{"\t|int =>", "\tint| =>", "int", "(_ int)", "\tint =>", "\t(_ int) =>"},
 		{"\t|*User =>", "\t*User| =>", "*User", "(_ *User)", "\t*User =>", "\t(_ *User) =>"},
 		{"\t|(string) =>", "\t(string)| =>", "string", "(_ string)", "\t(string) =>", "\t(_ string) =>"},
 		{"Data: |[]byte", "Data: []byte|", "[]byte", "_ []byte", "Data: []byte", "Data: _ []byte"},
+		{"Some(|(int))", "Some((int)|)", "int", "_ int", "Some((int))", "Some(_ int)"},
+		{"[|( (*User) )", "[( (*User) )|", "*User", "_ *User", "[( (*User) )", "[_ *User"},
 	} {
 		title := "Write " + c.advice
 		diag := map[string]any{"range": textRange{s.at(name, c.start), s.at(name, c.end)}, "code": "InvalidPattern", "source": "compiler", "message": message(c.typ, c.advice)}

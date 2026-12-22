@@ -152,8 +152,32 @@ func (m *matcher) typeOf(p ast.Expr) code {
 	c := m.l.expr(t)
 	if _, isBad := t.(*ast.BadExpr); isBad { // gopls would offer methods, and not types, after "v.("
 		c = slices.Concat(gen("(", m.l.offset(t.Pos())), c, gen(")", m.l.offset(t.End())))
+	} else if missing := element(t); missing != nil {
+		c = append(c, m.l.rest(missing)...)
 	}
 	return c
+}
+
+// element returns the last type in t, that of the elements of its elements, and so on, or nil if
+// it is not of a type with elements.
+func element(t ast.Expr) ast.Expr {
+	var elem ast.Expr
+	switch t := t.(type) {
+	case *ast.StarExpr:
+		elem = t.X
+	case *ast.ArrayType:
+		elem = t.Elt
+	case *ast.MapType:
+		elem = t.Value
+	case *ast.ChanType:
+		elem = t.Value
+	default:
+		return nil
+	}
+	if last := element(elem); last != nil {
+		return last
+	}
+	return elem
 }
 
 // typeIf writes the header of an if statement up to the condition that the value has the

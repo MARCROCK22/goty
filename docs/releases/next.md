@@ -31,3 +31,9 @@
   It is `(n int) =>`, or `(_ int) =>` without the value, and in another pattern `_ int`, as in
   `Option.Some(_ string)`. The code action "Write (_ int)" of the editor does the second. A name
   of your own, as `user =>`, is still a variable, also if there is a type with that name.
+
+## What is fixed
+
+- The type of a variable in a pattern can be in parentheses: `(_ [](int))`.
+- In the editor, a condition with an error after `is` and an `else` no longer leaves the rest of the
+  file without help, and the name in `ok := v is ...`, or the value after it, has its information.

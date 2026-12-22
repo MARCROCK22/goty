@@ -331,7 +331,10 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	p.isBadName()
 	switch variant := p.look(); {
 	case p.look().typeAfterIs():
+		around := p.afterIs
+		p.afterIs = true
 		e.Pattern = p.parseType()
+		p.afterIs = around
 	case p.tok == token.LBRACK:
 		e.Pattern = p.parseListPattern()
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
@@ -353,8 +356,8 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 }
 
 // typeAfterIs reports whether a type that is not only a name begins at the current token,
-// which is after "is". []T and [n]T begin as the pattern of a slice, and are a type if there is
-// another one after the "]", on its line.
+// which is after "is", or where another pattern begins. []T and [n]T begin as the pattern of a
+// slice, and are a type if there is another one after the "]", on its line.
 func (l *lookahead) typeAfterIs() bool {
 	switch l.tok {
 	case token.LBRACK:
@@ -796,6 +799,9 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 		return t
 	}
 	if p.tok == token.LBRACK {
+		if p.look().typeAfterIs() { // an error, which the type checker says how to write
+			return p.parseType()
+		}
 		return p.parseListPattern()
 	}
 	if !p.hasPatternVars(first) {
@@ -1231,7 +1237,7 @@ func (l *lookahead) variable(products bool) patternVars {
 	blank := l.lit == "_"
 	l.next()
 	first := l.tok
-	if after := *l; first == token.LPAREN || first == token.LBRACK && after.group() && (after.tok == token.LPAREN || after.tok == token.PERIOD) {
+	if after := *l; !blank && (first == token.LPAREN || first == token.LBRACK && !l.noLength() && after.group() && (after.tok == token.LPAREN || after.tok == token.PERIOD)) {
 		return notTyped // a conversion, or a variant
 	}
 	switch {
@@ -1245,6 +1251,14 @@ func (l *lookahead) variable(products bool) patternVars {
 		return maybeTyped
 	}
 	return typed
+}
+
+// noLength reports whether the brackets that the current token opens have nothing: those of
+// the type of a slice.
+func (l *lookahead) noLength() bool {
+	after := *l
+	after.next()
+	return after.tok == token.RBRACK
 }
 
 // endsDatum reports whether the current token is after one of the data of a

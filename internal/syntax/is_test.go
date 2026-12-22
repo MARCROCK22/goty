@@ -47,10 +47,13 @@ func TestParseIs(t *testing.T) {
 		{src: `match v { _ if v is []T => 1; _ if v is func() => 2; _ if v is *T => 3; _ => 4 }`},
 		{src: `f(v => v is *T, v => !(v is []T), v => v is func())`},
 		{src: "func() { a := v is []int\nb := v is func()\nc := v is *T\n_ = v is []\n(f)() }"},
+		{src: `v is (_ int) || v is (_ [](int)) || v is (_ [2](T)) || v is (_ (int)) || v is (x [](int)) && x`},
+		{src: `match v { []int => 1; [2]*T, [][]T => 2; (_ [](T)) => 3; _ => 4 }`}, // errors for the type checker
 		// These are still patterns for a slice.
 		{src: `s is [] || c`},
 		{src: `s is [a] && a > 1 || s is [] == true || s is [] in x || (s is []) is b`},
 		{src: `func() { if s is [] { }; if s is [a] { } }`},
+		{src: `match s { [] => 1; [a] => 2; [a, ...b], [] => 3 }`},
 
 		// Line 1 is before the expression.
 		{src: `s is`, err: "2:5: expected variant of an enum or type after is, found newline"},

@@ -199,6 +199,10 @@ func TestIsType(t *testing.T) {
 		{`c = l is int`, `1:10: a variant of Level must come after is, and int is a type`},
 		{`c = sh is *int || sh is Shape || sh is (int)`, `1:11: a variant of Shape must come after is, and *int is a type; 1:25: a variant of Shape must come after is, and Shape is a type; 1:40: a variant of Shape must come after is, and int is a type`},
 		{`type Circle int; c = sh is Circle`, `1:28: Circle needs its enum: Shape.Circle`},
+		{`c = a is strng || a is **strng || e is strng || e is *strng`, `1:10: undefined: strng; 1:26: undefined: strng; 1:40: undefined: strng; 1:55: undefined: strng`},
+		{`c = l is strng`, `1:10: enum Level has no variant strng`},
+		{`c = l is *Nope || a is ([]Nope)`, `1:11: undefined: Nope; 1:27: undefined: Nope; 1:24: a type after is has no parentheses: a is []Nope`},
+		{`c = e is (*me)`, `1:10: (*me) is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, call errors.Is(e, (*me))`},
 		{`c = a is int | string`, `1:10: int (type) is not an expression; 1:16: string (type) is not an expression`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+decls+"func _(me2 *MyErr) {\n//line f:1:1\n"+test.code+"\n}\n")
@@ -241,6 +245,20 @@ func TestTypeNamesInPatterns(t *testing.T) {
 		{`c = []string{s} is ["a", ...string]`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
 		{`c = user{} is user{name: string}`, needs("1:26", "string", "_ string")},
 		{`i = match a { *MyErr => 1; Shape => 2; Option[int] => 3; map[string]int => 4; func() => 5; _ => 6 }`, needs("1:15", "*MyErr", "(_ *MyErr)") + "; " + needs("1:28", "Shape", "(_ Shape)") + "; " + needs("1:40", "Option[int]", "(_ Option[int])") + "; " + needs("1:58", "map[string]int", "(_ map[string]int)") + "; " + needs("1:79", "func()", "(_ func())")},
+		{`i = match a { []int => 1; [2]*MyErr, [][]int => 2; _ => 3 }`, needs("1:15", "[]int", "(_ []int)") + "; " + needs("1:27", "[2]*MyErr", "(_ [2]*MyErr)") + "; " + needs("1:38", "[][]int", "(_ [][]int)")},
+		{`i = match a { (*MyErr) => 1; ((int)) => 2; **MyErr => 3; _ => 4 }`, needs("1:15", "*MyErr", "(_ *MyErr)") + "; " + needs("1:30", "int", "(_ int)") + "; " + needs("1:44", "**MyErr", "(_ **MyErr)")},
+		{`i = match a { *Nope => 1; _ => 2 }`, `1:16: undefined: Nope`},
+
+		// There is only one error for each, whatever the arm does with the name.
+		{`i = match a { int if int > 1 => int + int(2); string => len(string); _ => 2 }`, needs("1:15", "int", "(_ int)") + "; " + needs("1:47", "string", "(_ string)")},
+		{`i = match (a, a) { (int, int) => len([]int{int}); _ => 2 }`, needs("1:21", "int", "_ int") + "; " + needs("1:26", "int", "_ int")},
+		{`c = oi is Option.Some(int) && int > 1`, needs("1:23", "int", "_ int")},
+		{`i = match []string{s} { [...string] => len(string); _ => 1 }`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
+
+		// What a pointer has is not a type.
+		{`p := new(int); i = match i { *p => 1; _ => 2 }`, `1:30: *p is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == *p`},
+		{`p := new(string); i = match []string{s} { [*p] => 1; _ => 2 }`, `1:44: *p is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == *p`},
+		{`p := new(error); i = match e { *p => 1; _ => 2 }`, `1:32: *p is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, use a guard, as in e if errors.Is(e, *p)`},
 		{`i = match pair { Pair.Any(Strs) => 1; _ => 2 }`, needs("1:27", "Strs", "_ Strs")},
 
 		// Names of other types, or that are not of a type here, are variables.

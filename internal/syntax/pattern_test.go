@@ -83,7 +83,7 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `match x { T{a: 1, ...} => 1 }`, err: "2:19: " + fields},
 		{src: `match x { T{a: ...} => 1 }`, err: "2:16: " + fields},
 		{src: `match x { ... => 1 }`, err: "2:11: expected operand, found '...'"},
-		{src: `match x { []int{1} => 1 }`, err: "2:13: expected '=>', found int"},
+		{src: `match x { []int{1} => 1 }`, err: "2:16: expected '=>', found '{'"},
 		{src: `func() { if x is T{a: 1} { } }`, err: "2:18: " + header},
 		{src: `func() { for a && x is b.T[int]{} && c { } }`, err: "2:24: " + header},
 		{src: "match x {\n[\n1\n] => 1\n}", err: "4:2: missing ',' before newline in pattern"},

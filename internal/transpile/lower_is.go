@@ -500,7 +500,11 @@ func (l *lowerer) isOne(steps []step) bool {
 	}
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern)
-		if _, r := l.isMatcher(e); levels > 0 && !r.beginsWithIf() {
+		_, r := l.isMatcher(e)
+		if len(r.tests) == 0 { // an error: with nothing to ask, there is no if statement
+			return false
+		}
+		if levels > 0 && !r.beginsWithIf() {
 			levels++ // the length of a slice is in one before
 		}
 	}

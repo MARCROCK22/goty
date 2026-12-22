@@ -9,6 +9,8 @@ go 1.27
 package main
 
 // static int twice(int x) { return 2 * x; }
+// struct pt { int x; };
+// typedef double meters;
 import "C"
 import "fmt"
 
@@ -20,7 +22,11 @@ func main() {
 		fmt.Println("side", n)
 	}
 	fmt.Println(s is Shape.Circle(r) && r > 1, s is Shape.Side(4))
+
+	kind := (v any) => if v is C.int { "int" } else if v is C.struct_pt || v is *C.struct_pt { "struct" } else if v is C.meters { "meters" } else { "?" }
+	fmt.Println(kind(C.int(1)), kind(C.struct_pt{}), kind(&C.struct_pt{}), kind(C.meters(2)), kind(1))
 }
 -- want/stdout --
 side 4
 false true
+int struct struct meters ?

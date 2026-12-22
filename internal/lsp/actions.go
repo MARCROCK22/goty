@@ -231,17 +231,29 @@ func needsName(diag diagnostic) string {
 }
 
 // nameType returns the edits that make advice, (_ T) or _ T, of the type T, which is in src from
-// start to end and can be in parentheses.
+// start to end and can be in parentheses, which go away.
 func nameType(src []byte, start, end int, advice string) []offsetEdit {
-	switch {
-	case start >= end || end > len(src):
+	if start >= end || end > len(src) {
 		return nil
-	case src[start] == '(' && src[end-1] == ')':
-		return []offsetEdit{{start + 1, start + 1, "_ "}}
-	case strings.HasPrefix(advice, "("):
-		return []offsetEdit{{start, start, "(_ "}, {end, end, ")"}}
 	}
-	return []offsetEdit{{start, start, "_ "}}
+	from, to := start, end
+	for src[from] == '(' && src[to-1] == ')' && to-from > 2 {
+		inner := bytes.TrimSpace(src[from+1 : to-1])
+		from += 1 + bytes.Index(src[from+1:to-1], inner)
+		to = from + len(inner)
+		if from == to {
+			return nil
+		}
+	}
+	before, after := "_ ", ""
+	if strings.HasPrefix(advice, "(") {
+		before, after = "(_ ", ")"
+	}
+	edits := []offsetEdit{{start, from, before}}
+	if after != "" || to < end {
+		edits = append(edits, offsetEdit{to, end, after})
+	}
+	return edits
 }
 
 // withTypes calls f with the types of src, the source of d, when they are known,

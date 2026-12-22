@@ -638,7 +638,7 @@ if err is *fs.PathError { ... }
 
 ### Milestones of phase 7
 
-45. [ ] **A type alone after `is`** (issue #124).
+45. [x] **A type alone after `is`** (issue #124, PR #125).
 
 ## Out of the plan
 
@@ -1275,3 +1275,10 @@ if err is *fs.PathError { ... }
   `int =>` in a `match`, and `Option.Some(string)`, are now errors, which the editor fixes.
   In the editor, what is not finished after `is` is a type assertion for gopls if the value is of
   an interface, and so it offers types there and not everything that has a name.
+  The review found that the types of C (`v is C.int`) did not compile, because the package `C`
+  has them with other names; that a package used only in a type after `is` that has another error
+  was also "imported and not used"; that `int =>` had an error more for each use of `int` in its
+  arm; and that the action wrote code that is not goty for a type in parentheses. Also three that
+  were there before: `_ (T)` and `_ [](T)` were not patterns, an `else` after a condition with
+  an error in its pattern left code that gopls could not read, and there was no information for a
+  name right after `:=` with an `is` after it.

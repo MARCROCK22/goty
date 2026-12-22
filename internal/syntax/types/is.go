@@ -65,10 +65,12 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	var vals *values
 	if subject.valid && m.several(e.Pattern) {
 		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
-	} else if T := ast.Unparen(e.Pattern); check.isType(T) && !m.isVariant(T) {
+	} else if T := ast.Unparen(e.Pattern); (isStar(e.Pattern) || check.isType(T)) && !m.isVariant(T) {
 		vals = m.typeAlone(e.Pattern, subject)
 	} else if subject.valid && m.isVariable(e.Pattern, subject) {
 		switch name := e.Pattern.(*ast.Ident); {
+		case name.Name != "_" && subject.asksTypes() && check.lookup(name.Name) == nil: // a type or an error with a mistake in its name
+			check.errorf(name, UndeclaredName, "undefined: %s", name.Name)
 		case name.Name == "_" && subject.isError():
 			check.error(name, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: any value is _")
 		case subject.isError():
@@ -106,19 +108,27 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	x.val = nil
 }
 
-// isType reports whether e, what is after "is", is a type, by its syntax or by what its name
-// is.
+// isStar reports whether e is *T. Right after "is", it is always a type, and in any other
+// place it can be the value that a pointer has.
+func isStar(e ast.Expr) bool {
+	_, ok := e.(*ast.StarExpr)
+	return ok
+}
+
+// isType reports whether e, a pattern, is a type, by its syntax or by what its name is.
 func (check *Checker) isType(e ast.Expr) bool {
 	switch e := e.(type) {
-	case *ast.StarExpr, *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType, *ast.StructType:
+	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType, *ast.StructType:
 		return true
+	case *ast.StarExpr:
+		return check.isType(ast.Unparen(e.X))
 	case *ast.Ident:
 		_, isType := check.lookup(e.Name).(*TypeName)
 		return isType
 	case *ast.SelectorExpr:
 		if id, ok := e.X.(*ast.Ident); ok {
 			if pkg, ok := check.lookup(id.Name).(*PkgName); ok {
-				_, isType := pkg.imported.scope.Lookup(e.Sel.Name).(*TypeName)
+				_, isType := check.imported(pkg, e.Sel.Name).(*TypeName)
 				return isType
 			}
 		}
@@ -128,6 +138,19 @@ func (check *Checker) isType(e ast.Expr) bool {
 		return check.isType(e.X)
 	}
 	return false
+}
+
+// imported returns what name is in the package pkg, or nil.
+func (check *Checker) imported(pkg *PkgName, name string) Object {
+	if !pkg.imported.cgo {
+		return pkg.imported.scope.Lookup(name)
+	}
+	for _, prefix := range cgoPrefixes { // see selector
+		if obj := check.lookup(prefix + name); obj != nil {
+			return obj
+		}
+	}
+	return nil
 }
 
 // isVariant reports whether p is the name of a variant of the value.
@@ -140,8 +163,8 @@ func (m *matcher) isVariant(p ast.Expr) bool {
 // (_ T).
 func (m *matcher) typeAlone(p ast.Expr, x *subject) *values {
 	check := m.check
-	if !x.valid {
-		check.varType(ast.Unparen(p)) // for the names in it
+	T := check.varType(ast.Unparen(p)) // also for the packages in it, which are not unused
+	if !x.valid || !isValid(T) {
 		return nil
 	}
 	if !x.asksTypes() {
@@ -150,10 +173,6 @@ func (m *matcher) typeAlone(p ast.Expr, x *subject) *values {
 	}
 	if _, ok := p.(*ast.ParenExpr); ok {
 		check.errorf(p, InvalidPattern, "a type after is has no parentheses: %s is %s", x.expr, ast.Unparen(p))
-		return nil
-	}
-	T := check.varType(p)
-	if !isValid(T) {
 		return nil
 	}
 	if !m.asksType(x, T) {

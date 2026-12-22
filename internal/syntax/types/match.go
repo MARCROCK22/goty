@@ -743,16 +743,35 @@ func (m *matcher) types(e ast.Expr, T Type, vars []ast.Expr, typs []Type) {
 func (m *matcher) nameAlone(id *ast.Ident, x *subject, typ Type, valid bool) *values {
 	if x.valid && m.check.isPredeclaredType(id) {
 		m.needsName(id, x)
+		m.wrongVariable(id)
 		return nil
 	}
 	return m.variable(id, id, typ, valid)
 }
 
+// wrongVariable declares id, a name that cannot be that of a variable of the pattern, as one
+// that has an error, so that what uses it, as a value or as a type, has no other.
+func (m *matcher) wrongVariable(id *ast.Ident) {
+	check := m.check
+	if check.scope.Lookup(id.Name) != nil {
+		return // it is twice in the pattern
+	}
+	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, Typ[Invalid])
+	v.isType = true
+	check.usedVars[v] = true
+	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+}
+
 // isPredeclaredType reports whether id is the name of a type of the language, as int, if
-// nothing hides it.
+// nothing hides it. It still is after wrongVariable.
 func (check *Checker) isPredeclaredType(id *ast.Ident) bool {
-	obj, ok := check.lookup(id.Name).(*TypeName)
-	return ok && obj == Universe.Lookup(id.Name)
+	switch obj := check.lookup(id.Name).(type) {
+	case *TypeName:
+		return obj == Universe.Lookup(id.Name)
+	case *Var:
+		return obj.isType
+	}
+	return false
 }
 
 // needsName reports that p, a pattern for x, is a type without the name of a variable.

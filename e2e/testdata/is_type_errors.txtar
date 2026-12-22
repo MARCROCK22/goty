@@ -8,6 +8,8 @@ go 1.27
 -- m.gty --
 package m
 
+import "io/fs"
+
 type User struct{ Name string }
 
 enum Level { Debug, Info }
@@ -22,14 +24,16 @@ func ask(v any, err error, n int, l Level) {
 	_ = err is User
 	_ = n is int
 	_ = l is int
+	_ = v is (fs.File) // the package is used
 }
 
 -- want/stderr --
 # example.com/m
-./m.gty:9:11: invalid operation: v + 1 (mismatched types any and untyped int)
-./m.gty:11:11: v has type any, so there is nothing to ask
-./m.gty:12:11: a type after is has no parentheses: v is int
-./m.gty:13:12: undefined: Usr
-./m.gty:14:13: User is not an interface and does not implement error, so errors.As cannot look for it in err
-./m.gty:15:6: n (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type
-./m.gty:16:11: a variant of Level must come after is, and int is a type
+./m.gty:11:11: invalid operation: v + 1 (mismatched types any and untyped int)
+./m.gty:13:11: v has type any, so there is nothing to ask
+./m.gty:14:11: a type after is has no parentheses: v is int
+./m.gty:15:12: undefined: Usr
+./m.gty:16:13: User is not an interface and does not implement error, so errors.As cannot look for it in err
+./m.gty:17:6: n (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type
+./m.gty:18:11: a variant of Level must come after is, and int is a type
+./m.gty:19:11: a type after is has no parentheses: v is fs.File
