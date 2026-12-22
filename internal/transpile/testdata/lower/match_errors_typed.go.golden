@@ -75,20 +75,17 @@ func Same(err error) string {
 
 // Shadow has a variable with the name of the value.
 func Shadow(err error) string {
-	switch {
-	default:
-		if tmp1 := (*fs.PathError)(nil); errors.As(err, &tmp1) {
-			err := tmp1
-			return err.Path
-		}
-		if v := (valueError{}); errors.As(err, &v) {
-			return fmt.Sprint(v.n)
-		}
-		if c := *new(code); errors.As(err, &c) {
-			return string(c)
-		}
-		return "other"
+	if tmp1 := (*fs.PathError)(nil); errors.As(err, &tmp1) {
+		err := tmp1
+		return err.Path
 	}
+	if v := (valueError{}); errors.As(err, &v) {
+		return fmt.Sprint(v.n)
+	}
+	if c := *new(code); errors.As(err, &c) {
+		return string(c)
+	}
+	return "other"
 }
 
 func conditions(err error) {
@@ -133,17 +130,14 @@ func data(r Result) string {
 }
 
 func tuple(err error, n int) string {
-	switch {
-	default:
-		if errors.Is(err, io.EOF) && n == 0 {
-			return "empty"
-		}
-		if e := (*fs.PathError)(nil); errors.As(err, &e) {
-			return e.Path
-		}
-		m := n
-		return fmt.Sprint(m)
+	if errors.Is(err, io.EOF) && n == 0 {
+		return "empty"
 	}
+	if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		return e.Path
+	}
+	m := n
+	return fmt.Sprint(m)
 }
 
 func generic[T error](err error) string {

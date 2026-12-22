@@ -40,32 +40,29 @@ func same(v any) int {
 
 // Guards and constants: if statements.
 func guards(v any) string {
-	switch {
-	default:
-		if n, tmp1 := v.(int); tmp1 {
-			if n > 10 {
-				return "big"
-			}
+	if n, tmp1 := v.(int); tmp1 {
+		if n > 10 {
+			return "big"
 		}
-		if n, tmp2 := v.(int); tmp2 {
-			return fmt.Sprintf("small %v", n)
-		}
-		if v == "a" || v == "b" {
-			return "letter"
-		}
-		tmp3 := false
-		switch v.(type) {
-		case string, []byte:
-			tmp3 = true
-		}
-		if tmp3 {
-			return "text"
-		}
-		if v == nil {
-			return "nil"
-		}
-		return "other"
 	}
+	if n, tmp2 := v.(int); tmp2 {
+		return fmt.Sprintf("small %v", n)
+	}
+	if v == "a" || v == "b" {
+		return "letter"
+	}
+	tmp3 := false
+	switch v.(type) {
+	case string, []byte:
+		tmp3 = true
+	}
+	if tmp3 {
+		return "text"
+	}
+	if v == nil {
+		return "nil"
+	}
+	return "other"
 }
 
 // An interface that is not any.

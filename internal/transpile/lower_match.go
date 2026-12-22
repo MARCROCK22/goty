@@ -1,7 +1,9 @@
 package transpile
 
 import (
+	"bytes"
 	"go/token"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,11 +47,13 @@ type matcher struct {
 	// that take the values of a type; or nil.
 	typeName *ast.Ident
 	and      func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	header   code   // what the header of the first one has before its condition; or nil
 	// The variables for errors.As of the arms, in the header of the statement.
 	targets map[*matchArm]code
 	// For a match on several values.
 	tuple  *ast.TupleExpr
-	places []*place // where each value is
+	places []*place // where each value is, also for one whose parts have patterns
+	enums  bool     // some pattern for them tests an enum
 }
 
 type matchArm struct {
@@ -86,7 +90,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 			} else if known.Kind == types.VarPattern {
 				arm.all = true
 				arm.variable = ast.PatternName(p)
-			} else if known.Kind == types.TuplePattern && l.hasAll(p) {
+			} else if l.hasAll(p) {
 				arm.all = true
 			}
 			arm.patterns = append(arm.patterns, known)
@@ -100,6 +104,10 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 
 	if t, ok := e.X.(*ast.TupleExpr); ok {
 		m.tuple = t
+		m.tupleMatch()
+		return
+	}
+	if m.hasParts() {
 		m.tupleMatch()
 		return
 	}
@@ -361,21 +369,35 @@ func (m *matcher) expr(p ast.Expr) code {
 // without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
 func (m *matcher) withoutTypes(p ast.Expr) code {
 	l := m.l
-	if typedVars(p) == nil && !hasTuple(p) {
+	if !hasPatterns(p) {
 		return l.expr(p)
 	}
 	switch p := p.(type) {
-	case *ast.TupleExpr: // an error: patterns for several values where there is one
+	case *ast.TupleExpr, *ast.ListPattern: // an error: patterns for something else
 		c := gen("[]"+l.builtin("any", p.Pos())+"{", l.offset(p.Pos()))
-		for i, elt := range p.Elts {
-			if i > 0 {
-				c = append(c, gen(", ", l.offset(elt.Pos()))...)
-			}
+		for _, elt := range ast.PatternParts(p) {
 			c = append(c, m.withoutTypes(elt)...)
+			c = append(c, gen(", ", l.offset(elt.End()))...)
 		}
 		return append(c, gen("}", l.offset(p.End()))...)
 	case *ast.PatternVar:
 		return l.source(p.Name.Pos(), p.Name.End())
+	case *ast.RestPattern:
+		if p.Name == nil {
+			return gen(l.builtin("nil", p.Pos()), l.offset(p.Pos()))
+		}
+		return l.source(p.Name.Pos(), p.Name.End())
+	case *ast.CompositeLit:
+		c := l.source(p.Pos(), p.Lbrace+1)
+		for _, elt := range p.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				c = append(c, l.source(kv.Pos(), kv.Value.Pos())...)
+				elt = kv.Value
+			}
+			c = append(c, m.withoutTypes(elt)...)
+			c = append(c, gen(", ", l.offset(elt.End()))...)
+		}
+		return append(c, gen("}", l.offset(p.End()))...)
 	case *ast.ParenExpr:
 		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), l.source(p.X.End(), p.End()))
 	case *ast.CallExpr:
@@ -387,38 +409,21 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		}
 		return append(c, l.source(from, p.End())...)
 	}
-	return l.expr(p) // typedVars has no others
+	return l.expr(p) // hasPatterns has no others
 }
 
-// hasTuple reports whether there are patterns for several values in p, which is an error
-// where p is for one value.
-func hasTuple(p ast.Expr) (has bool) {
+// hasPatterns reports whether there is something in the pattern p that no expression has:
+// a variable with its type, patterns for several values where p is for one, which is an
+// error, or a pattern for a slice.
+func hasPatterns(p ast.Expr) (has bool) {
 	ast.Inspect(p, func(n ast.Node) bool {
-		_, ok := n.(*ast.TupleExpr)
-		has = has || ok
+		switch n.(type) {
+		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern:
+			has = true
+		}
 		return !has
 	})
 	return has
-}
-
-// typedVars returns the variables with their type that the pattern p has.
-func typedVars(p ast.Expr) []*ast.PatternVar {
-	var list []*ast.PatternVar
-	switch p := p.(type) {
-	case *ast.PatternVar:
-		return []*ast.PatternVar{p}
-	case *ast.ParenExpr:
-		return typedVars(p.X)
-	case *ast.CallExpr:
-		for _, arg := range p.Args {
-			list = append(list, typedVars(arg)...)
-		}
-	case *ast.TupleExpr:
-		for _, elt := range p.Elts {
-			list = append(list, typedVars(elt)...)
-		}
-	}
-	return list
 }
 
 // simpleGuards reports whether conditions can write the arms.
@@ -609,8 +614,11 @@ func (m *matcher) covered() bool {
 	if m.asksTypes() { // only an arm for any value covers them, which is missing in an editor
 		return false
 	}
-	if m.tuple != nil {
-		return len(m.arms) > 0 && !m.testsEnum()
+	if n := len(m.arms); n > 0 && m.arms[n-1].Guard != nil {
+		return false // no value gets to the last arm, but Go does not know it
+	}
+	if m.places != nil {
+		return len(m.arms) > 0 && !m.enums
 	}
 	return m.enum == nil && len(m.arms) > 0
 }
@@ -627,7 +635,7 @@ func (m *matcher) panic(pos token.Pos) {
 		return
 	}
 	verb := "%d" // it does not call the String method, which can be what has the match
-	if m.hasNested() {
+	if m.places != nil || m.hasNested() {
 		verb = "%#v"
 	} else if m.data {
 		verb = "%T"
@@ -692,6 +700,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 					use(t, "")
 				}
 			}
+			l.useParts(p)
 		}
 	}
 }
@@ -699,11 +708,10 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 // eachEnum calls f with the enum before each variant in the pattern p, and the type
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
-	if t, ok := p.(*ast.TupleExpr); ok {
-		for _, elt := range t.Elts {
-			l.eachEnum(elt, l.types.Info.Patterns[elt], f)
+	if _, ok := p.(*ast.CallExpr); !ok {
+		for _, d := range ast.PatternParts(p) {
+			l.eachEnum(d, l.types.Info.Patterns[d], f)
 		}
-		return
 	}
 	name := p
 	if call, ok := p.(*ast.CallExpr); ok {
@@ -770,16 +778,15 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 			if !as {
 				list = append(list, p.Type)
 			}
+		case *ast.RestPattern:
+			if p.Type != nil {
+				list = append(list, p.Type)
+			}
 		case *ast.ParenExpr:
 			visit(p.X, as)
-		case *ast.CallExpr:
-			for _, arg := range p.Args {
-				visit(arg, false)
-			}
-		case *ast.TupleExpr:
-			for _, elt := range p.Elts {
-				visit(elt, false)
-			}
+		}
+		for _, d := range ast.PatternParts(p) {
+			visit(d, false)
 		}
 	}
 	for _, p := range patterns {
@@ -794,16 +801,20 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 	if l.elsewhere == nil {
 		l.elsewhere = make(map[types.Object]bool)
 		removed := make(map[ast.Expr]bool)
+		remove := func(patterns ...ast.Expr) {
+			for _, t := range l.patternTypes(patterns...) {
+				removed[t] = true
+			}
+			for _, p := range patterns {
+				l.partTypes(p, func(p *ast.CompositeLit, _ string) { removed[p.Type] = true })
+			}
+		}
 		ast.Inspect(l.AST, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Arm:
-				for _, t := range l.patternTypes(n.Patterns...) {
-					removed[t] = true
-				}
+				remove(n.Patterns...)
 			case *ast.IsExpr:
-				for _, t := range l.patternTypes(n.Pattern) {
-					removed[t] = true
-				}
+				remove(n.Pattern)
 			case *ast.Field:
 				if n.Default != nil {
 					removed[n.Default.Value] = true
@@ -1137,21 +1148,95 @@ func (m *matcher) shareBindings(group []*matchArm) bool {
 // arm returns.
 func (m *matcher) sequence() {
 	l := m.l
-	l.gen("switch ", m.e.Match)
-	if header := m.variable(); header != nil {
-		l.add(header)
-		l.gen("; ", m.e.X.End())
-	}
-	l.gen("{ default: ", m.e.X.End())
+	header, covered := m.variable(), m.covered()
+	plain := header == nil && m.isPlain(covered)
 	pos := m.e.Lbrace + 1
+	if plain {
+		pos = m.firstPlain()
+	} else {
+		l.gen("switch ", m.e.Match)
+		if header != nil {
+			l.add(header)
+			l.gen("; ", m.e.X.End())
+		}
+		l.gen("{ default: ", m.e.X.End())
+	}
 	for i, a := range m.arms {
 		l.between(pos, a.Pos())
-		last := i == len(m.arms)-1 && m.covered()
-		m.sequenceArm(a, last)
+		m.sequenceArm(a, covered && i == len(m.arms)-1)
 		l.gen("; ", a.End())
 		pos = a.End()
 	}
-	m.end(pos, !m.covered(), "")
+	if plain {
+		m.endPlain(pos, !covered)
+		return
+	}
+	m.end(pos, !covered, "")
+}
+
+// isPlain reports whether the arms, one after the other, need no switch statement around
+// them: nothing runs after any of them, and what the last one declares, which is not in an
+// if statement if the arms are covered, has the name of nothing else there.
+func (m *matcher) isPlain(covered bool) bool {
+	l := m.l
+	if l.mode != Plain && l.mode != Build || len(m.arms) == 0 || !m.e.Rbrace.IsValid() ||
+		slices.ContainsFunc(m.arms, func(a *matchArm) bool { return !m.terminates(a) }) {
+		return false
+	}
+	jumps := false // a goto statement cannot jump over the variables
+	ast.Inspect(l.AST, func(n ast.Node) bool {
+		s, ok := n.(*ast.BranchStmt)
+		jumps = jumps || ok && s.Tok == token.GOTO
+		return !jumps
+	})
+	if jumps || !covered {
+		return !jumps
+	}
+	last := m.arms[len(m.arms)-1]
+	names := make(map[string]bool)
+	for _, id := range patternVars(last.Arm) {
+		names[id.Name] = true
+	}
+	if last.Body != nil {
+		addBlock(last.Body, names)
+	} else {
+		maps.Copy(names, declaredIn(last.X))
+	}
+	scope := l.types.Info.Scopes[l.AST].Innermost(m.e.Pos())
+	for name := range names {
+		if scope == nil || scope.Lookup(name) != nil {
+			return false // it can also be declared after the match
+		}
+		if v, ok := l.lookup(name, m.e.Pos()).(*types.Var); ok && v.Parent() != l.types.Pkg.Scope() {
+			return false
+		}
+	}
+	return true
+}
+
+// firstPlain returns where the code for the arms begins, if there is no switch statement
+// around them: at the first one, if there are no comments before it.
+func (m *matcher) firstPlain() token.Pos {
+	if first := m.arms[0].Pos(); m.isBlank(m.e.Lbrace+1, first) {
+		return first
+	}
+	return m.e.Lbrace + 1
+}
+
+// endPlain writes what is after the last arm, from pos, as end does.
+func (m *matcher) endPlain(pos token.Pos, panics bool) {
+	if !m.isBlank(pos, m.e.Rbrace) {
+		m.l.between(pos, m.e.Rbrace)
+	}
+	if panics {
+		m.panic(m.e.Rbrace)
+	}
+}
+
+// isBlank reports whether there is nothing between from and to, which are between the arms
+// or the braces, but for what separates them.
+func (m *matcher) isBlank(from, to token.Pos) bool {
+	return len(bytes.Trim(m.l.Src[m.l.offset(from):m.l.offset(to)], " \t\r\n,;")) == 0
 }
 
 // guarded writes what the arm does, if its guard is true, after the declaration

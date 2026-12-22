@@ -1,0 +1,311 @@
+package transpile
+
+import (
+	"go/token"
+	"slices"
+	"strconv"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+)
+
+// This file writes the code for the patterns of the parts of a value: the elements of a
+// slice or an array, and the fields of a struct. Each part has its place, and the length
+// of a slice is a test too, which comes before those of its elements:
+//
+//	match args {
+//		[] => 0
+//		["add", name, ...rest] => add(name, rest)
+//		[..., last] => use(last)
+//	}
+//
+//	switch {
+//	case len(args) == 0:
+//		tmp1 = 0
+//	case len(args) >= 2 && args[0] == "add":
+//		name, rest := args[1], args[2:]
+//		tmp1 = add(name, rest)
+//	default:
+//		last := args[len(args)-1]
+//		tmp1 = use(last)
+//	}
+//
+// The match is as one on several values, each one of which is a part. A variant with data
+// needs an if statement for its variable, as there. See tupleMatch.
+
+// A part is where a place is in the value that has it: a field, or something of a slice or
+// an array.
+type part struct {
+	kind  partKind
+	field string
+	// The index of an element; or how many elements are before the "...", and after it.
+	i, n int
+}
+
+type partKind int
+
+const (
+	fieldPart partKind = iota
+	elemPart           // x[i]
+	lastPart           // x[len(x)-n]
+	restPart           // x[i:len(x)-n]
+)
+
+// child returns the place of a part of the value at p, whose type is typ. There is only one
+// for each part, so that the tests of several patterns are of the same place.
+func (p *place) child(at part, typ types.Type) *place {
+	if c := p.parts[at]; c != nil {
+		return c
+	}
+	if p.parts == nil {
+		p.parts = make(map[part]*place)
+	}
+	c := &place{typ: typ, of: p.of, in: p, part: at}
+	p.parts[at] = c
+	return c
+}
+
+// root returns the place that has p, which no other has.
+func (p *place) root() *place {
+	for p.in != nil {
+		p = p.in
+	}
+	return p
+}
+
+// partCode returns the code for p, a part of a value, whose code whole returns.
+func (m *matcher) partCode(p *place, pos token.Pos, whole func() code) code {
+	l := m.l
+	at := l.offset(pos)
+	length := func(n int) code {
+		return slices.Concat(gen(l.builtin("len", pos)+"(", at), whole().repeat(), gen(")-"+strconv.Itoa(n), at))
+	}
+	c := whole()
+	switch p.part.kind {
+	case fieldPart:
+		if p.key != nil && l.mode == Editor {
+			return slices.Concat(c, gen(".", at), l.source(p.key.Pos(), p.key.End()).repeat())
+		}
+		return append(c, gen("."+p.part.field, at)...)
+	case elemPart:
+		return append(c, gen("["+strconv.Itoa(p.part.i)+"]", at)...)
+	case lastPart:
+		return slices.Concat(c, gen("[", at), length(p.part.n), gen("]", at))
+	}
+	i, n := p.part.i, p.part.n
+	if i == 0 && n == 0 {
+		return c
+	}
+	c = append(c, gen("[", at)...)
+	if i > 0 {
+		c = append(c, gen(strconv.Itoa(i), at)...)
+	}
+	c = append(c, gen(":", at)...)
+	if n > 0 {
+		c = append(c, length(n)...)
+	}
+	return append(c, gen("]", at)...)
+}
+
+// isParts reports whether p is a pattern for the parts of a value.
+func isParts(p ast.Expr) bool {
+	switch p := p.(type) {
+	case *ast.ListPattern:
+		return true
+	case *ast.CompositeLit:
+		return isTypeName(p.Type)
+	}
+	return false
+}
+
+// isTypeName reports whether e, a type, is a name, perhaps with that of its package and
+// type arguments.
+func isTypeName(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return isTypeName(e.X)
+	case *ast.IndexExpr:
+		return isTypeName(e.X)
+	case *ast.IndexListExpr:
+		return isTypeName(e.X)
+	}
+	return false
+}
+
+// hasParts reports whether some pattern of the arms is for the parts of the value.
+func (m *matcher) hasParts() bool {
+	return slices.ContainsFunc(m.arms, func(a *matchArm) bool { return slices.ContainsFunc(a.Patterns, isParts) })
+}
+
+// hasAll reports whether p has all the values that can be where it is.
+func (l *lowerer) hasAll(p ast.Expr) bool {
+	known := l.types.Info.Patterns[p]
+	if known == nil {
+		return false
+	}
+	switch known.Kind {
+	case types.AnyPattern, types.VarPattern:
+		return true
+	case types.ListPattern:
+		if elts := p.(*ast.ListPattern).Elts; known.Len < 0 && (len(elts) != 1 || !isRest(elts[0])) {
+			return false
+		}
+	case types.TuplePattern, types.StructPattern:
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(ast.PatternParts(p), func(p ast.Expr) bool { return !l.hasAll(p) })
+}
+
+func isRest(p ast.Expr) bool {
+	_, ok := p.(*ast.RestPattern)
+	return ok
+}
+
+// addParts adds to the row the patterns in p, one for the parts of the value at at.
+func (r *row) addParts(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
+	info := l.types.Info
+	switch p := p.(type) {
+	case *ast.CompositeLit:
+		for _, elt := range p.Elts {
+			kv, _ := elt.(*ast.KeyValueExpr)
+			if kv == nil {
+				continue // an error
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			var typ types.Type
+			if f, ok := info.Uses[key].(*types.Var); ok {
+				typ = f.Type()
+			}
+			field := at.child(part{kind: fieldPart, field: key.Name}, typ)
+			if field.key == nil {
+				field.key = key
+			}
+			r.add(l, kv.Value, info.Patterns[kv.Value], field)
+		}
+	case *ast.ListPattern:
+		var elem types.Type
+		if known != nil {
+			elem = known.Elem
+		}
+		t := test{Expr: p, known: known, at: at, list: true, n: len(p.Elts)}
+		rest := slices.IndexFunc(p.Elts, isRest)
+		if rest >= 0 {
+			t.n--
+			t.more = true
+		}
+		if (known == nil || known.Len < 0) && (t.n > 0 || !t.more) {
+			r.tests = append(r.tests, t)
+		}
+		for i, elt := range p.Elts {
+			where, typ := part{kind: elemPart, i: i}, elem
+			switch after := len(p.Elts) - i; {
+			case i == rest:
+				where, typ = part{kind: restPart, i: i, n: after - 1}, at.typ
+			case rest >= 0 && i > rest && known != nil && known.Len >= 0:
+				where.i = known.Len - after
+			case rest >= 0 && i > rest:
+				where = part{kind: lastPart, n: after}
+			}
+			r.add(l, elt, info.Patterns[elt], at.child(where, typ))
+		}
+	}
+}
+
+// ready reports whether the value at at can be read, if the tests of the row that are left
+// are not done yet: the length of a slice is tested before its elements are read.
+func (r *row) ready(at *place) bool {
+	for p := at; p.in != nil; p = p.in {
+		if p.part.kind != fieldPart && slices.ContainsFunc(r.tests, func(t test) bool { return t.list && t.at == p.in }) {
+			return false
+		}
+	}
+	return true
+}
+
+// needsIf reports whether the test needs an if statement for its variable: that of a
+// variant, of errors.As or of a type.
+func (t test) needsIf() bool { return t.isVariant() || t.isNamedAs() || t.isType() }
+
+// lengthTest returns the code for the condition that a slice, whose code is v, has the
+// length that t, one of its patterns, needs. If not is set, it is for the opposite.
+func (m *matcher) lengthTest(t test, v code, not bool) code {
+	op := " == "
+	switch {
+	case t.more && not:
+		op = " < "
+	case t.more:
+		op = " >= "
+	case not:
+		op = " != "
+	}
+	start, end := m.l.offset(t.Pos()), m.l.offset(t.End())
+	return slices.Concat(gen(m.l.builtin("len", t.Pos())+"(", start), v, gen(")"+op+strconv.Itoa(t.n), end))
+}
+
+// partTypes calls f with the type of each pattern for a struct in p, and the type
+// arguments that it needs and the pattern does not have.
+func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)) {
+	if lit, ok := p.(*ast.CompositeLit); ok && isParts(p) {
+		var typ types.Type
+		if known := l.types.Info.Patterns[p]; known != nil {
+			typ = known.Struct
+		}
+		if args, ok := l.enumArgs(lit.Type, typ); ok {
+			f(lit, args)
+		}
+	}
+	for _, d := range ast.PatternParts(p) {
+		l.partTypes(d, f)
+	}
+}
+
+// useParts writes a use of the types of the patterns for a struct in p, and in an Editor
+// translation, of the names of their fields, for the editor to know what they are. See
+// useTypes.
+func (l *lowerer) useParts(p ast.Expr) {
+	l.partTypes(p, func(p *ast.CompositeLit, args string) {
+		if l.mode != Editor {
+			if l.onlyThere(p.Type) {
+				l.gen("var _ ", p.Type.Pos())
+				l.copy(p.Type.Pos(), p.Type.End())
+				l.gen(args+"; ", p.Type.End())
+			}
+			return
+		}
+		l.gen("var _ ", p.Type.Pos())
+		l.copy(p.Type.Pos(), p.Type.End())
+		l.gen(args+"; ", p.Type.End())
+		for _, elt := range p.Elts {
+			kv, _ := elt.(*ast.KeyValueExpr)
+			if kv == nil {
+				continue
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok || l.types.Info.Uses[key] == nil {
+				continue
+			}
+			l.gen("_ = ", key.Pos())
+			l.add(l.source(p.Type.Pos(), p.Type.End()).repeat())
+			l.gen(args+"{}.", key.Pos())
+			l.copy(key.Pos(), key.End())
+			l.gen("; ", key.End())
+		}
+	})
+}
+
+// usesParts reports whether useParts has something to write for p.
+func (l *lowerer) usesParts(p ast.Expr) (uses bool) {
+	l.partTypes(p, func(p *ast.CompositeLit, _ string) { uses = uses || l.mode == Editor || l.onlyThere(p.Type) })
+	return uses
+}
+
+// containsParts reports whether p is a pattern for the parts of a value, or has one.
+func containsParts(p ast.Expr) bool {
+	return isParts(p) || slices.ContainsFunc(ast.PatternParts(p), containsParts)
+}

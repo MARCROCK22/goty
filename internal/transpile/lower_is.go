@@ -48,18 +48,46 @@ import (
 // errors.As without a variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	known := l.needTypes().Patterns[e.Pattern]
+	if isParts(e.Pattern) {
+		t := l.onlyTest(e)
+		return t != nil && (t.list || isErrorPattern(t.known) && !t.isNamedAs() || t.known.Kind == types.ValuePattern || t.isVariant() && len(t.known.Variant.Params()) == 0)
+	}
 	if isErrorPattern(known) {
 		return !isNamedAs(e.Pattern, known)
 	}
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
 
+// onlyTest returns the test for e, whose pattern is for the parts of the value, if it is only
+// one, and there are no variables; or nil. In an Editor translation, there is none: what
+// writes the use of the names in the pattern needs statements.
+func (l *lowerer) onlyTest(e *ast.IsExpr) *test {
+	if l.mode == Editor || l.types.Info.Patterns[e.Pattern] == nil {
+		return nil
+	}
+	_, r := l.isMatcher(e)
+	if len(r.tests) != 1 || len(r.vars) > 0 || l.usesParts(e.Pattern) {
+		return nil
+	}
+	return &r.tests[0]
+}
+
 // comparison returns the code for e, for which see isComparison, or for its opposite if op
 // is !=. x is the one for its left operand.
 func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
-	m, _ := l.isMatcher(e)
-	if known := l.types.Info.Patterns[e.Pattern]; isErrorPattern(known) {
-		c := m.errorTest(e.Pattern, known, x, nil)
+	m, r := l.isMatcher(e)
+	pattern, known := e.Pattern, l.types.Info.Patterns[e.Pattern]
+	if isParts(e.Pattern) {
+		t := r.tests[0]
+		m.x = l.primary(e.X, x)
+		x = m.at(t.at, e.X.End())
+		if t.list {
+			return m.lengthTest(t, x, op == token.NEQ)
+		}
+		pattern, known = t.Expr, t.known
+	}
+	if isErrorPattern(known) {
+		c := m.errorTest(pattern, known, x, nil)
 		switch {
 		case l.isOtherBool(e): // the result of the call is a bool, and that of e is untyped
 			want := "true"
@@ -73,11 +101,11 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 		return c
 	}
 	var y code
-	if known := l.types.Info.Patterns[e.Pattern]; known.Kind == types.VariantPattern {
-		off := l.offset(e.Pattern.End())
-		y = slices.Concat(gen("(", l.offset(e.Pattern.Pos())), l.capture(func() { m.typeCase(e.Pattern, known) }), gen("{})", off))
+	if known.Kind == types.VariantPattern {
+		off := l.offset(pattern.End())
+		y = slices.Concat(gen("(", l.offset(pattern.Pos())), l.capture(func() { m.typeCase(pattern, known) }), gen("{})", off))
 	} else {
-		y = m.operand(e.Pattern, known)
+		y = m.operand(pattern, known)
 	}
 	if l.mode == Editor && !l.canonical {
 		l.eachEnum(e.Pattern, l.types.Info.Patterns[e.Pattern], func(enum ast.Expr, args string) {
@@ -189,9 +217,13 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 			}
 			vars = isVars(s.is)
 		}
+		parts := false // the code for the variables is after the conditions
+		if x, ok := s.is.(*ast.IsExpr); ok {
+			parts = vars != nil && containsParts(x.Pattern)
+		}
 		for len(list) > 0 && !l.asserts(list[0]) {
 			c := list[0]
-			if l.mode == reference && s.is != nil || l.mode == Editor && vars != nil || (s.is != nil || s.conds != nil) && !l.inlines(c) ||
+			if parts && l.runs(c) || l.mode == reference && s.is != nil || l.mode == Editor && vars != nil || (s.is != nil || s.conds != nil) && !l.inlines(c) ||
 				slices.ContainsFunc(vars, func(v *ast.Ident) bool { return hasIdent(c, v.Name) }) {
 				break
 			}
@@ -209,19 +241,39 @@ func (l *lowerer) isOne(steps []step) bool {
 		return false
 	}
 	levels := 0
-	var visit func(p ast.Expr, known *types.Pattern)
-	visit = func(p ast.Expr, known *types.Pattern) {
-		if known != nil && known.Kind == types.VariantPattern || isNamedAs(p, known) || isTypePattern(known) {
+	var visit func(p ast.Expr)
+	visit = func(p ast.Expr) {
+		if known := l.types.Info.Patterns[p]; (test{Expr: p, known: known}).needsIf() {
 			levels++
 		}
-		for _, d := range l.data(p, known) {
-			visit(d.Expr, d.known)
+		for _, d := range ast.PatternParts(p) {
+			visit(d)
 		}
 	}
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
-		visit(e.Pattern, l.types.Info.Patterns[e.Pattern])
+		visit(e.Pattern)
+		if _, r := l.isMatcher(e); levels > 0 && !r.beginsWithIf() {
+			levels++ // the length of a slice is in one before
+		}
 	}
 	return levels <= 1
+}
+
+// beginsWithIf reports whether the first if statement for the row is that of a test that
+// needs one.
+func (r *row) beginsWithIf() bool {
+	return slices.ContainsFunc(r.tests, func(t test) bool { return t.needsIf() && r.ready(t.at) })
+}
+
+// apart reports whether the value of e, whose pattern is for its parts, needs a variable:
+// its code can be more than once in that of the pattern.
+func (l *lowerer) apart(e *ast.IsExpr) bool {
+	if !isParts(e.Pattern) {
+		return false
+	}
+	_, isIdent := ast.Unparen(e.X).(*ast.Ident)
+	m, _ := l.isMatcher(e)
+	return !isIdent || m.looksForErrors() && !l.isPrivate(e.X)
 }
 
 // hold writes if statements for the steps, one in the other, with what then writes in
@@ -282,10 +334,22 @@ func (l *lowerer) hold(steps []step, then func()) {
 	}
 	e := s.is.(*ast.IsExpr)
 	m, r := l.isMatcher(e)
-	m.x = m.asserted(l.expr(e.X))
 	m.and = func() { and(0, e.End()) }
+	x := l.expr(e.X)
 	l.comments(e.X.End(), e.Is)
 	l.comments(e.Is+token.Pos(len("is")), e.Pattern.Pos())
+	switch {
+	case !isParts(e.Pattern):
+		m.x = m.asserted(x)
+	case isName(x) || !l.apart(e):
+		m.v = x
+	case r.beginsWithIf():
+		m.v = l.define(e.X, x)
+	default:
+		name := l.newName()
+		m.v = l.ref(name, e.X)
+		m.header = slices.Concat(gen(name+" := ", l.offset(e.X.Pos())), l.inHeader(e.X, x), gen("; ", l.offset(e.X.End())))
+	}
 	m.inside(r, func(vars code) {
 		m.useTypes(m.arms[0])
 		if vars != nil {
@@ -341,7 +405,8 @@ func (l *lowerer) takesMore(init ast.Stmt, cond ast.Expr, hasElse, hoists bool) 
 	}
 	switch is := steps[0].is.(type) {
 	case *ast.IsExpr:
-		return l.hoists[is.X]
+		_, r := l.isMatcher(is)
+		return l.hoists[is.X] || l.apart(is) && r.beginsWithIf()
 	case *ast.InExpr:
 		return l.hoists[is.X] || l.hoists[is.Y] || l.isLeftEarly(is)
 	}
@@ -502,19 +567,21 @@ func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
 		l.gen(end, e.End())
 		return true
 	case *ast.IsExpr:
-		if l.isComparison(e) || l.binds(e) || l.isNested(e.Pattern, l.types.Info.Patterns[e.Pattern]) {
+		if l.isComparison(e) || l.binds(e) {
 			return false
 		}
 		m, r := l.isMatcher(e)
-		if len(r.tests) != 1 || !r.tests[0].isVariant() && !r.tests[0].isType() {
+		if len(r.tests) != 1 || !r.tests[0].isVariant() && !r.tests[0].isType() || l.isNested(r.tests[0].Expr, r.tests[0].known) {
 			return false
 		}
-		x := m.asserted(l.expr(e.X))
+		t := r.tests[0]
+		m.x = m.asserted(l.expr(e.X))
+		x := m.at(t.at, e.Is)
 		m.useTypes(m.arms[0])
 		start()
 		l.add(x)
 		l.gen(".(", e.Is)
-		m.typeCase(e.Pattern, r.tests[0].known)
+		m.typeCase(t.Expr, t.known)
 		l.gen(")"+end, e.End())
 		return true
 	}

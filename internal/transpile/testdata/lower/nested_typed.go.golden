@@ -151,88 +151,85 @@ func values(o Option[int], b Option[bool], l Option[Level], e Event) int {
 		panic(fmt.Sprintf("goty: match does not cover Option[Level](%#v)", l))
 	}
 	fmt.Println(a, c, d)
-	switch {
-	default:
-		tmp4 := false
-		if tmp5, ok := e.(EventKey); ok && tmp5.Name == "q" && tmp5.Shift {
-			tmp4 = true
-		}
-		if _, ok := e.(EventQuit); ok {
-			tmp4 = true
-		}
-		if tmp4 {
-			return 0
-		}
-		if tmp6, ok := e.(EventKey); ok && tmp6.Name == "a" && tmp6.Shift {
-			return 1
-		}
-		if tmp7, ok := e.(EventKey); ok {
-			name := tmp7.Name
-			return len(name)
-		}
-		if tmp8, ok := e.(EventClick); ok && tmp8.Level == LevelError {
-			if tmp9, ok := tmp8.At.(ShapeCircle); ok {
-				r := tmp9.R
-				return int(r)
-			}
-		}
-		if tmp10, ok := e.(EventClick); ok {
-			if tmp11, ok := tmp10.At.(ShapeCircle); ok {
-				r, l := tmp11.R, tmp10.Level
-				return int(r) + int(l)
-			}
-		}
-		if tmp12, ok := e.(EventClick); ok {
-			l := tmp12.Level
-			return int(l)
-		}
-		if tmp13, ok := e.(EventData); ok && tmp13.V == nil {
-			return 2
-		}
-		tmp14 := false
-		if tmp15, ok := e.(EventData); ok && tmp15.V == 1 {
-			tmp14 = true
-		}
-		if tmp16, ok := e.(EventData); ok && tmp16.V == 1.0 {
-			tmp14 = true
-		}
-		if tmp17, ok := e.(EventData); ok && tmp17.V == "a" {
-			tmp14 = true
-		}
-		if tmp14 {
-			return 3
-		}
-		if tmp18, ok := e.(EventData); ok {
-			x := tmp18.V
-			return len(fmt.Sprint(x))
-		}
-		if tmp19, ok := e.(EventNext); ok {
-			if tmp20, ok := tmp19.E.(EventNext); ok {
-				if tmp21, ok := tmp20.E.(EventNext); ok {
-					if _, ok := tmp21.E.(EventQuit); ok {
-						return 4
-					}
-				}
-			}
-		}
-		if tmp22, ok := e.(EventNext); ok {
-			if tmp23, ok := tmp22.E.(EventNext); ok {
-				if _, ok := tmp23.E.(EventNext); ok {
-					return 5
-				}
-			}
-		}
-		if tmp24, ok := e.(EventNext); ok {
-			if _, ok := tmp24.E.(EventNext); ok {
-				return 6
-			}
-		}
-		if tmp25, ok := e.(EventNext); ok {
-			x := tmp25.E
-			return values(o, b, l, x)
-		}
-		panic(fmt.Sprintf("goty: match does not cover Event(%#v)", e))
+	tmp4 := false
+	if tmp5, ok := e.(EventKey); ok && tmp5.Name == "q" && tmp5.Shift {
+		tmp4 = true
 	}
+	if _, ok := e.(EventQuit); ok {
+		tmp4 = true
+	}
+	if tmp4 {
+		return 0
+	}
+	if tmp6, ok := e.(EventKey); ok && tmp6.Name == "a" && tmp6.Shift {
+		return 1
+	}
+	if tmp7, ok := e.(EventKey); ok {
+		name := tmp7.Name
+		return len(name)
+	}
+	if tmp8, ok := e.(EventClick); ok && tmp8.Level == LevelError {
+		if tmp9, ok := tmp8.At.(ShapeCircle); ok {
+			r := tmp9.R
+			return int(r)
+		}
+	}
+	if tmp10, ok := e.(EventClick); ok {
+		if tmp11, ok := tmp10.At.(ShapeCircle); ok {
+			r, l := tmp11.R, tmp10.Level
+			return int(r) + int(l)
+		}
+	}
+	if tmp12, ok := e.(EventClick); ok {
+		l := tmp12.Level
+		return int(l)
+	}
+	if tmp13, ok := e.(EventData); ok && tmp13.V == nil {
+		return 2
+	}
+	tmp14 := false
+	if tmp15, ok := e.(EventData); ok && tmp15.V == 1 {
+		tmp14 = true
+	}
+	if tmp16, ok := e.(EventData); ok && tmp16.V == 1.0 {
+		tmp14 = true
+	}
+	if tmp17, ok := e.(EventData); ok && tmp17.V == "a" {
+		tmp14 = true
+	}
+	if tmp14 {
+		return 3
+	}
+	if tmp18, ok := e.(EventData); ok {
+		x := tmp18.V
+		return len(fmt.Sprint(x))
+	}
+	if tmp19, ok := e.(EventNext); ok {
+		if tmp20, ok := tmp19.E.(EventNext); ok {
+			if tmp21, ok := tmp20.E.(EventNext); ok {
+				if _, ok := tmp21.E.(EventQuit); ok {
+					return 4
+				}
+			}
+		}
+	}
+	if tmp22, ok := e.(EventNext); ok {
+		if tmp23, ok := tmp22.E.(EventNext); ok {
+			if _, ok := tmp23.E.(EventNext); ok {
+				return 5
+			}
+		}
+	}
+	if tmp24, ok := e.(EventNext); ok {
+		if _, ok := tmp24.E.(EventNext); ok {
+			return 6
+		}
+	}
+	if tmp25, ok := e.(EventNext); ok {
+		x := tmp25.E
+		return values(o, b, l, x)
+	}
+	panic(fmt.Sprintf("goty: match does not cover Event(%#v)", e))
 }
 
 // Arms that leave the value for the next ones are if statements.

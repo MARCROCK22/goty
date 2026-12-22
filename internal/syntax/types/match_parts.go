@@ -127,7 +127,7 @@ func (m *matcher) listPattern(p *ast.ListPattern, x *subject) *values {
 	if !valid || !ok {
 		return nil
 	}
-	check.recordPattern(p, &Pattern{Kind: ListPattern, Struct: x.typ()})
+	check.recordPattern(p, &Pattern{Kind: ListPattern, Elem: elem, Len: vals.size})
 	return vals
 }
 

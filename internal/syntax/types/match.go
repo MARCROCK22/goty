@@ -33,7 +33,9 @@ const (
 type Pattern struct {
 	Kind    PatternKind
 	Variant *Variant // if it is the name of one, also for a ValuePattern
-	Struct  Type     // the type of the variant for a VariantPattern, and of the value for a ListPattern or a StructPattern
+	Struct  Type     // the type of the variant for a VariantPattern, and of the value for a StructPattern
+	Elem    Type     // the type of the elements for a ListPattern
+	Len     int      // for a ListPattern, how many elements an array has, or -1 for a slice
 }
 
 // A matcher checks the arms of a match expression.

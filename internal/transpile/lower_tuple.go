@@ -27,11 +27,15 @@ import (
 // If a pattern is a variant with data, or a guard needs statements, the arms are
 // if statements, one after the other, as in sequence.
 
-// tupleMatch writes the code for a match on several values.
+// tupleMatch writes the code for a match on several values, or on one whose parts have
+// patterns: see lower_parts.go.
 func (m *matcher) tupleMatch() {
 	l := m.l
 	info := l.types.Info
-	elts := m.tuple.Elts
+	elts := []ast.Expr{m.e.X}
+	if m.tuple != nil {
+		elts = m.tuple.Elts
+	}
 	codes := l.values(elts)
 	index := make(map[*place]int)
 	for i, elt := range elts {
@@ -43,23 +47,31 @@ func (m *matcher) tupleMatch() {
 		index[m.places[i]] = i
 	}
 
-	covered := m.covered()
 	conditions := l.mode != reference && l.mode != Editor
 	rows := make(map[*matchArm][]*row)
-	used := make([]bool, len(elts))
-	for i, a := range m.arms {
-		rs := m.tupleRows(a)
-		if covered && i == len(m.arms)-1 && !a.all {
-			rs = []*row{{arm: a, vars: rs[0].vars}} // nothing else gets to it
+	for _, a := range m.arms {
+		rows[a] = m.tupleRows(a)
+	}
+	m.enums = testsEnum(rows)
+	covered := m.covered()
+	if n := len(m.arms); n > 0 && covered && !m.arms[n-1].all {
+		last := m.arms[n-1]
+		if r := rows[last][0]; slices.ContainsFunc(r.tests, test.needsIf) {
+			covered = false // no value gets to it, but it needs its variables
+		} else {
+			rows[last] = []*row{{arm: last, vars: r.vars}} // nothing else gets to it
 		}
-		rows[a] = rs
+	}
+	used := make([]bool, len(elts))
+	for _, a := range m.arms {
+		rs := rows[a]
 		for _, r := range rs {
 			for _, t := range r.tests {
-				used[index[t.at]] = true
-				conditions = conditions && !t.isVariant() && !t.isNamedAs() && !t.isType()
+				used[index[t.at.root()]] = true
+				conditions = conditions && !t.needsIf()
 			}
 			for _, v := range r.vars {
-				used[index[v.at]] = true
+				used[index[v.at.root()]] = true
 			}
 		}
 		if a.Guard != nil && (l.hoists[a.Guard] || !l.isBool(a.Guard) || len(isVars(a.Guard)) > 0 || len(rs[0].vars) > 0) {
@@ -101,13 +113,20 @@ func (m *matcher) tupleMatch() {
 		if fresh {
 			assign = " := "
 		}
-		header = slices.Concat(names, gen(assign, l.offset(m.tuple.Pos())), values)
+		header = slices.Concat(names, gen(assign, l.offset(m.e.X.Pos())), values)
+	}
+	if m.tuple == nil {
+		m.v = m.places[0].elem
 	}
 
+	if !conditions && header == nil && m.isPlain(covered) {
+		m.endPlain(m.tupleIfs(rows, covered, m.firstPlain()), !covered)
+		return
+	}
 	l.gen("switch ", m.e.Match)
 	if header != nil {
 		l.add(header)
-		l.gen("; ", m.tuple.End())
+		l.gen("; ", m.e.X.End())
 	}
 	if conditions {
 		m.tupleConditions(rows, covered)
@@ -116,40 +135,12 @@ func (m *matcher) tupleMatch() {
 	}
 }
 
-// hasAll reports whether p, the pattern for the values of a match on several, has
-// all of them.
-func (l *lowerer) hasAll(p ast.Expr) bool {
-	t, ok := p.(*ast.TupleExpr)
-	if !ok {
-		return false
-	}
-	for _, elt := range t.Elts {
-		known := l.types.Info.Patterns[elt]
-		if known == nil || known.Kind != types.AnyPattern && known.Kind != types.VarPattern {
-			return false
-		}
-	}
-	return true
-}
-
-// testsEnum reports whether a pattern for the values of a match on several tests one
-// whose type is an enum, which can have values that no variant has.
-func (m *matcher) testsEnum() bool {
-	for _, a := range m.arms {
-		for _, p := range a.Patterns {
-			t, ok := p.(*ast.TupleExpr)
-			if !ok || len(t.Elts) != len(m.places) {
-				continue
-			}
-			for i, elt := range t.Elts {
-				known := m.l.types.Info.Patterns[elt]
-				if known == nil || known.Kind == types.AnyPattern || known.Kind == types.VarPattern {
-					continue
-				}
-				if typ := m.places[i].typ; typ == nil || types.EnumOf(typ) != nil {
-					return true
-				}
-			}
+// testsEnum reports whether some row tests a value whose type is an enum, which can have
+// values that no variant has.
+func testsEnum(rows map[*matchArm][]*row) bool {
+	for _, rs := range rows {
+		if slices.ContainsFunc(rs, func(r *row) bool { return slices.ContainsFunc(r.tests, func(t test) bool { return t.at.isEnum() }) }) {
+			return true
 		}
 	}
 	return false
@@ -157,10 +148,20 @@ func (m *matcher) testsEnum() bool {
 
 // tupleRows returns the rows of the arm a of a match on several values. If a pattern
 // has all the values, as _ alone, it is the only one. A pattern with an error has no
-// row, in an Editor translation: if the arm has no other, its only row is never.
+// row, in an Editor translation: if the arm has no other, its only row is never. For a match
+// on one value, each pattern has its row.
 func (m *matcher) tupleRows(a *matchArm) []*row {
 	var rows []*row
+	if m.tuple == nil {
+		rows = m.rows([]*matchArm{a}, m.places[0])
+		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 }); i >= 0 {
+			return rows[i : i+1]
+		}
+	}
 	for i, p := range a.Patterns {
+		if m.tuple == nil {
+			break
+		}
 		known := a.patterns[i]
 		t, ok := p.(*ast.TupleExpr)
 		if known != nil && (known.Kind == types.AnyPattern || known.Kind == types.VarPattern) {
@@ -171,7 +172,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 		}
 		r := &row{arm: a}
 		for k, elt := range t.Elts {
-			r.add(elt, m.l.types.Info.Patterns[elt], m.places[k])
+			r.add(m.l, elt, m.l.types.Info.Patterns[elt], m.places[k])
 		}
 		if a.all && len(r.tests) == 0 {
 			return []*row{r}
@@ -188,7 +189,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 // switch statement without a value, after its header.
 func (m *matcher) tupleConditions(rows map[*matchArm][]*row, covered bool) {
 	l := m.l
-	l.gen("{", m.tuple.End())
+	l.gen("{", m.e.X.End())
 	// The last arm has the values that are left, if there are no others.
 	last := covered && !m.arms[len(m.arms)-1].all
 	for i, a := range m.arms {
@@ -245,9 +246,14 @@ func (m *matcher) tupleConditions(rows map[*matchArm][]*row, covered bool) {
 // tupleSequence writes the arms of a match on several values as if statements, one
 // after the other, in the default case of a switch statement, after its header.
 func (m *matcher) tupleSequence(rows map[*matchArm][]*row, covered bool) {
+	m.l.gen("{ default: ", m.e.X.End())
+	m.end(m.tupleIfs(rows, covered, m.e.Lbrace+1), !covered, "")
+}
+
+// tupleIfs writes the if statements of the arms, and what is before them from pos on, and
+// returns where the last one ends.
+func (m *matcher) tupleIfs(rows map[*matchArm][]*row, covered bool, pos token.Pos) token.Pos {
 	l := m.l
-	l.gen("{ default: ", m.tuple.End())
-	pos := m.e.Lbrace + 1
 	for i, a := range m.arms {
 		l.between(pos, a.Pos())
 		last := i == len(m.arms)-1 && covered
@@ -265,7 +271,7 @@ func (m *matcher) tupleSequence(rows map[*matchArm][]*row, covered bool) {
 		l.gen("; ", a.End())
 		pos = a.End()
 	}
-	m.end(pos, !covered, "")
+	return pos
 }
 
 // tuplePanic writes the statement for values that have no arm in a match on
