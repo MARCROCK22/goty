@@ -834,7 +834,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 	}
 
 	// We cannot select on an incomplete type; make sure it's complete.
-	if !check.isComplete(x.typ()) {
+	if named, _ := Unalias(x.typ()).(*Named); wantType && named != nil && named.inst != nil {
+		// goty: this is the error of go/types, which does not see that an instance is not
+		// complete. See isComplete.
+	} else if !check.isComplete(x.typ()) {
 		goto Error
 	}
 

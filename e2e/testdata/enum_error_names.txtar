@@ -1,0 +1,17 @@
+# The methods of an enum of errors need some predeclared names, which its type parameters
+# cannot have.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum Two[T, bool any] error { B(a, b error) = $"{a:w} {b:w}" }
+
+enum Three[bool any] error { C(x bool) = $"{x}" }
+-- want/stderr --
+# example.com/m
+./m.gty:3:13: the declaration of an enum of errors needs the predeclared bool, so a type parameter cannot have that name

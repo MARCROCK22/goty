@@ -243,9 +243,19 @@ type Test struct{}
 
 func (*Test) Helper() {}
 
-func (*Test) Fatalf(format string, args ...any) { fatalf(format, args) }
+// Fatalf ignores what the methods of the values do for the message, which the reference does
+// not have.
+func (*Test) Fatalf(format string, args ...any) {
+	before, stepsBefore := log, steps
+	var text string
+	uncounted(func() { text = fmt.Sprintf(format, args...) })
+	log, steps = before, stepsBefore
+	fatalf("%s", []any{text})
+}
 
 var fatalf func(format string, args []any)
+
+var uncounted = func(do func()) { do() }
 
 var steps int
 
@@ -625,20 +635,17 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 // semanticsCount has the counters, for the translations with them.
 const semanticsCount = `package p
 
-import (
-	"fmt"
-	"maps"
-)
+import "maps"
 
 var Counts = map[int]int{}
 
 func count(n int) { Counts[n]++ }
 
 func init() {
-	sprintf = func(format string, args []any) string {
+	uncounted = func(do func()) {
 		before := maps.Clone(Counts)
-		defer func() { Counts = before }()
-		return fmt.Sprintf(format, args...)
+		do()
+		Counts = before
 	}
 }
 `
@@ -657,15 +664,10 @@ import (
 
 func init() { fatalf = fail }
 
-var sprintf = func(format string, args []any) string { return fmt.Sprintf(format, args...) }
-
 // fail panics with the first line of the message: the reference does not have the values
-// that are in the others. If they are those of a comparison, they must make it false. What
-// the methods of the values do for the message does not count.
+// that are in the others. If they are those of a comparison, they must make it false.
 func fail(format string, args []any) {
-	before, stepsBefore := log, steps
-	text := sprintf(format, args)
-	log, steps = before, stepsBefore
+	text := fmt.Sprintf(format, args...)
 	lines := strings.Split(text, "\n")
 	ok := !strings.Contains(text, "%!")
 	if op, found := strings.CutPrefix(lines[0], "values "); found && len(lines) == 3 {

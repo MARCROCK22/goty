@@ -1577,6 +1577,7 @@ Besides those of Go for what is in the declaration:
 | `the value of V has a bit that no flag is, ...`, `the value of V, a flag, cannot be negative` | |
 | `the flag V does not fit in T: it is the bit n` | |
 | `the declaration of an enum needs the predeclared int, but the package declares another int` | Or another name that its methods use, such as `string`, `append` or `error`. |
+| `the declaration of an enum of errors needs the predeclared string, so a type parameter cannot have that name` | Or `bool` or `nil`, if a message has several values with the format `w`. |
 
 ### Coverage
 

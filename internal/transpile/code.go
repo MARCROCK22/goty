@@ -28,6 +28,7 @@ type pieceKind int
 const (
 	copied    pieceKind = iota
 	again               // text of the source that another piece holds too
+	elsewhere           // as again, but Insertions does not find it: see messageMethods
 	generated           // text that is not in the source
 	marked              // a Mark for the offset start
 )
@@ -94,6 +95,8 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 				b.Copy(p.start, p.end)
 			case again:
 				b.CopyAgain(p.start, p.end)
+			case elsewhere:
+				b.Generate(string(f.Src[p.start:p.end]), p.start, p.end)
 			case generated:
 				b.Generate(p.text, p.start, p.end)
 			}
@@ -116,10 +119,13 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 		return &Result{Go: out, Map: m}
 	}
 	p := &positioner{f: f, b: b, tokens: f.tokens(), now: f.position(skip), canBreak: true}
-	p.write = func(start, end int, again bool) {
+	p.write = func(start, end int, kind pieceKind) {
 		write := b.Copy
-		if again {
+		switch kind {
+		case again:
 			write = b.CopyAgain
+		case elsewhere:
+			write = func(start, end int) { b.Generate(string(f.Src[start:end]), start, end) }
 		}
 		f.copyRange(write, b, edits, start, end)
 	}
@@ -135,7 +141,7 @@ func (f *Source) render(pieces code, mode Mode) *Result {
 		}
 		switch {
 		case c.kind != generated:
-			p.copy(c.start, c.end, c.kind == again)
+			p.copy(c.start, c.end, c.kind)
 		case c.isRef():
 			p.sync(c.start)
 			p.generate(c)
@@ -214,7 +220,7 @@ func (p piece) isRef() bool { return p.kind == generated && p.end > p.start }
 type positioner struct {
 	f        *Source
 	b        *srcmap.Builder
-	write    func(start, end int, again bool) // copies source
+	write    func(start, end int, kind pieceKind) // copies source
 	tokens   []sourceToken
 	now      token.Position // the position that go will give to what comes next
 	canBreak bool           // a line break here does not end a statement
@@ -365,7 +371,7 @@ func breakAfter(text string, before bool) bool {
 }
 
 // copy writes the source from start to end.
-func (p *positioner) copy(start, end int, again bool) {
+func (p *positioner) copy(start, end int, kind pieceKind) {
 	next, _ := slices.BinarySearchFunc(p.tokens, start, func(t sourceToken, off int) int { return t.start - off })
 	for start < end {
 		inSync := p.sync(start)
@@ -377,7 +383,7 @@ func (p *positioner) copy(start, end int, again bool) {
 				to = t.canBreak
 			}
 		}
-		p.write(start, to, again)
+		p.write(start, to, kind)
 		if inSync {
 			p.now = p.f.position(to)
 		} else {

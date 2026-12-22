@@ -3,6 +3,7 @@ package transpile
 import (
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -227,11 +228,39 @@ func (l *lowerer) codeNeeds(name string) bool {
 	if types.Universe.Lookup(name) != nil {
 		return true
 	}
+	return l.isImport(name) || l.isVariantInGo(name)
+}
+
+// isImport reports whether name is that of a package of the file.
+func (l *lowerer) isImport(name string) bool {
 	if l.types == nil {
 		return false
 	}
 	_, isPkg := l.types.Info.Scopes[l.AST].Lookup(name).(*types.PkgName)
 	return isPkg
+}
+
+// isVariantInGo reports whether name is the one that a variant of an enum has in Go, as
+// LevelDebug, if the file can use it without the name of a package.
+func (l *lowerer) isVariantInGo(name string) bool {
+	if l.types == nil {
+		return false
+	}
+	for _, scope := range []*types.Scope{l.types.Pkg.Scope(), l.types.Info.Scopes[l.AST]} { // the second one has what a dot import gives
+		for _, enumName := range scope.Names() {
+			if !strings.HasPrefix(name, enumName) {
+				continue
+			}
+			obj, ok := scope.Lookup(enumName).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			if enum := types.EnumOf(obj.Type()); enum != nil && slices.ContainsFunc(enum.Variants(), func(v *types.Variant) bool { return v.Obj().Name() == name }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // looksForErrors reports whether a pattern of the arms, or one inside one, is one that

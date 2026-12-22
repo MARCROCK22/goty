@@ -1011,8 +1011,9 @@ func (v *values) have(w *values) bool {
 		return Identical(v.typ, w.typ) // a constant of that type
 	}
 	if v.kind == ErrorTypePattern && w.kind == ErrorVariantPattern {
-		// What errors.As finds for the second one, it finds for the first one too.
-		return IsInterface(v.typ) && !isTypeParam(v.typ) && Implements(w.typ, v.typ.Underlying().(*Interface))
+		// What errors.As finds for the second one, it finds for the first one too. It is
+		// errors.Is that looks for one without data, and it calls the method Is of the others.
+		return len(w.variant.params) > 0 && IsInterface(v.typ) && !isTypeParam(v.typ) && Implements(w.typ, v.typ.Underlying().(*Interface))
 	}
 	if v.kind == ListPattern && w.kind == ValuePattern {
 		return w.isNil && v.rest < 0 && len(v.data) == 0 // a nil slice has no elements

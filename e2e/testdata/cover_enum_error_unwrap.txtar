@@ -1,0 +1,41 @@
+# A test that looks for an error in another one runs Unwrap, whose code is that of a part of
+# the message, and not Error, which has the counters.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum E error {
+	A(a, b error, n int) = $"x: {if n > 0 { a } else { b }:w}"
+	B(a, b error)        = $"{match a { nil => b, _ => a }:w}, {id(() => b):w}"
+}
+
+func id(f func() error) error { return f() }
+-- m_test.gty --
+package m
+
+import (
+	"errors"
+	"io"
+	"testing"
+)
+
+func TestE(t *testing.T) {
+	assert errors.Is(E.A(nil, io.EOF, 0), io.EOF)
+	assert errors.Is(E.B(nil, io.EOF), io.EOF)
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 12\.5% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:4.25,4.40 1 0
+example.com/m/m.gty:4.42,4.45 1 0
+example.com/m/m.gty:4.53,4.56 1 0
+example.com/m/m.gty:5.25,5.36 1 0
+example.com/m/m.gty:5.45,5.46 1 0
+example.com/m/m.gty:5.53,5.54 1 0
+example.com/m/m.gty:5.71,5.72 1 0
+example.com/m/m.gty:8.33,8.45 1 1

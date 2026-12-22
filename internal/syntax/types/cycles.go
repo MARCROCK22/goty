@@ -137,6 +137,11 @@ func (check *Checker) isComplete(t Type) bool {
 		obj = t.obj
 		rhs = t.fromRHS
 	case *Named:
+		if t.inst != nil {
+			// goty: go/types looks at the instance, which has another object, and panics
+			// with type P[A any] struct{ x [P[int].y]int }
+			return check.isComplete(t.inst.orig)
+		}
 		obj = t.obj
 		rhs = t.fromRHS
 	default:

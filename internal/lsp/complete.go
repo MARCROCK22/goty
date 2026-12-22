@@ -151,6 +151,27 @@ func messageAt(file *ast.File, info *transpile.Types, at token.Pos) *types.Varia
 	return nil
 }
 
+// inText reports whether at is in the text of a string or a character of e, or in the format of
+// a value.
+func inText(e ast.Expr, at token.Pos) bool {
+	in := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BasicLit:
+			in = in || (n.Kind == token.STRING || n.Kind == token.CHAR) && n.Pos() < at && at <= n.End()
+		case *ast.StringExpr:
+			if at <= n.Pos() || n.End() < at {
+				return false
+			}
+			in = !slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
+				return v.Lbrace < at && (at <= v.Rbrace || !v.Rbrace.IsValid()) && (at <= v.Colon || !v.Colon.IsValid())
+			})
+		}
+		return true
+	})
+	return in
+}
+
 // messageCompletions returns the data of a variant of an enum of errors for a completion
 // request in its message, where gopls has the fields of the receiver of a method.
 func (p *proxy) messageCompletions(m message) []any {
@@ -160,7 +181,7 @@ func (p *proxy) messageCompletions(m message) []any {
 	}
 	src := p.parse(d)
 	v := messageAt(src.AST, info, at)
-	if v == nil || inComment(src, at) {
+	if v == nil || inComment(src, at) || inText(v.Decl().Value, at) {
 		return nil
 	}
 	end := src.File.Offset(at)
@@ -174,7 +195,7 @@ func (p *proxy) messageCompletions(m message) []any {
 	enc := p.encoding()
 	place := &argPlace{prefix: string(src.Src[start:end])}
 	place.at = textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
-	scope := info.Info.Scopes[src.AST].Innermost(at)
+	scope := info.Info.Scopes[src.AST].Innermost(at - 1) // the scope of the message does not have its end
 	list := p.dataOf(v)
 	var items []any
 	for i, data := range v.Data() {
