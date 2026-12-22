@@ -102,6 +102,7 @@ func TestMatchErrorVariants(t *testing.T) {
 		{`n = match e { E.A(_, id) => id, E.B(E.A(_, id)) => id, E.B => 1, E.C => 2 }`, ``},
 		{`n = match err { E.A => 1, E.A(_, 1) => 2, E.B(E.C) => 3, E.B(E.C) if n > 1 => 4, E.B(_) => 5, E.B(io) => 6, _ => 7 }`,
 			`1:38: duplicate pattern E.A(_, 1) in match expression; 1:28: 	previous pattern; 1:69: duplicate pattern E.B(E.C) in match expression; 1:54: 	previous pattern; 1:106: duplicate pattern E.B in match expression; 1:93: 	previous pattern; 1:110: declared and not used: io`},
+		{`n = match err { (_ E) => 1, E.C => 2, E.C => 3, _ => 7 }`, `1:50: duplicate pattern E.C in match expression; 1:40: 	previous pattern`}, // the first one is for errors.Is, which can call a method of the user
 		{`n = match err { (_ E) => 1, E.A => 2, (_ T) => 3, E.B => 4, H.A => 5, _ => 7 }`, `1:40: duplicate pattern E.A in match expression; 1:28: 	previous pattern; 1:62: duplicate pattern E.B in match expression; 1:28: 	previous pattern`},
 		{`n = match err { G.A(v) => 1, G.B => 2, _ => 7 }`, `1:28: G.A needs its type arguments, which an error does not say: G[int].A; 1:41: G.B needs its type arguments, which an error does not say: G[int].B`},
 		{`n = match err { S.A(x) => x, S.B => 2, _ => 7 }`, `1:28: S.A is not an error, so errors.As cannot look for it in err: the enum needs a method Error, or the type error; 1:41: S.B is not an error, so errors.As cannot look for it in err: the enum needs a method Error, or the type error`},

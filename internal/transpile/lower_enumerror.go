@@ -67,7 +67,7 @@ func (l *lowerer) inspectMessages(d *ast.EnumDecl) {
 		}
 		var uses []dataUse
 		recv := "e"
-		taken := d.TypeParams != nil && hasIdent(d.TypeParams, recv)
+		taken := d.TypeParams != nil && hasIdent(d.TypeParams, recv) || l.isImport(recv)
 		same := true // the code has no other names than those of the message
 		ast.Inspect(v.Value, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -156,24 +156,44 @@ func (l *lowerer) messageMethods(d *ast.EnumDecl, enum *types.Enum, targs string
 			return func(fn *function) { l.lambdaValue(&ast.LambdaExpr{X: e}, fn) }
 		}
 
-		signature := "Error() " + l.predeclared("string", d.Name)
+		// predeclared is l.predeclared, but the methods have the type parameters of the enum too.
+		predeclared := func(name string) string {
+			if d.TypeParams != nil {
+				for _, f := range d.TypeParams.List {
+					for _, id := range f.Names {
+						if id.Name == name {
+							l.problem(&lowerError{id.Pos(), "the declaration of an enum of errors needs the predeclared " + name + ", so a type parameter cannot have that name"})
+						}
+					}
+				}
+			}
+			return l.predeclared(name, d.Name)
+		}
+
+		signature := "Error() " + predeclared("string")
 		if v.Value == nil { // in an Editor translation
 			method(signature, types.Typ[types.String], func(*function) { l.gen(`return ""`, pos) })
 			continue
 		}
 		method(signature, types.Typ[types.String], value(v.Value))
-		// again is method for code that Error has already, which is where a debugger and the
-		// coverage look for it.
-		again := func(signature string, t types.Type, write func(fn *function)) {
+		// unwrap is method for code that Error has already, which is where a debugger and the
+		// coverage look for it: a counter is only for the function that it is in.
+		unwrap := func(signature string, t types.Type, write func(fn *function)) {
 			c := l.capture(func() { method(signature, t, write) }).repeat()
-			l.add(slices.DeleteFunc(c, func(p piece) bool { return p.kind == marked }))
+			c = slices.DeleteFunc(c, func(p piece) bool { return p.kind == marked })
+			for i := range c {
+				if c[i].kind == again && l.mode != Editor {
+					c[i].kind = elsewhere
+				}
+			}
+			l.add(c)
 		}
 		switch errs := known.Wraps(); len(errs) {
 		case 0:
 		case 1:
-			again("Unwrap() error", universeError, value(errs[0]))
+			unwrap("Unwrap() error", universeError, value(errs[0]))
 		default:
-			again("Unwrap() []error", types.NewSlice(universeError), func(*function) {
+			unwrap("Unwrap() []error", types.NewSlice(universeError), func(*function) {
 				values := l.values(errs)
 				l.gen("return "+l.stdPackage("slices", pos)+".DeleteFunc([]error{", pos)
 				for i, c := range values {
@@ -183,7 +203,7 @@ func (l *lowerer) messageMethods(d *ast.EnumDecl, enum *types.Enum, targs string
 					l.add(c)
 				}
 				// It has no nil errors, as that of fmt.Errorf: errors.As panics with one.
-				l.gen("}, func(err error) "+l.predeclared("bool", d.Name)+" { return err == "+l.predeclared("nil", d.Name)+" })", end)
+				l.gen("}, func(err error) "+predeclared("bool")+" { return err == "+predeclared("nil")+" })", end)
 			})
 		}
 	}

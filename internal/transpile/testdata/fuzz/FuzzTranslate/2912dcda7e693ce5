@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A)type P[A A]struct 00A00[match(P[int!.A0!0A")

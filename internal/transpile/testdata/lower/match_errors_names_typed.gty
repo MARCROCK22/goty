@@ -85,3 +85,24 @@ func values(p *error, err error) (string, func()) {
 	}
 	return a + b + c, func() { err = nil }
 }
+
+enum Lost error {
+	A(key string)  = key
+	B(a, b error)  = $"{a}, {b}"
+	C              = "c"
+}
+
+enum miss error { No(key string) = key }
+
+// variants has variables with the names that the variants have in Go.
+func variants(err error, x Both) []string {
+	return []string{
+		match err { (LostA *fs.PathError) => LostA.Op, Lost.A => "A", _ => "?" },
+		match err { (LostC *fs.PathError) => LostC.Op, Lost.C => "C", _ => "?" },
+		match err { (LostA *fs.PathError) => LostA.Op, _ => Lost.A("x").Error() },
+		match err { Lost.B(LostA *fs.PathError, Lost.A(k)) => LostA.Op + k, _ => "?" },
+		match (err, 1) { (missNo *fs.PathError, 1) => missNo.Op, (miss.No(k), 1) => k, _ => "?" },
+		match x { Both.Of(missNo *fs.PathError, miss.No(k)) => missNo.Op + k, _ => "?" },
+		if err is (LostA *fs.PathError) && Lost.C != err { LostA.Op } else { "?" },
+	}
+}

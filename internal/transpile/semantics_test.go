@@ -62,7 +62,7 @@ func TestSemantics(t *testing.T) {
 				if mode != transpile.Plain {
 					write("covered"+name+"/p.go", withCounters(src, res))
 					write("covered"+name+"/catch.go", semanticsCatch)
-					write("covered"+name+"/count.go", "package p\n\nvar Counts = map[int]int{}\n\nfunc count(n int) { Counts[n]++ }\n")
+					write("covered"+name+"/count.go", semanticsCount)
 				}
 			}
 			cmd := exec.Command("go", "run", "-gcflags=m/reference=-N -l", "-gcflags=m/coveredbuild=-N -l", "-gcflags=m/coveredreference=-N -l", ".")
@@ -243,9 +243,19 @@ type Test struct{}
 
 func (*Test) Helper() {}
 
-func (*Test) Fatalf(format string, args ...any) { fatalf(format, args) }
+// Fatalf ignores what the methods of the values do for the message, which the reference does
+// not have.
+func (*Test) Fatalf(format string, args ...any) {
+	before, stepsBefore := log, steps
+	var text string
+	uncounted(func() { text = fmt.Sprintf(format, args...) })
+	log, steps = before, stepsBefore
+	fatalf("%s", []any{text})
+}
 
 var fatalf func(format string, args []any)
+
+var uncounted = func(do func()) { do() }
 
 var steps int
 
@@ -629,6 +639,24 @@ func both(id, v int) (int, bool, error) { return v, v & 1 == 0, f0(id, v) }
 
 func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 
+`
+
+// semanticsCount has the counters, for the translations with them.
+const semanticsCount = `package p
+
+import "maps"
+
+var Counts = map[int]int{}
+
+func count(n int) { Counts[n]++ }
+
+func init() {
+	uncounted = func(do func()) {
+		before := maps.Clone(Counts)
+		do()
+		Counts = before
+	}
+}
 `
 
 // semanticsCatch is for the reference translation, which returns an error with a

@@ -1,0 +1,12 @@
+package p
+
+import e "fmt"
+
+// The receiver cannot have the name of a package that the translation needs.
+enum StoreError error {
+	NotFound(id int)  = $"{id}"
+	Both(a, b error)  = $"{a:w} {b:w}"
+	Text(text string) = text
+}
+
+func use() string { return e.Sprint(StoreError.NotFound(1)) }

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package p\ntype P[T a\xe0y] struct { V T; L []T; a [3]T }\nfunc f[T comparable](p P[T], q P[P[int]], v T) T { _ = matcx p.a { [x, ...] if x == v => 1, [_, _, z] => 2 }; _ = match q { P[P[int]]{V: P[int]{V: 1}} => 1, P{V: P{L: [2, ...]}} => 2, _ => 3 }; re\x01urn match p { P{L: [..., x")

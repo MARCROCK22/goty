@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
 	"slices"
 	"time"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
 // keywordRename returns an error if edit, the changes of a rename to name, puts that name
@@ -40,6 +43,105 @@ func (p *proxy) keywordRename(name string, edit any) error {
 		}
 	}
 	return nil
+}
+
+// messageRename returns an error if m is a request for a rename that would give another
+// meaning to a name in the message of a variant of an enum of errors. For gopls, the data of the
+// variant are fields there, which nothing hides.
+func (p *proxy) messageRename(m message) error {
+	if m.Method != "textDocument/rename" {
+		return nil
+	}
+	var params struct {
+		NewName string `json:"newName"`
+	}
+	d, info, at := p.typesAt(m.Params)
+	if info == nil || json.Unmarshal(m.Params, &params) != nil {
+		return nil
+	}
+	file := p.parse(d).AST
+	var variants []*types.Variant
+	for _, d := range file.Decls {
+		if d, ok := d.(*ast.EnumDecl); ok && d.IsError() {
+			if obj, _ := info.Info.Defs[d.Name].(*types.TypeName); obj != nil && types.EnumOf(obj.Type()) != nil {
+				variants = append(variants, types.EnumOf(obj.Type()).Variants()...)
+			}
+		}
+	}
+	obj := renamedObject(file, info, variants, at)
+	if obj == nil || obj.Parent() == nil {
+		return nil
+	}
+	for _, v := range variants {
+		if v.Decl().Value == nil {
+			continue
+		}
+		var err error
+		ast.Inspect(v.Decl().Value, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok || err != nil {
+				return err == nil
+			}
+			scope := info.Info.Scopes[file].Innermost(id.Pos())
+			if _, found := scope.LookupParent(id.Name, id.Pos()); found == nil || found != info.Info.Uses[id] {
+				return true // a declaration, or a name that is not looked for in the scopes
+			}
+			switch where, other := scope.LookupParent(params.NewName, id.Pos()); {
+			case other == nil:
+			case info.Info.Uses[id] == obj && where != obj.Parent() && isInside(where, obj.Parent()), // it would be the other one
+				id.Name == params.NewName && where != obj.Parent() && isInside(obj.Parent(), where) && isInside(scope, obj.Parent()): // or this one
+				err = fmt.Errorf("goty-lsp cannot use the name %s: the message of %s has another %s, and one would hide the other", params.NewName, v, params.NewName)
+			}
+			return true
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renamedObject returns what has the name at the position at of file, or nil. For the data of
+// one of variants, it is the variable of its message.
+func renamedObject(file *ast.File, info *transpile.Types, variants []*types.Variant, at token.Pos) types.Object {
+	var name *ast.Ident
+	ast.Inspect(file, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && id.Pos() <= at && at <= id.End() {
+			name = id
+		}
+		return n != nil && n.Pos() <= at && at <= n.End()
+	})
+	if name == nil {
+		return nil
+	}
+	for _, v := range variants {
+		if v.Decl().Params == nil || at < v.Decl().Params.Pos() || v.Decl().Params.End() < at {
+			continue
+		}
+		i := 0
+		for _, f := range v.Decl().Params.List {
+			for _, id := range f.Names {
+				if id == name && i < len(v.Data()) {
+					return v.Data()[i]
+				}
+				i++
+			}
+		}
+	}
+	if obj := info.Info.Uses[name]; obj != nil {
+		return obj
+	}
+	return info.Info.Defs[name]
+}
+
+// isInside reports whether scope is in outer, or is outer.
+func isInside(scope, outer *types.Scope) bool {
+	for ; scope != nil; scope = scope.Parent() {
+		if scope == outer {
+			return true
+		}
+	}
+	return false
 }
 
 // Renaming an enum.

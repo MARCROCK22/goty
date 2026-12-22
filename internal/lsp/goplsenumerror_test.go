@@ -137,6 +137,26 @@ func TestGoplsErrorEnums(t *testing.T) {
 			t.Errorf("rename at %s in %s: %q", c.mark, c.name, got)
 		}
 	}
+	// The names of the data are not fields in the source, so others can hide them.
+	for _, c := range []struct{ name, mark, to, not string }{
+		{lib, "Many(li|st []int)", "n", "Error.Many"},
+		{lib, "n > len(li|st)", "n", "Error.Many"},
+		{lib, "(|n) => n >", "list", "Error.Many"},
+		{lib, "(n) => |n >", "list", "Error.Many"},
+		{lib, "Many(li|st []int)", "run", "Error.Many"},
+		{lib, "func ru|n(list", "list", "Error.Many"},
+		{lib, "Many(li|st []int)", "items", ""},
+		{lib, "Query(s|ql string", "n", ""},
+		{lib, "(|n) => n >", "sql", ""},
+		{lib, "func run(li|st []int", "n", ""},
+	} {
+		params := s.params(c.name, c.mark)
+		params["newName"] = c.to
+		m := s.request("textDocument/rename", params)
+		if want := "goty-lsp cannot use the name " + c.to + ": the message of " + c.not; (c.not != "") != strings.Contains(string(m.Error), want) || c.not == "" && len(m.Error) > 0 {
+			t.Errorf("rename at %s to %s: %s, %s", c.mark, c.to, m.Result, m.Error)
+		}
+	}
 	tokens := s.tokens(lib, map[string]any{"uri": s.uri(lib)})
 	for line, want := range map[string][]string{
 		"7": {"7:Error:type", "7:error:type"},
@@ -190,6 +210,33 @@ func TestGoplsErrorEnums(t *testing.T) {
 		t.Errorf("completions of the methods of some data: %q", items)
 	}
 	s.edit(lib, "{err.:w}", "{err:w}")
+	// The text of a string has no names, and the end of the message has.
+	const run = `$"{run(list, (n) => n > len(list))}"`
+	for _, c := range []struct {
+		message, mark string
+		want          bool
+	}{
+		{`li`, `= li|`, true},
+		{`"x" + li`, `+ li|`, true},
+		{`$"{len(list)}" + li`, `+ li|`, true},
+		{`(li)`, `(li|)`, true},
+		{`$"{li}"`, `{li|}`, true},
+		{`$"{li`, `{li|`, true},
+		{`$"a {$"{li}"}"`, `{li|}`, true},
+		{`"a li"`, `li|"`, false},
+		{`"a li" + "b"`, `li|"`, false},
+		{`$"a li{list}"`, `li|{`, false},
+		{`$"{list} li"`, `li|"`, false},
+		{`$"{list:li}"`, `:li|}`, false},
+		{`$"{len("li")}"`, `("li|")`, false},
+		{`"li"`, `"li"|`, false},
+	} {
+		s.edit(lib, run, c.message)
+		if items := s.complete(lib, c.mark); slices.Contains(items, "list") != c.want {
+			t.Errorf("completions in %s: %q", c.message, items)
+		}
+		s.edit(lib, c.message+"\n", run+"\n")
+	}
 	s.edit(lib, "Closed                        = \"the store is closed\"", "Closed")
 	s.wait(lib, `store/store.gty:12:Closed: variant Closed needs its message, as others of Error, an enum of errors: Closed = "..."`)
 	s.edit(lib, "\tClosed\n", "\tClosed = \"closed\"\n")
