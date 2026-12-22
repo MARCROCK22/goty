@@ -93,6 +93,27 @@
 		}
 	},
 	"onEnterRules": [
+		// The text of a string between """ has one more tab than the line where it begins
+		{
+			"beforeText": "(?:(?:[=(\\[{,:>+]|\\b(?:return|is|in))\\s*\\$?|^\\s*\\$)\"\"\"$",
+			"action": {
+				"indent": "indent"
+			}
+		},
+		{
+			"beforeText": "^\\s*\"\"\"$",
+			"previousLineText": "[(\\[{,]\\s*$",
+			"action": {
+				"indent": "indent"
+			}
+		},
+		// and what comes after it has one less
+		{
+			"beforeText": "(?:^\\s*|[^\\s=(\\[{$])\"\"\"[)\\]},]*$",
+			"action": {
+				"indent": "outdent"
+			}
+		},
 		// Add // when pressing enter from inside line comment
 		{
 			"beforeText": "^\\s*//\\s*\\S|\\s//\\s+\\S",

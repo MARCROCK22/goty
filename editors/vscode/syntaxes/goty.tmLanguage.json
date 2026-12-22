@@ -11,6 +11,12 @@
 		"L:source.goty - string - comment - meta.interpolated, L:meta.interpolated meta.template - string - comment - meta.template meta.interpolated, L:meta.template meta.interpolated meta.template - string - comment - meta.template meta.interpolated meta.template meta.interpolated, L:meta.template meta.interpolated meta.template meta.interpolated meta.template - string - comment - meta.template meta.interpolated meta.template meta.interpolated meta.template meta.interpolated": {
 			"patterns": [
 				{
+					"include": "#block"
+				},
+				{
+					"include": "#block_values"
+				},
+				{
 					"include": "#double"
 				},
 				{
@@ -510,6 +516,87 @@
 				},
 				{
 					"include": "$self"
+				}
+			]
+		},
+		"block": {
+			"comment": "A string of several lines between \"\"\", which can end with one or two quotes more",
+			"name": "string.quoted.triple.gty",
+			"begin": "\"\"\"",
+			"beginCaptures": {
+				"0": {
+					"name": "punctuation.definition.string.begin.gty"
+				}
+			},
+			"end": "\"{0,2}\"\"\"(?!\")",
+			"endCaptures": {
+				"0": {
+					"name": "punctuation.definition.string.end.gty"
+				}
+			},
+			"patterns": [
+				{
+					"include": "source.go#string_placeholder"
+				}
+			]
+		},
+		"block_values": {
+			"comment": "A string with values inside, between \"\"\", which can end with one or two quotes more. Its text has the scope of a string, and the values do not, so that they have the colors of any code.",
+			"name": "meta.interpolated.gty",
+			"begin": "\\$\"\"\"",
+			"beginCaptures": {
+				"0": {
+					"name": "string.quoted.triple.gty punctuation.definition.string.begin.gty"
+				}
+			},
+			"end": "\"{0,2}\"\"\"(?!\")",
+			"endCaptures": {
+				"0": {
+					"name": "string.quoted.triple.gty punctuation.definition.string.end.gty"
+				}
+			},
+			"patterns": [
+				{
+					"match": "\\{\\{|\\}\\}",
+					"name": "string.quoted.triple.gty constant.character.escape.gty"
+				},
+				{
+					"comment": "A value",
+					"name": "meta.template.expression.gty",
+					"begin": "\\{",
+					"beginCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.begin.gty"
+						}
+					},
+					"end": "\\}",
+					"endCaptures": {
+						"0": {
+							"name": "punctuation.definition.template-expression.end.gty"
+						}
+					},
+					"patterns": [
+						{
+							"include": "#text_variable"
+						},
+						{
+							"comment": "Its format, as in {x:.2f}",
+							"match": ":(?!=)[^{}\"`]*(?=\\})",
+							"name": "string.quoted.triple.gty constant.other.placeholder.gty"
+						},
+						{
+							"comment": "A name before the format, which for Go would be the key of a value",
+							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*(?=(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\s*:(?!=))",
+							"name": "variable.other.go"
+						},
+						{
+							"include": "#raw_value"
+						}
+					]
+				},
+				{
+					"match": "[^\"{}]+|\"",
+					"name": "string.quoted.triple.gty"
 				}
 			]
 		},
