@@ -62,8 +62,8 @@ func (check *Checker) goForExpr(x *operand, e *ast.GoForExpr) {
 	if tried && !each.Fails && ok {
 		check.errorf(atPos(e.For), InvalidCall, "cannot use ? on a go for whose body never gives an error")
 	}
-	if !ok && each.Elem == nil {
-		x.invalidate() // there can be a value
+	if !ok && (each.Elem == nil || !each.Fails && !tried) {
+		x.invalidate() // there can be a value, or an error
 		return
 	}
 	var results []*Var
@@ -103,6 +103,8 @@ func (check *Checker) goForLimit(e ast.Expr) {
 	}
 	if x.mode() == constant_ && x.val.Kind() == constant.Int && constant.Sign(x.val) <= 0 {
 		check.errorf(&x, InvalidGo, "the limit of go for must be at least 1, and is %s: no element could run", x.val)
+	} else if x.mode() == constant_ {
+		check.representable(&x, Typ[Int])
 	}
 }
 
@@ -204,6 +206,7 @@ func (check *Checker) goForValue(e ast.Expr, r *lambdaResults) {
 	var x operand
 	kind := check.rawExpr(nil, &x, e, nil, false)
 	check.exclude(&x, 1<<builtin|1<<typexpr)
+	check.settle(&x)
 	if r.each.Unused && kind != statement && x.isValid() {
 		check.errorf(&x, UnusedExpr, "%s %s", &x, "is not used")
 		x.invalidate()

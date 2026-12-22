@@ -437,3 +437,48 @@ func not(id int) (bool, error) {
 	}
 	return !(tmp4 == LevelDebug) == (tmp5 == LevelDebug), nil
 }
+
+// The variables of the condition of a loop are not in its last statement.
+func inPost(v any, n string) {
+	tmp1 := true
+	for i := 0; ; {
+		if tmp1 {
+			tmp1 = false
+		} else {
+			var tmp2 string
+			switch i {
+			case 0:
+				tmp2 = n
+			default:
+				tmp2 = n + "a"
+			}
+			i += len(tmp2)
+		}
+		if i < 2 {
+			if n, tmp3 := v.(int); tmp3 {
+				fmt.Println(n + 1)
+				continue
+			}
+		}
+		break
+	}
+	for i := 0; ; func() {
+		type Shape string
+		var tmp4 Shape
+		switch i {
+		case 0:
+			tmp4 = Shape(n)
+		default:
+			tmp4 = Shape("a")
+		}
+		i += len(tmp4)
+	}() {
+		if i < 2 {
+			if n, tmp5 := v.(int); tmp5 {
+				fmt.Println(n + 1)
+				continue
+			}
+		}
+		break
+	}
+}

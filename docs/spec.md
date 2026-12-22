@@ -1064,8 +1064,9 @@ The body is as a function that each element calls:
   loop. For an empty list it is an empty slice, and not nil.
 - If the body can give an error, the whole has one too, after the slice: `users, err := go for ...`.
   It is the first one in the order of the list, so that it is always the same with the same
-  errors, and nil if there are none. The slice has the values of the elements without an error, and
-  zero values for the others.
+  errors, and nil if there are none. The slice has the value that each element gives, also with its
+  error: that of `return v, err` is `v`, and that of a `?` or of `return err` is zero, as those of the
+  elements that did not start.
 - With a `?` after the `}`, the value is only the slice, and the function returns the error. If
   the loop is a statement whose body has a `?`, returns an error or has a `use` that can give one, it
   needs that `?`, or the error would be lost. As in Go, the error of a call that is the whole body,
@@ -1075,18 +1076,22 @@ The body is as a function that each element calls:
 ### When each element runs
 
 - What is after `range` and the limit are evaluated once, first the limit. A limit that is a
-  constant below 1 is an error, and any other one below 1 counts as 1.
+  constant below 1 is an error, and any other one below 1 counts as 1. As the size of a channel, it
+  has to fit in an `int`.
 - Without a limit, all the elements of a list start. With one, each element waits for its turn,
   in the order of the list, and after one ends with an error no other starts. So does the loop
   with a channel or an iterator, with a limit or without it, but it only sees that when it has the
   next value.
 - It always waits for all that have started, also after an error. What stops those is a `context`,
-  if they look at it.
+  if they look at it: the errors that they give then are as any other, and one of them can be the first
+  in the order of the list.
 - All that comes after the loop sees what the elements did.
 - A panic in the body ends the program, as in any goroutine: a `recover` in the function around
   does not see it. In the same way, a `t.Fatal` or an
   [`assert`](#assert-what-has-to-be-true-in-a-test) in the body only ends its element, whose value
   is zero: the test fails, but goes on.
+- An iterator runs in the function around, as in any loop. If it panics, nothing waits for the elements
+  that have started.
 
 ### Translation
 

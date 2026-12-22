@@ -263,14 +263,27 @@ func (l *lowerer) listKind(e ast.Expr) listKind {
 	return growing
 }
 
+// isText reports whether e is a string, whose elements are all there from the beginning.
+func (l *lowerer) isText(e ast.Expr) bool {
+	u, ok := types.CommonUnder(l.types.Info.TypeOf(e)).(*types.Basic)
+	return ok && u.Info()&types.IsString != 0
+}
+
 // headerOf returns the code for the values that Go evaluates once, before the loop e: the limit,
 // or nil if there is none, and what it ranges over. repeats tells whether that one has to be a
 // name or something as short, for more than one place.
 func (l *lowerer) headerOf(e *ast.GoForExpr, repeats bool) (limit, x code) {
 	repeats = repeats && !isShort(ast.Unparen(e.X)) && !l.isLength(e.X)
-	if e.Limit == nil {
+	switch {
+	case e.Limit == nil:
 		x = l.expr(e.X)
-	} else {
+	case (repeats || l.hoists[e.X]) && l.mode != reference && l.canChange(e.X) && !l.isSettled(e.Limit):
+		// The code for the limit is after the statements for e.X, which can change what it reads.
+		if limit = l.expr(e.Limit); isShort(ast.Unparen(e.Limit)) || !isName(limit) {
+			limit = l.define(e.Limit, limit)
+		}
+		x = l.expr(e.X)
+	default:
 		values := l.valuesAfter([]ast.Expr{e.Limit, e.X}, ifElse(repeats, 1, 0))
 		limit, x = values[0], values[1]
 	}
@@ -298,6 +311,7 @@ func (l *lowerer) allAtOnce(g *goFor) {
 	kind := l.listKind(e.X)
 	gathers := g.name != "" || g.errs != ""
 	limit, x := l.headerOf(e, gathers && kind != growing)
+	limitFirst := limit != nil && l.canChange(e.Limit) && !isName(limit)
 	if limit != nil && info.Types[e.Limit].Value == nil { // it can be less than 1
 		off, end := l.offset(e.Limit.Pos()), l.offset(e.Limit.End())
 		if l.isSince("go1.21") && l.lookup("max", at) == types.Universe.Lookup("max") { // a likely name for the limit
@@ -309,7 +323,7 @@ func (l *lowerer) allAtOnce(g *goFor) {
 		}
 	}
 
-	// The variables.
+	// The variables. A limit that can change the length of the list goes before those that have it.
 	var specs []code
 	declare := func(name code, rest ...code) {
 		specs = append(specs, append(name, slices.Concat(rest...)...))
@@ -320,6 +334,14 @@ func (l *lowerer) allAtOnce(g *goFor) {
 			return []code{text(" = []" + typ + "{}")}
 		}
 		return []code{text(" = " + l.builtin("make", at) + "([]" + typ + ", "), l.lengthOf(e.X, kind, x.repeat()), text(")")}
+	}
+	slots, failed, lock, next := "", "", "", ""
+	limited := func() {
+		slots = l.numbered("limit")
+		declare(text(slots), text(" = "+l.builtin("make", at)+"(chan struct{}, "), limit, text(")"))
+	}
+	if limitFirst {
+		limited()
 	}
 	if g.name != "" {
 		name := text(g.name)
@@ -335,13 +357,11 @@ func (l *lowerer) allAtOnce(g *goFor) {
 			declare(text(g.errs), slice(typ)...)
 		}
 	}
-	slots, failed, lock, next := "", "", "", ""
-	if limit != nil {
-		slots = l.numbered("limit")
-		declare(text(slots), text(" = "+l.builtin("make", at)+"(chan struct{}, "), limit, text(")"))
+	if limit != nil && !limitFirst {
+		limited()
 	}
 	hasBool := l.isSince("go1.19")
-	if g.errs != "" && (limit != nil || kind == growing) {
+	if g.errs != "" && (limit != nil || kind == growing && !l.isText(e.X)) {
 		failed = l.numbered("failed")
 		declare(text(failed), text(ifElse(hasBool, " "+l.stdPackage("sync/atomic", at)+".Bool", " int32")))
 	}
@@ -937,7 +957,7 @@ func (l *lowerer) oneAfterOther(g *goFor) {
 		l.copy(from, e.Lbrace)
 		l.gen("{ ", e.Lbrace)
 	}
-	if l.mode == reference && g.Fails && (limit != nil || kind == growing) { // no other one starts
+	if l.mode == reference && g.Fails && (limit != nil || kind == growing && !l.isText(e.X)) { // no other one starts
 		rest := "break"
 		if kind != growing && g.name != "" {
 			rest = g.name + " = append(" + g.name + ", " + l.zero(g.Elem, at) + "); continue"

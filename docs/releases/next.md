@@ -136,3 +136,6 @@
   file without help, and the name in `ok := v is ...`, or the value after it, has its information.
 - `return f(g()?)`, with an `f` that has several results, did not compile in the block of a loop that has
   a `use`.
+- A lambda alone as a statement, as `() => 1`, is an error where it is, and not one of the Go code.
+- In `for ...; v is int; post { ... }`, what a function in `post` declares with the name of something from
+  out of the loop could give Go code that does not compile.

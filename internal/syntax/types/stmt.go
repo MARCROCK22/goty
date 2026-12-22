@@ -479,6 +479,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		// in statement context. Such statements may be parenthesized."
 		var x operand
 		kind := check.rawExpr(nil, &x, s.X, nil, false)
+		check.settle(&x) // goty: a lambda
 		var msg string
 		var code Code
 		switch x.mode() {
@@ -919,6 +920,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			if x.isValid() && isValid(x.typ()) && !allBoolean(x.typ()) { // goty: the type of an if expression can be invalid
 				check.error(s.Cond, InvalidCond, "non-boolean condition in for statement")
 			}
+		}
+		if s.Post != nil && inBody != scope { // goty:
+			check.scope = scopeBefore(scope, s.Post)
 		}
 		check.simpleStmt(s.Post)
 		// spec: "The init statement may be a short variable

@@ -179,3 +179,26 @@ func generic[S ~[]E, E any](list S, f func(E) (string, error)) (S, error) {
 	same := go for _, x := range list { x }
 	return same, nil
 }
+
+type Pool struct {
+	jobs []int
+	size int
+}
+
+func (p *Pool) workers() int { return p.size }
+func (p *Pool) list() []int  { return p.jobs }
+
+// First the limit, which can change the list, and then the list, which can change the limit.
+func order(p *Pool, n int, jobs func() []int) error {
+	a := go(p.workers()) for _, job := range p.jobs { job + 1 }
+	b := go(p.size) for _, job := range p.list() { job + 1 }
+	c := go(p.workers()) for _, job := range p.list() { job + 1 }
+	d := go(n) for _, job := range jobs() { job + 1 }
+	go(p.size) for _, job := range p.list() { warm(job) }
+	more := () => { n++; return p.jobs }
+	e := go(n) for _, job := range more() { job + 1 }
+	f := go(n + 1) for _, job := range more() { job + 1 }
+	g := go(n) for _, job := range p.jobs { job + 1 }
+	warm(len(a) + len(b) + len(c) + len(d) + len(e) + len(f) + len(g))
+	return go for _, r := range "abc" { check(int(r)) }
+}

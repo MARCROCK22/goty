@@ -649,3 +649,149 @@ func generic[S ~[]E, E any](list S, f func(E) (string, error)) (S, error) {
 	wg2.Wait()
 	return same, nil
 }
+
+type Pool struct {
+	jobs []int
+	size int
+}
+
+func (p *Pool) workers() int { return p.size }
+func (p *Pool) list() []int  { return p.jobs }
+
+// First the limit, which can change the list, and then the list, which can change the limit.
+func order(p *Pool, n int, jobs func() []int) error {
+	var (
+		limit2 = make(chan struct{}, max(p.workers(), 1))
+		a      = make([]int, len(p.jobs))
+		wg     sync.WaitGroup
+	)
+	for i, job := range p.jobs {
+		limit2 <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit2 }()
+			a[i] = job + 1
+		})
+	}
+	wg.Wait()
+	tmp1 := p.size
+	tmp2 := p.list()
+	var (
+		b      = make([]int, len(tmp2))
+		limit3 = make(chan struct{}, max(tmp1, 1))
+		wg2    sync.WaitGroup
+	)
+	for i, job := range tmp2 {
+		limit3 <- struct{}{}
+		wg2.Go(func() {
+			defer func() { <-limit3 }()
+			b[i] = job + 1
+		})
+	}
+	wg2.Wait()
+	tmp3 := p.workers()
+	tmp4 := p.list()
+	var (
+		c      = make([]int, len(tmp4))
+		limit4 = make(chan struct{}, max(tmp3, 1))
+		wg3    sync.WaitGroup
+	)
+	for i, job := range tmp4 {
+		limit4 <- struct{}{}
+		wg3.Go(func() {
+			defer func() { <-limit4 }()
+			c[i] = job + 1
+		})
+	}
+	wg3.Wait()
+	tmp5 := n
+	tmp6 := jobs()
+	var (
+		d      = make([]int, len(tmp6))
+		limit5 = make(chan struct{}, max(tmp5, 1))
+		wg4    sync.WaitGroup
+	)
+	for i, job := range tmp6 {
+		limit5 <- struct{}{}
+		wg4.Go(func() {
+			defer func() { <-limit5 }()
+			d[i] = job + 1
+		})
+	}
+	wg4.Wait()
+	var (
+		limit6 = make(chan struct{}, max(p.size, 1))
+		wg5    sync.WaitGroup
+	)
+	for _, job := range p.list() {
+		limit6 <- struct{}{}
+		wg5.Go(func() {
+			defer func() { <-limit6 }()
+			warm(job)
+		})
+	}
+	wg5.Wait()
+	more := func() []int { n++; return p.jobs }
+	tmp7 := n
+	tmp8 := more()
+	var (
+		e      = make([]int, len(tmp8))
+		limit7 = make(chan struct{}, max(tmp7, 1))
+		wg6    sync.WaitGroup
+	)
+	for i, job := range tmp8 {
+		limit7 <- struct{}{}
+		wg6.Go(func() {
+			defer func() { <-limit7 }()
+			e[i] = job + 1
+		})
+	}
+	wg6.Wait()
+	tmp9 := n + 1
+	tmp10 := more()
+	var (
+		f      = make([]int, len(tmp10))
+		limit8 = make(chan struct{}, max(tmp9, 1))
+		wg7    sync.WaitGroup
+	)
+	for i, job := range tmp10 {
+		limit8 <- struct{}{}
+		wg7.Go(func() {
+			defer func() { <-limit8 }()
+			f[i] = job + 1
+		})
+	}
+	wg7.Wait()
+	var (
+		g      = make([]int, len(p.jobs))
+		limit9 = make(chan struct{}, max(n, 1))
+		wg8    sync.WaitGroup
+	)
+	for i, job := range p.jobs {
+		limit9 <- struct{}{}
+		wg8.Go(func() {
+			defer func() { <-limit9 }()
+			g[i] = job + 1
+		})
+	}
+	wg8.Wait()
+	warm(len(a) + len(b) + len(c) + len(d) + len(e) + len(f) + len(g))
+	var (
+		errs []error
+		mu   sync.Mutex
+		wg9  sync.WaitGroup
+	)
+	for _, r := range "abc" {
+		mu.Lock()
+		i := len(errs)
+		errs = append(errs, nil)
+		mu.Unlock()
+		wg9.Go(func() {
+			err := check(int(r))
+			mu.Lock()
+			errs[i] = err
+			mu.Unlock()
+		})
+	}
+	wg9.Wait()
+	return cmp.Or(errs...)
+}

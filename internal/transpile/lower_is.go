@@ -685,7 +685,7 @@ func (l *lowerer) takesMore(init ast.Stmt, cond ast.Expr, hasElse, hoists bool) 
 	switch is := steps[0].is.(type) {
 	case *ast.IsExpr:
 		_, r := l.isMatcher(is)
-		return l.hoists[is.X] || l.apart(is) && r.beginsWithIf()
+		return l.hoists[is.X] || l.apart(is) && r.beginsWithIf() || len(r.tests) == 0 // an error: see isOne
 	case *ast.InExpr:
 		return l.hoists[is.X] || l.hoists[is.Y] || l.isLeftEarly(is)
 	}

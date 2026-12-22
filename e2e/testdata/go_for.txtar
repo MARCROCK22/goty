@@ -131,7 +131,40 @@ func names(errs []int, limit int) (int, error) {
 	return cmp*100 + sync, nil
 }
 
+// The limit is before the list, and each one can change the other.
+type Pool struct {
+	jobs    []int
+	size    int
+	running atomic.Int32
+	most    atomic.Int32
+}
+
+func (p *Pool) grow() int {
+	p.jobs = append(p.jobs, 9)
+	return 2
+}
+
+func (p *Pool) all() []int {
+	p.size = 4
+	return p.jobs
+}
+
+func (p *Pool) run(job int) int {
+	n := p.running.Add(1)
+	for m := p.most.Load(); n > m && !p.most.CompareAndSwap(m, n); m = p.most.Load() {}
+	time.Sleep(time.Millisecond)
+	p.running.Add(-1)
+	return job
+}
+
+func order() {
+	p := &Pool{jobs: []int{1, 2, 3}, size: 1}
+	fmt.Println(go(p.grow()) for _, job := range p.jobs { job })
+	fmt.Println(go(p.size) for _, job := range p.all() { p.run(job) }, p.most.Load())
+}
+
 func main() {
+	order()
 	api := &API{}
 	ids := slices.Collect(maps.Keys(map[int]bool{5: true}))
 	for i := range 20 {
@@ -193,6 +226,8 @@ var squares = go for i := range 4 { i * i }
 func init() { fmt.Println(squares) }
 -- want/stdout --
 [0 1 4 9]
+[1 2 3 9]
+[1 2 3 9] 1
 21 u5 u7 <nil> 3
 [] loading 21: no user -4
 [0/5 1/5 2/5 3/5 4/5]

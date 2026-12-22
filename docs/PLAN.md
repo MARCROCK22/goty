@@ -1414,5 +1414,11 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   first error in that order is always there, also if the loop stops. To compare the translation with what a
   program has to do, the random programs of `TestSemantics` have a package `sync` that runs the goroutines
   one after the other, since a panic in a real one would end them all; that they are right at the same time
-  is for the scenarios with `-race`. Of the errors, the one that found the most in the examples was that
-  of a variable from out of the body, which in Go is a data race that nobody sees.
+  is for the scenarios with `-race`.
+  The review found that the slices had the length of the list from before the limit, which can change it,
+  and that the limit was read after the list; that a mistake in a `return` also gave the error of a loop
+  that cannot fail; and that a lambda alone as a statement was an error of the Go compiler, and not of goty,
+  in all the functions. The random programs found that `return f(g()?)` did not compile in the block of a
+  loop with a `use`, and the fuzzer that an `else if` whose pattern `$"…"` has an error left the `else`
+  without a block. They also found that the scope of the variables of an `is` in the condition of a `for` had
+  its last statement in it, which now has one of its own.

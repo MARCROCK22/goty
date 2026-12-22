@@ -1,0 +1,10 @@
+package p
+
+import "testing"
+
+// What the last statement of a loop declares hides what is out of the loop, also if the condition has an is.
+func inPost(t *testing.T, v any) {
+	for i := 0; i < 2 && v is (n int) && n > 0; func() { t := i; assert t < 7 }() {
+		i++
+	}
+}

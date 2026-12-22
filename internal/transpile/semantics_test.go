@@ -1597,7 +1597,7 @@ func (g *generator) int(d int) string {
 		},
 		1, func() string {
 			for {
-				if code, results := g.goFor(d - 1); results == "l" {
+				if code, results := g.goFor(d-1, false); results == "l" {
 					return "sum(" + code + "...)"
 				}
 			}
@@ -1845,7 +1845,7 @@ func (g *generator) coalesceAssign(d int) string {
 					return fmt.Sprintf("if li(%d, %s) is [y, ..., x] && x != 3 { x + y } else { y }", g.call(), g.int(d-1))
 				},
 				1, func() string {
-					return fmt.Sprintf("match %d { _ => { x, y = y, %s; xs = nil; return x } }", g.IntN(2), g.int(d-1))
+					return fmt.Sprintf("match %d { _ => { x, y = y, %s; xs = append(xs, y); return x } }", g.IntN(2), g.int(d-1))
 				}))
 		},
 		2, func() string {
@@ -2504,9 +2504,16 @@ func (g *generator) goCalls(p func(format string, args ...any)) {
 }
 
 // goFor returns a loop that runs its body for all the elements at the same time, with or without a
-// "?", and what it returns: an "l" for the values and an "e" for the error.
-func (g *generator) goFor(d int) (code, results string) {
-	limit := pick[string](g, 6, "", 1, "(1)", 1, "(2)", 1, func() string { return fmt.Sprintf("(%s&3 - x&1)", g.int(d)) }) // it is not a constant
+// "?", and what it returns: an "l" for the values and an "e" for the error. apart tells whether nothing
+// else is in its statement, and so its limit can change what others would read.
+func (g *generator) goFor(d int, apart bool) (code, results string) {
+	changes := 0
+	if apart {
+		changes = 1
+	}
+	limit := pick[string](g, 6, "", 1, "(1)", 1, "(2)",
+		1, func() string { return fmt.Sprintf("(%s&3 - x&1)", g.int(d)) }, // it is not a constant
+		changes, "(func() int { xs = append(xs, y); return 2 }())") // the list has one more then
 	i, e := g.newVar("i"), g.newVar("e")
 	vars := []string{e}
 	list := pick[string](g,
@@ -2680,7 +2687,7 @@ func (g *generator) goFor(d int) (code, results string) {
 // goForStmt writes a statement with a loop that runs its body for all the elements at the same time,
 // with p.
 func (g *generator) goForStmt(p func(format string, args ...any)) {
-	code, results := g.goFor(1)
+	code, results := g.goFor(1, true)
 	v, w := g.newVar("v"), g.newVar("v")
 	switch results {
 	case "":
