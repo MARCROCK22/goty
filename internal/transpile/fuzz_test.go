@@ -169,6 +169,7 @@ func addSeeds(f *testing.F) {
 		"package p\nfunc one() int { return 1 }\nfunc f(xs []int) (int, error) { go (0, 0); go (one(), xs)?; a, b := go (one(), (1)); c := go ((2), xs)?; go (int(a), len(xs)); d, e := go (xs, nope()); return go (1, nil) }\n",
 		"package p\nfunc g[T any](x T) (T, error) { return x, nil }\nfunc one() int { return 1 }\nfunc f(p *int, c chan int, err1, wg string) (cmp, sync int, _ error) { err2, tmp1 := go (g(<-c), g(err1 + wg))?; { error, nil := go (g(*p), g(cmp))?; _, _ = error, nil }; for i := range go (one(), g(cmp))? { sync, _ = go (one(), one()); go (g(i), g(&i))? }; h := () => go (one(), g(err2))?; if x, y := go (one(), one()); x > y { return go (one(), g(tmp1), h())? }; l: go (one(), one()); goto l; switch go (one(), func() {}()) { case 1: go (one(), one()) }; return go (one(), g(1)) }\n",
 		"package p\nfunc g() (int, error) { return 1, nil }\nfunc one() int { return 1 }\nfunc f(p *int) error { go (g()?, g())?; go (one(), one())?; a := go (g(), g()); go (one(), 1, int(2), len(\"a\"), nope()); go (g()); x := go (); y := go (g(), g())? + 1; _ = go (go (g(), g()), one()) ?? 1; go (p?.x(), one()); z := go (nope(), g())?; defer go (one(), one()); go go (one(), one()); return go (g(), g())? }\n",
+		"package p\nfunc one() int { return 1 }\ntype T [go (0, one())]int\nvar a, b = go (0, 1.5)\nvar c = go (nil, 'a')\nvar d = go (a == b, \"a\", one)\nfunc f(x [go (2, nil)]int) { a, b := go (0, 1 == 2); go (nil, one()); c := go (nil, nil); for range go (1, 2) {} }\n",
 	} {
 		f.Add([]byte(s))
 	}
