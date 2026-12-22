@@ -82,6 +82,7 @@ func len2(texts []string) int { return -len(texts) - 1 }
 func wait()                   { time.Sleep(time.Millisecond) }
 
 var first, second = go (len2(nil), fmt.Sprint("b"))
+var third, _ = go (len2(nil), fmt.Sprint("c"))
 
 func main() {
 	api := &API{}

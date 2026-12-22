@@ -687,7 +687,9 @@ GoExpr     = "go" "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 - If one fails, the others go on: what stops them is a `context`, if they look at it.
 - The functions, their receivers and the arguments are evaluated before any call begins, from
   left to right, as those of a `go` statement: an error in one of them, such as that of a `?` in
-  an argument, comes before the calls.
+  an argument, comes before the calls. As in an [`errdefer`](#errdefer-undo-after-an-error), the
+  panic of the method of a nil interface, or of the address of a field through a nil pointer,
+  comes with the call, in its goroutine.
 - The calls run in goroutines of their own. What several of them change needs a mutex, or
   something like it, as in any goroutine. What is after `go (...)` sees all that they did.
 - A panic in one of the calls ends the program, as in any goroutine: a `recover` in the function
@@ -757,6 +759,7 @@ func load(ctx context.Context, api *API, id int) (*Page, error) {
 | `a call after ?. cannot be in go (...), since there may be nothing to call: do it in a function literal` | `go (a?.f(), g())`. |
 | `the left of ?? cannot be go (...): put its results in variables` | |
 | `assignment mismatch: 1 variable but go (f(), g()) returns 2 values` | As for a call. |
+| `cannot name the type of this operand of a call of go (...), T: ...; do the call in a function literal` | As with `errdefer`: a value that needs a variable has a type that the file cannot write. |
 | `cannot name the type of a result of this call, T: ...; do the call in a function literal whose results have types that you can name` | The variable for the result needs a type, and it has names that the file cannot write, such as a type that another package does not export. |
 
 ### Coverage

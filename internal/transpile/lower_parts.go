@@ -168,6 +168,21 @@ func isTypeName(e ast.Expr) bool {
 	return false
 }
 
+// isType is isTypeName for what Go can parse as a type: T[A][B], an error, is not one.
+func isType(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.IndexExpr:
+		e = x.X
+	case *ast.IndexListExpr:
+		e = x.X
+	}
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		e = sel.X
+	}
+	_, ok := e.(*ast.Ident)
+	return ok
+}
+
 // hasParts reports whether some pattern of the arms is for the parts of the value.
 func (m *matcher) hasParts() bool {
 	return slices.ContainsFunc(m.arms, func(a *matchArm) bool { return slices.ContainsFunc(a.Patterns, isParts) })
@@ -299,7 +314,7 @@ func (m *matcher) lengthTest(t test, v code, not bool) code {
 // partTypes calls f with the type of each pattern for a struct in p, and the type
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)) {
-	if lit, ok := p.(*ast.CompositeLit); ok && isParts(p) {
+	if lit, ok := p.(*ast.CompositeLit); ok && isType(lit.Type) {
 		var typ types.Type
 		if known := l.types.Info.Patterns[p]; known != nil {
 			typ = known.Struct

@@ -2,9 +2,9 @@ package transpile
 
 import (
 	"bytes"
+	"cmp"
 	"go/token"
 	"go/version"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -39,7 +39,7 @@ import (
 type goResult struct {
 	typ   types.Type
 	isErr bool       // it is for the "?" after the calls
-	name  string     // of the variable; "_" if nothing uses it
+	name  string     // of the variable; "_" if the source has it, and empty if nothing uses it
 	id    *ast.Ident // the one in the source that declares the variable, or nil
 }
 
@@ -48,8 +48,11 @@ type goResult struct {
 func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok bool) {
 	info := l.needTypes()
 	for _, call := range e.Calls {
+		if _, ok := ast.Unparen(call).(*ast.CallExpr); !ok && l.mode != Editor {
+			return nil, false
+		}
 		var list []*goResult
-		tv, known := info.Types[call]
+		tv, known := info.Types[ast.Unparen(call)]
 		switch t := tv.Type.(type) {
 		case nil:
 			if !known || !tv.IsVoid() {
@@ -75,7 +78,7 @@ func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok
 	return groups, len(groups) > 1
 }
 
-// valuesOf returns the results that are not for the "?".
+// valueResults returns the results that are not for the "?".
 func valueResults(groups [][]*goResult) []*goResult {
 	var list []*goResult
 	for _, g := range groups {
@@ -110,7 +113,6 @@ func (l *lowerer) goExpr(e *ast.GoExpr) code {
 func (l *lowerer) nameResults(list []*goResult, e ast.Expr) string {
 	for i, r := range list {
 		if i > 0 && !l.several[e] { // an Editor translation
-			r.name = "_"
 			continue
 		}
 		r.name = l.newName()
@@ -121,10 +123,16 @@ func (l *lowerer) nameResults(list []*goResult, e ast.Expr) string {
 	return resultNames(list)
 }
 
+// resultNames returns the variables for the results in list, or nothing if there are none.
 func resultNames(list []*goResult) string {
 	names := make([]string, len(list))
+	hasName := false
 	for i, r := range list {
-		names[i] = r.name
+		names[i] = cmp.Or(r.name, "_")
+		hasName = hasName || r.name != ""
+	}
+	if !hasName {
+		return ""
 	}
 	return strings.Join(names, ", ")
 }
@@ -135,9 +143,6 @@ func (l *lowerer) goStmt(e *ast.GoExpr, try *ast.TryExpr) {
 	if !ok {
 		l.add(l.notGo(e))
 		return
-	}
-	for _, r := range valueResults(groups) {
-		r.name = "_"
 	}
 	l.together(e, groups)
 	if try != nil {
@@ -202,7 +207,7 @@ func (l *lowerer) assignGo(s *ast.AssignStmt, e *ast.GoExpr, try *ast.TryExpr) b
 		}
 	}
 	if from := s.Lhs[0].Pos(); l.mode == Plain {
-		l.looseComments(from, e.Go)
+		l.looseComments(from, e.Lparen)
 	}
 	l.together(e, groups)
 	if try != nil {
@@ -258,9 +263,7 @@ func (l *lowerer) together(e *ast.GoExpr, groups [][]*goResult) {
 			continue
 		}
 		names := resultNames(groups[i])
-		if strings.Trim(names, "_, ") == "" {
-			names = ""
-		} else {
+		if names != "" {
 			names += " = "
 		}
 		if l.hasGroups() {
@@ -288,7 +291,7 @@ func (l *lowerer) declareResults(e *ast.GoExpr, groups [][]*goResult, errs []*go
 	}
 	for i, g := range groups {
 		for _, r := range g {
-			if r.isErr || r.name == "_" {
+			if r.isErr || r.name == "_" || r.name == "" {
 				continue
 			}
 			text, err := l.typeText(r.typ, e.Calls[i].Pos(), "cannot name the type of a result of this call", "do the call in a function literal whose results have types that you can name")
@@ -336,7 +339,7 @@ func (l *lowerer) declareResults(e *ast.GoExpr, groups [][]*goResult, errs []*go
 func (l *lowerer) grouped(call *ast.CallExpr, results []*goResult, group string) code {
 	pointers := ""
 	for _, r := range results {
-		if r.name == "_" {
+		if r.name == "_" || r.name == "" {
 			pointers += ", nil"
 		} else {
 			pointers += ", &" + r.name
@@ -402,6 +405,8 @@ func (l *lowerer) oneByOne(e *ast.GoExpr, groups [][]*goResult) {
 		c := l.expr(call)
 		if names := resultNames(groups[i]); strings.Trim(names, "_, ") != "" {
 			l.gen(names+" := ", call.Pos())
+		} else if names != "" {
+			l.gen(names+" = ", call.Pos())
 		}
 		l.add(c)
 	}
@@ -411,6 +416,7 @@ func (l *lowerer) oneByOne(e *ast.GoExpr, groups [][]*goResult) {
 // the calls, after the others. If it is not a call, somebody can be writing it, and what comes
 // next would be a part of it without parentheses.
 func (l *lowerer) notGo(e *ast.GoExpr) code {
+	l.failed()
 	l.nextCall(e)
 	if len(e.Calls) == 0 {
 		return gen("nil", l.offset(e.Go))
@@ -484,11 +490,11 @@ func (l *lowerer) isSince(v string) bool {
 	return of == "" || version.Compare(of, v) >= 0
 }
 
-// allResults returns the types in list.
+// resultTypes returns the types in list.
 func resultTypes(list []*goResult) []types.Type {
 	all := make([]types.Type, len(list))
 	for i, r := range list {
 		all[i] = r.typ
 	}
-	return slices.Clip(all)
+	return all
 }

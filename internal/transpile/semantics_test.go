@@ -2263,6 +2263,9 @@ func (g *generator) goExpr() (code, results string) {
 	var calls []string
 	for range 2 + g.IntN(3) {
 		c, r := g.goCall()
+		if g.IntN(6) == 0 {
+			c = "(" + c + ")"
+		}
 		calls = append(calls, c)
 		results += r
 	}
