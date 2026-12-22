@@ -57,19 +57,12 @@ func (l *lowerer) blockLiteral(e *ast.BasicLit) code {
 
 // blockFormat is stringLiteral for a string between """, with tail at the end of its text.
 func (l *lowerer) blockFormat(e *ast.StringExpr, texts []string, isFormat bool, tail string) code {
+	if l.mode != Editor {
+		return code{{kind: generated, start: l.offset(e.Dollar + 1), end: l.offset(e.End()), text: l.literalOf(textWith(e, texts, isFormat) + tail)}}
+	}
 	percent := "%"
 	if isFormat {
 		percent = "%%"
-	}
-	if l.mode != Editor {
-		var text strings.Builder
-		for i := range len(e.Values) + 1 {
-			text.WriteString(strings.ReplaceAll(e.TextBefore(i), "%", percent))
-			if i < len(e.Values) {
-				text.WriteString(texts[i])
-			}
-		}
-		return code{{kind: generated, start: l.offset(e.Dollar + 1), end: l.offset(e.End()), text: l.literalOf(text.String() + tail)}}
 	}
 	change := strings.NewReplacer("{{", "{", "}}", "}", "%", percent)
 	var c code
@@ -85,6 +78,23 @@ func (l *lowerer) blockFormat(e *ast.StringExpr, texts []string, isFormat bool, 
 		return append(c, l.blockText(e.Dollar, e.Block, from, len(e.Text), change)...)
 	}
 	return append(c, gen("`", l.offset(e.End()))...)
+}
+
+// textWith returns the text of e with that of texts in the place of each value. isFormat tells
+// whether it is a format, where a "%" is written twice.
+func textWith(e *ast.StringExpr, texts []string, isFormat bool) string {
+	var b strings.Builder
+	for i := range len(e.Values) + 1 {
+		text := e.TextBefore(i)
+		if isFormat {
+			text = strings.ReplaceAll(text, "%", "%%")
+		}
+		b.WriteString(text)
+		if i < len(e.Values) {
+			b.WriteString(texts[i])
+		}
+	}
+	return b.String()
 }
 
 // literalOf returns the code of a string with text: a literal, or a sum of them.

@@ -1038,7 +1038,7 @@ scanAgain:
 				}
 				s.skip(len(quotes))
 				tok = token.ILLEGAL
-				lit, insertSemi = s.scanText(s.file.Offset(pos), quotes)
+				lit, insertSemi = s.scanText(s.file.Offset(pos), s.file.Offset(pos), quotes)
 				break
 			}
 			fallthrough

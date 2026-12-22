@@ -41,7 +41,8 @@ func TestBlock(t *testing.T) {
 		{"\"\"\"\"\"\"", "", "1:4: " + first},
 		{"\"\"\"abc\"\"\"", "abc", "1:4: " + first},
 		{"\"\"\"·abc\n››d\n››\"\"\"", "abc\nd\n", "1:5: " + first},
-		{"\"\"\"\n›a\n··b\n›c\n\"\"\"", "›a\n··b\n›c\n", "3:1: " + spaces},
+		{"\"\"\"\n›a\n··b\n›c\n\"\"\"", "›a\n··b\n›c\n", ""}, // no indentation goes away
+		{"\"\"\"\n›a\n··b\n›c\n›\"\"\"", "›a\n··b\n›c\n", "3:1: " + spaces},
 		{"\"\"\"\n··a\n·›b\n··\"\"\"", "·a\n›b\n", "3:2: " + tabs},
 		{"\"\"\"\n›a\n·\"\"\"", "›a\n", "3:1: " + spaces},
 		{"\"\"\"·a\n··b\n›c\"\"\"", "a\n··b\n›c", "1:5: " + first + "; 3:1: " + tabs},

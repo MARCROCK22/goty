@@ -65,7 +65,7 @@ const blockQuotes = `"""`
 
 // atQuotes reports whether the next n characters, from the current one on, are quotes.
 func (s *Scanner) atQuotes(n int) bool {
-	return s.ch == '"' && bytes.HasPrefix(s.src[s.offset:], []byte(blockQuotes[:n]))
+	return bytes.HasPrefix(s.src[s.offset:], []byte(blockQuotes[:n]))
 }
 
 // skip goes on to n characters after the current one, which are of one byte each.
@@ -98,27 +98,47 @@ func (s *Scanner) closesBlock() bool {
 	return true
 }
 
-// breaksBlock reports whether the literal between """ that begins at the offset start has no
-// last quotes, which is an error. Then it ends with its line, for the rest of the file to be code.
-func (s *Scanner) breaksBlock(start int) bool {
+// breaksBlock reports whether the literal between """ that begins at the offset begin has no
+// last quotes, which is an error, and what comes next is not its text.
+func (s *Scanner) breaksBlock(begin int) bool {
+	if s.ch >= 0 && !s.leavesBlock(s.offset, begin) {
+		return false
+	}
+	s.error(begin, `string literal between """ not terminated`)
+	return true
+}
+
+// leavesBlock reports whether there is a line break at the offset off, and code after it, for
+// the literal between """ that begins at the offset begin. If there are no more """, not all the
+// rest of the file is in the literal, as somebody can be writing it: only the lines with more
+// indentation than the one where it begins.
+func (s *Scanner) leavesBlock(off, begin int) bool {
+	if s.src[off] != '\n' || s.quotesAfter(off) {
+		return false
+	}
+	indent := func(line []byte) int { return len(line) - len(bytes.TrimLeft(line, " \t")) }
+	first := s.src[bytes.LastIndexByte(s.src[:begin], '\n')+1:]
+	next := s.src[off+1:]
+	n := indent(next)
+	return n < len(next) && next[n] != '\n' && next[n] != '\r' && n <= indent(first)
+}
+
+// quotesAfter reports whether there are """ after the offset off.
+func (s *Scanner) quotesAfter(off int) bool {
 	if s.lastQuotes == 0 {
 		s.lastQuotes = 1 + bytes.LastIndex(s.src, []byte(blockQuotes))
 	}
-	if s.ch >= 0 && (s.ch != '\n' || s.offset < s.lastQuotes) {
-		return false
-	}
-	s.error(start, `string literal between """ not terminated`)
-	return true
+	return off+1 < s.lastQuotes
 }
 
 // A value is one in the braces of a string, while the scanner is in it. It does
 // not change, because the parser copies the scanner to look ahead.
 type value struct {
 	open   int    // offset of the brace
+	begin  int    // that of the string
 	quotes string // those of the string: `"`, "`" or `"""`
 	depth  int    // how many parentheses, brackets and braces are open in it
 	braces int    // how many of them are braces
-	ended  bool   // there is a line break where only the end of the value could be
 	level  int    // 1 for a value that is not in another
 	around *value // the one where the string is, or nil
 }
@@ -141,13 +161,14 @@ func (s *Scanner) OpensValue() bool { return s.opensValue }
 
 // scanText goes through the text of a string with values inside from the current
 // character on, up to the end of it or the brace that begins a value. start is
-// the offset of the token, which can have more before, and quotes are those of the string.
-func (s *Scanner) scanText(start int, quotes string) (lit string, insertSemi bool) {
+// the offset of the token, which can have more before, begin that of the string, and
+// quotes are those of the string.
+func (s *Scanner) scanText(start, begin int, quotes string) (lit string, insertSemi bool) {
 	for {
 		ch, offs := s.ch, s.offset
 		switch {
 		case quotes == blockQuotes:
-			if s.closesBlock() || s.breaksBlock(start) {
+			if s.closesBlock() || s.breaksBlock(begin) {
 				return string(s.src[start:s.offset]), true
 			}
 		case ch < 0 || ch == '\n' && quotes == `"`:
@@ -166,7 +187,7 @@ func (s *Scanner) scanText(start int, quotes string) (lit string, insertSemi boo
 		case ch == '\\' && quotes == `"`:
 			s.scanEscape('"')
 		case ch == '{' && s.ch != '{':
-			s.value = &value{open: offs, quotes: quotes, level: s.ValueLevel() + 1, around: s.value}
+			s.value = &value{open: offs, begin: begin, quotes: quotes, level: s.ValueLevel() + 1, around: s.value}
 			s.opensValue = true
 			return string(s.src[start:s.offset]), false
 		case ch == '}' && s.ch != '}':
@@ -197,7 +218,10 @@ func (s *Scanner) endValue(start int, colon bool) (lit string, insertSemi bool) 
 		case ch < 0, ch == '\n', ch == '"', ch == '`':
 			s.error(v.open, "this { in a string has no }")
 			if v.quotes == blockQuotes {
-				s.closesBlock()
+				if i := s.afterSpace(); bytes.HasPrefix(s.src[i:], []byte(blockQuotes)) {
+					s.skip(i - s.offset)
+					s.closesBlock()
+				}
 			} else if ch == rune(v.quotes[0]) {
 				s.next()
 			}
@@ -206,7 +230,7 @@ func (s *Scanner) endValue(start int, colon bool) (lit string, insertSemi bool) 
 			s.next()
 		}
 	}
-	return s.scanText(start, v.quotes)
+	return s.scanText(start, v.begin, v.quotes)
 }
 
 // inValue changes what the scanner knows of the value that it is in after the
@@ -227,11 +251,6 @@ func (s *Scanner) inValue(tok token.Token) {
 			return
 		}
 		v.depth--
-	case token.SEMICOLON:
-		if v.braces > 0 || v.ended {
-			return
-		}
-		v.ended = true
 	default:
 		return
 	}
@@ -243,32 +262,58 @@ func (s *Scanner) inValue(tok token.Token) {
 // single quotes, or there are quotes that do not begin a string. Then lit
 // is what there is for the rest of the string.
 func (s *Scanner) breaksValue() (lit string, breaks bool) {
-	if s.value.lines() {
+	switch start := s.offset; {
+	case s.value.quotes == blockQuotes && s.breaksValueOfBlock():
+		lit = string(bytes.TrimLeft(s.src[start:s.offset], " \t\r\n"))
+	case s.value.lines():
 		s.insertSemi = s.insertSemi && !s.endsValue()
-		s.skipWhitespace()
-		if s.value.quotes == blockQuotes && s.atQuotes(3) && (s.insertSemi || s.value.ended) {
-			// They cannot be the first ones of another literal here.
-			start := s.offset
-			s.closesBlock()
-			lit = string(s.src[start:s.offset])
-		} else if s.ch >= 0 {
+		if s.skipWhitespace(); s.ch >= 0 {
 			return "", false
 		}
-	} else {
+	default:
 		for s.ch == ' ' || s.ch == '\t' || s.ch == '\r' {
 			s.next()
 		}
 		if s.ch >= 0 && s.ch != '\n' && (s.ch != '"' || s.closesString()) {
 			return "", false
 		}
+		if s.ch == '"' {
+			s.next()
+			lit = `"`
+		}
 	}
 	s.error(s.value.open, "this { in a string has no }")
-	if s.ch == '"' && lit == "" {
-		s.next()
-		lit = `"`
-	}
 	s.value = s.value.around
 	return lit, true
+}
+
+// breaksValueOfBlock is breaksValue for a string between """, and goes on to its end if it is
+// here: after its last quotes, if they are next and cannot be the first ones of another
+// literal, or before code. See leavesBlock.
+func (s *Scanner) breaksValueOfBlock() bool {
+	next := s.afterSpace()
+	for off := s.offset; off < next; off++ {
+		if s.leavesBlock(off, s.value.begin) {
+			s.skip(off - s.offset)
+			return true
+		}
+	}
+	if !bytes.HasPrefix(s.src[next:], []byte(blockQuotes)) {
+		return false
+	}
+	// A message can come after a "?", in its line.
+	operand := s.insertSemi && s.value.braces == 0 && (s.src[s.offset-1] != '?' || bytes.Contains(s.src[s.offset:next], []byte("\n")))
+	if !operand && s.quotesAfter(next) {
+		return false
+	}
+	s.skip(next - s.offset)
+	return s.closesBlock()
+}
+
+// afterSpace returns the offset of the first character from the current one on that is not
+// white space.
+func (s *Scanner) afterSpace() int {
+	return len(s.src) - len(bytes.TrimLeft(s.src[s.offset:], " \t\r\n"))
 }
 
 // endsValue reports whether there is only white space before the end of the value

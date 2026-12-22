@@ -2164,6 +2164,9 @@ func (p *parser) foundInString() string {
 	if p.lit == "" {
 		return "the end of the line"
 	}
+	if strings.HasPrefix(p.lit, `"""`) {
+		return `"""`
+	}
 	return "'" + p.lit[:1] + "'"
 }
 

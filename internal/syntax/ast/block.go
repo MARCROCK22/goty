@@ -71,26 +71,33 @@ func NewBlock(source string, values [][2]int) (b *Block, errs []BlockError) {
 			indented = append(indented, i)
 		}
 	}
+	// All of them have the indentation of the one that has the least, or there is an error. What
+	// is after it is text.
+	indents := make([]string, len(indented))
+	least := len(source)
 	for n, i := range indented {
 		start := b.Lines[i].Start
-		indent := source[start:]
-		indent = indent[:len(indent)-len(strings.TrimLeft(indent, " \t"))]
+		indents[n] = source[start : len(source)-len(strings.TrimLeft(source[start:], " \t"))]
+		least = min(least, len(indents[n]))
+	}
+	for n, indent := range indents {
+		indent = indent[:least]
 		if n == 0 {
 			b.Indent = indent
 			continue
 		}
 		same := 0
-		for same < min(len(indent), len(b.Indent)) && indent[same] == b.Indent[same] {
+		for same < len(b.Indent) && indent[same] == b.Indent[same] {
 			same++
 		}
-		if same < min(len(indent), len(b.Indent)) {
+		if same < len(b.Indent) {
 			has, had := "a space", "a tab"
 			if indent[same] == '\t' {
 				has, had = had, has
 			}
-			errs = append(errs, BlockError{start + same, "the indentation of this line has " + has + " where that of the lines before it has " + had})
+			errs = append(errs, BlockError{b.Lines[indented[n]].Start + same, "the indentation of this line has " + has + " where that of the lines before it has " + had})
+			b.Indent = b.Indent[:same]
 		}
-		b.Indent = b.Indent[:same]
 	}
 	for _, i := range indented {
 		if line := &b.Lines[i]; i < len(b.Lines)-1 || line.Text < b.Close {

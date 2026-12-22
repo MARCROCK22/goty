@@ -1,0 +1,116 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+)
+
+// help is what the tool prints.
+const help = """
+	usage: tool [flags]
+
+	  -v    say "more"
+	"""
+
+const (
+	ticks = """
+		the `name` and `
+		``` go
+		`x`"""
+	oneLine = """
+		C:\dir "a" {b} %d"""
+	oddLine = """
+		`a` "b" \n"""
+	noText = """
+		"""
+	quotes = """
+		say "hi""""
+	size = len("""
+		four
+		""")
+)
+
+type note struct {
+	text string = """
+		no
+		text
+		"""
+}
+
+func pad(text string = """
+	a
+	b
+	""") string {
+	return text
+}
+
+func show(name string, n int, err error) (string, error) {
+	fmt.Print("""
+		one
+		two
+		""")
+	fmt.Printf("""
+		%s has %d,
+		50%% {less}
+		""", name, n)
+	first := """
+		ab
+		"""[0]
+	some := """
+		ab
+		`c`
+		"""[1:]
+	_, _, _ = first, some, note{}
+	if err != nil {
+		return "", errors.New($"""
+			no {name}:
+			  {err:w}""")
+	}
+	text := $"""
+		Dear {name},
+
+		  you have {n:03d} of {max(
+		n, 2)} {{100%}} `now`
+		{match n {
+			0 => """
+				none
+				""",
+			_ => $"some, {n}",
+		}}"""
+	return text + pad(), nil
+}
+
+func plain() string {
+	return $"""
+		no {{values}}
+		"""
+}
+
+func read(s string) string {
+	return match s {
+		"""
+			a
+			b""" => "two lines",
+		$"""
+			name: {name}
+			"n": {n int}
+			""" => $"{name} {n}",
+		_ => "",
+	}
+}
+
+type Printer interface{ Print(string) }
+
+func all(p Printer, list []string) {
+	for _, s := range list {
+		if s == """
+			end
+			""" || s is $"""
+			skip {_}
+			""" {
+			continue
+		}
+		p.Print(s + """
+			.""")
+	}
+}

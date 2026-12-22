@@ -1074,12 +1074,7 @@ func (a *assertion) message(m ast.Expr, format string, write func(format string,
 		return
 	}
 	if x, ok := ast.Unparen(m).(*ast.StringExpr); ok {
-		c := a.stringArgs(x)
-		text, err := strconv.Unquote(c[0].text)
-		if err != nil {
-			panic(err) // the parser would have reported it
-		}
-		write(text+": "+format, c[1:])
+		write(textWith(x, a.stringVerbs(x), true)+": "+format, a.stringArgs(x)[1:])
 		return
 	}
 	a.store(m, sink{typ: types.Typ[types.String], use: func(v ast.Expr, c code) {
