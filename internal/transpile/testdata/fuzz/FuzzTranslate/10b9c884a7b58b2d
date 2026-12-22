@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\ntype A A\nfunc(A)A0000()\ntype F A\nfunc(F)Close()\nfunc A000()(A00000000){{switch{case 0:use A:=F{};;default:}}}")

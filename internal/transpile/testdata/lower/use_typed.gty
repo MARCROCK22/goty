@@ -458,3 +458,11 @@ loop:
 	}
 	return nil
 }
+
+// A statement that is only a ';' can be what separates two clauses.
+func empties(n int, c chan int) string {
+	switch n { case 0: use f := (&Lock{0});; case 1: use f := (&Lock{1}); return "one";;
+	case 2: use f := (&Lock{2}); fallthrough;; default: use f := (&Lock{n}); see(f); /* the end */ ; }
+	select { case <-c: use f := (&Lock{3});;; default: }
+	return ""
+}

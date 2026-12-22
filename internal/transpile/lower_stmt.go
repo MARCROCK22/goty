@@ -19,6 +19,10 @@ func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 		l.copy(from, s.Pos())
 		if i == start {
 			end, last := to, len(list)-1
+			for isEmpty(list[last]) { // its ';' can be what separates two clauses
+				last--
+				list, end = list[:last+1], list[last].End()
+			}
 			b, ok := list[last].(*ast.BranchStmt)
 			falls := ok && b.Tok == token.FALLTHROUGH
 			if falls {
@@ -36,6 +40,12 @@ func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 		from = s.End()
 	}
 	l.copy(from, to)
+}
+
+// isEmpty reports whether s is a statement without anything, which is only its ';' if it has one.
+func isEmpty(s ast.Stmt) bool {
+	_, ok := s.(*ast.EmptyStmt)
+	return ok
 }
 
 func (l *lowerer) block(b *ast.BlockStmt) {

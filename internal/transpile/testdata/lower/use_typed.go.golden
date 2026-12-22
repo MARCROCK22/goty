@@ -845,3 +845,24 @@ loop:
 	}
 	return nil
 }
+
+// A statement that is only a ';' can be what separates two clauses.
+func empties(n int, c chan int) string {
+	switch n {
+	case 0:
+		func() { f := (&Lock{0}); defer f.Close() }()
+	case 1:
+		return func() string { f := (&Lock{1}); defer f.Close(); return "one" }()
+	case 2:
+		func() { f := (&Lock{2}); defer f.Close() }()
+		fallthrough
+	default:
+		func() { f := (&Lock{n}); defer f.Close(); see(f) }() /* the end */
+	}
+	select {
+	case <-c:
+		func() { f := (&Lock{3}); defer f.Close() }()
+	default:
+	}
+	return ""
+}
