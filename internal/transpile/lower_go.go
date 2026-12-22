@@ -48,6 +48,9 @@ type goResult struct {
 func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok bool) {
 	info := l.needTypes()
 	for _, call := range e.Calls {
+		if _, ok := ast.Unparen(call).(*ast.CallExpr); !ok && l.mode != Editor {
+			return nil, false
+		}
 		var list []*goResult
 		tv, known := info.Types[ast.Unparen(call)]
 		switch t := tv.Type.(type) {
