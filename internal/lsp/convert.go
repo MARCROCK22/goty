@@ -557,7 +557,7 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 	switch {
 	case !strings.Contains(verbs, "%") && len(args) == 0:
 		if verbs == value {
-			if text, ok := cutContext(format.Value); ok {
+			if text, ok := cutContext(sourceOf(format)); ok {
 				return " " + text, true
 			}
 		}
@@ -567,7 +567,7 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 	case value == "%s" && len(args) == 1 && canBeContext(args[0]) && types.Identical(types.Default(info.TypeOf(args[0])), types.Typ[types.String]):
 		return " " + source(args[0]), true
 	}
-	text, ok = cutContext(format.Value)
+	text, ok = cutContext(sourceOf(format))
 	if !ok {
 		text = strconv.Quote(value)
 	}
@@ -668,8 +668,17 @@ func cutImport(f *ast.File, spec *ast.ImportSpec, file *token.File, src []byte) 
 // cutContext returns the literal without the ": %w" at the end of the string.
 func cutContext(lit string) (string, bool) {
 	quote := lit[len(lit)-1:]
-	text, ok := strings.CutSuffix(lit[:len(lit)-1], ": %w")
-	return text + quote, ok
+	b := blockOf(lit)
+	if b != nil {
+		quote = blockQuotes
+	}
+	text, ok := strings.CutSuffix(lit[:len(lit)-len(quote)], ": %w")
+	text += quote
+	if b != nil && ok { // the blanks before it could be the only thing in the line
+		cut := blockOf(text)
+		ok = cut != nil && cut.Text()+": %w" == b.Text()
+	}
+	return text, ok
 }
 
 // canBeContext reports whether e, after a "?", is its context: see

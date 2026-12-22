@@ -105,15 +105,17 @@ func Load(text string) (*Ledger, error) {
 }
 
 func main() {
-	l, err := Load(`[
-		{"type": "deposit", "to": "ana", "amount": 100},
-		{"type": "transfer", "from": "ana", "to": "luis", "amount": 30.25},
-		{"type": "withdraw", "from": "luis", "amount": 50},
-		{"type": "withdraw", "from": "luis", "amount": 0.25},
-		{"type": "transfer", "from": "ana", "to": "ana", "amount": 1},
-		{"type": "gift", "to": "eva", "amount": 5},
-		{"type": "deposit", "to": "eva", "amount": -5}
-	]`)
+	l, err := Load("""
+		[
+			{"type": "deposit", "to": "ana", "amount": 100},
+			{"type": "transfer", "from": "ana", "to": "luis", "amount": 30.25},
+			{"type": "withdraw", "from": "luis", "amount": 50},
+			{"type": "withdraw", "from": "luis", "amount": 0.25},
+			{"type": "transfer", "from": "ana", "to": "ana", "amount": 1},
+			{"type": "gift", "to": "eva", "amount": 5},
+			{"type": "deposit", "to": "eva", "amount": -5}
+		]
+		""")
 	fmt.Println(strings.Join(l.history, "\n"))
 	width := 0
 	for name := range l.balance {

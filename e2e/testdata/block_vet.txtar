@@ -1,0 +1,38 @@
+# go vet finds the formats that are not for their values in a text between """, at the line
+# where it begins, and nothing else.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f(name string, n int) string {
+	return $"""
+		{name:s} 100% %d
+		  {n:s}
+		{if n > 0 { name } else { "" }:d}
+		"""
+}
+-- ok/ok.gty --
+package ok
+
+import "fmt"
+
+func F(n int) {
+	fmt.Printf("""
+		%d
+		""", n)
+	fmt.Print($"""
+		{n:d}
+		100% %s
+		""")
+	fmt.Println($"""
+		{n}
+		b""", """
+		c""")
+}
+-- want/stderr --
+m.gty:4:27: fmt.Sprintf format %s has arg n of wrong type int

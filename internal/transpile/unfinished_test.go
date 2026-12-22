@@ -104,6 +104,27 @@ func TestUnfinished(t *testing.T) {
 		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? \"a\\\n\tlast(x)\n\treturn nil\n}",
 		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? $\"a {\n\tlast(x)\n\treturn nil\n}",
 		"func f(n int) {\n\tx := $\"a {} {n}\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\t\ta\n\t\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\t\ta\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"a\n\t\tb\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"a\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\t\ta\n        b\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {}\n\t\t{n}\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n.}\n\t\t{n:}\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n}\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n:\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\t\ta {n\n\t\tb\n\n\t\t\"\"\"\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\n\t\ta {\n\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\n\t\ta\n\n\t\t\tb\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := \"\"\"\n\t\ta\n\t\t\"\"\"\n\ty := $\"\"\"\n\t\ta {n\n\n\t\tb {n\n\tlast(x)\n}",
+		"func f(n int) {\n\tx := $\"\"\"\n\tlast(x)\n}",
+		"func f(s string) {\n\tx := match s {\n\t\t$\"\"\"\n\t\t\ta {b }\n\t\t\t\"\"\" => 1\n\t\t\"\"\"\n\t\t\ta\"\"\" => \n\t\t_ => 3\n\t}\n\tlast(x)\n}",
+		"func f(s string) {\n\tif s is $\"\"\"\n\t\ta {b time.}\n\t\t\"\"\" {\n\t}\n\tlast(s)\n}",
 		"func f(n int) {\n\tx := $\"a {n\n\tlast(x)\n}",
 		"type DB struct{}\n\nfunc (DB) Query(query string, args ...any) int { return 0 }\n\nfunc f(db DB, n int) {\n\tx := db.Query($\"a = {n:\")\n\tlast(x)\n}",
 		"type DB struct{}\n\nfunc (DB) Query(query string, args ...any) int { return 0 }\n\nfunc f(db DB, n int) {\n\tx := db.Query($\"a = {n:?\")\n\tlast(x)\n}",
@@ -159,46 +180,57 @@ func TestUnfinished(t *testing.T) {
 		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert $\"a\" == \"a\", n\n\tlast(n)\n}",
 		"import \"testing\"\n\n" + enums + "func f(t *testing.T, l Level) {\n\tassert l is\n\tlast(l)\n}",
 	} {
-		text := "package p\n\n" + src + "\n\n// after has a comment.\nfunc after() {}\n\ntype T int\n\nvar v = 1\n"
-		res, _, err := translate("x.gty", []byte(text), transpile.Editor)
-		if res == nil {
-			t.Errorf("%s:\n%v", src, err)
-			continue
+		checkAfter(t, src, "")
+		if strings.Contains(src, `"""`) { // its last quotes, if it has none, are not the first ones of another text
+			checkAfter(t, src, "\n\nconst usage = \"\"\"\n\tusage\n\t\"\"\"")
+			checkAfter(t, src, "\n\nconst usage = $\"\"\"\n\tusage {1}\n\t  \"\"\"\n\nvar other = f(\"\"\"\n\ta \"b\"\"\"\", 1)")
 		}
-		if errors.Is(err, transpile.ErrTypes) {
-			t.Errorf("%s: no translation: %v", src, err)
-			continue
-		}
-		file, _ := parser.ParseFile(token.NewFileSet(), "", res.Go, parser.ParseComments|parser.SkipObjectResolution)
-		found := make(map[string]bool)
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.FuncDecl:
-				if n.Name.Name == "after" && n.Doc.Text() == "after has a comment.\n" {
-					found["after"] = true
-				}
-			case *ast.TypeSpec:
-				found[n.Name.Name] = true
-			case *ast.ValueSpec:
-				found[n.Names[0].Name] = true
-			case *ast.ExprStmt:
-				if call, ok := n.X.(*ast.CallExpr); ok {
-					if id, ok := call.Fun.(*ast.Ident); ok {
-						found[id.Name] = true
-					}
+	}
+}
+
+// checkAfter checks that src does not hide what is after it, with something in between, from
+// gopls.
+func checkAfter(t *testing.T, src, between string) {
+	t.Helper()
+	text := "package p\n\n" + src + "\n\n// after has a comment.\nfunc after() {}\n\ntype T int\n\nvar v = 1" + between + "\n\nvar end = 1\n"
+	res, _, err := translate("x.gty", []byte(text), transpile.Editor)
+	if res == nil {
+		t.Errorf("%s:\n%v", src, err)
+		return
+	}
+	if errors.Is(err, transpile.ErrTypes) {
+		t.Errorf("%s: no translation: %v", src, err)
+		return
+	}
+	file, _ := parser.ParseFile(token.NewFileSet(), "", res.Go, parser.ParseComments|parser.SkipObjectResolution)
+	found := make(map[string]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if n.Name.Name == "after" && n.Doc.Text() == "after has a comment.\n" {
+				found["after"] = true
+			}
+		case *ast.TypeSpec:
+			found[n.Name.Name] = true
+		case *ast.ValueSpec:
+			found[n.Names[0].Name] = true
+		case *ast.ExprStmt:
+			if call, ok := n.X.(*ast.CallExpr); ok {
+				if id, ok := call.Fun.(*ast.Ident); ok {
+					found[id.Name] = true
 				}
 			}
-			return true
-		})
-		want := []string{"after", "T", "v"}
-		if strings.Contains(src, "last(") {
-			want = append(want, "last")
 		}
-		for _, name := range want {
-			if !found[name] {
-				t.Errorf("%s:\ngo/parser does not find %s in the translation:\n%s", src, name, res.Go)
-				break
-			}
+		return true
+	})
+	want := []string{"after", "T", "v", "end"}
+	if strings.Contains(src, "last(") {
+		want = append(want, "last")
+	}
+	for _, name := range want {
+		if !found[name] {
+			t.Errorf("%s:\ngo/parser does not find %s in the translation:\n%s", src, name, res.Go)
+			break
 		}
 	}
 }

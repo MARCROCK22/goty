@@ -1845,6 +1845,7 @@ func (g *generator) wrapper(d int) string {
 func (g *generator) string(d int) string {
 	return pick[string](g,
 		2, func() string { return fmt.Sprintf("%q", fmt.Sprint(g.call(), "%")) },
+		1, func() string { return fmt.Sprintf("\"\"\"\n\t\t\t%d%% `a`\n\n\t\t\t  \"b\"\"\"\"", g.call()) },
 		2, func() string { return fmt.Sprintf("fmt.Sprint(%s)", g.int(d)) },
 		1, func() string { return fmt.Sprintf(`"a" + fmt.Sprint(%s)`, g.int(d)) },
 		1, func() string { return g.ifExpr(max(d, 0), g.string) },
@@ -1857,6 +1858,25 @@ func (g *generator) string(d int) string {
 			return fmt.Sprintf(`string(fmt.Append%s([]byte("b"), %s))`, pick[string](g, 1, "", 1, "ln", 1, "f"), g.text(max(d, 1)))
 		},
 	)
+}
+
+// quoted returns a string whose text is text, which has values: between back quotes or """ if a
+// value has several lines, and between """ sometimes if it has not. A query cannot have other
+// quotes in its text.
+func (g *generator) quoted(text string, isQuery bool) string {
+	lines := strings.Contains(text, "\n")
+	if !lines && g.IntN(6) > 0 {
+		return `$"` + text + `"`
+	}
+	if lines && g.IntN(2) > 0 {
+		return "$`" + text + "`"
+	}
+	const indent = "\t\t\t"
+	begin, end := "\n"+indent, pick[string](g, 2, "", 1, "\n"+indent, 1, "\n"+indent+" 100% ")
+	if !isQuery && g.IntN(2) > 0 {
+		begin, end = begin+pick[string](g, 1, "  `a`\n\n"+indent, 1, `"`), pick[string](g, 1, end, 1, `"`)
+	}
+	return `$"""` + begin + text + end + `"""`
 }
 
 // errorText returns a string with values inside for errors.New or fmt.Errorf, which
@@ -1873,10 +1893,7 @@ func (g *generator) errorText(d int) string {
 			1, func() string { return g.int(d - 1) },
 		) + "}")
 	}
-	if text := b.String(); strings.Contains(text, "\n") {
-		return "$`" + text + "`"
-	}
-	return `$"` + b.String() + `"`
+	return g.quoted(b.String(), false)
 }
 
 // query returns a query of SQL, with arguments in it.
@@ -1900,10 +1917,7 @@ func (g *generator) query(d int) string {
 			1, "m:v",
 		) + "}")
 	}
-	if text := b.String(); strings.Contains(text, "\n") {
-		return "$`" + text + "`"
-	}
-	return `$"` + b.String() + `"`
+	return g.quoted(b.String(), true)
 }
 
 // text returns a string with values inside.
@@ -1929,10 +1943,7 @@ func (g *generator) text(d int) string {
 			},
 		) + "}")
 	}
-	if text := b.String(); strings.Contains(text, "\n") {
-		return "$`" + text + "`"
-	}
-	return `$"` + b.String() + `"`
+	return g.quoted(b.String(), false)
 }
 
 // funcLitErr returns a function literal that returns an error too.

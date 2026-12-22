@@ -315,12 +315,13 @@ type LambdaExpr struct {
 //
 //	$"text {X:Format} text"
 //
-// or the same between back quotes. In a pattern, it is for a text that is like it, and each
+// or the same between back quotes or """. In a pattern, it is for a text that is like it, and each
 // value is a variable that takes a part: a name, or a PatternVar without parentheses.
 type StringExpr struct {
 	Dollar  token.Pos // position of "$"
 	Values  []*StringValue
 	Text    string // all of it, as it is in the source
+	Block   *Block // its lines, if it is between """, or nil
 	Pattern bool   // it is a pattern
 }
 
@@ -333,8 +334,28 @@ type StringValue struct {
 	Rbrace token.Pos // position of "}", if any (may be missing due to syntax error)
 }
 
-// IsRaw reports whether the string is between back quotes.
-func (x *StringExpr) IsRaw() bool { return len(x.Text) > 1 && x.Text[1] == '`' }
+// IsRaw reports whether the string is between back quotes or """, and so it has no escapes.
+func (x *StringExpr) IsRaw() bool { return x.Block != nil || len(x.Text) > 1 && x.Text[1] == '`' }
+
+// InLine returns x, a string between """, as one between single quotes, whose text is in one
+// line. value returns the code of each value.
+func (x *StringExpr) InLine(value func(Expr) string) string {
+	var b strings.Builder
+	b.WriteString(`$"`)
+	for i := range len(x.Values) + 1 {
+		text := strconv.Quote(x.TextBefore(i))
+		b.WriteString(strings.NewReplacer("{", "{{", "}", "}}").Replace(text[1 : len(text)-1]))
+		if i < len(x.Values) {
+			v := x.Values[i]
+			b.WriteString("{" + value(v.X))
+			if v.Colon.IsValid() {
+				b.WriteString(":" + v.Format)
+			}
+			b.WriteByte('}')
+		}
+	}
+	return b.String() + `"`
+}
 
 // TextBefore returns the text that x has before its value i, or after the last one if i is
 // their number, without escapes.
@@ -348,12 +369,22 @@ func (x *StringExpr) TextBefore(i int) string {
 	if i < len(x.Values) {
 		to = x.Values[i].Lbrace
 	}
+	if x.Block != nil && i == len(x.Values) {
+		to = x.Dollar + token.Pos(x.Block.Close)
+	}
 	if from >= to {
 		return ""
 	}
 	text := x.Text[from-x.Dollar : to-x.Dollar]
 	var b strings.Builder
 	for len(text) > 0 {
+		if x.Block != nil {
+			off := int(to-x.Dollar) - len(text)
+			if skip := x.Block.Skip(off) - off; skip > 0 {
+				text = text[min(skip, len(text)):]
+				continue
+			}
+		}
 		n := 1
 		switch c := text[0]; {
 		case (c == '{' || c == '}') && len(text) > 1 && text[1] == c:

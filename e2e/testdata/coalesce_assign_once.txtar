@@ -104,8 +104,8 @@ func unseen() {
 	i = 0
 	list = []*T{nil, nil}
 	ch := make(chan int)
-	go func() { i++; ch <- i; close(ch) }()
-	list[i] ??= match 1 { _ => { for v := range ch { return get(v) }; return nil } }
+	go func() { ch <- 0; i++; ch <- i; close(ch) }() // i changes once the right begins
+	list[i] ??= match 1 { _ => { for v := range ch { if v > 0 { return get(v) } }; return nil } }
 	fmt.Println(list[0] != nil, list[1] != nil)
 
 	i = 0

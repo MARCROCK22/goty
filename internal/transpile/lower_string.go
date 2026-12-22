@@ -87,6 +87,11 @@ func (l *lowerer) stdPackage(path string, pos token.Pos) string {
 // stringFormat returns the code for the format of e, a literal with a verb in
 // the place of each value.
 func (l *lowerer) stringFormat(e *ast.StringExpr) code {
+	return l.stringLiteral(e, l.stringVerbs(e), true)
+}
+
+// stringVerbs returns the verb of each value of e.
+func (l *lowerer) stringVerbs(e *ast.StringExpr) []string {
 	verbs := make([]string, len(e.Values))
 	for i, v := range e.Values {
 		verb, ok := v.Verb()
@@ -98,12 +103,15 @@ func (l *lowerer) stringFormat(e *ast.StringExpr) code {
 		}
 		verbs[i] = verb
 	}
-	return l.stringLiteral(e, verbs, true)
+	return verbs
 }
 
 // stringLiteral returns the code for e, as a literal with the text of texts in the place of each
 // value. isFormat tells whether it is a format, where a "%" is written twice.
 func (l *lowerer) stringLiteral(e *ast.StringExpr, texts []string, isFormat bool) code {
+	if e.Block != nil {
+		return l.blockFormat(e, texts, isFormat, "")
+	}
 	open := e.Dollar + 1
 	c := l.source(open, open+1) // its quote
 	from := open + 1

@@ -94,6 +94,8 @@ type printer struct {
 	// goty: the arguments of the calls that have names, see withNames
 	namedArgs map[*ast.CallExpr][]ast.Expr
 
+	lineIndent int // goty: the indentation of the last line that does not begin in a literal
+
 	// Cache of most recently computed line position.
 	cachedPos  token.Pos
 	cachedLine int // line corresponding to cachedPos
@@ -224,6 +226,7 @@ func (p *printer) writeIndent() {
 	for i := 0; i < n; i++ {
 		p.output = append(p.output, '\t')
 	}
+	p.lineIndent = n // goty:
 
 	// update positions
 	p.pos.Offset += n
@@ -908,6 +911,7 @@ func (p *printer) print(args ...any) {
 		// information about the current arg
 		var data string
 		var isLit bool
+		var block *ast.Block // goty: the one of a literal
 		var impliedSemi bool // value for p.impliedSemi after this arg
 
 		// record previous opening token, if any
@@ -964,6 +968,14 @@ func (p *printer) print(args ...any) {
 			isLit = true
 			impliedSemi = true
 			p.lastTok = x.Kind
+			block = x.Block // goty:
+
+		case *ast.StringExpr: // goty: it stays as it is, also the values in it
+			data = withoutCR(x)
+			isLit = true
+			impliedSemi = true
+			p.lastTok = token.STRING
+			block = x.Block
 
 		case token.Token:
 			s := x.String()
@@ -1038,7 +1050,18 @@ func (p *printer) print(args ...any) {
 			p.linePtr = nil
 		}
 
+		if block != nil { // goty:
+			indent := p.lineIndent
+			if p.out.Column == 1 { // it is the first thing in the line
+				indent = p.Config.Indent + p.indent
+			}
+			data = blockWithIndent(arg.(ast.Expr), block, indent+1)
+		}
 		p.writeString(next, data, isLit)
+		if block != nil { // goty: the comments after it have their place in the source, where it has another length
+			p.pos.Offset += len(block.Source) - len(data)
+			p.last = p.pos
+		}
 		p.impliedSemi = impliedSemi
 	}
 }

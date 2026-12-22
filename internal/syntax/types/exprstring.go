@@ -106,7 +106,11 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		buf.WriteString(" {…}")
 
 	case *ast.StringExpr: // goty:
-		buf.WriteString(x.Text)
+		if x.Block != nil {
+			buf.WriteString(x.InLine(ExprString))
+		} else {
+			buf.WriteString(x.Text)
+		}
 
 	case *ast.TryExpr: // goty:
 		WriteExpr(buf, x.X)

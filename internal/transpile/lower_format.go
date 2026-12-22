@@ -304,6 +304,9 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 // formatOf returns the code for the format of s, with a line break at the end if
 // line is set.
 func (l *lowerer) formatOf(s *ast.StringExpr, line bool) code {
+	if s.Block != nil && line {
+		return l.blockFormat(s, l.stringVerbs(s), true, "\n")
+	}
 	c := l.stringFormat(s)
 	if !line {
 		return c

@@ -97,6 +97,8 @@ func (l *lowerer) lostComments(from, to token.Pos) string {
 			begin, end = "//", "\n"
 		case strings.HasPrefix(text[i:], "/*"):
 			begin, end = "/*", "*/"
+		case strings.HasPrefix(text[i:], `"""`):
+			begin, end = `"""`, `"""`
 		case begin == `"`, begin == "`", begin == "'":
 			end = begin
 		}
@@ -113,6 +115,9 @@ func (l *lowerer) lostComments(from, to token.Pos) string {
 			fmt.Fprintf(&b, " /* %s */", strings.ReplaceAll(strings.Join(strings.Fields(text[start:i]), " "), "*/", "* /"))
 		}
 		i = min(i+len(end), len(text))
+		for begin == `"""` && i < len(text) && text[i] == '"' { // the first ones were of its text
+			i++
+		}
 	}
 	return b.String()
 }
