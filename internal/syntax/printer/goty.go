@@ -308,6 +308,16 @@ func (p *printer) hasComment(from, to token.Pos) bool {
 	return slices.ContainsFunc(p.comments, func(c *ast.CommentGroup) bool { return from < c.Pos() && c.Pos() < to })
 }
 
+// hasLongComment reports whether there is a comment from from to to that takes the rest of its
+// line, or several ones.
+func (p *printer) hasLongComment(from, to token.Pos) bool {
+	return slices.ContainsFunc(p.comments, func(c *ast.CommentGroup) bool {
+		return from < c.Pos() && c.Pos() < to && slices.ContainsFunc(c.List, func(c *ast.Comment) bool {
+			return strings.HasPrefix(c.Text, "//") || strings.Contains(c.Text, "\n")
+		})
+	})
+}
+
 // depthInParams is the depth of the expressions in a list of several: see exprList.
 const depthInParams = 2
 
@@ -448,16 +458,21 @@ func (p *printer) headSize(a *ast.Arm) int {
 	return size
 }
 
-// isOneLine reports whether the arm is printed on one line.
+// isOneLine reports whether the arm is printed on one line. In the source, it can have lines that
+// the format joins, as in p.T[
+// int].V => 1.
 func (p *printer) isOneLine(a *ast.Arm) bool {
 	line := p.lineFor(a.Pos())
-	if p.headSize(a) > 100 || p.lineFor(a.Arrow) != line {
+	if p.headSize(a) > 100 || slices.ContainsFunc(patternsOf(a), func(x ast.Expr) bool { return p.lineFor(x.Pos()) != line }) {
+		return false
+	}
+	if line != p.lineFor(a.Arrow) && p.hasLongComment(a.Pos(), a.Arrow) {
 		return false
 	}
 	if a.Body != nil {
 		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
 	}
-	return p.lineFor(a.X.Pos()) == line && p.fits(a.X)
+	return p.lineFor(a.X.Pos()) == p.lineFor(a.Arrow) && p.fits(a.X)
 }
 
 // arm prints an arm of a match expression. sep is the space before the arrow.
