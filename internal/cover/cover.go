@@ -464,6 +464,25 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		if n.X != nil {
 			f.addCounters(n.Arrow+2, n.X.Pos(), n.X.End(), []ast.Stmt{&ast.ExprStmt{X: n.X}}, false)
 		}
+
+	// goty: the message of a variant of an enum of errors is a block, that of its method Error.
+	case *ast.EnumDecl:
+		if !n.IsError() {
+			break
+		}
+		for _, v := range n.Variants {
+			if v.Value == nil {
+				continue
+			}
+			fname := n.Name.Name + v.Name.Name + ".Error"
+			f.preFunc(v.Value, fname)
+			if f.pkg.config.Granularity != "perfunc" {
+				f.addCounters(v.Value.Pos(), v.Value.Pos(), v.Value.End(), []ast.Stmt{&ast.ExprStmt{X: v.Value}}, false)
+				ast.Walk(f, v.Value)
+			}
+			f.postFunc(v.Value, fname, false, nil)
+		}
+		return nil
 	}
 	return f
 }
@@ -580,8 +599,8 @@ func (f *File) postFunc(fn ast.Node, funcname string, flit bool, body *ast.Block
 	// applies before the edit corresponding to the prolog counter update.
 
 	if body == nil {
-		// goty: the function is an if or match expression, or a lambda whose
-		// body is an expression.
+		// goty: the function is an if or match expression, a lambda whose body is an
+		// expression, or the message of an error.
 		pos := fn.Pos()
 		if l, ok := fn.(*ast.LambdaExpr); ok {
 			pos = l.X.Pos()

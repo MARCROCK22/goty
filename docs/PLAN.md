@@ -610,7 +610,7 @@ type recorder struct { ... }
 ### Milestones of phase 6
 
 39. [x] **Patterns for slices and structs** (issue #110, PR #116).
-40. [ ] **Enums of errors** (issue #111).
+40. [x] **Enums of errors** (issue #111, PR #117).
 41. [ ] **Values as arguments in SQL** (issue #112).
 42. [ ] **Several calls at the same time** (issue #113).
 43. [ ] **`use`** (issue #114).
@@ -1174,3 +1174,20 @@ type recorder struct { ... }
   on the way: a match on several values could use a variable in an arm where its Go did not
   declare it, and one whose last arm has a guard, after others that have all the values, could be
   Go without a `return` at its end.
+- 2026-12-22: enums of errors (milestone 40). Each variant needs its message, and the package
+  cannot declare `Error` nor `Unwrap` for the enum. It is always an interface in Go, also if no
+  variant has data. Several `{x:w}` in a message give `Unwrap() []error`, without those that are
+  nil, as the error of `fmt.Errorf`, since `errors.As` panics with one. The variants of an enum
+  with data that has its method `Error` by hand can be in the match on an error too. A pattern
+  such as `StoreError.NotFound("user", _)` looks at the data of the first error with that variant,
+  and not at those that it has inside, because `errors.As` gives only one. In the editor, gopls
+  warns of the types whose values and pointers are both errors if the package uses neither, and
+  goty-lsp leaves out that warning for the variants. A bug of v0.7.0 came up on the way: `nil` or
+  a constant in the pattern of an `is` in an `assert` counted as a variable, and the translation
+  could fail with "nil has another meaning here".
+  The review found that `Unwrap` had the counters of the coverage of `Error`, for which
+  `goty test -cover` ended in a panic; that a variable such as `(EA *fs.PathError)` hid the type
+  that the variant `E.A` has in Go; and that the editor accepted a rename that gives another
+  meaning to a name of a message. The fuzzer found two panics of the type checker: one with a
+  pattern for a struct after an error in its type, and one with `type P[A any] struct{ x
+  [P[int].y]int }`, which Go has too.

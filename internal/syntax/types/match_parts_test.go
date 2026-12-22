@@ -221,6 +221,8 @@ func TestStructPatterns(t *testing.T) {
 		{`i = match cu { Customer{VIP: true, VIP: false} => 1, _ => 4 }`, `1:36: duplicate field VIP in a pattern`},
 		{`i = match o { Order{Note: "", Meta: Meta{}} => 1, Order{Meta: _, Tags: []} => 2, _ => 4 }`, `1:31: the field Note is in Meta, which has a pattern too; 1:66: the field Tags is in Meta, which has a pattern too`},
 		{`i = match o { Order{More: 1} => 1, _ => 4 }`, `1:21: More is in Extra, which is a pointer and can be nil`},
+		{`type T struct { Ñu int }; i = match (T{}) { T{x} => 1, _ => 4 }`, `1:48: the pattern for a struct needs the name of each field, as in T{Ñu: ñu}`},
+		{`var p Pair[int]; i = match p { Pair{First: 1} => 1, _ => 4 }`, `1:7: not enough type arguments for type Pair: have 1, want 2`},
 		{`i = match cu { Customer{name, true} => 1, _ => 4 }`, `1:25: the pattern for a struct needs the name of each field, as in Customer{Name: name}`},
 		{`i = match po { Order{ID: id} => id, _ => 4 }`, `1:16: po is a pointer, which can be nil, and this is a pattern for what it points to: use *po`},
 		{`i = match o { Order{Next: Order{ID: id}} => id, _ => 4 }`, `1:27: o.Next is a pointer, which can be nil, and this is a pattern for what it points to`},

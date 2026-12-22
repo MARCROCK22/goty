@@ -177,6 +177,15 @@ suite('goty', () => {
 			['return match u { user{', 'name', 'variable.other.property.go'],
 			['return match u { user{name: "a"} ', '=>', 'keyword.operator.arrow.gty'],
 			['return match u { user{name: "a"} => "one", user{name: ', 'n', 'variable.other.go'],
+			['enum failure ', 'error', 'storage.type.error.go'],
+			['enum failure error {\n\t', 'Missing', 'entity.name.function.support.go'],
+			['Missing(kind string, id int) ', '=', 'keyword.operator.assignment.go'],
+			['= $"no {', 'kind', 'variable.other.go'],
+			['= $"no {kind} {id', ':03d', 'constant.other.placeholder.gty'],
+			['$"broken: {cause', ':w', 'constant.other.placeholder.gty'],
+			['$"broken: {cause:w}" ', '//', 'punctuation.definition.comment.go'],
+			['return match err { failure.Missing(', 'kind', 'variable.parameter.go'],
+			['return match err { failure.Missing(kind string, _) ', '=>', 'keyword.operator.arrow.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

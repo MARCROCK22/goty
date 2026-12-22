@@ -1,0 +1,56 @@
+// Package p has enums of errors.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+)
+
+// StoreError is what goes wrong in the store.
+enum StoreError error {
+	// NotFound is for what is not there.
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Conflict(id, saved, sent int) = $"order {id}: the version is {saved}, not {sent}" // when it changes
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Both(first, second error)     = ($"{first:w}, {second:w} and {io.EOF:w}")
+	Closed                        = "the store is closed"
+	End /* one */                 = /* two */ $"{io.EOF:w}" /* three */
+}
+
+func (e StoreError) Temporary() bool { return e is StoreError.Closed }
+
+// Without data, it is an interface too.
+enum Plain error { A = "a", B = "b" }
+
+// Generic has type parameters.
+enum Generic[T any, _ comparable] error {
+	Bad(value T)        = $"bad {value} of {[]T{value}}"
+	Wrong(e T, f error) = $"{e}: {f:w}"
+}
+
+const e = "a constant that hides the receiver"
+
+// Messages have any expression.
+enum Message error {
+	Named(e, ID int, error string) = strconv.Itoa(e+ID) + error
+	Hidden(n int)                  = e + $"{n}"
+	Many(n int)                    = match n { 0 => "none", 1 => "one", m if m > 9 => $"{m}, many", _ => if n < 0 { "less" } else { strconv.Itoa(n) } }
+	Run(list []int, fmt string)    = $"{fmt} {count(list, (n) => n > len(list) && n < len(fmt))}"
+	Nil(p *int, err error)         = $"{*(p ?? new(int))}: {cause(err, p ?? new(int)):w}"
+	Coalesce(p *int)               = strconv.Itoa(*(p ?? new(int)))
+}
+
+func count(list []int, f func(int) bool) int { return len(list) }
+
+func cause(err error, n *int) error { return err }
+
+func use(err error) error {
+	if errors.Is(err, StoreError.Closed) {
+		return StoreError.Query(err: err, sql: "x")
+	}
+	list := []StoreError{StoreError.Closed, StoreError.NotFound("user", 1)}
+	fmt.Println(list, Generic[int, string].Bad(1), Plain.A.Error())
+	return Generic[int, string].Wrong(1, list[0])
+}

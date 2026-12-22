@@ -1,0 +1,77 @@
+// Enum has the errors of a store in an enum, each one with its message, and a match that
+// gives a status of HTTP to each one. The error of the database is still inside of the one
+// that says what the query was.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+)
+
+// StoreError is what goes wrong in the store.
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Conflict(id, saved, sent int) = $"order {id}: the version is {saved}, not {sent}"
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+
+// Retry reports whether it can be better later. An enum of errors has methods, as any other.
+func (e StoreError) Retry() bool { return e is StoreError.Query || e is StoreError.Closed }
+
+func order(id int) error {
+	return match id {
+		0 => StoreError.Closed,
+		1 => nil,
+		2 => StoreError.Conflict(id, saved: 4, sent: 3),
+		3 => StoreError.Query("select * from orders", context.DeadlineExceeded),
+		4 => StoreError.Query("select * form orders", errors.New("syntax error")),
+		_ => StoreError.NotFound("order", id),
+	}
+}
+
+func get(id int) error {
+	order(id)? "get"
+	return nil
+}
+
+func respond(w http.ResponseWriter, err error) {
+	match err {
+		nil                                 => w.WriteHeader(http.StatusNoContent),
+		StoreError.NotFound(kind string, _) => http.Error(w, $"no such {kind}", http.StatusNotFound),
+		StoreError.Conflict(_, saved int, _) => {
+			w.Header().Set("ETag", strconv.Itoa(saved))
+			http.Error(w, err.Error(), http.StatusConflict)
+		},
+		context.DeadlineExceeded    => http.Error(w, "it took too long", http.StatusGatewayTimeout),
+		(e StoreError) if e.Retry() => http.Error(w, "try later", http.StatusServiceUnavailable),
+		_                           => http.Error(w, "internal error", http.StatusInternalServerError),
+	}
+}
+
+func main() {
+	for id := range 6 {
+		err := get(id)
+		w := httptest.NewRecorder()
+		respond(w, err)
+		fmt.Println(w.Code, strings.TrimSpace(w.Body.String()))
+		if err is StoreError.Query(sql string, _) {
+			fmt.Println("  the query was", sql)
+		}
+	}
+}
+
+// Output:
+// 503 try later
+// 204
+// 409 get: order 2: the version is 4, not 3
+// 504 it took too long
+//   the query was select * from orders
+// 503 try later
+//   the query was select * form orders
+// 404 no such order

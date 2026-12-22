@@ -32,6 +32,15 @@ func TestUnfinished(t *testing.T) {
 		"enum E {\n\tA(",
 		"enum E {\n\tA,\n",
 		"enum E",
+		"enum E error {}",
+		"enum E error {\n\tA(r int)\n\tB\n}",
+		"enum E error {\n\tA(r int) =\n\tB = \"b\"\n}",
+		"enum E error {\n\tA(r int) = $\"{r.} {}\"\n\tB = \n}",
+		"enum E error {\n\tA(r int) = $\"{r\n\tB = \"b\"\n}",
+		"enum E error {\n\tA(r int = \"a\"\n\tB = \"b\"\n}",
+		"enum E error {\n\tA(r int) = \"a\"\n\tB( = \"b\"\n}",
+		"enum E error {\n\tA(r int) = \"a",
+		"enum E error",
 
 		// Statements, which go before another one.
 		"func f(n int) {\n\tx := if n > 0 { } else { 1 }\n\tlast(x)\n}",

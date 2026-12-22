@@ -85,7 +85,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		}
 		q.hover = p.enumHover(m)
 	case "textDocument/completion":
-		q.completions = slices.Concat(p.patternCompletions(m), p.attributeCompletions(m), p.keywordCompletions(m))
+		q.completions = slices.Concat(p.patternCompletions(m), p.messageCompletions(m), p.attributeCompletions(m), p.keywordCompletions(m))
 	case "textDocument/signatureHelp":
 		if answer := p.variantSignature(m); answer != nil {
 			return nil, answer, false

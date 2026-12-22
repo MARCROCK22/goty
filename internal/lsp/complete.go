@@ -75,12 +75,23 @@ func (p *proxy) patternCompletions(m message) []any {
 	} else if enum != nil {
 		before = names.enum(enum) + "."
 	}
+	enc := p.encoding()
+	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
+	rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
+	if pattern && enum == nil && !afterDot && types.IsErrorType(place.typ) {
+		var items []any
+		for _, e := range errorEnums(src.AST, info) {
+			names := &packageNames{file: src.AST, info: info, at: src.File.Pos(start)}
+			if before := names.enum(e) + "."; !names.hidden && names.imports == nil {
+				items = append(items, p.variantItems(e, info, before, len(items), covered, cursor, rest, pattern)...)
+			}
+		}
+		return items
+	}
 	if enum == nil && structName == "" || names.hidden || enum != nil && enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
 		return nil
 	}
 
-	enc := p.encoding()
-	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
 	imports, ok := names.edits(src)
 	if !ok {
 		return nil
@@ -90,8 +101,6 @@ func (p *proxy) patternCompletions(m message) []any {
 		r := textRange{positionOf(src.Src, e.start, enc), positionOf(src.Src, e.end, enc)}
 		more = append(more, textEdit{Range: r, NewText: e.text})
 	}
-	var items []any
-	rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
 	if structName != "" {
 		text, format := structName, 1
 		switch {
@@ -113,6 +122,132 @@ func (p *proxy) patternCompletions(m message) []any {
 		}
 		return []any{item}
 	}
+	items := p.variantItems(enum, info, before, 0, covered, cursor, rest, pattern)
+	if more != nil {
+		for _, item := range items {
+			object(item)["additionalTextEdits"] = more
+		}
+	}
+	return items
+}
+
+// messageAt returns the variant of an enum of errors whose message has the position at, or nil.
+func messageAt(file *ast.File, info *transpile.Types, at token.Pos) *types.Variant {
+	for _, d := range file.Decls {
+		d, ok := d.(*ast.EnumDecl)
+		if !ok || at < d.Pos() || d.End() < at || !d.IsError() {
+			continue
+		}
+		obj, _ := info.Info.Defs[d.Name].(*types.TypeName)
+		if obj == nil || types.EnumOf(obj.Type()) == nil {
+			return nil
+		}
+		for _, v := range types.EnumOf(obj.Type()).Variants() {
+			if value := v.Decl().Value; value != nil && value.Pos() < at && at <= value.End() {
+				return v
+			}
+		}
+	}
+	return nil
+}
+
+// inText reports whether at is in the text of a string or a character of e, or in the format of
+// a value.
+func inText(e ast.Expr, at token.Pos) bool {
+	in := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BasicLit:
+			in = in || (n.Kind == token.STRING || n.Kind == token.CHAR) && n.Pos() < at && at <= n.End()
+		case *ast.StringExpr:
+			if at <= n.Pos() || n.End() < at {
+				return false
+			}
+			in = !slices.ContainsFunc(n.Values, func(v *ast.StringValue) bool {
+				return v.Lbrace < at && (at <= v.Rbrace || !v.Rbrace.IsValid()) && (at <= v.Colon || !v.Colon.IsValid())
+			})
+		}
+		return true
+	})
+	return in
+}
+
+// messageCompletions returns the data of a variant of an enum of errors for a completion
+// request in its message, where gopls has the fields of the receiver of a method.
+func (p *proxy) messageCompletions(m message) []any {
+	d, info, at := p.typesAt(m.Params)
+	if info == nil {
+		return nil
+	}
+	src := p.parse(d)
+	v := messageAt(src.AST, info, at)
+	if v == nil || inComment(src, at) || inText(v.Decl().Value, at) {
+		return nil
+	}
+	end := src.File.Offset(at)
+	start := end
+	for start > 0 && isNameByte(src.Src[start-1]) {
+		start--
+	}
+	if src.Src[start-1] == '.' || start < end && '0' <= src.Src[start] && src.Src[start] <= '9' {
+		return nil
+	}
+	enc := p.encoding()
+	place := &argPlace{prefix: string(src.Src[start:end])}
+	place.at = textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
+	scope := info.Info.Scopes[src.AST].Innermost(at - 1) // the scope of the message does not have its end
+	list := p.dataOf(v)
+	var items []any
+	for i, data := range v.Data() {
+		if _, obj := scope.LookupParent(data.Name(), at); obj != data || !place.takes(data.Name()) {
+			continue // a parameter of a function in the message can hide it
+		}
+		items = append(items, map[string]any{
+			"label":            data.Name(),
+			"kind":             6, // a variable
+			"detail":           list[i].typ,
+			"sortText":         fmt.Sprintf(firstItems+"%05d", i),
+			"insertTextFormat": 1,
+			"textEdit":         textEdit{Range: place.at, NewText: data.Name()},
+		})
+	}
+	return items
+}
+
+// errorEnums returns the enums whose values are errors that file can name, those of the
+// package and then those of its imports. It has none with type parameters, whose arguments
+// an error does not say.
+func errorEnums(file *ast.File, info *transpile.Types) []*types.Enum {
+	var enums []*types.Enum
+	add := func(scope *types.Scope, exported bool) {
+		for _, name := range scope.Names() {
+			obj, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok || obj.IsAlias() || exported && !obj.Exported() {
+				continue
+			}
+			named, _ := obj.Type().(*types.Named)
+			if enum := types.EnumOf(obj.Type()); enum != nil && enum.Obj() == obj && named.TypeParams().Len() == 0 &&
+				types.Implements(named, types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+				enums = append(enums, enum)
+			}
+		}
+	}
+	add(info.Pkg.Scope(), false)
+	if scope := info.Info.Scopes[file]; scope != nil {
+		for _, name := range scope.Names() {
+			if pkg, ok := scope.Lookup(name).(*types.PkgName); ok {
+				add(pkg.Imported().Scope(), true)
+			}
+		}
+	}
+	return enums
+}
+
+// variantItems returns the completions for the variants of enum that covered does not have,
+// with before before their names, for the text at cursor, before rest. pattern tells whether
+// they are patterns, and first is how many items there are before them.
+func (p *proxy) variantItems(enum *types.Enum, info *transpile.Types, before string, first int, covered map[*types.Variant]bool, cursor textRange, rest []byte, pattern bool) []any {
+	var items []any
 	prefix := ""
 	if enum.Obj().Pkg() != info.Pkg {
 		prefix = enum.Obj().Pkg().Name() + "."
@@ -129,16 +264,13 @@ func (p *proxy) patternCompletions(m message) []any {
 		item := map[string]any{
 			"label":            name,
 			"kind":             20, // a member of an enum
-			"detail":           prefix + enum.Obj().Name() + "." + p.sourceOf(v.Decl()),
-			"sortText":         fmt.Sprintf(firstItems+"%05d", i),
+			"detail":           prefix + enum.Obj().Name() + "." + p.variantSource(v.Decl()),
+			"sortText":         fmt.Sprintf(firstItems+"%05d", first+i),
 			"insertTextFormat": 1,
 			"textEdit":         textEdit{Range: cursor, NewText: text},
 		}
 		if snippet {
 			item["insertTextFormat"] = 2
-		}
-		if more != nil {
-			item["additionalTextEdits"] = more
 		}
 		doc := v.Decl().Doc.Text()
 		if doc == "" {
@@ -246,7 +378,11 @@ func (p *proxy) variantSignature(m message) any {
 	for _, d := range data {
 		params = append(params, map[string]any{"label": d.name + " " + d.typ})
 	}
-	signature := map[string]any{"label": p.sourceOf(v.Decl()), "parameters": params}
+	label := p.sourceOf(v.Decl())
+	if label != "" { // without the message of an error
+		label = label[:v.Decl().Params.End()-v.Decl().Pos()]
+	}
+	signature := map[string]any{"label": label, "parameters": params}
 	if v.Decl().Params.NumFields() != len(v.Decl().Params.List) { // w, h float64
 		var list []string
 		for _, param := range params {

@@ -705,6 +705,15 @@ func g(n int) error { return errors.New($"g {n}") }
 		{"an import with a comment", "import \"fmt\" // c\n\n" + `func f(n int) string { return fmt.Sprintf("%d", n) }
 `, `func f(n int) string { return $"{n}" }
 `},
+		{"messages of errors", fmtOnly + `enum E error {
+	A(id int, s string) = fmt.Sprintf("%s: %03d", s, id)
+	B(err error)        = "b: " + fmt.Sprintf("%v", err)
+}
+`, `enum E error {
+	A(id int, s string) = $"{s}: {id:03d}"
+	B(err error)        = "b: " + $"{err}"
+}
+`},
 		{"one in another", fmtOnly + `func f(n int) { fmt.Printf("%s %d\n", fmt.Sprintf("%03d", n), n) }
 `, fmtOnly + `func f(n int) { fmt.Println($"{$"{n:03d}"} {n}") }
 `},

@@ -182,6 +182,25 @@ goty's own syntax, so far:
 	}
   ```
 
+- **Enums of errors**, each variant with its message. `{err:w}` is an error that it has
+  inside, for `errors.Is` and `errors.As`, and a `match` on any error finds the variants with
+  their data:
+
+  ```go
+	enum StoreError error {
+		NotFound(kind string, id int) = $"{kind} {id} does not exist"
+		Query(sql string, err error)  = $"{sql:q}: {err:w}"
+		Closed                        = "the store is closed"
+	}
+
+	match err {
+		nil                           => w.WriteHeader(204),
+		StoreError.NotFound(kind, id) => http.Error(w, $"no {kind} {id}", 404),
+		context.DeadlineExceeded      => http.Error(w, "it took too long", 504),
+		_                             => http.Error(w, "internal error", 500),
+	}
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go
@@ -243,7 +262,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [71 small programs](examples/README.md) that show each feature, in
+There are [72 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -334,6 +353,7 @@ A `.go` file is Go: the syntax of goty is an error in it. But it can use everyth
 | `Each(list, x => x * 2)` | A function: `Each(list, func(x int) int { return x * 2 })` |
 | `enum Level { Low, High }` | A type, `Level`, with the constants `LevelLow` and `LevelHigh`. A `switch` does not say which ones it lacks |
 | `enum Shape { Circle(r float64), Empty }` | An interface, `Shape`, with the structs `ShapeCircle{R: 2}` and `ShapeEmpty{}`, for a `switch s := s.(type)`. There is no `Shape.Circle(2)`, and no `match` |
+| `enum E error { Missing(id int) = $"no {id}" }` | An interface with the method of `error`, and `EMissing{Id: 1}`, for `errors.Is` and `errors.As` |
 | `enum Option[T any] { Some(value T), None }` | `OptionSome[int]{Value: 1}` and `OptionNone[int]{}` |
 | A function that returns errors with `?` | An error like any other, for `errors.Is` and `errors.As` |
 

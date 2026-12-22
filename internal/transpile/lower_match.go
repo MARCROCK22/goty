@@ -50,8 +50,10 @@ type matcher struct {
 	pointer  code       // the one to p, if the value is *p and it is read there: see pointerOf; or nil
 	and      func()     // writes what else the header of the last if statement of a pattern has; or nil. See hold.
 	header   code       // what the header of the first one has before its condition; or nil
-	// The variables for errors.As of the arms, in the header of the statement.
-	targets map[*matchArm]code
+	// The variables for errors.As of the arms, in the header of the statement, and of the
+	// patterns that are variants.
+	targets  map[*matchArm]code
+	variants map[ast.Expr]variantAs
 	// For a match on several values.
 	tuple  *ast.TupleExpr
 	places []*place // where each value is, also for one whose parts have patterns
@@ -504,6 +506,14 @@ func (m *matcher) test(a *matchArm, or string, and bool) {
 		if i > 0 {
 			l.gen(or, p.Pos())
 		}
+		if as, ok := m.variants[p]; ok {
+			l.add(m.errorTest(p, a.patterns[i], m.v.repeat(), as.target.repeat()))
+			for _, t := range as.tests {
+				l.gen(" && ", t.Pos())
+				m.condition(t)
+			}
+			continue
+		}
 		if isErrorPattern(a.patterns[i]) {
 			l.add(m.errorTest(p, a.patterns[i], m.v.repeat(), m.targets[a]))
 			continue
@@ -886,6 +896,9 @@ func (m *matcher) declaration(a *matchArm, v code) code {
 		}
 		return slices.Concat(l.source(tv.Name.Pos(), tv.Name.End()), gen(" := ", l.offset(a.arrow)), v.repeat())
 	}
+	if as, ok := m.variants[a.Patterns[0]]; ok {
+		return m.declare(as.vars, a.arrow)
+	}
 	list := m.bindings(a)
 	if list == nil {
 		return nil
@@ -929,7 +942,7 @@ func (m *matcher) arm(a *matchArm) {
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
 			return
 		}
-		if redeclares(patternVars(a.Arm), a.Body) {
+		if redeclares(l.patternVars(a.Arm), a.Body) {
 			l.block(a.Body)
 			return
 		}
@@ -1204,16 +1217,16 @@ func (m *matcher) isPlain(covered bool) bool {
 	}
 	last := m.arms[len(m.arms)-1]
 	names := make(map[string]bool)
-	for _, id := range patternVars(last.Arm) {
+	for _, id := range l.patternVars(last.Arm) {
 		names[id.Name] = true
 	}
 	if m.shared != nil {
 		names[m.shared.Name] = true
 	}
 	if last.Body != nil {
-		addBlock(last.Body, names)
+		l.addBlock(last.Body, names)
 	} else {
-		maps.Copy(names, declaredIn(last.X))
+		maps.Copy(names, l.declaredIn(last.X))
 	}
 	scope := l.types.Info.Scopes[l.AST].Innermost(m.e.Pos())
 	for name := range names {
@@ -1322,7 +1335,7 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 		m.bind(a)
 		guarded()
 		l.gen(" }", a.End())
-	case m.isNested(a) || m.namedAs(a) != nil || typed && (len(a.Patterns) == 1 || !m.typesOnly(a)):
+	case m.isNested(a) || m.namedAs(a) != nil || m.asksVariants(a) || typed && (len(a.Patterns) == 1 || !m.typesOnly(a)):
 		m.armIf(m.rows([]*matchArm{a}, &place{typ: m.typ}), last)
 	case variant && len(a.Patterns) == 1:
 		v := code(nil)

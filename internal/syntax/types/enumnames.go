@@ -333,7 +333,7 @@ func (n *enumNames) fields(v *Variant, params []string) []string {
 			if (field == name) != isSame {
 				continue
 			}
-			for taken[field] || n.hasMethod(v.enum, field) {
+			for taken[field] || n.hasMethod(v.enum, field) || v.enum.givesError(field) {
 				field += "_"
 			}
 			fields[i], taken[field] = field, true

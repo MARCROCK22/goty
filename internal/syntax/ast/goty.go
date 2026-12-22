@@ -180,6 +180,8 @@ func (x *CallExpr) ArgName(i int) *ArgName {
 //
 //	Attrs
 //	enum Name[TypeParams] Type { Variants }
+//
+// If its type is error, its values are errors, and that of each variant is its message.
 type EnumDecl struct {
 	Doc        *CommentGroup // associated documentation; or nil
 	Attrs      *Attributes   // or nil
@@ -196,7 +198,8 @@ type EnumDecl struct {
 //
 //	Name(Params) = Value Attrs
 //
-// It has either data or a value, or none of them.
+// It has either data or a value, or none of them. A variant of an enum of errors can have
+// both: the value is its message, an expression in which the names of the data are variables.
 type Variant struct {
 	Doc     *CommentGroup // associated documentation; or nil
 	Name    *Ident
@@ -471,8 +474,18 @@ func (*AssertStmt) stmtNode() {}
 
 func (*EnumDecl) declNode() {}
 
-// HasData reports whether some variant of the enum has data.
+// IsError reports whether d is an enum of errors: enum E error { ... }.
+func (d *EnumDecl) IsError() bool {
+	id, ok := d.Type.(*Ident)
+	return ok && id.Name == "error"
+}
+
+// HasData reports whether the values of the enum are those of structs: some variant has
+// data, or they are errors.
 func (d *EnumDecl) HasData() bool {
+	if d.IsError() {
+		return true
+	}
 	for _, v := range d.Variants {
 		if v.Params != nil {
 			return true

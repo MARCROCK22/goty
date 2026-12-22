@@ -132,6 +132,13 @@ type test struct {
 	more bool
 
 	other bool // the condition on the length is there already, and has to be another one
+
+	as bool // it is a variant that errors.As looks for with a variable: see isVariantAs
+}
+
+// newTest returns the test of p, a pattern whose kind is known, for the value at at.
+func (l *lowerer) newTest(p ast.Expr, known *types.Pattern, at *place) test {
+	return test{Expr: p, known: known, at: at, as: l.isVariantAs(p, known)}
 }
 
 func (t test) isVariant() bool { return t.known != nil && t.known.Kind == types.VariantPattern }
@@ -162,7 +169,7 @@ func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	case known.Kind == types.VarPattern:
 		r.vars = append(r.vars, patternVar{ast.PatternName(p), at})
 	default:
-		r.tests = append(r.tests, test{Expr: p, known: known, at: at})
+		r.tests = append(r.tests, l.newTest(p, known, at))
 	}
 }
 
@@ -216,7 +223,7 @@ type option struct {
 
 func newOption(t test) *option {
 	o := &option{tests: []test{t}}
-	if t.isVariant() {
+	if t.isVariant() || t.as {
 		for range t.known.Variant.Params() {
 			o.fields = append(o.fields, &place{of: o})
 		}
@@ -696,7 +703,7 @@ func equals(not bool) string {
 
 // inside writes if statements for the tests of the row, and in them what then
 // writes for the declaration of its variables. A pattern of a variant, one that
-// errors.As looks for with a variable, and one that takes the values of a type need one
+// errors.As looks for with a variable, also for a variant, and one that takes the values of a type need one
 // each, for their variables, and what is in a slice comes after the test of its length.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
@@ -726,6 +733,9 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			and = " && "
 		} else if i := first(test.isNamedAs); i >= 0 {
 			r = m.asIf(r, i)
+			and = " && "
+		} else if i := first(func(t test) bool { return t.as }); i >= 0 {
+			r = m.variantIf(r, i)
 			and = " && "
 		} else if i := first(test.isType); i >= 0 {
 			r = m.typeIf(r, i)

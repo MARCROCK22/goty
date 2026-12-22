@@ -373,6 +373,46 @@ func Test(t *testing.T) {
 	}
 }
 
+// TestDebugErrorEnum stops at the messages of an enum of errors: each one is a line of the
+// method Error of its variant, whose receiver has the data. The one of a message with the
+// format w is also that of Unwrap.
+func TestDebugErrorEnum(t *testing.T) {
+	out := debug(t, "break main.gty:6", "break main.gty:7", "break main.gty:16", "continue", "print e.Kind", "continue", "print kind", "continue", "print e.Err", "clear 2", "continue")(`package main
+
+import "io"
+
+enum E error {
+	NotFound(kind string, id int) = $"{kind} {id} is missing"
+	Query(sql string, err error)  = $"{sql}: {err:w}"
+	Closed                        = "closed"
+}
+
+func main() {
+	for _, err := range []error{E.NotFound("user", 1), E.Query("a", io.EOF), E.Closed} {
+		println(err.Error())
+		println(match err {
+			E.NotFound(kind, id) if id > 0 =>
+				"no " + kind,
+			io.EOF                         => "the end",
+			_                              => "other",
+		})
+	}
+}
+`)
+	for _, want := range []string{
+		`main\.ENotFound\.Error.*\./main\.gty:6\b`, `\n"user"\n`, `main\.EQuery\.Error.*\./main\.gty:7\b`,
+		`\nerror\(\*errors\.errorString\) \*\{s: "EOF"\}\n`, `main\.main.*\./main\.gty:16\b`,
+		`\nuser 1 is missing\n`, `\nno user\n`, `\na: EOF\n`, `\nthe end\n`, `\nclosed\n`, `\nother\n`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "could not find symbol") {
+		t.Errorf("a variable is not there:\n%s", out)
+	}
+}
+
 // TestDebugIn steps through conditions with in: each one is a line, or the lines of the
 // values of its slice and then the line of in again, as a call of Go does with its arguments.
 func TestDebugIn(t *testing.T) {

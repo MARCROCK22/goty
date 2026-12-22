@@ -44,7 +44,7 @@ func (p *proxy) enumHover(m message) *enumHover {
 		prefix = obj.Pkg().Name() + "."
 	}
 	if v := types.VariantOf(obj); v != nil && v.Name() == id.Name {
-		text := p.sourceOf(v.Decl())
+		text := p.variantSource(v.Decl())
 		if c, ok := obj.(*types.Const); ok && v.Decl().Value == nil {
 			text = v.Name() + " = " + c.Val().ExactString()
 			if attrs := v.Decl().Attrs; attrs != nil {
@@ -184,6 +184,20 @@ func (p *proxy) sourceOf(n ast.Node) string {
 		return ""
 	}
 	return string(text[f.Offset(n.Pos()):f.Offset(n.End())])
+}
+
+// variantSource returns the source of v, without what gofmt puts before its "=" to align it
+// with the others.
+func (p *proxy) variantSource(v *ast.Variant) string {
+	text := p.sourceOf(v)
+	if v.Value == nil || text == "" {
+		return text
+	}
+	end := v.Name.End()
+	if v.Params != nil {
+		end = v.Params.End()
+	}
+	return text[:end-v.Pos()] + " = " + text[v.Value.Pos()-v.Pos():]
 }
 
 // identAt returns the name that has a position, or ends there, or nil.

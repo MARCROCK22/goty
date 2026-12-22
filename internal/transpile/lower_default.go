@@ -57,6 +57,8 @@ type edit struct {
 	// comments are those inside it, if the translation has them.
 	comments []comment
 	lost     string // see lostComments
+	// data is what takes its place, if it is the name of some data in a message.
+	data *dataUse
 }
 
 // inspectDefaults looks for default values in f, a parameter of the function
@@ -180,6 +182,9 @@ func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defau
 
 // edited returns the code that takes the place of e.
 func (l *lowerer) edited(e edit) code {
+	if e.data != nil {
+		return l.dataCode(e.data)
+	}
 	end := l.rest(e.missing)
 	for _, c := range e.comments {
 		end = append(append(end, l.source(c.from, c.to)...), gen(" ", l.offset(c.to))...)

@@ -1,0 +1,108 @@
+# An enum of errors gets its messages, and what they wrap. A match on an error looks for its
+# variants, also in other errors and from other packages, and a .go file uses them too.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- store/store.gty --
+// Package store has the errors of a store.
+package store
+
+import (
+	"errors"
+	"strconv"
+)
+
+// Error is what goes wrong in the store.
+enum Error error {
+	NotFound(kind string, id int)  = $"{kind} {id} does not exist"
+	Conflict(id, saved, sent int)  = $"order {id}: the version is {saved}, not {sent}"
+	Query(sql string, err error)   = $"{sql:q}: {err:w}"
+	Both(first error, last error)  = $"{first:w}; {last:w}"
+	Retry(times int, unwrap error) = "retried " + times2(times, (n) => n + 1) + if unwrap == nil { "" } else { ": " + unwrap.Error() }
+	Closed                         = "the store is closed"
+}
+
+func times2(n int, f func(int) int) string { return strconv.Itoa(f(n)) + " times" }
+
+// Temporary reports whether it is worth another try.
+func (e Error) Temporary() bool { return e is Error.Conflict || e is Error.Closed }
+
+enum Invalid[T any] error {
+	Value(value T)     = $"{value} is not valid"
+	Range(from, to T)  = $"not from {from} to {to}"
+}
+
+// Get returns an error for each n.
+func Get(n int) error {
+	return match n {
+		0 => nil,
+		1 => Error.NotFound("user", 7),
+		2 => Error.Query("select", Error.NotFound(id: 8, kind: "order")),
+		3 => Error.Both(nil, Error.Conflict(1, 2, 3)),
+		4 => Error.Closed,
+		5 => Invalid.Value("x"),
+		6 => Invalid[int].Range(1, 9),
+		7 => Error.Retry(2, nil),
+		_ => errors.New("other"),
+	}
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"example.com/m/store"
+)
+
+func describe(err error) string {
+	return match err {
+		nil                                        => "fine",
+		store.Error.NotFound("user", id)           => $"no user {id}",
+		store.Error.NotFound(kind, _)              => $"no {kind}",
+		store.Error.Conflict(_, saved, sent)       => $"{saved} != {sent}",
+		store.Error.Closed                         => "closed",
+		store.Invalid[string].Value(v)             => $"invalid {v}",
+		store.Invalid[int].Range(from, to) if from < to => $"{from}-{to}",
+		(e store.Error)                            => $"{e.Temporary()} {e}",
+		_                                          => $"? {err}",
+	}
+}
+
+func main() {
+	for i := range 9 {
+		err := store.Get(i)
+		fmt.Println(describe(err), "|", err, "|", retry(err))
+		if err is store.Error.Query(sql, store.Error.NotFound(_, id)) {
+			fmt.Println(sql, id, errors.Is(err, store.Error.NotFound("order", 8)))
+		}
+	}
+}
+-- retry.go --
+package main
+
+import (
+	"errors"
+
+	"example.com/m/store"
+)
+
+func retry(err error) bool {
+	var e store.Error
+	var conflict store.ErrorConflict
+	return errors.As(err, &conflict) && conflict.Saved == 2 || errors.As(err, &e) && e.Temporary()
+}
+-- want/stdout --
+fine | <nil> | false
+no user 7 | user 7 does not exist | false
+no order | "select": order 8 does not exist | false
+select 8 true
+2 != 3 | <nil>; order 1: the version is 2, not 3 | true
+closed | the store is closed | true
+invalid x | x is not valid | false
+1-9 | not from 1 to 9 | false
+false retried 3 times | retried 3 times | false
+? other | other | false

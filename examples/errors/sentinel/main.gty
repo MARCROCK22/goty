@@ -3,21 +3,17 @@
 // a match on the error.
 package main
 
-import (
-	"errors"
-	"fmt"
-)
+import "fmt"
 
-var ErrNotFound = errors.New("not found")
-
-type LimitError struct{ Limit int }
-
-func (e *LimitError) Error() string { return fmt.Sprintf("more than %d", e.Limit) }
+enum StockError error {
+	NotFound         = "not found"
+	Limit(limit int) = $"more than {limit}"
+}
 
 func find(stock map[string]int, name string) (int, error) {
 	n, ok := stock[name]
 	if !ok {
-		return 0, ErrNotFound
+		return 0, StockError.NotFound
 	}
 	return n, nil
 }
@@ -25,7 +21,7 @@ func find(stock map[string]int, name string) (int, error) {
 func take(stock map[string]int, name string, n int) error {
 	there := find(stock, name)? name
 	if n > there {
-		return &LimitError{there}
+		return StockError.Limit(there)
 	}
 	stock[name] -= n
 	return nil
@@ -41,10 +37,10 @@ func main() {
 	for _, name := range []string{"apple", "apple", "pear"} {
 		bought, err := buy(stock, name, 2)
 		match err {
-			nil                 => fmt.Println("bought", bought),
-			ErrNotFound         => fmt.Println("we do not sell that:", err),
-			(limit *LimitError) => fmt.Println("only", limit.Limit, "left:", err),
-			_                   => fmt.Println("something else:", err),
+			nil                         => fmt.Println("bought", bought),
+			StockError.NotFound         => fmt.Println("we do not sell that:", err),
+			StockError.Limit(limit int) => fmt.Println("only", limit, "left:", err),
+			_                           => fmt.Println("something else:", err),
 		}
 	}
 }

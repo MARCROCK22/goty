@@ -2,12 +2,12 @@
 // where it was done, and no return statement has to remember it.
 package main
 
-import (
-	"errors"
-	"fmt"
-)
+import "fmt"
 
-var ErrFunds = errors.New("not enough money")
+enum BankError error {
+	NoAccount(name string) = $"no account {name:q}"
+	NoMoney(name string)   = $"{name}: not enough money"
+}
 
 type bank struct {
 	accounts map[string]int
@@ -17,10 +17,10 @@ type bank struct {
 func (b *bank) add(name string, amount int) error {
 	balance, ok := b.accounts[name]
 	if !ok {
-		return errors.New($"no account {name:q}")
+		return BankError.NoAccount(name)
 	}
 	if balance+amount < 0 {
-		return errors.New($"{name}: {ErrFunds:w}")
+		return BankError.NoMoney(name)
 	}
 	b.accounts[name] = balance + amount
 	b.log = append(b.log, $"{name} {amount:+d}")
@@ -52,7 +52,7 @@ func main() {
 
 	b.log = nil
 	err := b.move(50, "ana", "eva")
-	fmt.Println(err, err is ErrFunds)
+	fmt.Println(err, err is BankError.NoMoney("ana"))
 	fmt.Println(b.accounts, b.log)
 }
 

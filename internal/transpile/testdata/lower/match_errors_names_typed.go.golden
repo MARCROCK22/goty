@@ -149,3 +149,138 @@ func values(p *error, err error) (string, func()) {
 	}
 	return a + b + c, func() { err = nil }
 }
+
+type Lost interface {
+	isLost()
+	error
+}
+
+type (
+	LostA struct{ Key string }
+	LostB struct{ A, B error }
+	LostC struct{}
+)
+
+func (LostA) isLost() {}
+func (LostB) isLost() {}
+func (LostC) isLost() {}
+
+func (e LostA) Error() string { return e.Key }
+
+func (e LostB) Error() string { return fmt.Sprintf("%v, %v", e.A, e.B) }
+
+func (LostC) Error() string { return "c" }
+
+type miss interface {
+	isMiss()
+	error
+}
+
+type (
+	missNo struct{ Key string }
+)
+
+func (missNo) isMiss() {}
+
+func (e missNo) Error() string { return e.Key }
+
+// variants has variables with the names that the variants have in Go.
+func variants(err error, x Both) []string {
+	var tmp1 string
+	switch {
+	default:
+		if tmp2 := (*fs.PathError)(nil); errors.As(err, &tmp2) {
+			LostA := tmp2
+			tmp1 = LostA.Op
+			break
+		}
+		if errors.As(err, new(LostA)) {
+			tmp1 = "A"
+			break
+		}
+		tmp1 = "?"
+	}
+	var tmp3 string
+	switch {
+	default:
+		if tmp4 := (*fs.PathError)(nil); errors.As(err, &tmp4) {
+			LostC := tmp4
+			tmp3 = LostC.Op
+			break
+		}
+		if errors.Is(err, LostC{}) {
+			tmp3 = "C"
+			break
+		}
+		tmp3 = "?"
+	}
+	var tmp5 string
+	switch {
+	default:
+		if tmp6 := (*fs.PathError)(nil); errors.As(err, &tmp6) {
+			LostA := tmp6
+			tmp5 = LostA.Op
+			break
+		}
+		tmp5 = Lost(LostA{Key: "x"}).Error()
+	}
+	var tmp7 string
+	switch {
+	default:
+		if tmp8 := (LostB{}); errors.As(err, &tmp8) {
+			if tmp9 := (*fs.PathError)(nil); errors.As(tmp8.A, &tmp9) {
+				if tmp10 := (LostA{}); errors.As(tmp8.B, &tmp10) {
+					LostA, k := tmp9, tmp10.Key
+					tmp7 = LostA.Op + k
+					break
+				}
+			}
+		}
+		tmp7 = "?"
+	}
+	var tmp11 string
+	switch tmp12 := 1; {
+	default:
+		if tmp13 := (*fs.PathError)(nil); errors.As(err, &tmp13) && tmp12 == 1 {
+			missNo := tmp13
+			tmp11 = missNo.Op
+			break
+		}
+		if tmp14 := (missNo{}); errors.As(err, &tmp14) && tmp12 == 1 {
+			k := tmp14.Key
+			tmp11 = k
+			break
+		}
+		tmp11 = "?"
+	}
+	var tmp15 string
+	switch {
+	default:
+		if tmp16, ok := x.(BothOf); ok {
+			if tmp17 := (*fs.PathError)(nil); errors.As(tmp16.A, &tmp17) {
+				if tmp18 := (missNo{}); errors.As(tmp16.B, &tmp18) {
+					missNo, k := tmp17, tmp18.Key
+					tmp15 = missNo.Op + k
+					break
+				}
+			}
+		}
+		tmp15 = "?"
+	}
+	var tmp19 string
+	if tmp20 := (*fs.PathError)(nil); errors.As(err, &tmp20) && Lost(LostC{}) != err {
+		LostA := tmp20
+		tmp19 = LostA.Op
+	} else {
+		tmp19 = "?"
+	}
+	return []string{
+		tmp1,
+		tmp3,
+		tmp5,
+		tmp7,
+		tmp11,
+		tmp15,
+		tmp19,
+	}
+}
