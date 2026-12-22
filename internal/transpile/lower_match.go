@@ -404,7 +404,8 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		}
 		return append(c, gen("}", l.offset(p.End()))...)
 	case *ast.ParenExpr:
-		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), l.source(p.X.End(), p.End()))
+		// Without what is after the variable, which can be a comma: (n int,).
+		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), gen(")", l.offset(p.End())))
 	case *ast.CallExpr:
 		c := l.expr(p.Fun)
 		from := p.Fun.End()

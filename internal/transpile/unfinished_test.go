@@ -251,6 +251,7 @@ func TestInvalidPatternTypes(t *testing.T) {
 	for _, fn := range []string{
 		"func f(o Option[int]) int {\n\treturn match o {\n\t\tOption.Some(x Nope) => x + 1\n\t\tOption.None => 0\n\t}\n}",
 		"func f(n int) int {\n\treturn match n { (y Nope) if y > 0 => y, _ => 0 }\n}",
+		"func f(n int) int {\n\treturn match n { (y Nope,) if y > 0 => 1, (y Nope,\n\t) if y > 1 => 2, (y Nope /* a */) => y, _ => 0 }\n}",
 		"func f(o Option[int]) bool {\n\treturn o is Option.Some(x Nope) && x > 0\n}",
 		"func f(o Option[int], n int) int {\n\treturn match (o, n) { (Option.Some(x Nope), y) => x + y, _ => 0 }\n}",
 		"func f(s []int) int {\n\treturn match s { [x Nope, ...rest] => x + len(rest), [] => 0 }\n}",

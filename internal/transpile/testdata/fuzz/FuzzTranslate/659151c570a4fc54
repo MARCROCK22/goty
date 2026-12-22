@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nimport\"0\"\nfunc A(v any,A A){match A{(A A),a=>0}%match v{(A A)=>0,0=>0}%match(0,v){(0,A A)=>0,0=>0}is a=v is 0;0 is(0)is(A A)%match v{(A strin,)=>0%A000,(0)=>0}}")
