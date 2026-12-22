@@ -98,14 +98,16 @@ type lowerer struct {
 	usePlaces map[*ast.UseStmt]usePlace // where the lists of statements with one are: see useBlock
 	uses      []ast.Expr                // the variants of enums, in the order of the source
 	defaults  defaults
-	ins       [][]ast.Node      // the nodes around the conditions with "in", and them
-	named     [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
-	bare      map[ast.Expr]bool // those that get their type from where they are
-	hiding    []string          // the names of the variables that the statement being written declares
-	imports   []addedImport
-	stdNames  map[string]string       // of the packages that the code uses in an Editor translation, by their paths
-	packages  map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
-	aliases   []string                // declarations to add at the end of the file
+	// implementing are the types and enums with the attribute implements in a declaration.
+	implementing map[ast.Decl][]implementing
+	ins          [][]ast.Node      // the nodes around the conditions with "in", and them
+	named        [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
+	bare         map[ast.Expr]bool // those that get their type from where they are
+	hiding       []string          // the names of the variables that the statement being written declares
+	imports      []addedImport
+	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
+	packages     map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
+	aliases      []string                // declarations to add at the end of the file
 	// elsewhere has the imports that the file uses in other places than the types
 	// in patterns and the default values of parameters; nil if it is not known yet.
 	elsewhere map[types.Object]bool
@@ -235,13 +237,14 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 				pos = next
 			}
 		}
-		if l.defaults.used[d] != nil {
-			end := d.End()
+		if l.defaults.used[d] != nil || l.implementing[d] != nil {
+			end := max(pos, d.End())
 			if l.mode == Plain {
 				end = l.commentEnd(end)
 			}
 			l.copy(pos, end)
 			l.keepDefaults(d)
+			l.implementations(d)
 			pos = end
 		}
 	}
@@ -458,6 +461,9 @@ func (l *lowerer) inspect() {
 			declare(n.Names...)
 		case *ast.TypeSpec:
 			declare(n.Name)
+			l.inspectAttributes(stack, n)
+		case *ast.GenDecl:
+			l.inspectAttributes(stack, n)
 		case *ast.Field:
 			declare(n.Names...)
 			if isField(stack) {
@@ -529,6 +535,7 @@ func (l *lowerer) inspect() {
 		case *ast.EnumDecl:
 			l.needTypes()
 			l.changes[n] = true
+			l.inspectAttributes(stack, n)
 			if n.IsError() {
 				errorEnums = append(errorEnums, n)
 			}

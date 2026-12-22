@@ -203,6 +203,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 			fields-- // the last one: Names, OnError, Goty
 		case "Field":
 			fields -= 2 // Default and Attrs
+		case "GenDecl", "TypeSpec":
+			fields-- // Attrs
 		}
 		if fields != b.NumField() {
 			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())

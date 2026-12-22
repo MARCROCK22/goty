@@ -336,7 +336,10 @@ type (
 		inherited bool
 	}
 	varDecl  struct{ spec *ast.ValueSpec }
-	typeDecl struct{ spec *ast.TypeSpec }
+	typeDecl struct {
+		spec  *ast.TypeSpec
+		attrs *ast.Attributes // goty: or nil
+	}
 	funcDecl struct{ decl *ast.FuncDecl }
 )
 
@@ -384,7 +387,11 @@ func (check *Checker) walkDecl(d ast.Decl, f func(decl)) {
 					check.errorf(s, InvalidSyntaxTree, "invalid token %s", d.Tok)
 				}
 			case *ast.TypeSpec:
-				f(typeDecl{s})
+				attrs := s.Attrs // goty: if it is in a group
+				if attrs == nil {
+					attrs = d.Attrs
+				}
+				f(typeDecl{s, attrs})
 			default:
 				check.errorf(s, InvalidSyntaxTree, "unknown ast.Spec node %T", s)
 			}
@@ -556,6 +563,7 @@ func (check *Checker) typeDecl(obj *TypeName, tdecl *ast.TypeSpec) {
 			defer check.closeScope()
 			check.collectTypeParams(&alias.tparams, tdecl.TypeParams)
 		}
+		check.typeAttributes(obj, alias.tparams) // goty:
 
 		rhs = check.declaredType(tdecl.Type, obj)
 		assert(rhs != nil)
@@ -582,6 +590,7 @@ func (check *Checker) typeDecl(obj *TypeName, tdecl *ast.TypeSpec) {
 		defer check.closeScope()
 		check.collectTypeParams(&named.tparams, tdecl.TypeParams)
 	}
+	check.typeAttributes(obj, named.tparams) // goty:
 
 	rhs = check.declaredType(tdecl.Type, obj)
 	assert(rhs != nil)

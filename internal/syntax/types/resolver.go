@@ -20,16 +20,17 @@ import (
 
 // A declInfo describes a package-level const, type, var, or func declaration.
 type declInfo struct {
-	file      *Scope        // scope of file containing this declaration
-	version   goVersion     // Go version of file containing this declaration
-	lhs       []*Var        // lhs of n:1 variable declarations, or nil
-	vtyp      ast.Expr      // type, or nil (for const and var declarations only)
-	init      ast.Expr      // init/orig expression, or nil (for const and var declarations only)
-	inherited bool          // if set, the init expression is inherited from a previous constant declaration
-	tdecl     *ast.TypeSpec // type declaration, or nil
-	fdecl     *ast.FuncDecl // func declaration, or nil
-	enum      *Enum         // goty: the enum that declares it, or nil
-	variant   *Variant      // goty: if it is a variant of the enum, or nil
+	file      *Scope          // scope of file containing this declaration
+	version   goVersion       // Go version of file containing this declaration
+	lhs       []*Var          // lhs of n:1 variable declarations, or nil
+	vtyp      ast.Expr        // type, or nil (for const and var declarations only)
+	init      ast.Expr        // init/orig expression, or nil (for const and var declarations only)
+	inherited bool            // if set, the init expression is inherited from a previous constant declaration
+	tdecl     *ast.TypeSpec   // type declaration, or nil
+	fdecl     *ast.FuncDecl   // func declaration, or nil
+	enum      *Enum           // goty: the enum that declares it, or nil
+	variant   *Variant        // goty: if it is a variant of the enum, or nil
+	attrs     *ast.Attributes // goty: those of a type, or nil
 
 	// The deps field tracks initialization expression dependencies.
 	deps map[Object]bool // lazily initialized
@@ -400,7 +401,7 @@ func (check *Checker) collectObjects() {
 				}
 			case typeDecl:
 				obj := NewTypeName(d.spec.Name.Pos(), pkg, d.spec.Name.Name, nil)
-				check.declarePkgObj(d.spec.Name, obj, &declInfo{file: fileScope, version: check.version, tdecl: d.spec})
+				check.declarePkgObj(d.spec.Name, obj, &declInfo{file: fileScope, version: check.version, tdecl: d.spec, attrs: d.attrs})
 			case enumDecl: // goty:
 				check.collectEnum(d.decl, fileScope)
 			case funcDecl:

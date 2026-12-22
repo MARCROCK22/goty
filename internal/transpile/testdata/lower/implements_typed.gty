@@ -1,0 +1,123 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io"
+)
+
+type Getter[K comparable, V any] interface{ Get(K) (V, error) }
+
+type M interface{ M() }
+
+// One interface.
+//
+// It is in one line.
+@[implements: io.Reader]
+type one struct{ io.Reader }
+
+@[implements: fmt.Stringer] // to print it
+type two int // a number
+
+func (t *two) String() string { return $"{*t:d}" }
+
+// Several ones, with comments.
+@[
+	implements:
+		// for the files
+		io.Reader,
+		io.Writer, // and this one
+		interface {
+			Close() error /* why */
+		},
+]
+type many struct {
+	io.ReadWriter
+	n int @[required]
+}
+
+func (many) Close() error { return nil }
+
+// A type that can be nil, whose value implements it.
+@[implements: M, error]
+type handler func()
+
+func (handler) M()            {}
+func (handler) Error() string { return "" }
+
+@[implements: M]
+type list []int
+
+func (*list) M() {}
+
+@[implements: M]
+
+// The documentation can be after it.
+type inter interface {
+	M
+	N()
+}
+
+type (
+	plain int
+
+	// Doc of A.
+	@[implements: M] // in a group
+	A struct{}
+
+	@[implements: Getter[string, int], M]
+	B struct{ A }
+
+	C = A // an alias
+) // the end
+
+func (A) M() {}
+
+func (B) Get(string) (int, error) { return 0, nil }
+
+@[implements: Getter[K, V]]
+type cache[K comparable, V any] struct{ values map[K]V }
+
+func (c *cache[K, V]) Get(k K) (V, error) { return c.values[k], nil }
+
+@[implements: Getter[int, V], M] // why
+type table[_ any, V any, _ interface{ ~int }] func() V
+
+func (t table[_, V, _]) Get(int) (V, error) { return t(), nil }
+func (table[_, V, _]) M()                   {}
+
+@[implements: fmt.Stringer]
+enum Level { Low, High }
+
+@[json /* the names */, implements: M] // why
+enum Shape {
+	Circle @[json: "o"]
+	Square
+}
+
+func (Shape) M() {}
+
+@[implements: M, fmt.Stringer]
+enum Tree[T any] {
+	Leaf(v T)
+	Node(l, r *Tree[T])
+}
+
+func (t Tree[T]) M() {}
+
+func (t Tree[T]) String() string {
+	return match t {
+		Tree.Leaf(v) => $"{v}"
+		Tree.Node(l, r) => $"({*l} {*r})"
+	}
+}
+
+@[implements: M]
+enum failure error {
+	Lost = "lost"
+	Late(by int) = $"late by {by}"
+}
+
+func (failure) M() {}
+
+func f() error { return errors.Join(failure.Lost, failure.Late(1)) }

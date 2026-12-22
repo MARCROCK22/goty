@@ -385,6 +385,10 @@ type Info struct {
 	// Terminating has those of inner blocks after which the list of statements that they
 	// are in is a terminating one.
 	Closings map[*ast.UseStmt]*Closing
+
+	// goty: Implementations maps the interfaces of the attributes implements to the type that
+	// implements each one: the one with the attribute, if it can be nil, or a pointer to it.
+	Implementations map[ast.Expr]Type
 }
 
 func (info *Info) recordTypes() bool {

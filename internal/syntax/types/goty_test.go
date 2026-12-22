@@ -466,6 +466,8 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 		Asserts:     make(map[*ast.AssertStmt]*types.Var),
 		Closings:    make(map[*ast.UseStmt]*types.Closing),
 		Terminating: make(map[ast.Node]bool),
+
+		Implementations: make(map[ast.Expr]types.Type),
 	}
 	conf := types.Config{
 		Importer: unsafeImporter{},
