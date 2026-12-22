@@ -64,12 +64,23 @@ after:
 var x = () => {
 	use f := os.Stdin
 }
+
+type held struct{ v any }
+
+func (held) Close() {}
+
+func value() {
+	if true {
+		use h := held{recover()}
+	}
+}
 -- match/stderr --
 ^a/a\.gty:10:3: a recover cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
 ^a/a\.gty:18:2: a use cannot have a label$
 ^a/a\.gty:19:27: goto again jumps back over the use at line 18: put what is after the label in a block$
 ^a/a\.gty:20:7: goto after jumps over variable declaration at line 21$
-^a/a\.gty:27:6: the error of closing f would be lost: use needs a function whose last result is error$
+^a/a\.gty:27:6: cannot return the error of closing f from a lambda that nothing gives a type: assign it to a variable declared with one$
+^a/a\.gty:36:17: a recover cannot be in a use in a block that is not the body of the function: do it before, or put the block in another function$
 ^a/a\.gty:8:3: a defer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
 ^a/a\.gty:9:3: an errdefer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
 ^b/b\.gty:16:6: the error of closing f would be lost: use needs a function whose last result is error$

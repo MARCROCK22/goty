@@ -1,0 +1,65 @@
+# A failure in a block that use closes, or in the block of an arm, in a function for tests that
+# calls t.Helper(), has the line of the call of that function.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import "testing"
+
+type lock struct{}
+
+func (lock) Close() {}
+
+func check(t *testing.T, name string) {
+	t.Helper()
+	for range 2 {
+		use l := lock{}
+		if name == "inner" {
+			use l := lock{}
+			assert name == ""
+		}
+		if name == "call" { t.Fatal("called") }
+		assert name != "bad"
+	}
+}
+
+func value(t testing.TB, name string) int {
+	t.Helper()
+	return match name {
+		"loop" => {
+			for range 2 {
+				if name == "loop" { assert name == ""; return 1 }
+			}
+			return 2
+		},
+		_ => {
+			for t := range 2 {
+				use l := lock{}
+				if t == 1 { return 1 }
+			}
+			return 3
+		},
+	}
+}
+
+func TestBad(t *testing.T) { check(t, "bad") }
+
+func TestInner(t *testing.T) { check(t, "inner") }
+
+func TestCall(t *testing.T) { check(t, "call") }
+
+func TestLoop(t *testing.T) { value(t, ""); value(t, "loop") }
+-- match/stdout --
+^--- FAIL: TestBad 
+^    m_test\.gty:41: assert name != "bad"$
+^--- FAIL: TestInner 
+^    m_test\.gty:43: assert name == ""$
+^--- FAIL: TestCall 
+^    m_test\.gty:45: called$
+^--- FAIL: TestLoop 
+^    m_test\.gty:47: assert name == ""$

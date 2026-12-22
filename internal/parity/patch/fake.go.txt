@@ -48,7 +48,7 @@ func gotyRenamed(oldAbs, newAbs string) string {
 }
 
 // keywords are goty's own, which are names in Go: those of its scanner.
-var keywords = []string{"assert", "enum", "errdefer", "in", "is", "match"}
+var keywords = []string{"assert", "enum", "errdefer", "in", "is", "match", "use"}
 
 // usesKeywords reports whether src, the source of a .go file, has one of
 // goty's keywords as a name.

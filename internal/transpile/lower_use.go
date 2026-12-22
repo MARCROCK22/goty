@@ -2,6 +2,8 @@ package transpile
 
 import (
 	"fmt"
+	goast "go/ast"
+	"go/parser"
 	"go/token"
 	"slices"
 	"strconv"
@@ -232,7 +234,7 @@ func (l *lowerer) useStart(list []ast.Stmt) int {
 		return first
 	}
 	// In the literal, a := declares all its variables. One that the block declares before
-	// has to go with it, if something can tell the difference.
+	// has to go with it, if something can tell the difference, such as its type.
 	start := first
 	for k := first + 1; k < len(list); k++ {
 		s := list[k]
@@ -249,7 +251,7 @@ func (l *lowerer) useStart(list []ast.Stmt) int {
 				continue
 			}
 			old, ok := l.types.Info.Uses[id].(*types.Var)
-			if !ok || old.Pos() >= list[start].Pos() || !l.isMissed(old, list[:k], d.Rhs) {
+			if !ok || old.Pos() >= list[start].Pos() || !l.types.Info.Converted[id] && !l.isMissed(old, list[:k], d.Rhs) {
 				continue
 			}
 			from := slices.IndexFunc(list, func(s ast.Stmt) bool { return s.Pos() <= old.Pos() && old.Pos() < s.End() })
@@ -371,6 +373,11 @@ func (l *lowerer) exits(list []ast.Stmt, place usePlace, falls bool) (returns bo
 	ways = make(map[*ast.BranchStmt]string)
 	leave := func(s *ast.BranchStmt, name string) {
 		ways[s] = name
+		if name == "" && s.Label != nil {
+			l.unlabeled[s.Label.Name] = true
+		} else if name == "" {
+			l.unlabeled[l.breaks[s]] = true
+		}
 		if name != "" && !slices.ContainsFunc(others, func(e exit) bool { return e.name == name }) {
 			others = append(others, exit{s, name})
 		}
@@ -617,6 +624,7 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 
 	c := l.capture(func() {
 		l.gen("func() "+l.useResults(fn, results, at)+"{ ", at)
+		l.markHelper(at)
 		l.inFunction(fn, block, func() {
 			if arm != nil {
 				l.arm = &armBlock{inPlace: true, tries: arm.tries, to: sink{returns: true, typ: arm.to.typ, use: func(v ast.Expr, c code) {
@@ -737,6 +745,112 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 		w.do()
 		l.gen(" }", to)
 	}
+}
+
+// markHelper writes, at the beginning of a function literal for the code at at, the calls of the
+// method Helper of package testing that the function around always does before: what a test says
+// of a failure has the line of the call of that function, and not one inside of it.
+func (l *lowerer) markHelper(at token.Pos) {
+	if l.mode == Editor || !slices.ContainsFunc(l.AST.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"testing"` }) {
+		return
+	}
+	var body *ast.BlockStmt // of the innermost function
+	ast.Inspect(l.AST, func(n ast.Node) bool {
+		if n == nil || at < n.Pos() || n.End() <= at {
+			return n == l.AST
+		}
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			body = n.Body
+		case *ast.FuncLit:
+			body = n.Body
+		case *ast.LambdaExpr:
+			body = n.Body
+		}
+		return true
+	})
+	if body == nil {
+		return
+	}
+	info := l.types.Info
+	for _, s := range body.List {
+		if s.End() > at {
+			break
+		}
+		e, ok := s.(*ast.ExprStmt)
+		if !ok {
+			continue
+		}
+		call, ok := ast.Unparen(e.X).(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Helper" {
+			continue
+		}
+		f, _ := info.Uses[sel.Sel].(*types.Func)
+		if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && f != nil && f.Pkg() != nil && f.Pkg().Path() == "testing" && l.lookup(id.Name, at) == info.Uses[id] {
+			l.gen(id.Name+".Helper(); ", at)
+		}
+	}
+}
+
+// hasRegions reports whether the statements of some block go into a function literal.
+func (l *lowerer) hasRegions() bool { return len(l.usePlaces) > 0 }
+
+// withLabel writes with write a statement that has the label name, that of s, or one that the
+// translation adds if s is nil. It leaves the label out if nothing uses it in the code, since
+// what goes to it can be a return statement there.
+func (l *lowerer) withLabel(name string, s *ast.LabeledStmt, write func()) {
+	if !l.hasRegions() {
+		write()
+		return
+	}
+	c := l.capture(write)
+	isUsed := !l.unlabeled[name] || l.goesTo(name, c) || s != nil && l.starts[s] == "" && l.hasGotoTo(s)
+	for i := range c {
+		if c[i].label != name {
+			continue
+		}
+		if c[i].label = ""; !isUsed {
+			c[i] = piece{kind: generated, start: c[i].start, end: c[i].start}
+		}
+	}
+	l.add(c)
+}
+
+// goesTo reports whether c, the code for a statement, has a break or continue statement with the
+// given label.
+func (l *lowerer) goesTo(label string, c code) bool {
+	f, err := parser.ParseFile(token.NewFileSet(), "", "package p; func _() {"+l.text(c)+"\n}", parser.SkipObjectResolution)
+	if err != nil {
+		return true
+	}
+	found := false
+	goast.Inspect(f, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.FuncLit:
+			return false
+		case *goast.BranchStmt:
+			found = found || n.Label != nil && n.Label.Name == label
+		}
+		return !found
+	})
+	return found
+}
+
+// hasGotoTo reports whether there is a goto statement to s.
+func (l *lowerer) hasGotoTo(s *ast.LabeledStmt) bool {
+	info := l.needTypes()
+	found := false
+	ast.Inspect(l.AST, func(n ast.Node) bool {
+		if n, ok := n.(*ast.BranchStmt); ok && n.Tok == token.GOTO && n.Label != nil {
+			found = found || info.Uses[n.Label] == info.Defs[s.Label]
+		}
+		return !found
+	})
+	return found
 }
 
 // leave writes the statement that leaves a block as e, after the function literal with its

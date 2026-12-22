@@ -890,14 +890,15 @@ func at[T any](values []any, i int) T {
 // nil, it is the block of an arm.
 func atEnd(err *error, f func() error) {
 	r := recover()
-	switch e := f(); {
+	e := f()
+	if err != nil && *err == nil {
+		*err = e // also with a panic
+	}
+	switch {
 	case r != nil:
 		panic(r)
-	case e == nil:
-	case err == nil:
+	case err == nil && e != nil:
 		panic(tryError{e})
-	case *err == nil:
-		*err = e
 	}
 }
 
@@ -2188,15 +2189,23 @@ func (g *generator) use(p func(format string, args ...any)) {
 		a, b, f := g.newVar("v"), g.newVar("v"), g.newVar("v")
 		before = fmt.Sprintf("%s := %s", a, g.int(1))
 		uses := a + ", " + b
-		switch g.IntN(3) {
+		after = fmt.Sprintf("%s, %s := pair(%s, %s); say(", a, b, g.int(1), g.int(1))
+		switch g.IntN(5) {
 		case 0: // something else has the variable
 			before += fmt.Sprintf("; %s := () => %s", f, a)
 			uses += ", " + f + "()"
 		case 1:
 			before += fmt.Sprintf("; %s := &%s", f, a)
 			uses += ", *" + f
+		case 2: // a new one would be of another type
+			before = fmt.Sprintf("var %s uint8 = 1; say(%s)", a, a)
+			after = fmt.Sprintf("%s, %s := 255, %s; %s++; say(", a, b, g.int(1), a)
+		case 3:
+			before = fmt.Sprintf("var %s error; say(%s)", a, a)
+			after = fmt.Sprintf("%s, %s := (*E)(nil), %s; say(%s != nil, ", a, b, g.int(1), a)
+			uses = b
 		}
-		after = fmt.Sprintf("%s, %s := pair(%s, %s); say(%s)", a, b, g.int(1), g.int(1), uses)
+		after += uses + ")"
 	}
 	if before != "" {
 		p("%s", before)
@@ -2478,10 +2487,14 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		}
 		p("for %s {", head)
 		g.loop++
-		if label != "" {
+		first := g.IntN(2) == 0
+		if label != "" && first {
 			p("\tif %s { continue %s }", g.bool(1), label)
 		}
 		nested()
+		if label != "" && !first {
+			p("\tif %s { continue %s }", g.bool(1), label)
+		}
 		g.loop--
 		if label != "" {
 			g.label = g.label[:len(g.label)-1]
@@ -2549,6 +2562,11 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 				}
 				return g.int(2) + " | x&0" // not a constant: they cannot be there twice
 			}
+			label := ""
+			if g.IntN(4) == 0 {
+				label = g.newVar("L")
+				p("%s:", label)
+			}
 			if tag != "" && g.IntN(3) == 0 {
 				p("switch x := %s; x * %s {", g.int(1), tag)
 			} else {
@@ -2569,6 +2587,9 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 					p("case %s:", strings.Join(list, ", "))
 				}
 				nested()
+				if label != "" && i == 0 {
+					p("\tfor range 2 { if %s { break %s } }", g.bool(1), label)
+				}
 				if i < n-1 && g.IntN(4) == 0 {
 					p("\tfallthrough")
 				}

@@ -96,6 +96,7 @@ type lowerer struct {
 	methods   map[*ast.FuncDecl]*types.EnumMethod
 	blocks    map[*ast.BlockStmt]bool   // those of the arms that have a value: see armBlock
 	usePlaces map[*ast.UseStmt]usePlace // where the lists of statements with one are: see useBlock
+	unlabeled map[string]bool           // the labels of statements that become others without one: see withLabel
 	uses      []ast.Expr                // the variants of enums, in the order of the source
 	defaults  defaults
 	// implementing are the types and enums with the attribute implements in a declaration.
@@ -186,6 +187,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		pending:   make(map[token.Pos]code),
 		methods:   make(map[*ast.FuncDecl]*types.EnumMethod),
 		blocks:    make(map[*ast.BlockStmt]bool),
+		unlabeled: make(map[string]bool),
 		usePlaces: make(map[*ast.UseStmt]usePlace),
 		bare:      make(map[ast.Expr]bool),
 		stdNames:  make(map[string]string),

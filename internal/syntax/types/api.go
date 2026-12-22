@@ -386,6 +386,10 @@ type Info struct {
 	// are in is a terminating one.
 	Closings map[*ast.UseStmt]*Closing
 
+	// goty: Converted has the variables from before that a := gives a value to, if a new one
+	// with that value would be of another type.
+	Converted map[*ast.Ident]bool
+
 	// goty: Implementations maps the interfaces of the attributes implements to the type that
 	// implements each one: the one with the attribute, if it can be nil, or a pointer to it.
 	Implementations map[ast.Expr]Type

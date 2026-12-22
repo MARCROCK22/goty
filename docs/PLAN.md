@@ -1226,3 +1226,8 @@ type recorder struct { ... }
   `continue`. The debugger enters the block from the line of its end, which is where Go calls a
   function literal. For the notes of the next version: `use` is a keyword, so nothing in a `.gty`
   file can have that name, and in a query of SQL a value needs a format (milestone 41).
+  The review found that a `:=` after a `use` could give a variable of an interface the type of the
+  value; that a label was an error of Go if all the jumps to it had become a `return` of the
+  literal; and that `t.Helper()` lost its meaning in a function with a `use` in a block, or with
+  statements in an arm, because the literal was not a helper. CI found that the reference of the
+  random programs did not have the error that `Close` returns during a panic.
