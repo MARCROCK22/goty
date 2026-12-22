@@ -1003,7 +1003,7 @@ func (l *lowerer) referenceUse(r *region, block *ast.BlockStmt, returns bool, ot
 		}
 		l.arm = &inner
 	}
-	if !returns {
+	if !returns || len(values) == 0 {
 		given = "_"
 	}
 	l.gen(fmt.Sprintf("if %s, %s := useBlock(%t, func(%s *closer) { ", how, given, fails, r.closer), at)

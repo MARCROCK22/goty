@@ -1,6 +1,7 @@
 package transpile_test
 
 import (
+	"bytes"
 	"cmp"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -52,10 +54,14 @@ func TestSemantics(t *testing.T) {
 			}
 			write("go.mod", "module m\ngo 1.27\n")
 			write("main.go", semanticsMain)
+			write("sy/sync.go", semanticsSync)
 			for name, mode := range map[string]transpile.Mode{"real": transpile.Plain, "reference": transpile.Reference, "build": transpile.Build} {
 				res, _, err := translate("/src/p_test.gty", []byte(src), mode)
 				if err != nil {
 					t.Fatalf("%s translation: %v\n%s", name, err, numbered(src))
+				}
+				if mode != transpile.Reference {
+					res.Go = bytes.Replace(res.Go, []byte(`"sync"`), []byte(`"m/sy"`), 1) // with the same length, for the marks
 				}
 				write(name+"/p.go", string(res.Go))
 				write(name+"/catch.go", semanticsCatch)
@@ -173,6 +179,30 @@ func numbered(src string) string {
 	}
 	return b.String()
 }
+
+// semanticsSync is what the programs have for the package sync: each goroutine ends before the next
+// one starts, and its panic goes on. So what they do has always the same order.
+const semanticsSync = `package sync
+
+import "sync"
+
+type Mutex = sync.Mutex
+
+type WaitGroup struct{}
+
+func (*WaitGroup) Go(f func()) {
+	done := make(chan any)
+	go func() {
+		defer func() { done <- recover() }()
+		f()
+	}()
+	if r := <-done; r != nil {
+		panic(r)
+	}
+}
+
+func (*WaitGroup) Wait() {}
+`
 
 const semanticsMain = `package main
 
@@ -589,6 +619,27 @@ type Rq struct {
 	Li []int
 	Ok bool
 	L  L
+}
+
+// Lists without a length.
+func cl(id, v int) chan int {
+	ch := make(chan int, 8)
+	for _, x := range li(id, v) {
+		ch <- x
+	}
+	close(ch)
+	return ch
+}
+
+func sq(id, v int) func(yield func(int) bool) {
+	return func(yield func(int) bool) {
+		for i, x := range li(id, v) {
+			if !yield(x) {
+				say("stop", i)
+				return
+			}
+		}
+	}
 }
 
 func rc(id, v int) Rc { return Rc{v & 3, sh(id, v), er(id, v >> 1), Rq{li(id, v + id), v & 4 == 0, L(id & 3)}} }
@@ -1544,6 +1595,13 @@ func (g *generator) int(d int) string {
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("(go (p0(%s), %s.pp(%s))?)", i(), fmt.Sprintf("ptr(%d)", g.call()), i())
 		},
+		1, func() string {
+			for {
+				if code, results := g.goFor(d - 1); results == "l" {
+					return "sum(" + code + "...)"
+				}
+			}
+		},
 		1, func() string { return fmt.Sprintf("(go (pn(%s), pv(%s)))", i(), i()) },
 		4, func() string { return g.chain(d, "v", "w", "add(%)", "tags[%]") },
 		5, func() string { return "(" + g.missing(d) + " ?? " + i() + ")" },
@@ -2445,6 +2503,221 @@ func (g *generator) goCalls(p func(format string, args ...any)) {
 	}
 }
 
+// goFor returns a loop that runs its body for all the elements at the same time, with or without a
+// "?", and what it returns: an "l" for the values and an "e" for the error.
+func (g *generator) goFor(d int) (code, results string) {
+	limit := pick[string](g, 6, "", 1, "(1)", 1, "(2)", 1, func() string { return fmt.Sprintf("(%s&3 - x&1)", g.int(d)) }) // it is not a constant
+	i, e := g.newVar("i"), g.newVar("e")
+	vars := []string{e}
+	list := pick[string](g,
+		4, func() string { return fmt.Sprintf("_, %s := range li(%d, %s)", e, g.call(), g.int(d)) },
+		2, func() string {
+			vars = append(vars, i)
+			return fmt.Sprintf("%s, %s := range []int{%s, %s, %s}", i, e, g.int(d), g.int(d), g.int(d))
+		},
+		2, func() string { vars = append(vars, i); return fmt.Sprintf("%s, %s := range xs", i, e) },
+		2, func() string { return fmt.Sprintf("%s := range (%s)&3", e, g.int(d)) },
+		1, func() string { vars = nil; return fmt.Sprintf("range len(xs[:%s&3])", g.int(d)) },
+		1, func() string {
+			vars = append(vars, i)
+			return fmt.Sprintf("%s, %s := range map[int]int{%s: %s}", i, e, g.int(d), g.int(d))
+		},
+		1, func() string { return fmt.Sprintf("%s := range cl(%d, %s)", e, g.call(), g.int(d)) },
+		1, func() string { return fmt.Sprintf("%s := range sq(%d, %s)", e, g.call(), g.int(d)) },
+		1, func() string { return fmt.Sprintf("%s := range tx(%d, %s)", e, g.call(), g.int(d)) },
+	)
+
+	saved, savedTry, savedLoop, savedLabel, savedValue := len(g.ints), g.try, g.loop, g.label, g.value
+	g.loop, g.label, g.value = 0, nil, nil
+	g.depth++
+	hasValue, fails := g.IntN(3) > 0, g.IntN(2) == 0
+	first := "x"
+	if len(vars) > 0 {
+		first = vars[0]
+	}
+	some := func() string {
+		return pick[string](g, 3, first, 1, func() string { return fmt.Sprintf("t(%d, %s)", g.call(), first) }, 1, "y")
+	}
+	context := func() string {
+		return pick[string](g, 3, "", 1, func() string { return ` $"{` + some() + `}"` }, 1, func() string { return fmt.Sprintf(" wf(%d)", g.call()) })
+	}
+	var body string
+	switch {
+	case g.IntN(2) == 0: // an expression, which cannot change variables that are not of the element
+		switch {
+		case hasValue && fails:
+			body = pick[string](g,
+				3, func() string { return fmt.Sprintf("f1(%d, %s)", g.call(), some()) },
+				1, func() string { return fmt.Sprintf("f1(%d, %s)?%s", g.call(), some(), context()) },
+				1, func() string { return fmt.Sprintf("f1(%d, f1(%d, %s)?)", g.call(), g.call(), some()) },
+				1, func() string { return fmt.Sprintf("sum(f2(%d, %s)?%s)", g.call(), some(), context()) },
+				1, func() string { return fmt.Sprintf("ptr(%d).pp(%s)", g.call(), some()) },
+				1, func() string {
+					return fmt.Sprintf("return if %s > 1 { %s } else { f1(%d, %s)? }", some(), some(), g.call(), some())
+				},
+				1, func() string {
+					return fmt.Sprintf("match %s { 0 => f1(%d, 3)?, 1 | 2 => { say(3); return %s }, _ => %s }", some(), g.call(), some(), some())
+				},
+			)
+		case hasValue:
+			body = pick[string](g,
+				2, some,
+				1, func() string { return some() + " * " + some() },
+				1, func() string { return fmt.Sprintf(`len($"{%s}{%s:03d}")`, some(), some()) },
+				1, func() string { return fmt.Sprintf("m[%s&3] ?? %s", some(), some()) },
+				1, func() string { return fmt.Sprintf("return if %s > 1 { %s } else { %s }", some(), some(), some()) },
+				1, func() string {
+					return fmt.Sprintf("match %s { 0 => %s, 1 | 2 => { say(3); return %s }, _ => %s }", some(), some(), some(), some())
+				},
+				1, func() string { return fmt.Sprintf("sum(go for _, z := range xs { z + %s }...)", some()) },
+			)
+		case fails:
+			body = pick[string](g,
+				2, func() string { return fmt.Sprintf("f0(%d, %s)", g.call(), some()) },
+				1, func() string { return fmt.Sprintf("f0(%d, %s)?%s", g.call(), some(), context()) },
+				1, func() string { return fmt.Sprintf("say(f1(%d, %s)?)", g.call(), some()) },
+				1, func() string {
+					return fmt.Sprintf("return if %s > 1 { nil } else { f0(%d, %s) }", some(), g.call(), some())
+				},
+				1, func() string { return fmt.Sprintf("go for range 2 { f0(%d, %s) }", g.call(), some()) },
+			)
+		default:
+			body = pick[string](g,
+				2, func() string { return fmt.Sprintf("say(%s, %s)", some(), some()) },
+				1, func() string { return fmt.Sprintf("go(2) for range 2 { say(%s) }", some()) },
+				1, func() string { return fmt.Sprintf("d?.do(%s)", some()) },
+			)
+		}
+	default:
+		g.ints = append(g.ints, vars...)
+		g.try = fails && hasValue
+		var b strings.Builder
+		p := func(format string, args ...any) { fmt.Fprintf(&b, "\t\t"+format+"\n", args...) }
+		p("x, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d")
+		if fails {
+			p("f0(%d, %s)?%s", g.call(), g.int(1), context())
+		}
+		if len(vars) > 0 && g.IntN(4) == 0 {
+			p("%s++", vars[g.IntN(len(vars))])
+		}
+		value := func() string { return g.int(1) }
+		// end writes how the element ends.
+		end := func() {
+			switch {
+			case hasValue && fails:
+				p("%s", pick[string](g,
+					2, func() string { return "return " + value() },
+					1, func() string { return "return " + value() + ", " + g.error(1) },
+					1, func() string { return fmt.Sprintf("return f1(%d, %s)", g.call(), value()) },
+					1, func() string { return fmt.Sprintf("return error(ew(%d))", g.call()) },
+				))
+			case hasValue:
+				p("return %s", value())
+			case fails:
+				p("%s", pick[string](g, 2, "return", 1, "return nil", 2, "continue", 1, func() string { return fmt.Sprintf("return f0(%d, %s)", g.call(), value()) }))
+			default:
+				p("%s", []string{"return", "continue"}[g.IntN(2)])
+			}
+		}
+		for range g.IntN(3) {
+			g.body(&b, 1, "\t\t")
+			if g.IntN(2) == 0 {
+				p("if %s {", g.bool(1))
+				end()
+				p("}")
+			}
+			if g.IntN(4) == 0 {
+				p("for range 2 {")
+				outer, ints := g.try, len(g.ints)
+				g.try = fails
+				g.use(p)
+				g.try = outer
+				p("if %s {", g.bool(1))
+				if g.IntN(2) == 0 {
+					p("continue")
+				} else {
+					end()
+				}
+				p("}")
+				p("}")
+				g.ints = g.ints[:ints]
+			}
+		}
+		p("say(x, y, q, xs, m, s, d)")
+		if hasValue {
+			p("return %s", value()) // so that there is one
+		} else if g.IntN(2) == 0 {
+			end()
+		}
+		body = "\n" + b.String() + "\t"
+	}
+	g.depth--
+	g.ints, g.try, g.loop, g.label, g.value = g.ints[:saved], savedTry, savedLoop, savedLabel, savedValue
+
+	for _, v := range []string{i, e} { // it has to use those that it declares
+		if !regexp.MustCompile(`\b` + v + `\b`).MatchString(body) {
+			list = strings.Replace(strings.Replace(list, v+", ", "_, ", 1), v+" :=", "_ :=", 1)
+			list = strings.TrimPrefix(strings.TrimPrefix(list, "_, _ := "), "_ := ")
+		}
+	}
+	code = fmt.Sprintf("go%s for %s { %s }", limit, list, body)
+	if hasValue {
+		results = "l"
+	}
+	if fails {
+		if g.try && g.IntN(4) > 0 {
+			code += "?"
+			if g.IntN(4) == 0 {
+				code += " " + g.context(1)
+			}
+		} else {
+			results += "e"
+		}
+	}
+	return code, results
+}
+
+// goForStmt writes a statement with a loop that runs its body for all the elements at the same time,
+// with p.
+func (g *generator) goForStmt(p func(format string, args ...any)) {
+	code, results := g.goFor(1)
+	v, w := g.newVar("v"), g.newVar("v")
+	switch results {
+	case "":
+		p("%s", code)
+	case "l":
+		switch g.IntN(4) {
+		case 0:
+			p("_ = %s", code)
+		case 1:
+			p("say(%s)", code)
+		default:
+			p("%s := %s", v, code)
+			p("say(%s)", v)
+		}
+	case "e":
+		switch {
+		case g.IntN(4) == 0 && g.try && g.value == nil:
+			p("if %s { return 1, %s }", g.bool(1), code)
+		case g.IntN(4) == 0:
+			p("say(%s)", code)
+		default:
+			p("if %s := %s; %s != nil { say(%s) }", v, code, v, v)
+		}
+	case "le":
+		switch g.IntN(4) {
+		case 0:
+			p("_, %s := %s", w, code)
+			p("say(%s)", w)
+		case 1:
+			p("say(%s)", code)
+		default:
+			p("%s, %s := %s", v, w, code)
+			p("say(%s, %s)", v, w)
+		}
+	}
+}
+
 // body writes n statements at the beginning of the body of a function.
 func (g *generator) body(b *strings.Builder, n int, indent string) {
 	saved, savedUsing := g.inner, g.using
@@ -2505,6 +2778,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
 		2, func() string { p("say(%s, %s)", g.text(3), g.int(1)); return "" },
 		5, func() string { g.goCalls(p); return "" },
+		5, func() string { g.goForStmt(p); return "" },
 		g.ifDefer(1), func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
 		g.ifDefer(1), func() string { p("defer qu(%d, %s)", g.call(), g.query(2)); return "" },
 		6, func() string { g.use(p); return "" },

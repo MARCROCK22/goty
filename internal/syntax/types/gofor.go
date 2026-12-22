@@ -34,6 +34,7 @@ type eachBody struct {
 	values    []*operand
 	nils      []*operand   // alone in a return statement: a value, or an error if there are no values
 	none      []positioner // what ends the body without a value
+	isStmt    bool         // the body is an expression alone that is a statement
 }
 
 // goForExpr type-checks e.
@@ -144,6 +145,7 @@ func (check *Checker) goForBody(e *ast.GoForExpr, each *eachBody) bool {
 func (check *Checker) goForValue(e ast.Expr, r *lambdaResults) {
 	_, isMatch := e.(*ast.MatchExpr)
 	if r.each.lost || r.each.Unused && isMatch || check.isPanicCall(e) {
+		r.each.isStmt = true
 		check.stmt(isBody, &ast.ExprStmt{X: e})
 		return
 	}
@@ -265,6 +267,9 @@ func (check *Checker) goForResults(e *ast.GoForExpr, sig *Signature, r *lambdaRe
 	var results []*Var
 	if len(each.values) > 0 {
 		info := &openExpr{expr: e.Body, values: each.values}
+		if !r.failed && check.givesErrorAlone(each) {
+			r.failed = true
+		}
 		typ := check.returnType(info, r.failed, "the body of go for")
 		if typ == nil {
 			r.failed = true
@@ -279,8 +284,12 @@ func (check *Checker) goForResults(e *ast.GoForExpr, sig *Signature, r *lambdaRe
 		for _, at := range each.none {
 			check.errorf(at, WrongResultCount, "the element has no value here, and others have one: return it")
 		}
-		if b := e.Body.Body; b != nil && len(each.none) == 0 && b.Rbrace.IsValid() && !check.isTerminating(b, "") {
-			check.error(atPos(b.Rbrace), MissingReturn, "missing return")
+		body := ast.Stmt(&ast.ExprStmt{X: e.Body.X})
+		if e.Body.Body != nil {
+			body = e.Body.Body
+		}
+		if (e.Body.Body != nil || each.isStmt) && len(each.none) == 0 && e.Rbrace.IsValid() && !check.isTerminating(body, "") {
+			check.error(atPos(e.Rbrace), MissingReturn, "missing return")
 		}
 	}
 	if each.Fails {
@@ -291,6 +300,24 @@ func (check *Checker) goForResults(e *ast.GoForExpr, sig *Signature, r *lambdaRe
 		}
 	}
 	sig.results = NewTuple(results...)
+}
+
+// givesErrorAlone reports the error of a return statement in the body of a go for that has only an
+// error of a type that is not error itself, which is a value there, if others have a value of another
+// type. It reports whether there is one.
+func (check *Checker) givesErrorAlone(each *eachBody) bool {
+	for _, v := range each.values {
+		if isUntyped(v.typ()) || !check.canAssign(v, universeError) {
+			continue
+		}
+		for _, other := range each.values {
+			if isValid(other.typ()) && !check.canAssign(other, universeError) {
+				check.errorf(v, MismatchedTypes, "%s is an error, and others give a value of type %s: return it after a value, or convert it to error", v, Default(other.typ()))
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // notShared reports an error if lhs, to which the source assigns, is a variable, or a part of

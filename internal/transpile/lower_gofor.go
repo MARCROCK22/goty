@@ -59,6 +59,7 @@ type goFor struct {
 	*types.GoFor
 	loop *ast.GoForExpr
 	sig  *types.Signature // of its body
+	x    ast.Expr         // the body, if it is only an expression, or a return statement that has one
 	name string           // of the variable for the values; empty if nothing uses them
 	id   *ast.Ident       // the one in the source that declares that variable, or nil
 	// The variable for the errors of the elements, or for the first one if they run one after
@@ -74,6 +75,11 @@ func (l *lowerer) newGoFor(e *ast.GoForExpr) *goFor {
 	if g.GoFor == nil || g.sig == nil {
 		l.fail(e)
 		g.GoFor, g.sig = &types.GoFor{}, types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	}
+	if g.x = e.Body.X; g.x == nil && len(e.Body.Body.List) == 1 && l.mode != Editor {
+		if s, ok := e.Body.Body.List[0].(*ast.ReturnStmt); ok && len(s.Results) == 1 && !l.types.Info.Types[s.Results[0]].IsNil() {
+			g.x = s.Results[0]
+		}
 	}
 	return g
 }
@@ -253,13 +259,20 @@ func (l *lowerer) listKind(e ast.Expr) listKind {
 }
 
 // headerOf returns the code for the values that Go evaluates once, before the loop e: the limit,
-// or nil if there is none, and what it ranges over.
-func (l *lowerer) headerOf(e *ast.GoForExpr) (limit, x code) {
+// or nil if there is none, and what it ranges over. repeats tells whether that one has to be a
+// name or something as short, for more than one place.
+func (l *lowerer) headerOf(e *ast.GoForExpr, repeats bool) (limit, x code) {
+	repeats = repeats && !isShort(ast.Unparen(e.X)) && !l.isLength(e.X)
 	if e.Limit == nil {
-		return nil, l.expr(e.X)
+		x = l.expr(e.X)
+	} else {
+		values := l.valuesAfter([]ast.Expr{e.Limit, e.X}, ifElse(repeats, 1, 0))
+		limit, x = values[0], values[1]
 	}
-	values := l.values([]ast.Expr{e.Limit, e.X})
-	return values[0], values[1]
+	if repeats && !isName(x) {
+		x = l.define(e.X, x)
+	}
+	return limit, x
 }
 
 // allAtOnce is runAll for goroutines.
@@ -274,7 +287,12 @@ func (l *lowerer) allAtOnce(g *goFor) {
 		}
 		l.looseComments(from, e.For)
 	}
-	limit, x := l.headerOf(e)
+	if g.Fails {
+		g.errs = l.numbered("errs")
+	}
+	kind := l.listKind(e.X)
+	gathers := g.name != "" || g.errs != ""
+	limit, x := l.headerOf(e, gathers && kind != growing)
 	if limit != nil && info.Types[e.Limit].Value == nil { // it can be less than 1
 		off, end := l.offset(e.Limit.Pos()), l.offset(e.Limit.End())
 		if l.isSince("go1.21") {
@@ -284,14 +302,6 @@ func (l *lowerer) allAtOnce(g *goFor) {
 			name := l.text(limit)
 			l.gen("if "+name+" < 1 { "+name+" = 1 }; ", e.Limit.End())
 		}
-	}
-	if g.Fails {
-		g.errs = l.numbered("errs")
-	}
-	kind := l.listKind(e.X)
-	gathers := g.name != "" || g.errs != ""
-	if gathers && kind != growing && !isName(x) && !isShort(ast.Unparen(e.X)) {
-		x = l.define(e.X, x) // it is there more than once
 	}
 
 	// The variables.
@@ -412,10 +422,14 @@ func (l *lowerer) allAtOnce(g *goFor) {
 			l.gen(list+" := "+list+"; ", at)
 		}
 	}
+	open := " "
+	if l.mode == Plain && (slots != "" || lock != "" || !l.hasGroups()) { // there are several statements
+		open = "\n"
+	}
 	if l.hasGroups() {
-		l.gen(group+".Go(func() { ", at)
+		l.gen(group+".Go(func() {"+open, at)
 	} else {
-		l.gen(group+".Add(1); go func() { defer "+group+".Done(); ", at)
+		l.gen(group+".Add(1); go func() {"+open+"defer "+group+".Done(); ", at)
 	}
 	if slots != "" {
 		l.gen("defer func() { <-"+slots+" }(); ", at)
@@ -468,10 +482,20 @@ func (l *lowerer) lengthOf(e ast.Expr, kind listKind, c code) code {
 		}
 		return c
 	}
-	if u, ok := types.CommonUnder(tv.Type).(*types.Basic); ok && u.Info()&types.IsUnsigned != 0 {
+	if u, ok := types.CommonUnder(tv.Type).(*types.Basic); ok && u.Info()&types.IsUnsigned != 0 || l.isLength(e) {
 		return c
 	}
 	return slices.Concat(gen(l.builtin("max", e.Pos())+"(", from), c, gen(", 0)", to))
+}
+
+// isLength reports whether e is the length of something that has a name.
+func (l *lowerer) isLength(e ast.Expr) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 || !l.types.Info.Types[ast.Unparen(call.Fun)].IsBuiltin() {
+		return false
+	}
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	return ok && (id.Name == "len" || id.Name == "cap") && isShort(ast.Unparen(call.Args[0]))
 }
 
 // blankName returns the name of e, a variable of a loop. If there is none, it is that of the
@@ -540,7 +564,7 @@ type elementPlace struct {
 // element writes the statements that run the body of g for an element, and returns the code for
 // its error.
 func (l *lowerer) element(g *goFor, to elementPlace) (err string) {
-	e, x := g.loop, g.loop.Body.X
+	e, x := g.loop, g.x
 	if g.sig.Results().Len() == 0 {
 		fn := &function{sig: g.sig, each: g.GoFor}
 		l.inFunction(fn, e.Body.Body, func() { l.elementBody(g) })
@@ -564,16 +588,27 @@ func (l *lowerer) element(g *goFor, to elementPlace) (err string) {
 	}
 	var c code
 	var names []string
-	if x == nil || l.isElementStmt(g, x) || l.hasTry(x) {
+	if x == nil || e.Body.X != nil && l.isElementStmt(g, x) || l.hasTry(x) {
 		c = l.elementFunc(g)
 		names = places(l.typesIn(g.sig.Results()))
 	} else {
 		done := false
 		l.inFunction(&function{sig: types.NewSignatureType(nil, nil, nil, nil, nil, false)}, nil, func() {
-			l.comments(e.Lbrace+1, x.Pos())
-			l.markAt(x.Pos())
+			if s := e.Body.Body; s != nil {
+				l.markAt(e.Lbrace + 1)
+				l.comments(e.Lbrace+1, s.List[0].Pos())
+				l.markAt(s.List[0].Pos())
+				l.comments(s.List[0].Pos()+token.Pos(len("return")), x.Pos())
+			} else {
+				l.comments(e.Lbrace+1, x.Pos())
+				l.markAt(x.Pos())
+			}
 			if names = places(l.valuesOfExpr(x)); len(names) == 1 && to.lock == "" {
-				l.store(x, sink{typ: l.types.Info.TypeOf(x), zeroed: true, use: func(v ast.Expr, c code) {
+				typ := g.Elem
+				if typ == nil {
+					typ = types.Universe.Lookup("error").Type()
+				}
+				l.store(x, sink{typ: typ, zeroed: true, use: func(v ast.Expr, c code) {
 					l.gen(names[0]+" = ", v.Pos())
 					l.add(c)
 				}})
@@ -586,15 +621,13 @@ func (l *lowerer) element(g *goFor, to elementPlace) (err string) {
 			l.between(x.End(), e.Rbrace)
 			return to.err
 		}
+		defer func() { l.between(x.End(), e.Rbrace) }()
 	}
 	if to.lock == "" {
 		if strings.Trim(strings.Join(names, ""), "_") != "" {
 			l.gen(strings.Join(names, ", ")+" = ", e.Lbrace+1)
 		}
 		l.add(c)
-		if x != nil {
-			l.between(x.End(), e.Rbrace)
-		}
 		return to.err
 	}
 
@@ -854,7 +887,7 @@ func endsElement(stack []ast.Node) bool {
 // oneAfterOther is runAll for a translation without goroutines.
 func (l *lowerer) oneAfterOther(g *goFor) {
 	e, at := g.loop, g.loop.For
-	limit, x := l.headerOf(e)
+	limit, x := l.headerOf(e, false)
 	kind := l.listKind(e.X)
 	switch {
 	case limit == nil:
