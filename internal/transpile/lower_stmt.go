@@ -88,7 +88,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 
 // changedStmt writes the code for s, which changes.
 func (l *lowerer) changedStmt(s ast.Stmt) {
-	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) && !l.isSimpleAssert(s) {
+	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) && !l.isSimpleAssert(s) && !isCoalesce(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
 		l.gen("{ ", s.Pos())
@@ -98,6 +98,10 @@ func (l *lowerer) changedStmt(s ast.Stmt) {
 	case *ast.AssertStmt:
 		l.assert(s)
 	case *ast.AssignStmt:
+		if s.Coalesce {
+			l.coalesceAssign(s)
+			return
+		}
 		l.assign(s)
 	case *ast.BadStmt: // an errdefer, in an Editor translation
 		l.add(code{{kind: generated, start: l.offset(s.From), end: l.offset(s.To), text: "defer"}})
@@ -200,6 +204,9 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	var list []ast.Expr
 	switch s := s.(type) {
 	case *ast.AssignStmt:
+		if s.Coalesce { // in the header of a statement
+			return l.coalesceInHeader(s)
+		}
 		list = append(append(list, s.Lhs...), s.Rhs...)
 	case *ast.DeferStmt:
 		if s.OnError {

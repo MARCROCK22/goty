@@ -829,6 +829,9 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)
 			return false
+		case *ast.IndexExpr:
+			ast.Inspect(n.X, visit)
+			return false
 		case *ast.CompositeLit:
 			switch n.Type.(type) {
 			case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:

@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"go/token"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -43,6 +44,18 @@ import (
 //	} else {
 //		n = 0
 //	}
+//
+// A "??=" is an if statement with an assignment:
+//
+//	options.Log ??= slog.Default()
+//
+//	if options.Log == nil { options.Log = slog.Default() }
+//
+// In a map whose values cannot be nil, it looks for the key:
+//
+//	ages[name] ??= 18
+//
+//	if _, ok := ages[name]; !ok { ages[name] = 18 }
 
 // chainOf returns the "?." that skip the rest of e, from the inside out, if e is
 // an operand with some, and its code is not being written: see chain.
@@ -491,9 +504,15 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 		if t, ok := left.(*types.Tuple); ok {
 			others = strings.Repeat(", _", max(0, t.Len()-1))
 		}
-		l.gen("if "+name+others+" := ", e.X.Pos())
-		l.add(l.inHeader(e.X, c))
-		l.gen("; 0 == 0 { ", e.X.End())
+		if sel, ok := e.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "" { // go/parser needs a brace after the dot
+			l.gen("if "+name+" := func() any { return ", e.X.Pos())
+			l.add(c)
+			l.gen(" }(); 0 == 0 { ", e.X.End())
+		} else {
+			l.gen("if "+name+others+" := ", e.X.Pos())
+			l.add(l.inHeader(e.X, c))
+			l.gen("; 0 == 0 { ", e.X.End())
+		}
 		use(l.ref(name, e.X))
 	case types.HasNil(left):
 		use(l.notNil(e.X, e.OpPos, true))
@@ -512,9 +531,20 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	l.gen(" } else { ", e.OpPos)
 	l.markAt(e.OpPos + token.Pos(len("??")))
 	l.comments(e.X.End(), e.OpPos)
-	l.comments(e.OpPos+token.Pos(len("??")), e.Y.Pos())
-	l.store(e.Y, other)
+	l.right(e.OpPos+token.Pos(len("??")), e.Y, other)
 	l.gen(" }", e.End())
+}
+
+// right writes the comments from from, the end of an operator, to e, its right, and the
+// statements that use the value of e. If somebody is writing it, the place for the cursor
+// is before what is missing.
+func (l *lowerer) right(from token.Pos, e ast.Expr, to sink) {
+	if _, ok := e.(*ast.BadExpr); ok && l.mode == Editor {
+		to.use(e, append(l.source(from, e.Pos()), l.expr(e)...))
+		return
+	}
+	l.comments(from, e.Pos())
+	l.store(e, to)
 }
 
 // fallible writes the beginning of the if statement for e, x ?? y, up to its brace, where
@@ -750,4 +780,199 @@ func (l *lowerer) untyped(e ast.Expr) types.Type {
 		}
 	}
 	return nil
+}
+
+// isCoalesce reports whether s is an assignment with "??=".
+func isCoalesce(s ast.Stmt) bool {
+	a, ok := s.(*ast.AssignStmt)
+	return ok && a.Coalesce
+}
+
+// coalesceAssign writes the if statement for s, a ??= b.
+func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
+	info := l.needTypes()
+	if len(s.Lhs) != 1 || len(s.Rhs) != 1 { // an Editor translation
+		l.fail(s)
+		l.add(l.operands(s.Pos(), s.TokPos, s.Lhs))
+		l.gen("= ", s.TokPos)
+		l.add(l.operands(s.Rhs[0].Pos(), s.End(), s.Rhs))
+		return
+	}
+	lhs, rhs := s.Lhs[0], s.Rhs[0]
+	typ := info.TypeOf(lhs)
+	index, _ := ast.Unparen(lhs).(*ast.IndexExpr)
+	inMap := index != nil && info.TypeOf(index.X) != nil && types.IsMap(info.TypeOf(index.X))
+	end := s.TokPos + token.Pos(len("??="))
+	if typ == nil || typ == types.Typ[types.Invalid] {
+		// In an Editor translation, the left can end in a dot: go/parser needs a brace there.
+		l.fail(s)
+		c := l.expr(lhs)
+		l.gen("if 0 == 0 { _ = ", s.Pos())
+		l.add(c)
+		l.gen(" }; ", lhs.End())
+		l.right(end, rhs, sink{use: func(v ast.Expr, c code) {
+			l.gen("_ = ", v.Pos())
+			l.add(c)
+		}})
+		return
+	}
+	canBeMissing := inMap || types.HasNil(typ)
+	if !canBeMissing {
+		l.fail(s)
+	}
+
+	assigned := l.assignedIn(rhs)
+	changes := assigned != nil || l.canChange(rhs) // the right can change other variables
+	var changing map[types.Object]bool
+	if changes {
+		changing = maps.Clone(l.callsChange())
+		maps.Copy(changing, assigned)
+	}
+	var place code
+	before := l.capture(func() {
+		place = l.place(lhs, func(index ast.Expr) bool { return changes && !l.isSame(index, changing) })
+	})
+	if len(before) > 0 && l.fn.hasGoto { // see changedStmt
+		l.gen("{ ", s.Pos())
+		defer l.gen(" }", s.End())
+	}
+	l.add(before)
+	l.gen("if ", s.Pos())
+	switch {
+	case !canBeMissing: // an Editor translation
+		l.gen("0 == 0 { ", s.Pos())
+	case types.HasNil(typ):
+		l.add(l.inHeader(lhs, place))
+		l.gen(" == "+l.builtin("nil", s.TokPos)+" { ", s.TokPos)
+		place = place.repeat()
+	default:
+		ok := l.okName()
+		l.gen("_, "+ok+" := ", s.Pos())
+		l.add(l.inHeader(lhs, place))
+		l.gen("; !"+ok+" { ", s.TokPos)
+		place = place.repeat()
+	}
+	l.markAt(end)
+	l.comments(lhs.End(), s.TokPos)
+	l.right(end, rhs, sink{
+		typ:    typ,
+		zeroed: !inMap && !changes,
+		use: func(v ast.Expr, c code) {
+			l.add(place)
+			l.gen(" = ", v.Pos())
+			l.add(c)
+			place = place.repeat() // there can be others, in the branches
+		},
+	})
+	l.gen(" }", s.End())
+}
+
+// coalesceInHeader returns the code for s, a ??= b in the header of a statement, which is
+// before it.
+func (l *lowerer) coalesceInHeader(s *ast.AssignStmt) code {
+	if l.mode != reference {
+		l.coalesceAssign(s)
+		l.gen("; ", s.End())
+		return nil
+	}
+	return l.capture(func() {
+		savedFn, savedClosures := l.fn, l.closures
+		l.fn, l.closures = &function{results: 1}, false
+		l.gen("func() { ", s.Pos())
+		l.coalesceAssign(s)
+		l.gen(" }()", s.End())
+		l.fn, l.closures = savedFn, savedClosures
+	})
+}
+
+// place returns the code for e, the left of a "??=", which its statement has twice. It
+// writes the statements that evaluate what has to be evaluated once: the calls, and the
+// indexes that the right changes. They are not for the variable, the map or the slice
+// where the value goes: like those that people write, the statement reads it again.
+func (l *lowerer) place(e ast.Expr, changes func(index ast.Expr) bool) code {
+	in := func(x ast.Expr, c code) code { // e with the code c for x
+		return slices.Concat(l.source(e.Pos(), x.Pos()), c, l.source(x.End(), e.End()))
+	}
+	if l.chainOf(e) == nil {
+		switch x := e.(type) {
+		case *ast.IndexExpr:
+			c := l.place(x.X, changes)
+			at := l.evaluate(x.Index)
+			if !isName(at) && l.types.Info.Types[x.Index].Value == nil && (l.mode == reference || changes(x.Index)) {
+				if hasOwnType(x.Index) {
+					at = l.define(x.Index, at)
+				} else {
+					at = l.defineTyped(x.Index, l.typeAt(x.Index, x.Index.Pos()), at)
+				}
+			}
+			return slices.Concat(c, l.source(x.X.End(), x.Index.Pos()), at, l.source(x.Index.End(), x.End()))
+		case *ast.ParenExpr:
+			c := l.place(x.X, changes)
+			if isName(c) {
+				return c
+			}
+			return in(x.X, c)
+		case *ast.SelectorExpr:
+			return in(x.X, l.place(x.X, changes))
+		case *ast.StarExpr:
+			return in(x.X, l.place(x.X, changes))
+		}
+	}
+	if l.mode == reference && l.ordered(e) {
+		return l.define(e, l.expr(e))
+	}
+	return l.evaluate(e)
+}
+
+// hasOwnType reports whether e, which is not a constant, has a type by itself. The one of a
+// comparison or a shift can come from where it is.
+func hasOwnType(e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT:
+			return hasOwnType(e.X) && hasOwnType(e.Y)
+		}
+		return false
+	case *ast.UnaryExpr:
+		return e.Op != token.NOT && hasOwnType(e.X)
+	}
+	return true
+}
+
+// assignedIn returns the variables to which the blocks of e assign. It is nil if there are
+// none.
+func (l *lowerer) assignedIn(e ast.Expr) map[types.Object]bool {
+	var found map[types.Object]bool
+	assign := func(list ...ast.Expr) {
+		for _, e := range list {
+			if e == nil {
+				continue
+			}
+			if found == nil {
+				found = make(map[types.Object]bool)
+			}
+			if v := l.variableOf(e); v != nil {
+				found[v] = true
+			}
+		}
+	}
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.AssignStmt:
+			if n.Tok != token.DEFINE {
+				assign(n.Lhs...)
+			}
+		case *ast.IncDecStmt:
+			assign(n.X)
+		case *ast.RangeStmt:
+			if n.Tok == token.ASSIGN {
+				assign(n.Key, n.Value)
+			}
+		}
+		return true
+	})
+	return found
 }

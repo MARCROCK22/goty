@@ -62,9 +62,9 @@ func (p *proxy) enumHover(m message) *enumHover {
 	return nil
 }
 
-// coalesceHover returns the answer to a hover request about a "??", which says when the
-// value is the one on its right, or nil if it is about something else. The code does not
-// say by itself that it loses the error of a call.
+// coalesceHover returns the answer to a hover request about a "??" or a "??=", which says
+// when the value is the one on its right, or nil if it is about something else. The code
+// does not say by itself that it loses the error of a call.
 func (p *proxy) coalesceHover(m message) any {
 	d, info, at := p.typesAt(m.Params)
 	if info == nil {
@@ -72,6 +72,7 @@ func (p *proxy) coalesceHover(m message) any {
 	}
 	src := p.parse(d)
 	var found *ast.CoalesceExpr
+	var assign *ast.AssignStmt
 	ast.Inspect(src.AST, func(n ast.Node) bool {
 		if n == nil || found != nil || n.Pos() > at || n.End() < at {
 			return false
@@ -79,12 +80,20 @@ func (p *proxy) coalesceHover(m message) any {
 		if e, ok := n.(*ast.CoalesceExpr); ok && e.OpPos <= at && at < e.OpPos+token.Pos(len("??")) {
 			found = e
 		}
+		if s, ok := n.(*ast.AssignStmt); ok && s.Coalesce && s.TokPos <= at && at < s.TokPos+token.Pos(len("??=")) && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+			assign = s
+			found = &ast.CoalesceExpr{X: s.Lhs[0], OpPos: s.TokPos, Y: s.Rhs[0]}
+		}
 		return true
 	})
 	if found == nil {
 		return nil
 	}
+	operator := "??"
 	left, typ := info.Info.TypeOf(found.X), info.Info.TypeOf(found)
+	if assign != nil {
+		operator, typ = "??=", left
+	}
 	if left == nil || typ == nil || typ == types.Typ[types.Invalid] {
 		return nil
 	}
@@ -104,6 +113,9 @@ func (p *proxy) coalesceHover(m message) any {
 	} else if index, ok := x.(*ast.IndexExpr); ok && info.Info.TypeOf(index.X) != nil && types.IsMap(info.Info.TypeOf(index.X)) {
 		reasons = append(reasons, "the map does not have the key")
 	}
+	if assign != nil && reasons == nil && !types.HasNil(left) {
+		return nil // an error
+	}
 	if types.HasNil(left) {
 		reasons = append(reasons, "the value is nil")
 	}
@@ -115,12 +127,16 @@ func (p *proxy) coalesceHover(m message) any {
 		}
 		return pkg.Name()
 	})
+	says := "The value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + "."
+	if assign != nil {
+		says = "It assigns the right to the left if " + strings.Join(reasons, ", or if ") + ". Otherwise, the right does not run."
+	}
 	return map[string]any{
 		"contents": map[string]any{
 			"kind":  "markdown",
-			"value": "```goty\n?? " + name + "\n```\n\nThe value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + ".",
+			"value": "```goty\n" + operator + " " + name + "\n```\n\n" + says,
 		},
-		"range": textRange{place(found.OpPos), place(found.OpPos + token.Pos(len("??")))},
+		"range": textRange{place(found.OpPos), place(found.OpPos + token.Pos(len(operator)))},
 	}
 }
 

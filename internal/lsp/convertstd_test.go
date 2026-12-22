@@ -26,8 +26,8 @@ import (
 var sampleConverted = []string{"archive/tar", "encoding/csv", "encoding/pem", "encoding/xml", "os/exec", "os/user"}
 
 // TestConvertStd converts to "?" every error check that it can in packages of
-// the standard library, and to strings with values the calls with a format, with
-// the edits of the code actions, and runs their own tests with goty: they must
+// the standard library, to "??=" the checks of what is missing, and to strings with
+// values the calls with a format, with the edits of the code actions, and runs their own tests with goty: they must
 // pass as they do with go. The files are .gty files
 // of an overlay, since nothing can write into GOROOT. A file that has a keyword
 // of goty as a name is left as it is.
@@ -44,14 +44,14 @@ func TestConvertStd(t *testing.T) {
 		t.Skip("go does not accept an overlay of a GOROOT that is in the module cache")
 	}
 	src := filepath.Join(goroot, "src")
-	patterns, want, wantStrings := sampleConverted, 100, 30
+	patterns, want, wantStrings, wantMissing := sampleConverted, 100, 30, 5
 	if os.Getenv("GOTY_CONFORMANCE") == "full" {
-		patterns, want, wantStrings = []string{"std"}, 1800, 1100 // without the files that have keywords of goty as names
+		patterns, want, wantStrings, wantMissing = []string{"std"}, 1800, 1100, 150 // without the files that have keywords of goty as names
 	}
-	files, n, texts := convertPackages(t, src, patterns)
-	t.Logf("%d error checks and %d strings converted in %d files", n, texts, len(files))
-	if n < want || texts < wantStrings {
-		t.Errorf("want %d and %d or more", want, wantStrings)
+	files, n, texts, missing := convertPackages(t, src, patterns)
+	t.Logf("%d error checks, %d strings and %d ??= converted in %d files", n, texts, missing, len(files))
+	if n < want || texts < wantStrings || missing < wantMissing {
+		t.Errorf("want %d, %d and %d or more", want, wantStrings, wantMissing)
 	}
 
 	tmp := t.TempDir()
@@ -119,10 +119,10 @@ func TestConvertStd(t *testing.T) {
 }
 
 // convertPackages converts to "?" the error checks of the packages that match
-// patterns in dir, and to strings with values their calls with a format. It
-// returns the new text of the files that change, and how many checks and strings
-// it converted.
-func convertPackages(t *testing.T, dir string, patterns []string) (files map[string][]byte, checks, strs int) {
+// patterns in dir, to "??=" their checks of what is missing, and to strings with values
+// their calls with a format. It returns the new text of the files that change, and how
+// many of each it converted.
+func convertPackages(t *testing.T, dir string, patterns []string) (files map[string][]byte, checks, strs, missing int) {
 	t.Helper()
 	fset := token.NewFileSet()
 	texts := map[string][]byte{}
@@ -240,6 +240,10 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 								if e = c.convert(src.File, src.Src, &info.Types); e != nil {
 									checks++
 								}
+							} else if c := findMissingCheck(src.AST, src.File, src.Src, n.If, n.If); c != nil && c.stmt == n {
+								if e = convertMissingCheck(c, src.File, src.Src, &info.Types); e != nil {
+									missing++
+								}
 							}
 						case *ast.CallExpr:
 							if c := findFormatCall(src.AST, n.Lparen, n.Lparen); c != nil && c.call == n && !(noErrors && c.title() == `Convert fmt.Errorf to $"..."`) {
@@ -262,7 +266,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 			t.FailNow()
 		}
 		if saved && len(edits) == 0 {
-			return files, checks, strs
+			return files, checks, strs, missing
 		}
 		for path, list := range edits {
 			if len(list) == 0 {

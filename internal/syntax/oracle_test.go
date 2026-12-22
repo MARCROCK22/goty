@@ -199,8 +199,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "CallExpr", "DeferStmt", "File":
-			fields-- // the last one: Names, OnError, Goty
+		case "AssignStmt", "CallExpr", "DeferStmt", "File":
+			fields-- // the last one: Coalesce, Names, OnError, Goty
 		case "Field":
 			fields -= 2 // Default and Attrs
 		case "GenDecl", "TypeSpec":
@@ -298,6 +298,7 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nfunc f() { x := $`\n{g(`a`, \"b\",\n\tc)? $\"{d}\"}\n\t{if y := 1; y > 0 { $\"{$`{z}`}\" } else { T{1} }:q}}}\n` }\n",
 		"package p\n\nvar x = u?.a ?. b(1)?.c[2] ?? // no\n\td ?? f()??.g ?? h()???i + 1 == 2\n",
 		"package p\n\nfunc f() { if u?.a { u?.b() }; defer u?.\n\tb()?.\n\tc(); x := (a ?? b).c + -(d ??\n\te); switch u?.(type) {}; u?.; a ?? }\n",
+		"package p\n\nfunc f() { a??=b; if a.b[c] ??= // d\n\te; f()???=g { }; for a??=1;;b ??= 2 { }; a, b ??= c; a ??=\n\t}\n",
 		"package p\n\nvar x = f(1, b: 2 /* no */, c: g(d: 1, // yes\n\te: (a, b *T) => a)...)(f /* a */ : 1, g: []int{1: 2}[a:b])\n",
 		"package p\n\nfunc f() { errdefer (f)(); assert (a); assert(a); errdefer(f) }\n",
 		"errdefer (f)(); assert (a)\n",

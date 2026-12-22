@@ -1490,7 +1490,11 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		p.exprList(s.Pos(), s.Lhs, depth, 0, s.TokPos, false)
 		p.print(blank)
 		p.setPos(s.TokPos)
-		p.print(s.Tok, blank)
+		if s.Coalesce { // goty:
+			p.print("??=", blank)
+		} else {
+			p.print(s.Tok, blank)
+		}
 		p.exprList(s.TokPos, s.Rhs, depth, 0, token.NoPos, false)
 
 	case *ast.GoStmt:

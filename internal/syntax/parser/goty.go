@@ -292,6 +292,10 @@ func (p *parser) isQuestion() bool { return p.tok == token.ILLEGAL && p.lit == "
 // has no token.
 func (p *parser) isCoalesce() bool { return p.tok == token.ILLEGAL && p.lit == "??" }
 
+// isCoalesceAssign reports whether the current token is a "??=", for which go/token
+// has no token.
+func (p *parser) isCoalesceAssign() bool { return p.tok == token.ILLEGAL && p.lit == "??=" }
+
 // coalescePrec is the lowest precedence of the operators that bind more than
 // "??", which does more than the comparisons.
 const coalescePrec = 4
@@ -1482,6 +1486,10 @@ func (p *parser) parseRestOfStmt(x ast.Expr) ast.Stmt {
 		token.AND_NOT_ASSIGN:
 		p.next()
 		return &ast.AssignStmt{Lhs: []ast.Expr{x}, TokPos: pos, Tok: tok, Rhs: []ast.Expr{p.parseRhs()}}
+	}
+	if p.isCoalesceAssign() {
+		p.next()
+		return &ast.AssignStmt{Lhs: []ast.Expr{x}, TokPos: pos, Tok: token.ASSIGN, Rhs: []ast.Expr{p.parseRhs()}, Coalesce: true}
 	}
 	return nil
 }

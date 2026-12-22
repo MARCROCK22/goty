@@ -101,7 +101,7 @@ func (c *errorCheck) complete() bool {
 		return false
 	}
 	c.ret, ok = c.check.Body.List[0].(*ast.ReturnStmt)
-	return ok && len(c.ret.Results) > 0 && (c.assign.Tok == token.DEFINE || c.assign.Tok == token.ASSIGN)
+	return ok && len(c.ret.Results) > 0 && (c.assign.Tok == token.DEFINE || c.assign.Tok == token.ASSIGN) && !c.assign.Coalesce
 }
 
 // err returns what the assignment stores the error in.
@@ -376,7 +376,7 @@ func (c *errorCheck) canDrop(info *types.Info, err *types.Var) bool {
 			if info.Uses[n] != err {
 				return true
 			}
-			if a, isAssign := stack[len(stack)-1].(*ast.AssignStmt); !isAssign || !slices.Contains(a.Lhs, ast.Expr(n)) {
+			if a, isAssign := stack[len(stack)-1].(*ast.AssignStmt); !isAssign || a.Coalesce || !slices.Contains(a.Lhs, ast.Expr(n)) {
 				used = true
 			} else if !isNew || a.Pos() == again {
 				return true // it does not read it, nor need that it exists
@@ -486,7 +486,7 @@ func setsError(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
 
 // sets reports whether s assigns to err without reading it.
 func sets(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
-	if s.Tok != token.ASSIGN && s.Tok != token.DEFINE {
+	if s.Tok != token.ASSIGN && s.Tok != token.DEFINE || s.Coalesce {
 		return false
 	}
 	found := false

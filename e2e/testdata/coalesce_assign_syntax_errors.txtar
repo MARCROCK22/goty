@@ -1,0 +1,27 @@
+# "??=" is a statement: it has no value.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- bad.gty --
+package bad
+
+func f(a, b *int) *int {
+	println(a ??= b)
+	return a
+}
+-- worse.gty --
+package bad
+
+func g(a, b *int) {
+	if a ??= b {
+	}
+	_ = x => a ??= x
+}
+-- want/stderr --
+# example.com/m
+./bad.gty:4:12: syntax error: missing ',' in argument list
+./worse.gty:4:5: syntax error: expected boolean expression, found assignment (missing parentheses around composite literal?)
+./worse.gty:6:11: syntax error: a statement in a lambda must be in {}

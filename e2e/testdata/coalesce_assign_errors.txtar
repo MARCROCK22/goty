@@ -1,0 +1,34 @@
+# The left of "??=" is a variable that can have no value, and the right has its type.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.25
+-- bad.gty --
+package bad
+
+type User struct {
+	Name string
+	Port *int
+	Boss *User
+}
+
+func f(u *User, m map[string]int, users map[string]User) {
+	u.Name ??= "a"
+	u.Port ??= 8080
+	u.Boss?.Port ??= &m
+	users["a"].Boss ??= u
+	m["a"] ??= nil
+	u, u.Boss ??= nil, nil
+	f ??= nil
+}
+-- want/stderr --
+# example.com/m
+./bad.gty:10:2: the left of ??= is never missing: u.Name (variable of type string) (for a zero value, there is cmp.Or)
+./bad.gty:11:13: cannot use 8080 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write &v, where v is a variable that has it)
+./bad.gty:12:2: cannot assign to u.Boss?.Port: there is no variable if what is before the ?. is nil
+./bad.gty:13:2: cannot assign to struct field users["a"].Boss in map
+./bad.gty:14:13: cannot use nil as int value in assignment
+./bad.gty:15:12: assignment operation ??= requires single-valued expressions
+./bad.gty:16:2: cannot assign to f (neither addressable nor a map index expression)

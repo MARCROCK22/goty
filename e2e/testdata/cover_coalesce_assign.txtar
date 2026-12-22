@@ -1,0 +1,61 @@
+# The right of a "??=" is a block of the profile, as the body of an if.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+type Options struct {
+	Name *string
+	Next *Options
+	Tags map[string]int
+}
+
+func Fill(o *Options) *Options {
+	o ??= &Options{}
+	o.Name ??= new("none")
+	o.Tags ??=
+		map[string]int{}
+	o.Tags["a"] ??= count(o)
+	if o.Next ??= last(o); o.Next == nil {
+		return o
+	}
+	o.Name ??= new("never")
+	return o
+}
+
+func count(o *Options) int { return len(o.Tags) }
+
+func last(o *Options) *Options { return nil }
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if o := Fill(&Options{Name: new("a")}); *o.Name != "a" || o.Tags["a"] != 0 {
+		t.Error(o)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 68\.8% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:10.2,10.8 1 1
+example.com/m/m.gty:10.8,10.18 1 0
+example.com/m/m.gty:11.2,11.13 1 1
+example.com/m/m.gty:11.13,11.24 1 0
+example.com/m/m.gty:12.2,13.1 1 1
+example.com/m/m.gty:13.3,13.19 1 1
+example.com/m/m.gty:14.2,14.18 1 1
+example.com/m/m.gty:14.18,14.26 1 1
+example.com/m/m.gty:15.2,15.16 1 1
+example.com/m/m.gty:15.16,15.23 1 1
+example.com/m/m.gty:16.3,17.1 1 1
+example.com/m/m.gty:18.2,18.13 1 0
+example.com/m/m.gty:18.13,18.25 1 0
+example.com/m/m.gty:19.2,19.10 1 0
+example.com/m/m.gty:22.30,22.50 1 1
+example.com/m/m.gty:24.34,24.46 1 1
