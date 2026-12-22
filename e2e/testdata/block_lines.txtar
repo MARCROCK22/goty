@@ -1,0 +1,59 @@
+# What comes after a text between """ has the lines of the source in the trace of a panic, and
+# so do the values in one.
+goty run -trimpath .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+const text = """
+	a
+	b
+	"""
+
+func line() int {
+	_, _, n, _ := runtime.Caller(1)
+	return n
+}
+
+func main() {
+	fmt.Println(line(), """
+		a
+
+		""", line(), $"""
+		{line()}
+
+		{line()} {if true {
+			line()
+		} else {
+			0
+		}}
+		{fmt.Sprint(
+			line(),
+		)}
+		""", line())
+	fmt.Println(line())
+	var m map[string]int
+	m["""
+		key
+		"""] = 1
+}
+-- want/stdout --
+19 a
+
+ 22 23
+
+25 26
+31
+ 33
+34
+-- match/stderr --
+panic: assignment to entry in nil map

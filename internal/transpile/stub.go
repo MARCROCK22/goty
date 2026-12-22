@@ -37,7 +37,16 @@ func (f *Source) Stub(errors []StubError) *Result {
 			off = len(f.Src)
 		}
 	}
-	b.Copy(f.skip(), off)
+	from := f.skip()
+	for _, spec := range f.AST.Imports {
+		if spec.Path.Block != nil { // an error, and not a literal of Go
+			start, end := f.File.Offset(spec.Path.Pos()), f.File.Offset(spec.Path.End())
+			b.Copy(from, start)
+			b.Generate(spec.Path.Value, start, end)
+			from = end
+		}
+	}
+	b.Copy(from, off)
 	var s strings.Builder
 	s.WriteString("\nfunc _() {\n")
 	for _, e := range errors {

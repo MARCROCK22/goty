@@ -20,16 +20,17 @@ enum Line {
 	Wrong(text string)
 }
 
-const file = `# the server of the shop
-10.0.0.7 GET /orders/12 200 35ms
-2026-12-22T10:00:01Z [Info] shop: listening on :8080
-10.0.0.9 POST /orders 503 1.2s
-2026-12-22T10:00:03Z [Error] payments: cannot charge order 12: no answer
-10.0.0.9 GET /files/2026/cat.png.gz 200 4ms
-2026-12-22T10:00:04Z [Loud] shop: what level is this?
+const file = """
+	# the server of the shop
+	10.0.0.7 GET /orders/12 200 35ms
+	2026-12-22T10:00:01Z [Info] shop: listening on :8080
+	10.0.0.9 POST /orders 503 1.2s
+	2026-12-22T10:00:03Z [Error] payments: cannot charge order 12: no answer
+	10.0.0.9 GET /files/2026/cat.png.gz 200 4ms
+	2026-12-22T10:00:04Z [Loud] shop: what level is this?
 
-::1 GET /orders/x 404 90us
-`
+	::1 GET /orders/x 404 90us
+	"""
 
 // parse says what a line is. If a part cannot be read as its type, as the level Loud, the line
 // does not have the pattern.

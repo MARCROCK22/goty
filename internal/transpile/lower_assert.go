@@ -1180,24 +1180,10 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 
 // stringInLine is oneLine for x: only the code of its values changes.
 func (l *lowerer) stringInLine(x *ast.StringExpr) string {
-	var line strings.Builder
 	if x.Block != nil { // its lines are those of a text
-		line.WriteString(`$"`)
-		for i := range len(x.Values) + 1 {
-			text := strconv.Quote(x.TextBefore(i))
-			line.WriteString(strings.NewReplacer("{", "{{", "}", "}}").Replace(text[1 : len(text)-1]))
-			if i == len(x.Values) {
-				break
-			}
-			v := x.Values[i]
-			line.WriteString("{" + l.oneLine(v.X))
-			if v.Colon.IsValid() {
-				line.WriteString(":" + v.Format)
-			}
-			line.WriteByte('}')
-		}
-		return line.String() + `"`
+		return x.InLine(l.oneLine)
 	}
+	var line strings.Builder
 	from := l.offset(x.Pos())
 	for _, v := range x.Values {
 		line.Write(l.Src[from : l.offset(v.Lbrace)+1])

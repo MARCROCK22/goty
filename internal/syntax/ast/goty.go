@@ -337,6 +337,26 @@ type StringValue struct {
 // IsRaw reports whether the string is between back quotes or """, and so it has no escapes.
 func (x *StringExpr) IsRaw() bool { return x.Block != nil || len(x.Text) > 1 && x.Text[1] == '`' }
 
+// InLine returns x, a string between """, as one between single quotes, whose text is in one
+// line. value returns the code of each value.
+func (x *StringExpr) InLine(value func(Expr) string) string {
+	var b strings.Builder
+	b.WriteString(`$"`)
+	for i := range len(x.Values) + 1 {
+		text := strconv.Quote(x.TextBefore(i))
+		b.WriteString(strings.NewReplacer("{", "{{", "}", "}}").Replace(text[1 : len(text)-1]))
+		if i < len(x.Values) {
+			v := x.Values[i]
+			b.WriteString("{" + value(v.X))
+			if v.Colon.IsValid() {
+				b.WriteString(":" + v.Format)
+			}
+			b.WriteByte('}')
+		}
+	}
+	return b.String() + `"`
+}
+
 // TextBefore returns the text that x has before its value i, or after the last one if i is
 // their number, without escapes.
 func (x *StringExpr) TextBefore(i int) string {

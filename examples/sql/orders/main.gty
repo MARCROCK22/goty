@@ -30,12 +30,13 @@ const columns = "id, customer, total"
 // goes into the query, and :s says that it is on purpose.
 func search(ctx context.Context, db *sql.DB, f Filter) ([]Order, error) {
 	var order string = match f.Sort { "total" => "total desc", _ => "id" }
-	use rows := db.QueryContext(ctx, $`
+	use rows := db.QueryContext(ctx, $"""
 		select {columns} from orders
 		where customer = {f.Customer:?}
 			and ({f.Status:?} = '' or status = {f.Status:?})
 		order by {order:s}
-		limit {f.Size:?} offset {(f.Page - 1) * f.Size:?}`)?
+		limit {f.Size:?} offset {(f.Page - 1) * f.Size:?}
+		""")?
 	var list []Order
 	for rows.Next() {
 		var o Order

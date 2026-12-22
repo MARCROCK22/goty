@@ -784,8 +784,8 @@ func (p *parser) parseFieldDecl() *ast.Field {
 
 	var tag *ast.BasicLit
 	if p.tok == token.STRING {
-		p.checkNoBlock("the tag of a field") // goty:
-		tag = &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit}
+		block := p.noBlock("the tag of a field") // goty:
+		tag = &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit, Block: block}
 		p.next()
 	}
 
@@ -2726,8 +2726,9 @@ func (p *parser) parseImportSpec(doc *ast.CommentGroup, _ token.Token, _ int) as
 	pos := p.pos
 	end := p.pos
 	var path string
+	var block *ast.Block // goty:
 	if p.tok == token.STRING {
-		p.checkNoBlock("the path of an import") // goty:
+		block = p.noBlock("the path of an import") // goty:
 		path = p.lit
 		end = p.end()
 		p.next()
@@ -2744,7 +2745,7 @@ func (p *parser) parseImportSpec(doc *ast.CommentGroup, _ token.Token, _ int) as
 	spec := &ast.ImportSpec{
 		Doc:     doc,
 		Name:    ident,
-		Path:    &ast.BasicLit{ValuePos: pos, ValueEnd: end, Kind: token.STRING, Value: path},
+		Path:    &ast.BasicLit{ValuePos: pos, ValueEnd: end, Kind: token.STRING, Value: path, Block: block},
 		Comment: comment,
 	}
 	p.imports = append(p.imports, spec)

@@ -1,0 +1,65 @@
+# The errors of types in the values of a text between """, and after it, are where they are in
+# the source.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+const text = """
+	a
+	b
+	"""
+
+var a int = """
+	a
+	"""
+
+var b = $"""
+	{text}
+	  {nope} {text.len}
+	{text:c}
+	""" + 1
+
+const c = $"""
+	{text}
+	"""
+
+func f(s string, n int) int {
+	switch s {
+	case """
+		a
+		""", "b", "a\n":
+	}
+	n = match s {
+		"""
+			x
+			y""" => 1
+		$"""
+			{id int}
+			{name}
+			""" => id
+		"x\ny" => 2
+		_ => 3
+	}
+	return n +
+		"""
+		x
+		"""
+}
+-- want/stderr --
+# example.com/m
+./m.gty:8:13: cannot use "a\n" (untyped string constant) as int value in variable declaration
+./m.gty:12:9: invalid operation: $"{text}\n  {nope} {text.len}\n{text:c}\n" + 1 (mismatched types string and untyped int)
+./m.gty:14:5: undefined: nope
+./m.gty:14:17: text.len undefined (type untyped string has no field or method len)
+./m.gty:18:11: $"{text}\n" (value of type string) is not constant
+./m.gty:26:13: duplicate case "a\n" (constant of type string) in expression switch
+	./m.gty:24:7: previous case
+./m.gty:34:5: declared and not used: name
+./m.gty:36:3: duplicate pattern "x\ny" in match expression
+	./m.gty:29:3: previous pattern
+./m.gty:39:9: invalid operation: n + "x\n" (mismatched types int and untyped string)

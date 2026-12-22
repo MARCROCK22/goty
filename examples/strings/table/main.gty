@@ -26,13 +26,14 @@ func invoice(number int, items []Item, tax float64) string {
 		rows.WriteString($"{i}\n")
 		sum += i.Total()
 	}
-	return $`Invoice {number:06d}
-{line}
-{rows.String()}{line}
-{"Sum":-28s}{sum:10.2f}
-{$"Tax ({100 * tax:.0f}%)":-28s}{sum * tax:10.2f}
-{"Total":-28s}{sum * (1 + tax):10.2f}
-`
+	return $"""
+		Invoice {number:06d}
+		{line}
+		{rows.String()}{line}
+		{"Sum":-28s}{sum:10.2f}
+		{$"Tax ({100 * tax:.0f}%)":-28s}{sum * tax:10.2f}
+		{"Total":-28s}{sum * (1 + tax):10.2f}
+		"""
 }
 
 func main() {

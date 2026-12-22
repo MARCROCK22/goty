@@ -1,0 +1,57 @@
+# The profile has the code in the values of a text between """, with the lines of the source.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "strings"
+
+const head = """
+	<h1>
+	"""
+
+func Page(title string, list []string) string {
+	text := $"""
+		{head}{title}
+
+		{strings.Join(list, func() string {
+			if len(list) > 3 {
+				return ", "
+			}
+			return """
+				;
+				"""
+		}())} {if title == "" { 1 } else { 2 }}
+		"""
+
+	// The end.
+	return text
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func TestPage(t *testing.T) {
+	assert Page("a", []string{"b", "c"}) == """
+		<h1>
+		a
+
+		b;
+		c 2
+		"""
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 71\.4% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:10.2,13.37 1 1
+example.com/m/m.gty:14.4,14.21 1 1
+example.com/m/m.gty:15.5,16.1 1 0
+example.com/m/m.gty:17.4,19.8 1 1
+example.com/m/m.gty:20.27,20.30 1 0
+example.com/m/m.gty:20.38,20.41 1 1
+example.com/m/m.gty:24.2,24.13 1 1

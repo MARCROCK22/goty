@@ -2197,13 +2197,16 @@ func (p *parser) newBlock(pos token.Pos, text string, values [][2]int) *ast.Bloc
 	return b
 }
 
-// checkNoBlock reports the literal of the current token if it is between """, where what, which
-// is also for the tools of Go, cannot be so.
-func (p *parser) checkNoBlock(what string) {
-	if p.isBlock() {
-		p.error(p.pos, what+` cannot be between """`)
-		p.lit = strconv.Quote(strings.Trim(p.lit, `"`)) // it would not be a literal of Go
+// noBlock reports the literal of the current token if it is between """, where what, which is
+// also for the tools of Go, cannot be so. Then it returns its block, and p.lit is its text.
+func (p *parser) noBlock(what string) *ast.Block {
+	if !p.isBlock() {
+		return nil
 	}
+	p.error(p.pos, what+` cannot be between """`)
+	b, _ := ast.NewBlock(p.lit, nil)
+	p.lit = strconv.Quote(strings.TrimSpace(b.Text()))
+	return b
 }
 
 // parseTextPattern parses the pattern for a text, a string whose values are variables:
