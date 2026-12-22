@@ -567,7 +567,8 @@ words of goty where they can be, such as `errdefer`, `match` or `in`, and of the
 of the data of a variant, the declaration of an enum in goty when you hover over it,
 and code actions: "Convert error check to ?",
 `Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
-like, "Convert to ??=" for an `if x == nil { x = v }`, "Add the missing cases" to a match that
+like, "Convert to ??=" for an `if x == nil { x = v }`, `Convert to """` for a string of several
+lines between back quotes, "Add the missing cases" to a match that
 does not have them all, and "Add the required fields" to the literal of a struct.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with
