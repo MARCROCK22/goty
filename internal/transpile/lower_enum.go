@@ -41,10 +41,7 @@ import (
 
 // enumDecl writes the code for the declaration of an enum.
 func (l *lowerer) enumDecl(d *ast.EnumDecl) {
-	var enum *types.Enum // nil after an error
-	if obj, _ := l.needTypes().Defs[d.Name].(*types.TypeName); obj != nil {
-		enum = types.EnumOf(obj.Type())
-	}
+	enum := l.enumOf(d)
 	if enum == nil {
 		l.fail(d)
 	}
@@ -266,6 +263,10 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 	l.added = append(l.added, marker)
 	l.add(tparams)
 	l.gen(" interface { "+marker+"("+strings.Join(names, ", ")+")", d.Name.End())
+	if d.IsError() {
+		l.gen("; ", d.Type.Pos())
+		l.copy(d.Type.Pos(), d.Type.End())
+	}
 	if enum != nil {
 		l.enumMethods(d, enum, names)
 	}
@@ -280,6 +281,13 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 			l.fields(enum, v)
 		}
 		l.gen("}", v.End())
+		if d.IsError() && v.Value != nil {
+			from := v.Name.End()
+			if v.Params != nil {
+				from = v.Params.End()
+			}
+			l.gen(l.lostComments(from, v.Value.Pos())+l.lostComments(v.Value.End(), v.End()), v.End())
+		}
 	})
 	l.gen(")", d.End())
 	l.nextDecl(d.End())
@@ -288,6 +296,9 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 			l.gen("; ", d.End())
 		}
 		l.gen("func ("+l.nameOf(d, enum, v)+targs+") "+marker+"("+strings.Join(names, ", ")+") {}", d.End())
+	}
+	if d.IsError() && enum != nil {
+		l.messageMethods(d, enum, targs)
 	}
 }
 
@@ -328,7 +339,7 @@ func (l *lowerer) fields(enum *types.Enum, v *ast.Variant) {
 // upper case, and something after it if the variant has something else called so.
 func (l *lowerer) fieldName(id *ast.Ident, field string) {
 	if field == id.Name {
-		l.copy(id.Pos(), id.End())
+		l.add(l.copied(id.Pos(), id.End())) // copy would call this for the data in a message
 		return
 	}
 	if l.mode == Build {
@@ -341,7 +352,7 @@ func (l *lowerer) fieldName(id *ast.Ident, field string) {
 		l.add(code{{kind: generated, start: l.offset(id.Pos()), end: l.offset(pos), text: first}})
 		rest = field[len(first):]
 	}
-	l.copy(pos, id.End())
+	l.add(l.copied(pos, id.End()))
 	l.add(ending(rest[id.End()-pos:], l.offset(id.End())))
 }
 

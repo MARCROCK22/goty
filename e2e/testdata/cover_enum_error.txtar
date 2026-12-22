@@ -1,0 +1,57 @@
+# The message of each variant of an enum of errors is a block, that of its method Error, and
+# what is inside too. Unwrap has none.
+goty test -coverprofile=c.out ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- store/store.gty --
+// Package store has errors.
+package store
+
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Both(a, b error)              = $"{a:w} and {b:w}"
+	Many(n int)                   = match n { 1 => "one", _ => if n > 9 { "many" } else { $"{n}" } }
+	Closed                        = "the store is closed"
+}
+
+// Code returns the status for err.
+func Code(err error) int {
+	return match err {
+		StoreError.NotFound("user", id) => id,
+		StoreError.NotFound             => 404,
+		StoreError.Closed               => 500,
+		_                               => 0,
+	}
+}
+-- store/store_test.gty --
+package store
+
+import "testing"
+
+func TestCode(t *testing.T) {
+	assert Code(StoreError.Query("select", StoreError.NotFound("user", 7))) == 7
+	assert Code(StoreError.Both(nil, StoreError.Closed)) == 500
+	assert StoreError.Many(3).Error() == "3"
+	assert StoreError.Query("a", StoreError.Closed).Error() == `"a": the store is closed`
+}
+-- match/stdout --
+^ok  \texample\.com/m/store\t.*\tcoverage: 57\.1% of statements$
+-- after/c.out --
+mode: set
+example.com/m/store/store.gty:5.34,5.63 1 0
+example.com/m/store/store.gty:6.34,6.53 1 1
+example.com/m/store/store.gty:7.34,7.52 1 0
+example.com/m/store/store.gty:8.34,8.42 1 1
+example.com/m/store/store.gty:8.49,8.54 1 0
+example.com/m/store/store.gty:8.61,8.70 1 1
+example.com/m/store/store.gty:8.72,8.80 1 0
+example.com/m/store/store.gty:8.88,8.96 1 1
+example.com/m/store/store.gty:9.34,9.55 1 1
+example.com/m/store/store.gty:14.2,14.19 1 1
+example.com/m/store/store.gty:15.38,15.40 1 1
+example.com/m/store/store.gty:16.38,16.41 1 0
+example.com/m/store/store.gty:17.38,17.41 1 1
+example.com/m/store/store.gty:18.38,18.39 1 0

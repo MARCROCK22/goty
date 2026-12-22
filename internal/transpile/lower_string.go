@@ -22,8 +22,8 @@ import (
 // call, up to its parenthesis, and the last one is the other parenthesis. What is
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
-	if l.mode != Editor && wraps(e) {
-		// The type checker only lets it be in a call of errors.New or fmt.Errorf,
+	if l.mode != Editor && wraps(e) && !l.messages.strings[e] {
+		// Out of a message, the type checker only lets it be in a call of errors.New or fmt.Errorf,
 		// which is one of fmt.Errorf with the format: see formatCall.
 		l.problem(&lowerError{e.Pos(), "goty cannot translate this string with the format w here: write the call of errors.New where it is apart"})
 	}
@@ -90,8 +90,8 @@ func (l *lowerer) stringFormat(e *ast.StringExpr) code {
 		verb, ok := v.Verb()
 		if !ok { // in an Editor translation
 			verb = "%v"
-		} else if l.mode == Editor && strings.HasSuffix(verb, "w") {
-			// The call of errors.New stays, and the string is for fmt.Sprintf.
+		} else if (l.mode == Editor || l.messages.strings[e]) && strings.HasSuffix(verb, "w") {
+			// The call of errors.New stays, and the string is for fmt.Sprintf, as that of a message.
 			verb = verb[:len(verb)-1] + "v"
 		}
 		if from = v.Rbrace + 1; !v.Rbrace.IsValid() { // and there too

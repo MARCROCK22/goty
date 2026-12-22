@@ -74,7 +74,7 @@ func (m *matcher) tupleMatch() {
 				used[index[v.at.root()]] = true
 			}
 		}
-		if a.Guard != nil && (l.hoists[a.Guard] || !l.isBool(a.Guard) || len(isVars(a.Guard)) > 0 || len(rs[0].vars) > 0) {
+		if a.Guard != nil && (l.hoists[a.Guard] || !l.isBool(a.Guard) || len(l.isVars(a.Guard)) > 0 || len(rs[0].vars) > 0) {
 			conditions = false
 		}
 	}

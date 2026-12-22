@@ -1206,7 +1206,7 @@ each with a name and a type.
 ```ebnf
 TopLevelDecl = /* those of Go */ | EnumDecl .
 EnumDecl     = [ Attributes ] "enum" identifier [ TypeParameters ] [ Type ] "{" Variant { Separator Variant } [ Separator ] "}" .
-Variant      = identifier [ Parameters | "=" Expression ] [ Attributes ] .
+Variant      = identifier [ Parameters ] [ "=" Expression ] [ Attributes ] .
 Separator    = "," | ";" | newline .
 ```
 
@@ -1216,6 +1216,8 @@ Separator    = "," | ";" | newline .
   enum.
 - The data of a variant are written as the parameters of a function, and all have
   a name. There is no `...`.
+- A variant has data or a value, and not both, but in an [enum of errors](#enums-of-errors),
+  whose type is `error`.
 - `goty fmt` leaves an enum on one line if it is on one line, with `,` between
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
@@ -1313,6 +1315,53 @@ be missing if the data give them, or the type that the place of the value wants:
 function with a result `Option[int]`. Otherwise, they go after the name:
 `Option[int].None`. It is better if they are always there, and
 [`goty fmt` writes them](#types-that-goty-fmt-writes).
+
+### Enums of errors
+
+If the type of an enum is `error`, its values are errors, and the value of each variant is its
+message:
+
+```go
+// StoreError is what goes wrong in the store.
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Conflict(id, saved, sent int) = $"order {id}: the version is {saved}, not {sent}"
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+
+func (s *Store) Get(id int) (Item, error) {
+	if s.closed {
+		return Item{}, StoreError.Closed
+	}
+	item, ok := s.items[id]
+	if !ok {
+		return Item{}, StoreError.NotFound("item", id)
+	}
+	return item, nil
+}
+```
+
+It is an enum with data, also if none of its variants has some: in Go it is an interface, its zero
+value is `nil`, it can have type parameters and methods, and it has no attributes. Besides:
+
+- Every variant has a message, any expression whose type is `string`. The data of the variant are
+  variables in it, and hide whatever has their name outside. It is evaluated each time that
+  something calls `Error`, and not when the value is made.
+- The messages give the enum its method `Error() string`.
+- The format `w`, as in `{err:w}`, says that the error of the variant has that one inside, as in
+  [`errors.New`](#strings-with-values-inside): its text is that of `{err}`, and `errors.Is` and
+  `errors.As` look in it, because the variant has the method `Unwrap() error`. With several,
+  that is `Unwrap() []error`, which leaves out those that are `nil`. The string has to be the
+  whole message.
+- The package cannot declare `Error` nor `Unwrap` for the enum. It can declare `Is` and `As`, and
+  any other method.
+- In a [`match`](#an-error-as-the-value) on an error, and with `is`, the patterns can be variants.
+  In a match on a value of the enum itself, the arms are those of any enum: one for each variant,
+  and no `_`.
+
+An enum with data that declares its method `Error` by hand is an error too, and its variants can
+be in the same patterns. Its type is not `error`, and it has no messages.
 
 ### Translation
 
@@ -1412,6 +1461,44 @@ func (s ShapeCircle) Area() float64 { return shapeArea(s) }
 func (s ShapeEmpty) Area() float64  { return shapeArea(s) }
 ```
 
+```go
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+```
+```go
+type StoreError interface {
+	isStoreError()
+	error
+}
+
+type (
+	StoreErrorNotFound struct {
+		Kind string
+		Id   int
+	}
+	StoreErrorQuery struct {
+		Sql string
+		Err error
+	}
+	StoreErrorClosed struct{}
+)
+
+func (StoreErrorNotFound) isStoreError() {}
+func (StoreErrorQuery) isStoreError()    {}
+func (StoreErrorClosed) isStoreError()   {}
+
+func (e StoreErrorNotFound) Error() string { return fmt.Sprintf("%v %v does not exist", e.Kind, e.Id) }
+
+func (e StoreErrorQuery) Error() string { return fmt.Sprintf("%q: %v", e.Sql, e.Err) }
+
+func (e StoreErrorQuery) Unwrap() error { return e.Err }
+
+func (StoreErrorClosed) Error() string { return "the store is closed" }
+```
+
 That is what `.go` files of the same package, and packages in Go, see and can use:
 the constants `LevelDebug`..., the types `ShapeCircle`... in composite literals,
 type assertions and type switches, and the data as fields that begin with an upper
@@ -1459,6 +1546,11 @@ Besides those of Go for what is in the declaration:
 | `an enum must have variants` | |
 | `the data of a variant must have names`, `a variant without data cannot have ()` | |
 | `a variant with data cannot have a value`, `a variant of an enum with data cannot have a value` | |
+| `a variant with data has a message only in an enum of errors: enum E error {` | `enum E { A(n int) = $"{n}" }` |
+| `variant V needs its message, as others of E, an enum of errors: V(x, y) = $"{x} {y}"` | |
+| `cannot use n (variable of type int) as string value in the message of E.V` | |
+| `E cannot have a method Error: the messages of its variants give it to them` | Or `Unwrap`. |
+| `the type of an enum of errors must be the predeclared error, but the package declares another error` | |
 | `the name of a variant must begin with an upper case letter: ...`, `the name of the data of a variant must begin with a letter that has upper case: ...` | |
 | `variant V must have a value, as others of E do` | Only some variants have a value. |
 | `variants V and W have the same value, ...` | |
@@ -1489,19 +1581,21 @@ Besides those of Go for what is in the declaration:
 ### Coverage
 
 The declaration of an enum has no statements. Its methods are measured as any
-function.
+function. So is each message of an enum of errors, which is the only statement of the method
+`Error` of its variant: `goty tool cover -func` has it with that name.
 
 ### Debugger and editor
 
 In the debugger, the value of an enum is the one of its translation:
-`main.ShapeCircle {R: 2}`.
+`main.ShapeCircle {R: 2}`. In the message of an error, the data are the fields of the receiver,
+`e.Kind`, and a breakpoint in one with `{err:w}` stops in `Unwrap` too.
 
 In the editor, a variant is one thing in all the files: its declaration, the
 patterns, `Level.Warn` in `.gty` files and `LevelWarn` in `.go` files. So
 references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
-After `Level.`, completion offers the variants, and after `@[` the attributes that can
-be there. The names in Go are only among the completions of `.go` files, and the symbols of
+After `Level.`, completion offers the variants, after `@[` the attributes that can
+be there, and in the message of an error the data of its variant. The names in Go are only among the completions of `.go` files, and the symbols of
 the workspace are `Level.Warn` and `Shape.Circle`. The definition of a method that only the translation has, such as `Has`, is
 the enum, and it cannot have another name.
 
@@ -1624,6 +1718,7 @@ Name      = identifier | "_" .
 | `Order{Paid: true, Items: [_, ...]}`, `Point{X: x}` | a [struct](#slices-arrays-and-structs) whose fields have those patterns. The others can have any value. |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
+| `StoreError.Closed`, `StoreError.NotFound(kind, id)`, if the value is an [error](#an-error-as-the-value) and the enum too | an error that has that variant in it |
 | `nil` | `nil`, if the value can be it |
 | `io.EOF`, `ErrNotFound`, `(errClosed)`, if the value is an [error](#an-error-as-the-value) | an error that has that one in it, as `errors.Is` says |
 | `(e *fs.PathError)`, `(_ interface{ Timeout() bool })`, if the value is an error and the type is another one | an error that has one of that type in it, as `errors.As` says, which is the variable `e` |
@@ -1833,11 +1928,18 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
   is the error of type `T` that it finds. `T` must be an interface, or implement `error`; a
   type parameter must implement `error`, since it could be another type than an interface.
   With the type of the value, `(e error)`, it is a variable for any value, as `e`.
+- A variant of an [enum whose values are errors](#enums-of-errors) is looked for too, of any
+  enum: `StoreError.NotFound(kind, id)` has the data of the first error with that variant that
+  `errors.As` finds, and the others are not looked at. So `StoreError.NotFound("user", _)` does
+  not have an error with `StoreError.NotFound("order", 1)` that has one of a user in it. One
+  without data is looked for with `errors.Is`.
+- An error does not say what type arguments the enum of a variant has, so they are necessary:
+  `Failed[int].Bad(v)`.
 - `nil` is still compared with `==`.
 - An error can always be another one, so a match on an error needs an arm for any other value:
   `_`, or a variable.
 - A pattern is an error if one before it without a guard is the same variable or constant, or
-  `errors.As` looks for the same type in it.
+  `errors.As` looks for the same type in it, or it has the same variant with the same data.
 - The arms are tried in order, but the calls of `errors.Is` and `errors.As` that try them
   are not always in that order, nor one for each pattern: with variants or several values,
   a call for an arm can be made before the arms before it are tried, or once for several
@@ -2107,6 +2209,31 @@ default:
 }
 ```
 
+So is that of a variant of an [enum of errors](#enums-of-errors), if the pattern looks at its
+data. One without data is looked for with `errors.Is`:
+
+```go
+match err {
+	StoreError.NotFound(kind, id) => http.Error(w, $"no {kind} {id}", 404),
+	StoreError.Closed             => http.Error(w, "try later", 503),
+	StoreError.Query              => log.Println(err),
+	_                             => http.Error(w, "internal error", 500),
+}
+```
+```go
+switch tmp1 := (StoreErrorNotFound{}); {
+case errors.As(err, &tmp1):
+	kind, id := tmp1.Kind, tmp1.Id
+	http.Error(w, fmt.Sprintf("no %v %v", kind, id), 404)
+case errors.Is(err, StoreErrorClosed{}):
+	http.Error(w, "try later", 503)
+case errors.As(err, new(StoreErrorQuery)):
+	log.Println(err)
+default:
+	http.Error(w, "internal error", 500)
+}
+```
+
 If another arm or the value has its name, as `e` in two arms, each arm is an `if` statement,
 with the variable in its header: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`. Where
 the value has its name, as in `match err { (err *fs.PathError) => ... }`, the variable has
@@ -2191,6 +2318,8 @@ Besides those of Go for what is in it:
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
 | `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, use a guard, as in e if errors.Is(e, f())` | The value is an error. |
 | `x is not an error, so errors.Is cannot look for it in err` | |
+| `E.V is not an error, so errors.As cannot look for it in err: the enum needs a method Error, or the type error` | |
+| `E.V needs its type arguments, which an error does not say: E[int].V` | |
 | `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
 | `T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface` | `T` is a type parameter. |
 | `x cannot have the type of y: errors.As looks for *fs.PathError only in y; say a type for x` | `(x, y *fs.PathError)`, in a match on several errors. |
@@ -2242,9 +2371,9 @@ found := find(id)? is Option.Some(user) && user.Active
 `x is Shape.Circle(1)` if its data have those patterns too. The variables of the pattern are in
 the code that only runs if it is true.
 
-If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`, and
+If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`,
 `x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
-the variable `e`. If it is a value of [another interface](#a-value-of-an-interface), such as
+the variable `e`, and `x is StoreError.NotFound(_, id)`, if it finds that variant. If it is a value of [another interface](#a-value-of-an-interface), such as
 `any`, `x is (n int)` is true if it has type `int`, which `n` is. If it is a
 [slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
 `(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields.
@@ -2258,8 +2387,9 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
 - `Variant`, `Data`, `List` and `Struct` are those of the [patterns of `match`](#patterns), with the same
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
 - For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a variable
-  with its type in parentheses, `err is (e *fs.PathError)`. There, `(e *T)` is always that,
-  and not a product. For a value of another interface, there is a variable with its type,
+  with its type in parentheses, `err is (e *fs.PathError)`, or a variant of an
+  [enum of errors](#enums-of-errors), `err is StoreError.NotFound(_, id)`. There, `(e *T)` is
+  always that, and not a product. For a value of another interface, there is a variable with its type,
   `v is (n int)`; to compare with a constant or a variant, use `==`.
 - `is` has the precedence of a comparison: `a + b is Option.Some(1) && c` is
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
@@ -2377,7 +2507,9 @@ for {
   [any other expression of goty](#order) does.
 - For an error, `err is io.EOF` is `errors.Is(err, io.EOF)`, and `err is (_ *fs.PathError)`
   is `errors.As(err, new(*fs.PathError))`. With a variable, the variable is in the header of
-  the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`.
+  the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`. So it is for the
+  variants of an enum of errors: `errors.Is(err, StoreErrorClosed{})`,
+  `errors.As(err, new(StoreErrorNotFound))` and `if tmp1 := (StoreErrorNotFound{}); errors.As(err, &tmp1) {`.
 - For a value of another interface, `v is (n int)` is a type assertion: `_, tmp1 := v.(int)`,
   or `if n, tmp1 := v.(int); tmp1 {` with the variable.
 - For a slice, an array or a struct, it is a condition on its elements and its fields, and the
@@ -2785,6 +2917,7 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
   be that of a `go` or `defer` statement, and the value has to be assignable to `error`.
   The format is `w` alone, without flags, width or precision. The call is then one of
   `fmt.Errorf` with the format, as the translation below says.
+  It is also for the message of an [enum of errors](#enums-of-errors), which has no call.
 
 A string with values that is the format of a function of `fmt`, `log` or `testing`, with
 nothing after it, is its text: `t.Errorf($"got {x}")` writes what `t.Error($"got {x}")`
@@ -2880,7 +3013,7 @@ Besides those of Go for the values:
 | `the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d` | `$"{x:%d}"`, `$"{x:dd}"` |
 | `the format of a value in a string cannot have braces` | The width cannot be a value. |
 | `the format w has no flags, width or precision: it is {err:w}` | `$"{err:+w}"` |
-| `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
+| `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
 | `the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs` | `defer errors.New($"{err:w}")` |
 | `cannot use x (variable of type int) as error value in a string, with the format w: …` | |
 | `$"..." is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"..."` | In the pattern of a `match`. |

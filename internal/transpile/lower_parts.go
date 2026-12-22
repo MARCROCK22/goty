@@ -256,7 +256,7 @@ func (r *row) ready(at *place) bool {
 
 // needsIf reports whether the test needs an if statement for its variable: that of a
 // variant, of errors.As or of a type.
-func (t test) needsIf() bool { return t.isVariant() || t.isNamedAs() || t.isType() }
+func (t test) needsIf() bool { return t.isVariant() || t.isNamedAs() || t.isType() || t.as }
 
 // lengthTest returns the code for the condition that a slice, whose code is v, has the
 // length that t, one of its patterns, needs. If not is set, it is for the opposite.

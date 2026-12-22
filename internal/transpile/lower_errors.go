@@ -30,9 +30,31 @@ import (
 //		tmp1 = 3
 //	}
 
+// A variant of an enum whose values are errors is a type for errors.As too, with a variable
+// if something is asked of its data:
+//
+//	match err {
+//		StoreError.NotFound(kind, id) => id
+//		StoreError.Conflict => 1
+//		StoreError.Closed => 2
+//		_ => 3
+//	}
+//
+//	switch tmp2 := (StoreErrorNotFound{}); {
+//	case errors.As(err, &tmp2):
+//		kind, id := tmp2.Kind, tmp2.Id
+//		tmp1 = id
+//	case errors.As(err, new(StoreErrorConflict)):
+//		tmp1 = 1
+//	case errors.Is(err, StoreErrorClosed{}):
+//		tmp1 = 2
+//	default:
+//		tmp1 = 3
+//	}
+
 // isErrorPattern reports whether known is a pattern that errors.Is or errors.As looks for.
 func isErrorPattern(known *types.Pattern) bool {
-	return known != nil && (known.Kind == types.ErrorPattern || known.Kind == types.ErrorTypePattern)
+	return known != nil && (known.Kind == types.ErrorPattern || known.Kind == types.ErrorTypePattern || known.Kind == types.ErrorVariantPattern)
 }
 
 // asVar returns the variable with its type of p, a pattern that errors.As looks for.
@@ -55,6 +77,62 @@ func isNamedAs(p ast.Expr, known *types.Pattern) bool {
 }
 
 func (t test) isNamedAs() bool { return isNamedAs(t.Expr, t.known) }
+
+// isVariantAs reports whether known, the pattern p, is a variant that errors.As looks for with
+// a variable: there is a pattern for its data that takes something else than any value.
+func (l *lowerer) isVariantAs(p ast.Expr, known *types.Pattern) bool {
+	return known != nil && known.Kind == types.ErrorVariantPattern &&
+		slices.ContainsFunc(l.data(p, known), func(d datum) bool { return !d.is(types.AnyPattern) })
+}
+
+// asksVariants reports whether some pattern of the arm is as those of isVariantAs.
+func (m *matcher) asksVariants(a *matchArm) bool {
+	for i, p := range a.Patterns {
+		if m.l.isVariantAs(p, a.patterns[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// A variantAs is what is left of the row of an arm once errors.As has found its variant, whose
+// variable is target.
+type variantAs struct {
+	*row
+	target code
+}
+
+// variantAs returns what is left of the test number i of r, a variant that errors.As looks for
+// with a variable.
+func (m *matcher) variantAs(r *row, i int) variantAs {
+	t := r.tests[i]
+	o := newOption(t)
+	o.name = gen(m.l.newName(), m.l.offset(t.Pos()))
+	return variantAs{r.in(m.l, o, i, m.l.data(t.Expr, t.known)), o.name}
+}
+
+// variantZero returns the code for the zero value of the type of the variant in p, in the
+// header of a statement.
+func (m *matcher) variantZero(p ast.Expr, known *types.Pattern) code {
+	l := m.l
+	return slices.Concat(gen("(", l.offset(p.Pos())), l.structName(known.Variant, known.Struct, patternName(p), p), gen("{})", l.offset(p.End())))
+}
+
+// variantIf writes the header of an if statement up to the condition that errors.As finds the
+// variant of the test i of r, and returns what is left of r.
+func (m *matcher) variantIf(r *row, i int) *row {
+	l := m.l
+	t := r.tests[i]
+	value := m.at(t.at, t.Pos())
+	as := m.variantAs(r, i)
+	l.gen("if ", t.Pos())
+	l.add(as.target)
+	l.gen(" := ", t.Pos())
+	l.add(m.variantZero(t.Expr, t.known))
+	l.gen("; ", t.Pos())
+	l.add(m.errorTest(t.Expr, t.known, value, as.target.repeat()))
+	return as.row
+}
 
 // namedAs returns the variable of the pattern of the arm that errors.As looks for with
 // one, or nil. Such a pattern is the only one of its arm.
@@ -82,6 +160,13 @@ func (m *matcher) errorTest(p ast.Expr, known *types.Pattern, v, target code) co
 		return slices.Concat(gen(pkg+".Is(", start), v, gen(", ", start), m.expr(ast.Unparen(p)), gen(")", end))
 	}
 	c := slices.Concat(gen(pkg+".As(", start), v, gen(", ", start))
+	if target == nil && known.Kind == types.ErrorVariantPattern {
+		name := l.structName(known.Variant, known.Struct, patternName(p), p)
+		if len(known.Variant.Params()) == 0 {
+			return slices.Concat(gen(pkg+".Is(", start), v, gen(", ", start), name, gen("{})", end))
+		}
+		return slices.Concat(c, gen(l.builtin("new", p.Pos())+"(", start), name, gen("))", end))
+	}
 	if target == nil {
 		t := asVar(p).Type
 		return slices.Concat(c, gen(l.builtin("new", p.Pos())+"(", start), l.expr(t), gen("))", end))
@@ -233,6 +318,17 @@ func (m *matcher) asIf(r *row, i int) *row {
 // other arms, in the value, or in the code that the translation writes for them.
 func (m *matcher) targetsFit() bool {
 	for _, a := range m.arms {
+		for i, p := range a.Patterns {
+			if !m.l.isVariantAs(p, a.patterns[i]) {
+				continue
+			}
+			// What is in its data has to be in the same condition, and its variables are after it.
+			if slices.ContainsFunc(m.l.data(p, a.patterns[i]), func(d datum) bool {
+				return a.Guard != nil && d.is(types.VarPattern) || containsParts(d.Expr) || m.l.newTest(d.Expr, d.known, nil).needsIf()
+			}) {
+				return false
+			}
+		}
 		v := m.namedAs(a)
 		if v == nil {
 			continue
@@ -249,24 +345,30 @@ func (m *matcher) targetsFit() bool {
 // headerTargets returns the variables for errors.As that the patterns of the arms need,
 // and their values, for the header of a switch statement; see targetsFit.
 func (m *matcher) headerTargets() (names, values code) {
-	l := m.l
-	for _, a := range m.arms {
-		v := m.namedAs(a)
-		if v == nil {
-			continue
-		}
-		at := l.offset(v.Pos())
+	add := func(target, zero code, pos token.Pos) {
+		at := m.l.offset(pos)
 		if names != nil {
 			names = append(names, gen(", ", at)...)
 			values = append(values, gen(", ", at)...)
 		}
-		target := l.source(v.Name.Pos(), v.Name.End())
 		names = append(names, target...)
-		values = append(values, m.zero(v)...)
-		if m.targets == nil {
-			m.targets = make(map[*matchArm]code)
+		values = append(values, zero...)
+	}
+	m.targets = make(map[*matchArm]code)
+	m.variants = make(map[ast.Expr]variantAs)
+	for _, a := range m.arms {
+		if v := m.namedAs(a); v != nil {
+			target := m.l.source(v.Name.Pos(), v.Name.End())
+			add(target, m.zero(v), v.Pos())
+			m.targets[a] = target.repeat()
 		}
-		m.targets[a] = target.repeat()
+		for i, p := range a.Patterns {
+			if known := a.patterns[i]; m.l.isVariantAs(p, known) {
+				as := m.variantAs(&row{arm: a, tests: []test{m.l.newTest(p, known, &place{typ: m.typ})}}, 0)
+				add(as.target, m.variantZero(p, known), p.Pos())
+				m.variants[p] = as
+			}
+		}
 	}
 	return names, values
 }

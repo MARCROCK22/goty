@@ -224,7 +224,7 @@ func (t *translation) diagnostics(w *mapper, list []any) []any {
 		if _, exact := t.toText(textRange{r.Start, r.Start}, w.enc); !exact && !compiler {
 			continue // about what the translation adds
 		}
-		if t.isSprintfAdvice(msg, r, w.enc) {
+		if t.isSprintfAdvice(msg, r, w.enc) || t.isVariantAdvice(source, r, w.enc) {
 			continue
 		}
 		w.object(d, t)
@@ -252,6 +252,13 @@ func (t *translation) diagnostics(w *mapper, list []any) []any {
 		seen[string(data)] = true
 		return again
 	})
+}
+
+// isVariantAdvice reports whether a diagnostic of gopls for the range r of its text, from
+// source, asks to declare whether the errors of a type are its values or pointers to them,
+// where the type is that of a variant of an enum: they are always its values.
+func (t *translation) isVariantAdvice(source string, r textRange, enc encoding) bool {
+	return source == "ptrtoerror" && t.variants[string(t.out.text[t.out.offset(r.Start, enc):t.out.offset(r.End, enc)])] != ""
 }
 
 // passDiagnostics sends the editor body, a publishDiagnostics notification of

@@ -129,18 +129,31 @@ func (v *FuncVisitor) Visit(node ast.Node) ast.Visitor {
 			// Do not count declarations of assembly functions.
 			break
 		}
-		start := v.fset.Position(n.Pos())
-		end := v.fset.Position(n.End())
-		fe := &FuncExtent{
-			name:      n.Name.Name,
-			startLine: start.Line,
-			startCol:  start.Column,
-			endLine:   end.Line,
-			endCol:    end.Column,
+		v.add(n.Name.Name, n)
+	case *ast.EnumDecl:
+		// goty: the message of an error is what its method returns.
+		if n.IsError() {
+			for _, variant := range n.Variants {
+				if variant.Value != nil {
+					v.add("Error", variant.Value)
+				}
+			}
 		}
-		v.funcs = append(v.funcs, fe)
 	}
 	return v
+}
+
+// add adds the function called name whose source is n.
+func (v *FuncVisitor) add(name string, n ast.Node) {
+	start := v.fset.Position(n.Pos())
+	end := v.fset.Position(n.End())
+	v.funcs = append(v.funcs, &FuncExtent{
+		name:      name,
+		startLine: start.Line,
+		startCol:  start.Column,
+		endLine:   end.Line,
+		endCol:    end.Column,
+	})
 }
 
 // coverage returns the fraction of the statements in the function that were covered, as a numerator and denominator.

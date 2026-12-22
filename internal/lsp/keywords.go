@@ -36,7 +36,7 @@ var keywords = []keyword{
 	{"enum", "enum E { A }", func(n ast.Node, at token.Pos) bool {
 		e, ok := n.(*ast.EnumDecl)
 		return ok && e.Enum == at
-	}, false, "Declares a type with a few values, each one with its name. They can have data:\n\n```goty\nenum Shape {\n\tCircle(r float64)\n\tEmpty\n}\n```"},
+	}, false, "Declares a type with a few values, each one with its name. They can have data:\n\n```goty\nenum Shape {\n\tCircle(r float64)\n\tEmpty\n}\n```\n\nThe values of one whose type is `error` are errors, each variant with its message:\n\n```goty\nenum StoreError error {\n\tNotFound(id int) = $\"user {id} does not exist\"\n\tClosed = \"the store is closed\"\n}\n```"},
 
 	{"errdefer", "errdefer f()", func(n ast.Node, at token.Pos) bool {
 		s, ok := n.(*ast.DeferStmt)

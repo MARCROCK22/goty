@@ -27,10 +27,10 @@ func f(err error, n int) {
 }
 -- want/stderr --
 # example.com/m
-./wrap.gty:9:13: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
-./wrap.gty:10:21: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
-./wrap.gty:11:24: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
+./wrap.gty:9:13: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")
+./wrap.gty:10:21: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")
+./wrap.gty:11:24: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")
 ./wrap.gty:12:20: cannot use n (variable of type int) as error value in a string, with the format w: int does not implement error (missing method Error)
 ./wrap.gty:13:26: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs
-./wrap.gty:16:20: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
+./wrap.gty:16:20: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")
 ./wrap.gty:17:26: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs

@@ -530,6 +530,8 @@ func TestParseEnum(t *testing.T) {
 		{src: `enum Shape { Circle(r float64); Rect(w, h float64); Empty }`},
 		{src: `enum Option[T any] { Some(value T); None }`},
 		{src: "// A\nenum Level { // B\n// C\nDebug // D\n}"},
+		{src: `enum E error { NotFound(kind string, id int) = $"{kind} {id}: {f(id)}"; Closed = "closed" }`},
+		{src: "enum E[T any] error {\n\tBad(v T) = match v { nil => \"nil\", _ => \"bad\" }\n\tClosed = \"a\" + b, Last = (x) @[a]\n}"},
 
 		{src: `enum {}`, err: "2:6: expected 'IDENT', found '{'"},
 		{src: `enum Level {}`, err: "2:12: an enum must have variants"},
@@ -540,6 +542,9 @@ func TestParseEnum(t *testing.T) {
 		{src: `enum Shape { Circle(float64) }`, err: "2:21: the data of a variant must have names"},
 		{src: `enum Shape { Circle(r ...float64) }`, err: "2:23: invalid use of ..."},
 		{src: `enum Shape { Circle(r float64) = 1 }`, err: "2:32: a variant with data cannot have a value"},
+		{src: `enum Shape { Circle(r float64) = $"{r}" }`, err: "2:32: a variant with data has a message only in an enum of errors: enum Shape error {"},
+		{src: `enum Shape pkg.error { Circle(r float64) = "r" }`, err: "2:42: a variant with data has a message only in an enum of errors: enum Shape error {"},
+		{src: `enum E error { A(r float64) = }`, err: "2:31: expected operand, found '}'"},
 		{src: "enum Shape {\n\tCircle(r float64)\n\nfunc f() {}", err: "5:1: expected '}' after the variants, found 'func'"},
 		{src: "enum Shape {\n\tCircle(r float64\n\tEmpty\n}", err: "3:18: expected ')' after the data of the variant, found newline"},
 		{src: "enum Shape {\n\tRect(\n\t\tw float64,\n\t\th float64\n\t)\n}", err: "5:12: missing ',' before newline in parameter list"},
@@ -752,6 +757,9 @@ func TestFormatEnum(t *testing.T) {
 		{"enum Option[T  any] {\n\tSome(value T) // with\n\tNone // without\n}", "enum Option[T any] {\n\tSome(value T) // with\n\tNone          // without\n}"},
 		{"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\nfunc f() {}",
 			"// Level is.\nenum Level { // all\n\n\t// First.\n\tDebug\n\t// end\n}\ntype T int\n\nfunc f() {}"},
+		{"enum E error { NotFound(id  int)=$\"{ id } x\", Closed=\"closed\" }", "enum E error { NotFound(id int) = $\"{ id } x\"; Closed = \"closed\" }"},
+		{"enum E error {\n// A.\nNotFound(kind string, id int)=$\"{kind} {id}\" // a\nQuery(err error) = $\"{err:w}\"\n\nClosed = \"c\" // b\n}",
+			"enum E error {\n\t// A.\n\tNotFound(kind string, id int) = $\"{kind} {id}\" // a\n\tQuery(err error)              = $\"{err:w}\"\n\n\tClosed = \"c\" // b\n}"},
 		{"enum Level { A /* a */, Bad = 1,\nC /* c */ }", "enum Level {\n\tA   /* a */\n\tBad = 1\n\tC   /* c */\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
@@ -770,6 +778,7 @@ func TestSetEnumTypes(t *testing.T) {
 		{"enum Level string { Debug = \"debug\" }", ""},
 		{"enum Shape { Circle(r float64); Empty }", ""},
 		{"enum E[T any] { A }", ""},
+		{"enum E error { A = \"a\" }", ""},
 		{"enum Level { Debug }\n\ntype int string", ""},
 		{"enum Level { Debug }\n\nenum int string { A = \"a\" }", ""},
 		{"enum Level { Debug }\n\nvar x, int = 1, 2", ""},

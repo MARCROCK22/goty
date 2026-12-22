@@ -52,6 +52,7 @@ type Variant struct {
 	obj    Object   // a *Const, or a *TypeName if the enum has data
 	params []string // the names of its data
 	fields []string // those of the fields for each one, which are exported
+	data   []*Var   // see Data
 }
 
 // An EnumMethod is a method that the package declares for an enum with data.
@@ -462,7 +463,7 @@ func (check *Checker) variantConst(obj *Const, v *Variant) {
 // its variants.
 func (check *Checker) dataEnum(named *Named, enum *Enum) {
 	d := enum.decl
-	if d.Type != nil {
+	if d.Type != nil && !enum.IsError() {
 		check.error(d.Type, BadDecl, "an enum with data cannot have a type")
 	}
 
@@ -507,6 +508,14 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 	var mset objset
 	mset.insert(marker)
 	check.addEnumMethod(named, types, smaps, marker)
+	if enum.IsError() {
+		check.errorEnum(enum, iface, types)
+		if scope := check.scope; !check.conf.IgnoreFuncBodies {
+			for _, v := range enum.variants {
+				check.later(func() { check.message(v, scope) }).describef(v.decl, "message of %s", v)
+			}
+		}
+	}
 	for _, m := range check.methods[enum.obj] {
 		check.enumMethod(named, types, smaps, &mset, m)
 	}
@@ -540,7 +549,7 @@ func (check *Checker) copyTParams(t *Named, tparams []*TypeParam) substMap {
 // variantStruct returns the struct type of a variant, with the type parameters
 // that smap gives.
 func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
-	if v.decl.Value != nil {
+	if v.decl.Value != nil && !v.enum.IsError() {
 		check.error(v.decl.Value, BadDecl, "a variant of an enum with data cannot have a value")
 		check.use(v.decl.Value)
 	}
@@ -561,8 +570,8 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 			check.error(t, InvalidSyntaxTree, "the data of a variant cannot have ...")
 			ftype = t.Elt
 		}
-		typ := check.varType(ftype)
-		typ = check.subst(ftype.Pos(), typ, smap, nil, check.context())
+		own := check.varType(ftype) // in the scope of the enum
+		typ := check.subst(ftype.Pos(), own, smap, nil, check.context())
 		for _, name := range f.Names {
 			fld := NewField(name.Pos(), check.pkg, v.fields[len(fields)], typ, false)
 			check.recordDef(name, fld)
@@ -576,6 +585,9 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 			}
 			fields = append(fields, fld)
 			v.params = append(v.params, name.Name)
+			if v.enum.IsError() {
+				v.data = append(v.data, newVar(ParamVar, name.Pos(), check.pkg, name.Name, own))
+			}
 		}
 	}
 	return &Struct{fields: fields} // NewStruct does not accept repeated names
@@ -586,6 +598,10 @@ func (check *Checker) variantStruct(v *Variant, smap substMap) *Struct {
 func (check *Checker) enumMethod(named *Named, types []*Named, smaps []substMap, mset *objset, m *Func) {
 	enum := named.obj.enum
 	if !check.canDeclareMethod(enum, m) {
+		return
+	}
+	if enum.givesError(m.name) {
+		check.errorf(m, DuplicateMethod, "%s cannot have a method %s: the messages of its variants give it to them", enum.obj.name, m.name)
 		return
 	}
 	if alt := mset.insert(m); alt != nil {
@@ -666,23 +682,29 @@ func (check *Checker) nameTParams(tparams *TypeParamList) {
 func (check *Checker) addEnumMethod(named *Named, types []*Named, smaps []substMap, m *Func) {
 	sig := m.typ.(*Signature)
 	for i, t := range types {
-		s := *sig
-		if smaps[i] != nil {
-			s = *check.subst(m.pos, &s, smaps[i], nil, check.context()).(*Signature)
-		}
-		var recv Type = t
-		if t.tparams != nil {
-			recv = check.instance(m.pos, t, typeArgs(t.tparams), nil, check.context())
-		}
-		s.recv = newVar(RecvVar, m.pos, check.pkg, "", recv)
-		s.rparams = t.tparams
-		method := NewFunc(m.pos, check.pkg, m.name, &s)
-		method.defaults = m.defaults
-		t.AddMethod(method)
+		check.addVariantMethod(t, smaps[i], m)
 	}
 	sig.recv = newVar(RecvVar, m.pos, check.pkg, "", named)
 	iface := named.fromRHS.(*Interface)
 	iface.methods = append(iface.methods, m)
+}
+
+// addVariantMethod adds the method m, whose signature has no receiver, to the type t of a
+// variant, with the type parameters that smap gives.
+func (check *Checker) addVariantMethod(t *Named, smap substMap, m *Func) {
+	s := *m.typ.(*Signature)
+	if smap != nil {
+		s = *check.subst(m.pos, &s, smap, nil, check.context()).(*Signature)
+	}
+	var recv Type = t
+	if t.tparams != nil {
+		recv = check.instance(m.pos, t, typeArgs(t.tparams), nil, check.context())
+	}
+	s.recv = newVar(RecvVar, m.pos, check.pkg, "", recv)
+	s.rparams = t.tparams
+	method := NewFunc(m.pos, check.pkg, m.name, &s)
+	method.defaults = m.defaults
+	t.AddMethod(method)
 }
 
 // typeArgs returns the type parameters as type arguments.
@@ -1036,17 +1058,21 @@ func (check *Checker) cannotInfer(info *openExpr) {
 	if !ok {
 		return // it is in a cycle, which was reported
 	}
-	tparams := enum.TypeParams()
-	names, example := "", ""
-	for i, t := range tparams.list() {
-		if i > 0 {
-			names += ", "
-			example += ", "
-		}
-		names += t.obj.name
-		example += "int"
+	var names []string
+	for _, t := range enum.TypeParams().list() {
+		names = append(names, t.obj.name)
 	}
-	check.errorf(info.expr, CannotInferTypeArgs, "cannot infer %s: write the type of the enum, as in %s[%s].%s", names, v.enum.obj.name, example, v.Name())
+	check.errorf(info.expr, CannotInferTypeArgs, "cannot infer %s: write the type of the enum, as in %s", strings.Join(names, ", "), check.withTypeArgs(v))
+}
+
+// withTypeArgs returns the code for v, a variant of a generic enum, with some type arguments, as
+// an example.
+func (check *Checker) withTypeArgs(v *Variant) string {
+	n := 0
+	if named, ok := v.enum.obj.typ.(*Named); ok {
+		n = named.TypeParams().Len()
+	}
+	return v.enum.obj.name + "[" + strings.Join(slices.Repeat([]string{"int"}, n), ", ") + "]." + v.Name()
 }
 
 // A VariantUse is a variant of an enum in an expression.

@@ -1,0 +1,21 @@
+# The message of an error is what its method Error returns.
+goty tool cover -func=c.out
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- lib/lib.gty --
+package lib
+
+enum E error {
+	A(n int) = $"{n}"
+	B = "b"
+}
+-- c.out --
+mode: set
+example.com/m/lib/lib.gty:4.13,4.19 1 1
+example.com/m/lib/lib.gty:5.6,5.9 1 0
+-- match/stdout --
+^example\.com/m/lib/lib\.gty:4:\s+Error\s+100\.0%$
+^example\.com/m/lib/lib\.gty:5:\s+Error\s+0\.0%$
+^total:\s+\(statements\)\s+50\.0%$

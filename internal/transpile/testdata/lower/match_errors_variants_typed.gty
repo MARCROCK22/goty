@@ -1,0 +1,108 @@
+// Package p looks for variants of enums in errors.
+package p
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+)
+
+enum E error {
+	A(kind string, id int) = $"{kind} {id}"
+	B(sql string, err error) = $"{sql}: {err:w}"
+	C = "c"
+	D(at struct{ X, Y int }) = $"{at.X}"
+}
+
+enum G[T any] error {
+	A(v T) = $"{v}"
+	B = "b"
+}
+
+// Own has its method.
+enum Own {
+	A(n int)
+	B
+}
+
+func (o Own) Error() string { return "own" }
+
+// The variables of the variants are in the header.
+func header(err error) int {
+	return match err {
+		nil => 0,
+		E.A(kind, id) => len(kind) + id, // a comment
+		E.B(sql, _) => len(sql),
+		E.C, G[int].B => 2,
+		G[string].A("x"), Own.A(3) => 3,
+		G[int].A(v) => v,
+		Own.B, Own.A(4) => 4,
+		context.DeadlineExceeded => 5,
+		(e *fs.PathError) => len(e.Path),
+		_ => 6,
+	}
+}
+
+// A guard that uses the data needs an if statement each.
+func guards(err error) int {
+	return match err {
+		E.A(kind, id) if id > len(kind) => id,
+		E.A("x", id) => id,
+		E.B(_, E.A(_, id)) => id,
+		E.B(_, E.B(_, e *fs.PathError)) => len(e.Path),
+		E.B(_, E.C), E.C => 1,
+		E.D(at) if at.X > 0 => at.Y,
+		_ if err != nil => 2,
+		_ => 3,
+	}
+}
+
+func constGuard(err error, ok bool) (n int) {
+	match err {
+		E.A("x", 1) if ok => { n = 1 },
+		E.A(_ string, 1), E.B("", nil) if !ok => { n = 2 },
+		_ => {},
+	}
+	return n
+}
+
+func several(err error, e E) int {
+	return match (err, e) {
+		(E.A(_, id), E.B(_, E.C)) => id,
+		(E.C, _) => 1,
+		(E.A, E.A(_, id)) => id,
+		_ => 2,
+	}
+}
+
+func own(e E) int {
+	return match e {
+		E.A(_, id) => id,
+		E.B(_, E.A(_, id)) => id,
+		E.B(_, E.C) => 1,
+		E.B => 2,
+		E.C => 3,
+		E.D(at) => at.X,
+	}
+}
+
+func conditions(err error, errs []error) {
+	if err is E.A(kind, id) && id > 3 {
+		fmt.Println(kind, id)
+	} else {
+		fmt.Println("no")
+	}
+	if err is E.B(_, E.B(sql, _)) {
+		fmt.Println(sql)
+	}
+	if !(err is E.A) || err is E.C {
+		fmt.Println(err is E.A("x", _), !(err is E.B(_, E.C)))
+	}
+	if errs is [E.A(kind, _), ..., E.C] {
+		fmt.Println(kind)
+	}
+	a := err is E.A(_, 3)
+	b := err is Own.A
+	c := if err is G[int].A(v) { v } else { 0 }
+	fmt.Println(a, b, c)
+}

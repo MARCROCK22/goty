@@ -166,6 +166,12 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 	assert s == Shape.Circle(2) && level != Level.Low && s != Shape.Square(len(u.Name))
 }
 
+// A nil in a pattern is not a variable that hides the one of the code of a "?".
+func nilPattern(t *testing.T, o Option[*user]) error {
+	assert o is Option.Some(nil), $"{find("a")?}"
+	return nil
+}
+
 func nils(t *testing.T, u *user) (int, error) {
 	assert u?.Next?.Name == "a"
 	assert u?.Is("a")

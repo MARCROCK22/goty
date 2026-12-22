@@ -386,7 +386,10 @@ func (l *lowerer) lookup(name string, pos token.Pos) types.Object {
 			scope = inner
 		}
 	}
-	_, obj := scope.LookupParent(name, pos)
+	in, obj := scope.LookupParent(name, pos)
+	for l.messages.data[obj] { // Go does not have that variable: see dataUse
+		in, obj = in.Parent().LookupParent(name, pos)
+	}
 	return obj
 }
 

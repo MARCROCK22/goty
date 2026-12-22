@@ -240,7 +240,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 			}
 		}
 	}
-	for name := range declaredIn(e) {
+	for name := range l.declaredIn(e) {
 		for i, x := range list {
 			if i != last && hasIdent(x, name) {
 				return false // it would have another meaning there
@@ -353,7 +353,7 @@ func (l *lowerer) returned(v ast.Expr, c code) code {
 
 // declaredIn returns the names of the variables that e declares and that the
 // code to use one of its values could see.
-func declaredIn(e ast.Expr) map[string]bool {
+func (l *lowerer) declaredIn(e ast.Expr) map[string]bool {
 	names := make(map[string]bool)
 	var add func(ast.Expr)
 	add = func(e ast.Expr) {
@@ -361,7 +361,7 @@ func declaredIn(e ast.Expr) map[string]bool {
 		case *ast.Branch:
 			add(e.X)
 		case *ast.IfExpr:
-			for _, id := range isVars(e.Cond) {
+			for _, id := range l.isVars(e.Cond) {
 				names[id.Name] = true
 			}
 			if s, ok := e.Init.(*ast.AssignStmt); ok && s.Tok == token.DEFINE {
@@ -379,13 +379,13 @@ func declaredIn(e ast.Expr) map[string]bool {
 			add(e.Y)
 		case *ast.MatchExpr:
 			for _, a := range e.Arms {
-				for _, id := range append(patternVars(a), isVars(a.Guard)...) {
+				for _, id := range append(l.patternVars(a), l.isVars(a.Guard)...) {
 					names[id.Name] = true
 				}
 				if a.X != nil {
 					add(a.X)
 				} else {
-					addBlock(a.Body, names)
+					l.addBlock(a.Body, names)
 				}
 			}
 		}
@@ -395,7 +395,7 @@ func declaredIn(e ast.Expr) map[string]bool {
 }
 
 // addBlock adds to names those that the statements in b declare.
-func addBlock(b *ast.BlockStmt, names map[string]bool) {
+func (l *lowerer) addBlock(b *ast.BlockStmt, names map[string]bool) {
 	add := func(e ast.Expr) {
 		if id, ok := e.(*ast.Ident); ok {
 			names[id.Name] = true
@@ -423,11 +423,11 @@ func addBlock(b *ast.BlockStmt, names map[string]bool) {
 		case *ast.TypeSpec:
 			add(n.Name)
 		case *ast.Arm:
-			for _, id := range patternVars(n) {
+			for _, id := range l.patternVars(n) {
 				add(id)
 			}
 		case *ast.IsExpr:
-			for _, id := range patternNames(n.Pattern) {
+			for _, id := range l.patternNames(n.Pattern) {
 				add(id)
 			}
 		}
@@ -436,14 +436,24 @@ func addBlock(b *ast.BlockStmt, names map[string]bool) {
 }
 
 // patternVars returns the names in the patterns of a that can be variables.
-func patternVars(a *ast.Arm) []*ast.Ident { return patternNames(a.Patterns...) }
+func (l *lowerer) patternVars(a *ast.Arm) []*ast.Ident { return l.patternNames(a.Patterns...) }
+
+// isConstant reports whether p, a pattern, is the name of something that is not a variable of
+// the pattern, such as nil.
+func (l *lowerer) isConstant(p ast.Expr) bool {
+	if _, ok := p.(*ast.Ident); !ok || l.types == nil {
+		return false
+	}
+	known := l.types.Info.Patterns[p]
+	return known != nil && known.Kind != types.VarPattern
+}
 
 // patternNames returns the names in the patterns that can be variables.
-func patternNames(patterns ...ast.Expr) []*ast.Ident {
+func (l *lowerer) patternNames(patterns ...ast.Expr) []*ast.Ident {
 	var list []*ast.Ident
 	var add func(ast.Expr)
 	add = func(p ast.Expr) {
-		if id := ast.PatternName(p); id != nil && id.Name != "_" {
+		if id := ast.PatternName(p); id != nil && id.Name != "_" && !l.isConstant(p) {
 			list = append(list, id)
 		}
 		for _, d := range ast.PatternParts(p) {

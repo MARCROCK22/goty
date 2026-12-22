@@ -91,6 +91,8 @@ func withCounters(src string, res *transpile.Result) string {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
 			return n.Name.Name != "String" && n.Name.Name != "Error" // for the values of an assert, which the reference does not have
+		case *ast.Variant: // and its message
+			return false
 		case *ast.BlockStmt:
 			for _, s := range n.List {
 				switch s.(type) {
@@ -400,7 +402,7 @@ func (v Ve) Error() string { return fmt.Sprint("Ve", v.n) }
 // er is a call that leaves a trace, and returns one of several errors, which can be
 // in others.
 func er(id, v int) error {
-	switch t(id, v) & 7 {
+	switch t(id, v) & 15 {
 	case 0:
 		return nil
 	case 1:
@@ -415,8 +417,44 @@ func er(id, v int) error {
 		return Ve{v}
 	case 6:
 		return errors.Join(ErA, Ve{id})
+	case 8, 9:
+		return ee(id, v)
+	case 10:
+		return fmt.Errorf("w: %w", ee(id, v))
+	case 11:
+		return Ee.Wr(id & 3, ee(id, v))
+	case 12:
+		return Ee.Tw(nil, Ee.Cl)
+	case 13:
+		return Ee.Tw(ErB, ee(id, v))
+	case 14:
+		return Ee.Wr(v & 3, er(id, v >> 1))
 	}
 	return ErB
+}
+
+// The messages of Ee can leave a trace, and have statements.
+enum Ee error {
+	Mi(kind string, id int) = $"Mi {kind} {t(id, 1)}"
+	Wr(id int, err error)   = ($"Wr {id:03d}: {err:w}")
+	Tw(a, b error)          = $"{a:w} {ErA:w} {b:w}"
+	Cl                      = "Cl"
+	Ma(e int)               = match e & 7 { 0 => "none", n if n > 2 => $"{run1(n, (x) => x + e)}", _ => if b(e, e > 3) { $"{e}%" } else { "less" } }
+}
+
+func (e Ee) Id() int { return match e { Ee.Mi(_, id) => id, Ee.Wr(id, _) => id, Ee.Tw(_, Ee.Mi(_, id)) => id, Ee.Ma(id) => id, Ee.Tw, Ee.Cl => 7 } }
+
+func ee(id, v int) Ee {
+	return match t(id, v) % 8 {
+		0 => Ee.Mi("a", id & 3),
+		1 => Ee.Mi("b", v & 3),
+		2 => Ee.Wr(v & 3, ErA),
+		3 => Ee.Wr(1, Ee.Mi("a", v & 3)),
+		4 => Ee.Tw(ErA, Ve{v}),
+		5 => Ee.Cl,
+		6 => Ee.Ma(v & 15),
+		_ => nil,
+	}
 }
 
 // an is a call that leaves a trace, and returns a value of one of several types.
@@ -818,13 +856,14 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		parens = true
 		subject = fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Rc{A: 1}", "Rc{A: %, Ok: true}", "Rc{S: Sh.Ci(%), Li: [_, ...]}", "Rc{Er: @ *E, Li: [..., %]}", "Rc{Rq: Rq{L: L.A, Li: []}}",
-			"Rc{Li: [%, %]}", "Rc{Er: ErA}", "Rc{S: Sh.Em, A: %}", "Rc{Ok: false}", "Rc{S: Sh.Re(%, _), Er: nil}"}[g.IntN(10)]
+			"Rc{Li: [%, %]}", "Rc{Er: Ee.Mi(@, %)}", "Rc{S: Sh.Em, A: %}", "Rc{Ok: false}", "Rc{S: Sh.Re(%, _), Er: nil}"}[g.IntN(10)]
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"L.A", "L.C", "L.B"}[g.IntN(3)]
 	case 5:
 		subject = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))
-		pattern = []string{"ErA", "ErB", "(@ *E)", "(@ Ve)"}[g.IntN(4)]
+		pattern = []string{"ErA", "ErB", "(@ *E)", "(@ Ve)", "Ee.Cl", "Ee.Wr", "Ee.Mi(@, %)", "Ee.Mi(\"a\", %)", "Ee.Wr(%, Ee.Mi(@, %))", "Ee.Wr(1, @ Ve)",
+			"Ee.Tw(ErA, _)", "Ee.Ma(1)", "Ee.Wr(_, Ee.Cl)"}[g.IntN(13)]
 	case 6:
 		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"(% int)", "(@ string)", "(@ *E)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)"}[g.IntN(7)]
@@ -920,7 +959,15 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(14) {
+	switch g.IntN(16) {
+	case 14: // the variants of an enum in an error
+		subject, inOrder, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), true, true
+		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", "ErA", "Ee.Wr(%, Ee.Mi(@, %))", "(@ *E)", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)", "Ee.Ma(1)", "Ee.Cl",
+			"Ee.Mi(@, %)", "Ee.Wr(%, @)", "ErB", "Ee.Tw", "Ee.Ma(%)", "(@ Ee)", "(@ Ve)")
+	case 15:
+		subject, inOrder = fmt.Sprintf("ee(%d, %s)", g.call(), g.int(d-1)), true
+		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", "!Ee.Mi(@, %)", "Ee.Wr(%, Ee.Mi(@, %))", "!Ee.Cl", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)",
+			"!Ee.Tw(@, @)", "!Ee.Wr(%, @)", "!Ee.Ma(%)")
 	case 13: // as above, but this one has its place in the order
 		inOrder = true
 		if g.IntN(3) == 0 {
@@ -937,7 +984,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	case 11:
 		subject, inOrder = fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1)), true
 		patterns = g.some("Rc{A: 0}", "Rc{S: Sh.Ci(%), Li: [_, ...]}", "Rc{Li: [], Er: nil}", "Rc{L: L.A, Ok: true}", "!Rc{S: Sh.Re(%, %)}", "Rc{Er: ErA}",
-			"Rc{S: Sh.Em, Li: [%, ...]}", "Rc{Er: @ *E}", "Rc{Li: [%, %], A: %}", "!Rc{Rq: Rq{Ok: true}, S: Sh.Ci(%)}", "!Rc{S: Sh.Em, A: %}", "!Rc{S: nil}", "!Rc{S: Sh.Ci(1), A: %}", "!Rc{}")
+			"Rc{S: Sh.Em, Li: [%, ...]}", "Rc{Er: @ *E}", "Rc{Er: Ee.Wr(%, Ee.Cl), Li: [%, ...]}", "Rc{Li: [%, %], A: %}", "!Rc{Rq: Rq{Ok: true}, S: Sh.Ci(%)}", "!Rc{S: Sh.Em, A: %}", "!Rc{S: nil}", "!Rc{S: Sh.Ci(1), A: %}", "!Rc{}")
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -985,7 +1032,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			case 3:
 				subjects, values, isInt = append(subjects, g.int(d-1)), []string{"0", "1 + 2"}, true
 			case 4:
-				subjects, values, open = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{"ErA", "@ *E", "nil"}, true
+				subjects, values, open = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{[]string{"ErA", "Ee.Cl", "Ee.Mi(@, %)"}[g.IntN(3)], "@ *E", "nil"}, true
 			case 5:
 				subjects, values, open = append(subjects, fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))), []string{"% int", "@ string", "nil"}, true
 			}
@@ -1745,6 +1792,8 @@ func (g *generator) error(d int) string {
 		return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.leaf()) })
 	}
 	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) },
+		1, func() string { return fmt.Sprintf("Ee.Wr(%s, %s)", g.int(d-1), g.error(d-1)) },
+		1, func() string { return fmt.Sprintf("Ee.Mi(id: %s, kind: %s)", g.int(d-1), g.text(d-1)) },
 		1, func() string { return g.matchExpr(d, g.error) },
 		1, func() string { return pick[string](g, 1, "errors.New(", 1, "fmt.Errorf(") + g.errorText(d) + ")" })
 }

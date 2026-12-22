@@ -523,6 +523,22 @@ func variants(t *testing.T, s Shape, level Level, o Option[Shape], u *user) {
 	}
 }
 
+// A nil in a pattern is not a variable that hides the one of the code of a "?".
+func nilPattern(t *testing.T, o Option[*user]) error {
+	var tmp3 bool
+	if tmp4, tmp5 := o.(OptionSome[*user]); tmp5 && tmp4.Value == nil {
+		tmp3 = true
+	}
+	if !tmp3 {
+		tmp6, err := find("a", 0)
+		if err != nil {
+			return err
+		}
+		t.Fatalf("%v: assert o is Option.Some(nil)\no = %#v", tmp6, o)
+	}
+	return nil
+}
+
 func nils(t *testing.T, u *user) (int, error) {
 	var tmp3 string
 	if u != nil {

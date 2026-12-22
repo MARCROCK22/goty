@@ -118,6 +118,7 @@ type lowerer struct {
 	evaluated    map[ast.Expr]code            // the code for the operands of an assert that are already evaluated
 	formats      map[*ast.CallExpr]formatCall // the calls that become others: see inspectFormat
 	dropped      map[ast.Expr]bool            // the functions of those that the translation does not have
+	messages     messages                     // see inspectMessages
 
 	// What makes the test fail in an assert, when another variable hides it: its other
 	// name, and those that the body of each function declares.
@@ -412,6 +413,7 @@ func (l *lowerer) inspect() {
 	type jumps struct{ gotos, others map[string]bool }        // the labels used in a function
 	funcs := []*jumps{{map[string]bool{}, map[string]bool{}}} // the first one, for the code outside functions
 	var labels []func()                                       // to call at the end
+	var errorEnums []*ast.EnumDecl
 	ast.Inspect(l.AST, func(n ast.Node) bool {
 		if n == nil {
 			switch n := stack[len(stack)-1].(type) {
@@ -518,11 +520,14 @@ func (l *lowerer) inspect() {
 		case *ast.EnumDecl:
 			l.needTypes()
 			l.changes[n] = true
+			if n.IsError() {
+				errorEnums = append(errorEnums, n)
+			}
 		case *ast.Arm:
-			declare(patternVars(n)...)
+			declare(l.patternVars(n)...)
 		case *ast.IsExpr:
 			l.needTypes()
-			declare(patternNames(n.Pattern)...)
+			declare(l.patternNames(n.Pattern)...)
 			l.andBare[n], l.andFree[n] = andStands(stack)
 			if isParts(n.Pattern) {
 				l.chains[n] = chainOf(stack)
@@ -582,6 +587,9 @@ func (l *lowerer) inspect() {
 	})
 	l.markNamed()
 	l.markIns()
+	for _, d := range errorEnums {
+		l.inspectMessages(d)
+	}
 	for _, f := range labels {
 		f()
 	}
@@ -762,7 +770,7 @@ func (l *lowerer) markAs(stack []ast.Node, hoists bool) {
 				return
 			}
 			clause = true
-		case *ast.LabeledStmt:
+		case *ast.LabeledStmt, *ast.Variant: // it is in the message of the last one
 			return
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 			if hoists {

@@ -1736,7 +1736,7 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 	}
 	p.misplacedAttributes("after the variant, on its line")
 	for p.tok != token.RBRACE && p.tok != token.EOF && !p.atNextDecl() {
-		d.Variants = append(d.Variants, p.parseVariant())
+		d.Variants = append(d.Variants, p.parseVariant(d))
 		if !p.atNextDecl() {
 			p.misplacedAttributes("after the variant, on its line")
 		}
@@ -1756,7 +1756,9 @@ func (p *parser) parseEnumDecl() *ast.EnumDecl {
 // one:
 //
 //	Variant = identifier [ Parameters | "=" Expression ] [ Attributes ]
-func (p *parser) parseVariant() *ast.Variant {
+//
+// In d, if it is an enum of errors, it can have both.
+func (p *parser) parseVariant(d *ast.EnumDecl) *ast.Variant {
 	if p.trace {
 		defer un(trace(p, "Variant"))
 	}
@@ -1772,8 +1774,12 @@ func (p *parser) parseVariant() *ast.Variant {
 		v.Assign = p.pos
 		p.next()
 		v.Value = p.parseRhs()
-		if v.Params != nil {
-			p.error(v.Assign, "a variant with data cannot have a value")
+		if v.Params != nil && !d.IsError() {
+			if isText(v.Value) {
+				p.error(v.Assign, "a variant with data has a message only in an enum of errors: enum "+d.Name.Name+" error {")
+			} else {
+				p.error(v.Assign, "a variant with data cannot have a value")
+			}
 		}
 	}
 	if p.isAttributes() {
@@ -1804,6 +1810,15 @@ func (p *parser) parseVariant() *ast.Variant {
 		p.endItem()
 	}
 	return v
+}
+
+// isText reports whether e is the literal of a string, maybe with values inside.
+func isText(e ast.Expr) bool {
+	if lit, ok := e.(*ast.BasicLit); ok {
+		return lit.Kind == token.STRING
+	}
+	_, ok := e.(*ast.StringExpr)
+	return ok
 }
 
 // parseData parses the data of a variant, which looks like the parameters of a
@@ -1895,12 +1910,15 @@ func (r *resolver) enumDecl(d *ast.EnumDecl) {
 		ast.Walk(r, d.Type)
 	}
 	for _, v := range d.Variants {
+		r.openScope(v.Pos())
 		if v.Params != nil {
 			r.resolveList(v.Params)
+			r.declareList(v.Params, ast.Var) // for the message of an error
 		}
 		if v.Value != nil {
 			ast.Walk(r, v.Value)
 		}
+		r.closeScope()
 	}
 }
 

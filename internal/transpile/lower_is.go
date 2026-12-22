@@ -55,7 +55,7 @@ func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 		return n == 1 || n > 1 && !l.apart(e)
 	}
 	if isErrorPattern(known) {
-		return !isNamedAs(e.Pattern, known)
+		return !isNamedAs(e.Pattern, known) && !l.isVariantAs(e.Pattern, known)
 	}
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
@@ -298,6 +298,14 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	known := l.types.Info.Patterns[e.Pattern]
 	if isErrorPattern(known) {
 		c := m.errorTest(e.Pattern, known, x, nil)
+		if known.Kind == types.ErrorVariantPattern && l.mode == Editor && !l.canonical { // with the name of the enum
+			is := gen(l.stdPackage("errors", e.Pos())+".Is(", l.offset(e.Pos()))
+			l.eachEnum(e.Pattern, known, func(enum ast.Expr, args string) {
+				end := l.offset(e.End())
+				c = slices.Concat(is, x, gen(", ", end), l.source(enum.Pos(), enum.End()), gen(args+"(", l.offset(enum.End())),
+					l.structName(known.Variant, known.Struct, patternName(e.Pattern), e.Pattern), gen("{}))", end))
+			})
+		}
 		switch {
 		case l.isOtherBool(e): // the result of the call is a bool, and that of e is untyped
 			want := "true"
@@ -394,11 +402,11 @@ func (l *lowerer) binds(e ast.Expr) bool {
 }
 
 // isVars returns the names of the variables that can be where e holds.
-func isVars(e ast.Expr) []*ast.Ident {
+func (l *lowerer) isVars(e ast.Expr) []*ast.Ident {
 	var list []*ast.Ident
 	for _, x := range conditions(e) {
 		if x, ok := x.(*ast.IsExpr); ok {
-			list = append(list, patternNames(x.Pattern)...)
+			list = append(list, l.patternNames(x.Pattern)...)
 		}
 	}
 	return list
@@ -425,7 +433,7 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 			if x, ok := s.is.(*ast.UnaryExpr); ok {
 				s.is, s.not = ast.Unparen(x.X), x
 			}
-			vars = isVars(s.is)
+			vars = l.isVars(s.is)
 		}
 		parts := false // the code for the variables is after the conditions
 		if x, ok := s.is.(*ast.IsExpr); ok {
@@ -453,7 +461,7 @@ func (l *lowerer) isOne(steps []step) bool {
 	levels := 0
 	var visit func(p ast.Expr)
 	visit = func(p ast.Expr) {
-		if known := l.types.Info.Patterns[p]; (test{Expr: p, known: known}).needsIf() {
+		if known := l.types.Info.Patterns[p]; l.newTest(p, known, nil).needsIf() {
 			levels++
 		}
 		for _, d := range ast.PatternParts(p) {
@@ -720,7 +728,7 @@ func (l *lowerer) leaves(b *ast.BlockStmt) bool {
 // held writes what is in the braces of b, the block of a statement whose condition is
 // cond. The variables of cond are in the same block, unless b declares them again.
 func (l *lowerer) held(cond ast.Expr, b *ast.BlockStmt) {
-	if redeclares(isVars(cond), b) {
+	if redeclares(l.isVars(cond), b) {
 		l.block(b)
 		return
 	}

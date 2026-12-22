@@ -100,7 +100,7 @@ func (l *lowerer) inspectAssert(stack []ast.Node) {
 // hidesTest reports whether another variable has the name of t, what makes the test fail,
 // in s.
 func (l *lowerer) hidesTest(s *ast.AssertStmt, t *types.Var) bool {
-	return l.lookup(t.Name(), s.Pos()) != t || slices.ContainsFunc(isVars(s.Cond), func(v *ast.Ident) bool { return v.Name == t.Name() })
+	return l.lookup(t.Name(), s.Pos()) != t || slices.ContainsFunc(l.isVars(s.Cond), func(v *ast.Ident) bool { return v.Name == t.Name() })
 }
 
 // needsPointer reports whether the other name of t, what makes the test fail, is for its
@@ -251,7 +251,7 @@ func (a *assertion) holding(list []ast.Expr) {
 	a.done = is.End()
 
 	// The message is not in the if statement if its names could be those of the variables.
-	apart := a.stmt.Message != nil && slices.ContainsFunc(isVars(is), func(v *ast.Ident) bool { return hasIdent(a.stmt.Message, v.Name) })
+	apart := a.stmt.Message != nil && slices.ContainsFunc(a.isVars(is), func(v *ast.Ident) bool { return hasIdent(a.stmt.Message, v.Name) })
 	codes, values := a.operands([]ast.Expr{is.X}, 0, a.messageChanges() || apart && slices.ContainsFunc(list[1:], a.canChange))
 	a.use(is.X, codes[0])
 	steps, rest := a.steps(list[:1]), list[1:]
@@ -261,7 +261,7 @@ func (a *assertion) holding(list []ast.Expr) {
 	}
 	all := func() {
 		defer func(vars []string) { a.vars = vars }(a.vars)
-		for _, v := range isVars(is) {
+		for _, v := range a.isVars(is) {
 			a.vars = append(slices.Clip(a.vars), v.Name)
 		}
 		a.all(rest)

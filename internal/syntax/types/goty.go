@@ -646,7 +646,7 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 		} else if inNew {
 			check.error(atPos(v.Colon+1), InvalidCall, "the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs")
 		} else {
-			check.error(atPos(v.Colon+1), InvalidCall, `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")`)
+			check.error(atPos(v.Colon+1), InvalidCall, `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")`)
 		}
 	}
 	x.mode_ = value

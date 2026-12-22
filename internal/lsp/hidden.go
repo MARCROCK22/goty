@@ -257,6 +257,7 @@ type completionPlace struct {
 	info      *transpile.Types // nil if they are not known
 	scope     *types.Scope
 	at        token.Pos
+	inMessage bool // of a variant of an enum of errors
 }
 
 // completionPlace returns where the completions of a request go, or nil if it is not a .gty
@@ -280,13 +281,20 @@ func (p *proxy) completionPlace(m message, all map[string]*translation) *complet
 		if inner := place.scope.Innermost(at); inner != nil {
 			place.scope = inner
 		}
+		place.inMessage = messageAt(src.AST, info, at) != nil
 	}
 	return place
 }
 
-// hides reports whether label, that of a completion of gopls, is the name in Go of a variant.
-// kind is what gopls says that it is.
+// hides reports whether label, that of a completion of gopls, is the name in Go of a variant,
+// or the receiver of the method that a message is, which goty does not have. kind is what
+// gopls says that it is.
 func (place *completionPlace) hides(label, kind string) bool {
+	if first, _, _ := strings.Cut(label, "."); place.inMessage && !place.hasDot && first == "e" {
+		if _, obj := place.scope.LookupParent(first, place.at); obj == nil {
+			return true
+		}
+	}
 	if (kind == "2" || kind == "5") && !strings.Contains(label, ".") { // a method, or a field
 		return false
 	}

@@ -133,3 +133,13 @@ func parts(list []figure, u user) string {
 	if list is [figure.Blank, ...others] && len(others) > 1 { return "blank" }
 	return match u { user{name: "a"} => "one", user{name: n} => n }
 }
+
+enum failure error {
+	Missing(kind string, id int) = $"no {kind} {id:03d}"
+	Broken(cause error)          = $"broken: {cause:w}" // it wraps
+	Closed                       = "closed"
+}
+
+func why(err error) string {
+	return match err { failure.Missing(kind string, _) => kind, failure.Closed => "c", _ => "" }
+}

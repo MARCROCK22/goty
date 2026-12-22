@@ -112,16 +112,15 @@ func (p *proxy) attributeCompletions(m message) []any {
 		if !ok {
 			continue
 		}
-		hasData, here := false, enum.Attrs != nil && src.File.Offset(enum.Attrs.At) == list.at
+		here := enum.Attrs != nil && src.File.Offset(enum.Attrs.At) == list.at
 		for _, v := range enum.Variants {
-			hasData = hasData || v.Params != nil
 			if v.Attrs != nil && src.File.Offset(v.Attrs.At) == list.at {
 				here = true
 				r, n := utf8.DecodeRuneInString(v.Name.Name)
 				name = string(unicode.ToLower(r)) + v.Name.Name[n:]
 			}
 		}
-		if here && hasData { // which cannot have any of those that there are
+		if here && enum.HasData() { // which cannot have any of those that there are
 			return nil
 		}
 	}

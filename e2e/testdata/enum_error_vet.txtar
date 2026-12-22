@@ -1,0 +1,53 @@
+# What enums of errors and the matches on them become has nothing for go vet to report, with
+# all its checks.
+goty test -vet=all ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- p.gty --
+// Package p has errors.
+package p
+
+import (
+	"errors"
+	"io"
+)
+
+enum E error {
+	A(err error, name string) = $"{name}: {err:w}"
+	B(x, y error)             = $"{x:w}, {y:w}"
+	C(p *int)                 = $"{p == nil}"
+	D                         = "100% of it"
+}
+
+func code(err error) int {
+	return match err {
+		E.A(io.EOF, name) if name != "" => len(name),
+		E.A(_, "") => 1,
+		E.B => 2,
+		E.D, E.C(nil) => 3,
+		_ => 4,
+	}
+}
+
+func same(e E) bool { return e is E.D || errors.Is(e, E.D) }
+-- p_test.gty --
+package p
+
+import (
+	"io"
+	"testing"
+)
+
+func TestCode(t *testing.T) {
+	assert code(E.A(io.EOF, "name")) == 4
+	assert code(E.A(E.D, "")) == 1
+	assert code(E.B(E.D, nil)) == 2
+	assert code(E.C(nil)) == 3
+	assert E.A(E.D, "x").Error() == "x: 100% of it"
+	assert same(E.A(E.D, "x"))
+	assert !same(E.C(nil))
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*$
