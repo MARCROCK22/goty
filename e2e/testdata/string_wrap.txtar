@@ -1,6 +1,7 @@
 # A string for errors.New can wrap errors, as the format of fmt.Errorf: the call is
-# one of fmt.Errorf. The calls of fmt and log that print a string with values are
-# those of the functions with a format, which do the same.
+# one of fmt.Errorf. So can the string of fmt.Errorf. The calls of fmt and log that
+# print a string with values are those of the functions with a format, which do the
+# same, and those functions get the string as their text.
 goty run .
 -- go.mod --
 module example.com/m
@@ -40,6 +41,14 @@ func main() {
 	}
 	fmt.Fprintln(os.Stdout, $"{errors.Unwrap(open("")) == fs.ErrInvalid}")
 	fmt.Print(string(fmt.Appendln(nil, $"{1 + 1:03d}")))
+
+	wrapped := fmt.Errorf($"wrapped: {open(""):w}")
+	fmt.Printf($"{wrapped}, {errors.Is(wrapped, fs.ErrInvalid)}\n")
+	sure := "100%"
+	fmt.Printf($"{sure} sure\n")
+	log.Printf($"{sure:q} logged")
+	fmt.Fprintf(format: $"{sure} named\n", w: os.Stdout)
+	defer fmt.Printf($"{sure} at the end\n")
 }
 -- want/stdout --
 open: invalid argument
@@ -50,3 +59,8 @@ invalid: false, missing: true, as: true
 name a.txt
 true
 002
+wrapped: open: invalid argument, true
+100% sure
+"100%" logged
+100% named
+100% at the end

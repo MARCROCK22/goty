@@ -1,5 +1,5 @@
 # A value with the format w is an error that a string wraps, when the string is
-# the whole argument of errors.New, outside go and defer.
+# the whole argument of errors.New or fmt.Errorf, outside go and defer.
 goty build .
 exit 1
 -- go.mod --
@@ -21,11 +21,16 @@ func f(err error, n int) {
 	_ = errors.New($"{n:w}")
 	defer errors.New($"{err:w}")
 	_ = errors.New($"ok: {err:w}")
+	_ = fmt.Errorf($"ok: {err:w}")
+	fmt.Printf($"{err:w}")
+	defer fmt.Errorf($"{err:w}")
 }
 -- want/stderr --
 # example.com/m
-./wrap.gty:9:13: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")
-./wrap.gty:10:21: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")
-./wrap.gty:11:24: the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")
+./wrap.gty:9:13: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
+./wrap.gty:10:21: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
+./wrap.gty:11:24: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
 ./wrap.gty:12:20: cannot use n (variable of type int) as error value in a string, with the format w: int does not implement error (missing method Error)
-./wrap.gty:13:26: the format w is not for errors.New in a go or defer statement, which stays as it is
+./wrap.gty:13:26: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs
+./wrap.gty:16:20: the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")
+./wrap.gty:17:26: the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs

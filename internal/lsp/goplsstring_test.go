@@ -265,6 +265,39 @@ func main() {
 	s.stop(served)
 }
 
+// TestGoplsStringFormat checks that a string with values can be the format of a function
+// while another part of the file has a syntax error: go vet says that a format has to be
+// a constant if there is nothing after it. The one of {name:d} is of the same analysis,
+// so what that says is there.
+func TestGoplsStringFormat(t *testing.T) {
+	const name = "x.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	name := "a"
+	fmt.Printf($"hello {name}\n")
+	defer fmt.Printf($"bye {name}\n")
+	fmt.Fprintf(format: $"{name}\n", w: os.Stdout)
+	fmt.Println($"{name:d}")
+}
+`})
+	s.open(name)
+	const wrong = `x.gty:13:{name:d}: fmt.Sprintf format %d has arg name of wrong type string`
+	s.wait(name, wrong)
+	s.edit(name, `{name:d}")`, `{name:d}", if name == "" { 1 })`)
+	s.wait(name, wrong, `x.gty:13:: if expression must have an else`)
+	s.edit(name, `hello {name}`, `hello {} {name}`)
+	if got := s.complete(name, `hello {|}`); !slices.Contains(got, "name") {
+		t.Errorf("completions: %q", got)
+	}
+	s.stop(served)
+}
+
 // TestGoplsStringActions checks which changes gopls proposes in a string with
 // values inside: those of a value, and not those of the call that makes it.
 func TestGoplsStringActions(t *testing.T) {
@@ -368,6 +401,7 @@ func TestGoplsSaveStrings(t *testing.T) {
 	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: `package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 )
@@ -375,6 +409,13 @@ import (
 func find(name string) error { return fmt.Errorf("no %q", name) }
 
 func wrap(err error) error { return fmt.Errorf("xd: %w", err) }
+
+func wrapAgain(err error) error { return fmt.Errorf($"again: {err:w}") }
+
+func show(err error) {
+	fmt.Printf("fmt.Errorf(\"asd %%s\", \"asd\"): %v\n", errors.New($"asd {err:w}"))
+	fmt.Printf($"hola {err}\n")
+}
 
 func main() {
 	xd := os.Args
@@ -423,6 +464,13 @@ func find(name string) error { return errors.New($"no {name:q}") }
 
 func wrap(err error) error { return errors.New($"xd: {err:w}") }
 
+func wrapAgain(err error) error { return errors.New($"again: {err:w}") }
+
+func show(err error) {
+	fmt.Println($"fmt.Errorf(\"asd %s\", \"asd\"): {errors.New($"asd {err:w}")}")
+	fmt.Println($"hola {err}")
+}
+
 func main() {
 	xd := os.Args
 	fmt.Print($"as {xd}")
@@ -437,13 +485,13 @@ func main() {
 		t.Errorf("actions after it: %s", got)
 	}
 	// The editor has no fmt.Sprintf with %w, which go vet would see.
-	if got := s.hover(name, "{er|r:w}"); !strings.HasPrefix(got, "```go\nvar err error") {
+	if got := s.hover(name, "xd: {er|r:w}"); !strings.HasPrefix(got, "```go\nvar err error") {
 		t.Errorf("hover in {err:w}: %q", got)
 	}
 
 	// Nothing changes in a file with errors of syntax, nor where a type is not known.
 	s.edit(name, "fmt.Println($\"{len(xd)}\")", "fmt.Printf(\"%d\", lem(xd))")
-	s.wait(name, "x.gty:16:lem: undefined: lem")
+	s.wait(name, "x.gty:23:lem: undefined: lem")
 	if got := save(allStringsKind); len(got) > 0 {
 		t.Errorf("actions with a name that is not defined: %s", got)
 	}

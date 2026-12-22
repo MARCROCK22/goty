@@ -10,7 +10,6 @@ func TestFormat(t *testing.T) {
 		t.Run($"{n}", (t *testing.T) => {
 			got, err := Format(n)
 			if err != nil || got != want {
-				// Not Errorf: a string with values is not a format.
 				t.Error($"got {got:q} and {err}, want {want:q}")
 			}
 		})

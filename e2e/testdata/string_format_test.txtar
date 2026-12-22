@@ -1,0 +1,37 @@
+# A function that takes a format, of fmt, log or testing, gets a string with values
+# as its text. go vet, which go test runs, finds no format that is not a constant,
+# and a % in a value is not a verb.
+goty test .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func Percent(n int) string { return $"{n}%" }
+-- m_test.gty --
+package m
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func TestPercent(t *testing.T) {
+	got := Percent(100)
+	if got != "100%" {
+		t.Errorf($"got {got:q}")
+	}
+	t.Logf($"{got} done")
+	if s := fmt.Sprintf($"{got} of {got}"); s != "100% of 100%" {
+		t.Fatalf($"Sprintf: {s:q}")
+	}
+	inner := errors.New("inner")
+	if err := fmt.Errorf($"{got}: {inner:w}"); err.Error() != "100%: inner" || !errors.Is(err, inner) {
+		t.Fatalf($"Errorf: {err}")
+	}
+}
+-- match/stdout --
+^ok  	example.com/m	

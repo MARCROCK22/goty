@@ -571,7 +571,7 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 	if !ok {
 		text = strconv.Quote(value)
 	}
-	if s, ok := interpolate(info, file, src, text, args, false); ok {
+	if s, ok := interpolate(info, source, text, args, false); ok {
 		return " " + s, true
 	}
 	text = " " + source(fun.X) + ".Sprintf(" + text

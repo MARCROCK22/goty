@@ -23,8 +23,8 @@ import (
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
 	if l.mode != Editor && wraps(e) {
-		// The type checker only lets it be in a call of errors.New that becomes
-		// one of fmt.Errorf: see formatCall.
+		// The type checker only lets it be in a call of errors.New or fmt.Errorf,
+		// which is one of fmt.Errorf with the format: see formatCall.
 		l.problem(&lowerError{e.Pos(), "goty cannot translate this string with the format w here: write the call of errors.New where it is apart"})
 	}
 	args := l.stringArgs(e)
@@ -40,7 +40,13 @@ func (l *lowerer) stringArgs(e *ast.StringExpr) code {
 	}
 	values := l.values(list)
 
-	c := l.stringFormat(e)
+	return append(l.stringFormat(e), l.stringValues(e, values)...)
+}
+
+// stringValues returns the code for the values of e, each one after a comma. values
+// has the code of each one.
+func (l *lowerer) stringValues(e *ast.StringExpr, values []code) code {
+	var c code
 	for i, v := range e.Values {
 		c = append(c, gen(", ", l.offset(v.Lbrace))...)
 		c = append(c, l.source(v.Lbrace+1, v.X.Pos())...)

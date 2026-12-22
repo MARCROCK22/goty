@@ -1426,15 +1426,16 @@ func (g *generator) string(d int) string {
 		1, func() string { return `"" + (` + g.matchExpr(max(d, 1), g.string) + ")" },
 		3, func() string { return g.text(max(d, 1)) },
 		1, func() string {
-			return fmt.Sprintf("fmt.Sprint%s(%s)", pick[string](g, 1, "", 1, "ln"), g.text(max(d, 1)))
+			return fmt.Sprintf("fmt.Sprint%s(%s)", pick[string](g, 1, "", 1, "ln", 1, "f"), g.text(max(d, 1)))
 		},
 		1, func() string {
-			return fmt.Sprintf(`string(fmt.Append%s([]byte("b"), %s))`, pick[string](g, 1, "", 1, "ln"), g.text(max(d, 1)))
+			return fmt.Sprintf(`string(fmt.Append%s([]byte("b"), %s))`, pick[string](g, 1, "", 1, "ln", 1, "f"), g.text(max(d, 1)))
 		},
 	)
 }
 
-// errorText returns a string with values inside for errors.New, which can wrap errors.
+// errorText returns a string with values inside for errors.New or fmt.Errorf, which
+// can wrap errors.
 // They are not nil, which would be %!w(<nil>) in the string: see fail.
 func (g *generator) errorText(d int) string {
 	var b strings.Builder
@@ -1671,7 +1672,8 @@ func (g *generator) error(d int) string {
 		return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.leaf()) })
 	}
 	return pick[string](g, 1, "nil", 1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) }, 3, func() string { return g.ifExpr(d, g.error) },
-		1, func() string { return g.matchExpr(d, g.error) }, 1, func() string { return "errors.New(" + g.errorText(d) + ")" })
+		1, func() string { return g.matchExpr(d, g.error) },
+		1, func() string { return pick[string](g, 1, "errors.New(", 1, "fmt.Errorf(") + g.errorText(d) + ")" })
 }
 
 // lvalue returns something to assign an int to.

@@ -30,13 +30,20 @@ import (
 //	fmt.Errorf("read %s: %w", path, err)     errors.New($"read {path}: {err:w}")
 //	log.Printf("took %v", d)                 log.Print($"took {d}")
 //	t.Errorf("got %v, want %v", got, want)   t.Error($"got {got}, want {want}")
+//
+// A call whose format is a string with values already is the one without it:
+//
+//	fmt.Printf($"{name} has {n}\n")          fmt.Println($"{name} has {n}")
+//	fmt.Errorf($"read: {err:w}")             errors.New($"read: {err:w}")
 
 // A formatCall is a call that could have a string with values inside in the place
 // of its format.
 type formatCall struct {
-	call *ast.CallExpr
-	fun  *ast.SelectorExpr // its function
-	file *ast.File
+	call   *ast.CallExpr
+	fun    *ast.SelectorExpr // its function
+	file   *ast.File
+	parent ast.Node       // what has it, without the parentheses, or nil
+	match  *ast.MatchExpr // the one of parent, if that is an arm
 }
 
 // formatFuncs are the names of the functions and methods with a format that have
@@ -65,16 +72,12 @@ func findFormatCall(file *ast.File, start, end token.Pos) *formatCall {
 }
 
 // formatCalls returns the calls with a format of a file that are to be converted
-// when it is saved, by their form alone, in order: the outer ones first. Those that
-// would have a string in another one are not there, which are hard to read, but the
-// calls in them are.
+// when it is saved, by their form alone, in order: the outer ones first. Those in
+// another one are there too, also in its strings.
 func formatCalls(file *ast.File) []*formatCall {
 	var list []*formatCall
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
-		if _, isString := n.(*ast.StringExpr); isString {
-			return false
-		}
-		if c := formatCallOf(file, n, stack); c != nil && !slices.ContainsFunc(c.call.Args, func(arg ast.Expr) bool { return makesString(file, arg) }) {
+		if c := formatCallOf(file, n, stack); c != nil {
 			list = append(list, c)
 		}
 		return true
@@ -82,23 +85,15 @@ func formatCalls(file *ast.File) []*formatCall {
 	return list
 }
 
-// makesString reports whether there is a string with values in an expression, or a
-// call that could be one.
-func makesString(file *ast.File, x ast.Expr) (makes bool) {
-	ast.PreorderStack(x, nil, func(n ast.Node, stack []ast.Node) bool {
-		_, isString := n.(*ast.StringExpr)
-		makes = makes || isString || formatCallOf(file, n, stack) != nil
-		return !makes
-	})
-	return makes
-}
-
 // formatCallOf returns n, which is in stack, as a call with a format, or nil if it
 // does not have the form of one.
 func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 	call, ok := n.(*ast.CallExpr)
-	if !ok || len(call.Args) < 2 || call.Ellipsis.IsValid() || call.Names != nil {
+	if !ok || len(call.Args) == 0 || call.Ellipsis.IsValid() || call.Names != nil {
 		return nil
+	}
+	if _, isString := call.Args[0].(*ast.StringExpr); len(call.Args) == 1 && !isString {
+		return nil // nothing to put in the format
 	}
 	fun, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || !formatFuncs[fun.Sel.Name] {
@@ -108,8 +103,12 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 	for around > 0 && isParen(stack[around]) {
 		around--
 	}
+	c := &formatCall{call: call, fun: fun, file: file}
 	if around >= 0 {
-		switch stack[around].(type) {
+		c.parent = stack[around]
+		switch c.parent.(type) {
+		case *ast.Arm:
+			c.match, _ = stack[around-1].(*ast.MatchExpr)
 		case *ast.GoStmt, *ast.DeferStmt:
 			return nil // the values would get their format before
 		case *ast.ExprStmt:
@@ -118,7 +117,7 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 			}
 		}
 	}
-	return &formatCall{call, fun, file}
+	return c
 }
 
 func isParen(n ast.Node) bool {
@@ -132,7 +131,24 @@ func (c *formatCall) title() string {
 	if x, ok := c.fun.X.(*ast.Ident); ok {
 		name = x.Name + "." + name
 	}
+	if c.takesText() {
+		return "Convert " + name + " to the function without a format"
+	}
 	return "Convert " + name + ` to $"..."`
+}
+
+// takesText reports whether the format of the call is a string with values, by its
+// form alone.
+func (c *formatCall) takesText() bool {
+	format := 0
+	if name := c.fun.Sel.Name; name == "Fprintf" || name == "Appendf" {
+		format = 1
+	}
+	if format >= len(c.call.Args) {
+		return false
+	}
+	_, ok := c.call.Args[format].(*ast.StringExpr)
+	return ok
 }
 
 // convert returns the edits that put a string with values inside in the place of
@@ -142,18 +158,21 @@ func (c *formatCall) convert(file *token.File, src []byte, t *transpile.Types) [
 }
 
 // convertFormats returns the edits of all the calls in list, which are of a file and
-// in order, that can be converted. A call in another one stays if that one is.
+// in order, that can be converted. A call in another one is converted first, and
+// that one has its code then.
 func convertFormats(list []*formatCall, file *token.File, src []byte, t *transpile.Types) []offsetEdit {
-	var edits []offsetEdit
+	var edits []offsetEdit // in order, and those of the calls in another one too
 	var imports stringImports
-	end := token.NoPos
-	for _, c := range list {
-		if c.call.Pos() < end {
+	for _, c := range slices.Backward(list) {
+		e := c.edits(file, src, edits, t, &imports)
+		if e == nil {
 			continue
 		}
-		if e := c.edits(file, src, t, &imports); e != nil {
-			edits, end = append(edits, e...), c.call.End()
-		}
+		edits = slices.DeleteFunc(edits, func(in offsetEdit) bool {
+			return slices.ContainsFunc(e, func(out offsetEdit) bool { return out.start <= in.start && in.end <= out.end })
+		})
+		edits = append(edits, e...)
+		slices.SortFunc(edits, func(a, b offsetEdit) int { return cmp.Compare(a.start, b.start) })
 	}
 	if edits == nil {
 		return nil
@@ -166,8 +185,10 @@ func convertFormats(list []*formatCall, file *token.File, src []byte, t *transpi
 }
 
 // edits returns the edits of the call, without those of the imports, which it adds
-// to imports, or nil if it cannot be converted.
-func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imports *stringImports) []offsetEdit {
+// to imports, or nil if it cannot be converted. inner has those of the calls in it,
+// whose code it takes.
+func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *transpile.Types, imports *stringImports) []offsetEdit {
+	source := func(n ast.Node) string { return edited(src, inner, file.Offset(n.Pos()), file.Offset(n.End())) }
 	f, ok := t.Info.Uses[c.fun.Sel].(*types.Func)
 	if !ok || f.Pkg() == nil {
 		return nil
@@ -188,12 +209,19 @@ func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imp
 		return nil
 	}
 
-	first := f.Signature().Params().Len() - 2 // the format
-	if first < 0 || len(c.call.Args) < first+2 {
+	if inFmt && name == "Sprint" && (c.isFormat(t) || c.isUnused(t.Info)) {
 		return nil
 	}
+
+	first := f.Signature().Params().Len() - 2 // the format
+	if first < 0 || len(c.call.Args) < first+1 {
+		return nil
+	}
+	if s, ok := c.call.Args[first].(*ast.StringExpr); ok {
+		return c.textEdits(file, src, source, t, imports, s, name, inFmt, f.Pkg().Path() == "testing")
+	}
 	format, ok := c.call.Args[first].(*ast.BasicLit)
-	if !ok {
+	if !ok || len(c.call.Args) < first+2 {
 		return nil
 	}
 	literal := format.Value
@@ -207,30 +235,12 @@ func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imp
 	case inFmt && name != "Sprint" && name != "Error" && ok && literal[0] == '"' && !strings.HasSuffix(line, `\n"`):
 		literal, name = line, name+"ln"
 	}
-	text, ok := interpolate(t.Info, file, src, literal, c.call.Args[first+1:], inFmt && name == "Error")
+	text, ok := interpolate(t.Info, source, literal, c.call.Args[first+1:], inFmt && name == "Error")
 	if !ok {
 		return nil
 	}
-
-	start, end := file.Offset(c.call.Pos()), file.Offset(c.call.End())
 	if inFmt && (name == "Sprint" || name == "Error") {
-		edit := offsetEdit{start, end, text}
-		if hasComment(src[start:end]) {
-			return nil
-		}
-		pkg, isIdent := c.fun.X.(*ast.Ident)
-		if name == "Error" {
-			errors, has, ok := c.errorsPackage(t)
-			if !ok || !isIdent {
-				return nil
-			}
-			imports.addErrors = imports.addErrors || !has
-			edit.text = errors + ".New(" + text + ")"
-		}
-		if isIdent {
-			imports.unused = append(imports.unused, pkg)
-		}
-		return []offsetEdit{edit}
+		return c.callEdit(file, src, t, imports, text, name)
 	}
 
 	// What there is before the format stays as it is.
@@ -243,6 +253,129 @@ func (c *formatCall) edits(file *token.File, src []byte, t *transpile.Types, imp
 	}
 	sel := offsetEdit{file.Offset(c.fun.Sel.Pos()), file.Offset(c.fun.Sel.End()), name}
 	return []offsetEdit{sel, {from, to, text}}
+}
+
+// isFormat reports whether the call is the format of another one that has no values,
+// as in fmt.Printf(fmt.Sprintf("%s\n", s)). A % in what it makes is of a verb there, and
+// it would not be in a string with values.
+func (c *formatCall) isFormat(t *transpile.Types) bool {
+	outer, ok := c.parent.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	args := len(outer.Args)
+	var name *ast.Ident
+	switch fun := ast.Unparen(outer.Fun).(type) {
+	case *ast.Ident:
+		name = fun
+	case *ast.SelectorExpr:
+		name = fun.Sel
+		if sel := t.Info.Selections[fun]; sel != nil && sel.Kind() == types.MethodExpr {
+			args-- // the receiver
+		}
+	default:
+		return false
+	}
+	f, ok := t.Info.Uses[name].(*types.Func)
+	if !ok || f.Pkg() == nil || !formatFuncs[f.Name()] {
+		return false
+	}
+	switch f.Pkg().Path() {
+	case "fmt", "log", "testing":
+		return args == f.Signature().Params().Len()-1
+	}
+	return false
+}
+
+// isUnused reports whether nothing uses what the call returns, in an arm of a match
+// that is a statement, or in a lambda without results: a string cannot be there.
+func (c *formatCall) isUnused(info *types.Info) bool {
+	switch n := c.parent.(type) {
+	case *ast.Arm:
+		return info.Matches[c.match]
+	case *ast.LambdaExpr:
+		sig := signature(info, n)
+		return sig != nil && sig.Results().Len() == 0
+	}
+	return false
+}
+
+// callEdit returns the edit that puts text in the place of the call, a string with
+// values, or errors.New with it in that of fmt.Errorf.
+func (c *formatCall) callEdit(file *token.File, src []byte, t *transpile.Types, imports *stringImports, text, name string) []offsetEdit {
+	start, end := file.Offset(c.call.Pos()), file.Offset(c.call.End())
+	edit := offsetEdit{start, end, text}
+	if hasComment(src[start:end]) {
+		return nil
+	}
+	pkg, isIdent := c.fun.X.(*ast.Ident)
+	if name == "Error" {
+		errors, has, ok := c.errorsPackage(t)
+		if !ok || !isIdent {
+			return nil
+		}
+		imports.addErrors = imports.addErrors || !has
+		edit.text = errors + ".New(" + text + ")"
+	}
+	if isIdent {
+		imports.unused = append(imports.unused, pkg)
+	}
+	return []offsetEdit{edit}
+}
+
+// textEdits returns the edits of a call whose format is s, the last argument, which
+// becomes one of the function without a format, as those of edits. name is that of
+// the function.
+func (c *formatCall) textEdits(file *token.File, src []byte, source func(ast.Node) string, t *transpile.Types, imports *stringImports,
+	s *ast.StringExpr, name string, inFmt, inTesting bool) []offsetEdit {
+	if c.call.Args[len(c.call.Args)-1] != s {
+		return nil
+	}
+	if slices.ContainsFunc(s.Values, func(v *ast.StringValue) bool { return v.Format == "w" }) && !(inFmt && name == "Error") {
+		return nil // the type checker says so
+	}
+
+	// The text after the last value, as a literal.
+	text := source(s)
+	tail := text[1:] // after the $
+	if n := len(s.Values); n > 0 {
+		end := file.Offset(s.Values[n-1].Rbrace) + 1 - file.Offset(s.Pos())
+		tail = s.Text[:2][1:] + text[len(text)-(len(s.Text)-end):]
+	}
+	head := text[:len(text)-len(tail)+1]
+	switch line, endsLine, ok := cutNewline(tail); {
+	case inTesting && endsLine:
+		// Error adds a line break always, and Errorf if there is none.
+		if !ok {
+			return nil
+		}
+		tail = line
+	case inFmt && name != "Sprint" && name != "Error" && ok && tail[0] == '"' && !strings.HasSuffix(line, `\n"`):
+		tail, name = line, name+"ln"
+	}
+	text = head + tail[1:]
+
+	if inFmt && (name == "Sprint" || name == "Error") {
+		return c.callEdit(file, src, t, imports, text, name)
+	}
+	sel := offsetEdit{file.Offset(c.fun.Sel.Pos()), file.Offset(c.fun.Sel.End()), name}
+	return []offsetEdit{sel, {file.Offset(s.Pos()), file.Offset(s.End()), text}}
+}
+
+// edited returns the code of src from start to end, with the edits in it, which are
+// in order.
+func edited(src []byte, edits []offsetEdit, start, end int) string {
+	var b strings.Builder
+	from := start
+	for _, e := range edits {
+		if start <= e.start && e.end <= end {
+			b.Write(src[from:e.start])
+			b.WriteString(e.text)
+			from = e.end
+		}
+	}
+	b.Write(src[from:end])
+	return b.String()
 }
 
 // errorsPackage returns the name that package errors has at the call, and whether the
@@ -331,10 +464,10 @@ var doubleBraces = strings.NewReplacer("{", "{{", "}", "}}")
 
 // interpolate returns the source code of a string with the arguments inside that
 // is the same as what package fmt makes with them and the format in the literal.
-// ok is false if there is none, or it would not be in a line. If wrap is set, the
-// string is for errors.New, which can have errors with the format w, as those of
-// %w for fmt.Errorf.
-func interpolate(info *types.Info, file *token.File, src []byte, literal string, args []ast.Expr, wrap bool) (text string, ok bool) {
+// source gives the code of an argument. ok is false if there is none, or it would
+// not be in a line. If wrap is set, the string is for errors.New, which can have
+// errors with the format w, as those of %w for fmt.Errorf.
+func interpolate(info *types.Info, source func(ast.Node) string, literal string, args []ast.Expr, wrap bool) (text string, ok bool) {
 	format, err := strconv.Unquote(literal)
 	if err != nil || strings.Count(format, "%") != strings.Count(literal, "%") {
 		return "", false // a % is written in another way
@@ -363,7 +496,7 @@ func interpolate(info *types.Info, file *token.File, src []byte, literal string,
 		if _, isTuple := t.(*types.Tuple); t == nil || isTuple || wraps && !types.AssignableTo(t, universeError) {
 			return "", false
 		}
-		value := string(src[file.Offset(arg.Pos()):file.Offset(arg.End())])
+		value := source(arg)
 		if strings.Contains(value, "\n") {
 			return "", false
 		}
