@@ -896,8 +896,8 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.MatchExpr: // goty:
 		p.matchExpr(x)
 
-	case *ast.StringExpr: // goty: it stays as it is, also the values in it
-		p.print(withoutCR(x))
+	case *ast.StringExpr: // goty:
+		p.print(x)
 
 	case *ast.TryExpr: // goty:
 		p.expr1(x.X, token.HighestPrec, depth)

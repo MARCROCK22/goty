@@ -688,16 +688,72 @@ func withoutCR(x *ast.StringExpr) string {
 	return b.String()
 }
 
+// blockWithIndent returns the source of b, the block of x, for all its lines to begin with n tabs
+// in the place of the indentation that is not in its text, which stays the same. The code of a
+// value moves with the text.
+func blockWithIndent(x ast.Expr, b *ast.Block, n int) string {
+	tabs := strings.Repeat("\t", n)
+	var out strings.Builder
+	out.WriteString(b.Source[:strings.IndexByte(b.Source, '"')] + "\"\"\"\n")
+	for i, line := range b.Lines {
+		end := b.Close
+		if i+1 < len(b.Lines) {
+			end = b.Lines[i+1].Start
+		}
+		if line.Text < b.Close && strings.Trim(b.Source[line.Text:end], "\r\n") == "" {
+			out.WriteByte('\n')
+			continue
+		}
+		out.WriteString(tabs)
+		for off := line.Text; off < end; off++ {
+			c := b.Source[off]
+			if c == '\r' && !inInterpreted(x, x.Pos()+token.Pos(off)) {
+				continue
+			}
+			out.WriteByte(c)
+			if next := off + 1; c == '\n' && next < end && strings.HasPrefix(b.Source[next:], b.Indent) && !staysInValue(x, b, x.Pos()+token.Pos(next)) {
+				out.WriteString(tabs)
+				off += len(b.Indent)
+			}
+		}
+	}
+	return out.String() + b.Source[b.Close:]
+}
+
+// staysInValue reports whether the line that begins at pos, in a value of x, cannot move with
+// the block b of x: it is the text of another literal, which would change.
+func staysInValue(x ast.Expr, b *ast.Block, pos token.Pos) (stays bool) {
+	ast.Inspect(x, func(n ast.Node) bool {
+		if n == nil || pos < n.Pos() || n.End() <= pos {
+			return false
+		}
+		moves := func(other *ast.Block) bool { return other != nil && strings.HasPrefix(other.Indent, b.Indent) }
+		switch n := n.(type) {
+		case *ast.BasicLit:
+			stays = !moves(n.Block)
+		case *ast.StringExpr:
+			stays = !moves(n.Block)
+			for _, v := range n.Values {
+				if v.Lbrace < pos && pos <= v.Rbrace {
+					stays = false
+				}
+			}
+		}
+		return true
+	})
+	return stays
+}
+
 // inInterpreted reports whether the innermost literal around pos, in x, is not
 // between back quotes.
-func inInterpreted(x *ast.StringExpr, pos token.Pos) (is bool) {
+func inInterpreted(x ast.Expr, pos token.Pos) (is bool) {
 	ast.Inspect(x, func(n ast.Node) bool {
 		if n == nil || pos < n.Pos() || n.End() <= pos {
 			return false
 		}
 		switch n := n.(type) {
 		case *ast.BasicLit:
-			is = n.Value[0] != '`'
+			is = n.Value[0] != '`' && n.Block == nil
 		case *ast.StringExpr:
 			is = !n.IsRaw()
 		}

@@ -327,6 +327,7 @@ type (
 		ValueEnd token.Pos   // position immediately after the literal
 		Kind     token.Token // token.INT, token.FLOAT, token.IMAG, token.CHAR, or token.STRING
 		Value    string      // literal string; e.g. 42, 0x7f, 3.14, 1e-9, 2.4i, 'a', '\x7f', "foo" or `\m\n\o`
+		Block    *Block      // goty: for a STRING between """, what it is in the source; its Value is between single quotes
 	}
 
 	// A FuncLit node represents a function literal.

@@ -46,6 +46,7 @@ type Scanner struct {
 	isGo       bool   // goty: the source is that of a .go file, where goty's keywords are names
 	value      *value // goty: the one that the scanner is in, or nil
 	opensValue bool   // goty: see OpensValue
+	lastQuotes int    // goty: where the last """ of the source begins, plus one, or 0 if it is not known yet
 
 	endPosValid bool
 	endPos      token.Pos // overrides the offset as the default end position
@@ -892,6 +893,10 @@ scanAgain:
 		case '"':
 			insertSemi = true
 			tok = token.STRING
+			if !s.isGo && s.atQuotes(2) { // goty:
+				lit = s.scanBlock(s.file.Offset(pos))
+				break
+			}
 			lit = s.scanString()
 		case '\'':
 			insertSemi = true
@@ -1026,10 +1031,14 @@ scanAgain:
 			tok = token.ILLEGAL
 			lit = string(ch)
 		case '$': // goty:
-			if raw := s.ch == '`'; raw || s.ch == '"' {
-				s.next()
+			if s.ch == '`' || s.ch == '"' {
+				quotes := string(s.ch)
+				if s.atQuotes(3) {
+					quotes = blockQuotes
+				}
+				s.skip(len(quotes))
 				tok = token.ILLEGAL
-				lit, insertSemi = s.scanText(s.file.Offset(pos), raw)
+				lit, insertSemi = s.scanText(s.file.Offset(pos), quotes)
 				break
 			}
 			fallthrough
@@ -1051,7 +1060,7 @@ scanAgain:
 	}
 	if s.value != nil { // goty:
 		s.inValue(tok)
-		insertSemi = insertSemi && (s.value.depth > 0 || s.value.raw) // see breaksValue
+		insertSemi = insertSemi && (s.value.depth > 0 || s.value.lines()) // see breaksValue
 	}
 	if s.mode&dontInsertSemis == 0 {
 		s.insertSemi = insertSemi

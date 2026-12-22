@@ -100,6 +100,8 @@ type lowerer struct {
 	usePlaces map[*ast.UseStmt]usePlace // where the lists of statements with one are: see useBlock
 	unlabeled map[string]bool           // the labels of statements that become others without one: see withLabel
 	uses      []ast.Expr                // the variants of enums, in the order of the source
+	literals  []*ast.BasicLit           // those between """, in the same order
+	isOperand map[*ast.BasicLit]bool    // those of an index or a slice expression
 	defaults  defaults
 	// implementing are the types and enums with the attribute implements in a declaration.
 	implementing map[ast.Decl][]implementing
@@ -193,6 +195,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		unlabeled: make(map[string]bool),
 		usePlaces: make(map[*ast.UseStmt]usePlace),
 		bare:      make(map[ast.Expr]bool),
+		isOperand: make(map[*ast.BasicLit]bool),
 		stdNames:  make(map[string]string),
 
 		testNames:   make(map[*types.Var]string),
@@ -220,7 +223,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 	}
 	l.out = new(code)
 	pos := l.File.Pos(f.skipFor(mode))
-	if len(l.changes) == 0 && len(l.uses) == 0 && !l.hasDefaults() { // a Go file
+	if len(l.changes) == 0 && len(l.uses) == 0 && len(l.literals) == 0 && !l.hasDefaults() { // a Go file
 		l.copy(pos, l.File.Pos(l.File.Size()))
 		return *l.out, l, nil
 	}
@@ -287,7 +290,8 @@ func (l *lowerer) lacks(pos token.Pos, c byte) bool {
 }
 
 // source returns the code from from to to as it is in the source, but for the
-// variants of enums, the default values of parameters and the names of arguments.
+// variants of enums, the default values of parameters, the names of arguments and the literals
+// between """.
 func (l *lowerer) source(from, to token.Pos) code {
 	var c code
 	for from < to && from.IsValid() {
@@ -317,6 +321,12 @@ func (l *lowerer) source(from, to token.Pos) code {
 			if e := l.uses[i]; e.End() <= to {
 				next, end = e.Pos(), e.End()
 				write = func() code { return l.variant(e, l.values(variantData(e))) }
+			}
+		}
+		for i := sort.Search(len(l.literals), func(i int) bool { return l.literals[i].Pos() >= from }); i < len(l.literals) && l.literals[i].Pos() < next; i++ {
+			if e := l.literals[i]; e.End() <= to {
+				next, end = e.Pos(), e.End()
+				write = func() code { return l.blockLiteral(e) }
 			}
 		}
 		if end <= from || end < next { // the syntax of a broken file can be out of its place
@@ -593,6 +603,8 @@ func (l *lowerer) inspect() {
 			if n.Else != nil {
 				l.addElse(n.Cond, n.Else)
 			}
+		case *ast.BasicLit:
+			l.inspectBlock(stack, n)
 		case *ast.StringExpr:
 			l.needTypes()
 			l.mark(stack)

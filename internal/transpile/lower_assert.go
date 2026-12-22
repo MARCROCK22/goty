@@ -1106,10 +1106,13 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 	start := l.offset(e.Pos())
 	text := string(l.Src[start:l.offset(e.End())])
 	withValues := make(map[int]*ast.StringExpr) // by where they begin in text
+	blocks := make(map[int]*ast.BasicLit)       // the literals between """
 	ast.Inspect(e, func(n ast.Node) bool {
 		x, ok := n.(*ast.StringExpr)
 		if ok {
 			withValues[l.offset(x.Pos())-start] = x
+		} else if x, ok := n.(*ast.BasicLit); ok && x.Block != nil {
+			blocks[l.offset(x.Pos())-start] = x
 		}
 		return !ok
 	})
@@ -1134,6 +1137,8 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 		token := ""
 		if x := withValues[i]; x != nil { // the values can have strings inside
 			token, n = l.stringInLine(x), l.offset(x.End())-l.offset(x.Pos())
+		} else if x := blocks[i]; x != nil {
+			token, n = x.Value, l.offset(x.End())-l.offset(x.Pos())
 		} else if c == '`' || c == '"' || c == '\'' {
 			for rest[n] != c {
 				if rest[n] == '\\' && c != '`' {
@@ -1181,6 +1186,23 @@ func (l *lowerer) oneLine(e ast.Expr) string {
 // stringInLine is oneLine for x: only the code of its values changes.
 func (l *lowerer) stringInLine(x *ast.StringExpr) string {
 	var line strings.Builder
+	if x.Block != nil { // its lines are those of a text
+		line.WriteString(`$"`)
+		for i := range len(x.Values) + 1 {
+			text := strconv.Quote(x.TextBefore(i))
+			line.WriteString(strings.NewReplacer("{", "{{", "}", "}}").Replace(text[1 : len(text)-1]))
+			if i == len(x.Values) {
+				break
+			}
+			v := x.Values[i]
+			line.WriteString("{" + l.oneLine(v.X))
+			if v.Colon.IsValid() {
+				line.WriteString(":" + v.Format)
+			}
+			line.WriteByte('}')
+		}
+		return line.String() + `"`
+	}
 	from := l.offset(x.Pos())
 	for _, v := range x.Values {
 		line.Write(l.Src[from : l.offset(v.Lbrace)+1])

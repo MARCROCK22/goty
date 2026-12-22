@@ -2169,13 +2169,43 @@ func (p *parser) foundInString() string {
 
 // parseString parses a string with values inside:
 //
-//	String = "$" ( '"' { text | Value } '"' | "`" { text | Value } "`" )
+//	String = "$" ( '"' { text | Value } '"' | "`" { text | Value } "`" | `"""` { text | Value } `"""` )
 //	Value  = "{" Expression [ ":" format ] "}"
 func (p *parser) parseString() *ast.StringExpr { return p.parseText(false) }
 
+// isBlock reports whether the current token is a literal between """.
+func (p *parser) isBlock() bool { return p.tok == token.STRING && strings.HasPrefix(p.lit, `"""`) }
+
+// parseBlock completes x, the literal of the current token, if it is between """.
+func (p *parser) parseBlock(x *ast.BasicLit) {
+	if p.isBlock() {
+		x.Block = p.newBlock(x.ValuePos, x.Value, nil)
+		x.Value = strconv.Quote(x.Block.Text())
+	}
+}
+
+// newBlock returns the block of the literal text at pos, and reports what is wrong in it. See
+// [ast.NewBlock].
+func (p *parser) newBlock(pos token.Pos, text string, values [][2]int) *ast.Block {
+	b, errs := ast.NewBlock(text, values)
+	for _, err := range errs {
+		p.error(pos+token.Pos(err.Offset), err.Msg)
+	}
+	return b
+}
+
+// checkNoBlock reports the literal of the current token if it is between """, where what, which
+// is also for the tools of Go, cannot be so.
+func (p *parser) checkNoBlock(what string) {
+	if p.isBlock() {
+		p.error(p.pos, what+` cannot be between """`)
+		p.lit = strconv.Quote(strings.Trim(p.lit, `"`)) // it would not be a literal of Go
+	}
+}
+
 // parseTextPattern parses the pattern for a text, a string whose values are variables:
 //
-//	Text     = "$" ( '"' { text | "{" TextPart "}" } '"' | "`" { text | "{" TextPart "}" } "`" )
+//	Text     = "$" ( '"' { text | "{" TextPart "}" } '"' | ... ) // with the same quotes as String
 //	TextPart = identifier [ Type ]
 func (p *parser) parseTextPattern() *ast.StringExpr { return p.parseText(true) }
 
@@ -2218,6 +2248,13 @@ func (p *parser) parseText(pattern bool) *ast.StringExpr {
 		p.text = string(p.src) // once, as a string can have many others in it
 	}
 	x.Text = p.text[p.file.Offset(x.Dollar):p.file.Offset(end)]
+	if strings.HasPrefix(x.Text, `$"""`) {
+		values := make([][2]int, len(x.Values))
+		for i, v := range x.Values {
+			values[i] = [2]int{int(v.Lbrace - x.Dollar), int(max(v.Rbrace, v.X.End()) - x.Dollar)}
+		}
+		x.Block = p.newBlock(x.Dollar, x.Text, values)
+	}
 	p.next()
 	return x
 }
