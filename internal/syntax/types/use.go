@@ -50,8 +50,8 @@ func (check *Checker) useStmt(s *ast.UseStmt, body bool) {
 	if !ok {
 		return
 	}
-	if returns && !check.returnsError() {
-		check.errorf(id, InvalidCall, "the error of closing %s would be lost: use needs a function whose last result is error", id.Name)
+	if returns {
+		check.canReturnClose(id)
 	}
 	if check.closed == nil {
 		check.closed = make(map[*Var]bool)
@@ -88,23 +88,32 @@ func (check *Checker) closer(id *ast.Ident, T Type) (returns, ok bool) {
 	return n == 1, true
 }
 
-// returnsError reports whether the function around returns an error, or it is not known.
-func (check *Checker) returnsError() bool {
-	if check.sig == nil {
-		return false
-	}
+// canReturnClose reports an error if the function around cannot return that of closing the
+// variable that id declares.
+func (check *Checker) canReturnClose(id *ast.Ident) {
 	if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
-		return r.quiet
+		if !r.quiet {
+			check.errorf(id, InvalidCall, "cannot return the error of closing %s from a lambda that nothing gives a type: assign it to a variable declared with one", id.Name)
+		}
+		return
 	}
-	n := check.sig.results.Len()
-	return n > 0 && isError(check.sig.results.vars[n-1].typ)
+	if check.sig != nil {
+		if n := check.sig.results.Len(); n > 0 && isError(check.sig.results.vars[n-1].typ) {
+			return
+		}
+	}
+	check.errorf(id, InvalidCall, "the error of closing %s would be lost: use needs a function whose last result is error", id.Name)
 }
 
 // inUse reports an error if there is a variable of a use before what is at at, in an inner
 // block of the function: what is a deferred call or a recover.
 func (check *Checker) inUse(at positioner, what string) {
-	if check.using != nil {
-		check.errorf(at, InvalidDefer, "%s cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function", what)
+	if s := check.using; s != nil {
+		where := "after"
+		if at.Pos() < s.End() {
+			where = "in"
+		}
+		check.errorf(at, InvalidDefer, "%s cannot be %s a use in a block that is not the body of the function: do it before, or put the block in another function", what, where)
 	}
 }
 
@@ -127,6 +136,51 @@ func (check *Checker) jumpsBack(b *block, s *ast.BranchStmt, target *ast.Labeled
 				check.softErrorf(s.Label, JumpOverDecl, "goto %s jumps back over the use at line %d: put what is after the label in a block", s.Label.Name, check.fset.Position(b.use.Use).Line)
 			}
 			return
+		}
+	}
+}
+
+// recordConverted has convertsVar look at the value that id, a variable from before, gets
+// from a :=.
+func (check *Checker) recordConverted(id *ast.Ident, v *Var) {
+	if check.Converted == nil {
+		return
+	}
+	if check.redeclared == nil {
+		check.redeclared = make(map[*Var]*ast.Ident)
+	}
+	check.redeclared[v] = id
+}
+
+// convertsVar records whether a new variable with the value x would not have the type of v, if a
+// := gives x to v.
+func (check *Checker) convertsVar(v *Var, x *operand) {
+	id := check.redeclared[v]
+	if id == nil {
+		return
+	}
+	delete(check.redeclared, v)
+	if !x.isValid() || !isValid(x.typ()) || !Identical(Default(x.typ()), v.typ) || isGenericFunc(check, x.expr) {
+		check.Converted[id] = true
+	}
+}
+
+// isGenericFunc reports whether e is a generic function, whose type arguments can be those of
+// the variable that gets it.
+func isGenericFunc(check *Checker, e ast.Expr) bool {
+	for {
+		switch x := ast.Unparen(e).(type) {
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.IndexListExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.Sel
+		case *ast.Ident:
+			f, _ := check.Uses[x].(*Func)
+			return f != nil && f.Signature().TypeParams().Len() > 0
+		default:
+			return false
 		}
 	}
 }

@@ -368,3 +368,93 @@ func values[T interface{ Close() }](list []Value, v T) {
 	use b := v
 	see(&b)
 }
+
+// A new variable would be of another type.
+func types(names []string) error {
+	for _, name := range names {
+		var x any = name
+		see(x)
+		use f := open(name)?
+		x, n := 1, f.Size()
+		see(x, n)
+	}
+	for _, name := range names {
+		var err error
+		n := 1
+		see(err, n)
+		use f := open(name)?
+		n, x := 2, 3
+		y, err := two()
+		see(n, x, y, err)
+	}
+	return nil
+}
+
+// A label that only the function literal of a block goes to is not in the code.
+func labels(names []string, n int) error {
+outer: // of the names
+	for _, name := range names {
+		use f := open(name)?
+		for {
+			if f.Size() > 1 {
+				continue outer
+			}
+		}
+	}
+sw:
+	switch {
+	case n > 1:
+		use f := open("a")?
+		for {
+			if f.Size() > 1 {
+				break sw
+			}
+		}
+	}
+	switch n {
+	case 1:
+		use f := open("b")?
+		match f.Size() {
+			1 => {
+				if n == 1 {
+					break
+				}
+			},
+			_ => {},
+		}
+	}
+both:
+	for _, name := range names {
+		if name == "" {
+			continue both
+		}
+		use f := open(name)?
+		for {
+			if f.Size() > 1 {
+				continue both
+			}
+		}
+	}
+loop:
+	for _, name := range names {
+		switch {
+		case name == "":
+			use f := open(name)?
+			if f.Size() > 1 {
+				continue loop
+			}
+			break
+		}
+		use g := open(name)?
+		func() {
+		loop:
+			for {
+				break loop
+			}
+		}()
+		for {
+			continue loop
+		}
+	}
+	return nil
+}

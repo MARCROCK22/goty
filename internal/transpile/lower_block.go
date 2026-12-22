@@ -226,7 +226,9 @@ func (m *matcher) callBlock(a *matchArm) {
 				l.gen(" }", body.End())
 				return
 			}
-			l.block(body)
+			l.copy(body.Lbrace, body.Lbrace+1)
+			l.markHelper(body.Lbrace + 1)
+			l.blockEnd(body)
 		})
 		l.gen("()", body.End())
 	})

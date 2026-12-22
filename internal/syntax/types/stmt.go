@@ -126,9 +126,11 @@ func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
 		}
 		if s, ok := s.(*ast.UseStmt); ok { // goty:
 			body := ctxt&isBody != 0
+			if !body {
+				check.using = s // the translation has its value in the function too
+			}
 			check.useStmt(s, body)
 			if !body {
-				check.using = s
 				defer func() {
 					if check.Terminating != nil && check.isTerminatingList(list[i:], "") {
 						check.Terminating[s] = true

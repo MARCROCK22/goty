@@ -687,3 +687,161 @@ func values[T interface{ Close() }](list []Value, v T) {
 	defer func() { b.Close() }()
 	see(&b)
 }
+
+// A new variable would be of another type.
+func types(names []string) error {
+	for _, name := range names {
+		if err1 := func() (err1 error) {
+			var x any = name
+			see(x)
+			f, err1 := open(name)
+			if err1 != nil {
+				return err1
+			}
+			defer func() { err1 = cmp.Or(err1, f.Close()) }()
+			x, n := 1, f.Size()
+			see(x, n)
+			return nil
+		}(); err1 != nil {
+			return err1
+		}
+	}
+	for _, name := range names {
+		var err error
+		n := 1
+		see(err, n)
+		if err1 := func() (err1 error) {
+			f, err1 := open(name)
+			if err1 != nil {
+				return err1
+			}
+			defer func() { err1 = cmp.Or(err1, f.Close()) }()
+			n, x := 2, 3
+			y, err := two()
+			see(n, x, y, err)
+			return nil
+		}(); err1 != nil {
+			return err1
+		}
+	}
+	return nil
+}
+
+// A label that only the function literal of a block goes to is not in the code.
+func labels(names []string, n int) error {
+	// of the names
+	for _, name := range names {
+		if err := func() (err error) {
+			f, err := open(name)
+			if err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(err, f.Close()) }()
+			for {
+				if f.Size() > 1 {
+					return nil
+				}
+			}
+		}(); err != nil {
+			return err
+		}
+	}
+
+	switch {
+	case n > 1:
+		if err := func() (err error) {
+			f, err := open("a")
+			if err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(err, f.Close()) }()
+			for {
+				if f.Size() > 1 {
+					return nil
+				}
+			}
+		}(); err != nil {
+			return err
+		}
+	}
+	switch n {
+	case 1:
+		if err := func() (err error) {
+			f, err := open("b")
+			if err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(err, f.Close()) }()
+			switch f.Size() {
+			case 1:
+				if n == 1 {
+					return nil
+				}
+			default:
+			}
+			return nil
+		}(); err != nil {
+			return err
+		}
+	}
+both:
+	for _, name := range names {
+		if name == "" {
+			continue both
+		}
+		if err := func() (err error) {
+			f, err := open(name)
+			if err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(err, f.Close()) }()
+			for {
+				if f.Size() > 1 {
+					return nil
+				}
+			}
+		}(); err != nil {
+			return err
+		}
+	}
+loop:
+	for _, name := range names {
+		switch {
+		case name == "":
+			if tmp2, err := func() (_ bool, err error) {
+				f, err := open(name)
+				if err != nil {
+					return false, err
+				}
+				defer func() { err = cmp.Or(err, f.Close()) }()
+				if f.Size() > 1 {
+					return true, nil
+				}
+				return false, nil
+			}(); err != nil {
+				return err
+			} else if tmp2 {
+				continue loop
+			}
+		}
+		if err := func() (err error) {
+			g, err := open(name)
+			if err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(err, g.Close()) }()
+			func() {
+			loop:
+				for {
+					break loop
+				}
+			}()
+			for {
+				return nil
+			}
+		}(); err != nil {
+			return err
+		}
+	}
+	return nil
+}

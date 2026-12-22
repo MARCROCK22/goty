@@ -1,0 +1,113 @@
+# Labels that only what is in a block closed by use goes to: Go wants no label that nothing uses.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import "fmt"
+
+enum Color int { Red, Green }
+
+type lock string
+
+func (l lock) Close() { fmt.Println("  close", string(l)) }
+
+func matches(n int, c Color) {
+	switch n {
+	case 1:
+		use l := lock("match")
+		match c {
+			Color.Red => { if n == 1 { break } },
+			Color.Green => { fmt.Println("green") },
+		}
+		fmt.Println("  after the match")
+	}
+}
+
+func switches(n int, xs []int) (sum int) {
+sw:
+	switch {
+	case n > 0:
+		use l := lock("switch")
+		for _, x := range xs {
+			if x > 2 { break sw }
+			sum += x
+		}
+		sum += 100
+	}
+	return sum
+}
+
+func selects(c chan int) (n int) {
+sel:
+	select {
+	case x := <-c:
+		use l := lock("select")
+		for {
+			if x > 0 { break sel }
+			x++
+			n++
+		}
+	}
+	return n
+}
+
+// The label is for a goto too.
+func again() (i int) {
+again:
+	for i < 3 {
+		use l := lock(fmt.Sprint("again ", i))
+		i++
+		func() {
+		again:
+			for { break again }
+		}()
+		if i == 2 { continue again }
+	}
+	if i < 5 {
+		i = 6
+		goto again
+	}
+	return i
+}
+
+func main() {
+outer:
+	for i := range 3 {
+		use l := lock(fmt.Sprint(i))
+		for j := range 3 {
+			if j == i { continue outer }
+			fmt.Println(i, j)
+		}
+	}
+	matches(1, Color.Red)
+	matches(1, Color.Green)
+	fmt.Println(switches(1, []int{1, 2, 3}), switches(1, []int{1, 2}))
+	c := make(chan int, 1)
+	c <- -2
+	fmt.Println(selects(c))
+	fmt.Println(again())
+}
+-- want/stdout --
+  close 0
+1 0
+  close 1
+2 0
+2 1
+  close 2
+  close match
+green
+  after the match
+  close match
+  close switch
+  close switch
+3 103
+  close select
+3
+  close again 0
+  close again 1
+  close again 2
+6

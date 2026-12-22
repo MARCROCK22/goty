@@ -21,6 +21,7 @@ type piece struct {
 	start, end int    // offsets in the source: the text, or what the added text stands for
 	text       string // the added text
 	goesOn     bool   // it goes on with the name that the piece before ends with
+	label      string // the name of the label that it is, if nothing may use it: see withLabel
 }
 
 type pieceKind int

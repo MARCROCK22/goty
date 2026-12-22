@@ -385,6 +385,10 @@ type Info struct {
 	// Terminating has those of inner blocks after which the list of statements that they
 	// are in is a terminating one.
 	Closings map[*ast.UseStmt]*Closing
+
+	// goty: Converted has the variables from before that a := gives a value to, if a new one
+	// with that value would be of another type.
+	Converted map[*ast.Ident]bool
 }
 
 func (info *Info) recordTypes() bool {

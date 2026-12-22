@@ -690,6 +690,10 @@ UseStmt   = "use" identifier ":=" Expression .
   function has to return an `error`, as for a [`?`](#type-and-value-1), unless `Close` returns
   nothing.
 - The other results of a `return` stay as they are, also if the error is that of `Close`.
+- If the function panics and a deferred function recovers, its results have what a `return` of
+  its body gave them, and its error, that of a `Close` of its body. Those of a `return` or a
+  `Close` in another block are lost: a panic there, or in one of its calls of `Close`, comes
+  before they get to the results.
 - The variable cannot get another value, because the one that it has is what has to be closed.
   The fields of that value can. That `use` declares it is enough for Go not to say that it is
   not used.
@@ -801,14 +805,18 @@ if next, tmp1, err := func() (_ string, _ int, err error) {
   and without errors, a call: `func() {`.
 - If nothing of the function goes on after the block, it returns what the literal does:
   `return func() (_ int, err error) {`.
-- If `Close` returns nothing, it is `defer f.Close()`. If the variable is a value and not a
-  pointer, and something can change it, it is `defer func() { f.Close() }()`. With a nil
+- If `Close` returns nothing, it is `defer f.Close()`. If the method takes a value and not a
+  pointer, and something can change that value, it is `defer func() { f.Close() }()`. With a nil
   interface, the first one panics at the `use`, and not at the end.
 - `cmp.Or` is from Go 1.22. If the `go.mod` or the `//go:build` of the file has an earlier
   version, it is `if err1 := f.Close(); err == nil { err = err1 }`.
 - A `:=` after the `use` that gives a value to a variable from before it, such as an `err`,
   declares another one in the literal. If the code could tell, because a function literal or a
-  pointer has the variable, its declaration goes into the literal too.
+  pointer has the variable, or because the other one would not have its type, its declaration
+  goes into the literal too.
+- A label that only what is in the literal goes to is not in the translation.
+- If the function around calls `t.Helper()` of package testing before the block, the literal
+  does it too.
 - `done`, `next` and `err` are other names if the file has them.
 
 ### Errors
@@ -818,12 +826,13 @@ if next, tmp1, err := func() (_ string, _ int, err error) {
 | `use needs a value with a method Close, and f, of type T, has no method Close` | |
 | `use needs a method Close without parameters that returns an error or nothing, and that of f is Close(now bool) error` | |
 | `the error of closing f would be lost: use needs a function whose last result is error` | `Close` returns an error and the function, such as `main`, does not. |
+| `cannot return the error of closing f from a lambda that nothing gives a type: assign it to a variable declared with one` | As for a [`?`](#type-and-value-1). |
 | `use declares a variable: use f := os.Open(path)?` | `use f`, or `use f = x`. |
 | `use declares only one variable: use f := os.Open(path)?` | `use f, err := os.Open(path)`. |
 | `expected a variable after use: use f := os.Open(path)?` | `use` at the end of a line. |
 | `a use cannot have a label` | `again: use f := x`. |
 | `cannot assign to f: the value that use gives it is the one that is closed` | |
-| `a defer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function` | Also an `errdefer` and a `recover`. |
+| `a defer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function` | Also an `errdefer` and a `recover`. A `recover` in the value of the `use` is an error too. |
 | `goto again jumps back over the use at line 8: put what is after the label in a block` | |
 | `cannot assign to err with := here, because the block declares it before its first use: declare the other variables with var, and assign with =` | The declaration of `err` has to go into the function literal, and there is a `defer` or a `recover` between it and the `use`. |
 
