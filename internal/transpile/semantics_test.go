@@ -882,14 +882,15 @@ func at[T any](values []any, i int) T {
 // nil, it is the block of an arm.
 func atEnd(err *error, f func() error) {
 	r := recover()
-	switch e := f(); {
+	e := f()
+	if err != nil && *err == nil {
+		*err = e // also with a panic
+	}
+	switch {
 	case r != nil:
 		panic(r)
-	case e == nil:
-	case err == nil:
+	case err == nil && e != nil:
 		panic(tryError{e})
-	case *err == nil:
-		*err = e
 	}
 }
 

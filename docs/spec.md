@@ -525,8 +525,9 @@ ErrdeferStmt = "errdefer" Expression .
 - It is for the whole function, and not for the block that it is in: in a loop, each turn
   adds its call.
 - A panic is not an error. While the function panics, the call only happens if the error
-  result has a value already, which takes a result with a name, or a panic in a deferred
-  function after a `return` with an error. For that reason `errdefer recover()` is an error, and
+  result has a value already, which takes a result with a name, a panic in a deferred
+  function after a `return` with an error, or an error of the `Close` of a
+  [`use`](#use-close-a-value-at-the-end-of-its-block). For that reason `errdefer recover()` is an error, and
   `recover` gives nil in the functions that an `errdefer` calls.
 - It cannot be in an arm of a `match` whose [block has a value](#blocks-with-a-value), because
   that value never is the error of the function. It can in a function literal there.
