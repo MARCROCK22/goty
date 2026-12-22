@@ -43,6 +43,11 @@ var keywords = []keyword{
 		return ok && s.OnError && s.Defer == at
 	}, false, "As `defer`, but the call only happens if the function returns an error:\n\n```goty\nf := os.Create(path)?\nerrdefer os.Remove(path)\n```"},
 
+	{"use", "use f := f()", func(n ast.Node, at token.Pos) bool {
+		s, ok := n.(*ast.UseStmt)
+		return ok && s.Use == at
+	}, false, "Declares a variable whose value is closed at the end of its block, however the block ends. If `Close` returns an error, it is the one of the function if there was no other:\n\n```goty\nfor _, path := range paths {\n\tuse f := os.Open(path)?\n\t// ...\n}\n```"},
+
 	{"assert", "assert x", func(n ast.Node, at token.Pos) bool {
 		s, ok := n.(*ast.AssertStmt)
 		return ok && s.Assert == at
@@ -242,7 +247,7 @@ func keywordsAt(filename string, source *transpile.Source, start, end int, prefi
 			if len(line) == 0 { // it goes on the line of the }
 				continue
 			}
-		case "errdefer", "assert":
+		case "errdefer", "assert", "use":
 			if len(line) > 0 && !bytes.ContainsAny(line[len(line)-1:], "{;:") { // they begin statements
 				continue
 			}

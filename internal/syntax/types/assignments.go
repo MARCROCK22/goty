@@ -173,6 +173,7 @@ func (check *Checker) initConst(lhs *Const, x *operand) {
 // or Typ[Invalid] in case of an error.
 // If the initialization check fails, x.mode is set to invalid.
 func (check *Checker) initVar(lhs *Var, x *operand, context string) {
+	check.convertsVar(lhs, x) // goty:
 	if lhs.typ == nil {
 		check.settle(x) // goty:
 	}
@@ -245,7 +246,10 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	check.expr(nil, &x, lhs)
 
 	if v != nil {
-		check.usedVars[v] = v_used // restore v.used
+		check.usedVars[v] = v_used    // restore v.used
+		if !check.notClosed(lhs, v) { // goty:
+			return Typ[Invalid]
+		}
 	}
 
 	if !x.isValid() || !isValid(x.typ()) {
@@ -610,6 +614,8 @@ func (check *Checker) shortVarDecl(pos positioner, lhs, rhs []ast.Expr) {
 			// redeclared object must be a variable
 			if obj, _ := alt.(*Var); obj != nil {
 				lhsVars[i] = obj
+				check.notClosed(lhs, obj)         // goty:
+				check.recordConverted(ident, obj) // goty:
 			} else {
 				check.errorf(lhs, UnassignableOperand, "cannot assign to %s", lhs)
 				hasErr = true

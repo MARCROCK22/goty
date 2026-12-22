@@ -19,8 +19,7 @@ func roundTrip(name, text string) (string, error) {
 		fmt.Println("the directory is gone:", os.IsNotExist(err))
 	}()
 
-	f := os.Create(filepath.Join(dir, name))? "creating the file"
-	defer f.Close()
+	use f := os.Create(filepath.Join(dir, name))? "creating the file"
 	f.WriteString(text)? // the number of bytes is not used
 	f.Sync()?
 

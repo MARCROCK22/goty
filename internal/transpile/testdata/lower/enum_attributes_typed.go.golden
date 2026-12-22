@@ -359,7 +359,7 @@ func (s strs) Has(flags strs) bool { return s&flags == flags }
 
 func (strs) String() string { return strings.ToUpper("strs") }
 
-func use(p Perm, r Role) string {
+func see(p Perm, r Role) string {
 	p |= PermWrite
 	if p.Has(PermRead|PermWrite) && !p.Has(PermExec) {
 		return text.Sprint(p, r)

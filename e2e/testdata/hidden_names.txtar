@@ -33,7 +33,7 @@ func main() {
 	c := Shape.Circle(1, R: 2, area: "abc")
 	fmt.Println(Level.Debug, LevelDebug{2}, name(Level.Debug), c.Area(), c.isShape(), c is Shape.Circle(_, 2, _))
 	fmt.Println(ShapeCircle("x"), shapeArea(), LevelInfo)
-	use()
+	see()
 }
 -- use.go --
 package main
@@ -42,7 +42,7 @@ import "fmt"
 
 const LevelInfo = "mine"
 
-func use() {
+func see() {
 	fmt.Println(LevelInfo, LevelInfo_, LevelDebug_, LevelDebug{3})
 	fmt.Println(ShapeCircle_{R_: 1, R: 2, Area_: "a"}.Area())
 }

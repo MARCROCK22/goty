@@ -51,6 +51,7 @@ type block struct {
 	parent *block                      // enclosing block
 	lstmt  *ast.LabeledStmt            // labeled statement to which this block belongs, or nil
 	labels map[string]*ast.LabeledStmt // allocated lazily
+	use    *ast.UseStmt                // goty: the last one before in the block, or nil
 }
 
 // insert records a new label declaration for the current block.
@@ -210,11 +211,13 @@ func (check *Checker) blockBranches(all *Scope, parent *block, lstmt *ast.Labele
 				}
 
 			case token.GOTO:
-				if b.gotoTarget(name) == nil {
+				target := b.gotoTarget(name)
+				if target == nil {
 					// label may be declared later - add branch to forward jumps
 					fwdJumps = append(fwdJumps, s)
 					return
 				}
+				check.jumpsBack(b, s, target) // goty:
 
 			default:
 				check.errorf(s, InvalidSyntaxTree, "branch statement: %s %s", s.Tok, name)
@@ -230,6 +233,10 @@ func (check *Checker) blockBranches(all *Scope, parent *block, lstmt *ast.Labele
 			if s.Tok == token.DEFINE {
 				recordVarDecl(s.Pos())
 			}
+
+		case *ast.UseStmt: // goty:
+			recordVarDecl(s.Pos())
+			b.use = s
 
 		case *ast.ExprStmt: // goty:
 			for _, arm := range armStmts(s) {

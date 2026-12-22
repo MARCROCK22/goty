@@ -1,0 +1,61 @@
+# use, in files that import "C".
+requires cgo
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+// #include <stdlib.h>
+// typedef struct { int n; } thing;
+// static int closed;
+// static void done(thing t) { closed += t.n; }
+// static int total(void) { return closed; }
+import "C"
+import (
+	"errors"
+	"fmt"
+	"unsafe"
+)
+
+type text struct{ p *C.char }
+
+func (t text) Close() { C.free(unsafe.Pointer(t.p)); fmt.Println("free") }
+
+type thing struct{ c C.thing }
+
+func (t *thing) Close() error {
+	C.done(t.c)
+	if t.c.n == 3 { return errors.New("three") }
+	return nil
+}
+
+func lengths(names ...string) (C.int, error) {
+	total := C.int(0)
+	for _, name := range names {
+		use s := text{C.CString(name)}
+		use t := &thing{C.thing{n: C.int(len(name))}}
+		if name == "" { return -1, nil }
+		total += t.c.n + C.int(len(C.GoString(s.p)))
+	}
+	return total, nil
+}
+
+func main() {
+	fmt.Println(lengths("a", "bb"))
+	fmt.Println(lengths("a", ""))
+	fmt.Println(lengths("abc", "a"))
+	fmt.Println(C.total())
+}
+-- want/stdout --
+free
+free
+6 <nil>
+free
+free
+-1 <nil>
+free
+0 three
+7

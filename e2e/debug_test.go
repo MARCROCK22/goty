@@ -340,6 +340,47 @@ func main() {
 	}
 }
 
+// TestDebugUse steps through a loop whose body goes into a function literal: Go calls it from
+// the line of its end, and the debugger enters it from there. A stop in it has its variables,
+// and the end of the block calls Close.
+func TestDebugUse(t *testing.T) {
+	out := debug(t, "break main.find", "continue", "next 2", "step", "next 3", "print name", "print f.name", "next 3", "break main.(*file).Close", "clear 1", "continue", "stack")(`package main
+
+type file struct{ name string }
+
+func (f *file) Close() error {
+	println("close", f.name)
+	return nil
+}
+
+func find(names []string, word string) (int, error) {
+	for i, name := range names {
+		use f := &file{name}
+		size := len(f.name)
+		if name == word {
+			return i, nil
+		}
+		println(size)
+	}
+	return -1, nil
+}
+
+func main() {
+	println(find([]string{"a", "b"}, "b"))
+}
+`)
+	checkSteps(t, out, "find", "10 11 18 12 18")
+	checkSteps(t, out, `find\.func1`, "12 13 14 17 18")
+	for _, want := range []string{
+		`(?m)^"a"\n(.*\n)?"a"$`,
+		`(?s)\[Breakpoint 2\] main\.\(\*file\)\.Close.*\n0 .* in main\.\(\*file\)\.Close\n.* in main\.find\.func1\n +at \./main\.gty:18\n.* in main\.find\n +at \./main\.gty:18\n`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+}
+
 // TestDebugGoCalls steps through calls at the same time, which are the lines that they have in
 // the source, and stops in one of them, that the goroutine calls from its line.
 func TestDebugGoCalls(t *testing.T) {

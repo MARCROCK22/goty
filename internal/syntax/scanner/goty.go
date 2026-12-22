@@ -11,7 +11,7 @@ import (
 // Keywords has the keywords that goty adds to those of Go. Nothing can have one as its name
 // in a file of goty, but they are names for the scanner in the source of a file whose name
 // ends in .go.
-var Keywords = []string{"assert", "enum", "errdefer", "in", "is", "match"}
+var Keywords = []string{"assert", "enum", "errdefer", "in", "is", "match", "use"}
 
 // IsKeyword reports whether name is one of the Keywords.
 func IsKeyword(name string) bool {

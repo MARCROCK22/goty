@@ -201,6 +201,13 @@ suite('goty', () => {
 			['go (first.stop(), ', 'func', 'keyword.function.go'],
 			['go (first.stop(), func() { second.next = first }())\n\treturn ', 'go', 'keyword.control.go'],
 			['go(first.stop(), opened("b"), ', '//', 'punctuation.definition.comment.go'],
+			['range paths {\n\t\t', 'use', 'keyword.control.use.gty'],
+			['range paths {\n\t\tuse ', 'f', 'variable.other.assignment.go'],
+			['range paths {\n\t\tuse f := ', 'opened', 'entity.name.function.support.go'],
+			['if len(', 'used', 'variable.other.go'],
+			['if len(used) > 0 { ', 'use', 'keyword.control.use.gty'],
+			['s.stop(f) }\n\t}\n\t', 'use', 'keyword.control.use.gty'],
+			['use s := (opened("a"))? ', '//', 'punctuation.definition.comment.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

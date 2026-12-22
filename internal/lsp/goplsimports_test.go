@@ -253,7 +253,7 @@ type T struct{ n int }
 
 var st = other.State(nil)
 
-func use(n int) {
+func see(n int) {
 	CODE
 }
 

@@ -27,7 +27,7 @@ type LevelDebug struct{ a int }
 
 import "example.com/m/shapes"
 
-func use(l Level, s Shape) {
+func see(l Level, s Shape) {
 	_ = Level.Info
 	switch l {
 	}

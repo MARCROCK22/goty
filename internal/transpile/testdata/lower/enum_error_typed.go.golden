@@ -220,7 +220,7 @@ func count(list []int, f func(int) bool) int { return len(list) }
 
 func cause(err error, n *int) error { return err }
 
-func use(err error) error {
+func see(err error) error {
 	if errors.Is(err, StoreErrorClosed{}) {
 		return StoreErrorQuery{Err: err, Sql: "x"}
 	}

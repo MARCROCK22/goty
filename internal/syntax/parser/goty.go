@@ -199,7 +199,7 @@ func (p *parser) atKeyword() bool { return p.tok == token.ILLEGAL && scanner.IsK
 // things that the tokens of to do, those of advance.
 func (p *parser) atStart(to map[token.Token]bool) bool {
 	return to[token.TYPE] && p.isKeyword("enum") ||
-		to[token.DEFER] && (p.isKeyword("assert") || p.isKeyword("errdefer") || p.isKeyword("match"))
+		to[token.DEFER] && (p.isKeyword("assert") || p.isKeyword("errdefer") || p.isKeyword("match") || p.isKeyword("use"))
 }
 
 // isBadName reports whether the current token, which is where a name can be, is a keyword of
@@ -275,6 +275,8 @@ func (p *parser) parseKeywordStmt() ast.Stmt {
 		return p.parseErrdefer()
 	case p.isKeyword("assert") && !p.isMisused():
 		return p.parseAssert()
+	case p.isKeyword("use") && p.startsUse():
+		return p.parseUse()
 	}
 	if !p.isKeyword("match") {
 		p.isBadName()
@@ -1392,7 +1394,7 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 	case token.GO:
 		isStmt = !p.startsGoExpr()
 	case token.ILLEGAL:
-		isStmt = (p.isKeyword("assert") || p.isKeyword("errdefer")) && !p.isMisused()
+		isStmt = (p.isKeyword("assert") || p.isKeyword("errdefer")) && !p.isMisused() || p.isKeyword("use") && p.startsUse()
 	}
 	if isStmt {
 		p.error(p.pos, "a statement in "+what+" must be in {}")
@@ -2151,6 +2153,46 @@ func (p *parser) parseAssert() ast.Stmt {
 	if p.tok == token.COMMA {
 		p.next()
 		s.Message = p.parseRhs()
+	}
+	p.expectSemi()
+	return s
+}
+
+// startsUse reports whether the current token, "use", begins the statement: there is a name
+// after it, or nothing, which is an error.
+func (p *parser) startsUse() bool {
+	switch tok, lit := p.peek(); {
+	case tok == token.IDENT:
+		return true
+	case tok == token.ILLEGAL && scanner.IsKeyword(lit):
+		// Another keyword cannot be the name either, unless it is an operator after this one.
+		return lit != "in" && lit != "is"
+	case tok == token.SEMICOLON && lit == "\n", tok == token.RBRACE, tok == token.EOF:
+		p.error(p.pos+token.Pos(len(p.lit)), "expected a variable after use: "+useExample)
+		p.tok = token.IDENT
+	}
+	return false
+}
+
+const useExample = "use f := os.Open(path)?"
+
+// parseUse parses a variable whose value is closed at the end of its block:
+//
+//	UseStmt = "use" identifier ":=" Expression
+func (p *parser) parseUse() ast.Stmt {
+	if p.trace {
+		defer un(trace(p, "UseStmt"))
+	}
+
+	s := &ast.UseStmt{Use: p.pos}
+	p.next()
+	at := p.pos
+	s.Decl, _ = p.parseSimpleStmt(basic)
+	switch d, ok := s.Decl.(*ast.AssignStmt); {
+	case !ok || d.Tok != token.DEFINE:
+		p.error(at, "use declares a variable: "+useExample)
+	case len(d.Lhs) != 1:
+		p.error(at, "use declares only one variable: "+useExample)
 	}
 	p.expectSemi()
 	return s

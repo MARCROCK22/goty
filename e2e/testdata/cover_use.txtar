@@ -1,0 +1,97 @@
+# What comes after a use in its block is counted as it is without it, and the calls of Close
+# are not blocks.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "errors"
+
+type file struct{ name string }
+
+func (f *file) Close() error { return nil }
+
+func open(name string) (*file, error) {
+	if name == "" { return nil, errors.New("no name") }
+	return &file{name}, nil
+}
+
+func Find(names []string, word string) (int, error) {
+	use all := open("all")?
+	for i, name := range names {
+		if name == "-" { continue }
+		use f := open(name)?
+		if f.name == "skip" { continue }
+		if f.name == "never" {
+			break
+		}
+		if f.name == word {
+			return i, nil
+		}
+	}
+	return -1, nil
+}
+
+func Never(n int) error {
+	if n > 0 { use f := open("a")?; n++ }
+	switch n {
+	case 0:
+		use f := open("b")?
+	default:
+		use f := open("c")?
+		n = 2
+	}
+	return nil
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	if i, err := Find([]string{"-", "skip", "b", "c"}, "b"); i != 2 || err != nil {
+		t.Error(i, err)
+	}
+	if _, err := Find([]string{""}, "b"); err == nil {
+		t.Error("no error")
+	}
+	if err := Never(0); err != nil {
+		t.Error(err)
+	}
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:7.32,7.44 1 1
+example.com/m/m.gty:10.2,10.16 1 1
+example.com/m/m.gty:10.18,10.53 1 1
+example.com/m/m.gty:11.2,11.25 1 1
+example.com/m/m.gty:15.2,15.24 1 1
+example.com/m/m.gty:15.24,15.25 1 0
+example.com/m/m.gty:16.2,16.29 1 1
+example.com/m/m.gty:17.3,17.18 1 1
+example.com/m/m.gty:17.20,17.28 1 1
+example.com/m/m.gty:18.3,18.22 1 1
+example.com/m/m.gty:18.22,18.23 1 1
+example.com/m/m.gty:19.3,19.23 1 1
+example.com/m/m.gty:19.25,19.33 1 1
+example.com/m/m.gty:20.3,20.24 1 1
+example.com/m/m.gty:21.4,21.9 1 0
+example.com/m/m.gty:23.3,23.21 1 1
+example.com/m/m.gty:24.4,25.1 1 1
+example.com/m/m.gty:27.2,27.16 1 0
+example.com/m/m.gty:31.2,31.11 1 1
+example.com/m/m.gty:31.13,31.31 1 0
+example.com/m/m.gty:31.31,31.32 1 0
+example.com/m/m.gty:31.34,31.37 1 0
+example.com/m/m.gty:32.2,32.11 1 1
+example.com/m/m.gty:34.3,34.21 1 1
+example.com/m/m.gty:34.21,34.22 1 0
+example.com/m/m.gty:36.3,36.21 1 0
+example.com/m/m.gty:36.21,36.22 1 0
+example.com/m/m.gty:37.3,37.8 1 0
+example.com/m/m.gty:39.2,39.12 1 1

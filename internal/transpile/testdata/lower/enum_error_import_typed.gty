@@ -9,4 +9,4 @@ enum StoreError error {
 	Text(text string) = text
 }
 
-func use() string { return e.Sprint(StoreError.NotFound(1)) }
+func see() string { return e.Sprint(StoreError.NotFound(1)) }

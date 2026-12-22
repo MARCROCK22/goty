@@ -1,0 +1,79 @@
+// Find looks for a word in compressed files. Each turn of the loop closes what it opens before
+// the next one, however it ends: with a continue, a return or the error of a ?.
+package main
+
+import (
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// write makes a compressed file. The error of closing it is that of write: until then, not all
+// of the text is in the file.
+func write(path, text string) error {
+	use f := os.Create(path)?
+	if text == "" {
+		return nil
+	}
+	use z := gzip.NewWriter(f) // closed before f
+	io.WriteString(z, text)?
+	return nil
+}
+
+// find returns the first of the files that has word.
+func find(paths []string, word string) (string, error) {
+	for _, path := range paths {
+		name := filepath.Base(path)
+		use f := os.Open(path)?
+		if f.Stat()?.Size() == 0 {
+			fmt.Println(name, "is empty")
+			continue
+		}
+		use z := gzip.NewReader(f)? $"reading {name}"
+		if strings.Contains(string(io.ReadAll(z)?), word) {
+			return name, nil
+		}
+		fmt.Println("not in", name)
+	}
+	return "", errors.New($"no file has {word:q}")
+}
+
+func run() error {
+	dir := os.MkdirTemp("", "find")?
+	defer os.RemoveAll(dir)
+
+	var paths []string
+	for i, text := range []string{"one two", "", "three four", "five"} {
+		path := filepath.Join(dir, $"{i}.gz")
+		write(path, text)?
+		paths = append(paths, path)
+	}
+	fmt.Println(find(paths, "four"))
+	fmt.Println(find(paths, "six"))
+
+	bad := filepath.Join(dir, "bad.gz")
+	os.WriteFile(bad, []byte("not compressed"), 0o600)?
+	fmt.Println(find([]string{bad}, "one"))
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println(err)
+	}
+}
+
+// Output:
+// not in 0.gz
+// 1.gz is empty
+// 2.gz <nil>
+// not in 0.gz
+// 1.gz is empty
+// not in 2.gz
+// not in 3.gz
+//  no file has "six"
+//  reading bad.gz: gzip: invalid header

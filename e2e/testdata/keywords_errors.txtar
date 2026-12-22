@@ -33,6 +33,13 @@ func match(x int) int { return x }
 package c
 
 var x = match(1)
+-- d/d.gty --
+package d
+
+func f(x struct{ n int }) {
+	use := x.n
+	x.use = 1
+}
 -- match/stderr --
 ^a/a\.gty:3:5: syntax error: in is a keyword of goty, so it cannot be a name$
 ^a/a\.gty:5:6: syntax error: is is a keyword of goty, so it cannot be a name$
@@ -40,3 +47,5 @@ var x = match(1)
 ^a/a\.gty:9:18: syntax error: assert is a keyword of goty, so it cannot be a name$
 ^b/b\.gty:5:12: syntax error: assert is a keyword of goty, so it cannot be a name: import the package with another one$
 ^c/c\.gty:3:9: syntax error: match is a keyword of goty, so it cannot be a name$
+^d/d\.gty:4:2: syntax error: use is a keyword of goty, so it cannot be a name$
+^d/d\.gty:5:4: syntax error: use is a keyword of goty, so it cannot be a name$

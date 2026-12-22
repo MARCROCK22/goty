@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"go/token"
+	"slices"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -36,6 +37,7 @@ type armBlock struct {
 	to      sink                     // what its return statements do with the value
 	inPlace bool                     // it is not a function literal
 	last    map[*ast.ReturnStmt]bool // those after which the code goes on after the block
+	tries   bool                     // it is a function literal that has an error as its second result
 }
 
 // newArmBlock returns what there is to know of body, the block of an arm whose
@@ -54,7 +56,7 @@ func (l *lowerer) newArmBlock(body *ast.BlockStmt, to sink) *armBlock {
 // after which nothing else in list runs.
 func lastReturns(list []ast.Stmt, m map[*ast.ReturnStmt]bool) {
 	for len(list) > 0 {
-		if _, ok := list[len(list)-1].(*ast.EmptyStmt); !ok {
+		if !isEmpty(list[len(list)-1]) {
 			break
 		}
 		list = list[:len(list)-1]
@@ -127,7 +129,7 @@ func (l *lowerer) needsFunction(body *ast.BlockStmt, b *armBlock) bool {
 			if l.blocks[n] && n != body {
 				return false
 			}
-		case *ast.DeferStmt, *ast.LabeledStmt:
+		case *ast.DeferStmt, *ast.LabeledStmt, *ast.UseStmt:
 			needs = true
 		case *ast.BranchStmt:
 			needs = needs || n.Label != nil
@@ -188,7 +190,6 @@ func (m *matcher) callBlock(a *matchArm) {
 	}
 	if tries {
 		results = append(results, types.Universe.Lookup("error").Type())
-		typ = append(append(gen("(", l.offset(body.Pos())), typ...), gen(", error)", l.offset(body.Pos()))...)
 	}
 	vars := make([]*types.Var, len(results))
 	for i, t := range results {
@@ -198,13 +199,21 @@ func (m *matcher) callBlock(a *matchArm) {
 		sig:     types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(vars...), false),
 		results: len(results),
 	}
+	if tries {
+		l.nameError(fn, body)
+		name, err := "", l.builtin("error", body.Pos())
+		if fn.failure != "" {
+			name, err = "_ ", fn.failure+" "+err
+		}
+		typ = slices.Concat(gen("("+name, l.offset(body.Pos())), typ, gen(", "+err+")", l.offset(body.Pos())))
+	}
 
 	c := l.capture(func() {
 		l.gen("func() ", body.Pos())
 		l.add(typ)
 		l.gen(" ", body.Pos())
 		l.inFunction(fn, body, func() {
-			l.arm = &armBlock{inPlace: true, to: sink{returns: true, typ: results[0], use: func(v ast.Expr, c code) {
+			l.arm = &armBlock{inPlace: true, tries: tries, to: sink{returns: true, typ: results[0], use: func(v ast.Expr, c code) {
 				l.gen("return ", v.Pos())
 				l.add(l.returned(v, c))
 				if tries {
@@ -217,7 +226,9 @@ func (m *matcher) callBlock(a *matchArm) {
 				l.gen(" }", body.End())
 				return
 			}
-			l.block(body)
+			l.copy(body.Lbrace, body.Lbrace+1)
+			l.markHelper(body.Lbrace + 1)
+			l.blockEnd(body)
 		})
 		l.gen("()", body.End())
 	})
@@ -234,8 +245,8 @@ func (m *matcher) callBlock(a *matchArm) {
 	m.to.use(value, c)
 }
 
-// hasTry reports whether there is a call with a "?" in the block of an arm that
-// returns from the function around the block.
+// hasTry reports whether something in body, the block of an arm, can return an error from
+// the function around the block: a call with a "?", or closing the variable of a use.
 func (l *lowerer) hasTry(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -244,6 +255,9 @@ func (l *lowerer) hasTry(body *ast.BlockStmt) bool {
 			return false
 		case *ast.TryExpr:
 			found = found || !l.isNilSafe(n)
+		case *ast.UseStmt:
+			c := l.needTypes().Closings[n]
+			found = found || c != nil && c.Err
 		}
 		return !found
 	})

@@ -1,0 +1,53 @@
+# goty fmt writes use as a declaration.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "os"
+
+func a(paths []string)error {
+	use   out:=os.Create( "a" )? // the file
+	use /* this */ b   := os.Open("b") ?
+	for _,path := range paths { use f:=os.Open(path)?;f.Sync()? }
+
+
+	use c := os.OpenFile(
+	"c",
+		0,
+	0)?
+	switch { case true: use d := c
+	default:
+	use e := c }
+	return nil
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import "os"
+
+func a(paths []string) error {
+	use out := os.Create("a")? // the file
+	use /* this */ b := os.Open("b")?
+	for _, path := range paths {
+		use f := os.Open(path)?
+		f.Sync()?
+	}
+
+	use c := os.OpenFile(
+		"c",
+		0,
+		0)?
+	switch {
+	case true:
+		use d := c
+	default:
+		use e := c
+	}
+	return nil
+}

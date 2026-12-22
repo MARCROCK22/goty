@@ -301,7 +301,7 @@ func (check *Checker) inferResults(l *lambda, sig, want *Signature, tparams []*T
 	defer delete(check.lambdaResults, sig)
 
 	if l.expr.Body != nil {
-		check.stmtList(0, l.expr.Body.List)
+		check.stmtList(isBody, l.expr.Body.List)
 		if check.hasLabel {
 			check.labels(l.expr.Body)
 		}

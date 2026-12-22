@@ -398,6 +398,26 @@ func f1(id, v int) (int, error) { return v + 1, f0(id, v) }
 
 func f2(id, v int) (int, int, error) { return v + 1, v + 2, f0(id, v) }
 
+// Those of a use. A Uc can fail when it closes, and a Uv is a value.
+type Uc struct{ id, v int }
+
+func (u *Uc) Close() error {
+	say("close", u.v)
+	return f0(u.id, u.v)
+}
+
+type Uv struct{ v int }
+
+func (u Uv) Close() { say("Close", u.v) }
+
+type Uq interface{ Close() }
+
+type Ue struct{ *Uc; Uv int }
+
+func uc(id, v int) *Uc { return &Uc{id, t(id, v)} }
+
+func uf(id, v int) (*Uc, error) { return uc(id, v), f0(id, v>>1) }
+
 type E struct{ n int }
 
 func (e *E) Error() string { return fmt.Sprint("E", e.n) }
@@ -800,6 +820,80 @@ func (c calls) Wait() {
 	}
 }
 
+// A closer has what to close at the end of a block with a use.
+type closer struct{ list []func() error }
+
+func (c *closer) add(f func() error) { c.list = append(c.list, f) }
+
+// A leaving is a panic for a statement that leaves such a block.
+type leaving struct {
+	how    string
+	values []any // of a return statement
+}
+
+func leave(how string, values ...any) { panic(&leaving{how, values}) }
+
+// useBlock calls body, closes the variables, and returns how the statements in body leave the
+// block. fails tells whether the last value of a return statement is the error of the function.
+func useBlock(fails bool, body func(c *closer)) (how string, values []any) {
+	var r any
+	do := func(f func()) {
+		defer func() {
+			if p := recover(); p != nil {
+				r = p
+			}
+		}()
+		f()
+	}
+	c := &closer{}
+	do(func() { body(c) })
+	for i := range c.list {
+		var err error
+		do(func() { err = c.list[len(c.list)-1-i]() })
+		if err == nil {
+			continue
+		}
+		switch x := r.(type) {
+		case nil:
+			r = tryError{err}
+		case *leaving:
+			if x.how != "return" || !fails {
+				r = tryError{err}
+			} else if n := len(x.values) - 1; x.values[n] == nil {
+				x.values[n] = err
+			}
+		}
+	}
+	switch x := r.(type) {
+	case nil:
+		return "", nil
+	case *leaving:
+		return x.how, x.values
+	}
+	panic(r)
+}
+
+func at[T any](values []any, i int) T {
+	v, _ := values[i].(T)
+	return v
+}
+
+// atEnd closes something at the end of a function, which returns the error in err. If err is
+// nil, it is the block of an arm.
+func atEnd(err *error, f func() error) {
+	r := recover()
+	e := f()
+	if err != nil && *err == nil {
+		*err = e // also with a panic
+	}
+	switch {
+	case r != nil:
+		panic(r)
+	case err == nil && e != nil:
+		panic(tryError{e})
+	}
+}
+
 func catch1[T any](f func() T) (x T) {
 	defer func() {
 		switch r := recover().(type) {
@@ -840,6 +934,8 @@ type generator struct {
 	try    bool          // the function around returns an error
 	hidden bool          // tt is something else
 	value  func() string // of the arm whose block is around, or nil
+	inner  bool          // the block is not the body of a function, nor that of an arm with a value
+	using  bool          // there is a use before in an inner block
 }
 
 func (g *generator) program(n int) string {
@@ -1209,7 +1305,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 				fmt.Fprintf(&b, "say(%s)\n", strings.Join(vars, ", "))
 			}
 			g.depth++
+			saved := g.inner
+			g.inner = true
 			g.block(&b, g.IntN(3), "\t\t")
+			g.inner = saved
 			g.depth--
 			b.WriteString("}")
 		}
@@ -1318,7 +1417,7 @@ func (g *generator) valueBlock(f func() string) string {
 	if g.IntN(2) == 0 {
 		// The other operands of the expression must not change: see funcLit.
 		b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
-		g.block(&b, 1+g.IntN(2), "\t\t")
+		g.body(&b, 1+g.IntN(2), "\t\t")
 		b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
 	}
 	switch g.IntN(4) {
@@ -1759,7 +1858,7 @@ func (g *generator) funcLit(d int, header string) string {
 	// Go does not say whether a variable is read before or after the calls in
 	// the same expression, so they must not change it.
 	b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
-	g.block(&b, 1, "\t\t")
+	g.body(&b, 1, "\t\t")
 	b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
 	fmt.Fprintf(&b, "\t\treturn %s\n\t}", g.int(d-1))
 	g.ints, g.loop, g.label, g.value = g.ints[:saved], savedLoop, savedLabel, savedValue
@@ -2062,7 +2161,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 			g.try, g.loop, g.label = false, 0, nil
 			var b strings.Builder
 			g.depth++
-			g.block(&b, 1+g.IntN(2), "\t\t")
+			g.body(&b, 1+g.IntN(2), "\t\t")
 			g.depth--
 			g.ints, g.try, g.loop, g.label = g.ints[:saved], true, savedLoop, savedLabel
 			p("errdefer func() {\n%s\t\tsay(x, y, q, xs, m, s, d)\n\t}()", b.String())
@@ -2073,6 +2172,68 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 			return ""
 		},
 	)
+}
+
+// use writes a variable whose value is closed at the end of its block, with p.
+func (g *generator) use(p func(format string, args ...any)) {
+	before, after := "", ""
+	if g.IntN(4) == 0 { // a := that does not declare one of its variables
+		a, b, f := g.newVar("v"), g.newVar("v"), g.newVar("v")
+		before = fmt.Sprintf("%s := %s", a, g.int(1))
+		uses := a + ", " + b
+		after = fmt.Sprintf("%s, %s := pair(%s, %s); say(", a, b, g.int(1), g.int(1))
+		switch g.IntN(5) {
+		case 0: // something else has the variable
+			before += fmt.Sprintf("; %s := () => %s", f, a)
+			uses += ", " + f + "()"
+		case 1:
+			before += fmt.Sprintf("; %s := &%s", f, a)
+			uses += ", *" + f
+		case 2: // a new one would be of another type
+			before = fmt.Sprintf("var %s uint8 = 1; say(%s)", a, a)
+			after = fmt.Sprintf("%s, %s := 255, %s; %s++; say(", a, b, g.int(1), a)
+		case 3:
+			before = fmt.Sprintf("var %s error; say(%s)", a, a)
+			after = fmt.Sprintf("%s, %s := (*E)(nil), %s; say(%s != nil, ", a, b, g.int(1), a)
+			uses = b
+		}
+		after += uses + ")"
+	}
+	if before != "" {
+		p("%s", before)
+	}
+	v := g.newVar("v")
+	n := g.int(2)
+	value := pick[string](g,
+		2, func() string { return fmt.Sprintf("Uv{%s}", n) },
+		1, func() string { return fmt.Sprintf("&Uv{%s}", n) },
+		g.ifTry(3), func() string { return fmt.Sprintf("uf(%d, %s)?", g.call(), n) },
+		g.ifTry(1), func() string { return fmt.Sprintf("uf(%d, %s)? %s", g.call(), n, g.context(1)) },
+		g.ifTry(2), func() string { return fmt.Sprintf("uc(%d, %s)", g.call(), n) },
+		g.ifTry(1), func() string { return fmt.Sprintf("Ue{uc(%d, %s), 1}", g.call(), n) },
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("if %s { uc(%d, %s) } else { uf(%d, %s)? }", g.bool(1), g.call(), n, g.call(), n)
+		},
+	)
+	p("use %s := %s", v, value)
+	if g.inner {
+		g.using = true
+	}
+	if after != "" {
+		p("%s", after)
+	}
+	if g.IntN(3) == 0 {
+		p("%s.v++", v)
+	}
+	g.ints = append(g.ints, v+".v")
+}
+
+// ifDefer returns n if there can be a deferred call.
+func (g *generator) ifDefer(n int) int {
+	if g.using {
+		return 0
+	}
+	return n
 }
 
 // goCall returns a call for a go (...), and what it returns: an "i" for each int, an "s" for
@@ -2172,9 +2333,18 @@ func (g *generator) goCalls(p func(format string, args ...any)) {
 	}
 }
 
+// body writes n statements at the beginning of the body of a function.
+func (g *generator) body(b *strings.Builder, n int, indent string) {
+	saved, savedUsing := g.inner, g.using
+	g.inner, g.using = false, false
+	g.block(b, n, indent)
+	g.inner, g.using = saved, savedUsing
+}
+
 // block writes n statements.
 func (g *generator) block(b *strings.Builder, n int, indent string) {
 	ints, bools := len(g.ints), len(g.bools)
+	defer func(using bool) { g.using = using }(g.using)
 	for range n {
 		g.stmt(b, indent)
 	}
@@ -2186,7 +2356,14 @@ func (g *generator) block(b *strings.Builder, n int, indent string) {
 
 func (g *generator) stmt(b *strings.Builder, indent string) {
 	p := func(format string, args ...any) { fmt.Fprintf(b, indent+format+"\n", args...) }
-	nested := func() { g.depth++; g.block(b, 1+g.IntN(2), indent+"\t"); g.depth-- }
+	nested := func() {
+		saved := g.inner
+		g.inner = true
+		g.depth++
+		g.block(b, 1+g.IntN(2)+g.IntN(2), indent+"\t")
+		g.depth--
+		g.inner = saved
+	}
 	simple := []any{
 		4, func() string { p("%s = %s", g.lvalue(2), g.int(3)); return "" },
 		2, func() string {
@@ -2216,8 +2393,9 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
 		2, func() string { p("say(%s, %s)", g.text(3), g.int(1)); return "" },
 		5, func() string { g.goCalls(p); return "" },
-		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
-		1, func() string { p("defer qu(%d, %s)", g.call(), g.query(2)); return "" },
+		g.ifDefer(1), func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
+		g.ifDefer(1), func() string { p("defer qu(%d, %s)", g.call(), g.query(2)); return "" },
+		6, func() string { g.use(p); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.context(2)); return "" },
@@ -2240,7 +2418,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 	}
 	simple = append(simple,
 		2, func() string { p("%s", g.chain(2, "do(%)", "do(%, %)", "two(%)")); return "" },
-		1, func() string { p("defer %s", g.chain(2, "do(%)", "add(%)")); return "" },
+		g.ifDefer(1), func() string { p("defer %s", g.chain(2, "do(%)", "add(%)")); return "" },
 		1, func() string { p("%s, %s = %s", g.lvalue(1), g.lvalue(1), g.chain(2, "two(%)")); return "" },
 		1, func() string { p("d = %s ?? %s", g.node(2), g.node(1)); return "" },
 		1, func() string { p("d = %s", g.chain(1, "next", "self(%)")); return "" },
@@ -2267,13 +2445,16 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			},
 		)
 	}
-	if g.try && g.value == nil {
+	if g.try && g.value == nil && !g.using {
 		simple = append(simple, 5, func() string { g.errdefer(p); return "" })
 	}
 	simple = append(simple, 4, func() string { g.assert(p); return "" })
 	if g.loop > 0 {
 		simple = append(simple, 1, func() string {
 			word := []string{"break", "continue"}[g.IntN(2)]
+			if g.try && g.value == nil && g.IntN(4) == 0 {
+				word = fmt.Sprintf("return %s, nil", g.int(1))
+			}
 			if len(g.label) > 0 && g.IntN(2) == 0 {
 				word += " " + g.label[g.IntN(len(g.label))]
 			}
@@ -2298,10 +2479,14 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		}
 		p("for %s {", head)
 		g.loop++
-		if label != "" {
+		first := g.IntN(2) == 0
+		if label != "" && first {
 			p("\tif %s { continue %s }", g.bool(1), label)
 		}
 		nested()
+		if label != "" && !first {
+			p("\tif %s { continue %s }", g.bool(1), label)
+		}
 		g.loop--
 		if label != "" {
 			g.label = g.label[:len(g.label)-1]
@@ -2369,6 +2554,11 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 				}
 				return g.int(2) + " | x&0" // not a constant: they cannot be there twice
 			}
+			label := ""
+			if g.IntN(4) == 0 {
+				label = g.newVar("L")
+				p("%s:", label)
+			}
 			if tag != "" && g.IntN(3) == 0 {
 				p("switch x := %s; x * %s {", g.int(1), tag)
 			} else {
@@ -2389,6 +2579,9 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 					p("case %s:", strings.Join(list, ", "))
 				}
 				nested()
+				if label != "" && i == 0 {
+					p("\tfor range 2 { if %s { break %s } }", g.bool(1), label)
+				}
 				if i < n-1 && g.IntN(4) == 0 {
 					p("\tfallthrough")
 				}

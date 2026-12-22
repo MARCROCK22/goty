@@ -57,14 +57,14 @@ func (l *lowerer) errdefers(body *ast.BlockStmt) (list []*ast.DeferStmt, all boo
 }
 
 // nameError gives a name to the error that the function fn returns, whose body is body, if
-// it has an errdefer.
+// it has an errdefer, or closes the variable of a use with an error.
 func (l *lowerer) nameError(fn *function, body *ast.BlockStmt) {
 	if body == nil || l.mode == Editor {
 		return
 	}
 	list, direct := l.errdefers(body)
-	if len(list) == 0 || fn.typ != nil && fn.typ.Results.NumFields() == 0 || fn.typ == nil && (fn.sig == nil || fn.sig.Results().Len() == 0) {
-		return // none, or it cannot have them: see errdefer
+	if len(list) == 0 && !l.closes(body) || fn.typ != nil && fn.typ.Results.NumFields() == 0 || fn.typ == nil && (fn.sig == nil || fn.sig.Results().Len() == 0) {
+		return // none, or it cannot have them: see errdefer and useStmt
 	}
 	if id := fn.lastResult(); id != nil && id.Name != "_" {
 		fn.failure, fn.isNamed = id.Name, true

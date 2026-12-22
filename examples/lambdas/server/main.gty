@@ -48,14 +48,13 @@ func routes() http.Handler {
 
 func get(url string) (string, error) {
 	res := http.Get(url)?
-	defer res.Body.Close()
-	body := io.ReadAll(res.Body)?
-	return res.Status + ": " + string(body), nil
+	use body := res.Body
+	text := io.ReadAll(body)?
+	return res.Status + ": " + string(text), nil
 }
 
 func main() {
-	server := httptest.NewServer(routes())
-	defer server.Close()
+	use server := httptest.NewServer(routes())
 	for _, path := range []string{"/hello/ana", "/double?n=21", "/double?n=-1", "/double?n=x", "/nothing"} {
 		text, err := get(server.URL + path)
 		if err != nil {

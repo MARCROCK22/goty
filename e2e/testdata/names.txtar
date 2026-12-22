@@ -80,7 +80,7 @@ var (
 	number, isBad = parse(base: step("base"), text: fmt.Sprint(step("text")))
 )
 
-func use(c *shapes.Pen) error {
+func see(c *shapes.Pen) error {
 	fmt.Println(c?.Line(price: 0.5, to: 10, from: step("from")))
 	n := parse(base: step("base", 16), text: "abc")?
 	fmt.Println(n)
@@ -118,7 +118,7 @@ func main() {
 	shapes.Draw(color: "red", y: 3, s: shapes.Shape.Circle(r: 1))
 	fmt.Println(shapes.Max(less: (a, b) => a < b, b: step("b", 3), a: step("a", 4)))
 	fmt.Println(strings.Repeat(count: 3, s: "ab"), strings.ReplaceAll("aXbX", new: "-", old: "X"))
-	fmt.Fprintln(os.Stdout, use(&shapes.Pen{2}))
+	fmt.Fprintln(os.Stdout, see(&shapes.Pen{2}))
 	fmt.Println($"{sub(b: step("b"), a: step("a"))}")
 	for i := range sub(b: step("b"), a: step("a", 3)) {
 		fmt.Println(i)

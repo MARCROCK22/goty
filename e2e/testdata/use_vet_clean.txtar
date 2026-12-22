@@ -1,0 +1,66 @@
+# go vet finds nothing in the code for use: no copies of a mutex, no variables of a loop in a
+# function, no code that nothing reaches and no result that nothing uses.
+goty vet .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.gty --
+package m
+
+import (
+	"errors"
+	"os"
+	"sync"
+)
+
+type conn struct {
+	mu   sync.Mutex
+	next *conn
+}
+
+func (c *conn) Close() error { c.mu.Lock(); return nil }
+
+type guard struct{ mu *sync.Mutex }
+
+func lock(mu *sync.Mutex) guard { mu.Lock(); return guard{mu} }
+func (g guard) Close()          { g.mu.Unlock() }
+
+func dial(name string) (*conn, error) { return &conn{}, nil }
+
+func each(names []string, mu *sync.Mutex) (int, error) {
+	use first := dial("first")?
+	n := 0
+	for i, name := range names {
+		use c := dial(name)?
+		use l := lock(mu)
+		if i == 1 { continue }
+		n++
+		if name == "" { return n, errors.New("no name") }
+	}
+	for {
+		use c := dial("")?
+		if c.next == nil { break }
+		return 1, nil
+	}
+	switch n {
+	case 0:
+		use c := dial("0")?
+		return 0, nil
+	case 1:
+		use l := lock(mu)
+		n++
+	default:
+		use c := dial("n")?
+		panic("n")
+	}
+	for i := 0; i < 2; i++ {
+		use f := os.Open(names[i])?
+		func() { println(i, f.Name()) }()
+		continue
+	}
+	{
+		use f := os.Open("last")?
+		return int(f.Fd()), nil
+	}
+}

@@ -14,13 +14,38 @@ import (
 
 // stmts writes the code from from to to, which holds the statements of list.
 func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
-	for _, s := range list {
+	start := l.useStart(list)
+	for i, s := range list {
 		l.copy(from, s.Pos())
+		if i == start {
+			end, last := to, len(list)-1
+			for isEmpty(list[last]) { // its ';' can be what separates two clauses
+				last--
+				list, end = list[:last+1], list[last].End()
+			}
+			b, ok := list[last].(*ast.BranchStmt)
+			falls := ok && b.Tok == token.FALLTHROUGH
+			if falls {
+				list, end = list[:last], b.Pos()
+			}
+			l.useBlock(list[i:], end, falls)
+			if falls {
+				l.gen("; ", end)
+			}
+			l.copy(end, to)
+			return
+		}
 		l.keepLocals(s)
 		l.stmt(s)
 		from = s.End()
 	}
 	l.copy(from, to)
+}
+
+// isEmpty reports whether s is a statement without anything, which is only its ';' if it has one.
+func isEmpty(s ast.Stmt) bool {
+	_, ok := s.(*ast.EmptyStmt)
+	return ok
 }
 
 func (l *lowerer) block(b *ast.BlockStmt) {
@@ -52,8 +77,17 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	}
 	l.markAt(s.Pos())
 	if name := l.labels[s]; name != "" {
-		l.pending[s.Pos()] = gen(name+": ", l.offset(s.Pos()))
+		label := gen(name+": ", l.offset(s.Pos()))
+		label[0].label = name
+		l.pending[s.Pos()] = label
+		l.withLabel(name, nil, func() { l.changedStmt(s) })
+		return
 	}
+	l.changedStmt(s)
+}
+
+// changedStmt writes the code for s, which changes.
+func (l *lowerer) changedStmt(s ast.Stmt) {
 	if l.fn.hasGoto && l.hoists[s] && !declares(s) && !l.isTryStmt(s) && !l.isSimpleAssert(s) {
 		// A goto statement cannot jump over the variables that the code adds,
 		// except where one that s declares is in the way already.
@@ -70,13 +104,7 @@ func (l *lowerer) stmt(s ast.Stmt) {
 	case *ast.BlockStmt:
 		l.block(s)
 	case *ast.BranchStmt:
-		if s.Label == nil {
-			l.copy(s.Pos(), s.End())
-			l.gen(" "+l.breaks[s], s.End())
-			return
-		}
-		l.copy(s.Pos(), s.Label.Pos())
-		l.gen(l.gotos[s], s.Label.Pos())
+		l.branchStmt(s)
 	case *ast.DeclStmt:
 		l.declStmt(s.Decl.(*ast.GenDecl))
 	case *ast.ExprStmt:
@@ -120,6 +148,10 @@ func (l *lowerer) stmt(s ast.Stmt) {
 			l.armReturn(s)
 			return
 		}
+		if l.fn.region != nil {
+			l.useReturn(s)
+			return
+		}
 		if l.fn.results != len(s.Results) || !l.distribute(s, s.Results) {
 			l.add(l.simpleStmt(s))
 		}
@@ -133,6 +165,8 @@ func (l *lowerer) stmt(s ast.Stmt) {
 		l.switchStmt(s)
 	case *ast.TypeSwitchStmt:
 		l.typeSwitch(s)
+	case *ast.UseStmt:
+		l.useStmt(s)
 	default:
 		l.add(l.simpleStmt(s))
 	}
@@ -143,7 +177,7 @@ func declares(s ast.Stmt) bool {
 	switch s := s.(type) {
 	case *ast.AssignStmt:
 		return s.Tok == token.DEFINE
-	case *ast.DeclStmt:
+	case *ast.DeclStmt, *ast.UseStmt:
 		return true
 	}
 	return false
@@ -261,7 +295,8 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 
 	var head code
 	pos := s.Pos()
-	isReturn := returns && l.mode == Build
+	returnHead := l.returnHead()
+	isReturn := returns && (l.mode == Build || returnHead != "return ")
 	if isReturn {
 		pos = list[0].Pos()
 	}
@@ -283,8 +318,8 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
 		}
 		if isReturn {
-			l.gen("return ", v.Pos())
-			if last == 0 {
+			l.gen(returnHead, v.Pos())
+			if last == 0 && returnHead == "return " {
 				c = l.returned(v, c)
 			}
 		}
@@ -339,7 +374,7 @@ func (l *lowerer) operandType(s ast.Stmt, i int) types.Type {
 			return info.TypeOf(s.Lhs[i])
 		}
 	case *ast.ReturnStmt:
-		if list := l.resultTypes(); len(list) == len(s.Results) {
+		if list := l.returnTypes(); len(list) == len(s.Results) {
 			return list[i]
 		}
 	case *ast.SendStmt:
@@ -766,7 +801,20 @@ func (l *lowerer) contentEnd(b *ast.BlockStmt) token.Pos {
 
 // labeled writes the code for a statement with a label.
 func (l *lowerer) labeled(s *ast.LabeledStmt) {
-	label := l.source(s.Pos(), s.Stmt.Pos())
+	if !isLoop(s.Stmt) || !l.hasRegions() {
+		l.labeledStmt(s, l.source(s.Pos(), s.Stmt.Pos()))
+		return
+	}
+	label := l.source(s.Pos(), s.Colon+1)
+	for i := range label {
+		label[i].label = s.Label.Name
+	}
+	label = append(label, l.source(s.Colon+1, s.Stmt.Pos())...)
+	l.withLabel(s.Label.Name, s, func() { l.labeledStmt(s, label) })
+}
+
+// labeledStmt writes the code for s. label is that for what is before its statement.
+func (l *lowerer) labeledStmt(s *ast.LabeledStmt, label code) {
 	if !l.hoists[s.Stmt] || !isLoop(s.Stmt) {
 		l.add(label)
 		l.keepLocals(s.Stmt)

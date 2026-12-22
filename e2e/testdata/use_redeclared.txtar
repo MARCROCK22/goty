@@ -1,0 +1,84 @@
+# A := after a use that gives a value to a variable from before: it keeps its type.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type lock struct{}
+
+func (lock) Close() {}
+
+type own struct{}
+
+func (*own) Error() string { return "own" }
+
+func two() (int, *own)   { return 1, nil }
+func same[T any](x T) T { return x }
+
+func main() {
+	{
+		var x uint8 = 1
+		fmt.Println(x)
+		use l := lock{}
+		x, y := 255, 3
+		x++
+		fmt.Printf("%T %v %v\n", x, x, y)
+	}
+	{
+		var err error
+		fmt.Println(err)
+		use l := lock{}
+		n, err := two()
+		fmt.Println(n, err != nil)
+	}
+	{
+		var v any = 1
+		fmt.Println(v)
+		use l := lock{}
+		v, y := "s", 2
+		v = 2.5
+		fmt.Println(v, y)
+	}
+	{
+		err := errors.New("a")
+		fmt.Println(err)
+		use l := lock{}
+		err, y := nil, 2
+		fmt.Println(err == nil, y)
+	}
+	{
+		var f func(int) int
+		fmt.Println(f == nil)
+		use l := lock{}
+		f, y := same, 2
+		fmt.Println(f(3), y)
+	}
+	{
+		n, ok := 1, false
+		fmt.Println(n, ok)
+		use l := lock{}
+		m, ok := map[int]int{1: 2}[2]
+		fmt.Println(m, ok)
+	}
+}
+-- want/stdout --
+1
+uint8 0 3
+<nil>
+1 true
+1
+2.5 2
+a
+true 2
+true
+3 2
+1 false
+0 false
