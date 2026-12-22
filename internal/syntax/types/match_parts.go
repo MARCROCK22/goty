@@ -173,6 +173,11 @@ func (m *matcher) restPattern(p *ast.RestPattern, x *subject, array bool) bool {
 func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 	check := m.check
 	T, obj := m.structType(p, x)
+	if T != nil {
+		if _, ok := T.Underlying().(*Struct); !ok { // its type arguments have an error
+			T = nil
+		}
+	}
 	valid := T != nil
 	vals := &values{expr: p, kind: StructPattern, typ: T, obj: obj}
 	name := ""

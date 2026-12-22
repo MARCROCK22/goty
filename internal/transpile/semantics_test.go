@@ -62,7 +62,7 @@ func TestSemantics(t *testing.T) {
 				if mode != transpile.Plain {
 					write("covered"+name+"/p.go", withCounters(src, res))
 					write("covered"+name+"/catch.go", semanticsCatch)
-					write("covered"+name+"/count.go", "package p\n\nvar Counts = map[int]int{}\n\nfunc count(n int) { Counts[n]++ }\n")
+					write("covered"+name+"/count.go", semanticsCount)
 				}
 			}
 			cmd := exec.Command("go", "run", "-gcflags=m/reference=-N -l", "-gcflags=m/coveredbuild=-N -l", "-gcflags=m/coveredreference=-N -l", ".")
@@ -622,6 +622,27 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 
 `
 
+// semanticsCount has the counters, for the translations with them.
+const semanticsCount = `package p
+
+import (
+	"fmt"
+	"maps"
+)
+
+var Counts = map[int]int{}
+
+func count(n int) { Counts[n]++ }
+
+func init() {
+	sprintf = func(format string, args []any) string {
+		before := maps.Clone(Counts)
+		defer func() { Counts = before }()
+		return fmt.Sprintf(format, args...)
+	}
+}
+`
+
 // semanticsCatch is for the reference translation, which returns an error with a
 // panic with a tryError. It also has what coverage must not count, as it is not the same
 // in all the translations.
@@ -636,10 +657,15 @@ import (
 
 func init() { fatalf = fail }
 
+var sprintf = func(format string, args []any) string { return fmt.Sprintf(format, args...) }
+
 // fail panics with the first line of the message: the reference does not have the values
-// that are in the others. If they are those of a comparison, they must make it false.
+// that are in the others. If they are those of a comparison, they must make it false. What
+// the methods of the values do for the message does not count.
 func fail(format string, args []any) {
-	text := fmt.Sprintf(format, args...)
+	before, stepsBefore := log, steps
+	text := sprintf(format, args)
+	log, steps = before, stepsBefore
 	lines := strings.Split(text, "\n")
 	ok := !strings.Contains(text, "%!")
 	if op, found := strings.CutPrefix(lines[0], "values "); found && len(lines) == 3 {
