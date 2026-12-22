@@ -1,0 +1,36 @@
+# go vet finds nothing in the code for the attributes of types.
+goty vet .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.gty --
+package m
+
+import (
+	"fmt"
+	"sync"
+)
+
+type getter[K comparable, V any] interface{ get(K) V }
+
+@[implements: fmt.Stringer, sync.Locker]
+type locked struct {
+	sync.Mutex
+	n int
+}
+
+func (l *locked) String() string { return fmt.Sprint(l.n) }
+
+@[implements: getter[K, V]]
+type table[K comparable, V any] map[K]V
+
+func (t table[K, V]) get(k K) V { return t[k] }
+
+@[implements: fmt.Stringer] enum level { Low, High }
+
+@[implements: interface{ size() int }] enum shape { Circle(r int), Empty }
+
+func (s shape) size() int { return match s { shape.Circle(r) => r, shape.Empty => 0 } }
+
+var _, _, _, _ = locked{}.n, table[int, int]{}, level.Low, shape.Empty

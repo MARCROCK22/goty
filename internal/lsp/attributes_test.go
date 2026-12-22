@@ -176,19 +176,19 @@ func TestGoplsAttributes(t *testing.T) {
 	}
 
 	for _, c := range []struct{ old, new, mark, want string }{
-		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag json"},
-		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag json"},
-		{"@[json]\nenum Role", "@[json, ]\nenum Role", "@[json, |]\nenum Role", "flag"},
-		{"enum Shape", "@[]\nenum Shape", "@[|]\nenum Shape", ""},
+		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag implements json"},
+		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag implements json"},
+		{"@[json]\nenum Role", "@[json, ]\nenum Role", "@[json, |]\nenum Role", "flag implements"},
+		{"enum Shape", "@[]\nenum Shape", "@[|]\nenum Shape", "implements"},
 		{"Editor", "Editor @[]", "Editor @[|]", "json"},
 		{"Editor", "Editor @[j", "Editor @[j|", "json"},
 		{"Empty }", "Empty @[] }", "Empty @[|] }", ""},
-		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag json"},
+		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag implements json"},
 	} {
 		s.edit(name, c.old, c.new)
 		var got []string
 		for _, label := range s.complete(name, c.mark) {
-			if label == "flag" || label == "json" || label == "required" {
+			if label == "flag" || label == "json" || label == "required" || label == "implements" {
 				got = append(got, label)
 			}
 		}
@@ -211,6 +211,6 @@ func TestGoplsAttributes(t *testing.T) {
 	s.edit(name, "@[flag, json]", "@[json]")
 	s.wait(name, "x.gty:17:Read: variant Read must have a value, as others of Perm do", "x.gty:27:Has: p.Has undefined (type Perm has no field or method Has)")
 	s.edit(name, "@[json]\nenum Perm", "@[flag, jsn]\nenum Perm")
-	s.wait(name, "x.gty:15:jsn: unknown attribute jsn: an enum can have flag, json")
+	s.wait(name, "x.gty:15:jsn: unknown attribute jsn: an enum can have flag, json, implements")
 	s.stop(served)
 }

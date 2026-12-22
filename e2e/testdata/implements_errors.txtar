@@ -1,0 +1,81 @@
+# Types that do not implement what they say, at the interface.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+)
+
+type Store[K comparable, V any] interface{ Get(key K) (V, error) }
+
+// It loses the Flush of what it has.
+@[implements: http.ResponseWriter, http.Flusher]
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+@[implements: Store[K, V], fmt.Stringer, Store[string, V]]
+type cache[K comparable, V any] struct{ values map[K]V }
+
+func (c *cache[K, V]) Get(key K) (V, error) { return c.values[key], nil }
+
+@[implements: io.Reader]
+type file struct{}
+
+func (*file) Read(p []byte) int { return 0 }
+
+@[implements: fmt.Stringer, fmt.Stringer]
+enum level { Low, High }
+
+@[implements: fmt.Stringer]
+enum shape { Circle(r float64), Empty }
+-- b/b.gty --
+package b
+
+import "io"
+
+@[implements: io.Reader]
+type alias = io.Reader
+
+@[implements: int, T, nope, []io.Reader]
+type wrong[T any] struct{}
+
+@[implements: io.Reader, json]
+enum last { A }
+
+@[json]
+type attribute int
+
+@[implements]
+type none int
+-- want/stderr --
+# example.com/m/b
+b/b.gty:5:3: the attribute implements is for the declaration of a type, and alias is an alias
+b/b.gty:8:15: wrong cannot implement int: it is not an interface
+b/b.gty:8:20: wrong cannot implement T: it is a type parameter, not an interface
+b/b.gty:8:23: undefined: nope
+b/b.gty:8:29: wrong cannot implement []io.Reader: it is not an interface
+b/b.gty:11:15: *last does not implement io.Reader (missing method Read)
+b/b.gty:11:26: undefined: json: the attribute implements must be the last one, because all that is after it are interfaces
+b/b.gty:14:3: unknown attribute json: a type can have implements
+b/b.gty:17:3: the attribute implements needs interfaces: @[implements: io.Reader]
+# example.com/m/a
+a/a.gty:12:36: *recorder does not implement http.Flusher (missing method Flush)
+a/a.gty:18:28: *cache[K, V] does not implement fmt.Stringer (missing method String)
+a/a.gty:18:42: *cache[K, V] does not implement Store[string, V] (wrong type for method Get)
+		have Get(K) (V, error)
+		want Get(string) (V, error)
+a/a.gty:23:15: *file does not implement io.Reader (wrong type for method Read)
+		have Read([]byte) int
+		want Read([]byte) (int, error)
+a/a.gty:28:29: the interface fmt.Stringer is there twice
+a/a.gty:31:15: shape does not implement fmt.Stringer (missing method String)

@@ -1,0 +1,42 @@
+# The code for the attributes of types is not counted.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "fmt"
+
+type getter[K comparable, V any] interface{ get(K) V }
+
+@[implements: getter[K, V], fmt.Stringer]
+type table[K comparable, V any] map[K]V
+
+func (t table[K, V]) get(k K) V { return t[k] }
+
+func (t table[K, V]) String() string {
+	if len(t) == 0 { return "empty" }
+	return "full"
+}
+
+@[implements: fmt.Stringer] enum level { Low, High }
+-- m_test.gty --
+package m
+
+import "testing"
+
+func TestGet(t *testing.T) {
+	assert table[int, int]{1: 2}.get(1) == 2
+	assert table[int, int]{}.String() == "empty"
+	assert level.Low.String() == "Low"
+}
+-- match/stdout --
+^ok  	example\.com/m	[^ ]+	coverage: 75\.0% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:10.35,10.48 1 1
+example.com/m/m.gty:13.2,13.17 1 1
+example.com/m/m.gty:13.19,13.35 1 1
+example.com/m/m.gty:14.2,14.15 1 0
