@@ -254,7 +254,7 @@ func TestTextPatternErrors(t *testing.T) {
 
 		// After is.
 		{`if s is $"{x}" { do(x) }`, `1:9: $"{x}" takes any value, so there is nothing to ask`},
-		{`if s is $"a" { }`, `1:9: a variant of string must come after is: to compare with $"a", use ==`},
+		{`if s is $"a" { }`, `1:9: $"a" has no variables: to compare with it, use ==`},
 		{`if s is $"a{x}" || x == "" { }`, `1:20: undefined: x; 1:13: declared and not used: x`},
 	} {
 		if errs := textErrors(t, test.code); errs != test.want {

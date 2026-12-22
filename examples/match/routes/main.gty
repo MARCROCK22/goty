@@ -4,7 +4,6 @@ package main
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -37,7 +36,8 @@ var orders = []Order{
 func route(method, path string) string {
 	return match (method, strings.Split(strings.Trim(path, "/"), "/")) {
 		("GET", [""])                                    => $"a shop with {len(orders)} orders",
-		("GET", ["orders", id string])                   => order(id),
+		("GET", ["orders", $"{id int}"])                 => order(id),
+		("GET", ["orders", _])                           => "404",
 		("GET", ["files", dir string, ..., file string]) => $"{file} of {dir}",
 		("POST", ["orders", id string, "items", ...items []string]) if len(items) > 0 => $"{len(items)} more in {id}: {items}",
 		(_, ["orders", ...]), (_, [""])                                               => "405",
@@ -45,10 +45,9 @@ func route(method, path string) string {
 	}
 }
 
-func order(id string) string {
-	n := strconv.Atoi(id) ?? 0
+func order(id int) string {
 	for _, o := range orders {
-		if o.ID == n {
+		if o.ID == id {
 			return describe(o)
 		}
 	}
@@ -70,7 +69,7 @@ func describe(o Order) string {
 func main() {
 	for _, request := range []string{
 		"GET /", "GET /orders/1", "GET /orders/2", "GET /orders/3", "GET /orders/4", "GET /orders/5", "GET /orders/6",
-		"GET /files/photos/2026/cat.png", "POST /orders/1/items/cup/tea", "POST /orders/1/items", "GET /about",
+		"GET /orders/last", "GET /files/photos/2026/cat.png", "POST /orders/1/items/cup/tea", "POST /orders/1/items", "GET /about",
 	} {
 		if strings.Fields(request) is [method, path string] {
 			fmt.Println(request, "->", route(method, path))
@@ -86,6 +85,7 @@ func main() {
 // GET /orders/4 -> empty
 // GET /orders/5 -> order 5
 // GET /orders/6 -> 404
+// GET /orders/last -> 404
 // GET /files/photos/2026/cat.png -> cat.png of photos
 // POST /orders/1/items/cup/tea -> 2 more in 1: [cup tea]
 // POST /orders/1/items -> 405

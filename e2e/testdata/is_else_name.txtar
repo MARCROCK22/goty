@@ -1,0 +1,56 @@
+# The "else" of an if with a pattern has the variable of the function, and not that of the pattern.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+func assert1(v any) string {
+	x := "outer"
+	if v is (x int) && x > 1 {
+		return fmt.Sprint(x)
+	} else {
+		return x
+	}
+}
+
+func value(v any) string {
+	x := "outer"
+	return if v is (x int) { fmt.Sprint(x) } else { x }
+}
+
+func find(err error) string {
+	return if err is (err *fs.PathError) { err.Op } else { fmt.Sprint(err) }
+}
+
+func text(s string) string {
+	return if s is $"{s int}" { fmt.Sprint(s + 1) } else { s }
+}
+
+func later(v any) string {
+	x := "outer"
+	if v is (x int) {
+		return fmt.Sprint(x)
+	} else if v is (y string) {
+		return x + y
+	}
+	return x
+}
+
+func main() {
+	fmt.Println(assert1(2), assert1(1), assert1("a"), value(2), value("a"))
+	fmt.Println(find(&fs.PathError{Op: "open"}), find(errors.New("e")), text("1"), text("a"))
+	fmt.Println(later(1), later("a"), later(nil))
+}
+-- want/stdout --
+2 outer outer 2 outer
+open e 2 a
+1 outera outer

@@ -243,6 +243,10 @@ func (m *matcher) noValue(p ast.Expr) {
 		m.check.errorf(p, InvalidPattern, "another type than %s must come after is, as in T or (x T): to compare with %s, use ==", m.x.typ(), p)
 		return
 	}
+	if isTextPattern(p) {
+		m.check.errorf(p, InvalidPattern, "%s has no variables: to compare with it, use ==", p)
+		return
+	}
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)
 }
 

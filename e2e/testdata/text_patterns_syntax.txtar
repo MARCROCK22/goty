@@ -1,0 +1,41 @@
+# The values of a pattern are variables, without a format.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package text
+
+func f(s string) string {
+	return match s {
+		$"{x:d}" => x,
+		_ => "",
+	}
+}
+-- b.gty --
+package text
+
+func g(s string) string {
+	return match s {
+		$"{}" => "",
+		$"{x int y}" => "",
+		_ => "",
+	}
+}
+-- c.gty --
+package text
+
+func h(s string) string {
+	return match s {
+		($"{x}!") => x,
+		_ => "",
+	}
+}
+-- want/stderr --
+# example.com/m
+./a.gty:5:7: syntax error: a value in a pattern has no format: its type says how it is read, as in {n int}
+./b.gty:5:5: syntax error: expected a value in the braces of a string: a brace is written {{
+./b.gty:6:12: syntax error: expected '}' after a value in a string, found y
+./c.gty:5:3: syntax error: a pattern cannot be in parentheses

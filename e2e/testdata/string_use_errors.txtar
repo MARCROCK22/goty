@@ -12,7 +12,7 @@ package more
 func f(s string, n int) int {
 	$"{n}"
 	return match s {
-		$"a" => 1
+		$"{s[0]}" => 1
 		_ => n
 	}
 }
@@ -24,7 +24,7 @@ func g() (string, error) {
 -- want/stderr --
 # example.com/m
 ./more.gty:4:2: $"{n}" (value of type string) is not used
-./more.gty:6:3: $"a" is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"a"
+./more.gty:6:6: s[0] is not a variable, and a value in a pattern is one that takes a part of the text, as in {id} or {id int}
 ./more.gty:12:2: declared and not used: x
 ./more.gty:13:32: cannot use "x" (untyped string constant) as int value in return statement
 ./more.gty:13:52: undefined: y

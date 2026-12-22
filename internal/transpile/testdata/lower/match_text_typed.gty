@@ -1,0 +1,106 @@
+package p
+
+import (
+	"fmt"
+	"time"
+)
+
+type Path string
+
+type Point struct{ x, y int }
+
+func (p *Point) UnmarshalText(text []byte) error {
+	if string(text) is $"{x int},{y int}" {
+		*p = Point{x, y}
+		return nil
+	}
+	return fmt.Errorf("no point")
+}
+
+enum Event { Text(n int, text string), Quit }
+
+type Header struct{ Name, Value string }
+
+// arms has the ways to write each step.
+func arms(s string) any {
+	return match s {
+		$"/users/{id int}" => id // strconv.Atoi
+		$"{a}: {b}" if a != b => a + b
+		// Each number of its size.
+		$"<{a int8}|{b uint16}|{c float32}|{d bool}|{e uint}>" => []any{a, b, c, d, e}
+		$"{p Point}" => p // from the text itself
+		$"({p Point})" => p
+		$"{wait time.Duration}!" => wait
+		$"{_ Point}?", $"{_ int}?", $"?{_}", $"{_}?{_}" => "one of them"
+		$"\t{_}\"" => "quotes"
+		$`"{x}\` => x
+		$"{{{x}}}" => x
+		$"abc" => "a constant"
+		other => other
+	}
+}
+
+func path(p Path) Path {
+	return match p {
+		$"/{name}" => Path(name)
+		$"{name Path}/" => name
+		$"{_}/{_}" => "more"
+		_ => p
+	}
+}
+
+// names has variables whose names the code needs for something else.
+func names(s string, strings int) string {
+	if s is $"{strings}:{s int}" {
+		return fmt.Sprint(strings, s)
+	}
+	if s is $"{s}/{t}" && t != "" {
+		return s
+	} else if s is $"{nil}+{n int}" {
+		return fmt.Sprint(nil, n)
+	}
+	return match (s, strings) {
+		($"{strings}-", n) => fmt.Sprint(strings, n)
+		($"{s}-{fmt}", 1) if fmt != "a" => s
+		_ => "",
+	}
+}
+
+func parts(e Event, h Header, args []string) string {
+	if args is [$"--{flag}={value}", ...rest] && len(rest) > 1 {
+		return flag + value
+	}
+	if (h is Header{Name: $"X-{name}", Value: value}) {
+		return name + value
+	}
+	return match e {
+		Event.Text(n, $"/{command} {arg}") if n > 0 => command + arg
+		Event.Text(_, $"/{command}") => command
+		Event.Text(n, text) => fmt.Sprint(n, text)
+		Event.Quit => "bye"
+	}
+}
+
+func conditions(s string) (n int) {
+	a := s is $"#{_}"
+	b := s is $"#{_}" || !(s is $"{_}:{_ int}") && s != ""
+	for s is $"{first int},{more}" {
+		n += first
+		s = more
+	}
+	if !(s is $"{_}.go") && a == b {
+		return n
+	}
+	ok := s is $"{x int}" && x > 1
+	return if ok { 1 } else if s is $"{x int};" { x } else { 0 }
+}
+
+// lines is for a text of several lines.
+func lines(s string) string {
+	return match s {
+		$`first {a}
+second {b int}
+` => fmt.Sprint(a, b)
+		_ => ""
+	}
+}
