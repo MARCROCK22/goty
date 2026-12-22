@@ -558,6 +558,8 @@ func TestConvertFormat(t *testing.T) {
 		{"a method with the same name", `mine.Printf|("%d", n)`, same},
 		{"a later call", `defer fmt.Printf|("%d", n)`, same},
 		{"another later call", `go log.Printf|("%d", n)`, same},
+		{"a call at the same time as others", `go (log.Printf|("%d", n), do(nil))`, same},
+		{"the argument of a call at the same time as others", `go (log.Print(fmt.Sprintf|("%d", n)), do(nil))`, `go (log.Print($"{n}"), do(nil))`},
 		{"a comment", `fmt.Printf|("%d", /* n */ n)`, same},
 		{"no values", `fmt.Printf|("a")`, same},
 		{"no values, with a writer", `fmt.Fprintf|(w, "a")`, same},

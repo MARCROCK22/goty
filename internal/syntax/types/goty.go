@@ -443,7 +443,11 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		check.canReturnError(atPos(e.Question), "?")
 	}
 	if x.isValid() {
-		check.tryResults(x, kind)
+		if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
+			check.tryAll(x, calls)
+		} else {
+			check.tryResults(x, kind)
+		}
 	}
 
 	if e.Context != nil {
@@ -625,7 +629,7 @@ func (check *Checker) tryResults(x *operand, kind exprKind) {
 // expressions that can have several values.
 func isCallOrTry(e ast.Expr) bool {
 	switch ast.Unparen(e).(type) {
-	case *ast.CallExpr, *ast.TryExpr:
+	case *ast.CallExpr, *ast.TryExpr, *ast.GoExpr:
 		return true
 	}
 	return false

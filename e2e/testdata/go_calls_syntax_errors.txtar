@@ -1,0 +1,25 @@
+# There are several calls: with one, it is a go statement, whose call has no parentheses.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f() {
+	go (f())
+	x := go (f())
+	y := go ()
+	z := go f()
+	go (f(), f()
+}
+-- want/stderr --
+# example.com/m
+./m.gty:4:5: syntax error: expression in go must not be parenthesized
+./m.gty:5:7: syntax error: go (...) is for several calls at the same time: there have to be two at least
+./m.gty:6:7: syntax error: go (...) is for several calls at the same time: there have to be two at least
+./m.gty:7:7: syntax error: expected operand, found 'go'
+./m.gty:8:14: syntax error: missing ',' before newline in calls of go
+./m.gty:9:1: syntax error: expected ')', found '}'

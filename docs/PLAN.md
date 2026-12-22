@@ -1204,3 +1204,11 @@ type recorder struct { ... }
   The review found valid queries of MySQL and of Postgres that were errors, for a `#`, a `"` with a
   backslash or a comment inside another; that `{page:$}0` became `$10`; and that the text of a
   query was made before the calls in its arguments, which a method `String` could tell.
+- 2026-12-22: several calls at the same time (milestone 42). There are two calls at least, a `go`
+  with one is still the statement of Go. Without a `?` the value has the errors too, and with
+  one, some call has to return an error but not all of them. What the calls need goes into
+  variables as in an `errdefer`, which is why no goroutine reads what the source changes later;
+  the scenarios run with `-race`. A call after a `?.` cannot be one of them, nor can `go (...)` be
+  at the left of a `??`: both would need rules of their own. In the editor the calls are one after
+  the other, which has the same types, and a module with a Go before 1.25 gets `go` statements
+  instead of the method `Go` of a `sync.WaitGroup`.

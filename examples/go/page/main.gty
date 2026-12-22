@@ -1,0 +1,102 @@
+// Page makes a page with what several services say. Those that need nothing from the others
+// are called at the same time, and the first error in the order of the source is the one
+// that comes back.
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type User struct {
+	Name    string
+	Country string
+}
+
+type Order struct {
+	ID    int
+	Total float64
+}
+
+type Page struct {
+	User   User
+	Orders []Order
+	Pages  int
+	Rate   float64
+	Tips   []string
+}
+
+// An API takes a while to answer, as if it were at another place.
+type API struct{ Wait time.Duration }
+
+enum APIError error {
+	NoUser(id int)         = $"there is no user {id}"
+	NoRate(country string) = $"there is no rate for {country}"
+}
+
+func (a *API) answer(ctx context.Context) error {
+	select {
+	case <-time.After(a.Wait):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *API) User(ctx context.Context, id int) (User, error) {
+	a.answer(ctx)?
+	users := map[int]User{1: {"Ana", "PE"}, 2: {"Bo", "XX"}}
+	user, ok := users[id]
+	if !ok {
+		return User{}, APIError.NoUser(id)
+	}
+	return user, nil
+}
+
+func (a *API) Orders(ctx context.Context, id int, page int = 1) (orders []Order, pages int, err error) {
+	a.answer(ctx)?
+	return []Order{{10*id + page, 25}, {10*id + page + 1, 40}}, 3, nil
+}
+
+func (a *API) Rate(ctx context.Context, country string) (float64, error) {
+	a.answer(ctx)?
+	if country != "PE" {
+		return 0, APIError.NoRate(country)
+	}
+	return 3.75, nil
+}
+
+func (a *API) Tips(ctx context.Context, order int) ([]string, error) {
+	a.answer(ctx)?
+	return []string{$"wrap the order {order}"}, nil
+}
+
+func load(ctx context.Context, api *API, id int) (*Page, error) {
+	user, orders, pages := go (api.User(ctx, id), api.Orders(ctx, id))? $"loading {id}"
+	rate, tips := go (
+		api.Rate(ctx, user.Country), // these need the ones before
+		api.Tips(ctx, orders[0].ID),
+	)?
+	return &Page{user, orders, pages, rate, tips}, nil
+}
+
+func main() {
+	api := &API{Wait: 50 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	for id := range 3 {
+		page, err := load(ctx, api, id+1)
+		fmt.Println(if err != nil { err.Error() } else { $"{*page}" })
+	}
+
+	// go (...) waits for all the calls, also if one fails: a context is what stops them.
+	cancel()
+	_, err := load(ctx, api, 1)
+	fmt.Println(err)
+}
+
+// Output:
+// {{Ana PE} [{11 25} {12 40}] 3 3.75 [wrap the order 11]}
+// there is no rate for XX
+// loading 3: there is no user 3
+// loading 1: context canceled

@@ -399,6 +399,10 @@ func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
 			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s? returns %s", vars, try.X, vals)
 			return
 		}
+		if calls, _ := ast.Unparen(rhs0).(*ast.GoExpr); calls != nil { // goty:
+			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s returns %s", vars, rhs0, vals)
+			return
+		}
 	}
 	check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s", vars, vals)
 }

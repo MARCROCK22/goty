@@ -131,6 +131,11 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		buf.WriteString(" in ")
 		WriteExpr(buf, x.Y)
 
+	case *ast.GoExpr: // goty:
+		buf.WriteString("go (")
+		writeExprList(buf, x.Calls)
+		buf.WriteByte(')')
+
 	case *ast.TupleExpr: // goty:
 		buf.WriteByte('(')
 		writeExprList(buf, x.Elts)

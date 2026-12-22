@@ -109,7 +109,7 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 		switch c.parent.(type) {
 		case *ast.Arm:
 			c.match, _ = stack[around-1].(*ast.MatchExpr)
-		case *ast.GoStmt, *ast.DeferStmt:
+		case *ast.GoStmt, *ast.DeferStmt, *ast.GoExpr:
 			return nil // the values would get their format before
 		case *ast.ExprStmt:
 			if fun.Sel.Name == "Sprintf" {

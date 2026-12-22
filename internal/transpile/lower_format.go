@@ -131,6 +131,8 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 			suspended = st.Call == call
 		case *ast.GoStmt:
 			suspended = st.Call == call
+		case *ast.GoExpr:
+			suspended = true
 		}
 	}
 	f, ok := l.formatFuncOf(call)

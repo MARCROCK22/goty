@@ -43,6 +43,11 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.closure(e)
 		}
 		return l.tryExpr(e)
+	case *ast.GoExpr:
+		if l.closures || l.mode == reference {
+			return l.closure(e)
+		}
+		return l.goExpr(e)
 	case *ast.FuncLit:
 		return l.capture(func() {
 			fn := l.newFunction(e.Type, e.Body)
@@ -76,7 +81,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.expr(x)
 		}
 		switch x := x.(type) {
-		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
 			return l.expr(x)
 		case *ast.IsExpr, *ast.InExpr, *ast.BinaryExpr:
 			if l.asserts(x) || l.binds(x) {
@@ -257,7 +262,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		return l.expr(x)
 	}
 	switch x := ast.Unparen(e).(type) {
-	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr:
+	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
 		return l.expr(x)
 	case *ast.CallExpr:
 		if l.isCall(x) {
@@ -339,7 +344,7 @@ func contains(e ast.Expr, isCall func(ast.Expr) bool) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
-		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
 			found = true
 		case *ast.IsExpr: // its pattern has no calls
 			found = found || contains(n.X, isCall)
@@ -537,9 +542,13 @@ func (l *lowerer) closure(e ast.Expr) code {
 		})
 	}
 	var typ code
-	if try, ok := e.(*ast.TryExpr); ok {
-		typ = l.tryType(try)
-	} else {
+	switch e := e.(type) {
+	case *ast.TryExpr:
+		typ = l.tryType(e)
+	case *ast.GoExpr:
+		groups, _ := l.goResults(e, false)
+		typ = l.typeList(resultTypes(valueResults(groups)), e.Pos())
+	default:
 		typ = l.typeOf(e)
 	}
 	return l.capture(func() {
@@ -571,6 +580,12 @@ func (l *lowerer) closure(e ast.Expr) code {
 				l.tryStmt(e)
 			} else {
 				giveBack(e, l.tryExpr(e))
+			}
+		case *ast.GoExpr:
+			if groups, ok := l.goResults(e, false); ok && len(valueResults(groups)) == 0 {
+				l.goStmt(e, nil)
+			} else {
+				giveBack(e, l.goExpr(e))
 			}
 		}
 		l.gen(" }()", e.End())

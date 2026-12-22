@@ -1175,6 +1175,14 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 		x.expr = e
 		return statement
 
+	case *ast.GoExpr: // goty:
+		check.goExpr(x, e)
+		if !x.isValid() {
+			goto Error
+		}
+		x.expr = e
+		return statement
+
 	case *ast.StringExpr: // goty:
 		check.stringExpr(x, e)
 

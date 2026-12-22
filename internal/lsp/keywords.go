@@ -67,6 +67,11 @@ var keywords = []keyword{
 		return ok && e.If == at
 	}, false, "The value of one of two branches:\n\n```goty\nif n == 1 { \"file\" } else { \"files\" }\n```"},
 
+	{"go", "go (f(), f())", func(n ast.Node, at token.Pos) bool {
+		e, ok := n.(*ast.GoExpr)
+		return ok && e.Go == at
+	}, false, "Does several calls at the same time, waits for all of them and has their results:\n\n```goty\nuser, orders := go (api.User(ctx, id), api.Orders(ctx, id))?\n```"},
+
 	{"else", "else { x }", func(n ast.Node, at token.Pos) bool {
 		e, ok := n.(*ast.IfExpr)
 		return ok && e.ElsePos == at
@@ -94,6 +99,7 @@ var beforeOperand = []string{"assert", "else", "errdefer", "in", "is", "match"}
 //
 //   - A pattern, which the parser reads as an expression.
 //   - An attribute.
+//   - The go of a statement, which gopls offers.
 func hasNone(n ast.Node, at token.Pos) bool {
 	switch n := n.(type) {
 	case *ast.Arm:
@@ -102,6 +108,9 @@ func hasNone(n ast.Node, at token.Pos) bool {
 		return n.Pattern.Pos() <= at && at < n.Pattern.End()
 	case *ast.Attributes:
 		return true
+	case *ast.ExprStmt:
+		e, ok := n.X.(*ast.GoExpr)
+		return ok && e.Go == at
 	}
 	return false
 }

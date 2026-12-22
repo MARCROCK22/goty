@@ -194,6 +194,13 @@ suite('goty', () => {
 			['where id = {id', ':$', 'constant.other.placeholder.gty'],
 			['where id = {id:$', '}', 'punctuation.definition.template-expression.end.gty'],
 			['where id = {id:$} ', 'order by', 'string.quoted.raw.gty'],
+			['first, second := ', 'go', 'keyword.control.go'],
+			['first, second := go (', 'opened', 'entity.name.function.support.go'],
+			['go (opened(paths[0]), opened(paths[1]))', '?', 'keyword.operator.try.gty'],
+			['go (opened(paths[0]), opened(paths[1]))? "both"\n\t', 'go', 'keyword.control.go'],
+			['go (first.stop(), ', 'func', 'keyword.function.go'],
+			['go (first.stop(), func() { second.next = first }())\n\treturn ', 'go', 'keyword.control.go'],
+			['go(first.stop(), opened("b"), ', '//', 'punctuation.definition.comment.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

@@ -490,7 +490,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 	t := &ast.TryExpr{X: x, Question: p.pos}
 	p.next()
 	switch ast.Unparen(x).(type) {
-	case *ast.CallExpr, *ast.BadExpr:
+	case *ast.CallExpr, *ast.GoExpr, *ast.BadExpr:
 	default:
 		if p.tok != token.PERIOD {
 			p.error(t.Question, "? must come after a function call, or before a selector")
@@ -504,6 +504,53 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 		}
 	}
 	return t
+}
+
+// startsGoExpr reports whether the current token, a "go" where a statement begins, is that
+// of several calls: whether there is a comma in the parentheses after it. Otherwise it is a
+// go statement, which can begin with a parenthesis too: go (f)(x).
+func (p *parser) startsGoExpr() bool {
+	if tok, _ := p.peek(); tok != token.LPAREN {
+		return false
+	}
+	l := p.look()
+	l.next()
+	return l.tuple()
+}
+
+// parseGoExpr parses several calls that run at the same time:
+//
+//	"go" "(" Call "," Call { "," Call } [ "," ] ")"
+func (p *parser) parseGoExpr() ast.Expr {
+	if p.trace {
+		defer un(trace(p, "GoExpr"))
+	}
+
+	p.goty = true
+	x := &ast.GoExpr{Go: p.pos}
+	p.next()
+	x.Lparen = p.pos
+	p.next()
+	p.exprLev++
+	for p.tok != token.RPAREN && p.tok != token.RBRACE && p.tok != token.EOF {
+		x.Calls = append(x.Calls, p.parseRhs())
+		if p.tok == token.RBRACE || !p.atComma("calls of go", token.RPAREN) {
+			break
+		}
+		p.next()
+	}
+	p.exprLev--
+	if p.tok == token.RPAREN {
+		x.Rparen = p.pos
+		p.next()
+	} else { // somebody is writing it: the rest of the function is still there
+		p.errorExpected(p.pos, "')'")
+		x.Rparen = p.pos - 1
+	}
+	if len(x.Calls) < 2 {
+		p.error(x.Go, "go (...) is for several calls at the same time: there have to be two at least")
+	}
+	return x
 }
 
 // beginsWithFuncType reports whether the first token of x is the one of a function
@@ -1338,9 +1385,11 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 	switch p.tok {
 	case token.LBRACE:
 		return nil, p.parseBlockStmt(), false
-	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GO, token.GOTO,
+	case token.BREAK, token.CONST, token.CONTINUE, token.DEFER, token.FALLTHROUGH, token.FOR, token.GOTO,
 		token.RETURN, token.SELECT, token.SWITCH, token.TYPE, token.VAR:
 		isStmt = true
+	case token.GO:
+		isStmt = !p.startsGoExpr()
 	case token.ILLEGAL:
 		isStmt = (p.isKeyword("assert") || p.isKeyword("errdefer")) && !p.isMisused()
 	}

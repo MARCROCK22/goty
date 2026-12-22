@@ -1613,6 +1613,11 @@ func (p *parser) parseOperand() ast.Expr {
 		if p.startsIfExpr() {
 			return p.parseIfExpr()
 		}
+
+	case token.GO: // goty:
+		if tok, _ := p.peek(); tok == token.LPAREN {
+			return p.parseGoExpr()
+		}
 	}
 
 	if typ := p.tryIdentOrType(); typ != nil { // do not consume trailing type parameters
@@ -2622,7 +2627,7 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 		return s
 	}
 	tok := p.tok
-	if p.isString() || p.isKeyword("match") { // goty:
+	if p.isString() || p.isKeyword("match") || tok == token.GO && p.startsGoExpr() { // goty:
 		tok = token.STRING
 	}
 	switch tok {

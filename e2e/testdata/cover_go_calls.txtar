@@ -1,0 +1,54 @@
+# What a ? does with the errors of calls at the same time is a block of the profile, and the body
+# of a function literal is another one.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "errors"
+
+func get(n int) (int, error) {
+	if n < 0 { return 0, errors.New("get") }
+	return n, nil
+}
+
+func Run(n int) (int, error) {
+	a, b := go (get(n), get(n+1))?
+	go (func() { a++ }(), func() {
+		if b > 5 { b = 5 }
+	}())
+	return go (get(a), wait())? + if b > 1 { go (get(b), wait())? "b" } else { 0 }, nil
+}
+
+func wait() {}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n, err := Run(1)
+	assert err == nil && n == 4
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:6.2,6.11 1 1
+example.com/m/m.gty:6.13,6.42 1 0
+example.com/m/m.gty:7.2,7.15 1 1
+example.com/m/m.gty:11.2,11.31 1 1
+example.com/m/m.gty:11.31,11.32 1 0
+example.com/m/m.gty:12.2,12.13 1 1
+example.com/m/m.gty:12.15,12.20 1 1
+example.com/m/m.gty:13.3,13.12 1 1
+example.com/m/m.gty:13.14,13.21 1 0
+example.com/m/m.gty:15.2,15.28 1 1
+example.com/m/m.gty:15.28,15.29 1 0
+example.com/m/m.gty:15.43,15.62 1 1
+example.com/m/m.gty:15.62,15.67 1 0
+example.com/m/m.gty:15.77,15.80 1 0
+example.com/m/m.gty:18.14,18.14 0 1

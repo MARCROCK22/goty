@@ -44,6 +44,17 @@ type TryExpr struct {
 	Chain    Expr      // the operand around, which begins with the TryExpr, if a selector follows it; or nil
 }
 
+// A GoExpr node represents several calls that run at the same time, each one in its
+// goroutine. It has the results of all of them, one after the other:
+//
+//	go (Call, Call, ...)
+type GoExpr struct {
+	Go     token.Pos // position of "go"
+	Lparen token.Pos
+	Calls  []Expr    // each one is a *CallExpr, or an error
+	Rparen token.Pos // position of ")", if any (may be missing due to syntax error)
+}
+
 // A CoalesceExpr node represents a value with another one for when it is
 // missing:
 //
@@ -378,6 +389,7 @@ func (v *StringValue) Verb() (verb string, ok bool) {
 func (x *IfExpr) Pos() token.Pos  { return x.If }
 func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
+func (x *GoExpr) Pos() token.Pos  { return x.Go }
 
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
@@ -414,6 +426,15 @@ func (x *TryExpr) End() token.Pos {
 		return x.Context.End()
 	}
 	return x.Question + 1
+}
+func (x *GoExpr) End() token.Pos {
+	if x.Rparen.IsValid() {
+		return x.Rparen + 1
+	}
+	if n := len(x.Calls); n > 0 {
+		return x.Calls[n-1].End()
+	}
+	return x.Lparen + 1
 }
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
@@ -507,6 +528,7 @@ func (x *LambdaExpr) End() token.Pos {
 func (*IfExpr) exprNode()     {}
 func (*Branch) exprNode()     {}
 func (*TryExpr) exprNode()    {}
+func (*GoExpr) exprNode()     {}
 func (*MatchExpr) exprNode()  {}
 func (*PatternVar) exprNode() {}
 func (*LambdaExpr) exprNode() {}
@@ -614,6 +636,9 @@ func walkGoty(v Visitor, node Node) bool {
 		if n.Context != nil {
 			Walk(v, n.Context)
 		}
+
+	case *GoExpr:
+		walkList(v, n.Calls)
 
 	case *AssertStmt:
 		Walk(v, n.Cond)

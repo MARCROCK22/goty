@@ -547,6 +547,21 @@ func rc(id, v int) Rc { return Rc{v & 3, sh(id, v), er(id, v >> 1), Rq{li(id, v 
 // run0, run1, runErr and run call functions.
 func run0(f func() int) int { return f() }
 
+// Those that run at the same time write nothing in the log.
+func p0(v int) error { return if v & 3 == 0 { &E{v} } else { nil } }
+func p1(v int) (int, error) { return v * 3, p0(v) }
+func p2(v, w int) (int, int, error) { return v ^ w, v + w, p0(v ^ w) }
+func pv(v ...int) (s int) {
+	for i, x := range v {
+		s += x << i
+	}
+	return s
+}
+func pn(v ...any) {}
+func pd(a, b int, x int = Lim + 2, s string = "pd", set int = 0) (int, string) { return a - b << 1 + x + set, s }
+func (s S) pm(x int) int { return s.f*3 + x }
+func (s *S) pp(x int) (int, error) { return s.f - x, p0(s.g) }
+
 func run1[T any](x int, f func(int) T) T { return f(x) }
 
 func runErr(f func(x, y int) (int, error), x int) (int, error) { return f(x, 3) }
@@ -644,11 +659,21 @@ func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 // semanticsCount has the counters, for the translations with them.
 const semanticsCount = `package p
 
-import "maps"
+import (
+	"maps"
+	"sync"
+)
 
 var Counts = map[int]int{}
 
-func count(n int) { Counts[n]++ }
+// Calls at the same time count too.
+var counting sync.Mutex
+
+func count(n int) {
+	counting.Lock()
+	defer counting.Unlock()
+	Counts[n]++
+}
 
 func init() {
 	uncounted = func(do func()) {
@@ -739,6 +764,39 @@ func (e *onErr) look() {
 	}
 	if e.failed = *e.err != nil; r != nil {
 		panic(r)
+	}
+}
+
+// calls has those of a go (...).
+type calls []func()
+
+// inGroup returns a function that adds to c a call of f, which stores each result in the
+// variable that the pointer for it points to.
+func inGroup[F any](c *calls, f F, pointers ...any) F {
+	v := reflect.ValueOf(f)
+	return reflect.MakeFunc(v.Type(), func(args []reflect.Value) []reflect.Value {
+		*c = append(*c, func() {
+			call := v.Call
+			if v.Type().IsVariadic() {
+				call = v.CallSlice
+			}
+			for i, r := range call(args) {
+				if pointers[i] != nil {
+					reflect.ValueOf(pointers[i]).Elem().Set(r)
+				}
+			}
+		})
+		results := make([]reflect.Value, v.Type().NumOut())
+		for i := range results {
+			results[i] = reflect.Zero(v.Type().Out(i))
+		}
+		return results
+	}).Interface().(F)
+}
+
+func (c calls) Wait() {
+	for _, f := range c {
+		f()
 	}
 }
 
@@ -1324,6 +1382,10 @@ func (g *generator) int(d int) string {
 		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.context(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
 		g.ifTry(1), func() string { return g.funcLitErr(d) + "()?" },
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("(go (p0(%s), %s.pp(%s))?)", i(), fmt.Sprintf("ptr(%d)", g.call()), i())
+		},
+		1, func() string { return fmt.Sprintf("(go (pn(%s), pv(%s)))", i(), i()) },
 		4, func() string { return g.chain(d, "v", "w", "add(%)", "tags[%]") },
 		5, func() string { return "(" + g.missing(d) + " ?? " + i() + ")" },
 		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
@@ -2013,6 +2075,100 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 	)
 }
 
+// goCall returns a call for a go (...), and what it returns: an "i" for each int, an "s" for
+// a string and an "e" for an error, which is the last one.
+func (g *generator) goCall() (call, results string) {
+	i := func() string { return g.int(1) }
+	receiver := func() string {
+		return pick[string](g, 2, "s", 1, func() string { return fmt.Sprintf("ptr(%d)", g.call()) })
+	}
+	call = pick[string](g,
+		2, func() string { results = "e"; return fmt.Sprintf("p0(%s)", i()) },
+		4, func() string { results = "ie"; return fmt.Sprintf("p1(%s)", i()) },
+		2, func() string { results = "iie"; return fmt.Sprintf("p2(%s, %s)", i(), i()) },
+		g.ifTry(1), func() string { results = "iie"; return fmt.Sprintf("p2(f2(%d, %s)?)", g.call(), i()) },
+		1, func() string { results = "i"; return fmt.Sprintf("pv(%s, %s)", i(), i()) },
+		1, func() string { results = "i"; return "pv(xs...)" },
+		1, func() string { return fmt.Sprintf("pn(%s, %s, %s)", g.leaf(), g.text(1), g.bool(1)) },
+		1, func() string { results = "is"; return fmt.Sprintf("pd(%s, %s)", i(), i()) },
+		1, func() string { results = "is"; return fmt.Sprintf("pd(b: %s, a: %s)", i(), i()) },
+		1, func() string { results = "is"; return fmt.Sprintf("pd(%s, %s, set: %s)", i(), i(), i()) },
+		2, func() string { results = "i"; return fmt.Sprintf("%s.pm(%s)", receiver(), i()) },
+		2, func() string {
+			results = "ie"
+			return fmt.Sprintf("%s.pp(%s%s)", receiver(), pick[string](g, 1, "", 1, "x: "), i())
+		},
+		1, func() string { results = "ie"; return fmt.Sprintf("(*S).pp(&s, %s)", i()) },
+		1, func() string { results = "i"; return fmt.Sprintf("(func(a int) int { return a - y })(%s)", i()) },
+		1, func() string { results = "i"; return fmt.Sprintf("((a int) int => a + x)(%s)", i()) },
+	)
+	return call, results
+}
+
+// goExpr returns the calls of list at the same time, with or without a "?", and what they
+// return.
+func (g *generator) goExpr() (code, results string) {
+	var calls []string
+	for range 2 + g.IntN(3) {
+		c, r := g.goCall()
+		calls = append(calls, c)
+		results += r
+	}
+	if g.IntN(4) == 0 { // one of them changes a variable, which only the operands of the others use
+		c := pick[string](g, 1, "func() { q = !q }()", 1, "(() => { q = !q })()", 1, "func(a bool) { q = a }(q && x > y)")
+		calls = slices.Insert(calls, g.IntN(len(calls)+1), c)
+	}
+	code = "go (" + strings.Join(calls, ", ") + ")"
+	if strings.Contains(results, "e") && g.try && g.IntN(4) > 0 {
+		code, results = code+"?", strings.ReplaceAll(results, "e", "")
+		if g.IntN(4) == 0 {
+			code += " " + g.context(1)
+		}
+	}
+	return code, results
+}
+
+// goCalls writes a statement with calls that run at the same time, with p.
+func (g *generator) goCalls(p func(format string, args ...any)) {
+	code, results := g.goExpr()
+	op, uses := "=", ""
+	switch n := g.IntN(8); {
+	case n == 0 || results == "":
+		p("%s", code)
+		return
+	case n == 1 && len(results) > 1:
+		p("say(%s)", code)
+		return
+	case n == 2 && g.try && g.value == nil && results == "ie":
+		p("if %s { return %s }", g.bool(1), code)
+		return
+	case n < 6:
+		op = ":="
+	}
+	names := make([]string, len(results))
+	for i, r := range results {
+		switch {
+		case op == "=" && r != 'i' || g.IntN(8) == 0:
+			names[i] = "_"
+		case op == "=":
+			names[i] = g.lvalue(1)
+		default:
+			names[i] = g.newVar("v")
+			uses += ", " + names[i]
+			if r == 'i' {
+				defer func() { g.ints = append(g.ints, names[i]) }()
+			}
+		}
+	}
+	if uses == "" {
+		op = "="
+	}
+	p("%s %s %s", strings.Join(names, ", "), op, code)
+	if uses != "" {
+		p("say(%s)", uses[2:])
+	}
+}
+
 // block writes n statements.
 func (g *generator) block(b *strings.Builder, n int, indent string) {
 	ints, bools := len(g.ints), len(g.bools)
@@ -2056,6 +2212,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		},
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
 		2, func() string { p("say(%s, %s)", g.text(3), g.int(1)); return "" },
+		5, func() string { g.goCalls(p); return "" },
 		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
 		1, func() string { p("defer qu(%d, %s)", g.call(), g.query(2)); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },

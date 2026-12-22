@@ -306,6 +306,7 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nfunc f() { x.f(\n\tlong: 1,\n\tb: 2, // c\n); go f(a:1,b :2); f(a: ); f(a: , b); f(: 1, a: b: c, a.b: 1); switch { case f(a: 1): } }\n",
 		"package p\n\nenum E error { A(a, b T) = $\"{a} {b:w}\", B = \"b\" + c // d\n\tC(x int) = (x) }\n\nvar x = match err { E.A(a, _) => 1; E.B, p.E.C => 2 }\n",
 		"package p\n\nvar x = db.Query($`a = {x:?} {f(1,2)? \"a\":$}\n{y\n:?} {$\"{z :$}\"} $1 ?`, a :$\"{ x:?}\") // b\n",
+		"package p\n\nfunc f() { a, b := go (g(1), /* a */ h()? \"b\", // c\n\t)? \"d\"; go(g(), h()); go (g)(1, 2); x := 1 + go(\n\tg(), func() { go (h(), g())? }()).y[1] ?? 2; go (g()); return go (), go (g(),) }\n",
 	} {
 		f.Add([]byte(seed))
 	}

@@ -1,0 +1,110 @@
+# go (a(), b()) does the calls at the same time, waits for all of them, and has their results.
+# With a ? it returns the first error in the order of the source, and not in time.
+goty run -race .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+type API struct{ calls atomic.Int32 }
+
+// meet waits for the other calls: they only end if they run at the same time.
+func (a *API) meet() {
+	for n := a.calls.Add(1); a.calls.Load() < n+n%2; {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (a *API) User(id int) (string, error) {
+	a.meet()
+	if id < 0 {
+		time.Sleep(20 * time.Millisecond) // it fails after the other one
+		return "", errors.New("no user")
+	}
+	return fmt.Sprint("user", id), nil
+}
+
+func (a *API) Orders(id int, page int = 1) ([]int, int, error) {
+	a.meet()
+	if id <= 0 {
+		return nil, 0, errors.New("no orders")
+	}
+	return []int{id, page}, 2, nil
+}
+
+func load(api *API, id int) (string, error) {
+	user, orders, total := go (
+		api.User(id),
+		api.Orders(id),
+	)? $"loading {id}"
+	return $"{user} {orders} {total}", nil
+}
+
+func all(api *API, id int) string {
+	user, err1, _, _, err2 := go (api.User(id), api.Orders(page: 2, id: id))
+	return $"{user} {err1} {err2}"
+}
+
+// What the calls need is evaluated before any of them.
+func before(n int) string {
+	next := () => { n++; return n }
+	add := (list ...int) => { s := 0; for _, x := range list { s += x }; return s }
+	a, b, c := go (
+		add(next(), n),
+		strings.Repeat("x", next()),
+		add(next(), next()),
+	)
+	n, d := go (add(n, 1), add(n, 2))
+	go (func() { n *= 2 }(), (() => { d *= 3 })())
+	return $"{a} {b} {c} {n} {d}"
+}
+
+// In other expressions.
+func sum(texts ...string) (int, error) {
+	parse := (s string) (int, error) => { var n int; fmt.Sscan(s, &n)?; return n, nil }
+	total := 0
+	for i := 0; i+1 < len(texts); i += 2 {
+		total += ((a, b int) => a + b)(go (parse(texts[i]), parse(texts[i+1]))? $"pair {i}")
+	}
+	return if len(texts) == 0 { go (len2(texts), wait()) } else { total }, nil
+}
+
+func len2(texts []string) int { return -len(texts) - 1 }
+func wait()                   { time.Sleep(time.Millisecond) }
+
+var first, second = go (len2(nil), fmt.Sprint("b"))
+
+func main() {
+	api := &API{}
+	for _, id := range []int{1, 0, -1} {
+		fmt.Println(load(api, id))
+		fmt.Println(all(api, id))
+	}
+	fmt.Println(before(1))
+	fmt.Println(sum("1", "2", "3", "4"))
+	fmt.Println(sum("1", "2", "3", "x"))
+	fmt.Println(sum())
+	fmt.Println(first, second)
+}
+-- want/stdout --
+user1 [1 1] 2 <nil>
+user1 <nil> <nil>
+ loading 0: no orders
+user0 <nil> no orders
+ loading -1: no user
+ no user no orders
+4 xxx 9 12 21
+10 <nil>
+0 pair 2: expected integer
+-1 <nil>
+-1 b

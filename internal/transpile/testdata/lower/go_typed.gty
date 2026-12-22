@@ -1,0 +1,130 @@
+package p
+
+import (
+	"context"
+	"fmt"
+)
+
+type User struct {
+	Name    string
+	Country string
+	Friend  *User
+}
+
+type Order struct{ ID int }
+
+type API struct {
+	base string
+	sub  *inner
+}
+
+type inner struct{ n int }
+
+func (*API) User(ctx context.Context, id int) (*User, error)                { return nil, nil }
+func (*API) Orders(ctx context.Context, id, page int) ([]Order, int, error) { return nil, 0, nil }
+func (*API) Audit(ctx context.Context, id int) error                        { return nil }
+func (API) Rate(country string, scale int = 2) float64                      { return 0 }
+func (n inner) get() int                                                    { return n.n }
+
+func count(list ...int) int           { return len(list) }
+func errAt(n int) error               { return nil }
+func warm()                           {}
+func parse(s string) (int, error)     { return 0, nil }
+func same[T any](x T) (T, error)      { return x, nil }
+func three(a *User, b []Order, c int) {}
+
+// The case of the issue.
+func load(ctx context.Context, api *API, id int) (*User, error) {
+	user, orders, total := go (
+		api.User(ctx, id), // the user
+		api.Orders(ctx, id, 1),
+	)? $"loading {id}"
+
+	// More.
+	rate, audited := go (api.Rate(user.Country), api.Audit(ctx, orders[0].ID))
+	if audited != nil {
+		return nil, audited
+	}
+	go (api.Audit(ctx, id), api.Audit(ctx, total+int(rate)))?
+	return user, nil
+}
+
+// Without results, or with one, or with some that nothing uses.
+func results(api *API) error {
+	go (warm(), warm())
+	go (warm(), count(1, 2), parse("a"))
+	n := go (warm(), count())
+	_, m := go (parse("a"), count(n))?
+	_, _, err := go (count(), parse("b"))
+	_, _ = go (count(), count())
+	a := 0
+	a, b := go (count(m), count(a))
+	a, b = go (count(b), count(a))
+	a, b = go (parse("a"), parse("b"))? err => fmt.Errorf("{%w}", err)
+	return err
+}
+
+// As a value.
+func values(s string) (int, error) {
+	three(go (same(&User{}), same([]Order{}), count())?)
+	if n := go (warm(), count()); n > 1 && go (warm(), count(n)) > 2 {
+		return go (count(), same(error(nil)))?
+	}
+	x := 1 + go (parse(s), warm())?*count(1)
+	for i := range go (count(), warm()) {
+		x += i
+	}
+	f := () => go (count(), warm())
+	g := func() (int, error) { return go (parse(s), warm()) }
+	switch go (warm(), count()) {
+	case 1:
+		return g()
+	}
+	y := match x {
+		1 => go (count(), warm()),
+		2 => { return go (count(), warm()) },
+		_ => count(go (parse(s), parse(s))? "in an arm"),
+	}
+	return x + y + f(), nil
+}
+
+var a, b, _ = go (count(1), same("b"))
+var c int = go (count(1), warm())
+
+// What the calls need is evaluated before.
+func before(api *API, list []func(int) int, ch chan int) (n int, _ error) {
+	x, y := 1, 2
+	next := () => { x++; return x }
+	n, y = go (count(x, y), list[x](y))
+	_, _ = go (count(next(), x), count(<-ch, next()))
+	_, _ = go (count(parse($"{x}")?), api.Rate(scale: next(), country: $"{y}"))
+	_, _ = go (api.sub.get(), API{}.Rate("a"))
+	_, _ = go ((*API).Audit(api, nil, x), API.Rate(*api, "b", 1))
+	go (func() { x++ }(), (() => { y++ })(), func(z int) { println(z) }(x))
+	go (func() { defer warm(); recover() }(), func() {}())
+	api = nil
+	return x + y, nil
+}
+
+func generic[T fmt.Stringer](a, b T) (string, error) {
+	x, y, z := go (a.String(), b.String(), same(a))?
+	return x + y + z.String(), nil
+}
+
+func loops(list []string) error {
+	for i, s := range list {
+		go (parse(s), count(i))?
+	}
+	for i := 0; i < 3; i++ {
+		n, m := go (count(i), parse(list[i]))?
+		println(n, m)
+	}
+	for go (count(), warm()) > 1 {
+		defer println(go (count(), count()))
+	}
+	switch {
+	case len(list) == go (count(), warm()):
+		return errAt(go (parse("a"), warm())?)
+	}
+	return nil
+}

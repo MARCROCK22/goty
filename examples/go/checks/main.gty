@@ -1,0 +1,66 @@
+// Checks does several checks of a text at the same time. Without a ?, the results have the
+// errors too, and all of them are there: none hides the others.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+func words(text string) (n int, longest string) {
+	for word := range strings.FieldsFuncSeq(text, (c rune) bool => !unicode.IsLetter(c)) {
+		n++
+		longest = if len(word) > len(longest) { word } else { longest }
+	}
+	return n, longest
+}
+
+func balanced(text string) error {
+	depth := 0
+	for i, c := range text {
+		depth += match c { '(' => 1, ')' => -1, _ => 0 }
+		if depth < 0 {
+			return errors.New($"the ) at {i} closes nothing")
+		}
+	}
+	return if depth > 0 { errors.New($"{depth} ( without its )") } else { nil }
+}
+
+func short(text string, most int = 40) error {
+	return if len(text) > most { errors.New($"{len(text)} letters are too many") } else { nil }
+}
+
+func check(text string) (string, error) {
+	n, longest, unbalanced, long := go (words(text), balanced(text), short(text))
+	return $"{n} words, the longest one is {longest:q}", errors.Join(unbalanced, long)
+}
+
+func main() {
+	for _, text := range []string{
+		"All is well (here)",
+		"This one (which is (much) longer has two errors",
+		"What :) is this?",
+	} {
+		says, err := check(text)
+		fmt.Println(says)
+		if err != nil {
+			fmt.Println(err)
+		}
+	}
+
+	// Statements: the calls have no results, or nothing needs them.
+	var upper, lower string
+	go (func() { upper = strings.ToUpper("Done") }(), func() { lower = strings.ToLower("Done") }())
+	fmt.Println(upper, lower)
+}
+
+// Output:
+// 4 words, the longest one is "well"
+// 9 words, the longest one is "longer"
+// 1 ( without its )
+// 47 letters are too many
+// 3 words, the longest one is "What"
+// the ) at 6 closes nothing
+// DONE done

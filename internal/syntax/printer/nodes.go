@@ -908,6 +908,11 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 			p.expr0(x.Context, depth)
 		}
 
+	case *ast.GoExpr: // goty:
+		p.setPos(x.Go)
+		p.print("go", blank)
+		p.tupleExpr(&ast.TupleExpr{Lparen: x.Lparen, Elts: x.Calls, Rparen: x.Rparen}, depth)
+
 	case *ast.CoalesceExpr: // goty:
 		p.coalesceExpr(x, prec1, depth)
 

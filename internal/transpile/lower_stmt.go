@@ -94,6 +94,11 @@ func (l *lowerer) stmt(s ast.Stmt) {
 				l.tryStmt(x)
 				return
 			}
+		case *ast.GoExpr:
+			if l.hoists[x] {
+				l.goStmt(x, nil)
+				return
+			}
 		}
 		if !l.chainStmt(s) {
 			l.add(l.simpleStmt(s))
@@ -178,6 +183,12 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 		case *ast.TryExpr:
 			if l.hoists[x] && l.chainOf(x) == nil {
 				l.tryStmt(x)
+				l.gen("; ", s.End())
+				return nil
+			}
+		case *ast.GoExpr:
+			if l.hoists[x] {
+				l.goStmt(x, nil)
 				l.gen("; ", s.End())
 				return nil
 			}
@@ -502,6 +513,9 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
 			return
 		}
+		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.GoExpr); ok && l.assignGo(s, e, nil) {
+			return
+		}
 		if l.assignOk(s) {
 			return
 		}
@@ -549,7 +563,7 @@ func (l *lowerer) dropsBranches(s *ast.AssignStmt) bool {
 			return slices.ContainsFunc(e.Arms, func(arm *ast.Arm) bool { return arm.Body != nil || needsType(arm.X) })
 		case *ast.BasicLit:
 			return e.Kind != token.STRING && len(e.Value) > len("1000000000")
-		case *ast.CallExpr, *ast.CompositeLit, *ast.FuncLit, *ast.TryExpr:
+		case *ast.CallExpr, *ast.CompositeLit, *ast.FuncLit, *ast.TryExpr, *ast.GoExpr:
 			return false
 		}
 		return true
