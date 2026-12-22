@@ -1,4 +1,4 @@
-# A type alone after is only asks, and in other patterns it needs a name.
+# A type alone after is only asks, and has to be one that the value can have.
 goty build ./...
 exit 1
 -- go.mod --
@@ -24,20 +24,6 @@ func ask(v any, err error, n int, l Level) {
 	_ = l is int
 }
 
--- kind/kind.gty --
-package kind
-
-type User struct{ Name string }
-
-func kind(v any, u User) int {
-	_ = u is User{Name: string}
-	return match v {
-		int => 1
-		*User => 2
-		string, (_ bool) => 3
-		_ => 4
-	}
-}
 -- want/stderr --
 # example.com/m
 ./m.gty:9:11: invalid operation: v + 1 (mismatched types any and untyped int)
@@ -47,8 +33,3 @@ func kind(v any, u User) int {
 ./m.gty:14:13: User is not an interface and does not implement error, so errors.As cannot look for it in err
 ./m.gty:15:6: n (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type
 ./m.gty:16:11: a variant of Level must come after is, and int is a type
-# example.com/m/kind
-kind/kind.gty:6:22: string is a type, and a pattern for its values needs a variable or _ before it: _ string
-kind/kind.gty:8:3: int is a type, and a pattern for its values needs a variable or _ before it: (_ int)
-kind/kind.gty:9:3: *User is a type, and a pattern for its values needs a variable or _ before it: (_ *User)
-kind/kind.gty:10:3: string is a type, and a pattern for its values needs a variable or _ before it: (_ string)
