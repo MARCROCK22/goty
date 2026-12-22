@@ -115,7 +115,7 @@ type check struct {
 // Info is what the type checker finds in a package.
 type Info struct {
 	transpile.Types
-	Errors []Error // sorted by position
+	Errors []Error // sorted by position; only those of syntax if there are any
 
 	// TypeErrors has those of the type checker as it reports them.
 	TypeErrors []types.Error
@@ -698,7 +698,9 @@ func (ps *Packages) AddTypes(p *Package, path string) []byte {
 		return nil
 	}
 	info := ps.Check(p)
-	return src.AddTypes(&info.Types, len(info.Errors), func(text []byte) (*transpile.Source, *transpile.Types, int) {
+	// Errors does not have those of the types if there are errors of syntax.
+	count := func(info *Info) int { return len(info.Errors) + len(info.TypeErrors) }
+	return src.AddTypes(&info.Types, count(info), func(text []byte) (*transpile.Source, *transpile.Types, int) {
 		edited := transpile.Parse(ps.cfg.Fset, src.Name, text)
 		if edited.File != nil {
 			defer ps.cfg.Fset.RemoveFile(edited.File)
@@ -709,7 +711,7 @@ func (ps *Packages) AddTypes(p *Package, path string) []byte {
 			}
 			return ps.parse(file)
 		})
-		return edited, &info.Types, len(info.Errors)
+		return edited, &info.Types, count(&info)
 	})
 }
 
@@ -748,7 +750,8 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 			res.Errors = append(res.Errors, Error{Pos: token.Position{Filename: paths[i]}, Msg: err.Error()})
 		}
 	}
-	tests := make(map[string]bool) // the files with tests, which an overlay can have with any name
+	onlySyntax := len(res.Errors) > 0 // as go: the other errors can come from what is not there
+	tests := make(map[string]bool)    // the files with tests, which an overlay can have with any name
 	for i, f := range files {
 		if f != nil && strings.HasSuffix(paths[i], "_test.go") {
 			tests[ps.cfg.Fset.PositionFor(f.Package, false).Filename] = true
@@ -772,6 +775,9 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 			}
 			e.Msg = cNames(e.Msg)
 			res.TypeErrors = append(res.TypeErrors, e)
+			if onlySyntax {
+				return
+			}
 			pos := e.Fset.Position(e.Pos)
 			if more, ok := strings.CutPrefix(e.Msg, "\t"); ok && len(res.Errors) > 0 {
 				// It is part of the last error.

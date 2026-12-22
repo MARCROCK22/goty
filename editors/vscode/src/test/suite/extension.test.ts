@@ -186,6 +186,14 @@ suite('goty', () => {
 			['$"broken: {cause:w}" ', '//', 'punctuation.definition.comment.go'],
 			['return match err { failure.Missing(', 'kind', 'variable.parameter.go'],
 			['return match err { failure.Missing(kind string, _) ', '=>', 'keyword.operator.arrow.gty'],
+			['where name = ', '{', 'punctuation.definition.template-expression.begin.gty'],
+			['where name = {u.', 'name', 'variable.other.go'],
+			['where name = {u.name', ':?', 'constant.other.placeholder.gty'],
+			['where name = {u.name:?', '}', 'punctuation.definition.template-expression.end.gty'],
+			['where name = {u.name:?}', 'and id =', 'string.quoted.double.gty'],
+			['where id = {id', ':$', 'constant.other.placeholder.gty'],
+			['where id = {id:$', '}', 'punctuation.definition.template-expression.end.gty'],
+			['where id = {id:$} ', 'order by', 'string.quoted.raw.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

@@ -60,6 +60,7 @@ func TestQueryErrors(t *testing.T) {
 		{`db.Query($"{id:?}, ?", 1)`, `1:16: a query with {id:?} cannot have other arguments after it: write them in the query too`},
 		{`var list []any; db.Query($"{id:?}", list...)`, `1:32: a query with {id:?} cannot have other arguments after it: write them in the query too`},
 		{`db.Query($"like '%{name:?}%'")`, `1:20: name is in a text of the query, where the database takes ? ` + text + `: write it outside, as in '%' || {name:?} || '%'`},
+		{`db.Query($"a = '{name:?}'")`, `1:18: name is in a text of the query, where the database takes ? ` + text + `: write it without the quotes`},
 		{`db.Query($"\"{name:$}\"")`, `1:15: name is in a name in quotes of the query, where the database takes $1 ` + text},
 		{`db.Query($"-- {name:?}\n/* ' */ {id:?}")`, `1:16: name is in a comment of the query, where the database takes ? ` + text},
 		{`db.Query($"$a$ $$ {name:$} $a$")`, `1:20: name is in a text of the query, where the database takes $1 ` + text + `: write it outside, as in '%' || {name:$} || '%'`},

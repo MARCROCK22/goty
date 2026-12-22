@@ -1,0 +1,35 @@
+# With a syntax error in a file of a package, go says only that: the others can come from
+# what is not in the file, as an import that is used after it. The first file here has none.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a_test.gty --
+package m
+
+import "testing"
+
+func TestA(t *testing.T) {
+	x := match t.Name() { "" => 1, _ => 2 }
+	assert x == 2
+}
+-- b_test.gty --
+package m
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestB(t *testing.T) {
+	two := () (int, error) => (1, nil)
+	assert strings.ToUpper("a") == "A"
+}
+-- want/stderr --
+# example.com/m
+b_test.gty:9:30: syntax error: expected ')', found ','
+-- want/stdout --
+FAIL	example.com/m [setup failed]
+FAIL

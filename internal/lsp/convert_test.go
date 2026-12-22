@@ -776,6 +776,37 @@ func f(n int, err error) {
 	fmt.Print($` + "`{n} {$`{n:x}`}`" + `)
 }
 `},
+		{"queries of SQL", fmtOnly + `const table = "users"
+
+func f(db DB, n int, s string) {
+	db.Query(fmt.Sprintf("select %s from %s where id = %d and b = %x", s, table, n, n))
+	db.Query((fmt.Sprintf("select %v", s)), fmt.Sprintf("%d", n))
+	db.Query("select ?", fmt.Sprintf("%d", n))
+	at(query: fmt.Sprintf("select %s", s), n: 1)
+	at(1, fmt.Sprintf("select %s", fmt.Sprintf("%s", s)))
+}
+
+func at(n int, query string, args ...any) {}
+
+type DB struct{}
+
+func (DB) Query(query string, args ...any) {}
+`, `const table = "users"
+
+func f(db DB, n int, s string) {
+	db.Query($"select {s:s} from {table} where id = {n:d} and b = {n:x}")
+	db.Query(($"select {s:v}"), $"{n}")
+	db.Query("select ?", $"{n}")
+	at(query: $"select {s:s}", n: 1)
+	at(1, $"select {$"{s}":s}")
+}
+
+func at(n int, query string, args ...any) {}
+
+type DB struct{}
+
+func (DB) Query(query string, args ...any) {}
+`},
 		{"strings as the formats", fmtOnly + `func f(n int, err error) error {
 	fmt.Printf($"{fmt.Sprintf("%d", n)}\n")
 	return fmt.Errorf($"n: {err:w}")

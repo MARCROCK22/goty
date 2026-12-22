@@ -147,6 +147,11 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [page](strings/page/main.gty): HTML, in several lines.
 - [errors](strings/errors/main.gty): as what a `?` says about an error.
 
+## Values in SQL
+
+- [orders](sql/orders/main.gty): a search and a transaction, with values that are arguments of
+  the query. [A driver](sql/orders/fake/fake.gty) that has no database prints what one gets.
+
 ## `assert` in tests
 
 These are packages with tests, for `goty test ./assert/...`:

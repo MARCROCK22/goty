@@ -1,0 +1,112 @@
+package databases
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+// names returns the first column of what a query gives.
+func names(rows *sql.Rows) ([]string, error) {
+	defer rows.Close()
+	var list []string
+	for rows.Next() {
+		var name string
+		rows.Scan(&name)?
+		list = append(list, name)
+	}
+	return list, rows.Err()
+}
+
+func openSQLite(t *testing.T) *sql.DB {
+	db, err := sql.Open("sqlite", ":memory:")
+	assert err == nil
+	db.SetMaxOpenConns(1) // each connection has its own database
+	t.Cleanup(() => { db.Close() })
+	_, err = db.Exec("create table users (id integer primary key, name text, age integer, note text)")
+	assert err == nil
+	return db
+}
+
+func TestSQLite(t *testing.T) {
+	db := openSQLite(t)
+	ctx := t.Context()
+	const table = "users"
+	users := []struct {
+		name string
+		age  int
+		note any
+	}{{"ana", 31, "it's 100% ok"}, {"bo", 25, nil}, {"o'neil", 40, "a ? and a $1"}}
+	for i, u := range users {
+		_, err := db.ExecContext(ctx, $"insert into {table} values ({i + 1:?}, {u.name:?}, {u.age:?}, {u.note:?})")
+		assert err == nil
+	}
+
+	// find looks for the names that contain a text.
+	find := (text, order string) ([]string, error) => {
+		rows := db.QueryContext(ctx, $`
+			select name from {table} -- it's all
+			where name like '%' || {text:?} || '%' and '?' <> {text:?}
+			order by {order:s} limit {5 * 2:?}`)?
+		return names(rows)
+	}
+	for _, test := range []struct {
+		text, order string
+		want        []string
+	}{
+		{"", "age", []string{"bo", "ana", "o'neil"}},
+		{"'", "id", []string{"o'neil"}},
+		{"n", "name desc", []string{"o'neil", "ana"}},
+		{"' or 1 = 1 --", "id", nil},
+	} {
+		got, err := find(test.text, test.order)
+		assert err == nil && slices.Equal(got, test.want), test.text
+	}
+
+	var note sql.NullString
+	assert db.QueryRow($"select note from users where name = {"o'neil":?}").Scan(&note) == nil
+	assert note.String == "a ? and a $1"
+	assert db.QueryRow($"select note from users where age = {25:?} and note is {nil:?}").Scan(&note) == nil
+	assert !note.Valid
+}
+
+// TestSQLiteOrder tests that the arguments are in the order of the text, also when they are
+// evaluated in another one.
+func TestSQLiteOrder(t *testing.T) {
+	db := openSQLite(t)
+	next := 0
+	count := () int => {
+		next++
+		return next
+	}
+	two := () (int, error) => { return count(), nil }
+	err := func() error {
+		stmt := two()?
+		errdefer db.Exec($"insert into users (id) values ({stmt + 100:?})")
+		db.Exec(query: $"select {count():?}")?
+		db.Exec($"insert into users (id, age, name) values ({count():?}, {if stmt == 1 { count() } else { 0 }:?}, {two()?:?})")?
+		var id, age, name int
+		db.QueryRow($"select id, age, name from users where id = {2:?}").Scan(&id, &age, &name)?
+		assert id == 2 && age == 3 && name == 4
+		return sql.ErrNoRows
+	}()
+	assert err == sql.ErrNoRows
+	var id int
+	assert db.QueryRow($"select max(id) from users where id > {2:?}").Scan(&id) == nil
+	assert id == 101
+}
+
+// TestSQLiteQuotes tests why a value in the quotes of a query is an error: SQLite takes the ?
+// as a text, and says nothing if there is an argument less.
+func TestSQLiteQuotes(t *testing.T) {
+	db := openSQLite(t)
+	_, err := db.Exec("insert into users (name) values ('ana')")
+	assert err == nil
+	rows, err := db.QueryContext(context.Background(), "select name from users where name like '%?%'", "a")
+	assert err == nil
+	list, err := names(rows)
+	assert err == nil && len(list) == 0
+}

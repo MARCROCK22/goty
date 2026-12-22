@@ -129,6 +129,23 @@ func (p *proxy) ownActions(m message) {
 				func(t *transpile.Types) []offsetEdit { return writeEnums(src, t) },
 			})
 		}
+		for _, raw := range params.Context.Diagnostics {
+			var diag diagnostic
+			if json.Unmarshal(raw, &diag) != nil || !needsArg(diag) {
+				continue
+			}
+			s, v := valueAt(src.AST, pos(diag.Range.Start))
+			if v == nil || v.Colon.IsValid() {
+				continue
+			}
+			at := src.File.Offset(v.Rbrace)
+			for i, format := range argFormats(src.AST, s) {
+				possible = append(possible, ownAction{
+					map[string]any{"title": "Send the value as an argument: {" + p.sourceOf(v.X) + ":" + format + "}", "kind": casesKind, "diagnostics": []json.RawMessage{raw}, "isPreferred": i == 0},
+					func(*transpile.Types) []offsetEdit { return []offsetEdit{{at, at, ":" + format}} },
+				})
+			}
+		}
 		if lit := literalAt(src.AST, start); lit != nil {
 			add("Add the required fields", "InvalidStructLit", lit.Pos(), func(t *transpile.Types) []offsetEdit { return missingFields(lit, src, t) })
 		}

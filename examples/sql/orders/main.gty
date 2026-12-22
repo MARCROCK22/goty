@@ -1,0 +1,121 @@
+// Orders has queries of SQL with the values in them. The ones with {x:?}, or {x:$} for
+// Postgres, are arguments: the database gets them apart, and what they have is never SQL.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/MARCROCK22/goty/examples/sql/orders/fake"
+)
+
+type Order struct {
+	ID       int
+	Customer string
+	Total    float64
+}
+
+type Filter struct {
+	Customer, Status, Sort string
+	Page                   int = 1
+	Size                   int = 20
+}
+
+// A constant needs no format: nobody can change it.
+const columns = "id, customer, total"
+
+// search returns a page of orders. The order of the rows cannot be an argument, so its text
+// goes into the query, and :s says that it is on purpose.
+func search(ctx context.Context, db *sql.DB, f Filter) ([]Order, error) {
+	var order string = match f.Sort { "total" => "total desc", _ => "id" }
+	rows := db.QueryContext(ctx, $`
+		select {columns} from orders
+		where customer = {f.Customer:?}
+			and ({f.Status:?} = '' or status = {f.Status:?})
+		order by {order:s}
+		limit {f.Size:?} offset {(f.Page - 1) * f.Size:?}`)?
+	defer rows.Close()
+	var list []Order
+	for rows.Next() {
+		var o Order
+		rows.Scan(&o.ID, &o.Customer, &o.Total)?
+		list = append(list, o)
+	}
+	return list, rows.Err()
+}
+
+// move takes an amount from an account to another, in Postgres. After an error, it undoes the
+// change and writes a note.
+func move(ctx context.Context, db *sql.DB, from, to string, amount int) (err error) {
+	errdefer db.ExecContext(ctx, $"insert into failed values ({from:$}, {to:$}, {amount:$})")
+	tx := db.BeginTx(ctx, nil)?
+	errdefer tx.Rollback()
+	tx.ExecContext(ctx, $"update accounts set balance = balance - {amount:$} where name = {from:$}")?
+	if to == "" {
+		return errors.New("there is no account to move it to")
+	}
+	tx.ExecContext(ctx, $"update accounts set balance = balance + {amount:$} where name = {to:$}")?
+	return tx.Commit()
+}
+
+func main() {
+	ctx := context.Background()
+	db := fake.Open([]string{"id", "customer", "total"}, []any{int64(7), "ana", 12.5}, []any{int64(9), "ana", 3.0})
+	defer db.Close()
+
+	fmt.Println(search(ctx, db, Filter{Customer: "ana", Sort: "total", Page: 3}))
+	fmt.Println()
+	fmt.Println(search(ctx, db, Filter{Customer: "' or 1 = 1 --"}))
+	fmt.Println()
+	fmt.Println(move(ctx, db, from: "ana", to: "bo", amount: 5))
+	fmt.Println()
+	fmt.Println(move(ctx, db, from: "ana", to: "", amount: 5))
+}
+
+// Output:
+// select id, customer, total from orders
+// where customer = ?
+// and (? = '' or status = ?)
+// order by total desc
+// limit ? offset ?
+//   1: "ana"
+//   2: ""
+//   3: ""
+//   4: 20
+//   5: 40
+// [{7 ana 12.5} {9 ana 3}] <nil>
+//
+// select id, customer, total from orders
+// where customer = ?
+// and (? = '' or status = ?)
+// order by id
+// limit ? offset ?
+//   1: "' or 1 = 1 --"
+//   2: ""
+//   3: ""
+//   4: 20
+//   5: 0
+// [{7 ana 12.5} {9 ana 3}] <nil>
+//
+// begin
+// update accounts set balance = balance - $1 where name = $2
+//   1: 5
+//   2: "ana"
+// update accounts set balance = balance + $1 where name = $2
+//   1: 5
+//   2: "bo"
+// commit
+// <nil>
+//
+// begin
+// update accounts set balance = balance - $1 where name = $2
+//   1: 5
+//   2: "ana"
+// rollback
+// insert into failed values ($1, $2, $3)
+//   1: "ana"
+//   2: ""
+//   3: 5
+// there is no account to move it to

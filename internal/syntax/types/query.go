@@ -23,8 +23,8 @@ type query struct {
 	more bool // whether the call has other arguments after it
 }
 
-// QueryParam returns the index of the parameter of sig that is a query of SQL, or -1.
-func QueryParam(sig *Signature) int {
+// queryParam returns the index of the parameter of sig that is a query of SQL, or -1.
+func queryParam(sig *Signature) int {
 	i := sig.Params().Len() - 2
 	if !sig.Variadic() || i < 0 {
 		return -1
@@ -42,23 +42,30 @@ func QueryParam(sig *Signature) int {
 	return -1
 }
 
+// QueryArg returns the argument of call, a call of a function of type sig, that is a query of
+// SQL, without parentheses, and whether the call has others after it. It is nil if there is none.
+func QueryArg(call *ast.CallExpr, sig *Signature) (arg ast.Expr, more bool) {
+	i := queryParam(sig)
+	if i < 0 {
+		return nil, false
+	}
+	for j, arg := range call.Args {
+		if name := call.ArgName(j); name == nil && i == j || name != nil && name.Name.Name == sig.Params().At(i).Name() {
+			return ast.Unparen(arg), len(call.Args) > i+1
+		}
+	}
+	return nil, false
+}
+
 // findQuery notes the string with values that is a query in call, a call of a function of
 // type sig, for stringExpr.
 func (check *Checker) findQuery(call *ast.CallExpr, sig *Signature) {
-	i := QueryParam(sig)
-	if i < 0 {
-		return
-	}
-	for j, arg := range call.Args {
-		if name := call.ArgName(j); name == nil && i != j || name != nil && name.Name.Name != sig.Params().At(i).Name() {
-			continue
+	arg, more := QueryArg(call, sig)
+	if s, ok := arg.(*ast.StringExpr); ok {
+		if check.queries == nil {
+			check.queries = make(map[*ast.StringExpr]query)
 		}
-		if s, ok := ast.Unparen(arg).(*ast.StringExpr); ok {
-			if check.queries == nil {
-				check.queries = make(map[*ast.StringExpr]query)
-			}
-			check.queries[s] = query{more: len(call.Args) > i+1}
-		}
+		check.queries[s] = query{more: more}
 	}
 }
 
@@ -109,9 +116,16 @@ func (check *Checker) query(e *ast.StringExpr, q query, consts map[*ast.StringVa
 	// What is an error is so in both.
 	plain := scanQuery(e, first.Format, consts, false)
 	escaped := scanQuery(e, first.Format, consts, true)
-	for _, v := range e.Values {
+	for i, v := range e.Values {
 		if in := plain.inside[v]; in != "" && escaped.inside[v] != "" {
-			check.errorf(v.X, InvalidCall, "%s is in %s of the query, where the database takes %s as such, and not as an argument%s", nameInQuery(v), in, plain.placeholder(v), plain.advice(v, in))
+			advice := ""
+			if in == "a text" {
+				advice = ": write it outside, as in '%' || {" + nameInQuery(v) + ":" + v.Format + "} || '%'"
+				if strings.HasSuffix(e.TextBefore(i), "'") && strings.HasPrefix(e.TextBefore(i+1), "'") {
+					advice = ": write it without the quotes"
+				}
+			}
+			check.errorf(v.X, InvalidCall, "%s is in %s of the query, where the database takes %s as such, and not as an argument%s", nameInQuery(v), in, plain.placeholder(v), advice)
 			return
 		}
 	}
@@ -133,13 +147,6 @@ func (q *scannedQuery) placeholder(v *ast.StringValue) string {
 		return "$1"
 	}
 	return "?"
-}
-
-func (q *scannedQuery) advice(v *ast.StringValue, in string) string {
-	if in != "a text" {
-		return ""
-	}
-	return ": write it outside, as in '%' || {" + nameInQuery(v) + ":" + v.Format + "} || '%'"
 }
 
 // scanQuery looks for what is in quotes and in comments in the text of e, which has arguments

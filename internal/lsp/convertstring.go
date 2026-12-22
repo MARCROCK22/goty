@@ -235,7 +235,7 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 	case inFmt && name != "Sprint" && name != "Error" && ok && literal[0] == '"' && !strings.HasSuffix(line, `\n"`):
 		literal, name = line, name+"ln"
 	}
-	text, ok := interpolate(t.Info, source, literal, c.call.Args[first+1:], inFmt && name == "Error")
+	text, ok := interpolate(t.Info, source, literal, c.call.Args[first+1:], inFmt && name == "Error", name == "Sprint" && c.isQuery(t.Info))
 	if !ok {
 		return nil
 	}
@@ -253,6 +253,25 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 	}
 	sel := offsetEdit{file.Offset(c.fun.Sel.Pos()), file.Offset(c.fun.Sel.End()), name}
 	return []offsetEdit{sel, {from, to, text}}
+}
+
+// isQuery reports whether the call is a query of SQL, the argument of another one. A string
+// with values needs their formats there.
+func (c *formatCall) isQuery(info *types.Info) bool {
+	outer, ok := c.parent.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	t := info.TypeOf(outer.Fun)
+	if t == nil {
+		return false
+	}
+	sig, ok := t.Underlying().(*types.Signature)
+	if !ok {
+		return false
+	}
+	arg, _ := types.QueryArg(outer, sig)
+	return arg == c.call
 }
 
 // isFormat reports whether the call is the format of another one that has no values,
@@ -466,8 +485,9 @@ var doubleBraces = strings.NewReplacer("{", "{{", "}", "}}")
 // is the same as what package fmt makes with them and the format in the literal.
 // source gives the code of an argument. ok is false if there is none, or it would
 // not be in a line. If wrap is set, the string is for errors.New, which can have
-// errors with the format w, as those of %w for fmt.Errorf.
-func interpolate(info *types.Info, source func(ast.Node) string, literal string, args []ast.Expr, wrap bool) (text string, ok bool) {
+// errors with the format w, as those of %w for fmt.Errorf. If explicit is set, every value
+// that is not a constant has its format.
+func interpolate(info *types.Info, source func(ast.Node) string, literal string, args []ast.Expr, wrap, explicit bool) (text string, ok bool) {
 	format, err := strconv.Unquote(literal)
 	if err != nil || strings.Count(format, "%") != strings.Count(literal, "%") {
 		return "", false // a % is written in another way
@@ -501,7 +521,7 @@ func interpolate(info *types.Info, source func(ast.Node) string, literal string,
 			return "", false
 		}
 		b.WriteString("{" + value)
-		if wraps || !isDefaultVerb(verb, t) {
+		if wraps || !isDefaultVerb(verb, t) || explicit && info.Types[arg].Value == nil {
 			b.WriteString(":" + verb[1:])
 		}
 		b.WriteString("}")

@@ -143,3 +143,9 @@ enum failure error {
 func why(err error) string {
 	return match err { failure.Missing(kind string, _) => kind, failure.Closed => "c", _ => "" }
 }
+
+func search(run func(query string, args ...any), u user, id int) {
+	run($"select * from t where name = {u.name:?} and id = {id + 1:?}")
+	run($`select 'in' from t
+		where id = {id:$} order by {u.name:s}`)
+}
