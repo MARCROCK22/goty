@@ -295,10 +295,13 @@ suite('goty', () => {
 			const want = text.split('\n').map((line) => /(^|[\t ])\/\/(\s.*)?$/.exec(line)?.[0].trim() ?? '').join('');
 			assert.strictEqual(got.replace(/\s/g, ''), want.replace(/\s/g, ''), name);
 
-			const strings = text.replace(/^\/\/.*/gm, '').match(/\$["`]/g) ?? [];
+			// Those between three quotes have the same punctuation, also without values.
+			const code = text.replace(/^\/\/.*/gm, '');
+			const count = (re: RegExp) => code.match(re)?.length ?? 0;
+			const strings = count(/\$["`]/g) + count(/"""/g) / 2 - count(/\$"""/g);
 			for (const end of ['begin', 'end']) {
 				const found = tokens.filter(({ t }) => t.endsWith(`punctuation.definition.string.${end}.gty`));
-				assert.strictEqual(found.length, strings.length, `${end} of the strings with values of ${name}`);
+				assert.strictEqual(found.length, strings, `${end} of the strings with values of ${name}`);
 			}
 		}
 	});

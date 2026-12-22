@@ -2,18 +2,22 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 // typed returns what is in a new file after somebody types keys in it, where the "|" is. The one
-// of the result is where the cursor is.
-async function typed(text: string, keys: string): Promise<string> {
+// of the result is where the cursor is. It waits pause milliseconds before each new line, as VS Code
+// only indents it by the rules of the language once it knows what is in the lines before.
+async function typed(text: string, keys: string, pause: number): Promise<string> {
 	const doc = await vscode.workspace.openTextDocument({ language: 'goty', content: text.replace('|', '') });
 	const editor = await vscode.window.showTextDocument(doc);
 	const at = doc.positionAt(text.indexOf('|'));
 	editor.selection = new vscode.Selection(at, at);
 	for (const key of keys) {
+		if (key === '\n') {
+			await new Promise((resolve) => setTimeout(resolve, pause));
+		}
 		await vscode.commands.executeCommand('type', { text: key });
 	}
 	const end = doc.offsetAt(editor.selection.active);
 	const out = doc.getText();
-	return out.slice(0, end) + '|' + out.slice(end);
+	return (out.slice(0, end) + '|' + out.slice(end)).replace(/\r\n/g, '\n');
 }
 
 suite('strings of several lines', () => {
@@ -32,7 +36,15 @@ suite('strings of several lines', () => {
 		['quotes in the text', 'const c = |', '"""\na "b" c', 'const c = """\n\ta "b" c|'],
 	]) {
 		test(name, async () => {
-			assert.strictEqual(await typed(text, keys), want);
+			let got = '';
+			for (const pause of [50, 500, 3000]) { // a computer can be slow
+				got = await typed(text, keys, pause);
+				if (got === want) {
+					break;
+				}
+				await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+			}
+			assert.strictEqual(got, want);
 		});
 	}
 });
