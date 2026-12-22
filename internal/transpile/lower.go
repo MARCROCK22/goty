@@ -248,6 +248,9 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 			l.keepDefaults(d)
 			l.implementations(d)
 			pos = end
+			if l.mode == Plain && l.implementing[d] != nil {
+				pos = l.skipSemicolon(end) // the lines end the declarations
+			}
 		}
 	}
 	end := l.File.Pos(l.File.Size())

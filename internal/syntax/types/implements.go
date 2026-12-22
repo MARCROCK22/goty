@@ -66,6 +66,10 @@ func (check *Checker) implementations(obj *TypeName, tparams *TypeParamList, a *
 		if !isValid(T.Underlying()) {
 			return // there is an error
 		}
+		if obj.name == "_" {
+			check.error(a, BadDecl, "_ cannot have the attribute implements, because nothing can name it")
+			return
+		}
 		byPointer := Type(NewPointer(T))
 		switch u := T.Underlying().(type) {
 		case *Interface:

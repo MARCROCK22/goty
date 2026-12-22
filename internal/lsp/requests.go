@@ -388,7 +388,7 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 				continue // what it names has that name in the translation too
 			}
 			if q.completion != nil && q.completion.hides(old, fmt.Sprint(object(item)["kind"])) ||
-				q.interfaces && !canBeInterface(old, fmt.Sprint(object(item)["kind"])) {
+				q.interfaces && !canBeInterface(object(item)) {
 				continue
 			}
 			name, _, _ := strings.Cut(label, "(")

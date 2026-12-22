@@ -31,8 +31,8 @@ func (m Memory[K, V]) String() string     { return $"{len(m)} in memory" }
 @[implements: Store[K, V], fmt.Stringer]
 type Recent[K comparable, V any] struct {
 	Store[K, V] @[required]
-	max         int = 2
-	keys        []K = nil // the last one goes first
+	max         int     = 2
+	keys        []K     = nil // the last one goes first
 	values      map[K]V @[required]
 }
 

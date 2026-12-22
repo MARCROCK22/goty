@@ -9,6 +9,7 @@ import (
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/format"
 	"github.com/MARCROCK22/goty/internal/syntax/parser"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 )
 
 // TestParseImplements checks the attributes of types and enums with a list of interfaces, and
@@ -37,8 +38,25 @@ func TestParseImplements(t *testing.T) {
 		{"@[implements: I J]\ntype T int", nil, "1:27: expected ',' or ] in a list of attributes, found J"},
 		{"@[implements: I\n]\ntype T int", nil, "1:26: missing ',' or ] before newline in a list of attributes"},
 		{"@[implements: 1]\ntype T int", nil, "1:25: expected type, found 1"},
+		// An editor needs what there is.
+		{"@[implements: , I]\ntype T int", []string{"T implements:  | I"}, "1:25: expected type, found ','"},
+		{"@[implements: I, , p., J]\ntype T int", []string{"T implements: I |  | p. | J"}, "1:28: expected type, found ','…"},
+		{"@[a, implements: I, p.]\n\nfunc f() {}", []string{"_ a implements: I | p."}, "1:11: " + place + "…"},
+		{"@[implements: I]\n\nfunc f() {}", []string{"_ implements: I"}, "1:11: " + place},
+		{"@[implements: I", []string{"_ implements: I"}, "1:26: missing ',' or ] before newline in a list of attributes"},
+		{"@[implements:\ntype T int", []string{"T implements: "}, "2:1: expected type, found 'type'"},
+		{"@[implements: I,\ntype T int", []string{"T implements: I | "}, "2:1: expected type, found 'type'"},
+		{"@[implements: p.\ntype T int", []string{"T implements: p.\n"}, "2:1: expected 'IDENT', found 'type'"},
+		{"@[implements: p.\n\nfunc f() {}", nil, "3:1: expected 'IDENT', found 'func'"},
+		{"@[implements: I,\n@[a]\ntype T int", nil, "2:1: all the attributes of a type must be in one list: @[a, b]…"},
+		{"@[implements:", nil, "1:24: expected type, found 'EOF'"},
 		{"@[a]\n@[b]\ntype T int", nil, "2:1: all the attributes of a type must be in one list: @[a, b]"},
 		{"@[a]\ntype (\n\tA int\n)", nil, "1:11: the attributes of a type in a group must come before it, inside the parentheses"},
+		{"type T int @[a]", nil, "1:22: " + place},
+		{"type T struct{} @[a]; type U int", nil, "1:27: " + place},
+		{"type (\n\tT int @[a]\n\tU int @[b]\n)", nil, "2:8: " + place + "…"},
+		{"type @[a] T int", nil, "1:16: " + place},
+		{"@[a]\ntype @[b] T int", nil, "2:6: " + place},
 		{"@[a]\ntype T interface{ @[b] F() }", nil, "2:19: expected '}', found '@['…"},
 		{"@[a]\nfunc f() {}", nil, "1:11: " + place},
 		{"type (\n\t@[a]\n)", nil, "2:2: " + place},
@@ -53,9 +71,10 @@ func TestParseImplements(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), want) || strings.Contains(err.Error(), "more error") != more {
 				t.Errorf("%s: error %v, want %s", tt.src, err, tt.err)
 			}
-			continue
-		}
-		if err != nil {
+			if tt.want == nil {
+				continue
+			}
+		} else if err != nil {
 			t.Errorf("%s: %v", tt.src, err)
 			continue
 		}
@@ -65,7 +84,7 @@ func TestParseImplements(t *testing.T) {
 			if list == nil {
 				return
 			}
-			if list.Pos() != n.Pos() || !strings.HasPrefix(text(list), "@[") || !strings.HasSuffix(text(list), "]") {
+			if list.Pos() != n.Pos() || !strings.HasPrefix(text(list), "@[") || tt.err == "" && !strings.HasSuffix(text(list), "]") {
 				t.Errorf("%s: the attributes of %s are %s, and it begins at %d", tt.src, name.Name, text(list), n.Pos())
 			}
 			s := name.Name
@@ -116,6 +135,13 @@ func TestFormatImplements(t *testing.T) {
 		{"type A int\n@[implements: I]\ntype B int\ntype C int", "type A int\n\n@[implements: I]\ntype B int\ntype C int"},
 		{"type (\nA int\n@[implements:I]\nBcd []string\n\n// Doc.\n@[implements: J]\nE struct{\n}\nF int // f\nGhi int\n)",
 			"type (\n\tA int\n\t@[implements: I]\n\tBcd []string\n\n\t// Doc.\n\t@[implements: J]\n\tE struct {\n\t}\n\tF   int // f\n\tGhi int\n)"},
+		{"@[a /* 1 */, b /* 2 */, /* 3 */ implements: /* 4 */ I /* 5 */, /* 6 */ p.J /* 7 */] /* 8 */\ntype T int", ""},
+		{"@[a /* 1 */, b /* 2 */, /* 3 */ implements: /* 4 */ I /* 5 */, /* 6 */ p.J /* 7 */, /* 8 */ ]\ntype T int",
+			"@[a /* 1 */, b /* 2 */, /* 3 */ implements: /* 4 */ I /* 5 */, /* 6 */ p.J /* 7 */ /* 8 */]\ntype T int"},
+		{"@[\n\timplements:\n\t\tI /* 1 */, /* 2 */ J /* 3 */, // 4\n\t\tK /* 5 */, // 6\n]\ntype T int", ""},
+		{"@[implements: interface{ F() /* 1 */ }]\ntype T int", "@[\n\timplements: interface {\n\t\tF() /* 1 */\n\t},\n]\ntype T int"},
+		{"@[a, implements: interface{ F(); G() }, /* 1 */ I]\ntype T int", "@[\n\ta,\n\timplements: interface {\n\t\tF()\n\t\tG()\n\t}, /* 1 */ I,\n]\ntype T int"},
+		{"@[implements: interface{ F() }, /* 1 */ p.G[K /* 2 */, V]]\ntype T int", ""},
 		{"@[implements: interface{ F(); G() }, func()]\ntype T int", "@[implements: interface {\n\tF()\n\tG()\n}, func()]\ntype T int"},
 	} {
 		want := tt.want
@@ -132,6 +158,61 @@ func TestFormatImplements(t *testing.T) {
 		}
 		if again, err := format.Source(got); err != nil || string(again) != string(got) {
 			t.Errorf("%s: formatted again as\n%s\nerror %v", tt.src, again, err)
+		}
+	}
+}
+
+// TestFormatAttributeComments puts a comment before each token of some lists of attributes. The
+// format keeps it between the same two tokens, and formats the result as it is.
+func TestFormatAttributeComments(t *testing.T) {
+	tokens := func(src string) (list []string) {
+		var s scanner.Scanner
+		s.Init(token.NewFileSet().AddFile("", -1, len(src)), []byte(src), nil, scanner.ScanComments)
+		for {
+			_, tok, lit := s.Scan()
+			switch {
+			case tok == token.EOF:
+				return list
+			case tok == token.SEMICOLON:
+				continue // a line can end or not
+			case lit == "":
+				lit = tok.String()
+			}
+			list = append(list, lit)
+		}
+	}
+	for _, src := range []string{
+		"@[a, b, implements: I, p.J, G[K, V]]\ntype T[K, V any] int",
+		"@[implements: interface{ F() }, interface{ F(); G() }, I]\ntype T int",
+		"@[\n\ta,\n\timplements: I,\n\t\tp.J, interface{ F() },\n]\ntype T int",
+		"@[a, b: \"c\", implements: I]\nenum E { A @[a: \"b\"] }",
+		"type (\n\t@[implements: I, J]\n\tT int\n)",
+	} {
+		begin, end := strings.Index(src, "@[")+2, strings.Index(src, "]\n")+1
+		for i := begin; i < end; i++ {
+			if isWord := func(c byte) bool { return c >= 'A' }; isWord(src[i]) && isWord(src[i-1]) && src[i-1] != '[' || src[i] == '\n' || src[i] == '"' {
+				continue
+			}
+			if before := strings.TrimRight(src[:i], " "); strings.HasSuffix(before, "K,") || strings.HasSuffix(before, "p") {
+				continue // inside a type, gofmt moves them
+			}
+			for _, comment := range []string{"/* c */", "// c\n"} {
+				src := "package p\n\n" + src[:i] + comment + src[i:]
+				once, err := format.Source([]byte(src))
+				if err != nil {
+					continue // the line cannot end there
+				}
+				again, err := format.Source(once)
+				if err != nil || string(again) != string(once) {
+					t.Errorf("%s\nis formatted as\n%s\nand then as\n%s\nerror %v", src, once, again, err)
+				}
+				withoutLast := func(list []string) string { // the last comma can be another one
+					return strings.ReplaceAll(strings.ReplaceAll(strings.Join(list, " "), ", ]", "]"), " ]", "]")
+				}
+				if got, want := withoutLast(tokens(string(once))), withoutLast(tokens(src)); got != want {
+					t.Errorf("%s\nis formatted as\n%s", src, once)
+				}
+			}
 		}
 	}
 }

@@ -181,10 +181,14 @@ func (p *proxy) wantsInterface(m message) bool {
 	return attributesAt(src.Src, start, end).place == inImplements
 }
 
-// canBeInterface reports whether label, a completion of that kind, can be an interface that a
-// type implements, or have one after it.
-func canBeInterface(label, kind string) bool {
-	switch kind {
+// canBeInterface reports whether item, a completion, can be an interface that a type implements,
+// or have one after it.
+func canBeInterface(item map[string]any) bool {
+	label, _ := item["label"].(string)
+	switch fmt.Sprint(item["kind"]) {
+	case "7": // a type of a package that the file does not import, for which gopls does not say more
+		detail, _ := item["detail"].(string)
+		return strings.HasPrefix(detail, "type (from ")
 	case "8": // an interface
 		return label != "comparable"
 	case "9": // a package

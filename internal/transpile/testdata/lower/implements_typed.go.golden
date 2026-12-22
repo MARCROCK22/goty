@@ -242,3 +242,132 @@ func (tmp1 failureLost) M() { failureM(tmp1) }
 func (tmp1 failureLate) M() { failureM(tmp1) }
 
 func f() error { return errors.Join(failureLost{}, failureLate{By: 1}) }
+
+// More declarations in the same line, and what is after a directive.
+type a1 struct{}
+
+var _ any = (*a1)(nil) //nolint:unused
+
+type a2 int
+
+type a3 struct{}
+
+var _ any = (*a3)(nil) // why
+
+/* a */
+type a4 int // of a4
+
+type a5 struct{}
+
+var _ any = (*a5)(nil)
+
+type (
+	a6 int
+)
+
+var _ any = (*a6)(nil)
+
+var a7 = 1
+
+type a8[T any] struct{ A }
+
+func _[T any]() {
+	var (
+		_ M   = (*a8[T])(nil)
+		_ any = (*a8[T])(nil)
+	)
+}
+
+var a9 = 1
+
+type B1 int
+
+const (
+	B1X B1 = iota
+)
+
+func (b B1) String() string {
+	switch b {
+	case B1X:
+		return "X"
+	}
+	return "B1(" + strconv.Itoa(int(b)) + ")"
+}
+
+var _ any = (*B1)(nil)
+
+var b2 = 1
+
+// Comments at both sides of the commas.
+type b3 struct{ io.ReadWriter }
+
+var (
+	_ io.Reader = (*b3)(nil) /* r */
+	_ io.Writer = (*b3)(nil) /* w */
+)
+
+type b4 struct{ io.ReadWriter }
+
+var (
+	_ io.Reader = (*b4)(nil) /* r */
+	_ io.Writer = (*b4)(nil) /* w */ /* both */
+)
+
+type b5 struct{ io.ReadWriteCloser }
+
+var (
+	_ io.Reader = (*b5)(nil) // r
+	_ io.Writer = (*b5)(nil) // w
+	_ io.Closer = (*b5)(nil) /* c */ /* c2 */
+)
+
+// The documentation, and
+// more of it.
+/* And
+
+more. */
+type b6 struct{}
+
+var _ any = (*b6)(nil) // why
+
+type (
+	// The documentation.
+	// More.
+	b7 int
+)
+
+var _ any = (*b7)(nil)
+
+// The names.
+// And more.
+type B8 int
+
+const (
+	B8X B8 = iota
+)
+
+func (b B8) String() string {
+	switch b {
+	case B8X:
+		return "X"
+	}
+	return "B8(" + strconv.Itoa(int(b)) + ")"
+}
+
+func (b B8) MarshalText() ([]byte, error) {
+	switch b {
+	case B8X:
+		return []byte("X"), nil
+	}
+	return nil, fmt.Errorf("%d is not a B8", b)
+}
+
+func (b *B8) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "X":
+		*b = B8X
+	default:
+		return fmt.Errorf("unknown B8 %q", text)
+	}
+	return nil
+}

@@ -218,17 +218,17 @@ func (p *printer) fieldEnd(f *ast.Field) {
 // attributesStart is the token "@[", for which go/token has no token.
 type attributesStart struct{}
 
-// attributes prints a list of attributes, on one line, unless there are comments in
-// the lines of the list.
+// attributes prints a list of attributes, on one line, unless there are comments in it and it
+// has several lines, or is going to.
 func (p *printer) attributes(list *ast.Attributes) {
 	p.setPos(list.At)
 	p.print(attributesStart{})
-	if p.lineFor(list.At) < p.lineFor(list.Rbrack) && p.hasComment(list.At, list.Rbrack) {
+	if p.hasComment(list.At, list.Rbrack) && (p.lineFor(list.At) < p.lineFor(list.Rbrack) || slices.ContainsFunc(list.List, p.hasLines)) {
 		p.print(indent)
 		for i, a := range list.List {
 			p.linebreak(p.lineFor(a.Pos()), 1, ignore, i == 0) // the field is not aligned with them
-			p.attribute(a, list.Rbrack)
-			p.print(token.COMMA)
+			p.attribute(a, true)
+			p.comma(a, max(0, len(a.Types)-1))
 		}
 		p.print(unindent, formfeed)
 		p.setPos(list.Rbrack)
@@ -237,41 +237,69 @@ func (p *printer) attributes(list *ast.Attributes) {
 	}
 	for i, a := range list.List {
 		if i > 0 {
-			p.print(token.COMMA, blank)
+			p.comma(list.List[i-1], 0)
+			p.print(blank)
 		}
-		p.attribute(a, token.NoPos)
+		p.attribute(a, false)
 	}
 	p.setPos(list.Rbrack)
 	p.print(token.RBRACK)
 }
 
-// attribute prints an attribute. Its types are on the lines that they are on in the source if
-// the list is in several, up to the bracket at end.
-func (p *printer) attribute(a *ast.Attribute, end token.Pos) {
+// attribute prints an attribute. If inLines, its types are on the lines that they are on in the
+// source.
+func (p *printer) attribute(a *ast.Attribute, inLines bool) {
 	p.expr(a.Name)
 	if a.Value == nil && a.Types == nil {
 		return
 	}
 	p.setPos(a.Colon)
 	p.print(token.COLON)
-	switch {
-	case a.Value != nil:
+	if a.Value != nil {
 		p.print(blank)
 		p.expr(a.Value)
-	case end.IsValid():
-		if p.lineFor(a.Colon) == p.lineFor(a.Types[0].Pos()) {
-			p.print(blank)
-		}
-		p.exprList(a.Colon, a.Types, 1, 0, end, false)
-	default:
-		for i, t := range a.Types {
-			if i > 0 {
-				p.print(token.COMMA)
-			}
-			p.print(blank)
-			p.expr(t)
-		}
+		return
 	}
+	line := p.lineFor(a.Colon)
+	ws, last := indent, -1 // the last type that begins a line: see exprList
+	for i, t := range a.Types {
+		if i > 0 {
+			p.comma(a, i-1)
+		}
+		if next := p.lineFor(t.Pos()); inLines && line < next && p.linebreak(next, 0, ws, last+1 < i) > 0 {
+			ws, last = ignore, i
+		} else {
+			p.print(blank)
+		}
+		p.expr(t)
+		line = p.lineFor(t.End())
+	}
+	if ws == ignore {
+		p.print(unindent)
+	}
+}
+
+// comma prints the comma i of a: see [ast.Attribute]. The comments before it stay there.
+func (p *printer) comma(a *ast.Attribute, i int) {
+	if i < len(a.Commas) {
+		p.setPos(a.Commas[i])
+	}
+	p.print(token.COMMA)
+}
+
+// hasLines reports whether a, which is on one line in the source, is going to be on several.
+func (p *printer) hasLines(a *ast.Attribute) bool {
+	return slices.ContainsFunc(a.Types, func(t ast.Expr) bool {
+		found := false
+		ast.Inspect(t, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.InterfaceType, *ast.StructType:
+				found = found || p.hasComment(n.Pos(), n.End())
+			}
+			return !found
+		})
+		return found || p.nodeSize(t, infinity) > infinity
+	})
 }
 
 // hasComment reports whether there is a comment from from to to, which is after what is

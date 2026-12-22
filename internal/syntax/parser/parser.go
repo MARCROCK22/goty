@@ -407,6 +407,10 @@ func (p *parser) expectSemi() (comment *ast.CommentGroup) {
 		}
 		return comment
 	default:
+		if p.isAttributes() { // goty:
+			p.misplacedAttributes(attributesPlace)
+			return nil
+		}
 		p.errorExpected(p.pos, "';'")
 		p.advance(stmtStart)
 		return nil
@@ -599,7 +603,7 @@ func (p *parser) parseTypeName(ident *ast.Ident) ast.Expr {
 	if p.tok == token.PERIOD {
 		// ident is a package name
 		p.next()
-		if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
+		if p.goty && (endsOperand(p.tok) || p.isArrow() || p.beginsDecl()) { // goty:
 			p.errorExpected(p.pos, "'IDENT'")
 			return &ast.SelectorExpr{X: ident, Sel: &ast.Ident{NamePos: p.pos}}
 		}
@@ -2976,6 +2980,9 @@ func (p *parser) parseGenDecl(keyword token.Token, f parseSpecFunction) *ast.Gen
 		rparen = p.expect(token.RPAREN)
 		p.expectSemi()
 	} else {
+		if keyword == token.TYPE {
+			p.misplacedAttributes(attributesPlace) // goty:
+		}
 		list = append(list, f(nil, keyword, 0))
 	}
 
@@ -3069,13 +3076,7 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 			return p.parseEnumDecl()
 		}
 		if p.isAttributes() { // goty:
-			if d := p.parseDeclAttributes(); d != nil {
-				return d
-			}
-			if p.tok != token.EOF {
-				return p.parseDecl(sync)
-			}
-			return &ast.BadDecl{From: p.pos, To: p.pos}
+			return p.parseDeclAttributes()
 		}
 		pos := p.pos
 		p.errorExpected(pos, "declaration")

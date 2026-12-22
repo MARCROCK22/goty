@@ -3,10 +3,10 @@ package transpile
 import (
 	"bytes"
 	"go/token"
-	"slices"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
@@ -31,11 +31,14 @@ type implementing struct {
 	tparams *ast.FieldList // or nil
 	pos     token.Pos      // in the scope of the type parameters
 	types   []ast.Expr     // the interfaces
+	commas  []token.Pos    // after each one, but for the last one if it has none
 	from    token.Pos      // where the comments about them begin, and where they end
 	to      token.Pos
-	// next is where somebody can write one more: after the comma or the colon at its beginning,
-	// and before the bracket at its end. It is for an Editor translation.
-	next span
+	// places are where somebody can write one more, for an Editor translation: from the colon or
+	// the comma before to the comma or the bracket after. missing tells that the type itself is
+	// not there yet.
+	places  []span
+	missing bool
 }
 
 // inspectAttributes looks for attributes in n, a declaration or a type in a group, the last of
@@ -44,7 +47,10 @@ func (l *lowerer) inspectAttributes(stack []ast.Node, n ast.Node) {
 	var attrs *ast.Attributes
 	var next token.Pos // what comes after them
 	impl := implementing{}
-	named := func(s *ast.TypeSpec) { impl.name, impl.tparams, impl.pos = s.Name, s.TypeParams, s.Type.Pos() }
+	named := func(s *ast.TypeSpec) {
+		impl.name, impl.tparams, impl.pos = s.Name, s.TypeParams, s.Type.Pos()
+		impl.missing = s.Name.Pos() == s.Type.Pos()
+	}
 	switch n := n.(type) {
 	case *ast.GenDecl:
 		if n.Attrs == nil {
@@ -67,26 +73,42 @@ func (l *lowerer) inspectAttributes(stack []ast.Node, n ast.Node) {
 	}
 	l.needTypes()
 	impl.from, impl.to = attrs.Pos(), l.attributesEnd(attrs, next)
+	text := l.Src[l.offset(impl.to):l.offset(next)]
+	end := next - token.Pos(len(bytes.TrimLeft(text, " \t\r\n")))
 	if _, isEnum := n.(*ast.EnumDecl); !isEnum { // enumDecl does not write them
-		text := l.Src[l.offset(impl.to):l.offset(next)]
-		end := next - token.Pos(len(bytes.TrimLeft(text, " \t\r\n")))
 		l.defaults.edits = append(l.defaults.edits, edit{span: span{attrs.Pos(), end}})
+	}
+	if l.mode == Plain && l.isAfterComment(attrs.Pos()) {
+		l.joinComments(end, next) // they go on with the documentation
 	}
 	a := attrs.Get("implements")
 	if a == nil || len(a.Types) == 0 {
 		return // there is an error, or it is an enum
 	}
-	impl.types = a.Types
-	if n := len(a.Types); attrs.Rbrack.IsValid() && l.mode == Editor {
-		last := a.Types[n-1]
-		if _, bad := last.(*ast.BadExpr); bad && last.Pos() == last.End() {
-			impl.types = a.Types[:n-1]
-			impl.next = span{a.Colon + 1, attrs.Rbrack}
-			if n > 1 {
-				impl.next.from = l.afterComma(a.Types[n-2].End(), attrs.Rbrack)
+	impl.types, impl.commas = a.Types, a.Commas
+	if l.mode == Editor {
+		impl.types = nil
+		for i := range max(len(a.Types), len(a.Commas)+1) {
+			if i < len(a.Types) {
+				e := a.Types[i]
+				if _, bad := e.(*ast.BadExpr); !bad || e.Pos() < e.End() {
+					impl.types = append(impl.types, e)
+					continue
+				}
 			}
-		} else if from := l.afterComma(last.End(), attrs.Rbrack); from < attrs.Rbrack {
-			impl.next = span{from, attrs.Rbrack}
+			place := span{from: a.Colon + 1}
+			if i > 0 {
+				place.from = a.Commas[i-1] + 1
+			}
+			switch {
+			case i < len(a.Commas):
+				place.to = a.Commas[i]
+			case attrs.Rbrack.IsValid():
+				place.to = attrs.Rbrack
+			default:
+				place.to = l.lineEnd(place.from, next)
+			}
+			impl.places = append(impl.places, place)
 		}
 	}
 	if len(attrs.List) > 1 {
@@ -99,18 +121,39 @@ func (l *lowerer) inspectAttributes(stack []ast.Node, n ast.Node) {
 	l.implementing[d] = append(l.implementing[d], impl)
 }
 
+// isAfterComment reports whether the line before the one of pos ends a comment. The tree does not
+// have the comments.
+func (l *lowerer) isAfterComment(pos token.Pos) bool {
+	before, ok := bytes.CutSuffix(bytes.TrimRight(l.Src[:l.offset(pos)], " \t"), []byte("\n"))
+	line := bytes.TrimSpace(before[bytes.LastIndexByte(before, '\n')+1:])
+	return ok && (bytes.HasPrefix(line, []byte("//")) || bytes.HasSuffix(line, []byte("*/")))
+}
+
+// joinComments removes the empty lines from from to to, where there are only comments.
+func (l *lowerer) joinComments(from, to token.Pos) {
+	text := l.Src[l.offset(from):l.offset(to)]
+	for i := 0; i < len(text); i++ {
+		switch {
+		case bytes.HasPrefix(text[i:], []byte("//")):
+			i += bytes.IndexByte(text[i:], '\n') - 1
+		case bytes.HasPrefix(text[i:], []byte("/*")):
+			i += 2 + bytes.Index(text[i+2:], []byte("*/")) + 1
+		case text[i] == '\n':
+			blank := text[i+1:]
+			blank = blank[:len(blank)-len(bytes.TrimLeft(blank, " \t\r\n"))]
+			if end := bytes.LastIndexByte(blank, '\n') + 1; end > 0 {
+				from := from + token.Pos(i+1)
+				l.defaults.edits = append(l.defaults.edits, edit{span: span{from, from + token.Pos(end)}})
+				i += end
+			}
+		}
+	}
+}
+
 // attributesEnd returns the position after attrs, which are before what is at next, and the
 // comments in the rest of their line, which are about them.
 func (l *lowerer) attributesEnd(attrs *ast.Attributes, next token.Pos) token.Pos {
 	return l.lineEnd(attrs.End(), next)
-}
-
-// afterComma returns the position after the first comma from from to to, or to if there is none.
-func (l *lowerer) afterComma(from, to token.Pos) token.Pos {
-	if i := bytes.IndexByte(l.Src[l.offset(from):l.offset(to)], ','); i >= 0 {
-		return from + token.Pos(i+1)
-	}
-	return to
 }
 
 // lineEnd returns the end of the line of from, or to if it is before. A comment is in the line
@@ -140,7 +183,10 @@ func (l *lowerer) lineEnd(from, to token.Pos) token.Pos {
 func (l *lowerer) implementations(d ast.Decl) {
 	at := d.End()
 	for _, impl := range l.implementing[d] {
-		l.nextDecl(at)
+		alone := impl.missing && at == impl.pos // it is not in a group, so nothing else is there
+		if !alone {
+			l.nextDecl(at)
+		}
 		name := impl.name.Name
 		if impl.tparams != nil {
 			tparams, targs := l.typeParams(impl.tparams)
@@ -173,13 +219,16 @@ func (l *lowerer) implementations(d ast.Decl) {
 		if group {
 			l.gen(")", at)
 		}
-		if impl.next.from.IsValid() {
-			if len(impl.types) > 0 {
+		for i, place := range impl.places {
+			if i > 0 || len(impl.types) > 0 {
 				l.gen("; ", at)
 			}
 			// For gopls, a type goes there. Nothing else can have new lines before it.
 			l.gen("var _ func(", at)
-			l.copy(impl.next.from, impl.next.to)
+			if place.from == place.to {
+				l.markAt(place.from)
+			}
+			l.copy(place.from, place.to)
 			l.gen("interface{})", at)
 		}
 		if impl.tparams != nil {
@@ -188,25 +237,32 @@ func (l *lowerer) implementations(d ast.Decl) {
 			}
 			l.gen(" }", at)
 		}
+		switch {
+		case l.mode == Plain:
+			l.gen("\n", at)
+		case alone:
+			l.gen("; ", at)
+		}
 	}
 }
 
 // implementation writes the type and the value of a variable for e, an interface that the type
 // called name implements.
 func (l *lowerer) implementation(name string, pos token.Pos, e ast.Expr) {
-	if l.mode == Editor { // the type checker of goty reports the errors
-		if _, bad := e.(*ast.BadExpr); bad {
-			l.gen("interface{}", e.Pos())
-			return
-		}
-		l.copy(e.Pos(), e.End())
+	if _, bad := e.(*ast.BadExpr); bad {
+		l.gen("interface{}", e.Pos())
 		return
 	}
-	by := l.types.Info.Implementations[e]
-	if by == nil {
-		l.fail(e)
+	end := e.End()
+	if text := l.Src[l.offset(e.Pos()):l.offset(end)]; l.mode == Editor { // a name can be missing at its end
+		end -= token.Pos(len(text) - len(bytes.TrimRight(text, " \t\r\n")))
 	}
-	l.copy(e.Pos(), e.End())
+	l.copy(e.Pos(), end)
+	by := l.types.Info.Implementations[e]
+	if by == nil { // the type checker of goty reports the error, also in an editor
+		l.fail(e)
+		return
+	}
 	if _, ok := by.(*types.Pointer); ok {
 		name = "(*" + name + ")"
 	}
@@ -235,20 +291,47 @@ func (l *lowerer) typeParams(params *ast.FieldList) (list code, args string) {
 }
 
 // commentsAbout returns the comments about the interface i of impl, which an exported
-// translation has after its variable: those in the rest of its line, and those that are before
-// it after the line of the one before.
+// translation has after its variable: those between the commas around it, and those in the rest of
+// the line of the one after it, or of the bracket, if no other interface is there.
 func (l *lowerer) commentsAbout(impl *implementing, i int) string {
 	from, to := impl.from, impl.to
 	e := impl.types[i]
 	if i > 0 {
-		from = l.lineEnd(impl.types[i-1].End(), e.Pos())
+		from = l.lineEnd(impl.commas[i-1], e.Pos())
+		if from == e.Pos() { // in the same line
+			from = impl.commas[i-1]
+		}
 	}
 	if i+1 < len(impl.types) {
-		to = l.lineEnd(e.End(), impl.types[i+1].Pos())
+		next := impl.types[i+1].Pos()
+		if to = l.lineEnd(impl.commas[i], next); to == next {
+			to = impl.commas[i]
+		}
 	}
 	text := l.lostComments(from, e.Pos()) + l.lostComments(e.End(), to)
-	if strings.Count(text, "/*") != 1 || !bytes.Contains(slices.Concat(l.Src[l.offset(from):l.offset(e.Pos())], l.Src[l.offset(e.End()):l.offset(to)]), []byte("//")) {
-		return text
+	if strings.Count(text, "/*") == 1 { // it can be as it is
+		for _, s := range []span{{from, e.Pos()}, {e.End(), to}} {
+			src := l.Src[l.offset(s.from):l.offset(s.to)]
+			if i := bytes.IndexByte(src, '/'); i >= 0 && bytes.HasPrefix(src[i:], []byte("//")) {
+				line, _, _ := bytes.Cut(src[i:], []byte("\n"))
+				return " " + string(bytes.TrimRight(line, " \t\r"))
+			}
+		}
 	}
-	return " // " + strings.TrimSuffix(strings.TrimPrefix(text, " /* "), " */")
+	return text
+}
+
+// skipSemicolon writes the source from from, what comes after a declaration, up to the ';' that
+// ends it, if it has one, and returns the position after it.
+func (l *lowerer) skipSemicolon(from token.Pos) token.Pos {
+	var s scanner.Scanner
+	src := l.Src[l.offset(from):]
+	s.Init(token.NewFileSet().AddFile("", 1, len(src)), src, nil, 0)
+	if pos, tok, lit := s.Scan(); tok == token.SEMICOLON && lit == ";" {
+		at := from + pos - 1
+		l.copy(from, at)
+		l.gen("\n", at)
+		return at + 1
+	}
+	return from
 }

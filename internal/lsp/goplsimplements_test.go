@@ -41,12 +41,24 @@ enum Tree[T any] { Leaf(v T); Node(l, r *Tree[T]) }
 func main() {
 	fmt.Println(recorder{}.status, &Cache[int, int]{}, plain(1), Level.Low, Tree[int].Leaf(1))
 }
+
+type Shower interface{ Show() string }
+
+@[implements: Shower]
+type shown struct{}
+
+func (*shown) Show() string { return "" }
+
+@[implements: interface{ Far() }]
+type far struct{}
 `
 
 // TestGoplsImplements checks what an editor gets for the attribute implements of a type.
 func TestGoplsImplements(t *testing.T) {
-	const name = "x.gty"
-	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: implementsSource})
+	const name, other = "x.gty", "y.gty"
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": enumFiles["go.mod"], name: implementsSource, other: "package main\n\nfunc (far) Far() {}\n",
+	})
 	s.open(name)
 	s.wait(name)
 
@@ -88,6 +100,8 @@ func TestGoplsImplements(t *testing.T) {
 		{"Cache[K comparable, |V any", "W", []string{"x.gty:20:V=W", "x.gty:21:V=W", "x.gty:21:V=W"}},
 		{"Leaf(v |T", "X", []string{"x.gty:31:T=X", "x.gty:31:T=X", "x.gty:31:T=X"}},
 		{"Get(k |K)", "X", []string{"x.gty:26:K=X", "x.gty:26:K=X"}},
+		{"type rec|order", "rec", []string{"x.gty:11:recorder=rec", "x.gty:13:recorder=rec", "x.gty:34:recorder=rec"}},
+		{"{ |Show()", "Display", []string{"x.gty:37:Show=Display", "x.gty:42:Show=Display"}},
 	} {
 		if got := s.rename(name, c.mark, c.to); !slices.Equal(got, c.want) {
 			t.Errorf("rename at %s: %q", c.mark, got)
@@ -103,6 +117,11 @@ func TestGoplsImplements(t *testing.T) {
 		if m := s.request("textDocument/rename", params); !strings.Contains(string(m.Error), c.want) {
 			t.Errorf("rename to %s: %s, %s", c.to, m.Result, m.Error)
 		}
+	}
+	params := s.params(name, "(*shown) |Show()")
+	params["newName"] = "Display"
+	if m := s.request("textDocument/rename", params); !strings.Contains(string(m.Error), "would make *example.com/m.shown no longer assignable to interface Shower") {
+		t.Errorf("rename of a method: %s, %s", m.Result, m.Error)
 	}
 	tokens := s.tokens(name, map[string]any{"uri": s.uri(name)})
 	if got, want := tokens["12"], []string{"12:http:namespace", "12:ResponseWriter:type", "12:io:namespace", "12:Writer:type"}; !slices.Equal(got, want) {
@@ -130,6 +149,30 @@ func TestGoplsImplements(t *testing.T) {
 		{list, "htt, int] //", "@[implements: htt|, int] //", "http", ""},
 		{list, "St] //", "@[implements: St|] //", "Store", "string struct"},
 		{"Store[K, V]]", "Store[]]", "Store[|]]\n", "K int string", ""},
+
+		// In other places of the list, also if there is no space.
+		{list, ", io.Writer] //", "@[implements: |, io.Writer] //", "Store any error io http interface", "recorder plain int"},
+		{list, "http.ResponseWriter, , io.Writer] //", "http.ResponseWriter, |, io.Writer] //", "Store any io http", "recorder plain int"},
+		{list, "http.ResponseWriter,, io.Writer] //", "http.ResponseWriter,|, io.Writer] //", "Store any io http", "recorder plain int"},
+		{list, "http.ResponseWriter,] //", "http.ResponseWriter,|] //", "Store any io http", "recorder plain int"},
+		{" " + list, "] //", "@[implements:|] //", "Store any io http", "recorder plain int"},
+		{list, "http., io.Writer] //", "http.|, io.Writer] //", "Handler", "Header"},
+		{list, "St, io.Writer] //", "@[implements: St|, io.Writer] //", "Store", "string struct"},
+		// Without the bracket.
+		{list, "// both\n//", "@[implements: |// both\n//", "Store any error io http", "recorder plain int"},
+		{list, "http.ResponseWriter, //", "http.ResponseWriter, |//", "Store any error io http", "recorder plain int"},
+		{list, "io. //", "@[implements: io.| //", "Reader Writer", "PipeReader"},
+		{list, "St //", "@[implements: St| //", "Store", "string struct"},
+		// Without the type.
+		{"enum Tree", "@[implements: ]\n\nenum Tree", "@[implements: |]\n\nenum Tree", "Store any error io http", "recorder plain int"},
+		{"func main", "@[implements: ]\n\nfunc main", "@[implements: |]\n\nfunc main", "Store any error io http", "recorder plain int"},
+		{"func main", "@[implements: io.Reader, io.]\n\nfunc main", "io.Reader, io.|]\n\nfunc main", "Writer", "PipeReader"},
+		{"func main", "@[implements: St\n\nfunc main", "@[implements: St|\n\nfunc main", "Store", "string struct"},
+		{"func main", "@[implements: \n\nfunc main", "@[implements: |\n\nfunc main", "Store", "string struct"},
+		{"\tplain int", "\t@[implements: ]\n", "\t@[implements: |]\n", "Store any", "recorder"},
+		// Packages that the file does not import.
+		{list, "sort.] //", "@[implements: sort.|] //", "Interface", "Slice"},
+		{list, "sort.In] //", "@[implements: sort.In|] //", "Interface", "Slice"},
 		{"@[implements: Store[K, V]]", "@[implements: ]", "@[implements: |]\n\tCac", "Store", "Cache"},
 	} {
 		s.edit(name, c.old, strings.Replace(c.new, "|", "", 1))
@@ -172,6 +215,16 @@ func TestGoplsImplements(t *testing.T) {
 		s.edit(name, c.old, c.new)
 		s.wait(name, c.want...)
 		s.edit(name, c.new, c.old)
+		s.wait(name)
+	}
+
+	// The method is in another file.
+	s.open(other)
+	s.wait(other)
+	for range 2 {
+		s.edit(other, "Far()", "Near()")
+		s.wait(name, "x.gty:44:interface{ Far() }: *far does not implement interface{Far()} (missing method Far)")
+		s.edit(other, "Near()", "Far()")
 		s.wait(name)
 	}
 	s.stop(served)

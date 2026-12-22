@@ -146,6 +146,9 @@ type Attribute struct {
 	Colon token.Pos // position of ":"; or token.NoPos
 	Value Expr      // or nil
 	Types []Expr    // those of the attribute implements
+
+	// The commas after the attribute, or after each one of its types.
+	Commas []token.Pos
 }
 
 func (a *Attributes) Pos() token.Pos { return a.At }

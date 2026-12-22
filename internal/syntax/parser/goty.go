@@ -1658,7 +1658,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 			a.Colon = p.pos
 			p.next()
 			if a.Name.Name == "implements" {
-				a.Types, ok = p.parseImplements()
+				ok = p.parseImplements(a)
 				break
 			}
 			a.Value = p.parseRhs()
@@ -1666,6 +1666,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 		if p.tok != token.COMMA {
 			break
 		}
+		a.Commas = append(a.Commas, p.pos)
 		p.next()
 	}
 	p.exprLev--
@@ -1683,7 +1684,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 		p.errorExpected(p.pos, "',' or ] in a list of attributes")
 	}
 	for p.tok != token.RBRACK {
-		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.EOF || p.isKeyword("enum") {
+		if p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.beginsDecl() {
 			return list
 		}
 		p.next()
@@ -1693,23 +1694,40 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	return list
 }
 
-// parseImplements parses the interfaces of the attribute implements, up to the end of the list
-// of attributes. ok is false after reporting that there is another attribute.
-func (p *parser) parseImplements() (list []ast.Expr, ok bool) {
-	list = append(list, p.parseType())
-	for p.tok == token.COMMA {
+// parseImplements parses the interfaces of a, the attribute implements, up to the end of the
+// list of attributes. It returns false after reporting that something is wrong after them.
+func (p *parser) parseImplements(a *ast.Attribute) bool {
+	for {
+		at := p.pos
+		if p.beginsDecl() { // the ] is missing, and what comes next is not a type
+			p.errorExpected(at, "type")
+			a.Types = append(a.Types, &ast.BadExpr{From: at, To: at})
+			return false
+		}
+		a.Types = append(a.Types, p.parseType())
+		if p.tok == token.COLON && len(a.Commas) > 0 {
+			p.error(at, "the attribute implements must be the last one, because its types end at the ]")
+			return false
+		}
+		if p.tok != token.COMMA {
+			return !p.beginsDecl() // after a name and its dot
+		}
+		a.Commas = append(a.Commas, p.pos)
 		p.next()
 		if p.tok == token.RBRACK {
-			break
-		}
-		at := p.pos
-		list = append(list, p.parseType())
-		if p.tok == token.COLON {
-			p.error(at, "the attribute implements must be the last one, because its types end at the ]")
-			return list, false
+			return true
 		}
 	}
-	return list, true
+}
+
+// beginsDecl reports whether the current token cannot be in a list of attributes, because
+// another declaration begins there, or the file ends.
+func (p *parser) beginsDecl() bool {
+	switch p.tok {
+	case token.TYPE, token.VAR, token.CONST, token.IMPORT, token.EOF:
+		return true
+	}
+	return p.isKeyword("enum") || p.atNextDecl()
 }
 
 // parseLambda parses the rest of a lambda with the given parameters:
@@ -1785,8 +1803,8 @@ func (p *parser) parseAttributesBefore() (attrs *ast.Attributes, doc *ast.Commen
 }
 
 // parseDeclAttributes parses the attributes at the current token, and the declaration
-// of the enum or the type that they are for. It returns nil, after reporting an error, if there
-// is none.
+// of the enum or the type that they are for. If there is none, it reports an error, and the
+// declaration that it returns is that of a type without a name.
 func (p *parser) parseDeclAttributes() ast.Decl {
 	attrs, doc := p.parseAttributesBefore()
 	switch {
@@ -1815,7 +1833,11 @@ func (p *parser) parseDeclAttributes() ast.Decl {
 	if p.tok == token.SEMICOLON {
 		p.next()
 	}
-	return nil
+	// The type is not there yet, and an editor needs to know what is in the attributes.
+	none := &ast.BadExpr{From: p.pos, To: p.pos}
+	return &ast.GenDecl{Doc: doc, Attrs: attrs, TokPos: p.pos, Tok: token.TYPE, Specs: []ast.Spec{
+		&ast.TypeSpec{Name: &ast.Ident{NamePos: p.pos, Name: "_"}, Type: none},
+	}}
 }
 
 // checkLocalTypes reports an error if there are attributes in d, a declaration in a function.

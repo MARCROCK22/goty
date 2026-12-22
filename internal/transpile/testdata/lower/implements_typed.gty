@@ -121,3 +121,62 @@ enum failure error {
 func (failure) M() {}
 
 func f() error { return errors.Join(failure.Lost, failure.Late(1)) }
+
+// More declarations in the same line, and what is after a directive.
+@[implements: any] //nolint:unused
+type a1 struct{}; type a2 int
+
+@[implements: any] // why
+type a3 struct{} /* a */ ; type a4 int // of a4
+
+@[implements: any] type a5 struct{};
+
+type (
+	@[implements: any]
+	a6 int
+); var a7 = 1
+
+@[implements: M, any]
+type a8[T any] struct{ A }; var a9 = 1
+
+@[implements: any]
+enum B1 { X }; var b2 = 1
+
+// Comments at both sides of the commas.
+@[implements: /* r */ io.Reader, /* w */ io.Writer]
+type b3 struct{ io.ReadWriter }
+
+@[implements: io.Reader /* r */, io.Writer /* w */] // both
+type b4 struct{ io.ReadWriter }
+
+@[
+	implements: io.Reader, // r
+		// w
+		io.Writer, /* c */ io.Closer, // c2
+]
+type b5 struct{ io.ReadWriteCloser }
+
+// The documentation, and
+@[implements: any] // why
+// more of it.
+
+/* And
+
+more. */
+
+type b6 struct{}
+
+type (
+	// The documentation.
+	@[implements: any]
+
+	// More.
+
+	b7 int
+)
+
+// The names.
+@[json]
+// And more.
+
+enum B8 { X }

@@ -2046,7 +2046,7 @@ var (
 - Only a generic function can use type parameters, so the variables of a generic type are in one
   without a name, that nothing calls.
 - [`goty export`](#goty-export) writes the same, with the comments of the list next to each
-  variable.
+  variable: those between the commas around an interface, and those that end its line.
 
 ### Errors
 
@@ -2059,19 +2059,23 @@ var (
 | `the attribute implements needs interfaces: @[implements: io.Reader]` | In `@[implements]`. |
 | `the attribute implements is for the declaration of a type, and T is an alias` | |
 | `T cannot have the attribute implements, because its type parameter T hides it` | In `type T[T any] ...`: nothing can name the type there. |
+| `_ cannot have the attribute implements, because nothing can name it` | In `type _ ...`. |
 | `unknown attribute x: a type can have implements` | |
 | `undefined: json: the attribute implements must be the last one, because all that is after it are interfaces` | Or `flag`. With `json: "x"` after it, `the attribute implements must be the last one, because its types end at the ]`. |
 | `the attributes of a type in a group must come before it, inside the parentheses` | Before `type (`. |
 | `all the attributes of a type must be in one list: @[a, b]` | |
-| `attributes must come before a type or an enum outside functions, or after a field or a variant, on its line` | Before the type of a function, or after a type. |
+| `attributes must come before a type or an enum outside functions, or after a field or a variant, on its line` | Before a type in a function, or after a type or the word `type`. |
 
 ### Coverage, debugger and editor
 
 It has no statements, and nothing of it is in the program.
 
 In the editor, the interfaces of the list are as in any other place: hover, definition, references
-and rename. After `@[implements: ` and after each comma, completion offers types and packages, and
-after `@[`, the name of the attribute.
+and rename. A new name for a method of one of them is also for the method of the type, as with a
+variable of the interface in Go. After `@[implements: ` and after each comma, completion offers
+interfaces and packages, also if the type is not there yet, and after `@[`, the name of the
+attribute. If a file does not import a package yet, its other types are among them, since gopls does
+not say which ones are interfaces.
 
 ## `match`
 
