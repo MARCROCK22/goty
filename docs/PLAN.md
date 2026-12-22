@@ -1381,3 +1381,7 @@ db.QueryContext(ctx, $"""
   end of the text, and that the mix of tabs and spaces was an error or not by the order of the lines: now
   only what goes away counts. VS Code cannot write over a pair of three characters that it closed by
   itself, so it does not close `"""`; it indents the line after them.
+  The review found that `goty fmt` broke the code when a comment comes after a text that gets longer, and
+  that a text without its last quotes took the code up to the next `"""` of the file, which are those of
+  another text. The scanner now tries both ways with a copy of itself, and there is an error at the first
+  ones only if what is left of the file has fewer errors then.

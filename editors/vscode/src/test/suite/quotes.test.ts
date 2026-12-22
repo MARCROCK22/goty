@@ -33,6 +33,10 @@ suite('strings of several lines', () => {
 		['an argument', 'func f() {\n\tg(\n\t\t|\n\t)\n}', '"""\na\n""",\nb', 'func f() {\n\tg(\n\t\t"""\n\t\t\ta\n\t\t\t""",\n\t\tb|\n\t)\n}'],
 		['in a call', 'func f() {\n\tg(|)\n}', '"""\na\n"""', 'func f() {\n\tg("""\n\t\ta\n\t\t"""|)\n}'],
 		['with values', 'func f() {\n\treturn |\n}', '$"""\n{x}\n"""', 'func f() {\n\treturn $"""\n\t\t{x}\n\t\t"""|\n}'],
+		['a case', 'func f() {\n\tswitch s {\n\t|\n\t}\n}', 'case """\na\n""":\nb', 'func f() {\n\tswitch s {\n\tcase """\n\t\ta\n\t\t""":\n\t\tb|\n\t}\n}'],
+		['a message', 'func f() {\n\tg()|\n}', '? $"""\na {err}\n"""\nb', 'func f() {\n\tg()? $"""\n\t\ta {err}\n\t\t"""\n\tb|\n}'],
+		['the value when there is none', 'func f() {\n\tx := y|\n}', ' ?? """\na\n"""\nb', 'func f() {\n\tx := y ?? """\n\t\ta\n\t\t"""\n\tb|\n}'],
+		['a question', 'func f() {\n\tx := |\n}', '"""\na\nb?"""\ny', 'func f() {\n\tx := """\n\t\ta\n\t\tb?"""\n\ty|\n}'],
 		['quotes in the text', 'const c = |', '"""\na "b" c', 'const c = """\n\ta "b" c|'],
 	]) {
 		test(name, async () => {

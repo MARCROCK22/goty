@@ -1,10 +1,12 @@
 package syntax_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/format"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
@@ -70,6 +72,12 @@ func TestParseBlock(t *testing.T) {
 		{src: "f($'''\n›a {f($'''\n››b {x\n››''')}\n›''')", err: "4:5: " + noBrace},
 		{src: "f('''\n\n›a\n››b\n\n)", err: "2:3: " + noEnd},
 		{src: "f($'''\n\n›a {x}\n››b\n\n)", err: "2:3: " + noEnd},
+		{src: "$'''\n›a {x:\n›b {y}\n›''' + b", err: "3:4: " + noBrace},
+		{src: "f('''\n)\n\nvar a = '''\n›b\n›'''", err: "2:3: " + noEnd},
+		{src: "f($'''\n›a {if x {\n›b\n›''')\n\nvar a = '''\n›b\n›'''", err: "3:4: " + noBrace},
+		{src: "f($'''\n›a {x:\n›b\n›''')\n\nvar a = '''\n›b\n›'''", err: "3:4: " + noBrace},
+		{src: "f('''\na\n''', '''\nb\n''', '''\nc''')", want: `"a\n"|"b\n"|"c"`},
+		{src: "f('''\na\n''', 'b\n)", err: "4:6: string literal not terminated"},
 		{src: "$'''\n›a {}\n›'''", err: "3:4: expected a value in the braces of a string: a brace is written {{"},
 		{src: "$'''\n›a } b\n›'''", err: "3:4: a } in a string with values is written }}"},
 		{src: "$'''\n›{x:%d}\n›'''", err: "3:5: the format of a value in a string is as those of package fmt"},
@@ -162,7 +170,70 @@ func TestFormatBlock(t *testing.T) {
 		{"x := $'''\n›››a {f(`\n›››b`, '''\n››››c\n››››''', '''\n››d\n››''')}\n›››'''", "x := $'''\n›a {f(`\n›››b`, '''\n››c\n››''', '''\n››d\n››''')}\n›'''"},
 		{"x := $'''\n›››{f($'''\n››››c {g(\n››››d)}\n››››''',\n›››2)}\n›››'''", "x := $'''\n›{f($'''\n››c {g(\n››d)}\n››''',\n›2)}\n›'''"},
 		{"x := $'''\n›››{f($`c {g(\n›››d)}\n›››e`)}\n›››'''", "x := $'''\n›{f($`c {g(\n›d)}\n›››e`)}\n›'''"},
+
+		// What comes after a text has its place in the source, also if the text has another length.
+		{"f('''\na\nb\n''',\n›/* c */ true)", "f('''\n›a\n›b\n›''',\n›/* c */ true)"},
+		{"f('''\na\nb\n''', /* c */ true)", "f('''\n›a\n›b\n›''', /* c */ true)"},
+		{"f('''\n›››a\n›››b\n›››''' /* c */, true) // d", "f('''\n›a\n›b\n›''', /* c */ true) // d"}, // as gofmt does
+
+		// A value in lines without indentation moves too.
+		{"x := $'''\n{f(1,\n'a',\n`b`, $'c',\n2)}\n'''", "x := $'''\n›{f(1,\n›'a',\n›`b`, $'c',\n›2)}\n›'''"},
 	} {
 		checkFormatted(t, blockChars.Replace(tt.src), blockChars.Replace(tt.want))
+	}
+}
+
+// TestFormatBlockComments checks that the comments around a text that moves are where they
+// are around one between back quotes, which does not.
+func TestFormatBlockComments(t *testing.T) {
+	const (
+		block = "'''\none\ntwo\n››three\n'''"
+		raw   = "`\none\ntwo\n››three\n`"
+	)
+	texts := regexp.MustCompile("(?s)(```|`).*?(```|`)")
+	for _, code := range []string{
+		"f(~T~,~true~,~T~)~",
+		"f(~T~.~a~)~",
+		"x~:=~T~+~T~+~a~",
+		"x := []string{~T~,~T~,~}~",
+		"x := map[string]string{\nT~:~T~,~\na~:~T~,\n}",
+		"if~x~==~T~{~\nf()\n}",
+		"switch x {\ncase~T~,~T~:~\nf(T)\n}",
+		"const (\na~=~T~\nbcd = 1~\n)",
+		"return~T~,~nil~",
+	} {
+		places := strings.Count(code, "~")
+		for i := range places {
+			for _, comment := range []string{"/* c */", " /* c */ ", "\n/* c */", "/* c */\n", "// c\n", "/* c\nd */"} {
+				n := -1
+				var b strings.Builder
+				for _, r := range code {
+					if r != '~' {
+						b.WriteRune(r)
+					} else if n++; n == i {
+						b.WriteString(comment)
+					}
+				}
+				layout := func(text string) (string, error) {
+					src := blockChars.Replace(strings.ReplaceAll(b.String(), "T", text))
+					got, err := format.Source([]byte(src))
+					if err != nil {
+						return "", err
+					}
+					again, err := format.Source(got)
+					if text == block && (err != nil || string(again) != string(got)) {
+						t.Errorf("format of\n%s\ngives\n%s\nand then\n%s\n%v", src, got, again, err)
+					}
+					return texts.ReplaceAllString(strings.ReplaceAll(string(got), `"""`, "```"), "T"), nil
+				}
+				want, err := layout(raw)
+				if err != nil {
+					continue // a line break ends the statement
+				}
+				if got, err := layout(block); err != nil || got != want {
+					t.Errorf("format of\n%s\ngives\n%s\nwant\n%s\n%v", b.String(), got, want, err)
+				}
+			}
+		}
 	}
 }

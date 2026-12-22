@@ -95,14 +95,14 @@
 	"onEnterRules": [
 		// The text of a string between """ has one more tab than the line where it begins
 		{
-			"beforeText": "(?:(?:[=(\\[{,:>+]|\\b(?:return|is|in))\\s*\\$?|^\\s*\\$)\"\"\"$",
+			"beforeText": "(?:(?:(?:=>|<-|[=(\\[{,:+])\\s*|(?:[>?]|\\b(?:return|is|in|case|range|match))\\s+)\\$?|^\\s*\\$)\"\"\"$",
 			"action": {
 				"indent": "indent"
 			}
 		},
 		{
 			"beforeText": "^\\s*\"\"\"$",
-			"previousLineText": "[(\\[{,]\\s*$",
+			"previousLineText": "(?:[(\\[{,+]|\\?\\?)\\s*$",
 			"action": {
 				"indent": "indent"
 			}

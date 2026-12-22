@@ -79,10 +79,16 @@ func (s *Scanner) skip(n int) {
 // after its first quote.
 func (s *Scanner) scanBlock(start int) string {
 	s.skip(2)
-	for !s.closesBlock() && !s.breaksBlock(start) {
+	s.goOnBlock(start)
+	return string(s.src[start:s.offset])
+}
+
+// goOnBlock goes from some place of the literal between """ that begins at the offset start to
+// its end.
+func (s *Scanner) goOnBlock(start int) {
+	for !s.closesBlock() && !s.breaksBlock(start, func(s *Scanner) { s.goOnBlock(start) }) {
 		s.next()
 	}
-	return string(s.src[start:s.offset])
 }
 
 // closesBlock goes over the last quotes of a literal between """, if they are here. Of more
@@ -99,9 +105,10 @@ func (s *Scanner) closesBlock() bool {
 }
 
 // breaksBlock reports whether the literal between """ that begins at the offset begin has no
-// last quotes, which is an error, and what comes next is not its text.
-func (s *Scanner) breaksBlock(begin int) bool {
-	if s.ch >= 0 && !s.leavesBlock(s.offset, begin) {
+// last quotes, which is an error, and what comes next is not its text. goOn goes to the end of
+// the literal.
+func (s *Scanner) breaksBlock(begin int, goOn func(*Scanner)) bool {
+	if s.ch >= 0 && !s.leavesBlock(s.offset, begin, func(s *Scanner) { goOn(s); s.insertSemi = true }, func(s *Scanner) { s.insertSemi = true }) {
 		return false
 	}
 	s.error(begin, `string literal between """ not terminated`)
@@ -109,26 +116,67 @@ func (s *Scanner) breaksBlock(begin int) bool {
 }
 
 // leavesBlock reports whether there is a line break at the offset off, and code after it, for
-// the literal between """ that begins at the offset begin. If there are no more """, not all the
+// the literal between """ that begins at the offset begin. If it has no last quotes, not all the
 // rest of the file is in the literal, as somebody can be writing it: only the lines with more
-// indentation than the one where it begins.
-func (s *Scanner) leavesBlock(off, begin int) bool {
-	if s.src[off] != '\n' || s.quotesAfter(off) {
+// indentation than the one where it begins. If there are others after, those can be the ones of
+// another literal: see guessBreak, which gets stay and leave.
+func (s *Scanner) leavesBlock(off, begin int, stay, leave func(*Scanner)) bool {
+	if s.src[off] != '\n' {
 		return false
 	}
 	indent := func(line []byte) int { return len(line) - len(bytes.TrimLeft(line, " \t")) }
 	first := s.src[bytes.LastIndexByte(s.src[:begin], '\n')+1:]
 	next := s.src[off+1:]
 	n := indent(next)
-	return n < len(next) && next[n] != '\n' && next[n] != '\r' && n <= indent(first)
+	if n == len(next) || next[n] == '\n' || next[n] == '\r' || n > indent(first) {
+		return false
+	}
+	return off > s.lastQuotes || s.guessBreak(begin, stay, leave)
 }
 
-// quotesAfter reports whether there are """ after the offset off.
-func (s *Scanner) quotesAfter(off int) bool {
-	if s.lastQuotes == 0 {
-		s.lastQuotes = 1 + bytes.LastIndex(s.src, []byte(blockQuotes))
+// A guess is what guessBreak knows of a place.
+type guess struct {
+	breaks bool // the literal ends there
+	right  bool // the rest of the source has no errors then
+}
+
+// maxGuesses is how many there can be in a source with errors: each one looks at all the rest.
+const maxGuesses = 16
+
+// guessBreak reports whether there is an error at the offset at, where a literal between """
+// can lack its last quotes, or the } of a value in it: the next ones are then those of another
+// literal. Without it, the scanner takes for text the code that there is up to those, and for
+// code the text after them. So there is one if the rest of the source has fewer errors with it.
+// stay and leave change a copy of the scanner for it to go on without the error and with it.
+// A source without errors has no guesses that change it.
+func (s *Scanner) guessBreak(at int, stay, leave func(*Scanner)) bool {
+	if s.noGuess {
+		return false
 	}
-	return off+1 < s.lastQuotes
+	g, ok := s.guesses[at]
+	if !ok {
+		if len(s.guesses) == maxGuesses {
+			return false
+		}
+		errors := func(goOn func(*Scanner)) int {
+			t := *s
+			t.noGuess, t.err, t.ErrorCount = true, nil, 0
+			t.file = token.NewFileSet().AddFile(s.file.Name(), -1, len(s.src)) // the lines in the other one stay as they are
+			goOn(&t)
+			for tok := token.ILLEGAL; tok != token.EOF; {
+				_, tok, _ = t.Scan()
+			}
+			return t.ErrorCount
+		}
+		if n := errors(stay); n == 0 {
+			g.right = true
+		} else if m := errors(leave); m < n {
+			g = guess{breaks: true, right: m == 0}
+		}
+		s.guesses[at] = g
+	}
+	s.noGuess = g.right
+	return g.breaks
 }
 
 // A value is one in the braces of a string, while the scanner is in it. It does
@@ -168,7 +216,8 @@ func (s *Scanner) scanText(start, begin int, quotes string) (lit string, insertS
 		ch, offs := s.ch, s.offset
 		switch {
 		case quotes == blockQuotes:
-			if s.closesBlock() || s.breaksBlock(begin) {
+			goOn := func(s *Scanner) { s.scanText(start, begin, quotes) }
+			if s.closesBlock() || s.breaksBlock(begin, goOn) {
 				return string(s.src[start:s.offset]), true
 			}
 		case ch < 0 || ch == '\n' && quotes == `"`:
@@ -217,12 +266,10 @@ func (s *Scanner) endValue(start int, colon bool) (lit string, insertSemi bool) 
 			s.next()
 		case ch < 0, ch == '\n', ch == '"', ch == '`':
 			s.error(v.open, "this { in a string has no }")
-			if v.quotes == blockQuotes {
-				if i := s.afterSpace(); bytes.HasPrefix(s.src[i:], []byte(blockQuotes)) {
-					s.skip(i - s.offset)
-					s.closesBlock()
-				}
-			} else if ch == rune(v.quotes[0]) {
+			if v.quotes == blockQuotes { // the text goes on
+				return s.scanText(start, v.begin, v.quotes)
+			}
+			if ch == rune(v.quotes[0]) {
 				s.next()
 			}
 			return string(s.src[start:s.offset]), true
@@ -291,9 +338,18 @@ func (s *Scanner) breaksValue() (lit string, breaks bool) {
 // here: after its last quotes, if they are next and cannot be the first ones of another
 // literal, or before code. See leavesBlock.
 func (s *Scanner) breaksValueOfBlock() bool {
+	stay := func(*Scanner) {}
+	leave := func(to int) func(*Scanner) {
+		return func(s *Scanner) {
+			s.skip(to - s.offset)
+			s.closesBlock()
+			s.value = s.value.around
+			s.insertSemi = s.value == nil
+		}
+	}
 	next := s.afterSpace()
 	for off := s.offset; off < next; off++ {
-		if s.leavesBlock(off, s.value.begin) {
+		if s.leavesBlock(off, s.value.begin, stay, leave(off)) {
 			s.skip(off - s.offset)
 			return true
 		}
@@ -303,7 +359,7 @@ func (s *Scanner) breaksValueOfBlock() bool {
 	}
 	// A message can come after a "?", in its line.
 	operand := s.insertSemi && s.value.braces == 0 && (s.src[s.offset-1] != '?' || bytes.Contains(s.src[s.offset:next], []byte("\n")))
-	if !operand && s.quotesAfter(next) {
+	if !operand && next < s.lastQuotes && !s.guessBreak(next, stay, leave(next)) {
 		return false
 	}
 	s.skip(next - s.offset)

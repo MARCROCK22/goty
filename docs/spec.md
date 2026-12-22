@@ -3893,7 +3893,7 @@ after it to have its line of the source.
 |---|---|
 | `the text of a """ begins on the line after it` | `"""a"""`, and also `""""""`. |
 | `the indentation of this line has a space where that of the lines before it has a tab` | Or the other way around. |
-| `string literal between """ not terminated` | It is at the first `"""`. The lines after it that have more indentation are of the text, and the others are read as code. |
+| `string literal between """ not terminated` | It is at the first `"""`. The lines after it that have more indentation are of the text, and the others are read as code. If there are more `"""` after it, they are its last ones unless that gives more errors. |
 | `the path of an import cannot be between """` | |
 | `the tag of a field cannot be between """` | |
 

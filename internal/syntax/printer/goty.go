@@ -680,8 +680,9 @@ func withoutCR(x *ast.StringExpr) string {
 		return x.Text
 	}
 	var b strings.Builder
+	in := literalsIn(x, nil)
 	for i := range len(x.Text) {
-		if x.Text[i] != '\r' || inInterpreted(x, x.Dollar+token.Pos(i)) {
+		if x.Text[i] != '\r' || in.at(x.Dollar+token.Pos(i)).interpreted {
 			b.WriteByte(x.Text[i])
 		}
 	}
@@ -694,6 +695,7 @@ func withoutCR(x *ast.StringExpr) string {
 func blockWithIndent(x ast.Expr, b *ast.Block, n int) string {
 	tabs := strings.Repeat("\t", n)
 	var out strings.Builder
+	in := literalsIn(x, b)
 	out.WriteString(b.Source[:strings.IndexByte(b.Source, '"')] + "\"\"\"\n")
 	for i, line := range b.Lines {
 		end := b.Close
@@ -707,11 +709,11 @@ func blockWithIndent(x ast.Expr, b *ast.Block, n int) string {
 		out.WriteString(tabs)
 		for off := line.Text; off < end; off++ {
 			c := b.Source[off]
-			if c == '\r' && !inInterpreted(x, x.Pos()+token.Pos(off)) {
+			if c == '\r' && !in.at(x.Pos()+token.Pos(off)).interpreted {
 				continue
 			}
 			out.WriteByte(c)
-			if next := off + 1; c == '\n' && next < end && strings.HasPrefix(b.Source[next:], b.Indent) && !staysInValue(x, b, x.Pos()+token.Pos(next)) {
+			if next := off + 1; c == '\n' && next < end && strings.HasPrefix(b.Source[next:], b.Indent) && !in.at(x.Pos()+token.Pos(next)).stays {
 				out.WriteString(tabs)
 				off += len(b.Indent)
 			}
@@ -720,46 +722,72 @@ func blockWithIndent(x ast.Expr, b *ast.Block, n int) string {
 	return out.String() + b.Source[b.Close:]
 }
 
-// staysInValue reports whether the line that begins at pos, in a value of x, cannot move with
-// the block b of x: it is the text of another literal, which would change.
-func staysInValue(x ast.Expr, b *ast.Block, pos token.Pos) (stays bool) {
-	ast.Inspect(x, func(n ast.Node) bool {
-		if n == nil || pos < n.Pos() || n.End() <= pos {
-			return false
-		}
-		moves := func(other *ast.Block) bool { return other != nil && strings.HasPrefix(other.Indent, b.Indent) }
-		switch n := n.(type) {
+// literals tells, for each place of a literal, what is of the innermost one around it. Someone
+// asks for the places in their order.
+type literals struct {
+	parts []literalPart // in the order of the source
+	next  int           // the first one that is after the last place
+}
+
+// A literalPart is a part of the source where it does not change.
+type literalPart struct {
+	from        token.Pos
+	interpreted bool // the literal is not between back quotes
+	stays       bool // a line that begins there cannot move, since it is the text of the literal
+}
+
+func (l *literals) at(pos token.Pos) literalPart {
+	for l.next < len(l.parts) && l.parts[l.next].from <= pos {
+		l.next++
+	}
+	if l.next == 0 {
+		return literalPart{}
+	}
+	return l.parts[l.next-1]
+}
+
+// literalsIn returns the literals in x, which is one. The text of those between """ that have the
+// indentation of the block b, or more, moves with it.
+func literalsIn(x ast.Expr, b *ast.Block) *literals {
+	l := new(literals)
+	stays := func(other *ast.Block) bool {
+		return other == nil || b == nil || !strings.HasPrefix(other.Indent, b.Indent)
+	}
+	add := func(from token.Pos, p literalPart) {
+		p.from = from
+		l.parts = append(l.parts, p)
+	}
+	var visit func(e ast.Expr, outer literalPart)
+	inside := func(e ast.Expr, outer literalPart) {
+		ast.Inspect(e, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BasicLit, *ast.StringExpr:
+				visit(n.(ast.Expr), outer)
+				return false
+			}
+			return true
+		})
+	}
+	visit = func(e ast.Expr, outer literalPart) {
+		switch e := e.(type) {
 		case *ast.BasicLit:
-			stays = !moves(n.Block)
+			add(e.Pos()+1, literalPart{interpreted: e.Value[0] != '`' && e.Block == nil, stays: stays(e.Block)})
 		case *ast.StringExpr:
-			stays = !moves(n.Block)
-			for _, v := range n.Values {
-				if v.Lbrace < pos && pos <= v.Rbrace {
-					stays = false
+			own := literalPart{interpreted: !e.IsRaw(), stays: stays(e.Block)}
+			add(e.Pos()+1, own)
+			for _, v := range e.Values {
+				code := literalPart{interpreted: own.interpreted}
+				add(v.Lbrace+1, code)
+				inside(v.X, code)
+				if v.Rbrace.IsValid() {
+					add(v.Rbrace+1, own)
 				}
 			}
 		}
-		return true
-	})
-	return stays
-}
-
-// inInterpreted reports whether the innermost literal around pos, in x, is not
-// between back quotes.
-func inInterpreted(x ast.Expr, pos token.Pos) (is bool) {
-	ast.Inspect(x, func(n ast.Node) bool {
-		if n == nil || pos < n.Pos() || n.End() <= pos {
-			return false
-		}
-		switch n := n.(type) {
-		case *ast.BasicLit:
-			is = n.Value[0] != '`' && n.Block == nil
-		case *ast.StringExpr:
-			is = !n.IsRaw()
-		}
-		return true
-	})
-	return is
+		add(e.End(), outer)
+	}
+	visit(x, literalPart{})
+	return l
 }
 
 // isTypeOrInstance is isTypeName, also for a generic type with its type arguments, such as

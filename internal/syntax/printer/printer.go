@@ -1058,6 +1058,10 @@ func (p *printer) print(args ...any) {
 			data = blockWithIndent(arg.(ast.Expr), block, indent+1)
 		}
 		p.writeString(next, data, isLit)
+		if block != nil { // goty: the comments after it have their place in the source, where it has another length
+			p.pos.Offset += len(block.Source) - len(data)
+			p.last = p.pos
+		}
 		p.impliedSemi = impliedSemi
 	}
 }

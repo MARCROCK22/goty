@@ -46,7 +46,10 @@ type Scanner struct {
 	isGo       bool   // goty: the source is that of a .go file, where goty's keywords are names
 	value      *value // goty: the one that the scanner is in, or nil
 	opensValue bool   // goty: see OpensValue
-	lastQuotes int    // goty: where the last """ of the source begins, plus one, or 0 if it is not known yet
+	lastQuotes int    // goty: where the last """ of the source begins, or -1
+
+	guesses map[int]guess // goty: see guessBreak; the copies of the scanner have the same one
+	noGuess bool          // goty: they are not necessary, or it is a copy that makes one
 
 	endPosValid bool
 	endPos      token.Pos // overrides the offset as the default end position
@@ -159,6 +162,9 @@ func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler, mode Mode
 		endPos:      token.NoPos,
 
 		isGo: strings.HasSuffix(file.Name(), ".go"), // goty:
+	}
+	if s.lastQuotes = bytes.LastIndex(src, []byte(blockQuotes)); s.lastQuotes >= 0 { // goty:
+		s.guesses = make(map[int]guess)
 	}
 
 	s.next()
