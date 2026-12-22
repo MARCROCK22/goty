@@ -56,7 +56,7 @@ func (l *lowerer) newArmBlock(body *ast.BlockStmt, to sink) *armBlock {
 // after which nothing else in list runs.
 func lastReturns(list []ast.Stmt, m map[*ast.ReturnStmt]bool) {
 	for len(list) > 0 {
-		if _, ok := list[len(list)-1].(*ast.EmptyStmt); !ok {
+		if !isEmpty(list[len(list)-1]) {
 			break
 		}
 		list = list[:len(list)-1]
