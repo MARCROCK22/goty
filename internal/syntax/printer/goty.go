@@ -227,7 +227,7 @@ func (p *printer) attributes(list *ast.Attributes) {
 		p.print(indent)
 		for i, a := range list.List {
 			p.linebreak(p.lineFor(a.Pos()), 1, ignore, i == 0) // the field is not aligned with them
-			p.attribute(a)
+			p.attribute(a, list.Rbrack)
 			p.print(token.COMMA)
 		}
 		p.print(unindent, formfeed)
@@ -239,18 +239,38 @@ func (p *printer) attributes(list *ast.Attributes) {
 		if i > 0 {
 			p.print(token.COMMA, blank)
 		}
-		p.attribute(a)
+		p.attribute(a, token.NoPos)
 	}
 	p.setPos(list.Rbrack)
 	p.print(token.RBRACK)
 }
 
-func (p *printer) attribute(a *ast.Attribute) {
+// attribute prints an attribute. Its types are on the lines that they are on in the source if
+// the list is in several, up to the bracket at end.
+func (p *printer) attribute(a *ast.Attribute, end token.Pos) {
 	p.expr(a.Name)
-	if a.Value != nil {
-		p.setPos(a.Colon)
-		p.print(token.COLON, blank)
+	if a.Value == nil && a.Types == nil {
+		return
+	}
+	p.setPos(a.Colon)
+	p.print(token.COLON)
+	switch {
+	case a.Value != nil:
+		p.print(blank)
 		p.expr(a.Value)
+	case end.IsValid():
+		if p.lineFor(a.Colon) == p.lineFor(a.Types[0].Pos()) {
+			p.print(blank)
+		}
+		p.exprList(a.Colon, a.Types, 1, 0, end, false)
+	default:
+		for i, t := range a.Types {
+			if i > 0 {
+				p.print(token.COMMA)
+			}
+			p.print(blank)
+			p.expr(t)
+		}
 	}
 }
 
@@ -573,11 +593,16 @@ func (p *printer) hasLineComment(from, to token.Pos) bool {
 	return c != nil && from <= c.Pos() && c.End() <= to && p.lineFor(c.Pos()) == p.lineFor(from)
 }
 
-// hasAttributes reports whether d is an enum with attributes, which come before it as
+// hasAttributes reports whether d is an enum or a type with attributes, which come before it as
 // its documentation.
 func hasAttributes(d ast.Decl) bool {
-	enum, ok := d.(*ast.EnumDecl)
-	return ok && enum.Attrs != nil
+	switch d := d.(type) {
+	case *ast.EnumDecl:
+		return d.Attrs != nil
+	case *ast.GenDecl:
+		return d.Attrs != nil
+	}
+	return false
 }
 
 // variant prints a variant of an enum, without its comments. sep is the space

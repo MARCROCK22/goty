@@ -58,10 +58,10 @@ var a = @b
 -- match/stderr --
 ^c/c\.gty:4:20: syntax error: the default value of a field must come before its attributes$
 ^d/d\.gty:4:20: syntax error: the tag of a field must come before its attributes$
-^b/b\.gty:3:1: syntax error: attributes must come before an enum, or after a field or a variant, on its line$
+^b/b\.gty:3:1: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line$
 ^a/a\.gty:4:11: syntax error: a default value is for one field, which needs its own type$
 ^e/e\.gty:4:10: syntax error: missing the name of an attribute$
-^f/f\.gty:3:14: syntax error: attributes must come before an enum, or after a field or a variant, on its line$
+^f/f\.gty:3:14: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line$
 ^h/h\.gty:4:20: syntax error: all the attributes of a field must be in one list: @\[a, b\]$
 ^g/g\.gty:4:2: syntax error: attributes must come after the field, on its line$
 ^i/i\.gty:3:9: invalid character U\+0040 '@'$

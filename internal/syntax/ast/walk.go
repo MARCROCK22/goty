@@ -312,6 +312,9 @@ func Walk(v Visitor, node Node) {
 		if n.Doc != nil {
 			Walk(v, n.Doc)
 		}
+		if n.Attrs != nil { // goty:
+			Walk(v, n.Attrs)
+		}
 		Walk(v, n.Name)
 		if n.TypeParams != nil {
 			Walk(v, n.TypeParams)
@@ -327,6 +330,9 @@ func Walk(v Visitor, node Node) {
 	case *GenDecl:
 		if n.Doc != nil {
 			Walk(v, n.Doc)
+		}
+		if n.Attrs != nil { // goty:
+			Walk(v, n.Attrs)
 		}
 		walkList(v, n.Specs)
 

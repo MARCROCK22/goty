@@ -1815,6 +1815,10 @@ func (p *printer) spec(spec ast.Spec, n int, doIndent bool) {
 
 	case *ast.TypeSpec:
 		p.setComment(s.Doc)
+		if s.Attrs != nil { // goty:
+			p.attributes(s.Attrs)
+			p.print(formfeed)
+		}
 		p.expr(s.Name)
 		if s.TypeParams != nil {
 			p.parameters(s.TypeParams, typeTParam)
@@ -1837,7 +1841,11 @@ func (p *printer) spec(spec ast.Spec, n int, doIndent bool) {
 
 func (p *printer) genDecl(d *ast.GenDecl) {
 	p.setComment(d.Doc)
-	p.setPos(d.Pos())
+	if d.Attrs != nil { // goty:
+		p.attributes(d.Attrs)
+		p.print(formfeed)
+	}
+	p.setPos(d.TokPos)
 	p.print(d.Tok, blank)
 
 	if d.Lparen.IsValid() || len(d.Specs) != 1 {

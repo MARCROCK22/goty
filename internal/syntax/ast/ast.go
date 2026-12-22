@@ -940,6 +940,7 @@ type (
 	// A TypeSpec node represents a type declaration (TypeSpec production).
 	TypeSpec struct {
 		Doc        *CommentGroup // associated documentation; or nil
+		Attrs      *Attributes   // goty: those of a type in a group; or nil
 		Name       *Ident        // type name
 		TypeParams *FieldList    // type parameters; or nil
 		Assign     token.Pos     // position of '=', if any
@@ -957,7 +958,12 @@ func (s *ImportSpec) Pos() token.Pos {
 	return s.Path.Pos()
 }
 func (s *ValueSpec) Pos() token.Pos { return s.Names[0].Pos() }
-func (s *TypeSpec) Pos() token.Pos  { return s.Name.Pos() }
+func (s *TypeSpec) Pos() token.Pos {
+	if s.Attrs != nil { // goty:
+		return s.Attrs.Pos()
+	}
+	return s.Name.Pos()
+}
 
 func (s *ImportSpec) End() token.Pos {
 	if s.EndPos != 0 {
@@ -1006,6 +1012,7 @@ type (
 	//
 	GenDecl struct {
 		Doc    *CommentGroup // associated documentation; or nil
+		Attrs  *Attributes   // goty: those of a type that is not in a group; or nil
 		TokPos token.Pos     // position of Tok
 		Tok    token.Token   // IMPORT, CONST, TYPE, or VAR
 		Lparen token.Pos     // position of '(', if any
@@ -1026,7 +1033,12 @@ type (
 // Pos and End implementations for declaration nodes.
 
 func (d *BadDecl) Pos() token.Pos  { return d.From }
-func (d *GenDecl) Pos() token.Pos  { return d.TokPos }
+func (d *GenDecl) Pos() token.Pos {
+	if d.Attrs != nil { // goty:
+		return d.Attrs.Pos()
+	}
+	return d.TokPos
+}
 func (d *FuncDecl) Pos() token.Pos { return d.Type.Pos() }
 
 func (d *BadDecl) End() token.Pos { return d.To }

@@ -1622,7 +1622,7 @@ func (p *parser) checkFieldEnd(def *ast.Default, tag *ast.BasicLit, attrs *ast.A
 func (p *parser) isAttributes() bool { return p.tok == token.ILLEGAL && p.lit == "@[" }
 
 // attributesPlace tells where attributes have to be.
-const attributesPlace = "before an enum, or after a field or a variant, on its line"
+const attributesPlace = "before a type or an enum outside functions, or after a field or a variant, on its line"
 
 // misplacedAttributes parses the lists of attributes that begin at the current token,
 // where there cannot be any. where tells where they have to be.
@@ -1639,7 +1639,9 @@ func (p *parser) misplacedAttributes(where string) {
 // parseAttributes parses a list of attributes:
 //
 //	Attributes = "@[" Attribute { "," Attribute } [ "," ] "]"
-//	Attribute  = identifier [ ":" Expression ]
+//	Attribute  = identifier [ ":" ( Expression | Type { "," Type } ) ]
+//
+// The attribute implements is the one with types, and the last one.
 func (p *parser) parseAttributes() *ast.Attributes {
 	if p.trace {
 		defer un(trace(p, "Attributes"))
@@ -1648,12 +1650,17 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	list := &ast.Attributes{At: p.pos}
 	p.next()
 	p.exprLev++
+	ok := true
 	for p.tok == token.IDENT {
 		a := &ast.Attribute{Name: p.parseIdent()}
 		list.List = append(list.List, a)
 		if p.tok == token.COLON {
 			a.Colon = p.pos
 			p.next()
+			if a.Name.Name == "implements" {
+				a.Types, ok = p.parseImplements()
+				break
+			}
 			a.Value = p.parseRhs()
 		}
 		if p.tok != token.COMMA {
@@ -1663,6 +1670,7 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	}
 	p.exprLev--
 	switch {
+	case !ok:
 	case p.tok == token.RBRACK:
 		if len(list.List) == 0 {
 			p.error(p.pos, "missing the name of an attribute")
@@ -1683,6 +1691,25 @@ func (p *parser) parseAttributes() *ast.Attributes {
 	list.Rbrack = p.pos
 	p.next()
 	return list
+}
+
+// parseImplements parses the interfaces of the attribute implements, up to the end of the list
+// of attributes. ok is false after reporting that there is another attribute.
+func (p *parser) parseImplements() (list []ast.Expr, ok bool) {
+	list = append(list, p.parseType())
+	for p.tok == token.COMMA {
+		p.next()
+		if p.tok == token.RBRACK {
+			break
+		}
+		at := p.pos
+		list = append(list, p.parseType())
+		if p.tok == token.COLON {
+			p.error(at, "the attribute implements must be the last one, because its types end at the ]")
+			return list, false
+		}
+	}
+	return list, true
 }
 
 // parseLambda parses the rest of a lambda with the given parameters:
@@ -1726,35 +1753,80 @@ func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 	return x
 }
 
-// parseEnumAttributes parses the attributes at the current token, and the declaration
-// of the enum that they are for. It returns nil, after reporting an error, if there is
-// none.
-func (p *parser) parseEnumAttributes() ast.Decl {
+// parseAttributesBefore parses the attributes at the current token, which are for what comes
+// next. doc is the documentation, if it is before them.
+func (p *parser) parseAttributesBefore() (attrs *ast.Attributes, doc *ast.CommentGroup) {
 	p.goty = true
-	doc := p.leadComment
-	attrs := p.parseAttributes()
+	doc = p.leadComment
+	attrs = p.parseAttributes()
+	if !attrs.Rbrack.IsValid() && p.tok == token.SEMICOLON { // the comma of the last line is missing
+		if p.next(); p.tok == token.RBRACK {
+			attrs.Rbrack = p.pos
+			p.next()
+		}
+	}
+	var more []token.Pos
 	for p.isAttributes() || p.tok == token.SEMICOLON && p.lit == "\n" {
 		if p.isAttributes() {
-			p.error(p.pos, "all the attributes of an enum must be in one list: @[a, b]")
+			more = append(more, p.pos)
 			p.parseAttributes()
 			continue
 		}
 		p.next()
 	}
-	if !p.isKeyword("enum") {
-		p.error(attrs.Pos(), "attributes must come "+attributesPlace)
-		if p.tok == token.SEMICOLON {
-			p.next()
+	what := "a type"
+	if p.isKeyword("enum") {
+		what = "an enum"
+	}
+	for _, pos := range more {
+		p.error(pos, "all the attributes of "+what+" must be in one list: @[a, b]")
+	}
+	return attrs, doc
+}
+
+// parseDeclAttributes parses the attributes at the current token, and the declaration
+// of the enum or the type that they are for. It returns nil, after reporting an error, if there
+// is none.
+func (p *parser) parseDeclAttributes() ast.Decl {
+	attrs, doc := p.parseAttributesBefore()
+	switch {
+	case p.isKeyword("enum"):
+		d := p.parseEnumDecl()
+		d.Attrs = attrs
+		if doc != nil {
+			d.Doc = doc
 		}
-		return nil
+		return d
+	case p.tok == token.TYPE:
+		d := p.parseGenDecl(token.TYPE, p.parseTypeSpec)
+		if doc != nil {
+			d.Doc = doc
+		}
+		if d.Lparen.IsValid() {
+			p.error(attrs.Pos(), "the attributes of a type in a group must come before it, inside the parentheses")
+		} else {
+			d.Attrs = attrs
+		}
+		return d
 	}
-	if doc == nil {
-		doc = p.leadComment
+	if attrs.Rbrack.IsValid() { // otherwise, there is an error
+		p.error(attrs.Pos(), "attributes must come "+attributesPlace)
 	}
-	d := p.parseEnumDecl()
-	d.Doc = doc
-	d.Attrs = attrs
-	return d
+	if p.tok == token.SEMICOLON {
+		p.next()
+	}
+	return nil
+}
+
+// checkLocalTypes reports an error if there are attributes in d, a declaration in a function.
+func (p *parser) checkLocalTypes(d ast.Decl) {
+	if d, ok := d.(*ast.GenDecl); ok {
+		for _, s := range d.Specs {
+			if s, ok := s.(*ast.TypeSpec); ok && s.Attrs != nil {
+				p.error(s.Attrs.Pos(), "attributes must come "+attributesPlace)
+			}
+		}
+	}
 }
 
 // parseEnumDecl parses the declaration of an enum, after its attributes:
@@ -1960,6 +2032,9 @@ func (r *resolver) enumDecl(d *ast.EnumDecl) {
 	}
 	if d.Type != nil {
 		ast.Walk(r, d.Type)
+	}
+	if d.Attrs != nil {
+		ast.Walk(r, d.Attrs)
 	}
 	for _, v := range d.Variants {
 		r.openScope(v.Pos())

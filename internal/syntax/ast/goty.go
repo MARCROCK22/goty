@@ -138,12 +138,14 @@ type Attributes struct {
 // An Attribute node represents an attribute:
 //
 //	Name: Value
+//	Name: Types
 //
 // Its name is not a name of the program, so [Walk] does not visit it.
 type Attribute struct {
 	Name  *Ident
 	Colon token.Pos // position of ":"; or token.NoPos
 	Value Expr      // or nil
+	Types []Expr    // those of the attribute implements
 }
 
 func (a *Attributes) Pos() token.Pos { return a.At }
@@ -159,8 +161,11 @@ func (a *Attributes) End() token.Pos {
 
 func (a *Attribute) Pos() token.Pos { return a.Name.Pos() }
 func (a *Attribute) End() token.Pos {
-	if a.Value != nil {
+	switch n := len(a.Types); {
+	case a.Value != nil:
 		return a.Value.End()
+	case n > 0:
+		return a.Types[n-1].End()
 	}
 	return a.Name.End()
 }
@@ -722,6 +727,7 @@ func walkGoty(v Visitor, node Node) bool {
 		if n.Value != nil {
 			Walk(v, n.Value)
 		}
+		walkList(v, n.Types)
 
 	case *PatternVar:
 		Walk(v, n.Name)

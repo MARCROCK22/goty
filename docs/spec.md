@@ -1483,7 +1483,7 @@ required fields or default values in the module, or in those that it requires.
 | `the tag of a field must come before its attributes` | |
 | `all the attributes of a field must be in one list: @[a, b]` | Also `of an enum`, and `of a variant`. |
 | `attributes must come after the field, on its line` | Or `after the variant`. |
-| `attributes must come before an enum, or after a field or a variant, on its line` | Before another declaration, or in a parameter. |
+| `attributes must come before a type or an enum outside functions, or after a field or a variant, on its line` | Before another declaration, or in a parameter. |
 | `unknown attribute x: a field can have required` | |
 | `the attribute required is there twice` | |
 | `the attribute required has no value` | In `@[required: true]`. |
