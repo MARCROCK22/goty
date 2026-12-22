@@ -62,7 +62,11 @@ func (m *matcher) listPattern(p *ast.ListPattern, x *subject) *values {
 					msg = m.noPointer(x)
 				}
 			}
-			if x.asksTypes() {
+			switch {
+			case !x.asksTypes():
+			case m.is && x == m.x:
+				msg += ": to know whether it has another type, write that one, as in []T or (v []T)"
+			default:
 				msg += ": to know whether it has another type, use a variable of that one, as in (v []T)"
 			}
 			check.error(p, InvalidPattern, msg)
@@ -164,6 +168,9 @@ func (m *matcher) restPattern(p *ast.RestPattern, x *subject, array bool) bool {
 			check.errorf(p.Type, InvalidPattern, "the rest of an array has no type in a pattern")
 		}
 		m.types(p.Type, T, []ast.Expr{p}, typs)
+	} else if valid && check.isPredeclaredType(p.Name) {
+		check.errorf(p, InvalidPattern, "%s is a type, and what ... takes needs none: write ... alone, or with a name", p.Name.Name)
+		return false
 	}
 	m.variable(p, p.Name, typs[0], valid)
 	return valid

@@ -72,6 +72,7 @@ type CoalesceExpr struct {
 //
 // The pattern is like those of an Arm, so it can have variables. They are where the
 // condition holds: at the right of an && after it, and in what runs if it is true.
+// It can be a type too, as X is int: that of the value.
 type IsExpr struct {
 	X       Expr
 	Is      token.Pos // position of "is"

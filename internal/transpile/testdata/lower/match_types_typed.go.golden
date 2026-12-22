@@ -139,6 +139,65 @@ func conditions(v any) {
 	fmt.Println(ok, !tmp4)
 }
 
+// A type alone asks the same as one with "_".
+func alone[T any](v any, list []any) string {
+	var tmp1 bool
+	_, tmp2 := v.(int)
+	if tmp2 {
+		tmp1 = true
+	} else {
+		_, tmp3 := v.(*strings.Reader)
+		tmp1 = tmp3 && len(list) > 0
+	}
+	if tmp1 {
+		fmt.Println("an int")
+	} else if _, tmp4 := v.([]any); tmp4 {
+		fmt.Println("a list")
+	} else {
+		var tmp5 bool
+		_, tmp6 := v.(struct{ a int })
+		if tmp6 {
+			_, tmp7 := v.(map[string][]int)
+			tmp5 = tmp7
+		}
+		if tmp5 {
+			fmt.Println("never")
+		} else {
+			_, tmp8 := v.(T)
+			if !tmp8 {
+				fmt.Println("not a T")
+			}
+		}
+	}
+	for {
+		_, tmp9 := v.(func() string)
+		if !tmp9 {
+			break
+		}
+		v = nil
+	}
+	isAny := func(x any) bool {
+		var tmp10 bool
+		_, tmp11 := x.(T)
+		if tmp11 {
+			tmp10 = true
+		} else {
+			_, tmp12 := x.([2]T)
+			tmp10 = tmp12
+		}
+		return tmp10
+	}
+	if isAny(v) {
+		return "T"
+	} else if _, tmp13 := v.(Option[int]); tmp13 {
+		return "option"
+	} else if _, tmp14 := v.(fmt.Stringer); tmp14 {
+		return "stringer"
+	} else {
+		return "other"
+	}
+}
+
 // A value that is not a name, and a block.
 func block(f func() any) (n int) {
 	switch i := f().(type) {

@@ -312,11 +312,12 @@ const isPrec = 3
 
 // parseIs parses what follows x, the left operand of "is":
 //
-//	"is" Pattern
+//	"is" ( Pattern | Type )
 //
 // The pattern is that of a variant of an enum, or what errors.Is or errors.As looks
 // for in an error. A variable with its type is in parentheses, even with a "*" after
-// its name, since a product cannot be what follows "is".
+// its name, since a product cannot be what follows "is". A type that is only a name, maybe
+// with type arguments, is as an expression here: only its declaration says what it is.
 //
 // In the header of a statement, the braces of a struct could be those of its block, so the
 // whole condition needs parentheses, as a composite literal there.
@@ -329,10 +330,12 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	p.next()
 	p.isBadName()
 	switch variant := p.look(); {
+	case p.look().typeAfterIs():
+		e.Pattern = p.parseType()
 	case p.tok == token.LBRACK:
 		e.Pattern = p.parseListPattern()
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
-		p.errorExpected(p.pos, "variant of an enum after is")
+		p.errorExpected(p.pos, "variant of an enum or type after is")
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
 	case p.exprLev < 0 && p.look().structInHeader():
 		p.error(p.pos, "a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})")
@@ -347,6 +350,34 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
 	}
 	return e
+}
+
+// typeAfterIs reports whether a type that is not only a name begins at the current token,
+// which is after "is". []T and [n]T begin as the pattern of a slice, and are a type if there is
+// another one after the "]", on its line.
+func (l *lookahead) typeAfterIs() bool {
+	switch l.tok {
+	case token.LBRACK:
+		if several := *l; several.tuple() || !l.group() || scanner.IsKeyword(l.lit) { // s is [] in list
+			return false
+		}
+		return l.tok == token.IDENT || l.tok == token.LPAREN || l.tok == token.LBRACK || startsType[l.tok]
+	case token.ARROW:
+		l.next()
+		return l.tok == token.CHAN
+	}
+	return startsType[l.tok]
+}
+
+// startsType has the tokens, besides names, parentheses and brackets, that begin a type.
+var startsType = map[token.Token]bool{
+	token.ARROW:     true,
+	token.CHAN:      true,
+	token.FUNC:      true,
+	token.INTERFACE: true,
+	token.MAP:       true,
+	token.MUL:       true,
+	token.STRUCT:    true,
 }
 
 // parseIn parses what follows x, the left operand of "in":

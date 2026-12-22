@@ -3014,7 +3014,7 @@ Besides those of Go for what is in it, and those of the
 
 | Error | When |
 |---|---|
-| `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
+| `expected variant of an enum or type after is, found ...` | Also if there is a line break after `is`. |
 | `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
 | `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |

@@ -140,17 +140,118 @@ func TestIsErrors(t *testing.T) {
 
 		// Errors.
 		{`c = e is nil`, `1:10: an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==`},
-		{`c = e is me`, `1:10: me is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (me), or a variable of the type that errors.As looks for, as in (e *T)`},
+		{`c = e is me`, `1:10: me is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (me), or the type that errors.As looks for, as in *T or (e *T)`},
 		{`c = e is (x *MyErr)`, `1:11: declared and not used: x`},
 		{`c = e is (x MyErr) && x == MyErr{}`, `1:10: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
 		{`c = e is id(e)`, `1:10: id(e) is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, call errors.Is(e, id(e))`},
-		{`c = e is (x error)`, `1:10: (x error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)`},
+		{`c = e is (x error)`, `1:10: (x error) takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or another type, which errors.As looks for, as in *T or (e *T)`},
 		{`c = e is _`, `1:10: an error, or the type that errors.As looks for, must come after is: any value is _`},
 		{`c = e is (_ *Nope)`, `1:14: undefined: Nope`},
 		{`c = oi is (x *int)`, `1:14: x has type Option[int], not *int`},
 		{`c = oi is (x Option[int])`, `1:11: a variant of Option[int] must come after is: (x Option[int]) takes any value`},
 	} {
 		_, errs := checkGotySrc(t, enumPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+// TestIsType tests a type alone after "is".
+func TestIsType(t *testing.T) {
+	const decls = `type List[T any] struct{ next *List[T] }; type Two[K comparable, V any] map[K]V; type num interface{ ~int | ~float64 }; type use1 int; `
+	for _, test := range []struct{ code, want string }{
+		{`c = a is int || a is string && s != "" || !(a is error)`, ``},
+		{`c = a is *MyErr || a is []any || a is [3]int || a is [limit]*int || a is [][]int || a is map[string]any`, ``},
+		{`c = a is chan int || a is <-chan int || a is func() || a is func(int) (string, error) || a is interface{ M() } || a is struct{ a int }`, ``},
+		{`c = a is List[int] || a is *List[*MyErr] || a is Two[string, []int] || a is Shape || a is Option[int] || a is use1`, ``},
+		{`c = e is *MyErr || e is interface{ Timeout() bool } && c || e is me2`, `1:66: me2 is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (me2), or the type that errors.As looks for, as in *T or (e *T)`},
+		{`if a is int { i = 1 } else if a is []any { i = 2 } else if a is struct{} { i = 3 }`, ``},
+		{`for a is *MyErr && c { a = nil }`, ``},
+		{`switch a is int { case true: i = 1 }; switch { case a is []int, a is func(): i = 2 }`, ``},
+		{`i = match a { _ if a is []int => 1; _ if a is func() => 2; _ => 3 }`, ``},
+		{`f := v => v is int; c = f(a)`, `1:6: cannot infer the type of v: write it, as in (v int) => v is int`},
+		{`f := (v any) => !(v is int); c = f(a)`, ``},
+		{`c = a is Pair && a is int == true`, ``},
+		{`type int string; c = a is int`, ``},
+
+		// It only asks: the value still has its type.
+		{`if a is int { i = a }`, `1:19: cannot use a (variable of interface type any) as int value in assignment: need type assertion`},
+
+		// Errors.
+		{`c = a is any`, `1:10: a has type any, so there is nothing to ask`},
+		{`c = a is interface{}`, `1:10: a has type interface{}, so there is nothing to ask`},
+		{`c = e is error`, `1:10: e has type error, so there is nothing to ask`},
+		{`c = e is MyErr`, `1:10: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`c = e is int`, `1:10: int is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`var ar interface{ Area() float64 }; c = ar is int`, `1:47: ar cannot have type int, which does not implement interface{Area() float64} (missing method Area)`},
+		{`c = a is (int)`, `1:10: a type after is has no parentheses: a is int`},
+		{`c = a is (*MyErr) || a is ([]int)`, `1:10: a type after is has no parentheses: a is *MyErr; 1:27: a type after is has no parentheses: a is []int`},
+		{`c = e is (*MyErr)`, `1:10: a type after is has no parentheses: e is *MyErr`},
+		{`c = a is *Nope || a is Nope || a is x.Nope || a is []Nope`, `1:11: undefined: Nope; 1:24: undefined: Nope; 1:37: undefined: x; 1:54: undefined: Nope`},
+		{`c = a is List`, `1:10: cannot use generic type List[T any] without instantiation`},
+		{`c = a is num`, `1:10: cannot use type num outside a type constraint: interface contains type constraints`},
+		{`c = a is List[int, int]`, `1:10: too many type arguments for type List: have 2, want 1`},
+		{`c = a is [...]int`, `1:11: invalid use of [...] array (outside a composite literal)`},
+		{`c = a is *me`, `1:11: me (package-level variable) is not a type`},
+		{`c = i is int`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`c = i is *int || i is []Nope`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type; 1:18: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type; 1:25: undefined: Nope`},
+		{`c = l is int`, `1:10: a variant of Level must come after is, and int is a type`},
+		{`c = sh is *int || sh is Shape || sh is (int)`, `1:11: a variant of Shape must come after is, and *int is a type; 1:25: a variant of Shape must come after is, and Shape is a type; 1:40: a variant of Shape must come after is, and int is a type`},
+		{`type Circle int; c = sh is Circle`, `1:28: Circle needs its enum: Shape.Circle`},
+		{`c = a is int | string`, `1:10: int (type) is not an expression; 1:16: string (type) is not an expression`},
+	} {
+		_, errs := checkGotySrc(t, enumPrelude+decls+"func _(me2 *MyErr) {\n//line f:1:1\n"+test.code+"\n}\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+	for _, test := range []struct{ decl, want string }{
+		{`func _[T any](v any) bool { return v is T || v is *T || v is []T || v is Option[T] }`, ``},
+		{`func _[T any](v T) bool { return v is int }`, `1:34: v (variable of type T constrained by any) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`func _[T any](err error) bool { return err is T }`, `1:47: T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface`},
+		{`func _[T error](err error) bool { return err is T }`, ``},
+		{`var isInt = a is int`, ``},
+	} {
+		_, errs := checkGotySrc(t, enumPrelude+"//line f:1:1\n"+test.decl+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, got, test.want)
+		}
+	}
+}
+
+// TestTypeNamesInPatterns tests the names of types where the ones of variables can be.
+func TestTypeNamesInPatterns(t *testing.T) {
+	const decls = `type user struct{ name string }; type Strs []string; `
+	needs := func(pos, typ, advice string) string {
+		return pos + ": " + typ + " is a type, and a pattern for its values needs a variable or _ before it: " + advice
+	}
+	for _, test := range []struct{ code, want string }{
+		{`i = match a { int => 1; _ => 2 }`, needs("1:15", "int", "(_ int)")},
+		{`i = match s { int => 1; _ => 2 }`, needs("1:15", "int", "(_ int)")},
+		{`i = match a { int, string => 1; error if c => 2; any => 3 }`, needs("1:15", "int", "(_ int)") + "; " + needs("1:20", "string", "(_ string)") + "; " + needs("1:33", "error", "(_ error)") + "; " + needs("1:50", "any", "(_ any)")},
+		{`i = match e { error => 1; _ => 2 }`, needs("1:15", "error", "(_ error)")},
+		{`i = match sh { int => 1; _ => 2 }`, needs("1:16", "int", "(_ int)")},
+		{`i = match (a, i) { (int, _) => 1; _ => 2 }`, needs("1:21", "int", "_ int")},
+		{`i = match (a, i) { (int, n int) => n; _ => 2 }`, needs("1:21", "int", "_ int")},
+		{`i = match (e, e) { (error, y *MyErr) => len(y.Error()); _ => 2 }`, needs("1:21", "error", "_ error")},
+		{`i = match oi { Option.Some(int) => 1; _ => 2 }`, needs("1:28", "int", "_ int")},
+		{`c = oi is Option.Some(int)`, needs("1:23", "int", "_ int")},
+		{`c = []string{s} is [string, ...]`, needs("1:21", "string", "_ string")},
+		{`c = []string{s} is ["a", ...string]`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
+		{`c = user{} is user{name: string}`, needs("1:26", "string", "_ string")},
+		{`i = match a { *MyErr => 1; Shape => 2; Option[int] => 3; map[string]int => 4; func() => 5; _ => 6 }`, needs("1:15", "*MyErr", "(_ *MyErr)") + "; " + needs("1:28", "Shape", "(_ Shape)") + "; " + needs("1:40", "Option[int]", "(_ Option[int])") + "; " + needs("1:58", "map[string]int", "(_ map[string]int)") + "; " + needs("1:79", "func()", "(_ func())")},
+		{`i = match pair { Pair.Any(Strs) => 1; _ => 2 }`, needs("1:27", "Strs", "_ Strs")},
+
+		// Names of other types, or that are not of a type here, are variables.
+		{`i = match a { user => len([]any{user}) }`, ``},
+		{`i = match i { len => len }`, ``},
+		{`type int string; i = match i { int => 1 }`, `1:32: declared and not used: int`},
+		{`string := 1; i = match i { string => string }`, `1:1: declared and not used: string`},
+		{`i = match i { (int int) => int }`, ``},
+		{`c = oi is Option.Some(int int) && int > 1`, ``},
+	} {
+		_, errs := checkGotySrc(t, enumPrelude+decls+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}

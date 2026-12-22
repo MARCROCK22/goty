@@ -30,6 +30,6 @@ enum Shape { Circle(r float64), Empty }
 
 func f(s Shape) bool { return s is *Circle }
 -- match/stderr --
-^a/a\.gty:6:10: syntax error: expected variant of an enum after is, found '\{'$
-^b/b\.gty:6:13: syntax error: expected variant of an enum after is, found newline$
-^c/c\.gty:5:36: syntax error: expected variant of an enum after is, found '\*'$
+^a/a\.gty:6:10: syntax error: expected variant of an enum or type after is, found '\{'$
+^b/b\.gty:6:13: syntax error: expected variant of an enum or type after is, found newline$
+^c/c\.gty:5:36: syntax error: expected variant of an enum or type after is, found '\*'$

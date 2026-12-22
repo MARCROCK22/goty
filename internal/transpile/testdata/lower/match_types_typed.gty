@@ -76,6 +76,24 @@ func conditions(v any) {
 	fmt.Println(ok, !(v is (_ float64)))
 }
 
+// A type alone asks the same as one with "_".
+func alone[T any](v any, list []any) string {
+	if v is int || v is *strings.Reader && len(list) > 0 {
+		fmt.Println("an int")
+	} else if v is []any {
+		fmt.Println("a list")
+	} else if v is struct{ a int } && v is map[string][]int {
+		fmt.Println("never")
+	} else if !(v is T) {
+		fmt.Println("not a T")
+	}
+	for v is func() string {
+		v = nil
+	}
+	isAny := (x any) => x is T || x is [2]T
+	return if isAny(v) { "T" } else if v is Option[int] { "option" } else if v is fmt.Stringer { "stringer" } else { "other" }
+}
+
 // A value that is not a name, and a block.
 func block(f func() any) (n int) {
 	match f() {

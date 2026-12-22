@@ -35,15 +35,35 @@ func TestParseIs(t *testing.T) {
 		{src: `s is /* a */ Circle /* b */ && c`},
 		{src: `func() { type A [n + f(l is Low, [1]bool{o is None})]int; type B [f(m is Low) + n]int }`},
 
+		// Types.
+		{src: `v is int || v is *User || v is **a.User || v is List[int] || v is *a.Map[string, []int]`},
+		{src: `v is []any || v is [3]int || v is [n + 1]*T || v is [][]int || v is [](int) || v is []func() || v is []<-chan int`},
+		{src: `v is map[string]any || v is chan int || v is <-chan int || v is chan<- int && c`},
+		{src: `v is func() || v is func(int, ...string) (int, error) || v is func(a int) string == true`},
+		{src: `v is interface{ M() } || v is struct{ a int } || v is interface{} || v is struct{}`},
+		{src: `func() { if v is *T { }; if v is []T { }; if v is [2]T { }; if v is map[K]V { }; if v is chan T { }; if v is func() { }; if v is func() int { } }`},
+		{src: `func() { if v is interface{ M() } { }; if v is struct{ a int } && c { }; for v is *T && c { }; switch v is List[int] { }; switch { case v is []T, v is func(): } }`},
+		{src: `if v is *T { 1 } else if v is []T { 2 } else if v is struct{} { 3 } else if v is int { 4 } else { 5 }`},
+		{src: `match v { _ if v is []T => 1; _ if v is func() => 2; _ if v is *T => 3; _ => 4 }`},
+		{src: `f(v => v is *T, v => !(v is []T), v => v is func())`},
+		{src: "func() { a := v is []int\nb := v is func()\nc := v is *T\n_ = v is []\n(f)() }"},
+		// These are still patterns for a slice.
+		{src: `s is [] || c`},
+		{src: `s is [a] && a > 1 || s is [] == true || s is [] in x || (s is []) is b`},
+		{src: `func() { if s is [] { }; if s is [a] { } }`},
+
 		// Line 1 is before the expression.
-		{src: `s is`, err: "2:5: expected variant of an enum after is, found newline"},
-		{src: `(s is )`, err: "2:7: expected variant of an enum after is, found ')'"},
-		{src: `s is == 1`, err: "2:6: expected variant of an enum after is, found '=='"},
+		{src: `s is`, err: "2:5: expected variant of an enum or type after is, found newline"},
+		{src: `(s is )`, err: "2:7: expected variant of an enum or type after is, found ')'"},
+		{src: `s is == 1`, err: "2:6: expected variant of an enum or type after is, found '=='"},
 		{src: `s is Circle(r`, err: "2:14: expected ')', found newline"},
-		{src: `func() { if s is { } }`, err: "2:18: expected variant of an enum after is, found '{'"},
-		{src: "s is\nCircle", err: "2:5: expected variant of an enum after is, found newline"},
+		{src: `func() { if s is { } }`, err: "2:18: expected variant of an enum or type after is, found '{'"},
+		{src: "s is\nCircle", err: "2:5: expected variant of an enum or type after is, found newline"},
 		{src: `s is match`, err: "2:6: match is a keyword of goty, so it cannot be a name"},
 		{src: `s is Circle is Circle`},
+		{src: `s is [a, b]int`, err: "2:12: expected ';', found int"},
+		{src: `s is <-c`, err: "2:6: expected variant of an enum or type after is, found '<-'"},
+		{src: `s is []*`, err: "2:10: expected type, found 'EOF'"},
 	} {
 		checkParse(t, tt.src, tt.err, true)
 	}
@@ -64,6 +84,10 @@ func TestIsPrecedence(t *testing.T) {
 		{"a is B || c is D", "((a is B) || (c is D))"},
 		{"a is B(-1)", "(a is B(-1))"},
 		{"a()? is B && c", "((a()? is B) && c)"},
+		{"a is *B && c", "((a is *B) && c)"},
+		{"a is []B == c", "((a is []B) == c)"},
+		{"a is func() B || c", "((a is func() B) || c)"},
+		{"a is chan B in c", "((a is chan B) in c)"},
 	} {
 		x, err := parser.ParseExprFrom(token.NewFileSet(), "", tt.src, 0)
 		if err != nil {
@@ -80,6 +104,8 @@ func TestIsPrecedence(t *testing.T) {
 				return "(" + show(e.X) + " ?? " + show(e.Y) + ")"
 			case *ast.UnaryExpr:
 				return "(" + e.Op.String() + show(e.X) + ")"
+			case *ast.InExpr:
+				return "(" + show(e.X) + " in " + show(e.Y) + ")"
 			case *ast.IsExpr:
 				if got := tt.src[e.Is-1:]; !strings.HasPrefix(got, "is ") {
 					t.Errorf("%s: the operator is at %q", tt.src, got)
@@ -115,6 +141,15 @@ func TestFormatIs(t *testing.T) {
 		{"if (T{1} is Some(_)) {\n}", ""},
 		{"if f()?  is Circle(r) {\n}", "if f()? is Circle(r) {\n}"},
 		{"x := n is (((a*b)))||n is ((a+b))||n is (a*b)", "x := n is ((a*b)) || n is (a+b) || n is (a *b)"},
+		{"x := v is   * User||v is [ ]  int || v is map [ string ]any||v is func( a int )string", "x := v is *User || v is []int || v is map[string]any || v is func(a int) string"},
+		{"x := v is chan  int || v is <- chan int || v is chan <- int || v is [ 3 ]a . T", "x := v is chan int || v is <-chan int || v is chan<- int || v is [3]a.T"},
+		{"x := v is struct{a int} || v is interface { M( ) } || v is interface{ }", "x := v is struct{ a int } || v is interface{ M() } || v is interface{}"},
+		{"if (v is *T) {\n}", "if v is *T {\n}"},
+		{"if (v is struct{ a int }) {\n}", "if v is struct{ a int } {\n}"},
+		{"if (v is func()) {\n}", "if v is func() {\n}"},
+		{"if v is []T && ok {\n}", ""},
+		{"if !(v is *T) || (v is []T) {\n}", ""},
+		{"x := v is (_ int) || v is (_ *T)", ""},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}
