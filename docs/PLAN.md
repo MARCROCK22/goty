@@ -1244,3 +1244,4 @@ type recorder struct { ... }
   `goty fmt` moved a comment from before a comma to after it, and needed two runs with a comment in
   an interface of the list; and that there were no completions in a list without its `]`, or before
   the type is there.
+- 2026-12-22: the user chose to publish v0.8.0, with phase 6 (milestones 39 to 44).
