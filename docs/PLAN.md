@@ -616,7 +616,7 @@ type recorder struct { ... }
 41. [x] **Values as arguments in SQL** (issue #112, PR #118).
 42. [x] **Several calls at the same time** (issue #113, PR #119).
 43. [x] **`use`** (issue #114, PR #120).
-44. [ ] **`@[implements: ...]`** (issue #115).
+44. [x] **`@[implements: ...]`** (issue #115, PR #121).
 
 ## Out of the plan
 
@@ -1231,3 +1231,11 @@ type recorder struct { ... }
   literal; and that `t.Helper()` lost its meaning in a function with a `use` in a block, or with
   statements in an arm, because the literal was not a helper. CI found that the reference of the
   random programs did not have the error that `Close` returns during a panic.
+- 2026-12-22: `@[implements: ...]` (milestone 44), the first attribute of a type. Its value is a
+  list of types up to the `]`, so it is the last one of an enum with others. In Go it is a
+  variable without a name for each interface, what many programs write by hand, with `(*T)(nil)`,
+  or `T(nil)` for a type that can be `nil` and implements it. Those of a generic type are in a
+  function without a name, the only place where they can use its type parameters. An alias, a
+  constraint and a type in a function are errors. In the editor, the variables only have the
+  interfaces, not their values: so gopls knows the names in the list, and the only error of a
+  method that is missing is that of goty, at the interface.
