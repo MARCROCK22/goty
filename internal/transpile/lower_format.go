@@ -256,6 +256,12 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 	if f.pkg.Path() == "errors" {
 		name = nil
 	}
+	called := func() code {
+		if name.Name == f.name { // for the editor to know it
+			return l.source(name.Pos(), name.End())
+		}
+		return gen(f.name, l.offset(name.Pos()))
+	}
 	var c code
 	switch {
 	case name == nil:
@@ -270,10 +276,10 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 		c = gen(l.stdPackage(path, call.Pos())+"."+f.name+l.lostComments(call.Pos(), call.Lparen)+"(", l.offset(call.Pos()))
 	case f.method != nil:
 		c = slices.Concat(l.source(call.Pos(), f.method.X.Pos()), values[0], l.source(f.method.X.End(), name.Pos()),
-			gen(f.name, l.offset(name.Pos())), l.source(name.End(), call.Lparen+1))
+			called(), l.source(name.End(), call.Lparen+1))
 		values = values[1:]
 	default:
-		c = slices.Concat(l.source(call.Pos(), name.Pos()), gen(f.name, l.offset(name.Pos())), l.source(name.End(), call.Lparen+1))
+		c = slices.Concat(l.source(call.Pos(), name.Pos()), called(), l.source(name.End(), call.Lparen+1))
 	}
 
 	from := call.Lparen + 1

@@ -1423,3 +1423,10 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   without a block. They also found that the scope of the variables of an `is` in the condition of a `for` had
   its last statement in it, which now has one of its own.
 - 2026-12-22: the user chose to publish v0.9.0, with phase 7 (milestones 45 to 49).
+- 2026-12-22: v0.9.1, with fixes of the editor that the user asked for. The value of an `is` with a pattern
+  for a list had no place in the map from goty to Go if it was only a name: each test reads it again, and
+  no piece of code was the first one. Now the first of those pieces is. A look at all the names of the test
+  files and the examples found more without a place, which a rename left as they were: the variables and the
+  variant of an arm whose variant another arm before it has, and a comparison with `nil` that a `?.` says
+  already. The translation for the editor has them now, as it has to be with all that somebody writes, and
+  `TestPlaces` looks for it.

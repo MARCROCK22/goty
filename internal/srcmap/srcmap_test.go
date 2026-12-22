@@ -269,6 +269,23 @@ func TestBuilder(t *testing.T) {
 		}
 	}
 
+	// Text that is only there again: the first one counts, unless something else copies it.
+	b = NewBuilder([]byte("x is y"))
+	b.Generate("len(", 0, 0)
+	b.CopyAgain(0, 1)
+	b.Generate(") > 0 && ", 0, 0)
+	b.CopyAgain(0, 1)
+	b.Generate(" == ", 2, 4)
+	b.CopyAgain(5, 6)
+	b.Generate(" || ", 2, 4)
+	b.Copy(5, 6)
+	_, m = b.Result()
+	for _, test := range []struct{ src, end, out int }{{0, 1, 4}, {5, 6, 24}} {
+		if out, _, exact := m.OutRange(test.src, test.end); out != test.out || !exact {
+			t.Errorf("OutRange(%d, %d) = %d, %v; want %d, true", test.src, test.end, out, exact, test.out)
+		}
+	}
+
 	// Text that is not in the translation.
 	b = NewBuilder([]byte("0123456789"))
 	b.Copy(4, 5)
