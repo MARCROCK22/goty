@@ -64,7 +64,19 @@
 					"name": "keyword.enum.gty"
 				},
 				{
-					"comment": "Attributes: @[name, name: value]",
+					"comment": "A type on the line of its attributes, where Go's rule does not see it",
+					"match": "(?<=\\])\\s*\\b(type)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+					"captures": {
+						"1": {
+							"name": "keyword.type.go"
+						},
+						"2": {
+							"name": "entity.name.type.go"
+						}
+					}
+				},
+				{
+					"comment": "Attributes: @[name, name: value, implements: Type, Type]",
 					"name": "meta.attribute.gty",
 					"begin": "@\\[",
 					"beginCaptures": {
@@ -79,6 +91,30 @@
 						}
 					},
 					"patterns": [
+						{
+							"include": "source.go#comments"
+						},
+						{
+							"comment": "implements: the types up to the end of the attributes",
+							"begin": "\\b(implements)\\s*(:)",
+							"beginCaptures": {
+								"1": {
+									"name": "entity.other.attribute-name.gty"
+								},
+								"2": {
+									"name": "punctuation.other.colon.go"
+								}
+							},
+							"end": "(?=\\])",
+							"patterns": [
+								{
+									"include": "source.go#interface_variables_types"
+								},
+								{
+									"include": "#types"
+								}
+							]
+						},
 						{
 							"match": "[\\p{L}_][\\p{L}\\p{Nd}_]*",
 							"name": "entity.other.attribute-name.gty"
