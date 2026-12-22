@@ -1070,3 +1070,5 @@ desc := match v {
   format that is not a constant, and a `%` in a value is no longer a verb. The review found
   that saving `fmt.Printf(fmt.Sprintf("%s\n", s))` changed what it prints, so that `Sprintf`
   stays, and that the calls with named arguments in another order did not have the `"%s"`.
+- 2026-12-21: the user chose to publish v0.7.0, with the keywords, phase 5 and what came after it
+  (milestones 31 to 38).
