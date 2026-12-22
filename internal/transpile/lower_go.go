@@ -67,7 +67,7 @@ func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok
 				return nil, false
 			}
 			if !tv.IsVoid() {
-				list = append(list, &goResult{typ: t})
+				list = append(list, &goResult{typ: types.Default(t)}) // a constant, in the code for the editor
 			}
 		}
 		if n := len(list) - 1; tried && n >= 0 && isError(list[n].typ) {

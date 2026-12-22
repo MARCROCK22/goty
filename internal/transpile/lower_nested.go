@@ -611,7 +611,9 @@ func (m *matcher) armIf(rows []*row, last bool) {
 	a := rows[0].arm
 	if len(rows) == 1 {
 		r := rows[0]
-		block := len(r.tests) == 0 && !last && l.hoists[a.Guard]
+		// Without tests, the variables would be next to those of the next arms, but for those in
+		// the header of an if statement.
+		block := len(r.tests) == 0 && !last && a.Guard != nil && (l.hoists[a.Guard] || l.testsIs(a.Guard, false))
 		if block {
 			l.gen("{ ", a.Pos())
 		}
