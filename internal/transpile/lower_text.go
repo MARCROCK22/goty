@@ -122,6 +122,12 @@ func (l *lowerer) readingOf(e ast.Expr) types.Reading {
 	return types.NoReading
 }
 
+// unmarshals reports whether p is a pattern for a text that calls the method UnmarshalText of some
+// of its variables.
+func (l *lowerer) unmarshals(p *ast.StringExpr) bool {
+	return slices.ContainsFunc(ast.PatternParts(p), func(e ast.Expr) bool { return l.readingOf(e) == types.WithUnmarshal })
+}
+
 // anyText reports whether p, a pattern for a text, has all of them.
 func (l *lowerer) anyText(p *ast.StringExpr) bool {
 	return len(p.Values) == 1 && p.TextBefore(0) == "" && p.TextBefore(1) == "" && l.readingOf(p.Values[0].X) == types.AsString

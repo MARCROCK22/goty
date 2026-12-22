@@ -931,7 +931,8 @@ func (l *lowerer) notItself(lhs, v ast.Expr, place, c code) (head, value code) {
 
 // callsUnseen reports whether the evaluation of e calls something that is not in a call of its
 // code, which can change a variable: the function of a range statement, what another goroutine
-// did before it sent a value, the Close of a use, or the method Is or As of an error.
+// did before it sent a value, the Close of a use, the method Is or As of an error, or the method
+// UnmarshalText of what a pattern reads from a text.
 func (l *lowerer) callsUnseen(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
@@ -950,6 +951,8 @@ func (l *lowerer) callsUnseen(e ast.Expr) bool {
 			found = found || isTypeParam(t)
 		case *ast.UseStmt:
 			found = true
+		case *ast.StringExpr:
+			found = found || l.unmarshals(n)
 		case ast.Expr:
 			found = found || isErrorPattern(l.types.Info.Patterns[n])
 		}

@@ -3613,8 +3613,8 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
 ### Type and value
 
 - It is a `string`, always: to have another type, convert it, as any other value of type
-  `string`. It is never a constant, even if it has no values, so it cannot be the
-  pattern of a `match`.
+  `string`. It is never a constant, even if it has no values. In a pattern of a `match`, or after
+  `is`, it is something else: it [takes a text apart](#texts).
 - Each value is like an argument of a function with a parameter of type `any`: an
   untyped constant gets its default type, a call has exactly one result, and each
   branch of an `if` and each arm of a `match` has its own type.

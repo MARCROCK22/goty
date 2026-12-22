@@ -281,6 +281,32 @@ goty's own syntax, so far:
   of package `fmt`, and the same between back quotes, for several lines. As what they say
   about an error: `data := os.ReadFile(path)? $"reading {path}"`.
 
+  In a pattern they do the opposite, and take a text apart:
+
+  ```go
+	page := match path {
+		"/"                       => "home",
+		$"/users/{id int}"        => $"user {id}",
+		$"/files/{dir}/{name}.gz" => $"{name} in {dir}",
+		_                         => "404",
+	}
+	if header is $"{name}: {value}" && strings.EqualFold(name, "host") {
+		return value
+	}
+  ```
+  ```go
+	// what go gets for the second arm, and for the if
+	if tmp1, ok := strings.CutPrefix(path, "/users/"); ok {
+		if id, err := strconv.Atoi(tmp1); err == nil {
+			page = fmt.Sprintf("user %v", id)
+			break
+		}
+	}
+	if name, value, ok := strings.Cut(header, ": "); ok && strings.EqualFold(name, "host") {
+		return value
+	}
+  ```
+
 - **Values in SQL queries** are arguments, never text: `{id:?}` writes the `?` in the query and
   sends `id` after it, and `{id:$}` writes the `$1`, `$2`… of Postgres. A plain `{id}` is an
   error there, so nobody writes an SQL injection by accident:
@@ -321,7 +347,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [82 small programs](examples/README.md) that show each feature, in
+There are [83 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

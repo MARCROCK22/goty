@@ -2232,6 +2232,8 @@ func (p *parser) parseTextPart() ast.Expr {
 	l.next()
 	isType := l.tok == token.IDENT || startsType[l.tok] && l.tok != token.MUL && l.tok != token.ARROW
 	switch {
+	case l.tok == token.LPAREN: // a call, which the checker rejects
+		return p.parseRhs()
 	case l.valueEnd:
 		return p.parseIdent()
 	case isType || l.typ() && l.valueEnd:

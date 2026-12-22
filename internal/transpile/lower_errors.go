@@ -280,7 +280,7 @@ func (m *matcher) looksForErrors() bool {
 				if e, ok := n.(ast.Expr); ok && isErrorPattern(m.l.types.Info.Patterns[e]) {
 					found = true
 				}
-				if s, ok := n.(*ast.StringExpr); ok && slices.ContainsFunc(ast.PatternParts(s), func(p ast.Expr) bool { return m.l.readingOf(p) == types.WithUnmarshal }) {
+				if s, ok := n.(*ast.StringExpr); ok && m.l.unmarshals(s) {
 					found = true
 				}
 				return !found
