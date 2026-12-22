@@ -128,3 +128,8 @@ func roles(n int, all []string, seen map[int]bool) (int, bool) {
 	ok = n in(seen) && match -n { 1 => true, _ => false }
 	return n, ok
 }
+
+func parts(list []figure, u user) string {
+	if list is [figure.Blank, ...others] && len(others) > 1 { return "blank" }
+	return match u { user{name: "a"} => "one", user{name: n} => n }
+}

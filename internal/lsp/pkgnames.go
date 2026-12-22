@@ -35,8 +35,11 @@ func (n *packageNames) lookup(name string) types.Object {
 }
 
 // enum returns the name of e in the file, with that of its package if it needs it.
-func (n *packageNames) enum(e *types.Enum) string {
-	obj := e.Obj()
+func (n *packageNames) enum(e *types.Enum) string { return n.typeName(e.Obj()) }
+
+// typeName returns the name of the type obj in the file, with that of its package if it
+// needs it.
+func (n *packageNames) typeName(obj *types.TypeName) string {
 	if pkg := n.name(obj.Pkg()); pkg != "" {
 		return pkg + "." + obj.Name()
 	}

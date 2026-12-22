@@ -87,7 +87,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
   choose.
 - [flags](enums/flags/main.gty): bits that goty counts, of which a value can have several.
 - [json](enums/json/main.gty): enums with names in JSON.
-- [machine](enums/machine/main.gty): the instructions of a small computer.
+- [machine](enums/machine/main.gty): the instructions of a small computer, with a match on each
+  one and what is on its stack.
 - [shapes](enums/shapes/main.gty): variants with data, and methods.
 - [option](enums/option/main.gty): generic enums, for what can be missing or fail.
 - [tree](enums/tree/main.gty): a binary search tree, with data of its own type.
@@ -109,6 +110,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [door](match/door/main.gty): a state machine, which looks at two values at once.
 - [hands](match/hands/main.gty): rock, paper, scissors, with a match on the hands of both
   players, and one on two booleans.
+- [routes](match/routes/main.gty): the parts of a path, in a slice, and the fields of an order.
 - [json](match/json/main.gty): a match on the type of what `encoding/json` decodes into an
   `any`, and `is` for an object with a name.
 

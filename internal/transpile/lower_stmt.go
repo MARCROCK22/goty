@@ -446,15 +446,8 @@ func patternNames(patterns ...ast.Expr) []*ast.Ident {
 		if id := ast.PatternName(p); id != nil && id.Name != "_" {
 			list = append(list, id)
 		}
-		switch p := p.(type) {
-		case *ast.CallExpr:
-			for _, arg := range p.Args {
-				add(arg)
-			}
-		case *ast.TupleExpr:
-			for _, elt := range p.Elts {
-				add(elt)
-			}
+		for _, d := range ast.PatternParts(p) {
+			add(d)
 		}
 	}
 	for _, p := range patterns {

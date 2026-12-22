@@ -217,6 +217,50 @@ func main() {
 	}
 }
 
+// TestDebugParts steps through matches whose patterns are for slices and structs, in both
+// translations: a switch, and if statements that leave the function.
+func TestDebugParts(t *testing.T) {
+	out := debug(t, "break main.area", "continue", "next 5", "locals", "next 3", "continue", "next 9")(`package main
+
+enum Status {
+	Paid(total int)
+	Pending
+}
+
+type Order struct {
+	Status Status
+	Items  []int
+}
+
+func area(o Order) int {
+	size := match o.Items {
+		[] => 0
+		[one] => one
+		[first, ..., last] =>
+			first + last
+	}
+	if o.Items is [5, ...rest] {
+		println(len(rest))
+	}
+	return match o {
+		Order{Status: Status.Paid(total)} if total > 1 =>
+			total + size
+		Order{Items: [x, _]} => x
+		_ => size
+	}
+}
+
+func main() {
+	area(Order{Status.Paid(2), []int{2, 3}})
+	area(Order{Status.Pending, []int{5, 3}})
+}
+`)
+	checkSteps(t, out, "area", "13 14 15 16 17 18 20 24 25 "+"13 14 15 16 17 18 20 21 24 26")
+	if !regexp.MustCompile(`(?m)^last = 3$`).MatchString(out) {
+		t.Errorf("no last among the variables:\n%s", out)
+	}
+}
+
 // TestDebugIs steps through conditions with is, whose translation can have several if
 // statements. The variables of the pattern are in the block.
 func TestDebugIs(t *testing.T) {

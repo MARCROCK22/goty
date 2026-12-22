@@ -25,13 +25,17 @@ const (
 	ErrorPattern                        // a variable or a constant that errors.Is looks for in an error
 	ErrorTypePattern                    // a variable of a type that errors.As looks for in an error
 	TypePattern                         // a variable of a type that the value of an interface can have
+	ListPattern                         // patterns in brackets for the elements of a slice or an array
+	StructPattern                       // patterns for the fields of a struct
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
 type Pattern struct {
 	Kind    PatternKind
 	Variant *Variant // if it is the name of one, also for a ValuePattern
-	Struct  Type     // the type of the variant for a VariantPattern
+	Struct  Type     // the type of the variant for a VariantPattern, and of the value for a StructPattern
+	Elem    Type     // the type of the elements for a ListPattern
+	Len     int      // for a ListPattern, how many elements an array has, or -1 for a slice
 }
 
 // A matcher checks the arms of a match expression.
@@ -160,6 +164,7 @@ func (m *matcher) patterns() {
 		err.addf(atPos(m.all), "this pattern has them all")
 		err.report()
 	}
+	seen := m.seen
 	for _, p := range m.arm.Patterns {
 		var vals *values
 		if m.tuple != nil {
@@ -181,6 +186,9 @@ func (m *matcher) patterns() {
 			m.cover(p, vals)
 		}
 	}
+	if m.arm.Guard != nil {
+		m.seen = seen // the next arms can have them too
+	}
 }
 
 // cover records that the arm has vals, those of the pattern p, if no other one
@@ -195,9 +203,7 @@ func (m *matcher) cover(p ast.Expr, vals *values) {
 			return
 		}
 	}
-	if m.arm.Guard == nil {
-		m.seen = append(m.seen, vals)
-	}
+	m.seen = append(m.seen, vals)
 }
 
 // tuplePattern checks the pattern p for the values of a match on several, and
@@ -284,6 +290,14 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 
 	case *ast.PatternVar:
 		return m.typedVariable(p, p, x)
+
+	case *ast.ListPattern:
+		return m.listPattern(p, x)
+
+	case *ast.CompositeLit:
+		if isStructPattern(p) {
+			return m.structPattern(p, x)
+		}
 
 	case *ast.ParenExpr:
 		if v, ok := p.X.(*ast.PatternVar); ok {
@@ -403,20 +417,14 @@ func isName(e ast.Expr) bool {
 	return false
 }
 
-// hasVariables reports whether there is a variable with its type in the pattern
-// p.
+// hasVariables reports whether there is something in the pattern p that no expression
+// has: a variable with its type, or the pattern for a slice.
 func hasVariables(p ast.Expr) bool {
-	call, ok := p.(*ast.CallExpr)
-	if !ok {
-		_, ok := p.(*ast.PatternVar)
-		return ok
+	switch p.(type) {
+	case *ast.PatternVar, *ast.ListPattern, *ast.RestPattern:
+		return true
 	}
-	for _, arg := range call.Args {
-		if hasVariables(arg) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ast.PatternParts(p), hasVariables)
 }
 
 // needsEnum reports that the name of the variant v is alone. The pattern is that
@@ -895,12 +903,17 @@ type values struct {
 	// For a ValuePattern, and an ErrorPattern with a constant.
 	isNil bool
 	val   any  // the constant, as the key of a map; nil if it cannot be one
-	typ   Type // also of the variable of an ErrorTypePattern or a TypePattern
-	// For an ErrorPattern with a variable.
+	typ   Type // also of the variable of an ErrorTypePattern or a TypePattern, and of a struct
+	// For an ErrorPattern, the variable, if it is one. For a StructPattern, the name of its
+	// type, or nil if there is no pattern for it but for promoted fields that it has.
 	obj Object
 	// For a VariantPattern, what each one of its data can be, or nil if they can
-	// be anything.
+	// be anything. Also what each field of a StructPattern can be, and the elements
+	// that a ListPattern has.
 	data []*values
+	// For a ListPattern, how many of its elements are before the "...", or -1 if there
+	// is none; and how many an array has, or -1 for a slice.
+	rest, size int
 	// part is set in a missing pattern whose variant is in a pattern with other
 	// data.
 	part bool
@@ -922,7 +935,10 @@ func constValues(p ast.Expr, v *Variant, typ Type, val constant.Value) *values {
 
 // any reports whether v has all the values that can be there.
 func (v *values) any() bool {
-	if v.kind == TuplePattern {
+	switch v.kind {
+	case ListPattern:
+		return v.anyList()
+	case TuplePattern, StructPattern:
 		return !slices.ContainsFunc(v.data, func(d *values) bool { return !d.any() })
 	}
 	return v.kind == AnyPattern || v.kind == VarPattern
@@ -956,8 +972,14 @@ func (v *values) have(w *values) bool {
 	if v.kind == TypePattern && w.kind == ValuePattern && !w.isNil {
 		return Identical(v.typ, w.typ) // a constant of that type
 	}
+	if v.kind == ListPattern && w.kind == ValuePattern {
+		return w.isNil && v.rest < 0 && len(v.data) == 0 // a nil slice has no elements
+	}
 	if !v.same(w) {
 		return false
+	}
+	if v.kind == ListPattern {
+		return v.haveElements(w)
 	}
 	for i, d := range v.data {
 		if w.data == nil && !d.any() || w.data != nil && !d.have(w.data[i]) {
@@ -970,10 +992,9 @@ func (v *values) have(w *values) bool {
 // A MissingPattern is a pattern for some values that have no arm.
 type MissingPattern struct{ values *values }
 
-// Text returns the code for the pattern where name gives the name of each enum.
-func (p MissingPattern) Text(name func(*Enum) string) string {
-	return p.values.pattern(true, func(v *Variant) string { return name(v.enum) + "." + v.Name() })
-}
+// Text returns the code for the pattern where name gives the name of each type, an enum or
+// a struct.
+func (p MissingPattern) Text(name func(*TypeName) string) string { return p.values.pattern(true, name) }
 
 // canNameEnum reports whether the code that is checked can have the name of enum.
 func (check *Checker) canNameEnum(enum *Enum) bool {
@@ -1000,22 +1021,33 @@ func (check *Checker) nameable(v *values) *values {
 // String returns v as a pattern without the names of packages.
 func (v *values) String() string { return v.pattern(false, nil) }
 
-// pattern returns v as a pattern, where the names of the packages are those that
-// qf says. A variant is alone if its data can be anything and no pattern has only
-// a part of them, but if full is set, all the variants have their data.
-func (v *values) pattern(full bool, name func(*Variant) string) string {
+// pattern returns v as a pattern, where the names of the types are those that name
+// says, or their own if it is nil. A variant is alone if its data can be anything and no
+// pattern has only a part of them, but if full is set, all the variants have their data.
+func (v *values) pattern(full bool, name func(*TypeName) string) string {
 	if name == nil {
-		name = func(v *Variant) string { return v.String() }
+		name = func(obj *TypeName) string { return obj.name }
 	}
-	switch {
-	case v.kind == TuplePattern:
+	texts := func() []string {
 		data := make([]string, len(v.data))
 		for i, d := range v.data {
 			data[i] = d.pattern(full, name)
 		}
-		return "(" + strings.Join(data, ", ") + ")"
+		return data
+	}
+	switch {
+	case v.kind == TuplePattern:
+		return "(" + strings.Join(texts(), ", ") + ")"
 	case v.any():
 		return "_"
+	case v.kind == ListPattern:
+		data := texts()
+		if v.rest >= 0 {
+			data = slices.Insert(data, v.rest, "...")
+		}
+		return "[" + strings.Join(data, ", ") + "]"
+	case v.kind == StructPattern:
+		return name(v.obj.(*TypeName)) + "{" + strings.Join(v.fieldTexts(full, name), ", ") + "}"
 	case v.kind == ValuePattern && v.variant == nil:
 		if v.expr == nil { // a boolean
 			return constant.MakeBool(v.val.(bool)).String()
@@ -1034,9 +1066,9 @@ func (v *values) pattern(full bool, name func(*Variant) string) string {
 		}
 	}
 	if len(data) == 0 || same && !full && !v.part {
-		return name(v.variant)
+		return name(v.variant.enum.obj) + "." + v.variant.Name()
 	}
-	return name(v.variant) + "(" + strings.Join(data, ", ") + ")"
+	return name(v.variant.enum.obj) + "." + v.variant.Name() + "(" + strings.Join(data, ", ") + ")"
 }
 
 // exhaustive checks that every value has an arm.
@@ -1093,7 +1125,7 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 		}
 		name := check.sprintf("%s", p.values)
 		for _, g := range m.guarded {
-			if (m.x.enum != nil || m.tuple != nil) && !g.any() && g.have(v) {
+			if (m.x.enum != nil || m.tuple != nil || v.data != nil || v.kind == ListPattern) && !g.any() && g.have(v) {
 				name += " (without a guard)"
 				break
 			}
@@ -1155,31 +1187,39 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 	if s.steps++; s.steps > maxSteps {
 		return nil
 	}
+	if len(rows) == 0 && !all {
+		return [][]*values{slices.Repeat([]*values{anyValue}, len(typs))}
+	}
 	for _, row := range rows {
+		if !slices.ContainsFunc(row, func(v *values) bool { return !v.any() }) {
+			return nil
+		}
 		all = all || !row[0].any()
 	}
 	var options []*values
 	if all {
-		options = s.options(typs[0])
+		options = s.options(typs[0], rows)
 	}
 	if options == nil {
 		options = []*values{anyValue}
 	}
 	var found [][]*values
 	for _, v := range options {
-		var fields []Type
-		if v.kind == VariantPattern {
-			for _, f := range s.check.variantFields(v.variant, typs[0]) {
-				fields = append(fields, f.typ)
-			}
-		}
+		fields := s.fields(v, typs[0])
 		var rest [][]*values
 		part := false
 		for _, row := range rows {
 			data := row[0].data
-			if row[0].any() {
+			switch {
+			case row[0].any():
 				data = nil
-			} else if !row[0].same(v) {
+			case v.kind == ListPattern:
+				elements, ok := row[0].elements(v)
+				if !ok {
+					continue
+				}
+				data = elements
+			case !row[0].same(v):
 				continue
 			}
 			next := make([]*values, 0, len(fields)+len(row)-1)
@@ -1203,16 +1243,60 @@ func (s *search) missing(rows [][]*values, typs []Type, all bool) [][]*values {
 			if len(fields) > 0 {
 				w.data = row[:len(fields):len(fields)]
 			}
+			w.tidy()
 			found = append(found, append([]*values{&w}, row[len(fields):]...))
 		}
 	}
 	return found
 }
 
+// fields returns the types of the data of v, one of the options of the type typ.
+func (s *search) fields(v *values, typ Type) []Type {
+	var vars []*Var
+	switch v.kind {
+	case VariantPattern:
+		vars = s.check.variantFields(v.variant, typ)
+	case StructPattern:
+		vars = typ.Underlying().(*Struct).fields
+	case ListPattern:
+		var elem Type
+		switch u, _ := commonUnder(typ, nil); u := u.(type) {
+		case *Slice:
+			elem = u.elem
+		case *Array:
+			elem = u.elem
+		}
+		return slices.Repeat([]Type{elem}, len(v.data))
+	}
+	var typs []Type
+	for _, f := range vars {
+		typs = append(typs, f.typ)
+	}
+	return typs
+}
+
 // options returns all the values of the type typ, with any data, or nil if that
 // is not possible: if it is not an enum or a boolean, or it is one of flags, whose
-// values can have several.
-func (s *search) options(typ Type) []*values {
+// values can have several. Those of a slice, an array or a struct are the ones that some
+// of the rows, whose first values are of that type, tell from each other.
+func (s *search) options(typ Type, rows [][]*values) []*values {
+	var fields *values
+	for _, row := range rows {
+		switch v := row[0]; v.kind {
+		case ListPattern:
+			return lists(rows)
+		case StructPattern:
+			if fields == nil {
+				fields = &values{kind: StructPattern, typ: typ}
+			}
+			if fields.obj == nil {
+				fields.obj = v.obj
+			}
+		}
+	}
+	if fields != nil {
+		return []*values{fields}
+	}
 	if enum := EnumOf(typ); enum != nil {
 		if enum.flag {
 			return nil

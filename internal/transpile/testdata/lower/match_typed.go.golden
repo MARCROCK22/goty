@@ -171,7 +171,6 @@ func values(n int, s string, b bool, x any, err error, f func() int) (int, error
 		// Print it.
 		fmt.Println(err)
 		return 0, err
-
 	}
 	var tmp1 any
 	switch s {
@@ -284,35 +283,33 @@ func guards(n int, s Shape, l Level, f func() int, b bool) string {
 	default:
 		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
 	}
-	switch v := s; {
-	default:
-		if tmp4, ok := v.(ShapeCircle); ok {
-			r := tmp4.R
-			if r > 10 {
-				return "big"
-			}
+	v := s
+	if tmp4, ok := v.(ShapeCircle); ok {
+		r := tmp4.R
+		if r > 10 {
+			return "big"
 		}
-		if tmp5, ok := v.(ShapeRect); ok {
-			w, h := tmp5.W, tmp5.H
-			if w > h && f() > 1 {
-				return "wide"
-			}
-		}
-		tmp6 := false
-		switch v.(type) {
-		case ShapeCircle, ShapeRect:
-			tmp6 = true
-		}
-		if tmp6 {
-			if b {
-				return "some"
-			}
-		}
-		if v == nil {
-			return "nil"
-		}
-		return fmt.Sprint(v)
 	}
+	if tmp5, ok := v.(ShapeRect); ok {
+		w, h := tmp5.W, tmp5.H
+		if w > h && f() > 1 {
+			return "wide"
+		}
+	}
+	tmp6 := false
+	switch v.(type) {
+	case ShapeCircle, ShapeRect:
+		tmp6 = true
+	}
+	if tmp6 {
+		if b {
+			return "some"
+		}
+	}
+	if v == nil {
+		return "nil"
+	}
+	return fmt.Sprint(v)
 }
 
 func loops(list []Shape, l Level) (n int) {

@@ -42,43 +42,28 @@ enum Command {
 	Help
 }
 
-func parseID(args []string) (int, error) {
-	if len(args) == 0 {
-		return 0, errors.New("which task?")
-	}
-	return strconv.Atoi(args[0])? $"the task {args[0]:q}", nil
-}
+func parseID(text string) (int, error) { return strconv.Atoi(text)? $"the task {text:q}", nil }
 
 func parse(line string) (Command, error) {
-	words := strings.Fields(line)
-	if len(words) == 0 {
-		return Command.Help, nil
-	}
-	args := words[1:]
-	return match words[0] {
-		"add" if len(args) == 0 => Command.Help,
-		"add" => {
-			var priority Priority = match args[0] {
-				"!" => Priority.High,
-				"?" => Priority.Low,
-				_   => Priority.Normal,
-			}
-			var title []string = if priority is Priority.Normal { args } else { args[1:] }
-			return Command.Add(strings.Join(title, " "), priority)
-		},
-		"start" => Command.Move(parseID(args)?, State.Doing(if len(args) > 1 { args[1] } else { "me" })),
-		"done"  => Command.Move(parseID(args)?, State.Done),
-		"list" => {
-			word := strings.Join(args, " ")
+	return match strings.Fields(line) {
+		[], ["add"], ["help", ...]      => Command.Help,
+		["add", "!", ...title []string] => Command.Add(strings.Join(title, " "), Priority.High),
+		["add", "?", ...title []string] => Command.Add(strings.Join(title, " "), Priority.Low),
+		["add", ...title []string]      => Command.Add(strings.Join(title, " "), Priority.Normal),
+		["start", id, who string, ...]  => Command.Move(parseID(id)?, State.Doing(who)),
+		["start", id string]            => Command.Move(parseID(id)?, State.Doing("me")),
+		["done", id string, ...]        => Command.Move(parseID(id)?, State.Done),
+		["start"], ["done"]             => wrong("which task?")?,
+		["list", ...words []string] => {
+			word := strings.Join(words, " ")
 			return Command.List((t Task) bool => strings.Contains(t.Title, word))
 		},
-		"todo"         => Command.List((t Task) bool => t.State != State.Done),
-		"help"         => Command.Help,
-		(other string) => unknown(other)?,
+		["todo", ...]       => Command.List((t Task) bool => t.State != State.Done),
+		[other string, ...] => wrong($"unknown command {other:q}")?,
 	}, nil
 }
 
-func unknown(word string) (Command, error) { return nil, fmt.Errorf("unknown command %q", word) }
+func wrong(text string) (Command, error) { return nil, errors.New(text) }
 
 type List struct{ tasks []Task }
 

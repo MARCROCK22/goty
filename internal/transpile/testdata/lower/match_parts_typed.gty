@@ -1,0 +1,243 @@
+// Package p has patterns for the elements of slices and the fields of structs.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+type Meta struct {
+	Note string
+	At   time.Time
+}
+
+type Customer struct {
+	Name string
+	VIP  bool
+	Tags []string
+}
+
+type Order struct {
+	Meta
+	ID       int
+	Customer Customer
+	Items    []string
+	Err      error
+	Extra    any
+}
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+type Path []string
+
+type Point struct{ X, Y int }
+
+type NotFound struct{ Name string }
+
+func (e *NotFound) Error() string { return e.Name }
+
+var ErrGone = errors.New("gone")
+
+enum Shape { Circle(r float64), Rect(w, h float64), Empty }
+
+enum Cmd { Run(args []string), At(p Point, note string), Quit }
+
+func load(id int) (Order, error) { return Order{ID: id}, nil }
+
+// route has the value in a variable, and tests the length once per arm.
+func route(path string) string {
+	return match strings.Split(path, "/") {
+		// The root.
+		["", ""] => "home" // not found otherwise
+		["", "users"] => "users"
+		["", "users", id] => "user " + id
+		["", "users", id, "posts", ...rest] if len(rest) < 3 => fmt.Sprint(id, rest)
+		[..., "edit"], [..., "new"] => "form"
+		[first, ..., last] => first + last
+		[] => ""
+		[_] => "one"
+	}
+}
+
+func describe(o Order) string {
+	return match o {
+		Order{ID: 0} => "no id"
+		Order{Items: []} => "empty"
+		Order{Customer: Customer{VIP: true, Name: name}, Items: [item]} => name + item
+		Order{Note: "gift", Items: [_, ...rest]} => fmt.Sprint(len(rest))
+		Order{Customer: Customer{Tags: ["new", ...]}, ID: id int} if id > 10 => fmt.Sprint(id)
+		Order{Err: ErrGone} => "gone"
+		Order{Err: e *NotFound} => e.Name
+		Order{Extra: n int, ID: id} => fmt.Sprint(n, id)
+		Order{Meta: Meta{Note: note}} => note
+	}
+}
+
+// statements has them as statements, some of them in a loop.
+func statements(lists [][]int, o Order) (n int, err error) {
+	for _, list := range lists {
+		match list {
+			[] => { continue }
+			[0, ...] => { break }
+			[x] => { n += x }
+			[x, y, ...more] => {
+				if len(more) > 3 {
+					return n, nil
+				}
+				n += x * y
+			}
+		}
+	}
+	match o {
+		Order{ID: 1} => fmt.Println("one")
+		Order{Items: [a, b]} => fmt.Println(a, b)
+		_ => {}
+	}
+	match load(1)? {
+		Order{ID: id, Items: [_, _, ...]} => { n += id }
+		Order{} => { n++ }
+	}
+	return n, nil
+}
+
+func arrays(a [3]int, b [2]bool, p *[2]bool) int {
+	x := match a {
+		[0, ...] => 0
+		[_, 1, last] => last
+		[first, ..., 2] => first
+		[...] => 4
+	}
+	y := match b { [true, true] => 1, [false, _] => 2, [_, false] => 3 }
+	z := match *p { [x, y] => match (x, y) { (true, _) => 1, (_, z) => match z { true => 2, false => 3 } } }
+	return x + y + z
+}
+
+func generics[T comparable](p Pair[int, []T], q Pair[string, Pair[T, bool]], path Path, zero T) int {
+	a := match p { Pair{First: 1} => 1, Pair{Second: [x, ...]} if x == zero => 2, Pair[int, []T]{Second: []} => 3, Pair{First: n} => n }
+	b := match q { Pair{Second: Pair{Second: true, First: f}} => { return match f == zero { true => 1, false => 2 } }, _ => 0 }
+	c := match path { ["a", ...rest] => generics(p, q, rest, zero), p => len(p) }
+	return a + b + c
+}
+
+// inVariants has them in the data of variants, and variants in them.
+func inVariants(c Cmd, list []Shape, s struct{ Cmds []Cmd }) string {
+	x := match c {
+		Cmd.Run([]) => "nothing"
+		Cmd.Run(["go", "test", ...flags]) => strings.Join(flags, " ")
+		Cmd.Run([name, ...]) => name
+		Cmd.At(Point{X: 0, Y: 0}, note) => note
+		Cmd.At(Point{X: x}, _) => fmt.Sprint(x)
+		Cmd.Quit => "quit"
+	}
+	y := match list {
+		[Shape.Circle(r)] => fmt.Sprint(r)
+		[Shape.Rect(w, h), ..., Shape.Circle(r)] => fmt.Sprint(w, h, r)
+		[..., Shape.Empty] => "empty"
+		_ => "others"
+	}
+	return x + y
+}
+
+func inTuples(args []string, o Order, ok bool) string {
+	return match (args, o, ok) {
+		([], _, true) => "none"
+		([a], Order{ID: 1}, _) => a
+		([_, ...rest], Order{Items: [first, ...]}, false) => fmt.Sprint(rest, first)
+		(all, _, _) => fmt.Sprint(all)
+	}
+}
+
+// asks has them after is, in its forms.
+func asks(args []string, o Order, f func() []string) bool {
+	if args is ["add", name, ...rest] && len(rest) > 0 {
+		fmt.Println(name, rest)
+	}
+	if args is [] {
+		return true
+	}
+	if !(args is [_, ...]) || !(o is Order{ID: 1}) {
+		return false
+	}
+	if (o is Order{Customer: Customer{Name: name, VIP: true}}) && name != "" {
+		fmt.Println(name)
+	} else if f() is [x] {
+		fmt.Println(x)
+	} else if (o is Order{ID: 2, Items: [_, _]}) {
+		return !(args is [..., "x"])
+	}
+	for f() is ["again", ...] {
+		fmt.Println("again")
+	}
+	if (o is Order{Err: e *NotFound}) {
+		fmt.Println(e.Name)
+	}
+	if f() is [first, ...] && first != "" || len(args) == 2 {
+		return f() is ["a", "b"]
+	}
+	return f() is ["a", ..., "b"] || o is Order{Items: [], ID: 3}
+}
+
+// link has the only uses of an import in patterns.
+func link(r *http.Request) (string, bool) {
+	ok := (*r.URL is url.URL{Scheme: "https"})
+	return match *r.URL { url.URL{Host: "", Path: path} => path, url.URL{Host: host} => host }, ok
+}
+
+// jumps has arms that leave to somewhere else.
+func jumps(list [][]string) int {
+	n := 0
+outer:
+	for _, x := range list {
+		match x {
+			["stop", ...] => { break outer }
+			["next"] => { continue }
+			[a, b, ...] if a == b => { n++ }
+			_ => { n += len(x) }
+		}
+		n *= 2
+	}
+	return n
+}
+
+// names has variables with the names of others, which keep their blocks.
+func names(args []string) int {
+	n := len(args)
+	match args {
+		[n] => fmt.Println(n)
+		[n, m] => { fmt.Println(n, m); return 1 }
+		_ => { n := 2; return n }
+	}
+	x := 3
+	return match args { [x, ...] => { println(x); return n }, [] => x }
+}
+
+// shared has the name of the value of all the arms, which is not free after them.
+func shared(f func() []string, ok bool) string {
+	if ok {
+		return match f() { all if len(all) > 2 && ok => all[0], [] => "none", all => fmt.Sprint(all) }
+	}
+	return match (f(), f()) { ([a], [b]) if a == b => a, (["a", ...rest], _) if ok => rest[0], (all, _) => { all := len(all); return fmt.Sprint(all) } }
+}
+
+// bools has patterns where a value of another boolean type is.
+func bools(b [2]Flag, p Flags) (x, y, z Flag) {
+	x = b is [true, false]
+	y = if (p is Flags{Yes: true, Off: false}) || (p is Flags{On: true}) { true } else { b is [true, _] }
+	var on Flag = true
+	z = match b { [false, false] => on, [true, _] => !on, [_, true] => b[0] }
+	return
+}
+
+type Flag bool
+
+type Flags struct {
+	On, Off Flag
+	Yes     bool
+}

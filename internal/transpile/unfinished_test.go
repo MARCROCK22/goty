@@ -42,6 +42,24 @@ func TestUnfinished(t *testing.T) {
 		enums + "func f(l Level) {\n\tx := match l {\n\t\tLevel.Debug\n\t}\n\tlast(x)\n}",
 		enums + "func f(l Level) {\n\tx := match l {}\n\tlast(x)\n}",
 		enums + "func f(l Level) {\n\tx := match l {\n\t\tLevel.Debug => {}\n\t\tLevel.Info => {\n\t\t\treturn\n\t\t}\n\t}\n\tlast(x)\n}",
+		"func f(s []int) {\n\tx := match s {\n\t\t[] => 1\n\t\t[a, => 2\n\t}\n\tlast(x)\n}",
+		"func f(s []int) {\n\tx := match s {\n\t\t[a, ..., => a\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"func f(s []int) {\n\tx := match s {\n\t\t[a, ...rest\n\t}\n\tlast(x)\n}",
+		"func f(p P) {\n\tx := match p {\n\t\tP{} => 1\n\t\tP{A: } => 2\n\t}\n\tlast(x)\n}\n\ntype P struct { A int }",
+		"func f(p P) {\n\tx := match p {\n\t\tP{A} => 1\n\t\tP{A: 1, B => 2\n\t}\n\tlast(x)\n}\n\ntype P struct { A int }",
+		"func f(p P) {\n\tx := match p {\n\t\tP{A: 1, } if => 1\n\t\tP{}\n\t}\n\tlast(x)\n}\n\ntype P struct { A int }",
+		"func f(s []int) {\n\tif s is [ {\n\t}\n\tlast(s)\n}",
+		"func f(s []int) {\n\tx := s is [1,\n\tlast(x)\n}",
+		"func f(s []int) {\n\tif s is [a, {\n\t}\n\tlast(s)\n}",
+		"func f(s []int) {\n\tif s is [a, ...rest {\n\t}\n\tlast(s)\n}",
+		"func f(s []int) {\n\tx := s is [1, \t// the first\n\tlast(x)\n}",
+		"type P struct{ A int }\n\nfunc f(p P) {\n\tx := match p {\n\t\tP{A: 1, \n\t\tP{A: 2} => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct{ A int }\n\nfunc f(p P) {\n\tx := match p {\n\t\tP{\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		enums + "func f(l Level, s []int) {\n\tx := match (l, s) {\n\t\t(Level.Debug, => 1\n\t\t(_, [1, => 2\n\t\t(_, _) if => 2\n\t}\n\tlast(x)\n}",
+		"enum O { A(x int), B }\n\nfunc f(o O) {\n\tx := match o {\n\t\tO.A( => 1\n\t\tO.A(x => 1\n\t\tO.A(x, => 1\n\t}\n\tlast(x)\n}",
+		"enum O { A(x int), B }\n\nfunc f(o O) {\n\tif o is O.A( {\n\t}\n\tif o is O.A(x {\n\t}\n\tlast(o)\n}",
+		"func f(p P) {\n\tif (p is P{A: }) {\n\t}\n\tlast(p)\n}\n\ntype P struct { A int }",
+		"func f(p P) {\n\tif p is P{A: 1} {\n\t}\n\tlast(p)\n}\n\ntype P struct { A int }",
 		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? \"a\n\tlast(x)\n\treturn nil\n}",
 		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? \"a\\\n\tlast(x)\n\treturn nil\n}",
 		"func g() (int, error)\n\nfunc f() error {\n\tx := g()? $\"a {\n\tlast(x)\n\treturn nil\n}",
@@ -143,6 +161,47 @@ func TestTupleArmErrors(t *testing.T) {
 	}
 }
 
+// TestPartsErrors checks that errors in the patterns for slices and structs do not take the
+// variables of the others from the translation for the editor, nor the arms after them.
+func TestPartsErrors(t *testing.T) {
+	const decls = "type P struct {\n\tA int\n\tL []string\n\tQ\n}\n\ntype Q struct{ E error; O Option }\n\nfunc (*Q) Error() string { return \"\" }\n\nenum Option { Some(p *P, l []int), None }\n\n"
+	for _, arms := range []string{
+		"P{A: 1} => 1\n\t\tP{Nope: 2} => 2\n\t\tP{A: 3} => 3",
+		"P{A: 1, L: [\"a\", 2]} => 1\n\t\tP{L: [a, ...rest], A: n} => len(a) + len(rest) + n",
+		"P{A: 1, A: 2} => 1\n\t\tP{L: 3} => 2\n\t\tP{Q: Q{O: Option.Some(p, [x])}} => p.A + x",
+		"P{Q: P{}} => 1\n\t\tP{E: e *Q} => 2\n\t\tP{O: Option.Some(_, [...l]), L: []} => len(l)",
+		"[a, b] => a + b\n\t\tP{L: [..., last]} => len(last)\n\t\tP{L: []} => 2",
+		"Q{E: nil} => 1\n\t\t(1, 2) => 1\n\t\tP{O: Option.Some(p, [_, ...])} => p.A\n\t\tP{O: Option.None} => 1",
+		"P{1, nil} => 1\n\t\tP{L: [...a, ...b], A: n} => n + len(a) + len(b)\n\t\tP{L: [x]} => len(x)",
+		"P{L: [x], A: y} => len(x) + y\n\t\tP{E: nil, A: n} => n",
+	} {
+		for _, code := range []string{
+			"func f(p P) int {\n\treturn match p {\n\t\t" + arms + "\n\t}\n}\n",
+			"func f(p P, ok bool) int {\n\treturn match p {\n\t\t" + strings.ReplaceAll(arms, " => ", " if ok => ") + "\n\t\t_ => 0\n\t}\n}\n",
+			"func f(l []P) int {\n\treturn match l {\n\t\t[" + strings.ReplaceAll(strings.ReplaceAll(arms, " => ", ", ...] => "), "\n\t\t", "\n\t\t[") + "\n\t\t_ => 0\n\t}\n}\n",
+		} {
+			src := "package p\n\n" + decls + code
+			res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+			if res == nil {
+				t.Errorf("%s:\n%v", code, err)
+				continue
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "p.go", res.Go, 0)
+			if err != nil {
+				t.Errorf("%s:\n%v\n%s", code, err, numbered(string(res.Go)))
+				continue
+			}
+			conf := types.Config{Error: func(err error) {
+				if s := err.Error(); strings.Contains(s, "undefined: ") || strings.Contains(s, "declared and not used") || strings.Contains(s, "missing return") {
+					t.Errorf("%s:\n%v\n%s", code, err, numbered(string(res.Go)))
+				}
+			}}
+			conf.Check("p", fset, []*ast.File{file}, nil)
+		}
+	}
+}
+
 // TestUnfinishedTypes checks that in a match on a value of an interface that is missing
 // the arm for any other value, as it is while somebody writes it, the last arm keeps its
 // type in the translation for the editor, where gopls reads its variables.
@@ -179,6 +238,9 @@ func TestInvalidPatternTypes(t *testing.T) {
 		"func f(n int) int {\n\treturn match n { (y Nope) if y > 0 => y, _ => 0 }\n}",
 		"func f(o Option[int]) bool {\n\treturn o is Option.Some(x Nope) && x > 0\n}",
 		"func f(o Option[int], n int) int {\n\treturn match (o, n) { (Option.Some(x Nope), y) => x + y, _ => 0 }\n}",
+		"func f(s []int) int {\n\treturn match s { [x Nope, ...rest] => x + len(rest), [] => 0 }\n}",
+		"func f(s []int) int {\n\treturn match s { [_, ...rest Nope] => len(rest), [] => 0 }\n}",
+		"func f(s struct{ N int; O Option[int] }) int {\n\treturn match s { struct{ N int; O Option[int] }{N: 1} => 1, _ => 0 }\n}\n\ntype P struct{ N int }\n\nfunc g(p P) int {\n\treturn match p { P{N: x Nope} => x }\n}",
 	} {
 		src := "package p\n\nenum Option[T any] { Some(value T), None }\n\n" + fn + "\n"
 		res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)

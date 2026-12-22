@@ -14,7 +14,7 @@ import (
 
 // The variants of an enum, which gopls does not know, as completions: after the
 // name of the enum and a ".", after "is", and in the patterns of a match expression,
-// those without an arm.
+// those without an arm. In the pattern of a struct, its fields too.
 
 // clientFeatures are what the editor can do with a completion, and what the
 // user wants.
@@ -23,9 +23,9 @@ type clientFeatures struct {
 	placeholders bool // gopls's usePlaceholders setting
 }
 
-// enumCompletions returns the variants that can be at the position of a
-// completion request.
-func (p *proxy) enumCompletions(m message) []any {
+// patternCompletions returns the variants that can be at the position of a completion
+// request, or what else is only in patterns: a struct with its fields.
+func (p *proxy) patternCompletions(m message) []any {
 	d, info, at := p.typesAt(m.Params)
 	if info == nil {
 		return nil
@@ -48,12 +48,22 @@ func (p *proxy) enumCompletions(m message) []any {
 		pattern, covered = true, place.covered(e, info, src.File.Pos(start))
 	}
 	var enum *types.Enum
-	before := "" // what goes before the name of a variant
+	var structName string // the type of the value, if it is a struct whose pattern can be there
+	before := ""          // what goes before the name of a variant
 	names := &packageNames{file: src.AST, info: info, at: src.File.Pos(start)}
+	if pattern && place.fieldsOf != nil {
+		return p.fieldItems(&place, src, info, start, end)
+	}
 	if pattern && place.typ != nil {
 		enum = types.EnumOf(place.typ)
 	}
-	if start > 0 && src.Src[start-1] == '.' {
+	afterDot := start > 0 && src.Src[start-1] == '.'
+	if named, ok := types.Unalias(place.typ).(*types.Named); ok && pattern && enum == nil && !afterDot && (named.Obj().Pkg() == info.Pkg || named.Obj().Exported()) {
+		if _, ok := named.Underlying().(*types.Struct); ok && named.Obj().Pkg() != nil {
+			structName = names.typeName(named.Obj())
+		}
+	}
+	if afterDot {
 		dot := src.File.Pos(start - 1)
 		if e := enumBefore(src.AST, info, dot); e != nil {
 			enum = e
@@ -65,14 +75,10 @@ func (p *proxy) enumCompletions(m message) []any {
 	} else if enum != nil {
 		before = names.enum(enum) + "."
 	}
-	if enum == nil || names.hidden || enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
+	if enum == nil && structName == "" || names.hidden || enum != nil && enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
 		return nil
 	}
 
-	prefix := ""
-	if enum.Obj().Pkg() != info.Pkg {
-		prefix = enum.Obj().Pkg().Name() + "."
-	}
 	enc := p.encoding()
 	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
 	imports, ok := names.edits(src)
@@ -85,13 +91,38 @@ func (p *proxy) enumCompletions(m message) []any {
 		more = append(more, textEdit{Range: r, NewText: e.text})
 	}
 	var items []any
+	rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
+	if structName != "" {
+		text, format := structName, 1
+		switch {
+		case bytes.HasPrefix(rest, []byte("{")):
+		case p.features.snippets:
+			text, format = structName+"{$1}", 2
+		default:
+			text += "{}"
+		}
+		item := map[string]any{
+			"label":            structName + "{}",
+			"kind":             22, // a struct
+			"sortText":         firstItems + "00000",
+			"insertTextFormat": format,
+			"textEdit":         textEdit{Range: cursor, NewText: text},
+		}
+		if more != nil {
+			item["additionalTextEdits"] = more
+		}
+		return []any{item}
+	}
+	prefix := ""
+	if enum.Obj().Pkg() != info.Pkg {
+		prefix = enum.Obj().Pkg().Name() + "."
+	}
 	for i, v := range enum.Variants() {
 		if covered[v] {
 			continue
 		}
 		name := before + v.Name()
 		text, snippet := name, false
-		rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
 		if len(v.Params()) > 0 && !bytes.HasPrefix(rest, []byte("(")) {
 			text, snippet = p.withData(name, v.Params(), pattern)
 		}
@@ -283,16 +314,22 @@ func isAt(src *transpile.Source, at token.Pos) (is *ast.IsExpr) {
 }
 
 // A patternPlace is where a pattern can be, in a match expression or after "is": for a
-// value, or for one of the data of the variant of another pattern.
+// value, or for a part of the value of another pattern.
 type patternPlace struct {
 	typ types.Type // of what the pattern is for, or nil
-	in  []datum    // the patterns around, from the outer one
+	in  []part     // where it is in the patterns around, from the outer one
+	// If it is the name of a field what can be there, the type of the struct, and the
+	// names that its pattern has.
+	fieldsOf types.Type
+	has      map[string]bool
 }
 
-// A datum is one of the data of a variant, or one of the values of a match on
-// several if variant is nil.
-type datum struct {
-	variant *types.Variant
+// A part is where a pattern is in another: one of the data of a variant, a field of a struct,
+// an element of a slice, or one of the values of a match on several.
+type part struct {
+	variant *types.Variant // or nil
+	field   string         // or ""
+	inList  bool
 	index   int
 }
 
@@ -311,21 +348,22 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 			return false
 		}
 		for _, p := range arm.Patterns {
+			if at <= p.Pos() || at > p.End() {
+				continue
+			}
 			switch p := p.(type) {
 			case *ast.TupleExpr:
-				if values != nil && at > p.Lparen && (at < p.Rparen || !p.Rparen.IsValid()) {
+				if values != nil && (at < p.Rparen || !p.Rparen.IsValid()) {
 					return place.enterTuple(p.Elts, values, src, info, at)
 				}
-			case *ast.CallExpr:
-				if at > p.Fun.End() && at <= p.End() {
-					return place.enter(p, src, info, at)
-				}
 			case *ast.ParenExpr: // the name of a variable, or its type
-				if at > p.Pos() && at <= p.End() {
-					if _, isVar := p.X.(*ast.PatternVar); values != nil && !isVar && (at <= p.Rparen || !p.Rparen.IsValid()) {
-						return place.enterTuple([]ast.Expr{p.X}, values, src, info, at) // that of the first value, before the comma
-					}
-					return false
+				if _, isVar := p.X.(*ast.PatternVar); values != nil && !isVar && (at <= p.Rparen || !p.Rparen.IsValid()) {
+					return place.enterTuple([]ast.Expr{p.X}, values, src, info, at) // that of the first value, before the comma
+				}
+				return false
+			case *ast.CallExpr, *ast.CompositeLit, *ast.ListPattern:
+				if !isBeforeParts(p, at) {
+					return place.enter(p, src, info, at)
 				}
 			}
 		}
@@ -340,7 +378,7 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 			return false
 		}
 		place.typ = info.Info.TypeOf(values.Elts[index])
-		place.in = append(place.in, datum{nil, index})
+		place.in = append(place.in, part{index: index})
 		return before[len(before)-1] != '.' || arm != nil
 	}
 	if len(before) > 0 && before[len(before)-1] == '.' { // after the name of the enum
@@ -388,132 +426,267 @@ func tupleIndex(src []byte) (index int, ok bool) {
 	return 0, false
 }
 
-// enterTuple is find for a place in elts, the patterns for the values of a match on
-// several.
-func (place *patternPlace) enterTuple(elts []ast.Expr, values *ast.TupleExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
-	index := 0
-	for i, elt := range elts {
-		if at > elt.End() {
-			if bytes.ContainsRune(src.Src[src.File.Offset(elt.End()):src.File.Offset(at)], ',') {
-				index = i + 1
-			}
-			continue
-		}
+// itemAt returns which one of list, patterns with commas between them, at is in, or goes to,
+// and that one if it is there.
+func itemAt(list []ast.Expr, src *transpile.Source, at token.Pos) (index int, item ast.Expr) {
+	for i, elt := range list {
 		if at < elt.Pos() {
 			break
 		}
-		if _, ok := elt.(*ast.PatternVar); ok {
-			return false
+		if at <= elt.End() {
+			return i, elt
 		}
-		index = i
+		if bytes.ContainsRune(src.Src[src.File.Offset(elt.End()):src.File.Offset(at)], ',') {
+			index = i + 1
+		}
 	}
+	return index, nil
+}
+
+// enterTuple is find for a place in elts, the patterns for the values of a match on
+// several.
+func (place *patternPlace) enterTuple(elts []ast.Expr, values *ast.TupleExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	index, elt := itemAt(elts, src, at)
 	if index >= len(values.Elts) {
 		return false
 	}
 	place.typ = info.Info.TypeOf(values.Elts[index])
-	place.in = append(place.in, datum{nil, index})
-	if index < len(elts) {
-		if call, ok := elts[index].(*ast.CallExpr); ok && at > call.Fun.End() && at <= call.End() {
-			return place.enter(call, src, info, at)
-		}
-	}
-	return true
+	place.in = append(place.in, part{index: index})
+	return place.enter(elt, src, info, at)
 }
 
 // findIs is find for the pattern of e, where at is.
 func (place *patternPlace) findIs(e *ast.IsExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
 	place.typ = info.Info.TypeOf(e.X)
-	if p, ok := e.Pattern.(*ast.CallExpr); ok && at > p.Fun.End() {
-		return place.enter(p, src, info, at)
+	switch e.Pattern.(type) {
+	case *ast.CallExpr, *ast.CompositeLit, *ast.ListPattern:
+		return place.enter(e.Pattern, src, info, at)
 	}
 	return true
 }
 
-// enter is find for a place in the data of the variant of p.
-func (place *patternPlace) enter(p *ast.CallExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
-	known := info.Info.Patterns[p]
-	if known == nil || known.Struct == nil {
-		return false
-	}
-	index := 0
-	for i, arg := range p.Args {
-		if at > arg.End() {
-			if bytes.ContainsRune(src.Src[src.File.Offset(arg.End()):src.File.Offset(at)], ',') {
-				index = i + 1
-			}
-			continue
-		}
-		if at < arg.Pos() {
-			break
-		}
-		if _, ok := arg.(*ast.PatternVar); ok {
-			return false
-		}
-		index = i
-	}
-	fields, _ := known.Struct.Underlying().(*types.Struct)
-	if fields == nil || index >= fields.NumFields() {
-		return false
-	}
-	place.typ = fields.Field(index).Type()
-	place.in = append(place.in, datum{known.Variant, index})
-	if index < len(p.Args) {
-		if arg, ok := p.Args[index].(*ast.CallExpr); ok && at > arg.Fun.End() && at <= arg.End() {
-			return place.enter(arg, src, info, at)
-		}
+// isBeforeParts reports whether at is not after what opens the parts of p, a pattern.
+func isBeforeParts(p ast.Expr, at token.Pos) bool {
+	switch p := p.(type) {
+	case *ast.CallExpr:
+		return at <= p.Lparen
+	case *ast.CompositeLit:
+		return at <= p.Lbrace
+	case *ast.ListPattern:
+		return at <= p.Lbrack
 	}
 	return true
+}
+
+// isAfter reports whether at is after the closing token at end, if it is there: somebody can be
+// writing the pattern.
+func isAfter(src *transpile.Source, end token.Pos, closing byte, at token.Pos) bool {
+	return end.IsValid() && at > end && src.Src[src.File.Offset(end)] == closing
+}
+
+// enter is find for a place in p, a pattern for a value of type place.typ, or nil if there is
+// nothing there yet.
+func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	switch p.(type) {
+	case *ast.PatternVar, *ast.RestPattern: // a name, or its type
+		return false
+	}
+	if p == nil || isBeforeParts(p, at) {
+		return true
+	}
+	switch p := p.(type) {
+	case *ast.CallExpr:
+		known := info.Info.Patterns[p]
+		if known == nil || known.Struct == nil || isAfter(src, p.Rparen, ')', at) {
+			return false
+		}
+		index, arg := itemAt(p.Args, src, at)
+		fields, _ := known.Struct.Underlying().(*types.Struct)
+		if fields == nil || index >= fields.NumFields() {
+			return false
+		}
+		place.typ = fields.Field(index).Type()
+		place.in = append(place.in, part{variant: known.Variant, index: index})
+		return place.enter(arg, src, info, at)
+
+	case *ast.ListPattern:
+		if place.typ == nil || isAfter(src, p.Rbrack, ']', at) {
+			return false
+		}
+		index, elt := itemAt(p.Elts, src, at)
+		switch t := place.typ.Underlying().(type) {
+		case *types.Slice:
+			place.typ = t.Elem()
+		case *types.Array:
+			place.typ = t.Elem()
+		default:
+			return false
+		}
+		place.in = append(place.in, part{inList: true, index: index})
+		return place.enter(elt, src, info, at)
+
+	case *ast.CompositeLit:
+		if place.typ == nil || isAfter(src, p.Rbrace, '}', at) {
+			return false
+		}
+		if _, ok := place.typ.Underlying().(*types.Struct); !ok {
+			return false
+		}
+		index, elt := itemAt(p.Elts, src, at)
+		if kv, ok := elt.(*ast.KeyValueExpr); ok && at > kv.Colon {
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				return false
+			}
+			field, _, _ := types.LookupFieldOrMethod(place.typ, false, info.Pkg, key.Name)
+			if _, ok := field.(*types.Var); !ok {
+				return false
+			}
+			place.typ = field.Type()
+			place.in = append(place.in, part{field: key.Name})
+			if at < kv.Value.Pos() {
+				return true
+			}
+			return place.enter(kv.Value, src, info, at)
+		} else if _, isName := elt.(*ast.Ident); !ok && !isName && index < len(p.Elts) {
+			return false // there is something else, or a comma is missing
+		}
+		place.fieldsOf, place.typ = place.typ, nil
+		place.has = make(map[string]bool)
+		for i, elt := range p.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok && i != index {
+				if key, ok := kv.Key.(*ast.Ident); ok {
+					place.has[key.Name] = true
+				}
+			}
+		}
+		return true
+	}
+	return true
+}
+
+// partOf returns the pattern that p has where at says, if the others in p are for any value,
+// or nil.
+func (at part) partOf(p ast.Expr, info *transpile.Types) ast.Expr {
+	var list []ast.Expr
+	index := at.index
+	switch p := p.(type) {
+	case *ast.TupleExpr:
+		if at.variant == nil && at.field == "" && !at.inList {
+			list = p.Elts
+		}
+	case *ast.CallExpr:
+		if known := info.Info.Patterns[p]; at.variant != nil && known != nil && known.Variant == at.variant {
+			list = p.Args
+		}
+	case *ast.CompositeLit:
+		if at.field == "" {
+			return nil
+		}
+		list = ast.PatternParts(p)
+		index = slices.IndexFunc(p.Elts, func(e ast.Expr) bool {
+			kv, _ := e.(*ast.KeyValueExpr)
+			if kv == nil {
+				return false
+			}
+			key, _ := kv.Key.(*ast.Ident)
+			return key != nil && key.Name == at.field
+		})
+	}
+	// A slice of another length has other values, so nothing covers those of a list.
+	if index < 0 || index >= len(list) {
+		return nil
+	}
+	for i, e := range list {
+		if i != index && !isAnyPattern(e, info) {
+			return nil
+		}
+	}
+	return list[index]
+}
+
+// isAnyPattern reports whether p is a pattern for any value.
+func isAnyPattern(p ast.Expr, info *transpile.Types) bool {
+	known := info.Info.Patterns[p]
+	return known != nil && (known.Kind == types.AnyPattern || known.Kind == types.VarPattern)
 }
 
 // covered returns the variants that the patterns of e have at the place, with
 // any data, but for the one at at and those with a guard.
 func (place *patternPlace) covered(e *ast.MatchExpr, info *transpile.Types, at token.Pos) map[*types.Variant]bool {
 	covered := make(map[*types.Variant]bool)
-	isAny := func(p ast.Expr) bool {
-		known := info.Info.Patterns[p]
-		return known != nil && (known.Kind == types.AnyPattern || known.Kind == types.VarPattern)
-	}
 	for _, a := range e.Arms {
-	patterns:
 		for _, p := range a.Patterns {
 			if a.Guard != nil {
 				continue
 			}
-			for _, d := range place.in {
-				if d.variant == nil {
-					t, _ := p.(*ast.TupleExpr)
-					if t == nil || d.index >= len(t.Elts) {
-						continue patterns
-					}
-					for i, elt := range t.Elts {
-						if i != d.index && !isAny(elt) {
-							continue patterns
-						}
-					}
-					p = t.Elts[d.index]
-					continue
+			for _, part := range place.in {
+				if p != nil {
+					p = part.partOf(p, info)
 				}
-				call, _ := p.(*ast.CallExpr)
-				if known := info.Info.Patterns[p]; call == nil || known == nil || known.Variant != d.variant || d.index >= len(call.Args) {
-					continue patterns
-				}
-				for i, arg := range call.Args {
-					if i != d.index && !isAny(arg) {
-						continue patterns
-					}
-				}
-				p = call.Args[d.index]
+			}
+			if p == nil {
+				continue
 			}
 			known := info.Info.Patterns[p]
 			if known == nil || p.Pos() <= at && at <= p.End() {
 				continue
 			}
-			if call, ok := p.(*ast.CallExpr); !ok || !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return !isAny(arg) }) {
+			if call, ok := p.(*ast.CallExpr); !ok || !slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return !isAnyPattern(arg, info) }) {
 				covered[known.Variant] = true
 			}
 		}
 	}
 	return covered
+}
+
+// fieldItems returns the fields that the pattern for a struct can have at the place, in the
+// text of src from start to end: also those of the structs that are embedded in it, as in a
+// selector, but not through a pointer.
+func (p *proxy) fieldItems(place *patternPlace, src *transpile.Source, info *transpile.Types, start, end int) []any {
+	enc := p.encoding()
+	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
+	after := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
+	colon := ": "
+	if bytes.HasPrefix(bytes.TrimLeft(after, " \t"), []byte(":")) {
+		colon = ""
+	}
+	var items []any
+	seen := make(map[*types.Named]bool)
+	for level := []types.Type{place.fieldsOf}; len(level) > 0; {
+		var next []types.Type
+		for _, t := range level {
+			if named, ok := types.Unalias(t).(*types.Named); ok {
+				if seen[named] {
+					continue
+				}
+				seen[named] = true
+			}
+			s, ok := t.Underlying().(*types.Struct)
+			if !ok {
+				continue
+			}
+			for f := range s.Fields() {
+				if f.Embedded() {
+					next = append(next, f.Type())
+				}
+				// Another one can hide it, and those of other packages can be unexported.
+				if obj, _, _ := types.LookupFieldOrMethod(place.fieldsOf, false, info.Pkg, f.Name()); obj != f || place.has[f.Name()] || f.Name() == "_" {
+					continue
+				}
+				items = append(items, map[string]any{
+					"label":            f.Name(),
+					"kind":             5, // a field
+					"detail":           types.TypeString(f.Type(), (*types.Package).Name),
+					"sortText":         fmt.Sprintf(firstItems+"%05d", len(items)),
+					"insertTextFormat": 1,
+					"textEdit":         textEdit{Range: cursor, NewText: f.Name() + colon},
+				})
+			}
+		}
+		level = next
+	}
+	return items
 }
 
 // addCompletions returns result, that of gopls for a completion request, with
@@ -527,9 +700,10 @@ func addCompletions(result any, items []any) any {
 	if obj != nil {
 		list, _ = obj["items"].([]any)
 	}
-	isKeyword := func(item any, label any) bool {
-		return fmt.Sprint(object(item)["kind"]) == "14" && object(item)["label"] == label
+	is := func(item any, kind string, label any) bool {
+		return fmt.Sprint(object(item)["kind"]) == kind && object(item)["label"] == label
 	}
+	isKeyword := func(item any, label any) bool { return is(item, "14", label) }
 	var before, middle, after []any
 	for _, item := range items {
 		if label := object(item)["label"]; isKeyword(item, label) { // gopls can have it too: "if"
@@ -539,6 +713,11 @@ func addCompletions(result any, items []any) any {
 				}
 				list = slices.Delete(list, i, i+1)
 			}
+		} else if text := fmt.Sprint(label); is(item, "5", label) || strings.HasSuffix(text, "{}") {
+			// A field or a struct in a pattern, which gopls can have for a composite literal.
+			list = slices.DeleteFunc(list, func(other any) bool {
+				return object(other)["label"] == label && (strings.HasSuffix(text, "{}") || is(other, "5", label))
+			})
 		}
 		switch order, _ := object(item)["sortText"].(string); {
 		case strings.HasPrefix(order, lastItems):

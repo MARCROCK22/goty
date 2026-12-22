@@ -72,6 +72,21 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		buf.WriteByte(' ')
 		WriteExpr(buf, x.Type)
 
+	case *ast.ListPattern: // goty:
+		buf.WriteByte('[')
+		writeExprList(buf, x.Elts)
+		buf.WriteByte(']')
+
+	case *ast.RestPattern: // goty:
+		buf.WriteString("...")
+		if x.Name != nil {
+			buf.WriteString(x.Name.Name)
+		}
+		if x.Type != nil {
+			buf.WriteByte(' ')
+			WriteExpr(buf, x.Type)
+		}
+
 	case *ast.IfExpr: // goty:
 		buf.WriteString("if ")
 		WriteExpr(buf, x.Cond)

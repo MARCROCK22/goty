@@ -431,6 +431,28 @@ func (p *printer) patternVar(x *ast.PatternVar) {
 	p.expr(stripParensAlways(x.Type))
 }
 
+// listPattern prints a pattern for a slice, as the elements of a composite literal.
+func (p *printer) listPattern(x *ast.ListPattern) {
+	p.setPos(x.Lbrack)
+	p.print(token.LBRACK)
+	p.exprList(x.Lbrack, x.Elts, 1, commaTerm, x.Rbrack, false)
+	p.setPos(x.Rbrack)
+	p.print(token.RBRACK)
+}
+
+// restPattern prints the "..." of a pattern for a slice.
+func (p *printer) restPattern(x *ast.RestPattern) {
+	p.setPos(x.Dots)
+	p.print(token.ELLIPSIS)
+	if x.Name != nil {
+		p.expr(x.Name)
+	}
+	if x.Type != nil {
+		p.print(blank)
+		p.expr(stripParensAlways(x.Type))
+	}
+}
+
 // arrow is the token "=>", for which go/token has no token.
 type arrow struct{}
 

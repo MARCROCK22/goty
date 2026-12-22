@@ -524,6 +524,98 @@ desc := match v {
 37. [x] **Strings for the functions with a format** (issue #105, PR #106).
 38. [x] **A string as the format of the functions with one** (issue #107, PR #108).
 
+## Phase 6
+
+On 2026-12-22, with v0.7.0 published, the user asked what other languages have that goty could
+take, and chose six of the proposals, after seeing longer examples of each one with its Go. The
+rules of each one are in its issue, and the user agreed to them before the work began. The way
+of working and [when a feature is done](#when-it-is-done) are those of phase 1. Those not
+chosen: a pipe operator `|>`, literals of durations (`250ms`), names in JSON for enums with data,
+and once more `guard ... else`, ranges, generators with `yield` and `goty lint`. The operator `??`
+keeps its name: the user did not want `or`.
+
+### Patterns for slices and structs
+
+```go
+match (method, strings.Split(path, "/")) {
+	("GET", ["orders", id])            => order(id)
+	("GET", ["files", dir, ..., file]) => read(dir, file)
+	_                                  => notFound()
+}
+```
+
+- `[p1, p2]` is a slice of that length, `...` is any number of elements, once and in any place,
+  and `...rest` is a variable with them. Arrays take them too, and one of another length is an
+  error.
+- In a struct, `Order{Status: Status.Paid(total)}`, the fields that are not there can have any
+  value. A pointer to a struct does not take the pattern of the struct, since it can be `nil`.
+- `is` has them too. In the header of an `if`, a struct needs parentheses, as a composite literal
+  does in Go.
+
+### Enums of errors
+
+```go
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Query(sql string, err error)  = $"{sql:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+```
+
+- Each variant has its message, which can use its data, and is an error. `{err:w}` gives it its
+  `Unwrap`.
+- A match on an `error` takes the variants with data of such an enum, and looks for them as
+  `errors.As` does. So does `is`.
+
+### Values as arguments in SQL
+
+```go
+db.QueryContext(ctx, $"select * from orders where customer = {name:?} order by {order:s}")
+```
+
+- `{id:?}` writes `?` in the query, `{id:$}` writes `$1`, and the values are the arguments of the
+  call. In a query, a value without a format is an error unless it is a constant, which breaks
+  code that compiles today and is what avoids an injection.
+
+### Several calls at the same time
+
+```go
+user, orders := go (api.User(ctx, id), api.Orders(ctx, id))? $"loading {id}"
+```
+
+- It waits for all of them and has their results. With a `?`, it returns the first error in the
+  order of the source.
+
+### `use`
+
+```go
+for _, path := range paths {
+	use f := os.Open(path)?
+	// ...
+}
+```
+
+- `use` declares a variable that is closed at the end of its block, however the block ends, and
+  the error of `Close` is that of the function if there was no other. It is a new keyword.
+
+### `@[implements: ...]`
+
+```go
+@[implements: http.ResponseWriter, http.Flusher]
+type recorder struct { ... }
+```
+
+- It is an error if neither the type nor its pointer implements each one of the interfaces.
+
+### Milestones of phase 6
+
+39. [x] **Patterns for slices and structs** (issue #110, PR #116).
+40. [ ] **Enums of errors** (issue #111).
+41. [ ] **Values as arguments in SQL** (issue #112).
+42. [ ] **Several calls at the same time** (issue #113).
+43. [ ] **`use`** (issue #114).
+44. [ ] **`@[implements: ...]`** (issue #115).
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1072,3 +1164,13 @@ desc := match v {
   stays, and that the calls with named arguments in another order did not have the `"%s"`.
 - 2026-12-21: the user chose to publish v0.7.0, with the keywords, phase 5 and what came after it
   (milestones 31 to 38).
+- 2026-12-22: v0.7.0 published. The user asked for ideas from other languages, chose six, and saw
+  longer examples and their rules before the issues #110 to #115 were created: phase 6.
+- 2026-12-22: patterns for slices and structs (milestone 39). A struct pattern needs the names of
+  its fields, and there is none for a struct whose type has no name. The rest of an array has no
+  name, since a slice of an array that cannot be addressed does not exist in Go. Where all the
+  arms of a match are `if` statements that leave the function, the `switch` with only a `default`
+  that went around them is gone, also for the matches that goty had. Two bugs of v0.7.0 came up
+  on the way: a match on several values could use a variable in an arm where its Go did not
+  declare it, and one whose last arm has a guard, after others that have all the values, could be
+  Go without a `return` at its end.

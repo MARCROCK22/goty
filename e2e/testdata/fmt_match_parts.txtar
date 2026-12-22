@@ -1,0 +1,92 @@
+# goty fmt writes the types of the variables in the patterns for slices and structs, keeps the
+# parentheses that a struct after is needs in a header, and leaves a pattern as long as it is.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shop/shop.go --
+package shop
+
+type Order struct {
+	ID    int
+	Items []string
+	Ways  [2]float64
+}
+-- m.gty --
+package m
+
+import "example.com/m/shop"
+
+func f(o shop.Order,args []string) int {
+	return match (o,args) {
+	(shop.Order{ID:1,Items:[ ]},_) => 1
+	(shop.Order{ ID: id, Items: [ first,_ , ... rest ] }, [ ... ]) if len(rest)>id => len(first)
+	( _, [ a,b, ...]) => len(a+b)
+	(shop.Order{Ways: [x, y]}, _) => int(x+y)
+	}
+}
+
+func g(o shop.Order, args []string) {
+	if (o is shop.Order{ID:1}) { println(1) }
+	if (o is shop.Order{ID:1})&&(args is [_]) { println(2) }
+	if (args is ["a", ...]) { println(3) }
+	for (o is shop.Order{Items: [first, ...]}) { println(first) }
+	ok := (o is shop.Order{ID:1})
+	_ = ok
+	match o {
+		shop.Order{
+			ID: 1,
+			Items: [
+				"a",  // the first one
+				...,
+			],
+		} => {}
+		shop.Order{Items: [ _, ],} => {}
+		_ => {}
+	}
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import "example.com/m/shop"
+
+func f(o shop.Order, args []string) int {
+	return match (o, args) {
+		(shop.Order{ID: 1, Items: []}, _) => 1,
+		(shop.Order{ID: id int, Items: [first string, _, ...rest []string]}, [...]) if len(rest) > id => len(first),
+		(_, [a, b string, ...])               => len(a + b),
+		(shop.Order{Ways: [x, y float64]}, _) => int(x + y),
+	}
+}
+
+func g(o shop.Order, args []string) {
+	if (o is shop.Order{ID: 1}) {
+		println(1)
+	}
+	if (o is shop.Order{ID: 1}) && (args is [_]) {
+		println(2)
+	}
+	if args is ["a", ...] {
+		println(3)
+	}
+	for (o is shop.Order{Items: [first string, ...]}) {
+		println(first)
+	}
+	ok := (o is shop.Order{ID: 1})
+	_ = ok
+	match o {
+		shop.Order{
+			ID: 1,
+			Items: [
+				"a", // the first one
+				...,
+			],
+		} => {
+		},
+		shop.Order{Items: [_]} => {},
+		_                      => {},
+	}
+}

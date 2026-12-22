@@ -920,6 +920,12 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 	case *ast.TupleExpr: // goty:
 		p.tupleExpr(x, depth)
 
+	case *ast.ListPattern: // goty:
+		p.listPattern(x)
+
+	case *ast.RestPattern: // goty:
+		p.restPattern(x)
+
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {
 			// don't print parentheses around an already parenthesized expression
@@ -1308,6 +1314,11 @@ func stripParensOf(x ast.Expr, isTypeName func(ast.Expr) bool) ast.Expr {
 			case *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr: // goty: their braces would be hard to tell from the statement's
 				strip = false
 				return false
+			case *ast.IsExpr: // goty: also with type arguments, since the parser needs them
+				if _, ok := x.Pattern.(*ast.CompositeLit); ok {
+					strip = false
+					return false
+				}
 			}
 			// in all other cases, keep inspecting
 			return true

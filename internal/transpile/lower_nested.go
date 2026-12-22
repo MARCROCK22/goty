@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"slices"
+	"strconv"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -109,6 +110,12 @@ type place struct {
 	of    *option    // or nil
 	field string
 	elem  code // the code to read one of the values of a match on several; or nil
+
+	// For a part of the value that is in another place: see addParts.
+	in    *place
+	part  part
+	key   *ast.Ident // the name of the field in a pattern, or nil
+	parts map[part]*place
 }
 
 // A test is a pattern that does not have all the values, and the place of the
@@ -117,6 +124,14 @@ type test struct {
 	ast.Expr
 	known *types.Pattern // nil after an error
 	at    *place
+
+	// If it is that of the length of a slice, how many elements it has, and whether it can
+	// have more.
+	list bool
+	n    int
+	more bool
+
+	other bool // the condition on the length is there already, and has to be another one
 }
 
 func (t test) isVariant() bool { return t.known != nil && t.known.Kind == types.VariantPattern }
@@ -127,6 +142,7 @@ type row struct {
 	tests []test
 	vars  []patternVar
 	never bool // all the patterns of the arm have errors, in an Editor translation
+	wrong bool // some pattern for the parts of a value has an error, in one too
 }
 
 // A patternVar is a variable of a pattern, and the place of its value.
@@ -136,26 +152,28 @@ type patternVar struct {
 }
 
 // add adds to the row the pattern p, for the value at at.
-func (r *row) add(p ast.Expr, known *types.Pattern, at *place) {
+func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	switch {
+	case isParts(p):
+		r.addParts(l, p, known, at)
 	case known == nil:
-		r.tests = append(r.tests, test{p, nil, at})
+		r.tests = append(r.tests, test{Expr: p, at: at})
 	case known.Kind == types.AnyPattern:
 	case known.Kind == types.VarPattern:
 		r.vars = append(r.vars, patternVar{ast.PatternName(p), at})
 	default:
-		r.tests = append(r.tests, test{p, known, at})
+		r.tests = append(r.tests, test{Expr: p, known: known, at: at})
 	}
 }
 
 // in returns the row that is left of r in an option where the value has passed its
 // test number i.
-func (r *row) in(o *option, i int, data []datum) *row {
-	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Clone(r.tests[:i])}
+func (r *row) in(l *lowerer, o *option, i int, data []datum) *row {
+	next := &row{arm: r.arm, wrong: r.wrong, vars: slices.Clone(r.vars), tests: slices.Clone(r.tests[:i])}
 	for j, d := range data {
 		at := o.fields[j]
 		at.typ, at.field = d.typ, d.field
-		next.add(d.Expr, d.known, at)
+		next.add(l, d.Expr, d.known, at)
 	}
 	next.tests = append(next.tests, r.tests[i+1:]...)
 	return next
@@ -170,7 +188,7 @@ func (m *matcher) rows(arms []*matchArm, at *place) []*row {
 	for _, a := range arms {
 		for i, p := range a.Patterns {
 			r := &row{arm: a}
-			r.add(p, a.patterns[i], at)
+			r.add(m.l, p, a.patterns[i], at)
 			rows = append(rows, r)
 		}
 	}
@@ -206,32 +224,57 @@ func newOption(t test) *option {
 	return o
 }
 
-// decide returns the code for the rows.
-func (m *matcher) decide(rows []*row) *decision {
+// decide returns the code for the rows. all tells whether they are all those that the
+// values there can have.
+func (m *matcher) decide(rows []*row, all bool) *decision {
 	// With a pattern that has all the values, the others of its arm make no
 	// difference.
-	all := make(map[*matchArm]*row)
-	for _, r := range rows {
-		if all[r.arm] == nil && len(r.tests) == 0 {
-			all[r.arm] = r
+	rows = slices.Clone(rows)
+	total := make(map[*matchArm]*row)
+	only := func() {
+		for _, r := range rows {
+			if total[r.arm] == nil && len(r.tests) == 0 {
+				total[r.arm] = r
+			}
 		}
+		rows = slices.DeleteFunc(rows, func(r *row) bool { return total[r.arm] != nil && total[r.arm] != r })
 	}
-	rows = slices.DeleteFunc(slices.Clone(rows), func(r *row) bool { return all[r.arm] != nil && all[r.arm] != r })
+	only()
 	if len(rows[0].tests) > 0 {
-		if d := m.decideSwitch(rows); d != nil {
+		if d := m.decideSwitch(rows, all); d != nil {
 			return d
 		}
+	}
+	if last := rows[len(rows)-1]; all && len(last.tests) > 0 && last.arm.Guard == nil && slices.ContainsFunc(rows, (*row).testsList) && !slices.ContainsFunc(rows, (*row).canMiss) {
+		// The other rows have the rest of the values, whatever the length is.
+		rows[len(rows)-1] = &row{arm: last.arm, vars: last.vars}
+		only()
 	}
 	return &decision{arms: rows}
 }
 
+// testsList reports whether the row tests the length of a slice.
+func (r *row) testsList() bool {
+	return slices.ContainsFunc(r.tests, func(t test) bool { return t.list })
+}
+
+// canMiss reports whether there can be values that the type checker does not know of
+// where the row has a test: an enum can have some that are no variant. What needs an if
+// statement has something to do there too, for its variable.
+func (r *row) canMiss() bool {
+	return slices.ContainsFunc(r.tests, func(t test) bool { return t.known == nil || t.needsIf() || t.at.isEnum() })
+}
+
+// isEnum reports whether the value at p can be of an enum.
+func (p *place) isEnum() bool { return p.typ == nil || types.EnumOf(p.typ) != nil }
+
 // decideSwitch returns a switch statement for the rows, or nil if each arm cannot
 // be in only one case of it.
-func (m *matcher) decideSwitch(rows []*row) *decision {
+func (m *matcher) decideSwitch(rows []*row, all bool) *decision {
 	// What the first pattern tests, and better if the others do too.
 	d := &decision{on: rows[0].tests[0].at}
 	for _, t := range rows[0].tests {
-		if !slices.ContainsFunc(rows, func(r *row) bool { return r.test(t.at) < 0 }) {
+		if rows[0].ready(t.at) && !slices.ContainsFunc(rows, func(r *row) bool { return r.test(t.at) < 0 }) {
 			d.on = t.at
 			break
 		}
@@ -254,8 +297,8 @@ func (m *matcher) decideSwitch(rows []*row) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
-		if isErrorPattern(t.known) || t.isType() {
-			return nil // a case would compare the errors, or the interfaces
+		if isErrorPattern(t.known) || t.isType() || t.list {
+			return nil // a case would compare the errors, the interfaces or the slices
 		}
 		k := key{value: "nil"}
 		if t.isVariant() {
@@ -270,13 +313,13 @@ func (m *matcher) decideSwitch(rows []*row) *decision {
 			groups = append(groups, nil)
 			d.options = append(d.options, newOption(t))
 		}
-		groups[group] = append(groups[group], r.in(d.options[group], i, m.l.data(t.Expr, t.known)))
+		groups[group] = append(groups[group], r.in(m.l, d.options[group], i, m.l.data(t.Expr, t.known)))
 	}
 
 	seen := make(map[*matchArm]*option)
 	var merged []*option
 	for i, o := range d.options {
-		o.then = m.decide(groups[i])
+		o.then = m.decide(groups[i], all && rest == nil)
 		if rest != nil && !o.then.isTotal() {
 			return nil
 		}
@@ -299,7 +342,7 @@ func (m *matcher) decideSwitch(rows []*row) *decision {
 		if slices.ContainsFunc(rest, func(r *row) bool { return seen[r.arm] != nil }) {
 			return nil
 		}
-		d.rest = m.decide(rest)
+		d.rest = m.decide(rest, all)
 	}
 	return d
 }
@@ -367,19 +410,22 @@ func isBoolean(t types.Type) bool {
 func (d *decision) uses(o *option) bool {
 	uses := false
 	d.walk(func(d *decision) {
-		uses = uses || d.arms == nil && d.on.of == o || slices.ContainsFunc(d.arms, func(r *row) bool {
-			return slices.ContainsFunc(r.vars, func(v patternVar) bool { return v.at.of == o }) ||
-				slices.ContainsFunc(r.tests, func(t test) bool { return t.at.of == o })
-		})
+		uses = uses || d.arms == nil && d.on.of == o || slices.ContainsFunc(d.arms, func(r *row) bool { return r.uses(o) })
 	})
 	return uses
+}
+
+// uses reports whether the row reads something of o.
+func (r *row) uses(o *option) bool {
+	return slices.ContainsFunc(r.vars, func(v patternVar) bool { return v.at.of == o }) ||
+		slices.ContainsFunc(r.tests, func(t test) bool { return t.at.of == o })
 }
 
 // Writing the code.
 
 // nested writes the code for a match with patterns in others.
 func (m *matcher) nested() {
-	d := m.decide(m.rows(m.arms, &place{typ: m.typ}))
+	d := m.decide(m.rows(m.arms, &place{typ: m.typ}), true)
 	if d.arms != nil {
 		m.sequence()
 		return
@@ -518,6 +564,9 @@ func (m *matcher) then(d *decision) {
 // not go back to the value for each pattern.
 func (m *matcher) at(p *place, pos token.Pos) code {
 	l := m.l
+	if p.in != nil {
+		return m.partCode(p, pos, func() code { return m.at(p.in, pos) })
+	}
 	if p.elem != nil {
 		return m.again(p.elem, pos)
 	}
@@ -567,7 +616,7 @@ func (m *matcher) armIf(rows []*row, last bool) {
 	}
 
 	if !slices.ContainsFunc(rows, func(r *row) bool {
-		return slices.ContainsFunc(r.tests, func(t test) bool { return t.isVariant() || t.isNamedAs() || t.isType() })
+		return slices.ContainsFunc(r.tests, test.needsIf)
 	}) {
 		l.gen("if ", a.Pos())
 		for i, r := range rows {
@@ -600,46 +649,74 @@ func (m *matcher) armIf(rows []*row, last bool) {
 
 // condition writes the condition that a value is the constant of t, or nil, or has
 // its error.
-func (m *matcher) condition(t test) {
+func (m *matcher) condition(t test) { m.l.add(m.testCode(t, false, false)) }
+
+// testCode returns the code for the condition that t is true, or false if not is set. If
+// untyped is set, that condition cannot have the type bool.
+func (m *matcher) testCode(t test, not, untyped bool) code {
 	l := m.l
+	at := l.offset(t.Pos())
 	v := m.at(t.at, t.Pos())
-	if isErrorPattern(t.known) {
-		l.add(m.errorTest(t.Expr, t.known, v, nil))
-		return
+	bang := func(is bool, c code) code {
+		if is {
+			return slices.Concat(gen("!", at), c)
+		}
+		return c
 	}
-	if isBoolean(t.at.typ) && types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor {
+	switch {
+	case t.list:
+		return m.lengthTest(t, v, not)
+	case isErrorPattern(t.known):
+		c := m.errorTest(t.Expr, t.known, v, nil)
+		if untyped {
+			return append(c, gen(" == "+l.builtin(strconv.FormatBool(!not), t.End()), l.offset(t.End()))...)
+		}
+		return bang(not, c)
+	case t.isVariant(): // without data
+		c := l.capture(func() { m.typeCase(t.Expr, t.known) })
+		return slices.Concat(v, gen(equals(not)+"(", at), c, gen("{})", l.offset(t.End())))
+	}
+	if types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor && !untyped {
 		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
-			if !constant.BoolVal(tv.Value) {
-				l.gen("!", t.Pos())
-			}
-			l.add(v)
-			return
+			return bang(constant.BoolVal(tv.Value) == not, v)
 		}
 	}
-	l.add(m.compare(v, t.Expr, t.known))
+	if not {
+		return slices.Concat(v, gen(equals(not), at), m.operand(t.Expr, t.known))
+	}
+	return m.compare(v, t.Expr, t.known)
+}
+
+func equals(not bool) string {
+	if not {
+		return " != "
+	}
+	return " == "
 }
 
 // inside writes if statements for the tests of the row, and in them what then
 // writes for the declaration of its variables. A pattern of a variant, one that
 // errors.As looks for with a variable, and one that takes the values of a type need one
-// each, for their variables.
+// each, for their variables, and what is in a slice comes after the test of its length.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
 	for ; len(r.tests) > 0; depth++ {
 		pos := r.tests[0].Pos()
 		and := "if "
-		if i := slices.IndexFunc(r.tests, test.isVariant); i >= 0 {
+		first := func(is func(test) bool) int {
+			return slices.IndexFunc(r.tests, func(t test) bool { return is(t) && r.ready(t.at) })
+		}
+		if i := first(test.isVariant); i >= 0 {
 			t := r.tests[i]
 			o := newOption(t)
 			value := m.at(t.at, t.Pos())
 			data := l.data(t.Expr, t.known)
 			name := "_"
-			if slices.ContainsFunc(data, func(d datum) bool { return !d.is(types.AnyPattern) }) {
+			if r = r.in(l, o, i, data); r.uses(o) {
 				name = l.newName()
 			}
 			o.name = gen(name, l.offset(t.Pos()))
-			r = r.in(o, i, data)
 			ok := l.okName()
 			l.gen("if "+name+", "+ok+" := ", t.Pos())
 			l.add(value)
@@ -647,21 +724,25 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			m.typeCase(t.Expr, t.known)
 			l.gen("); "+ok, t.Pos())
 			and = " && "
-		} else if i := slices.IndexFunc(r.tests, test.isNamedAs); i >= 0 {
+		} else if i := first(test.isNamedAs); i >= 0 {
 			r = m.asIf(r, i)
 			and = " && "
-		} else if i := slices.IndexFunc(r.tests, test.isType); i >= 0 {
+		} else if i := first(test.isType); i >= 0 {
 			r = m.typeIf(r, i)
 			and = " && "
 		}
 		next := *r
 		next.tests = nil
 		for _, t := range r.tests {
-			if t.isVariant() || t.isNamedAs() || t.isType() {
+			if t.needsIf() {
 				next.tests = append(next.tests, t)
 				continue
 			}
 			l.gen(and, t.Pos())
+			if and != " && " {
+				l.add(m.header)
+				m.header = nil
+			}
 			and = " && "
 			m.condition(t)
 		}

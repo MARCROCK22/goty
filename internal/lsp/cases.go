@@ -46,7 +46,7 @@ func missingCases(e *ast.MatchExpr, stmt bool, src *transpile.Source, info *tran
 	names := &packageNames{file: src.AST, info: info, at: e.Match}
 	var missing []string
 	for _, p := range info.Info.Missing[e] {
-		missing = append(missing, p.Text(names.enum))
+		missing = append(missing, p.Text(names.typeName))
 	}
 	edits, ok := names.edits(src)
 	if !ok || names.hidden {

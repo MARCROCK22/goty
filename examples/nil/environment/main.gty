@@ -35,7 +35,10 @@ func strict() (int, error) {
 
 // first returns the first number among some words.
 func first(words ...string) int {
-	return strconv.Atoi(words[0]) ?? if len(words) > 1 { first(words[1:]...) } else { -1 }
+	return match words {
+		[]                              => -1,
+		[word string, ...rest []string] => strconv.Atoi(word) ?? first(rest...),
+	}
 }
 
 func main() {

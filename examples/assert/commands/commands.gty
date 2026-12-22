@@ -1,4 +1,5 @@
-// Package commands reads the commands of a drawing program. Its tests show assert with is.
+// Package commands reads the commands of a drawing program: a match looks at the words of
+// each one. Its tests show assert with is.
 package commands
 
 import (
@@ -17,27 +18,18 @@ enum Command {
 
 // Parse reads commands such as "move 3 4", "pen red 2" and "undo".
 func Parse(line string) (Command, error) {
-	words := strings.Fields(line)
-	if len(words) == 0 {
-		return nil, errors.New("no command")
+	match strings.Fields(line) {
+		[]                         => { return nil, errors.New("no command") },
+		["move", x, y string]      => { return Command.Move(strconv.Atoi(x)?, strconv.Atoi(y)?), nil },
+		["move", ...args []string] => { return nil, errors.New($"move needs 2 numbers, and not {len(args)}") },
+		["pen"]                    => { return nil, errors.New("pen needs a color") },
+		["pen", color string]      => { return Command.Pen(parseColor(color)?, 1), nil },
+		["pen", color, width string, ...] => {
+			return Command.Pen(parseColor(color)?, strconv.Atoi(width)?), nil
+		},
+		["undo", ...]       => { return Command.Undo, nil },
+		[other string, ...] => { return nil, errors.New($"unknown command {other:q}") },
 	}
-	args := words[1:]
-	switch words[0] {
-	case "move":
-		if len(args) != 2 {
-			return nil, errors.New($"move needs 2 numbers, and not {len(args)}")
-		}
-		return Command.Move(x: strconv.Atoi(args[0])?, y: strconv.Atoi(args[1])?), nil
-	case "pen":
-		if len(args) == 0 {
-			return nil, errors.New("pen needs a color")
-		}
-		var width int = if len(args) > 1 { strconv.Atoi(args[1])? } else { 1 }
-		return Command.Pen(parseColor(args[0])?, width), nil
-	case "undo":
-		return Command.Undo, nil
-	}
-	return nil, errors.New($"unknown command {words[0]:q}")
 }
 
 func parseColor(name string) (Color, error) {

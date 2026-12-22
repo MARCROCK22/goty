@@ -53,8 +53,8 @@ func status(id int, today time.Time) (string, error) {
 func late(ids ...int) (late []int, err error) {
 	for _, id := range ids {
 		// The ? returns the error, and the is looks at the value.
-		if find(id)? is Option.Some(order Order) && order.State is State.Waiting && order.ID < 10 {
-			late = append(late, order.ID)
+		if find(id)? is Option.Some(Order{ID: n int, State: State.Waiting}) && n < 10 {
+			late = append(late, n)
 		}
 	}
 	return late, nil

@@ -12,13 +12,10 @@ const (
 
 // Join joins words as a sentence does.
 func Join(words []string, sep string = ", ", last string = " and ") string {
-	switch n := len(words); n {
-	case 0:
-		return ""
-	case 1:
-		return words[0]
-	default:
-		return strings.Join(words[:n-1], sep) + last + words[n-1]
+	return match words {
+		[]                              => "",
+		[word string]                   => word,
+		[...some []string, word string] => strings.Join(some, sep) + last + word,
 	}
 }
 

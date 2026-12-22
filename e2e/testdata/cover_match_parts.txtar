@@ -1,0 +1,62 @@
+# The profile has the arms of a match whose patterns look at the elements of a slice and the
+# fields of a struct, each one once, and the block of an if whose condition has them.
+goty test -coverprofile=c.out ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- cmd/cmd.gty --
+// Package cmd reads commands.
+package cmd
+
+enum Kind { Add; Remove(all bool) }
+
+type Command struct {
+	Kind Kind
+	Args []string
+}
+
+// Read reads a command.
+func Read(words []string) string {
+	if words is ["help", ...] {
+		return "help"
+	}
+	c := match words {
+		["add", ...args]        => Command{Kind.Add, args},
+		["rm", "-a"]            => Command{Kind.Remove(true), nil},
+		["rm", first, ...]      => Command{Kind.Remove(false), []string{first}},
+		[], [_, ...]            => Command{},
+	}
+	return match c {
+		Command{Kind: Kind.Remove(true)}            => "all",
+		Command{Kind: Kind.Add, Args: [a, b]}       => a + b,
+		Command{Args: [a, ...]} if len(a) > 1       => a,
+		_                                           => "?",
+	}
+}
+-- cmd/cmd_test.gty --
+package cmd
+
+import "testing"
+
+func TestRead(t *testing.T) {
+	assert Read([]string{"add", "a", "b"}) == "ab"
+	assert Read([]string{"add", "long"}) == "long"
+	assert Read([]string{"rm", "-a"}) == "all"
+}
+-- match/stdout --
+^ok  \texample\.com/m/cmd\t.*\tcoverage: 66\.7% of statements$
+-- after/c.out --
+mode: set
+example.com/m/cmd/cmd.gty:13.2,13.28 1 1
+example.com/m/cmd/cmd.gty:14.3,15.1 1 0
+example.com/m/cmd/cmd.gty:16.2,16.19 1 1
+example.com/m/cmd/cmd.gty:17.30,17.53 1 1
+example.com/m/cmd/cmd.gty:18.30,18.61 1 1
+example.com/m/cmd/cmd.gty:19.30,19.74 1 0
+example.com/m/cmd/cmd.gty:20.30,20.39 1 0
+example.com/m/cmd/cmd.gty:22.2,22.17 1 1
+example.com/m/cmd/cmd.gty:23.50,23.55 1 1
+example.com/m/cmd/cmd.gty:24.50,24.55 1 1
+example.com/m/cmd/cmd.gty:25.50,25.51 1 1
+example.com/m/cmd/cmd.gty:26.50,26.53 1 0

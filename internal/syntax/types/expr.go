@@ -1200,6 +1200,10 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 		check.error(e, InvalidSyntaxTree, "several values in parentheses are only for a match")
 		goto Error
 
+	case *ast.ListPattern, *ast.RestPattern, *ast.PatternVar: // goty: only in patterns too
+		check.error(e, InvalidSyntaxTree, "a pattern is only for a match or after is")
+		goto Error
+
 	case *ast.CallExpr:
 		return check.callExpr(x, e)
 

@@ -9,11 +9,11 @@ enum List {
 }
 
 func list(values ...int) List {
-	if len(values) == 0 {
-		return List.End
+	if values is [first int, ...rest []int] {
+		next := list(rest...)
+		return List.Node(first, &next)
 	}
-	next := list(values[1:]...)
-	return List.Node(values[0], &next)
+	return List.End
 }
 
 func (l List) Sum() (total int) {

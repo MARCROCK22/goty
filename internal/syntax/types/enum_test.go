@@ -568,6 +568,8 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match i { 1 => 1; n if n > 2 => 1 }`, `1:5: match is not exhaustive: missing _`},
 		{`i = match l { _ => 1; Level.Debug => 2 }`, `1:23: no value gets to this arm of match; 1:15: 	this pattern has them all`},
 		{`i = match l { Level.Debug => 1; Level.Debug, Level.Info => 2; Level.Debug if c => 1; 1 => 2; _ => 3 }`, `1:33: duplicate pattern Level.Debug in match expression; 1:15: 	previous pattern; 1:63: duplicate pattern Level.Debug in match expression; 1:15: 	previous pattern; 1:86: duplicate pattern 1 in match expression; 1:46: 	previous pattern`},
+		{`i = match i { 1, 1 if c => 1; 1, 2 if c => 2; _ => 3 }`, `1:18: duplicate pattern 1 in match expression; 1:15: 	previous pattern`},
+		{`i = match sh { Shape.Circle, Shape.Circle if c => 1; Shape.Circle => 2; _ => 3 }`, `1:30: duplicate pattern Shape.Circle in match expression; 1:16: 	previous pattern`},
 		{`i = match sh { Shape.Circle => 1; Shape.Circle(r) => int(r); _ => 2 }`, `1:35: duplicate pattern Shape.Circle in match expression; 1:16: 	previous pattern`},
 		{`i = match p { nil => 1; nil => 2; _ => 2 }`, `1:25: duplicate pattern nil in match expression; 1:15: 	previous pattern`},
 		{`i = match l { Nope => 1; _ => 2 }`, `1:15: enum Level has no variant Nope`},

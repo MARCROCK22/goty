@@ -1,0 +1,170 @@
+package syntax_test
+
+import (
+	"testing"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+)
+
+// These tests check the parser and the printer on the patterns for slices and structs.
+
+func TestParseListAndStructPatterns(t *testing.T) {
+	const (
+		parens    = "a pattern cannot be in parentheses"
+		inAnother = "a pattern in another cannot be in parentheses"
+		dots      = "in a pattern, ... is only for the elements of a slice, in brackets"
+		fields    = "a pattern of a struct needs no ...: the fields that are not in it can have any value"
+		header    = "a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})"
+	)
+	for _, tt := range []struct {
+		src  string // an expression
+		want string // the first pattern, as the parser understands it
+		err  string
+	}{
+		// Slices.
+		{src: `match x { [] => 1 }`, want: `list()`},
+		{src: `match x { [a] => 1 }`, want: `list(a)`},
+		{src: `match x { ["add", name,] => 1 }`, want: `list("add", name)`},
+		{src: `match x { [...] => 1 }`, want: `list(rest)`},
+		{src: `match x { [..., a] => 1 }`, want: `list(rest, a)`},
+		{src: `match x { [a, ...rest] => 1 }`, want: `list(a, rest(rest))`},
+		{src: `match x { [a, ...rest []string, b int] if c => 1 }`, want: `list(a, rest(rest []string), var(b int))`},
+		{src: `match x { [a *b] => 1 }`, want: `list(var(a *b))`},
+		{src: `match x { [(a * b), a.b] => 1 }`, want: `list((a * b), a.b)`},
+		{src: `match x { [[], [1, ...]], [_] => 1 }`, want: `list(list(), list(1, rest))`},
+		{src: `match x { [Some(r float64), Some([a b])] => 1 }`, want: `list(Some(var(r float64)), Some(list(var(a b))))`},
+		{src: `match x { [[]int{1}[0], [2]b(c), len([]int{})] => 1 }`, want: `list([]int{…}[0], [2]b(c), len([]int{}))`},
+		{src: "match x {\n[\n1,\n...rest,\n] => 1\n}", want: `list(1, rest(rest))`},
+		{src: "match x { [1,\n2] => 1 }", want: `list(1, 2)`},
+		{src: `match x { Some([a, b]) => 1 }`, want: `Some(list(a, b))`},
+		{src: `match (x, y) { ([], T{a: 1}) => 1 }`, want: `tuple(list(), T{a: 1})`},
+
+		// Structs.
+		{src: `match x { T{} => 1 }`, want: `T{}`},
+		{src: `match x { T{a: 1, b: c} => 1 }`, want: `T{a: 1, b: c}`},
+		{src: `match x { a.T[int]{a: b int} => 1 }`, want: `a.T[int]{a: var(b int)}`},
+		{src: `match x { T{a: b *c, d: e * f, } => 1 }`, want: `T{a: var(b *c), d: var(e *f)}`},
+		{src: `match x { T{a: []} => 1 }`, want: `T{a: list()}`},
+		{src: `match x { T{a: [b, ...], c: U{d: Some(e f)}} if g => 1 }`, want: `T{a: list(b, rest), c: U{d: Some(var(e f))}}`},
+		{src: `match x { Some(T{a: 1}), T{a: 2} => 1 }`, want: `Some(T{a: 1})`},
+		{src: `match x { T{1, b} => 1 }`, want: `T{1, b}`}, // the checker says that it needs names
+		{src: `match x { T{1}.a => 1 }`, want: `T{…}.a`},
+		{src: `match x { unsafe.Sizeof(T{a: 1}) => 1 }`, want: `unsafe.Sizeof(T{a: 1})`},
+		{src: "match x {\nT{\na: 1,\nb: 2,\n} => 1\n}", want: `T{a: 1, b: 2}`},
+
+		// After is.
+		{src: `x is []`, want: `list()`},
+		{src: `x is [a, ...rest] && a > 1`, want: `list(a, rest(rest))`},
+		{src: `x is T{a: [b]} && b`, want: `T{a: list(b)}`},
+		{src: `x is T{}.a`, want: `T{}.a`},
+		{src: `func() { if x is [a] { } }`, want: `list(a)`},
+		{src: `func() { if x is [T{a: 1}] { } }`, want: `list(T{a: 1})`},
+		{src: `func() { if (x is T{a: 1}) { } }`, want: `T{a: 1}`},
+		{src: `func() { if x is a.B { c: for { } } }`, want: `a.B`},
+		{src: `match x is a.B { true => 1, _ => 2 } + 1`, want: `a.B`},
+
+		// Errors.
+		{src: `match x { ([a]) => 1 }`, err: "2:11: " + parens},
+		{src: `match x { (T{a: 1}) => 1 }`, err: "2:11: " + parens},
+		{src: `match x { (T{a: b int}) => 1 }`, err: "2:11: " + parens},
+		{src: `x is ([a])`, err: "2:6: " + parens},
+		{src: `match x { Some(([a])) => 1 }`, err: "2:16: " + inAnother},
+		{src: `match x { [(a, b)] => 1 }`, err: "2:12: " + inAnother},
+		{src: `match x { [(a int)] => 1 }`, err: "2:12: " + inAnother},
+		{src: `match x { [a b c] => 1 }`, err: "2:14: missing ',' in pattern"},
+		{src: `match x { [1 => 1 }`, err: "2:14: expected ']', found '=>'"},
+		{src: `match x { T{a: 1 => 1 }`, err: "2:18: expected '}', found '=>'"},
+		{src: `match x { [a) => 1 }`, err: "2:13: expected ']', found ')'"},
+		{src: `match x { T{a: } => 1 }`, err: "2:16: expected pattern, found '}'"},
+		{src: `match x { T{a: , b: 1} => 1 }`, err: "2:16: expected pattern, found ','"},
+		{src: `match x { Some(a, ...) => 1 }`, err: "2:19: " + dots},
+		{src: `match (x, y) { (a, ...b) => 1 }`, err: "2:20: " + dots},
+		{src: `match x { T{a: 1, ...} => 1 }`, err: "2:19: " + fields},
+		{src: `match x { T{a: ...} => 1 }`, err: "2:16: " + fields},
+		{src: `match x { ... => 1 }`, err: "2:11: expected operand, found '...'"},
+		{src: `match x { []int{1} => 1 }`, err: "2:13: expected '=>', found int"},
+		{src: `func() { if x is T{a: 1} { } }`, err: "2:18: " + header},
+		{src: `func() { for a && x is b.T[int]{} && c { } }`, err: "2:24: " + header},
+		{src: "match x {\n[\n1\n] => 1\n}", err: "4:2: missing ',' before newline in pattern"},
+	} {
+		file := checkParse(t, tt.src, tt.err, true)
+		if file == nil {
+			continue
+		}
+		got := ""
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Arm:
+				if got == "" {
+					got = patternString(n.Patterns[0])
+				}
+			case *ast.IsExpr:
+				if got == "" {
+					got = patternString(n.Pattern)
+				}
+			}
+			return true
+		})
+		if got != tt.want {
+			t.Errorf("%s: the pattern is %s, want %s", tt.src, got, tt.want)
+		}
+	}
+}
+
+// patternString returns p as text, which tells what the parser has seen in it.
+func patternString(p ast.Expr) string {
+	parts := ""
+	for i, part := range ast.PatternParts(p) {
+		if i > 0 {
+			parts += ", "
+		}
+		if lit, ok := p.(*ast.CompositeLit); ok {
+			if kv, ok := lit.Elts[i].(*ast.KeyValueExpr); ok {
+				parts += types.ExprString(kv.Key) + ": "
+			}
+		}
+		parts += patternString(part)
+	}
+	switch p := p.(type) {
+	case *ast.ListPattern:
+		return "list(" + parts + ")"
+	case *ast.TupleExpr:
+		return "tuple(" + parts + ")"
+	case *ast.CompositeLit:
+		return types.ExprString(p.Type) + "{" + parts + "}"
+	case *ast.CallExpr:
+		return types.ExprString(p.Fun) + "(" + parts + ")"
+	case *ast.PatternVar:
+		return "var(" + types.ExprString(p) + ")"
+	case *ast.RestPattern:
+		switch {
+		case p.Type != nil:
+			return "rest(" + p.Name.Name + " " + types.ExprString(p.Type) + ")"
+		case p.Name != nil:
+			return "rest(" + p.Name.Name + ")"
+		}
+		return "rest"
+	}
+	return types.ExprString(p)
+}
+
+func TestFormatListAndStructPatterns(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"x := match s { [ ]=>1,[a,\"b\" ,... ]=>2,[ ... rest,c  int, ]=>3,[...r  []int]=>4 }",
+			"x := match s { [] => 1, [a, \"b\", ...] => 2, [...rest, c int] => 3, [...r []int] => 4 }"},
+		{"x := match s { T{ }=>1,T{a:1,b :[c,d  int], }=>2,a.T[int]{ a : Some( b  int ) }=>3 }",
+			"x := match s { T{} => 1, T{a: 1, b: [c, d int]} => 2, a.T[int]{a: Some(b int)} => 3 }"},
+		{"x := match s {\n[]=>1\n[a, b]=>2\nT{a:b}=>3}", "x := match s {\n\t[]      => 1,\n\t[a, b]  => 2,\n\tT{a: b} => 3,\n}"},
+		{"x := match s {\n\t[\n\t\t1, // one\n\t\t...rest,\n\t] => 1,\n\tT{\n\t\ta:   1, // a\n\t\tbcd: 2,\n\t} => 2,\n}", ""},
+		{"match (x, y) { ([a],T{ }) => 1 }", "match (x, y) { ([a], T{}) => 1 }"},
+		{"if x is [ a,... ]&&a>1 {\n}", "if x is [a, ...] && a > 1 {\n}"},
+		{"if (x is [a]) {\n}", "if x is [a] {\n}"},
+		{"if (x is T{a:1}) {\n}", "if (x is T{a: 1}) {\n}"},
+		{"if (x is T[int]{a: 1} && c) {\n}", ""},
+		{"for ((x is a.T{})) {\n}", "for (x is a.T{}) {\n}"},
+		{"y := x is T{a: 1}", ""},
+	} {
+		checkFormatted(t, tt.src, tt.want)
+	}
+}

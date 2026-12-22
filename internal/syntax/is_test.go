@@ -39,7 +39,7 @@ func TestParseIs(t *testing.T) {
 		{src: `s is`, err: "2:5: expected variant of an enum after is, found newline"},
 		{src: `(s is )`, err: "2:7: expected variant of an enum after is, found ')'"},
 		{src: `s is == 1`, err: "2:6: expected variant of an enum after is, found '=='"},
-		{src: `s is Circle(r`, err: "2:14: missing ',' before newline in argument list"},
+		{src: `s is Circle(r`, err: "2:14: expected ')', found newline"},
 		{src: `func() { if s is { } }`, err: "2:18: expected variant of an enum after is, found '{'"},
 		{src: "s is\nCircle", err: "2:5: expected variant of an enum after is, found newline"},
 		{src: `s is match`, err: "2:6: match is a keyword of goty, so it cannot be a name"},

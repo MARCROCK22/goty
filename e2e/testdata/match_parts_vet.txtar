@@ -1,0 +1,144 @@
+# go vet, which runs before the tests, has nothing to say about the code of the patterns for
+# the parts of a value: a length that two patterns need, or a copy of a struct with a lock.
+goty test -vet=all ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lengths/lengths_test.gty --
+package lengths
+
+import "fmt"
+
+type Order struct {
+	Items []int
+	Subs  [][]int
+}
+
+func quoted(s []byte) bool { return s is ['"', ...] && s is [..., '"'] }
+func guard(s []int) int { return match s { [1, ...] if s is [..., 2] => 1, _ => 0 } }
+func before(s []int) bool { return len(s) >= 1 && s is [1, ...] }
+func after(s []int) bool { return s is [1, ...] && len(s) >= 1 }
+func twice(s []int) bool { return s is [_, ...] && s is [_, ...] }
+func exact(s []int) bool { return s is [1, _] && s is [_, 2] }
+func field(o Order) bool { return (o is Order{Items: [1, ...]}) && (o is Order{Items: [..., 2], Subs: [[_, ...], ...]}) }
+func pair(s, t []int) int { return match (s, t) { ([1, ...], [_, ...]) if s is [..., 2] && t is [..., 3] => 1, _ => 0 } }
+func not(s []int) bool { return (s is [1, ...] && (s is [..., 2])) && !(s is [_, 2]) }
+
+var list = []int{1, 2}
+
+func clear() bool { list = nil; return true }
+
+// The length can be another one, or that of another variable.
+func changed() bool { return list is [1, ...] && clear() && list is [..., 2] }
+func changedByGuard() int { return match list { [1, ...] if clear() && list is [..., 2] => 1, _ => 0 } }
+func hidden(xs [][]int, s []int) bool { return xs is [s, ...] && s is [1, ...] && xs is [_, s] && s is [..., 2] }
+func hiddenByPattern(s []int) int { return match (s, [][]int{{1, 2}}) { ([_, ...], [s]) if s is [1, ...] => 1, _ => 0 } }
+
+func Example() {
+	fmt.Println(quoted([]byte(`"a"`)), quoted([]byte(`"`)), quoted(nil), guard([]int{1, 2}), guard([]int{1}))
+	fmt.Println(before([]int{1}), after([]int{1}), twice([]int{1}), twice(nil), exact([]int{1, 2}), exact([]int{1}))
+	fmt.Println(field(Order{[]int{1, 2}, [][]int{{1}}}), field(Order{[]int{1, 2}, [][]int{{}}}), pair([]int{1, 2}, []int{3}), pair([]int{1, 2}, []int{4}))
+	fmt.Println(not([]int{1, 3, 2}), not([]int{1, 2}), changed(), changedByGuard(), hidden([][]int{{1}, {2}}, nil), hiddenByPattern([]int{5}))
+	list = []int{1, 2}
+	fmt.Println(changedByGuard())
+	// Output:
+	// true true false 1 0
+	// true true true false true false
+	// true false 1 0
+	// true false false 0 true 1
+	// 0
+}
+-- locks/locks_test.gty --
+package locks
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Server struct {
+	mu    sync.Mutex
+	Up    bool
+	N     int
+	Names []string
+}
+
+type Node struct{ V int }
+
+func (s *Server) name() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return match *s {
+		Server{Up: true, N: s}      => $"{s}",
+		Server{Names: [a, ..., b]} => a + b,
+		_                           => "none",
+	}
+}
+
+func (s *Server) up() bool { return *s is Server{Up: true, N: 1} }
+func (s *Server) down() bool { return !(*s is Server{Up: true}) }
+func (s *Server) first() string { return if (*s is Server{Up: false, Names: [s, ...]}) && s != "" { s } else { "?" } }
+
+func ends(list *[]int, pair *[2]int) string {
+	return (match *list { [] => "none", [x] => $"{x}", [x, ..., y] => $"{x} {y}" }) + (match *pair { [1, x] => $" 1 {x}", [x, _] => $" {x}" })
+}
+
+// If the pointer is nil, it is a panic, as for any other *p.
+func try(name string, f func() any) {
+	defer func() { fmt.Println(name, recover() != nil) }()
+	fmt.Println(name, f())
+}
+
+func Example() {
+	a, b := &Server{Up: true, N: 1}, &Server{Names: []string{"x", "y", "z"}}
+	fmt.Println(a.name(), a.up(), a.down(), a.first(), b.name(), b.up(), b.down(), b.first())
+	fmt.Println(ends(&[]int{}, &[2]int{1, 2}), ends(&[]int{3}, &[2]int{3, 4}), ends(&[]int{3, 4, 5}, &[2]int{1, 1}))
+	var s *Server
+	var n *Node
+	var list *[]int
+	try("first", () => s.first())
+	try("up", () => s.up())
+	try("all", () => match *n { Node{} => 1 })
+	try("variable", () => match *s { Server{N: n} => n })
+	try("list", () => match *list { [...] => 1 })
+	try("guard", () => match *n { _ if a.Up => 1, Node{V: 1} => 2, _ => 3 })
+	// Output:
+	// 1 true false ? xz false true x
+	// none 1 2 3 3 3 5 1 1
+	// first true
+	// up true
+	// all true
+	// variable true
+	// list true
+	// guard true
+}
+-- leaves/leaves_test.gty --
+package leaves
+
+import "fmt"
+
+enum Shape { Circle(r int), Rect(w, h int), Empty }
+
+// The return statements are those of the arms, and the others are panics.
+func count(list []Shape) (n int) {
+	for _, s := range list {
+		x := match s {
+			Shape.Circle(a) if a > 1 => { if a > 5 { return 1 }; panic("small") },
+			Shape.Rect(1, _) => { panic("one") },
+			_ => { if s is Shape.Empty { return 2 }; panic("other") },
+		}
+		n += x
+	}
+	return n
+}
+
+func Example() {
+	fmt.Println(count([]Shape{Shape.Circle(6), Shape.Empty, Shape.Circle(7)}))
+	// Output: 4
+}
+-- match/stdout --
+^ok  	example\.com/m/leaves
+^ok  	example\.com/m/lengths
+^ok  	example\.com/m/locks
+^(ok.*\n){3}\z

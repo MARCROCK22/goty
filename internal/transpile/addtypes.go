@@ -99,6 +99,10 @@ func hasUntypedData(p ast.Expr) bool {
 		args = p.Args
 	case *ast.TupleExpr:
 		args = p.Elts
+	case *ast.ListPattern:
+		args = p.Elts
+	case *ast.CompositeLit: // each field says its type
+		return slices.ContainsFunc(ast.PatternParts(p), func(p ast.Expr) bool { return mayBeVar(p) || hasUntypedData(p) })
 	default:
 		return false
 	}
@@ -107,6 +111,11 @@ func hasUntypedData(p ast.Expr) bool {
 		switch arg := arg.(type) {
 		case *ast.PatternVar:
 			typed = true
+		case *ast.RestPattern:
+			if arg.Name != nil && arg.Type == nil {
+				return true
+			}
+			typed = false
 		case *ast.Ident:
 			if !typed && mayBeVar(arg) {
 				return true
@@ -435,35 +444,55 @@ func (l *lowerer) missingVars(a *ast.Arm) []addition {
 	return l.missingData(p, known, a.Pos())
 }
 
-// missingData is missingVars for p, a pattern that can be a variant with data, in
-// the arm at pos.
+// missingData is missingVars for p, a pattern that can have others in it, in the arm at pos.
 func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) []addition {
 	var data []datum
-	if t, ok := p.(*ast.TupleExpr); ok {
-		if known == nil || known.Kind != types.TuplePattern {
+	var all []addition
+	if call, ok := p.(*ast.CallExpr); ok {
+		if data = l.data(p, known); data == nil || len(data) != len(call.Args) {
 			return nil
 		}
-		for _, elt := range t.Elts {
+	} else {
+		if known == nil {
+			return nil
+		}
+		for _, elt := range ast.PatternParts(p) {
 			d := datum{Expr: elt, known: l.types.Info.Patterns[elt]}
-			if id, ok := elt.(*ast.Ident); ok && l.types.Info.Defs[id] != nil {
+			if id := ast.PatternName(elt); id != nil && l.types.Info.Defs[id] != nil {
 				d.typ = l.types.Info.Defs[id].Type()
 			}
 			data = append(data, d)
 		}
-	} else {
-		data = l.data(p, known)
-		if data == nil || len(data) != len(p.(*ast.CallExpr).Args) {
-			return nil
-		}
 	}
-	var all []addition
+	if _, ok := p.(*ast.CompositeLit); ok { // each field says its type
+		for _, d := range data {
+			_, isName := d.Expr.(*ast.Ident)
+			switch {
+			case !d.is(types.VarPattern):
+				all = append(all, l.missingData(d.Expr, d.known, pos)...)
+			case isName && d.typ != nil:
+				if text := l.sourceType(d.typ, pos); text != "" {
+					all = append(all, addition{{at: l.offset(d.End()), text: " " + text}})
+				}
+			}
+		}
+		return all
+	}
 	texts := make([]string, len(data)) // those that are missing
 	typed, complete := false, true
 	for i, d := range slices.Backward(data) {
 		_, hasType := d.Expr.(*ast.PatternVar)
+		rest, isRest := d.Expr.(*ast.RestPattern)
 		switch {
 		case hasType:
 			typed = true
+		case isRest: // its type is not that of the ones before it
+			typed = false
+			if rest.Name != nil && rest.Type == nil && d.typ != nil {
+				if text := l.sourceType(d.typ, pos); text != "" {
+					all = append(all, addition{{at: l.offset(rest.End()), text: " " + text}})
+				}
+			}
 		case d.is(types.AnyPattern):
 		case d.is(types.VarPattern):
 			if typed {
