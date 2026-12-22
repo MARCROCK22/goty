@@ -78,6 +78,7 @@ type varValue struct {
 	conv    ast.Expr // the type to convert it to, or nil
 	pointer bool     // it is what the one there points to
 	text    bool     // the place is that of a text, whose type can be other than string
+	zero    code     // or it is this code, that of a type with an error
 }
 
 // isText reports whether p is a pattern for a text that has values. Any other is a constant.
@@ -102,8 +103,9 @@ func (r *row) addText(l *lowerer, p *ast.StringExpr, known *types.Pattern, at *p
 	for _, e := range ast.PatternParts(p) {
 		if v, ok := e.(*ast.PatternVar); ok && v.Name.Name != "_" && l.readingOf(v) == types.NoReading {
 			start, end := l.offset(v.Type.Pos()), l.offset(v.Type.End())
-			zero := slices.Concat(gen("*"+l.builtin("new", v.Pos())+"(", start), l.expr(v.Type), gen(")", end))
-			r.vars = append(r.vars, patternVar{id: v.Name, at: &place{elem: zero}})
+			// In new(T), gopls would offer values too.
+			zero := slices.Concat(gen(l.builtin("any", v.Pos())+"("+l.builtin("nil", v.Pos())+").(", start), l.expr(v.Type), gen(")", end))
+			r.vars = append(r.vars, patternVar{id: v.Name, at: &place{elem: zero}, as: varValue{zero: zero}})
 		}
 	}
 }
@@ -476,6 +478,36 @@ func (l *lowerer) writesType(v *ast.PatternVar) bool {
 	return v.Name.Name != "_" && l.textConv(v) != nil
 }
 
+// missingTypes writes, for an Editor translation, a place for the types of the variables in the
+// patterns for a text in p that have a blank after their name, as in {id }: somebody is going to
+// write them.
+func (l *lowerer) missingTypes(p ast.Expr) {
+	parts := ast.PatternParts(p)
+	if call, ok := p.(*ast.CallExpr); ok {
+		parts = call.Args
+	}
+	for _, part := range parts {
+		l.missingTypes(part)
+	}
+	if !isText(p) {
+		return
+	}
+	for _, v := range p.(*ast.StringExpr).Values {
+		if at, ok := MissingType(v); ok {
+			l.gen("var _ (", at)
+			l.add(l.rest(&ast.BadExpr{From: at, To: at}))
+			l.gen("); ", at)
+		}
+	}
+}
+
+// MissingType returns where the type of v, a value in a pattern for a text, can go, if there is
+// a blank for it after the name of its variable, and none before.
+func MissingType(v *ast.StringValue) (at token.Pos, ok bool) {
+	id, ok := v.X.(*ast.Ident)
+	return v.Rbrace, ok && v.Rbrace.IsValid() && !v.Colon.IsValid() && id.Pos() == v.Lbrace+1 && id.End() < v.Rbrace
+}
+
 // elseNeeds reports whether what is in the "else" of the statement of the matcher, for which what
 // its header declares is too, needs something else with that name.
 func (m *matcher) elseNeeds(name string) bool {
@@ -515,6 +547,9 @@ func (m *matcher) elseNeeds(name string) bool {
 // valueOf returns the code for the value of the variable v, to write it at pos.
 func (m *matcher) valueOf(v patternVar, pos token.Pos) code {
 	l := m.l
+	if v.as.zero != nil {
+		return v.as.zero // the editor needs to know where its type is
+	}
 	c := m.at
 	if v.as.text && v.as.conv == nil {
 		c = m.textAt

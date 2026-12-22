@@ -197,7 +197,7 @@ func operandEnd(text []byte, off int) int {
 	if tok != token.SEMICOLON && tok != token.EOF {
 		end = min(f.Offset(pos)+len(lit), len(rest))
 	}
-	if n := bytes.IndexAny(rest[end:], " \n,():;[]+-*/"); n > 0 {
+	if n := bytes.IndexAny(rest[end:], " \n,():;[]+-*/"); n > 0 && (end == 0 || rest[end] != '}') { // in a string, the value ends there
 		end += n
 	}
 	return off + end
