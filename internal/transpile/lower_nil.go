@@ -865,7 +865,7 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	}
 	hidden := false // the left would have another meaning in a branch of the right
 	for name := range l.declaredIn(rhs) {
-		hidden = hidden || hasIdent(lhs, name)
+		hidden = hidden || l.needsName(lhs, name)
 	}
 	if hidden {
 		l.comments(end, rhs.Pos())

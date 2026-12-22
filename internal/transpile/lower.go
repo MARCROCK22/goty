@@ -790,7 +790,13 @@ func (l *lowerer) markAs(stack []ast.Node, hoists bool) {
 	}
 	clause := false
 	inType := func() {
-		if e := stack[len(stack)-1].(ast.Expr); len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos() {
+		i := len(stack) - 1
+		for ; i > 0; i-- { // from a "??=" to the if expression that has it in its header
+			if _, ok := stack[i].(ast.Expr); ok {
+				break
+			}
+		}
+		if e, ok := stack[i].(ast.Expr); ok && (len(l.inTypes) == 0 || l.inTypes[len(l.inTypes)-1].End() <= e.Pos()) {
 			l.inTypes = append(l.inTypes, e)
 		}
 	}

@@ -257,7 +257,7 @@ func (m *matcher) textIf(r *row, i int, nested bool) *row {
 		if k > 0 {
 			names = append(names, gen(", ", l.offset(pos))...)
 		}
-		direct = part.needed && m.isDirect(part, r, i, nested)
+		direct = part.needed && m.isDirect(part, r, i)
 		switch {
 		case !part.needed:
 			part.name = gen("_", l.offset(pos))
@@ -274,16 +274,20 @@ func (m *matcher) textIf(r *row, i int, nested bool) *row {
 
 	if step.reading == types.WithUnmarshal {
 		start, end := l.offset(step.typ.Pos()), l.offset(step.typ.End())
-		if direct {
+		if direct && nested {
 			l.gen("var ", pos)
 			l.add(names)
 			l.gen(" ", pos)
 			l.add(l.expr(step.typ))
 			l.gen("; if ", pos)
 		} else {
+			assign := " := "
+			if direct { // the variable cannot be a copy of what is read, which can have a lock
+				assign += "*"
+			}
 			l.gen("if ", pos)
 			l.add(names)
-			l.add(slices.Concat(gen(" := "+l.builtin("new", pos)+"(", start), l.expr(step.typ), gen("); ", end)))
+			l.add(slices.Concat(gen(assign+l.builtin("new", pos)+"(", start), l.expr(step.typ), gen("); ", end)))
 		}
 		l.add(m.unmarshal(m.again(step.gives[0].name, pos), step, t, false))
 		return next
@@ -415,16 +419,18 @@ func (m *matcher) unmarshal(value code, step *textStep, t test, not bool) code {
 
 // isDirect reports whether the variable of a pattern is the one that has the part in the header
 // of the if statement of its step, for the test i of r: its value is that of the part, and the
-// code after it cannot need something else with its name. nested tells whether that statement is
-// in another one.
-func (m *matcher) isDirect(part *textPart, r *row, i int, nested bool) bool {
+// code after it cannot need something else with its name.
+func (m *matcher) isDirect(part *textPart, r *row, i int) bool {
 	l := m.l
-	if part.v == nil || part.v.as.conv != nil || part.v.as.pointer && !nested {
+	if part.v == nil || part.v.as.conv != nil {
 		return false
 	}
 	name := part.v.id.Name
 	if l.codeNeeds(name) || m.elseNeeds(name) {
 		return false
+	}
+	if part.v.as.pointer && hasIdent(m.e.X, name) {
+		return false // its declaration is before what reads the text
 	}
 	has := func(e ast.Expr) bool { return e != nil && hasIdent(e, name) }
 	if slices.ContainsFunc(ast.PatternParts(r.tests[i].Expr), func(e ast.Expr) bool {
@@ -459,9 +465,9 @@ func (m *matcher) inHeaders(r *row) bool {
 	if m.l.mode == Editor || m.l.mode == reference || len(r.tests) != 1 || !r.tests[0].isText() || len(r.vars) > 0 {
 		return false
 	}
-	for i, step := range r.tests[0].text {
+	for _, step := range r.tests[0].text {
 		for _, part := range step.gives {
-			if part.v != nil && !m.isDirect(part, r, 0, i > 0) {
+			if part.v != nil && !m.isDirect(part, r, 0) {
 				return false
 			}
 		}
@@ -525,8 +531,15 @@ func (m *matcher) elseNeeds(name string) bool {
 	if _, isType := l.lookup(name, m.other.Pos()).(*types.TypeName); isType {
 		return true // the translation can write it
 	}
+	if l.defaultsNeed(m.other, name) {
+		return true
+	}
 	needs := false
 	ast.Inspect(m.other, func(n ast.Node) bool {
+		if s, ok := n.(*ast.ReturnStmt); ok && len(s.Results) == 0 { // it returns those with a name
+			result, ok := l.lookup(name, m.other.Pos()).(*types.Var)
+			needs = needs || ok && result.Kind() == types.ResultVar
+		}
 		id, ok := n.(*ast.Ident)
 		if !ok || id.Name != name || needs {
 			return !needs

@@ -139,7 +139,7 @@ func (m *matcher) typeVar() *ast.Ident {
 		}
 	}
 	for _, a := range m.arms {
-		if m.typeArm(a) == nil && hasIdent(a.Arm, id.Name) {
+		if m.typeArm(a) == nil && m.l.needsName(a.Arm, id.Name) {
 			return nil
 		}
 	}

@@ -226,7 +226,7 @@ func (m *matcher) sharedVariable() *ast.Ident {
 		return nil
 	}
 	for _, a := range m.arms {
-		if a.variable == nil && hasIdent(a.Arm, id.Name) {
+		if a.variable == nil && m.l.needsName(a.Arm, id.Name) {
 			return nil
 		}
 	}
@@ -1095,7 +1095,7 @@ func (m *matcher) hides(group []*matchArm) bool {
 		for _, b := range m.bindings(a) {
 			for _, next := range group[i+1:] {
 				own := slices.ContainsFunc(m.bindings(next), func(c binding) bool { return c.id.Name == b.id.Name })
-				if !own && hasIdent(next.Arm, b.id.Name) {
+				if !own && m.l.needsName(next.Arm, b.id.Name) {
 					return true
 				}
 			}

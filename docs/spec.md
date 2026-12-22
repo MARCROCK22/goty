@@ -2505,7 +2505,8 @@ is in its place.
   | the booleans | `strconv.ParseBool`: `true`, `false`, `1`, `0`, `T`... |
   | the strings | they are the text |
 
-  A type whose underlying type is one of those is read in the same way.
+  A type whose underlying type is one of those is read in the same way. The method cannot be the one
+  of a pointer or of an interface that the type has embedded: in a new value it is nil.
 - The parts are found before any of them is read, and they are read from left to right, up to the
   first one that cannot be. So `UnmarshalText` can be called for a text that does not have the
   pattern in the end: it should only change its value.
@@ -2833,7 +2834,8 @@ return "404"
 A step that gives nothing that somebody uses is a condition: `$"#{_}"` is
 `strings.HasPrefix(line, "#")`, `$"{_}.go"` is `strings.HasSuffix`, and `$"{_}: {_}"`, `strings.Contains`. A type
 with `UnmarshalText` has its variable before the `if`: `var at time.Time`, and
-`if at.UnmarshalText([]byte(tmp1)) == nil {`.
+`if at.UnmarshalText([]byte(tmp1)) == nil {`. If it reads the whole text, the variable is in the header:
+`if at := *new(time.Time); at.UnmarshalText([]byte(s)) == nil {`.
 
 In a match on an error, the patterns are calls of `errors.Is` and `errors.As`. The variable
 of each one that `errors.As` looks for is in the header of the `switch`:
@@ -2974,6 +2976,7 @@ Besides those of Go for what is in it:
 | `[]int cannot be read from a text: it is not a string, a number or a boolean, and *[]int has no method UnmarshalText([]byte) error` | `$"{list []int}"` |
 | `Level cannot be read from a text: the enum needs the attribute json, @[json] enum Level` | |
 | `*T cannot be read from a text, but T can` | |
+| `T cannot be read from a text: the method UnmarshalText of *T is that of something embedded that is nil in a new T` | `type T struct{ *time.Time }` |
 | `a pattern of a struct needs no ...: the fields that are not in it can have any value` | `Order{ID: id, ...}` |
 | `in a pattern, ... is only for the elements of a slice, in brackets` | `Option.Some(...)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
