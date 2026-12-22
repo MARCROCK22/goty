@@ -1,0 +1,27 @@
+# A type is not alone in a pattern that is not what is right after is.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- kind.gty --
+package kind
+
+type User struct{ Name string }
+
+func kind(v any, u User) int {
+	_ = u is User{Name: string}
+	return match v {
+		int => 1
+		*User => 2
+		string, (_ bool) => 3
+		_ => 4
+	}
+}
+-- want/stderr --
+# example.com/m
+./kind.gty:6:22: string is a type, and a pattern for its values needs a variable or _ before it: _ string
+./kind.gty:8:3: int is a type, and a pattern for its values needs a variable or _ before it: (_ int)
+./kind.gty:9:3: *User is a type, and a pattern for its values needs a variable or _ before it: (_ *User)
+./kind.gty:10:3: string is a type, and a pattern for its values needs a variable or _ before it: (_ string)

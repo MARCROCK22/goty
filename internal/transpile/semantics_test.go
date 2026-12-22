@@ -1065,7 +1065,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 			"Ee.Tw(ErA, _)", "Ee.Ma(1)", "Ee.Wr(_, Ee.Cl)"}[g.IntN(13)]
 	case 6:
 		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
-		pattern = []string{"(% int)", "(@ string)", "(@ *E)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)"}[g.IntN(7)]
+		pattern = []string{"(% int)", "(@ string)", "(@ *E)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)", "(@ []int)", "(@ interface{ Error() string })"}[g.IntN(9)]
 	case 4:
 		subject = fmt.Sprintf("fl(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Fl.X", "Fl.XY", "Fl.Z"}[g.IntN(3)]
@@ -1103,6 +1103,9 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 			ints = append(ints, v)
 		}
 		pattern = strings.Replace(pattern, "%", v, 1)
+	}
+	if typ, ok := strings.CutPrefix(pattern, "(_ "); ok && g.IntN(2) == 0 { // a type alone
+		pattern = strings.TrimSuffix(typ, ")")
 	}
 	if cond = subject + " is " + pattern; parens {
 		cond = "(" + cond + ")"

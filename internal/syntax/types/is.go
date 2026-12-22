@@ -65,14 +65,18 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	var vals *values
 	if subject.valid && m.several(e.Pattern) {
 		check.errorf(e.Pattern, InvalidPattern, "only one variant can come after is: for others, use another is after ||")
+	} else if T := ast.Unparen(e.Pattern); (isStar(e.Pattern) || check.isType(T)) && !m.isVariant(T) {
+		vals = m.typeAlone(e.Pattern, subject)
 	} else if subject.valid && m.isVariable(e.Pattern, subject) {
 		switch name := e.Pattern.(*ast.Ident); {
+		case name.Name != "_" && subject.asksTypes() && check.lookup(name.Name) == nil: // a type or an error with a mistake in its name
+			check.errorf(name, UndeclaredName, "undefined: %s", name.Name)
 		case name.Name == "_" && subject.isError():
 			check.error(name, InvalidPattern, "an error, or the type that errors.As looks for, must come after is: any value is _")
 		case subject.isError():
-			check.errorf(name, InvalidPattern, "%s is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (%s), or a variable of the type that errors.As looks for, as in (e *T)", name.Name, name.Name)
+			check.errorf(name, InvalidPattern, "%s is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (%s), or the type that errors.As looks for, as in *T or (e *T)", name.Name, name.Name)
 		case subject.isInterface():
-			check.errorf(name, InvalidPattern, "a variable of another type than %s must come after is, as in (%s T): %s is a name for any value", x.typ(), name.Name, name.Name)
+			check.errorf(name, InvalidPattern, "another type than %s must come after is, as in T or (%s T): %s is a name for any value", x.typ(), name.Name, name.Name)
 		case name.Name == "_":
 			check.errorf(name, InvalidPattern, "a variant of %s must come after is: any value is _", x.typ())
 		default:
@@ -104,6 +108,80 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	x.val = nil
 }
 
+// isStar reports whether e is *T. Right after "is", it is always a type, and in any other
+// place it can be the value that a pointer has.
+func isStar(e ast.Expr) bool {
+	_, ok := e.(*ast.StarExpr)
+	return ok
+}
+
+// isType reports whether e, a pattern, is a type, by its syntax or by what its name is.
+func (check *Checker) isType(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType, *ast.StructType:
+		return true
+	case *ast.StarExpr:
+		return check.isType(ast.Unparen(e.X))
+	case *ast.Ident:
+		_, isType := check.lookup(e.Name).(*TypeName)
+		return isType
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			if pkg, ok := check.lookup(id.Name).(*PkgName); ok {
+				_, isType := check.imported(pkg, e.Sel.Name).(*TypeName)
+				return isType
+			}
+		}
+	case *ast.IndexExpr:
+		return check.isType(e.X)
+	case *ast.IndexListExpr:
+		return check.isType(e.X)
+	}
+	return false
+}
+
+// imported returns what name is in the package pkg, or nil.
+func (check *Checker) imported(pkg *PkgName, name string) Object {
+	if !pkg.imported.cgo {
+		return pkg.imported.scope.Lookup(name)
+	}
+	for _, prefix := range cgoPrefixes { // see selector
+		if obj := check.lookup(prefix + name); obj != nil {
+			return obj
+		}
+	}
+	return nil
+}
+
+// isVariant reports whether p is the name of a variant of the value.
+func (m *matcher) isVariant(p ast.Expr) bool {
+	id, ok := p.(*ast.Ident)
+	return ok && m.x.variant(id.Name) != nil
+}
+
+// typeAlone checks p, what is after "is": a type, which the value of x has to have. It is as
+// (_ T).
+func (m *matcher) typeAlone(p ast.Expr, x *subject) *values {
+	check := m.check
+	T := check.varType(ast.Unparen(p)) // also for the packages in it, which are not unused
+	if !x.valid || !isValid(T) {
+		return nil
+	}
+	if !x.asksTypes() {
+		check.errorf(p, InvalidPattern, "a variant of %s must come after is, and %s is a type", x.typ(), ast.Unparen(p))
+		return nil
+	}
+	if _, ok := p.(*ast.ParenExpr); ok {
+		check.errorf(p, InvalidPattern, "a type after is has no parentheses: %s is %s", x.expr, ast.Unparen(p))
+		return nil
+	}
+	if !m.asksType(x, T) {
+		check.errorf(p, InvalidPattern, "%s has type %s, so there is nothing to ask", x.expr, T)
+		return nil
+	}
+	return m.typed(p, nil, T, x)
+}
+
 // noPattern reports that x, the value of e, before "is", has no pattern of the kind that is
 // after it.
 func (check *Checker) noPattern(e ast.Expr, x *operand) {
@@ -130,11 +208,11 @@ func (m *matcher) anyValue(p ast.Expr) {
 	check := m.check
 	m.useVar(p)
 	if m.x.isError() {
-		check.errorf(p, InvalidPattern, "%s takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or a variable of another type, which errors.As looks for, as in (e *T)", p)
+		check.errorf(p, InvalidPattern, "%s takes any value: after is, an error needs a variable or a constant that errors.Is looks for, or another type, which errors.As looks for, as in *T or (e *T)", p)
 		return
 	}
 	if m.x.isInterface() {
-		check.errorf(p, InvalidPattern, "a variable of another type than %s must come after is: %s takes any value", m.x.typ(), p)
+		check.errorf(p, InvalidPattern, "another type than %s must come after is: %s takes any value", m.x.typ(), p)
 		return
 	}
 	check.errorf(p, InvalidPattern, "a variant of %s must come after is: %s takes any value", m.x.typ(), p)
@@ -162,7 +240,7 @@ func (m *matcher) noValue(p ast.Expr) {
 		return
 	}
 	if m.x.isInterface() {
-		m.check.errorf(p, InvalidPattern, "a variable of another type than %s must come after is, as in (x T): to compare with %s, use ==", m.x.typ(), p)
+		m.check.errorf(p, InvalidPattern, "another type than %s must come after is, as in T or (x T): to compare with %s, use ==", m.x.typ(), p)
 		return
 	}
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)

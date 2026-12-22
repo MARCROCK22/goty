@@ -134,6 +134,8 @@ func parts(list []figure, u user) string {
 	return match u { user{name: "a"} => "one", user{name: n} => n }
 }
 
+func kinds(v any) bool { return v is *user || v is []*cache[string, account] || v is int && v is user }
+
 enum failure error {
 	Missing(kind string, id int) = $"no {kind} {id:03d}"
 	Broken(cause error)          = $"broken: {cause:w}" // it wraps

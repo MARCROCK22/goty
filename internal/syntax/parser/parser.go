@@ -77,6 +77,7 @@ type parser struct {
 	valueEnd bool              // goty: see isString
 	defaults bool              // goty: the next parameters can have default values
 	data     bool              // goty: the next parameters are the data of a variant
+	afterIs  bool              // goty: in a type alone after "is"
 	inField  bool              // goty: in the default value of a field
 
 	// nestLev is used to track and limit the recursion depth
@@ -570,7 +571,9 @@ func (p *parser) parseType() ast.Expr {
 	if typ == nil {
 		pos := p.pos
 		p.errorExpected(pos, "type")
-		p.advance(exprEnd)
+		if !p.afterIs { // goty: there, what comes next is not of the type, as the block of an if statement
+			p.advance(exprEnd)
+		}
 		return &ast.BadExpr{From: pos, To: p.pos}
 	}
 

@@ -58,13 +58,18 @@ func isErrorPattern(known *types.Pattern) bool {
 	return known != nil && (known.Kind == types.ErrorPattern || known.Kind == types.ErrorTypePattern || known.Kind == types.ErrorVariantPattern)
 }
 
-// asVar returns the variable with its type of p, a pattern that errors.As looks for.
+// asVar returns the variable with its type of p, a pattern that errors.As looks for or that takes
+// the values of a type. A type alone, after "is", is as one with "_".
 func asVar(p ast.Expr) *ast.PatternVar {
-	if paren, ok := p.(*ast.ParenExpr); ok {
-		p = paren.X
+	switch p := p.(type) {
+	case *ast.PatternVar:
+		return p
+	case *ast.ParenExpr:
+		if v, ok := p.X.(*ast.PatternVar); ok {
+			return v
+		}
 	}
-	v, _ := p.(*ast.PatternVar)
-	return v
+	return &ast.PatternVar{Name: &ast.Ident{NamePos: p.Pos(), Name: "_"}, Type: p}
 }
 
 // isNamedAs reports whether known, the pattern p, is one that errors.As looks for with a
@@ -73,8 +78,7 @@ func isNamedAs(p ast.Expr, known *types.Pattern) bool {
 	if known == nil || known.Kind != types.ErrorTypePattern {
 		return false
 	}
-	v := asVar(p)
-	return v != nil && v.Name.Name != "_"
+	return asVar(p).Name.Name != "_"
 }
 
 func (t test) isNamedAs() bool { return isNamedAs(t.Expr, t.known) }

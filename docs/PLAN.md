@@ -618,6 +618,28 @@ type recorder struct { ... }
 43. [x] **`use`** (issue #114, PR #120).
 44. [x] **`@[implements: ...]`** (issue #115, PR #121).
 
+## Phase 7
+
+After v0.8.0. Each milestone has its issue with its rules, which the user agrees to before the work
+begins, as in phase 6.
+
+### A type alone after `is`
+
+```go
+if v is string || v is []byte { ... }
+if err is *fs.PathError { ... }
+```
+
+- It is short for `v is (_ string)`, which stays: it only asks, and `v` keeps its type. For an error,
+  a type is looked for with `errors.As`, as with a name, and a variable with `errors.Is`.
+- Only after `is`. In any other pattern a type needs a name or `_`, because `user =>` is a variable
+  even if there is a type `user`. There, the name of a type of the language alone, `int =>`, was a
+  variable called `int`, and is now an error.
+
+### Milestones of phase 7
+
+45. [x] **A type alone after `is`** (issue #124, PR #125).
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1245,3 +1267,18 @@ type recorder struct { ... }
   an interface of the list; and that there were no completions in a list without its `]`, or before
   the type is there.
 - 2026-12-22: the user chose to publish v0.8.0, with phase 6 (milestones 39 to 44).
+- 2026-12-22: a type alone after `is` (milestone 45). The pattern in the tree is the type itself, and
+  the type checker says whether a name after `is` is a type or a variable, so `err is io.EOF` and
+  `err is fs.File` have the same syntax. After `[]` or `[n]`, what follows on the line says whether it is a type
+  or a pattern for the elements. `v is (int)` is an error, since with parentheses a name is a
+  variable for `errors.Is`. `goty fmt` leaves `(_ T)` as it is. For the notes of the next version:
+  `int =>` in a `match`, and `Option.Some(string)`, are now errors, which the editor fixes.
+  In the editor, what is not finished after `is` is a type assertion for gopls if the value is of
+  an interface, and so it offers types there and not everything that has a name.
+  The review found that the types of C (`v is C.int`) did not compile, because the package `C`
+  has them with other names; that a package used only in a type after `is` that has another error
+  was also "imported and not used"; that `int =>` had an error more for each use of `int` in its
+  arm; and that the action wrote code that is not goty for a type in parentheses. Also three that
+  were there before: `_ (T)` and `_ [](T)` were not patterns, an `else` after a condition with
+  an error in its pattern left code that gopls could not read, and there was no information for a
+  name right after `:=` with an `is` after it.

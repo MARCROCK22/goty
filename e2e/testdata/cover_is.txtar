@@ -26,6 +26,11 @@ func Count(list []Shape) (n int) {
 	n += if list[0] is Shape.Circle(r) && r > 3 { 10 } else { 20 }; if list[0] is Shape.Empty { n = 0 }
 	return n
 }
+
+func Kind(v any) string {
+	if v is string || v is []int { return "text or list" }
+	return if v is *int { "pointer" } else { "other" }
+}
 -- m_test.gty --
 package m
 
@@ -44,6 +49,9 @@ func Test(t *testing.T) {
 	}
 	if got := Count([]Shape{Shape.Circle(2), Shape.Circle(5), Shape.Empty}); got != 22 {
 		t.Errorf("got %d", got)
+	}
+	if Kind([]int{}) != "text or list" || Kind(1) != "other" {
+		t.Error("the kinds are wrong")
 	}
 }
 -- match/stdout --
@@ -68,3 +76,8 @@ example.com/m/m.gty:18.60,18.64 1 1
 example.com/m/m.gty:18.66,18.92 1 1
 example.com/m/m.gty:18.94,18.101 1 0
 example.com/m/m.gty:19.2,19.10 1 1
+example.com/m/m.gty:23.2,23.31 1 1
+example.com/m/m.gty:23.33,23.56 1 1
+example.com/m/m.gty:24.2,24.22 1 1
+example.com/m/m.gty:24.24,24.35 1 0
+example.com/m/m.gty:24.43,24.52 1 1

@@ -146,6 +146,19 @@ func (p *proxy) ownActions(m message) {
 				})
 			}
 		}
+		for _, raw := range params.Context.Diagnostics {
+			var diag diagnostic
+			if json.Unmarshal(raw, &diag) != nil {
+				continue
+			}
+			if advice := needsName(diag); advice != "" {
+				edits := nameType(src.Src, src.File.Offset(pos(diag.Range.Start)), src.File.Offset(pos(diag.Range.End)), advice)
+				possible = append(possible, ownAction{
+					map[string]any{"title": "Write " + advice, "kind": casesKind, "diagnostics": []json.RawMessage{raw}, "isPreferred": true},
+					func(*transpile.Types) []offsetEdit { return edits },
+				})
+			}
+		}
 		if lit := literalAt(src.AST, start); lit != nil {
 			add("Add the required fields", "InvalidStructLit", lit.Pos(), func(t *transpile.Types) []offsetEdit { return missingFields(lit, src, t) })
 		}
@@ -205,6 +218,42 @@ func (p *proxy) ownActions(m message) {
 		})
 		actions <- list
 	}()
+}
+
+// needsName returns the pattern that the message of diag says to write, if it is about a type
+// without a variable or "_" before it, or "".
+func needsName(diag diagnostic) string {
+	const text = "is a type, and a pattern for its values needs a variable or _ before it: "
+	if _, advice, ok := strings.Cut(diag.Message, text); ok && diag.Code == "InvalidPattern" {
+		return advice
+	}
+	return ""
+}
+
+// nameType returns the edits that make advice, (_ T) or _ T, of the type T, which is in src from
+// start to end and can be in parentheses, which go away.
+func nameType(src []byte, start, end int, advice string) []offsetEdit {
+	if start >= end || end > len(src) {
+		return nil
+	}
+	from, to := start, end
+	for src[from] == '(' && src[to-1] == ')' && to-from > 2 {
+		inner := bytes.TrimSpace(src[from+1 : to-1])
+		from += 1 + bytes.Index(src[from+1:to-1], inner)
+		to = from + len(inner)
+		if from == to {
+			return nil
+		}
+	}
+	before, after := "_ ", ""
+	if strings.HasPrefix(advice, "(") {
+		before, after = "(_ ", ")"
+	}
+	edits := []offsetEdit{{start, from, before}}
+	if after != "" || to < end {
+		edits = append(edits, offsetEdit{to, end, after})
+	}
+	return edits
 }
 
 // withTypes calls f with the types of src, the source of d, when they are known,

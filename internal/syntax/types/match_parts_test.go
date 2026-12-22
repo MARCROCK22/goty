@@ -143,7 +143,7 @@ func TestListPatterns(t *testing.T) {
 		{`i = match arr { [1, ...] => 1 }`, missing + `_`},
 		{`i = match arr { [..., 1] => 1 }`, missing + `_`},
 		{`i = match (bs, c) { ([], _) => 1, ([true, ...], true) => 2, (_, false) => 3 }`, missing + `([false, ...], true)`},
-		{`i = match a { ([]int) => 1, _ => 2 }`, `1:15: ([]int) (type) is not an expression`},
+		{`i = match a { ([]int) => 1, _ => 2 }`, `1:15: []int is a type, and a pattern for its values needs a variable or _ before it: (_ []int)`},
 
 		// Patterns that others have.
 		{`i = match ss { [...] => 1, [] => 2 }`, `1:28: no value gets to this arm of match; 1:16: 	this pattern has them all`},
@@ -264,7 +264,7 @@ func TestPartsAfterIs(t *testing.T) {
 		{`c = arr is Level.Low`, `1:5: arr is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]`},
 		{`c = cu is (x string)`, `1:5: cu is a struct: after is, it needs a pattern with some of its fields, as in Customer{Name: name}`},
 		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
-		{`c = a is [1]`, `1:10: a pattern in brackets is for a slice or an array, but a has type any: to know whether it has another type, use a variable of that one, as in (v []T)`},
+		{`c = a is [1]`, `1:10: a pattern in brackets is for a slice or an array, but a has type any: to know whether it has another type, write that one, as in []T or (v []T)`},
 		{`c = o.Status is Status.Paid{Total: 1}`, `1:17: Status.Paid is a variant of an enum, whose data are in parentheses: Status.Paid(total)`},
 		{`if ss is [x] { }`, `1:11: declared and not used: x`},
 	})

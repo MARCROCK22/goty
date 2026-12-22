@@ -41,6 +41,9 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 	// with missing underlying types. This also gives better error messages in some cases
 	// (see go.dev/issue/65344).
 	_, gotType := obj.(*TypeName)
+	if v, ok := obj.(*Var); ok && v.isType { // goty: a pattern has the error
+		return
+	}
 	if !gotType && wantType {
 		check.errorf(e, NotAType, "%s (%s) is not a type", obj.Name(), objectKind(obj))
 

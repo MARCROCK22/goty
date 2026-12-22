@@ -232,7 +232,7 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	start, ok1 := shift(t.text.offset(r.Start, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	end, ok2 := shift(t.text.offset(r.End, enc), t.head, t.tail, len(t.text.text), len(t.src))
 	a, b, exact := t.m.OutRange(start, end)
-	if start == end && (atNameEnd(t.src, start) || atValue(t.src, start)) {
+	if start == end && (atNameEnd(t.src, start) || atValue(t.src, start) && (start == len(t.src) || !isNameByte(t.src[start]))) {
 		// What comes next in the translation can be something else.
 		if _, after, ok := t.m.OutRange(start-1, start); ok {
 			a, b, exact = after, after, true

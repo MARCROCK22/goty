@@ -251,7 +251,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 
 	case *ast.Ident:
 		if m.isVariable(p, x) {
-			return m.variable(p, p, x.varType(), x.valid)
+			return m.nameAlone(p, x, x.varType(), x.valid)
 		}
 		if v := x.variant(p.Name); v != nil {
 			m.needsEnum(p, v)
@@ -677,7 +677,7 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 			said[i] = m.check.varType(v.Type)
 			if !m.asksType(xs[i], said[i]) {
 				m.types(v.Type, said[i], args[first:i+1], typs[first:i+1])
-			} else if j := slices.IndexFunc(args[first:i], func(e ast.Expr) bool { return e.(*ast.Ident).Name != "_" }); j >= 0 {
+			} else if j := slices.IndexFunc(args[first:i], func(e ast.Expr) bool { return !m.needsNoType(e.(*ast.Ident)) }); j >= 0 {
 				name := args[first+j].(*ast.Ident).Name
 				if xs[i].isError() {
 					m.check.errorf(args[first+j], InvalidPattern, "%s cannot have the type of %s: errors.As looks for %s only in %s; say a type for %s", name, v.Name.Name, said[i], v.Name.Name, name)
@@ -702,12 +702,18 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 				list[i] = m.variable(arg, v.Name, typs[i], xs[i].valid)
 			}
 		} else if m.isVariable(arg, xs[i]) {
-			list[i] = m.variable(arg, arg.(*ast.Ident), typs[i], xs[i].valid && !wrong[i])
+			list[i] = m.nameAlone(arg.(*ast.Ident), xs[i], typs[i], xs[i].valid && !wrong[i])
 		} else {
 			list[i] = m.pattern(arg, xs[i])
 		}
 	}
 	return list
+}
+
+// needsNoType reports whether id, a name before others with a type, does not have that type: it
+// is "_", or an error of its own.
+func (m *matcher) needsNoType(id *ast.Ident) bool {
+	return id.Name == "_" || m.check.isPredeclaredType(id)
 }
 
 // types checks the type T, which the pattern e says for vars, which must be the ones
@@ -719,8 +725,8 @@ func (m *matcher) types(e ast.Expr, T Type, vars []ast.Expr, typs []Type) {
 	}
 	wrong := false
 	for i, typ := range typs {
-		if id, ok := vars[i].(*ast.Ident); ok && id.Name == "_" {
-			continue // it needs none
+		if id, ok := vars[i].(*ast.Ident); ok && m.needsNoType(id) {
+			continue
 		}
 		if isValid(typ) && !Identical(T, typ) && !wrong {
 			check.errorf(e, MismatchedTypes, "%s has type %s, not %s", ast.PatternName(vars[i]), typ, T)
@@ -730,6 +736,52 @@ func (m *matcher) types(e ast.Expr, T Type, vars []ast.Expr, typs []Type) {
 			typs[i] = T
 		}
 	}
+}
+
+// nameAlone is variable for the pattern id, a name without its type, for x. If it is the name of a
+// predeclared type, it looks like the pattern for the values of that type, and it is an error.
+func (m *matcher) nameAlone(id *ast.Ident, x *subject, typ Type, valid bool) *values {
+	if x.valid && m.check.isPredeclaredType(id) {
+		m.needsName(id, x)
+		m.wrongVariable(id)
+		return nil
+	}
+	return m.variable(id, id, typ, valid)
+}
+
+// wrongVariable declares id, a name that cannot be that of a variable of the pattern, as one
+// that has an error, so that what uses it, as a value or as a type, has no other.
+func (m *matcher) wrongVariable(id *ast.Ident) {
+	check := m.check
+	if check.scope.Lookup(id.Name) != nil {
+		return // it is twice in the pattern
+	}
+	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, Typ[Invalid])
+	v.isType = true
+	check.usedVars[v] = true
+	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+}
+
+// isPredeclaredType reports whether id is the name of a type of the language, as int, if
+// nothing hides it. It still is after wrongVariable.
+func (check *Checker) isPredeclaredType(id *ast.Ident) bool {
+	switch obj := check.lookup(id.Name).(type) {
+	case *TypeName:
+		return obj == Universe.Lookup(id.Name)
+	case *Var:
+		return obj.isType
+	}
+	return false
+}
+
+// needsName reports that p, a pattern for x, is a type without the name of a variable.
+func (m *matcher) needsName(p ast.Expr, x *subject) {
+	typ := ExprString(ast.Unparen(p))
+	advice := "_ " + typ
+	if x == m.x { // and not a part of it
+		advice = "(" + advice + ")"
+	}
+	m.check.errorf(p, InvalidPattern, "%s is a type, and a pattern for its values needs a variable or _ before it: %s", typ, advice)
 }
 
 // variable checks the pattern p, the variable id, which can be "_", with the
@@ -779,7 +831,7 @@ func (m *matcher) asksType(x *subject, T Type) bool {
 }
 
 // typed checks the pattern p for x, an interface: the variable id, which can be "_", of
-// another type T, which takes the values of x of that type.
+// another type T, which takes the values of x of that type. id is nil if p is only the type.
 func (m *matcher) typed(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
 	if x.isError() {
 		return m.errorType(p, id, T, x)
@@ -799,9 +851,12 @@ func (m *matcher) typed(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
 }
 
 // typedVar declares id, the variable of type T of a pattern that takes the values of that
-// type, if it is not "_". If valid is not set, there is an error in the pattern.
+// type, if there is one and it is not "_". If valid is not set, there is an error in the pattern.
 func (m *matcher) typedVar(id *ast.Ident, T Type, valid bool) {
 	check := m.check
+	if id == nil {
+		return
+	}
 	if id.Name == "_" {
 		check.recordDef(id, nil)
 		return
@@ -889,6 +944,12 @@ func (check *Checker) variableOf(p ast.Expr) *Var {
 // errors.Is looks for.
 func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
+	if T := ast.Unparen(p); x.valid && check.isType(T) {
+		if isValid(check.varType(T)) {
+			m.needsName(p, x)
+		}
+		return nil
+	}
 	var v operand
 	check.expr(nil, &v, p)
 	if !v.isValid() || !isValid(v.typ()) || !x.valid {

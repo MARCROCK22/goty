@@ -1,0 +1,113 @@
+# A type alone after is asks whether the value has it, and gives it no name.
+goty run ./cmd
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shape/shape.gty --
+package shape
+
+type Shape interface{ Area() float64 }
+
+type Circle struct{ R float64 }
+
+type Square struct{ Side float64 }
+
+func (c *Circle) Area() float64 { return 3 * c.R * c.R }
+
+func (s Square) Area() float64 { return s.Side * s.Side }
+
+// A TimeoutError is something that took too long.
+type TimeoutError struct{ After int }
+
+func (e TimeoutError) Error() string { return $"timeout after {e.After}" }
+
+// IsRound is at the beginning of the package.
+var IsRound = Shape(&Circle{1}) is *Circle
+-- cmd/main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"slices"
+
+	"example.com/m/shape"
+)
+
+type User struct{ Name string }
+
+func kind(v any) string {
+	return if v is *User { "user" } else if v is []any { "list" } else if v is map[string]any { "object" } else if v is fmt.Stringer { "has a String" } else { "other" }
+}
+
+func want(v any) error {
+	if !(v is string) {
+		return errors.New($"want a string, not {v:T}")
+	}
+	return nil
+}
+
+func file(err error) string {
+	if err is *fs.PathError { return "a file failed" }
+	if err is io.EOF { return "the end" }
+	return "no"
+}
+
+func only[T any](values []any) bool {
+	return !slices.ContainsFunc(values, v => !(v is T))
+}
+
+func main() {
+	n := 0
+	var v any = "a"
+	if v is string && v != "" { n++ }
+	if (v is func()) || v is [3]int || v is chan int && v is struct{ a int } { n++ }
+	for v is string { v = 1 }
+	switch { case v is int: n += 10 }
+	ok := v is int == true
+	_, err := os.Open("/nope")
+	fmt.Println(kind(&User{}), kind([]any{}), kind(map[string]any{}), kind(1), want(1), want("a"), n, ok)
+	fmt.Println(file(err), file(io.EOF), file(nil), only[int]([]any{1, 2}), only[int]([]any{1, "a"}))
+	shapes()
+}
+
+enum Option[T any] { Some(value T), None }
+
+func shapes() {
+	var s shape.Shape = shape.Square{Side: 2}
+	big := s is shape.Square && s.Area() > 3
+	round := s is *shape.Circle || shape.IsRound
+	fmt.Println(big, round, !(s is *shape.Circle))
+
+	err := fmt.Errorf("loading: %w", shape.TimeoutError{After: 3})
+	wrapped := err is shape.TimeoutError || err is interface{ Timeout() bool }
+	fmt.Println(wrapped, err is *shape.TimeoutError)
+
+	var v any = Option.Some(1)
+	fmt.Println(v is Option[int], v is Option[string], v is shape.Shape, v is error)
+
+	// The value is evaluated once, and only if it is needed.
+	calls := 0
+	next := () any => { calls++; return calls }
+	if next() is string || next() is int && next() is int { calls *= 10 }
+	fmt.Println(calls, false && next() is int, calls)
+
+	describe := (v any) => if v is int { "int" } else if v is []int || v is [2]int { "ints" } else { "?" }
+	fmt.Println(describe(1), describe([]int{}), describe([2]int{}), describe(nil))
+
+	// It only asks: with a name, the value has the type.
+	if v is (n Option[int]) && n is Option.Some(x) { fmt.Println(x) }
+}
+-- want/stdout --
+user list object other want a string, not int <nil> 11 true
+a file failed the end no true false
+true true true
+true false
+true false false false
+30 false 30
+int ints ints ?
+1

@@ -23,6 +23,8 @@ func a(s Shape,o Option[Shape], f func() (Option[int], error)) (bool, error) {
 	r > 1 &&
 	o is Option.Some(_), nil
 }
+
+func b(v any) bool { return (v is  *Shape)||v is [ ]int||v is (_  string)|| !( v is map[ string ]any ) }
 -- want/stdout --
 m.gty
 -- after/m.gty --
@@ -50,3 +52,5 @@ func a(s Shape, o Option[Shape], f func() (Option[int], error)) (bool, error) {
 		r > 1 &&
 		o is Option.Some(_), nil
 }
+
+func b(v any) bool { return (v is *Shape) || v is []int || v is (_ string) || !(v is map[string]any) }

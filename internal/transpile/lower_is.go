@@ -49,7 +49,7 @@ import (
 // errors.As without a variable; or several of them, for the parts of a value that needs no
 // variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
-	known := l.needTypes().Patterns[e.Pattern]
+	known := l.afterIs(e)
 	if isParts(e.Pattern) {
 		n := l.onlyConditions(e)
 		return n == 1 || n > 1 && !l.apart(e)
@@ -295,7 +295,7 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 		return l.partsComparison(e, x, op)
 	}
 	m, _ := l.isMatcher(e)
-	known := l.types.Info.Patterns[e.Pattern]
+	known := l.afterIs(e)
 	if isErrorPattern(known) {
 		c := m.errorTest(e.Pattern, known, x, nil)
 		if known.Kind == types.ErrorVariantPattern && l.mode == Editor && !l.canonical { // with the name of the enum
@@ -333,11 +333,41 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	return slices.Concat(x, l.source(e.X.End(), e.Is), gen(op.String(), l.offset(e.Is)), l.source(e.Is+token.Pos(len("is")), e.Pattern.Pos()), y)
 }
 
+// afterIs returns what the type checker says of the pattern of e, or nil if it has an error.
+// But in an Editor translation, one for the value of an interface that can be a type that
+// somebody is writing is as a type, for gopls to offer them there.
+func (l *lowerer) afterIs(e *ast.IsExpr) *types.Pattern {
+	info := l.needTypes()
+	if known := info.Patterns[e.Pattern]; known != nil || l.mode != Editor {
+		return known
+	}
+	t := info.TypeOf(e.X)
+	if t == nil || !types.IsInterface(t) || isTypeParam(t) || types.EnumOf(t) != nil {
+		return nil
+	}
+	isError := types.IsErrorType(t) // a name can be that of a variable too
+	isType := false
+	switch p := e.Pattern.(type) {
+	case *ast.StarExpr, *ast.ArrayType, *ast.MapType, *ast.ChanType:
+		isType = true
+	case *ast.BadExpr:
+		isType = !isError && p.Pos() == p.End()
+	case *ast.Ident:
+		isType = !isError && info.Uses[p] == nil
+	case *ast.SelectorExpr:
+		isType = !isError && info.Uses[p.Sel] == nil
+	}
+	if !isType {
+		return nil
+	}
+	return &types.Pattern{Kind: types.TypePattern}
+}
+
 // isMatcher returns what writes the code for e, whose left operand it has not
 // evaluated, and what its pattern needs.
 func (l *lowerer) isMatcher(e *ast.IsExpr) (*matcher, *row) {
 	info := l.needTypes()
-	known := info.Patterns[e.Pattern]
+	known := l.afterIs(e)
 	if known == nil {
 		l.fail(e.Pattern)
 	}
@@ -470,7 +500,11 @@ func (l *lowerer) isOne(steps []step) bool {
 	}
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern)
-		if _, r := l.isMatcher(e); levels > 0 && !r.beginsWithIf() {
+		_, r := l.isMatcher(e)
+		if len(r.tests) == 0 { // an error: with nothing to ask, there is no if statement
+			return false
+		}
+		if levels > 0 && !r.beginsWithIf() {
 			levels++ // the length of a slice is in one before
 		}
 	}

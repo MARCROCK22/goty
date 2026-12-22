@@ -77,6 +77,10 @@ func conditions(err error) {
 	}
 	found := err is (_ *fs.PathError)
 	fmt.Println(found)
+	if err is *fs.PathError || err is interface{ Timeout() bool } {
+		fmt.Println("a path, or a timeout")
+	}
+	fmt.Println(!(err is *fs.PathError))
 }
 
 func data(r Result) string {

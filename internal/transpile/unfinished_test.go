@@ -295,3 +295,31 @@ func TestInvalidPatternTypes(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidIs checks that the translation for the editor of a condition with an error after "is" is
+// still Go, with and without an "else": the error can leave it with nothing to ask.
+func TestInvalidIs(t *testing.T) {
+	for _, cond := range []string{
+		"e is (_ int)", "e is (x int)", "e is int", "e is _", "e is x", "e is E", "e is *E", "e is [...]", "e is ",
+		"v is [...]", "v is [x]", "v is any", "v is (_ any)", "v is (int)", "v is _", "v is x", "v is Nope", "v is *Nope", "v is ", "v is []", "v is [3]", "v is *", "v is []*", "v is **", "v is chan", "v is map[string]", "v is *[]", "v is (_ )",
+		"n is int", "n is _", "n is x", "n is (_ int)", "n is *int", "s is [...]", "s is int", "s is [...x]", "p is P{}", "(p is P{})", "(p is P{A: x})", "p is int",
+		"err is _", "err is error", "err is int", "err is nope", "err is *nope", "err is ",
+	} {
+		for _, code := range []string{
+			"if %s { n = 1 }", "if %s { n = 1 } else { n = 2 }", "if %s && c { n = 1 } else { n = 2 }", "if c && %s { n = 1 } else if %s { n = 2 } else { n = 3 }",
+			"n = if %s { 1 } else { 2 }", "n = if c && %s && c { 1 } else { 2 }", "for %s { n = 1 }", "for %s && c { n = 1 }", "c = %s || c", "c = !(%s) == c",
+			"n = match n { 1 if %s => 1, _ => 2 }", "switch { case %s: n = 1; case c, %s: n = 2 }",
+		} {
+			code = strings.ReplaceAll(code, "%s", cond)
+			src := "package p\n\nenum E { A, B(x int) }\n\ntype P struct{ A int }\n\nfunc f(v any, e E, n int, s []int, p P, err error, c bool) {\n\t" + code + "\n}\n"
+			res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+			if res == nil {
+				t.Errorf("%s: no translation: %v", code, err)
+				continue
+			}
+			if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
+				t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))
+			}
+		}
+	}
+}

@@ -1,0 +1,78 @@
+// Types checks the types of what encoding/json decodes into an any, and of an error, where
+// only the answer matters and not the value.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+enum Kind int { Text, Number, Flag, List, Object }
+
+// Has tells whether v is what encoding/json gives for a value of the kind.
+func (k Kind) Has(v any) bool {
+	return match k {
+		Kind.Text   => v is string,
+		Kind.Number => v is float64,
+		Kind.Flag   => v is bool,
+		Kind.List   => v is []any,
+		Kind.Object => v is map[string]any,
+	}
+}
+
+var ErrNoFields = errors.New("there are no fields")
+
+var user = map[string]Kind{"name": Kind.Text, "age": Kind.Number, "langs": Kind.List, "boss": Kind.Object}
+
+// check returns an error if text is not an object with the fields of a user.
+func check(text string) error {
+	var fields map[string]any
+	json.Unmarshal([]byte(text), &fields)?
+	if len(fields) == 0 {
+		return ErrNoFields
+	}
+	var wrong []string
+	for _, name := range slices.Sorted(maps.Keys(user)) {
+		v, ok := fields[name]
+		if ok && v != nil && !user[name].Has(v) {
+			wrong = append(wrong, $"{name} is not a {user[name]}")
+		}
+	}
+	return if wrong != nil { errors.New(strings.Join(wrong, ", ")) } else { nil }
+}
+
+// simple tells whether v has no other values in it.
+func simple(v any) bool { return !(v is []any || v is map[string]any) }
+
+func main() {
+	for _, text := range []string{
+		`{"name": "Ada", "age": 36, "langs": ["en"], "boss": null}`,
+		`{"name": "Ada", "age": "36", "langs": "en"}`,
+		`{"name": "Ada"`,
+		`["Ada"]`,
+		`{}`,
+	} {
+		err := check(text)
+		// A type is for errors.As, and a variable for errors.Is.
+		if err is *json.SyntaxError || err is *json.UnmarshalTypeError {
+			fmt.Println("this is not a JSON object:", err)
+		} else if err is ErrNoFields {
+			fmt.Println("nothing to check")
+		} else {
+			fmt.Println("checked:", err)
+		}
+	}
+	fmt.Println(simple("Ada"), simple(nil), simple([]any{1}))
+}
+
+// Output:
+// checked: <nil>
+// checked: age is not a Number, langs is not a List
+// this is not a JSON object: unexpected end of JSON input
+// this is not a JSON object: json: cannot unmarshal array into Go value of type map[string]interface {}
+// nothing to check
+// true true false
