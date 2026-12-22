@@ -443,6 +443,8 @@ func (l *lowerer) canChange(e ast.Expr) bool {
 			})
 		case *ast.TryExpr:
 			found = found || !l.isNilSafe(n)
+		case *ast.GoForExpr: // its body is as a function that is called
+			found = true
 		case *ast.UnaryExpr:
 			found = found || n.Op == token.ARROW
 		}

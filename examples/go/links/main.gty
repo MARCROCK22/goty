@@ -1,0 +1,114 @@
+// Links looks for the links of a site that go nowhere. It asks for a few pages at a time, however
+// many there are, and the links of those are the next ones.
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync/atomic"
+	"time"
+)
+
+// A Site takes a while to answer, more for some pages than for others, and knows how many it is
+// asked for at the same time.
+type Site struct {
+	Pages   map[string][]string // the links of each one
+	Moved   map[string]string
+	now     atomic.Int32
+	Crowded atomic.Bool
+}
+
+enum SiteError error {
+	NotFound(path string)  = $"{path} does not exist"
+	Moved(path, to string) = $"{path} is now {to}"
+}
+
+func (s *Site) Links(ctx context.Context, path string) ([]string, error) {
+	if s.now.Add(1) > 3 {
+		s.Crowded.Store(true)
+	}
+	defer s.now.Add(-1)
+	select {
+	case <-time.After(time.Duration(len(path)) * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if to, ok := s.Moved[path]; ok {
+		return nil, SiteError.Moved(path, to)
+	}
+	links, ok := s.Pages[path]
+	return links, if ok { nil } else { SiteError.NotFound(path) }
+}
+
+enum Result { Good(links []string); Wrong(problem string) }
+
+// Check returns the problems of the pages that one can get to from the first one.
+func Check(ctx context.Context, site *Site) ([]string, error) {
+	var problems []string
+	seen := map[string]bool{"/": true}
+	for paths := []string{"/"}; len(paths) > 0; {
+		results := go(3) for _, path := range paths {
+			links, err := site.Links(ctx, path)
+			if err is SiteError { // the others go on
+				return Result.Wrong(err.Error())
+			}
+			if err != nil { // and with this one, no other begins
+				return err
+			}
+			return Result.Good(links)
+		}? $"after {len(seen)} pages"
+
+		paths = nil
+		for _, r := range results { // in the order of paths, whichever came before
+			match r {
+				Result.Wrong(problem string) => { problems = append(problems, problem) },
+				Result.Good(links []string) => {
+					for _, link := range links {
+						if !(link in seen) {
+							seen[link] = true
+							paths = append(paths, link)
+						}
+					}
+				},
+			}
+		}
+	}
+	return problems, nil
+}
+
+func main() {
+	site := &Site{
+		Pages: map[string][]string{
+			"/":             {"/docs", "/blog", "/about", "/download", "/old"},
+			"/docs":         {"/", "/docs/install", "/docs/api"},
+			"/docs/api":     {"/docs", "/docs/v1"},
+			"/docs/install": nil,
+			"/blog":         {"/blog/1", "/blog/2", "/blog/3"},
+			"/blog/1":       {"/blog/2"},
+			"/blog/2":       {"/about", "/team"},
+			"/about":        {"/", "/team"},
+			"/download":     {"/docs/install"},
+		},
+		Moved: map[string]string{"/old": "/blog/1"},
+	}
+	problems, err := Check(context.Background(), site)
+	fmt.Println(err)
+	for _, p := range problems {
+		fmt.Println("-", p)
+	}
+	fmt.Println("more than three at a time:", site.Crowded.Load())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+	_, err = Check(ctx, site)
+	fmt.Println(err is context.DeadlineExceeded)
+}
+
+// Output:
+// <nil>
+// - /old is now /blog/1
+// - /blog/3 does not exist
+// - /team does not exist
+// - /docs/v1 does not exist
+// more than three at a time: false
+// true

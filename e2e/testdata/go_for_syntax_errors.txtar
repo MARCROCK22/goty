@@ -1,0 +1,31 @@
+# go for is only for a loop with range, with its own variables and one limit.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f(xs []int) {
+	go for i := 0; i < 3; i++ { f(xs) }
+	go for { f(xs) }
+	go for x in xs { f(xs) }
+	go() for range xs { f(xs) }
+	go(1, 2) for range xs { f(xs) }
+	var x int
+	go for _, x = range xs { f(xs) }
+	go for a, b, c := range xs { f(xs) }
+	go for range xs
+}
+-- want/stderr --
+# example.com/m
+./m.gty:4:5: syntax error: go for is only for a loop with range: go for i, x := range list { … }
+./m.gty:5:5: syntax error: go for is only for a loop with range: go for i, x := range list { … }
+./m.gty:6:11: syntax error: expected range clause (to loop over values, use go for _, x := range)
+./m.gty:7:5: syntax error: missing limit in go () for: how many elements can run at the same time
+./m.gty:8:6: syntax error: expected ')' after the limit of go for, found ','
+./m.gty:10:14: syntax error: each element of go for has its own variables: declare them with :=
+./m.gty:11:15: syntax error: expected at most 2 variables
+./m.gty:12:17: syntax error: expected '{' after the range of go for, found newline

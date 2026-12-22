@@ -77,6 +77,20 @@ goty's own syntax, so far:
 	user, orders := go (api.User(ctx, id), api.Orders(ctx, id))? $"loading {id}"
   ```
 
+- **`go for` for all the elements of a list at the same time**, or only so many of them, with their
+  values in the order of the list. A `?` in the body ends its element, and the one after it returns the
+  first error. To change a variable from out of the body, which would be a data race, does not
+  compile:
+
+  ```go
+	users := go for _, id := range ids { api.User(ctx, id) }?
+	thumbs := go(8) for i, url := range urls { // 8 at the same time at most
+		use body := http.Get(url)?.Body
+		img, _ := image.Decode(body)? $"decoding {url}"
+		return resize(img, $"{i:04d}.png")
+	}? $"{len(urls)} thumbnails"
+  ```
+
 - **`?.` and `??` for what can be missing**: `user?.Address?.City` is `""` if `user` or its
   address is nil, instead of a panic, and `a ?? b` is `b` if there is nothing in `a`: a nil,
   a key that is not in a map, or a call that returns an error, or a false after its value.
@@ -395,7 +409,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `?.`, `??`, `??=`, enums, `match`, `is`, `in`,
+`?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `go for`, `?.`, `??`, `??=`, enums, `match`, `is`, `in`,
 `assert`, lambdas, calls of functions with default values and literals of structs that have
 them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its

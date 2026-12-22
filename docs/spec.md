@@ -987,6 +987,229 @@ stops in its goroutine.
 In the editor, `go` has the color of a keyword, everything works in the calls as in any other,
 and the variables have the types of the results. Completion offers `go` where a value goes.
 
+## `go for`: all the elements of a list at the same time
+
+```go
+func thumbnails(ctx context.Context, store *Store, urls []string) ([]Thumb, error) {
+	thumbs := go(8) for i, url := range urls {
+		use body := store.Get(ctx, url)?
+		img := decode(body)? $"decoding {url}"
+		name := $"{i:04d}.png"
+		store.Put(ctx, name, img)?
+		return Thumb{URL: url, Name: name, Width: img.Width}
+	}? $"{len(urls)} thumbnails"
+	return thumbs, nil
+}
+
+users := go for _, id := range ids { api.User(ctx, id) }?
+
+go(4) for _, service := range services { service.Ping(ctx) }?
+```
+
+[`go (...)`](#go--several-calls-at-the-same-time) is for a number of calls that is known. `go for`
+does the same for each element of a list: it runs the body for all of them at the same time, each
+one in its goroutine, waits for all, and has their values in the order of the list. `go(8) for`
+runs 8 at the same time at most.
+
+### Syntax
+
+```ebnf
+Expression = /* those of Go */ | GoForExpr .
+GoForExpr  = "go" [ "(" Expression ")" ] "for" [ Identifier [ "," Identifier ] ":=" ] "range" Expression Body .
+Body       = "{" Expression "}" | Block .
+```
+
+- It is only for a loop with `range`, and its variables are always new ones, with `:=`. The list
+  can be all that `range` takes: a slice, an array, a string, a map, an integer, a channel or an
+  iterator.
+- It is an operand, so it can be wherever Go takes a value, and a `?` for the whole goes after the
+  `}`. It can also be a statement.
+- The `for` is in the line of the `go`. What is between the `for` and the `{` is as in a loop of
+  Go: a composite literal there needs parentheses.
+- In Go, `go for` and `go (8) for` are errors, so no code changes its meaning.
+
+`goty fmt` writes it as the loop that it is, with the limit next to `go`. A body in one line stays
+in one line.
+
+### The body
+
+The body is as a function that each element calls:
+
+- If it is an expression alone, that is the value of the element. If it is a call with a value and
+  an error, they are those of the element. If the call has none, neither has the element.
+- Otherwise it is a block, and `return v` gives the value. All the values have the same type, as
+  in a [lambda](#lambdas), and each way through the block ends in a `return` if some have a
+  value.
+- A [`?`](#-return-the-error) in the body returns the error from the element, and not from the function
+  around. `return err`, with an `err` of the type `error`, does the same, as `return v, err` does with
+  both.
+- `continue` ends an element that has no value, as `return` alone does. `break` is an error, since
+  the others are running, and so is a `break`, a `continue` or a `goto` to a label from out of the
+  body.
+- `defer`, [`errdefer`](#errdefer-undo-after-an-error) and
+  [`use`](#use-close-a-value-at-the-end-of-its-block) are for the element: what they do comes when it
+  ends.
+- To give a value to a variable from out of the body, or to a field of one, is an error, since all
+  the elements would do it at the same time. Those of the loop and those that the body declares are
+  of the element. What the compiler does not see is as in any goroutine: `list[i] = v` is right
+  if each element has its `i`, and a map or what a pointer points to needs a mutex.
+- An `if` or a `match` that begins a block is a statement, as everywhere else. A `match` that is
+  the whole body has the value of its arms if something uses that of the loop. An `if` needs a
+  `return`: `{ return if n > 0 { n } else { -n } }`.
+
+### Type and value
+
+- If the elements have a value of type `T`, that of the whole is a `[]T` with one for each element,
+  in the order of the list, and not in that of time. For a map, that is the order of this run of the
+  loop. For an empty list it is an empty slice, and not nil.
+- If the body can give an error, the whole has one too, after the slice: `users, err := go for ...`.
+  It is the first one in the order of the list, so that it is always the same with the same
+  errors, and nil if there are none. The slice has the value that each element gives, also with its
+  error: that of `return v, err` is `v`, and that of a `?` or of `return err` is zero, as those of the
+  elements that did not start.
+- With a `?` after the `}`, the value is only the slice, and the function returns the error. If
+  the loop is a statement whose body has a `?`, returns an error or has a `use` that can give one, it
+  needs that `?`, or the error would be lost. As in Go, the error of a call that is the whole body,
+  `{ check(id) }`, can be left without looking at it.
+- If the elements have neither a value nor an error, the loop is a statement.
+
+### When each element runs
+
+- What is after `range` and the limit are evaluated once, first the limit. A limit that is a
+  constant below 1 is an error, and any other one below 1 counts as 1. As the size of a channel, it
+  has to fit in an `int`.
+- Without a limit, all the elements of a list start. With one, each element waits for its turn,
+  in the order of the list, and after one ends with an error no other starts. So does the loop
+  with a channel or an iterator, with a limit or without it, but it only sees that when it has the
+  next value.
+- It always waits for all that have started, also after an error. What stops those is a `context`,
+  if they look at it: the errors that they give then are as any other, and one of them can be the first
+  in the order of the list.
+- All that comes after the loop sees what the elements did.
+- A panic in the body ends the program, as in any goroutine: a `recover` in the function around
+  does not see it. In the same way, a `t.Fatal` or an
+  [`assert`](#assert-what-has-to-be-true-in-a-test) in the body only ends its element, whose value
+  is zero: the test fails, but goes on.
+- An iterator runs in the function around, as in any loop. If it panics, nothing waits for the elements
+  that have started.
+
+### Translation
+
+A `sync.WaitGroup` waits for the elements, whose values and errors are in slices, and a channel has
+a place for each one that can be running. The example at the beginning becomes:
+
+```go
+func thumbnails(ctx context.Context, store *Store, urls []string) ([]Thumb, error) {
+	var (
+		thumbs = make([]Thumb, len(urls))
+		errs   = make([]error, len(urls))
+		limit  = make(chan struct{}, 8)
+		failed atomic.Bool
+		wg     sync.WaitGroup
+	)
+	for i, url := range urls {
+		limit <- struct{}{}
+		if failed.Load() {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			thumbs[i], errs[i] = func() (_ Thumb, err error) {
+				body, err := store.Get(ctx, url)
+				if err != nil {
+					return Thumb{}, err
+				}
+				defer func() { err = cmp.Or(err, body.Close()) }()
+				img, err := decode(body)
+				if err != nil {
+					return Thumb{}, fmt.Errorf("decoding %v: %w", url, err)
+				}
+				name := fmt.Sprintf("%04d.png", i)
+				if err := store.Put(ctx, name, img); err != nil {
+					return Thumb{}, err
+				}
+				return Thumb{URL: url, Name: name, Width: img.Width}, nil
+			}()
+			if errs[i] != nil {
+				failed.Store(true)
+			}
+		})
+	}
+	wg.Wait()
+	if err := cmp.Or(errs...); err != nil {
+		return nil, fmt.Errorf("%v thumbnails: %w", len(urls), err)
+	}
+	return thumbs, nil
+}
+
+users := go for _, id := range ids { api.User(ctx, id) }?
+
+// is
+
+var (
+	users = make([]*User, len(ids))
+	errs  = make([]error, len(ids))
+	wg    sync.WaitGroup
+)
+for i, id := range ids {
+	wg.Go(func() { users[i], errs[i] = api.User(ctx, id) })
+}
+wg.Wait()
+if err := cmp.Or(errs...); err != nil {
+	return nil, err
+}
+```
+
+- What the loop does not need is not there: without a limit there is no channel, and without errors
+  neither `errs` nor `failed`.
+- A channel or an iterator has no length that is known, so the slices grow, and a `sync.Mutex`
+  locks them.
+- `errs`, `limit`, `failed`, `mu`, `next` and `wg` are other names if the file has them, or if there
+  are several loops in the function.
+- If the `go.mod` or the `//go:build` of the file has a Go before 1.22, whose loops have the same
+  variables for all the elements, each element has a copy of them, and a loop finds the first error in
+  place of `cmp.Or`. Before Go 1.25 there are `go` statements with `wg.Add(1)` and `defer wg.Done()`,
+  and before 1.19 an `int32` in place of the `atomic.Bool`.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `go for is only for a loop with range: go for i, x := range list { … }` | `go for i := 0; i < n; i++ { ... }`, or without anything. |
+| `each element of go for has its own variables: declare them with :=` | `go for _, x = range list { ... }`. |
+| `missing limit in go () for: how many elements can run at the same time` | |
+| `the limit of go for must be at least 1, and is 0: no element could run` | A constant. |
+| `the limit of go for is how many elements can run at the same time, an integer, and not x` | |
+| `cannot assign to total in the body of go for: total is not of the element, and all of them would do it at the same time` | `go for _, x := range list { total += x }`. Return the values, and add them after the loop. |
+| `break cannot end a go for, whose elements are all running: return an error for no other one to start` | |
+| `the error would be lost: put a ? after the body of go for, or give its error to a variable` | A statement `go for ... { f()? }`. |
+| `cannot use ? on a go for whose body never gives an error` | |
+| `missing return` | Some ways through the body return a value, and others end without one. |
+| `the element has no value here, and others have one: return it` | A `continue`, or a `return` alone, in a body with values. |
+| `the body of go for returns values of different types: T and U` | As in a lambda. |
+| `x is an error, and others give a value of type T: return it after a value, or convert it to error` | `return &NotFound{}` alone, whose type is not `error`: write `return zero, &NotFound{}`. |
+| `each element of go for has one value, or one and an error, and not 3` | |
+| `the value of an element of go for cannot be an error, which is that of the element` | `return err, nil`. |
+| `an if that begins a statement has no value: write return if … for the value of the element` | `x := go for ... { if a { 1 } else { 2 } }`. |
+| `cannot use errdefer in the body of a go for that never gives an error` | |
+| `the left of ?? cannot be go for: put its value in a variable` | |
+| `assignment mismatch: 1 variable but go for … gives 2 values` | As for a call: the body can fail, so there is an error too. |
+| `cannot name the type of the values of this go for, T: ...; give them one that you can name` | The slice needs a type, and it has names that the file cannot write. |
+
+### Coverage
+
+With `-cover`, the body is a block, or several, as that of any other loop, also if it is an
+expression alone. What a `?` does with an error is a block with one statement.
+
+### Debugger and editor
+
+A step over `go for` does the whole loop. A breakpoint in the body stops in the goroutine of an
+element, with the variables of the loop and those that the body declares, and the steps from there
+are in that element.
+
+In the editor, completion offers `for` after `go`, and everything in the body has its information.
+"Convert to ?" is also for the errors that the body returns.
+
 ## `?.`, `??` and `??=`: values that can be missing
 
 ```go
@@ -1628,7 +1851,7 @@ Separator    = "," | ";" | newline .
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
 - The [attributes](#attributes) of an enum are in the line before it, after its comment, and
-  those of a variant in its line. Both are written as [those of a field](#syntax-8).
+  those of a variant in its line. Both are written as [those of a field](#syntax-9).
 
 ### Enums without data
 
@@ -3081,7 +3304,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
   In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
-  [`??`](#syntax-5) goes before a comparison.
+  [`??`](#syntax-6) goes before a comparison.
 - `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
   is an error, `is is a keyword of goty, so it cannot be a name`.
 - The variant, or the type, begins on the line of `is`.
@@ -3241,7 +3464,7 @@ if name, value, ok := strings.Cut(header, ": "); ok && strings.EqualFold(name, "
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-11):
+[patterns of `match`](#errors-12):
 
 | Error | When |
 |---|---|
@@ -3308,7 +3531,7 @@ InExpr = Expression "in" Expression .
 
 - `in` has the precedence of a comparison: `a + b in xs && c` is `((a + b) in xs) && c`, and
   `!x in xs` is `(!x) in xs`, so what somebody wants to write is `!(x in xs)`. In the same way,
-  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-5) goes before a comparison.
+  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-6) goes before a comparison.
 - A list in brackets, as `x in [1, 2]` in other languages, is not a value of Go, and it is an
   error: the slice is `x in []int{1, 2}`.
 - `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`

@@ -280,6 +280,8 @@ func TestIfExprErrors(t *testing.T) {
 		{`(if c { i } else { j }) = 1`, `1:1: cannot assign to (if c { i } else { j }) (neither addressable nor a map index expression)`},
 		{`if c { i } else { j }`, `1:8: i (variable of type int) is not used; 1:19: j (variable of type int) is not used`},
 		{`(if c { i } else { j })`, `1:1: (if c { i } else { j }) (value of type int) is not used`},
+		{`() => i`, `1:1: () => i (value of type func() int) is not used`},
+		{`(if c { () => 1 } else { () => 2 })`, `1:1: (if c { () => 1 } else { () => 2 }) (value of type func() int) is not used`},
 		{`_ = if c { takesAny() } else { 1 }`, `1:12: takesAny() (no value) used as value`},
 		{`_ = if c { int } else { 1 }`, `1:12: int (type) is not an expression`},
 		{`_ = if v := i; c { 1 } else { 2 }`, `1:8: declared and not used: v`},
@@ -467,6 +469,7 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 		Closings:    make(map[*ast.UseStmt]*types.Closing),
 		Converted:   make(map[*ast.Ident]bool),
 		Terminating: make(map[ast.Node]bool),
+		GoFors:      make(map[*ast.GoForExpr]*types.GoFor),
 
 		Implementations: make(map[ast.Expr]types.Type),
 	}

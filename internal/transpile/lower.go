@@ -93,6 +93,7 @@ type lowerer struct {
 	gotos     map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts    map[*ast.LabeledStmt]string // the names for those labels
 	breaks    map[*ast.BranchStmt]string  // the labels for break statements that a match is around
+	ends      map[*ast.BranchStmt]bool    // the continue statements that end an element: see endsElement
 	labels    map[ast.Stmt]string         // the names of the labels to add to statements
 	pending   map[token.Pos]code          // the labels to write before the keywords at those places
 	methods   map[*ast.FuncDecl]*types.EnumMethod
@@ -141,7 +142,8 @@ type lowerer struct {
 	errName  string    // the name for errors in the declaration; empty if it has none yet
 	errTaken bool      // it cannot be err
 	errs     int       // the number of other names for errors made in the declaration
-	groups   int       // the number of names for a sync.WaitGroup made in the declaration
+	// How many names with each of these prefixes the declaration has: see numbered.
+	numbers map[string]int
 
 	problems []*lowerError // in an Editor translation, which goes on after them
 }
@@ -158,7 +160,8 @@ type function struct {
 	isNamed bool   // it has that name in the source
 	pointer string // a variable with its address, for where another one hides it; or empty
 
-	region *region // if it is a function literal for the statements of a block: see useBlock
+	region *region      // if it is a function literal for the statements of a block: see useBlock
+	each   *types.GoFor // if it is that of an element of a loop for all at the same time: see goFor
 }
 
 // lower returns the pieces of the translation.
@@ -188,6 +191,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		gotos:     make(map[*ast.BranchStmt]string),
 		starts:    make(map[*ast.LabeledStmt]string),
 		breaks:    make(map[*ast.BranchStmt]string),
+		ends:      make(map[*ast.BranchStmt]bool),
 		labels:    make(map[ast.Stmt]string),
 		pending:   make(map[token.Pos]code),
 		methods:   make(map[*ast.FuncDecl]*types.EnumMethod),
@@ -501,6 +505,11 @@ func (l *lowerer) inspect() {
 			}
 		case *ast.RangeStmt:
 			declareExprs(n.Tok, n.Key, n.Value)
+		case *ast.GoForExpr:
+			declareExprs(n.Tok, n.Key, n.Value)
+			l.needTypes()
+			l.several[n] = takesSeveral(stack)
+			l.mark(stack)
 		case *ast.FuncDecl:
 			if n.Recv == nil {
 				declare(n.Name)
@@ -522,6 +531,9 @@ func (l *lowerer) inspect() {
 				funcs[len(funcs)-1].others[n.Label.Name] = true
 			} else if n.Tok == token.BREAK {
 				l.labelBreak(stack)
+			} else if endsElement(stack) {
+				l.ends[n] = true
+				l.changeAll(stack)
 			}
 		case *ast.LabeledStmt:
 			// A label stays at the loop it is for. If there are also goto
@@ -579,10 +591,8 @@ func (l *lowerer) inspect() {
 				funcs = append(funcs, &jumps{map[string]bool{}, map[string]bool{}})
 			}
 		case *ast.ReturnStmt:
-			if body := l.innermostBody(stack); body != nil && l.blocks[body] {
-				for _, n := range stack {
-					l.changes[n] = true
-				}
+			if body := l.innermostBody(stack); body != nil && l.blocks[body] || inElement(stack) {
+				l.changeAll(stack)
 			}
 		case *ast.MatchExpr:
 			l.needTypes()
@@ -765,6 +775,13 @@ func (l *lowerer) addElse(cond ast.Expr, other ast.Node) {
 		if is, ok := e.(*ast.IsExpr); ok {
 			l.elses[is] = other
 		}
+	}
+}
+
+// changeAll records that the nodes of stack change.
+func (l *lowerer) changeAll(stack []ast.Node) {
+	for _, n := range stack {
+		l.changes[n] = true
 	}
 }
 
@@ -963,7 +980,7 @@ func (l *lowerer) problem(err *lowerError) {
 // Declarations.
 
 func (l *lowerer) decl(d ast.Decl) {
-	l.temps, l.groups = 0, 0
+	l.temps, l.numbers = 0, nil
 	l.errs, l.errName, l.errTaken = 0, "", l.mentionsErr(d) || l.isGlobal("err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:
@@ -1101,6 +1118,13 @@ func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
 	if fn.pointer != "" {
 		l.gen(" "+fn.pointer+" := &"+fn.failure+"; ", body.Lbrace+1)
 	}
+	l.testsAtStart(body)
+	l.blockEnd(body)
+}
+
+// testsAtStart writes, at the beginning of body, that of a function, the variables with another
+// name for what makes the test fail, where another variable hides it.
+func (l *lowerer) testsAtStart(body *ast.BlockStmt) {
 	for _, t := range l.hiddenTests[body] {
 		value := t.Name()
 		if l.needsPointer(t) {
@@ -1108,5 +1132,4 @@ func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
 		}
 		l.gen(" "+l.testNames[t]+" := "+value+"; ", body.Lbrace+1)
 	}
-	l.blockEnd(body)
 }

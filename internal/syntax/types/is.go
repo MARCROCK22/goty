@@ -34,6 +34,20 @@ func (check *Checker) closeScopes(around *Scope, end token.Pos) {
 	check.scope = around
 }
 
+// scopeBefore returns a new scope in around for post, the last statement in the header of a loop whose
+// condition has opened others. They go on up to the end of the body, but without post, which is in the
+// middle. So its own scope is the first one, which is what Innermost finds.
+func scopeBefore(around *Scope, post ast.Stmt) *Scope {
+	s := NewScope(around, post.Pos(), post.End(), "post")
+	list := around.children
+	copy(list[1:], list[:len(list)-1])
+	list[0] = s
+	for i, child := range list {
+		child.number = i + 1
+	}
+	return s
+}
+
 // declaresVars reports whether e can open a scope that goes on after it.
 func declaresVars(e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {

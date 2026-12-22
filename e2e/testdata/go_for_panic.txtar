@@ -1,0 +1,37 @@
+# The lines of a panic in the body are those of the source. A recover of the function around does not
+# see it, as in any goroutine.
+goty run main.gty
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+type list []int
+
+func (l list) at(i int) int {
+	return l[i]
+}
+
+func first(l list) []int {
+	defer func() { recover() }()
+	return go for i := range 1 {
+		n := i
+		n++
+		return l.at(
+			n)
+	}
+}
+
+func main() {
+	first(nil)
+}
+-- match/stderr --
+^panic: runtime error: index out of range \[1\] with length 0
+^main\.list\.at\(
+^\t\$WORK/main\.gty:6
+^main\.first\.func\d+.*\(
+^\t\$WORK/main\.gty:14
+^sync\.\(\*WaitGroup\)\.Go\.func1\(

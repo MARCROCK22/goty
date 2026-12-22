@@ -1,0 +1,251 @@
+# go for runs its body for all the elements at the same time, waits for all of them, and has their
+# values in the order of the list. With a limit, only so many run at the same time.
+requires cgo
+goty run -race .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+type user struct {
+	name string
+	id   int
+}
+
+type API struct{ running, most, started atomic.Int32 }
+
+func (a *API) User(id int) (*user, error) {
+	a.started.Add(1)
+	n := a.running.Add(1)
+	defer a.running.Add(-1)
+	for m := a.most.Load(); n > m && !a.most.CompareAndSwap(m, n); m = a.most.Load() {
+	}
+	time.Sleep(time.Duration(20-id%20) * time.Millisecond / 2) // the last ones end before
+	if id < 0 {
+		return nil, fmt.Errorf("no user %d", id)
+	}
+	return &user{$"u{id}", id}, nil
+}
+
+func load(api *API, ids []int) ([]*user, error) {
+	users := go(3) for _, id := range ids { api.User(id) }? $"loading {len(ids)}"
+	return users, nil
+}
+
+// All of them run at the same time: none ends before the others begin.
+func meet(n int) []string {
+	var here atomic.Int32
+	return go for i := range n {
+		here.Add(1)
+		for here.Load() < int32(n) {
+			time.Sleep(time.Millisecond)
+		}
+		return $"{i}/{n}"
+	}
+}
+
+type file struct {
+	name string
+	log  func(string)
+}
+
+func open(name string, log func(string)) (*file, error) {
+	if name == "" {
+		return nil, errors.New("no name")
+	}
+	return &file{name, log}, nil
+}
+
+func (f *file) Close() error {
+	f.log("close " + f.name)
+	if f.name == "c" {
+		return errors.New("closing c")
+	}
+	return nil
+}
+
+// What a body does with a file is for its element.
+func files(names ...string) (lines []string, err error) {
+	events := make(chan string, 100)
+	log := (s string) => { events <- s }
+	err = go(1) for i, name := range names {
+		use f := open(name, log)? $"file {i}"
+		errdefer log($"undo {f.name}")
+		if f.name == "a" {
+			continue
+		}
+		if strings.HasPrefix(f.name, "x") {
+			return errors.New($"bad {f.name}")
+		}
+		log("read " + f.name)
+	}
+	close(events)
+	for e := range events {
+		lines = append(lines, e)
+	}
+	return lines, err
+}
+
+enum Shape { Circle(r int), Square(side int), Empty }
+
+func areas(shapes []Shape) []int {
+	return go for _, s := range shapes {
+		match s {
+			Shape.Circle(r) => 3 * r * r
+			Shape.Square(a) => {
+				b := a
+				return a * b
+			}
+			Shape.Empty => 0
+		}
+	}
+}
+
+func Map[T, R any](list []T, f func(T) (R, error)) ([]R, error) {
+	return go for _, x := range list { f(x) }
+}
+
+// The names of the translation do not hide those of the source.
+func names(errs []int, limit int) (int, error) {
+	wg, failed, max := 1, 2, 3
+	i := 10
+	sums := go(limit) for _, n := range errs {
+		if n == failed {
+			return wg + limit + max + i
+		}
+		return n, nil
+	}?
+	cmp, sync := len(sums), sums[1]
+	return cmp*100 + sync, nil
+}
+
+// The limit is before the list, and each one can change the other.
+type Pool struct {
+	jobs    []int
+	size    int
+	running atomic.Int32
+	most    atomic.Int32
+}
+
+func (p *Pool) grow() int {
+	p.jobs = append(p.jobs, 9)
+	return 2
+}
+
+func (p *Pool) all() []int {
+	p.size = 4
+	return p.jobs
+}
+
+func (p *Pool) run(job int) int {
+	n := p.running.Add(1)
+	for m := p.most.Load(); n > m && !p.most.CompareAndSwap(m, n); m = p.most.Load() {}
+	time.Sleep(time.Millisecond)
+	p.running.Add(-1)
+	return job
+}
+
+func order() {
+	p := &Pool{jobs: []int{1, 2, 3}, size: 1}
+	fmt.Println(go(p.grow()) for _, job := range p.jobs { job })
+	fmt.Println(go(p.size) for _, job := range p.all() { p.run(job) }, p.most.Load())
+}
+
+func main() {
+	order()
+	api := &API{}
+	ids := slices.Collect(maps.Keys(map[int]bool{5: true}))
+	for i := range 20 {
+		ids = append(ids, i)
+	}
+	users, err := load(api, ids)
+	fmt.Println(len(users), users[0].name, users[8].name, err, api.most.Load())
+	ids[4], ids[9] = -4, -9
+	users, err = load(api, ids)
+	fmt.Println(users, err)
+	fmt.Println(meet(5))
+
+	api = &API{}
+	one, err := go(1) for i := range 10 { api.User(if i == 3 { -3 } else { i }) }
+	fmt.Println(len(one), one[2].name, one[3], one[4], err, api.started.Load())
+
+	fmt.Println(files("b", "a", "d"))
+	fmt.Println(files("b", "x1", "d"))
+	fmt.Println(files("c", "", "d"))
+	fmt.Println(files("d", ""))
+	fmt.Println(files())
+
+	fmt.Println(areas([]Shape{Shape.Circle(1), Shape.Empty, Shape.Square(5)}))
+	fmt.Println(Map([]string{"a", "bb"}, (s string) (int, error) => { return len(s), nil }))
+	fmt.Println(names([]int{1, 2, 3}, 2))
+
+	// What can go after range.
+	ch := make(chan int)
+	go func() {
+		for i := range 7 {
+			ch <- i
+		}
+		close(ch)
+	}()
+	fmt.Println(go(2) for n := range ch { n * n })
+	fmt.Println(go for i, r := range "año" { $"{i}{r:c}" })
+	fmt.Println(go for i, x := range [...]string{"a", "b"} { strings.Repeat(x, i+1) })
+	sizes := go for k, v := range map[string]int{"a": 1, "bb": 2, "ccc": 3} { len(k) == v }
+	fmt.Println(sizes)
+	_, err = go for i, s := range slices.All([]string{"x", "", "z"}) { open(s, _ => {})? $"at {i}" }
+	fmt.Println(err)
+	fmt.Println(go for y := range 2 { go for x := range 3 { x * y } })
+
+	// An empty list has an empty slice.
+	var none []int
+	empty, err := go for _, id := range none { api.User(id) }
+	fmt.Println(empty != nil, len(empty), err)
+	if total := len(go for range none { 1 }); total == 0 {
+		fmt.Println("none")
+	}
+
+	var sum atomic.Int64
+	go(-ids[1]) for _, id := range ids[10:] { sum.Add(int64(id)) }
+	fmt.Println(sum.Load())
+}
+
+var squares = go for i := range 4 { i * i }
+
+func init() { fmt.Println(squares) }
+-- want/stdout --
+[0 1 4 9]
+[1 2 3 9]
+[1 2 3 9] 1
+21 u5 u7 <nil> 3
+[] loading 21: no user -4
+[0/5 1/5 2/5 3/5 4/5]
+10 u2 <nil> <nil> no user -3 4
+[read b close b close a read d close d] <nil>
+[read b close b undo x1 close x1] bad x1
+[read c close c] closing c
+[read d close d] file 1: no name
+[] <nil>
+[3 0 25]
+[1 2] <nil>
+316 <nil>
+[0 1 4 9 16 25 36]
+[0a 1ñ 3o]
+[a bb]
+[true true true]
+at 1: no name
+[[0 0 0] [0 1 2]]
+true 0 <nil>
+none
+154

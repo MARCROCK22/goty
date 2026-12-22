@@ -91,6 +91,10 @@ func (check *Checker) closer(id *ast.Ident, T Type) (returns, ok bool) {
 // canReturnClose reports an error if the function around cannot return that of closing the
 // variable that id declares.
 func (check *Checker) canReturnClose(id *ast.Ident) {
+	if check.eachOf() != nil {
+		check.eachFails(id)
+		return
+	}
 	if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
 		if !r.quiet {
 			check.errorf(id, InvalidCall, "cannot return the error of closing %s from a lambda that nothing gives a type: assign it to a variable declared with one", id.Name)

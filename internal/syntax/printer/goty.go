@@ -495,6 +495,47 @@ func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 	p.exprList(a.Arrow, []ast.Expr{a.X}, 1, 0, token.NoPos, false)
 }
 
+// goFor prints a loop that runs its body for all the elements at the same time. The body stays on
+// one line if it is in the source, as that of a function literal or a branch of an if expression.
+func (p *printer) goFor(x *ast.GoForExpr) {
+	p.setPos(x.Go)
+	p.print("go")
+	from := p.out.Column - len("go")
+	if x.Limit != nil {
+		p.setPos(x.Lparen)
+		p.print(token.LPAREN)
+		p.expr(stripParensAlways(x.Limit))
+		p.setPos(x.Rparen)
+		p.print(token.RPAREN)
+	}
+	p.print(blank)
+	p.setPos(x.For)
+	p.print(token.FOR, blank)
+	if x.Key != nil {
+		p.expr(x.Key)
+		if x.Value != nil {
+			p.setPos(x.Value.Pos()) // see RangeStmt
+			p.print(token.COMMA, blank)
+			p.expr(x.Value)
+		}
+		p.print(blank)
+		p.setPos(x.TokPos)
+		p.print(x.Tok, blank)
+	}
+	p.setPos(x.Range)
+	p.print(token.RANGE, blank)
+	p.expr(stripParens(x.X))
+	if x.Body.Body != nil {
+		p.funcBody(p.distanceFrom(x.Go, from), blank, x.Body.Body)
+		return
+	}
+	// save/restore composite literal nesting level
+	defer func(level int) { p.level = level }(p.level)
+	p.level = 0
+	p.print(blank)
+	p.branch(&ast.Branch{Lbrace: x.Lbrace, X: x.Body.X, Rbrace: x.Rbrace}, p.lineFor(x.Lbrace) == p.lineFor(x.Rbrace) && p.fits(x.Body.X))
+}
+
 // lambda prints a lambda. Its block is that of a function literal.
 func (p *printer) lambda(x *ast.LambdaExpr) {
 	if x.Results != nil {

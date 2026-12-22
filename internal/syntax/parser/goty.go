@@ -532,7 +532,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 	t := &ast.TryExpr{X: x, Question: p.pos}
 	p.next()
 	switch ast.Unparen(x).(type) {
-	case *ast.CallExpr, *ast.GoExpr, *ast.BadExpr:
+	case *ast.CallExpr, *ast.GoExpr, *ast.GoForExpr, *ast.BadExpr:
 	default:
 		if p.tok != token.PERIOD {
 			p.error(t.Question, "? must come after a function call, or before a selector")
@@ -549,15 +549,156 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 }
 
 // startsGoExpr reports whether the current token, a "go" where a statement begins, is that
-// of several calls: whether there is a comma in the parentheses after it. Otherwise it is a
-// go statement, which can begin with a parenthesis too: go (f)(x).
+// of several calls or of a loop: whether there is a comma in the parentheses after it, or a
+// "for" next. Otherwise it is a go statement, which can begin with a parenthesis too: go (f)(x).
 func (p *parser) startsGoExpr() bool {
+	if p.startsGoFor() {
+		return true
+	}
 	if tok, _ := p.peek(); tok != token.LPAREN {
 		return false
 	}
 	l := p.look()
 	l.next()
 	return l.tuple()
+}
+
+// startsGoFor reports whether the current token, a "go", is that of a loop. Without a limit, the
+// "for" is in its line: otherwise, somebody is writing a go statement before a loop.
+func (p *parser) startsGoFor() bool {
+	l := p.look()
+	if l.next(); l.tok == token.FOR {
+		return p.line(l.pos) == p.line(p.pos)
+	}
+	if l.tok != token.LPAREN {
+		return false
+	}
+	// A "for" in the parentheses is that of one whose limit somebody is writing.
+	return (l.groupUntil(func() bool { return l.tok == token.FOR }) || p.line(l.pos) == p.line(p.pos)) && l.tok == token.FOR
+}
+
+// line returns the line of pos in the file.
+func (p *parser) line(pos token.Pos) int { return p.file.PositionFor(pos, false).Line }
+
+// parseGoFor parses a loop that runs its body for all the elements at the same time:
+//
+//	"go" [ "(" Expression ")" ] "for" [ ExpressionList ":=" ] "range" Expression Block
+//
+// A block with an expression alone has the value of that one.
+func (p *parser) parseGoFor() ast.Expr {
+	defer decNestLev(incNestLev(p))
+
+	if p.trace {
+		defer un(trace(p, "GoFor"))
+	}
+
+	p.goty = true
+	x := &ast.GoForExpr{Go: p.pos, Body: &ast.LambdaExpr{Params: new(ast.FieldList)}}
+	p.next()
+	defer func(lev, armLev int, inRhs bool) {
+		p.exprLev, p.armLev, p.inRhs = lev, armLev, inRhs
+	}(p.exprLev, p.armLev, p.inRhs)
+	p.exprLev, p.armLev, p.inRhs = 0, 0, false
+	if p.tok == token.LPAREN {
+		x.Lparen = p.pos
+		p.next()
+		if p.tok == token.RPAREN {
+			p.error(p.pos, "missing limit in go () for: how many elements can run at the same time")
+			x.Limit = &ast.BadExpr{From: p.pos, To: p.pos}
+		} else {
+			x.Limit = p.parseRhs()
+		}
+		if p.tok != token.RPAREN {
+			p.errorExpected(p.pos, "')' after the limit of go for")
+			for open := 0; (p.tok != token.RPAREN || open > 0) && p.tok != token.FOR && p.tok != token.EOF; p.next() {
+				switch p.tok {
+				case token.LPAREN:
+					open++
+				case token.RPAREN:
+					open--
+				}
+			}
+		}
+		x.Rparen = p.pos
+		if p.tok == token.RPAREN {
+			p.next()
+		}
+	}
+	x.For = p.expect(token.FOR)
+
+	p.exprLev = -1 // the brace after the range is not that of a composite literal
+	isRange := p.parseRange(x)
+	if !isRange {
+		x.X = &ast.BadExpr{From: p.pos, To: p.pos}
+	}
+	p.exprLev = 0
+	if p.tok != token.LBRACE {
+		end := x.X.End()
+		if isRange {
+			p.errorExpected(p.pos, "'{' after the range of go for")
+		}
+		x.Lbrace, x.Body.X = end, &ast.BadExpr{From: end, To: end}
+	} else {
+		body := p.parseBody()
+		x.Lbrace, x.Rbrace, x.Body.Body = body.Lbrace, body.Rbrace, body
+		if len(body.List) == 1 {
+			if s, ok := body.List[0].(*ast.ExprStmt); ok {
+				x.Body.X, x.Body.Body = s.X, nil
+			}
+		}
+	}
+	return x
+}
+
+// parseRange parses what the loop x has between its "for" and its body. It reports whether it
+// is a range.
+func (p *parser) parseRange(x *ast.GoForExpr) bool {
+	onlyRange := func() bool {
+		p.error(x.For, "go for is only for a loop with range: go for i, x := range list { … }")
+		for p.tok != token.LBRACE && p.tok != token.RBRACE && p.tok != token.EOF && !(p.tok == token.SEMICOLON && p.lit == "\n") && !p.atDecl() {
+			p.next()
+		}
+		return false
+	}
+	switch p.tok {
+	case token.RANGE:
+		x.Range = p.pos
+		p.next()
+		x.X = p.parseRhs()
+		return true
+	case token.LBRACE, token.SEMICOLON:
+		return onlyRange()
+	}
+	s, isRange := p.parseSimpleStmt(rangeOk)
+	if !isRange {
+		if s, ok := s.(*ast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) <= 2 { // the body can have them
+			x.TokPos, x.Tok, x.Key = s.TokPos, s.Tok, s.Lhs[0]
+			if len(s.Lhs) == 2 {
+				x.Value = s.Lhs[1]
+			}
+		}
+		if s, ok := s.(*ast.ExprStmt); ok {
+			if in, ok := s.X.(*ast.InExpr); ok && p.tok == token.LBRACE {
+				p.error(in.In, "expected range clause (to loop over values, use go for _, x := range)")
+				return false
+			}
+		}
+		return onlyRange()
+	}
+	as := s.(*ast.AssignStmt)
+	of := as.Rhs[0].(*ast.UnaryExpr)
+	x.TokPos, x.Tok, x.Range, x.X = as.TokPos, as.Tok, of.OpPos, of.X
+	x.Key = as.Lhs[0]
+	if len(as.Lhs) > 1 {
+		x.Value = as.Lhs[1]
+	}
+	if len(as.Lhs) > 2 {
+		p.errorExpected(as.Lhs[2].Pos(), "at most 2 variables")
+	}
+	if as.Tok == token.ASSIGN {
+		p.error(as.TokPos, "each element of go for has its own variables: declare them with :=")
+	}
+	return true
 }
 
 // parseGoExpr parses several calls that run at the same time:
@@ -2091,6 +2232,29 @@ func (p *parser) parseLocalAttributes() ast.Stmt {
 	}
 	p.error(attrs.Pos(), "attributes must come "+attributesPlace)
 	return &ast.BadStmt{From: attrs.Pos(), To: attrs.End()}
+}
+
+// goFor resolves the names in a loop that runs at the same time for all the elements.
+func (r *resolver) goFor(x *ast.GoForExpr) {
+	if x.Limit != nil {
+		ast.Walk(r, x.Limit)
+	}
+	ast.Walk(r, x.X)
+	r.openScope(x.Pos())
+	defer r.closeScope()
+	var vars []ast.Expr
+	for _, v := range []ast.Expr{x.Key, x.Value} {
+		if v != nil {
+			vars = append(vars, v)
+		}
+	}
+	if x.Tok == token.DEFINE {
+		r.walkLHS(vars)
+		r.shortVarDecl(&ast.AssignStmt{Lhs: vars, Tok: token.DEFINE, TokPos: x.TokPos})
+	} else {
+		r.walkExprs(vars)
+	}
+	ast.Walk(r, x.Body)
 }
 
 // lambda resolves the names in a lambda.

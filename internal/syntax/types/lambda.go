@@ -261,6 +261,7 @@ type lambdaResults struct {
 	values  [][]*operand // what each one returns
 	failed  bool         // an error was reported
 	quiet   bool         // because of another error, they can have no types
+	each    *eachBody    // if it is the body of a go for, or nil: the rest is not used then, but failed
 }
 
 // knows reports whether the type of the result i is known.
@@ -405,7 +406,7 @@ func (check *Checker) giveResults(l *lambda, sig *Signature, r *lambdaResults) {
 		for _, values := range r.values {
 			info.values = append(info.values, values[i])
 		}
-		typ := check.returnType(info, r.quiet)
+		typ := check.returnType(info, r.quiet, "the lambda")
 		if typ == nil {
 			r.failed = true
 			continue
@@ -419,9 +420,9 @@ func (check *Checker) giveResults(l *lambda, sig *Signature, r *lambdaResults) {
 }
 
 // returnType returns the type that the values of info, those of a result of a
-// lambda, give it. If there is none, it reports the error, unless quiet is set,
-// and returns nil.
-func (check *Checker) returnType(info *openExpr, quiet bool) Type {
+// lambda or of what has the given name, give it. If there is none, it reports the
+// error, unless quiet is set, and returns nil.
+func (check *Checker) returnType(info *openExpr, quiet bool, name string) Type {
 	if slices.ContainsFunc(info.values, func(v *operand) bool { return !v.isValid() }) {
 		return nil // an error was reported
 	}
@@ -432,7 +433,7 @@ func (check *Checker) returnType(info *openExpr, quiet bool) Type {
 		return nil
 	}
 	if len(info.values) == 0 { // the lambda never returns
-		check.error(info.expr, CannotInferTypeArgs, "cannot infer the type that the lambda returns, because it never does")
+		check.errorf(info.expr, CannotInferTypeArgs, "cannot infer the type that %s returns, because it never does", name)
 		return nil
 	}
 	leaves := info.leaves(check, nil)
@@ -451,10 +452,10 @@ func (check *Checker) returnType(info *openExpr, quiet bool) Type {
 		if first == other {
 			return nil
 		}
-		check.errorf(other.expr, MismatchedTypes, "the lambda returns values of different types: %s and %s", check.kindOfBranch(first), check.kindOfBranch(other))
+		check.errorf(other.expr, MismatchedTypes, "%s returns values of different types: %s and %s", name, check.kindOfBranch(first), check.kindOfBranch(other))
 		return nil
 	case typ == Typ[UntypedNil]:
-		check.error(leaves[0], UntypedNilUse, "cannot infer the type that the lambda returns from nil")
+		check.errorf(leaves[0], UntypedNilUse, "cannot infer the type that %s returns from nil", name)
 		return nil
 	default:
 		return Default(typ)

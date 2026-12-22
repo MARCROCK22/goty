@@ -434,6 +434,10 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	if e.Chain == nil {
 		check.canReturnError(atPos(e.Question), "?")
 	}
+	loop, _ := ast.Unparen(e.X).(*ast.GoForExpr)
+	if loop != nil && e.Chain == nil {
+		check.triedFor = loop
+	}
 	kind := check.rawExpr(nil, x, e.X, nil, false)
 	if e.Chain != nil {
 		if _, ok := ast.Unparen(e.X).(*ast.CallExpr); !ok || x.isValid() && !isPropagated(x, kind) {
@@ -567,6 +571,8 @@ func (check *Checker) nilWrappers(info *openExpr) {
 func (check *Checker) canReturnError(at positioner, what string) {
 	if check.sig == nil {
 		check.errorf(at, InvalidCall, "cannot use %s outside a function", what)
+	} else if check.eachOf() != nil {
+		check.eachFails(at)
 	} else if r := check.lambdaResults[check.sig]; r != nil && !r.counted {
 		if !r.quiet {
 			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
@@ -581,6 +587,8 @@ func (check *Checker) errdefer(s *ast.DeferStmt) {
 	at := atPos(s.Defer)
 	if check.arm != nil {
 		check.error(at, InvalidDefer, "cannot use errdefer in a block with a value, which never is an error")
+	} else if each := check.eachOf(); each != nil {
+		each.errdefers = append(each.errdefers, at)
 	} else {
 		check.canReturnError(at, "errdefer")
 	}
@@ -629,7 +637,7 @@ func (check *Checker) tryResults(x *operand, kind exprKind) {
 // expressions that can have several values.
 func isCallOrTry(e ast.Expr) bool {
 	switch ast.Unparen(e).(type) {
-	case *ast.CallExpr, *ast.TryExpr, *ast.GoExpr:
+	case *ast.CallExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
 		return true
 	}
 	return false

@@ -1,0 +1,77 @@
+# With a version of Go whose loops have the same variables for all the iterations, each element has
+# its own. Without WaitGroup.Go, cmp.Or, max nor the types of sync/atomic, the code does without them.
+requires cgo
+goty run -race .
+-- go.mod --
+module example.com/m
+
+go 1.18
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+)
+
+type point struct{ x, y int }
+
+func (p *point) move() { p.x++ }
+
+func get(id int) (string, error) {
+	time.Sleep(time.Duration(10-id) * time.Millisecond)
+	if id > 5 {
+		return "", errors.New(fmt.Sprint("no ", id))
+	}
+	return fmt.Sprint("u", id), nil
+}
+
+func load(ids []int, limit int) ([]string, error) {
+	return go(limit) for i, id := range ids {
+		time.Sleep(time.Millisecond)
+		name := get(id)? $"{i}"
+		id += 10
+		return $"{name}-{i}-{id}"
+	}
+}
+
+func moved(points []point) []point {
+	return go for _, p := range points {
+		p.move()
+		return p
+	}
+}
+
+func main() {
+	fmt.Println(load([]int{1, 2, 3, 4}, 2))
+	fmt.Println(load([]int{1, 7, 3, 6}, 0))
+	list := []point{{1, 2}, {3, 4}, {5, 6}}
+	fmt.Println(moved(list), list)
+
+	ch := make(chan int, 5)
+	for i := 0; i < 5; i++ {
+		ch <- i
+	}
+	close(ch)
+	squares, err := go for n := range ch { get(n) }
+	fmt.Println(squares, err)
+	keys := go(1) for k := range map[string]bool{"a": true, "b": false} { k }
+	sort.Strings(keys)
+	fmt.Println(keys)
+	go for i := range list {
+		if i == 1 {
+			continue
+		}
+		list[i].x = -i
+	}
+	fmt.Println(list)
+}
+-- want/stdout --
+[u1-0-11 u2-1-12 u3-2-13 u4-3-14] <nil>
+[u1-0-11   ] 1: no 7
+[{2 2} {4 4} {6 6}] [{1 2} {3 4} {5 6}]
+[u0 u1 u2 u3 u4] <nil>
+[a b]
+[{0 2} {3 4} {-2 6}]

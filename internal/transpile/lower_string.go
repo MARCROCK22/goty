@@ -73,7 +73,7 @@ func (l *lowerer) stringValues(e *ast.StringExpr, values []code) code {
 // that the translation adds at pos.
 func (l *lowerer) stdPackage(path string, pos token.Pos) string {
 	if l.mode != Editor {
-		return l.importName(path, path, pos)
+		return l.importName(path, path[strings.LastIndex(path, "/")+1:], pos)
 	}
 	// With the name that the file has for the package, if any, an import that the
 	// file does not use would not be an error.

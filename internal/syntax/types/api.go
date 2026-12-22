@@ -386,6 +386,10 @@ type Info struct {
 	// are in is a terminating one.
 	Closings map[*ast.UseStmt]*Closing
 
+	// goty: GoFors maps the loops for all the elements at the same time to what they do. The
+	// type of the body of one is that of a function without parameters.
+	GoFors map[*ast.GoForExpr]*GoFor
+
 	// goty: Converted has the variables from before that a := gives a value to, if a new one
 	// with that value would be of another type.
 	Converted map[*ast.Ident]bool

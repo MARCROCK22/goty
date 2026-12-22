@@ -59,6 +59,9 @@ func (l *lowerer) tryExpr(e *ast.TryExpr) code {
 	if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
 		return l.goTry(e, calls)
 	}
+	if loop, ok := ast.Unparen(e.X).(*ast.GoForExpr); ok {
+		return l.goForExpr(loop, e)
+	}
 	results, ok := l.tryResults(e)
 	if ok && len(results) == 0 {
 		l.fail(e) // it has no value
@@ -125,6 +128,10 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		l.goStmt(calls, e)
 		return
 	}
+	if loop, ok := ast.Unparen(e.X).(*ast.GoForExpr); ok {
+		l.goForStmt(loop, e)
+		return
+	}
 	results, ok := l.tryResults(e)
 	if !ok {
 		l.add(l.notTry(e))
@@ -145,6 +152,9 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
 	if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
 		return l.assignGo(s, calls, e)
+	}
+	if loop, ok := ast.Unparen(e.X).(*ast.GoForExpr); ok {
+		return l.assignGoFor(s, loop, e)
 	}
 	results, ok := l.tryResults(e)
 	if !ok || len(results) != len(s.Lhs) {
@@ -208,7 +218,7 @@ func (l *lowerer) mentionsErr(n ast.Node) bool {
 		ast.Inspect(n, func(n ast.Node) bool {
 			if t, ok := n.(*ast.TryExpr); ok && t.Context != nil {
 				ast.Inspect(t.Context, func(n ast.Node) bool {
-					if x, ok := n.(*ast.LambdaExpr); ok {
+					if x, ok := n.(*ast.LambdaExpr); ok && !x.IsBody() {
 						for _, f := range x.Params.List {
 							for _, name := range f.Names {
 								if obj := l.types.Info.Defs[name]; obj != nil && name.Name == "err" {

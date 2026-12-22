@@ -92,6 +92,8 @@ func TestAddTypes(t *testing.T) {
 		{"variadic", `func _() { each((i, rest) => {}) }`, `func _() { each((i int, rest ...string) => {}) }`},
 		{"comments", "var _ Op = /* a */ x /* b */ => /* c */ x", "var _ Op = /* a */ (x int) int /* b */ => /* c */ x"},
 		{"lines", "var _ func(a, b int) = (\n\ta, // a\n\tb, // b\n) => {}", "var _ func(a, b int) = (\n\ta, // a\n\tb int, // b\n) => {}"},
+		{"in the body of go for", `func _() { _ = go for _, u := range users { Map([]byte(u.Name), b => b > 'a') }; go for range 2 { println() }; _ = go for range 2 { x => 1 }; n := go for range 2 { return 1 }; _ = n }`,
+			`func _() { _ = go for _, u := range users { Map([]byte(u.Name), (b byte) bool => b > 'a') }; go for range 2 { println() }; _ = go for range 2 { x => 1 }; n := go for range 2 { return 1 }; _ = n }`},
 		{"nested", `var _ func(int) func(string) int = x => y => x + len(y)`, `var _ func(int) func(string) int = (x int) func(string) int => (y string) int => x + len(y)`},
 		{"in a lambda", `var _ = Map(users, u => Map([]byte(u.Name), b => b > 'a'))`, `var _ = Map(users, (u User) []bool => Map([]byte(u.Name), (b byte) bool => b > 'a'))`},
 		{"with the types of the parameters", `var _ = (x int) => x`, `var _ = (x int) int => x`},

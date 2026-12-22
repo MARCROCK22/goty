@@ -913,6 +913,9 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 		p.print("go", blank)
 		p.tupleExpr(&ast.TupleExpr{Lparen: x.Lparen, Elts: x.Calls, Rparen: x.Rparen}, depth)
 
+	case *ast.GoForExpr: // goty:
+		p.goFor(x)
+
 	case *ast.CoalesceExpr: // goty:
 		p.coalesceExpr(x, prec1, depth)
 
@@ -1319,7 +1322,7 @@ func stripParensOf(x ast.Expr, isTypeName func(ast.Expr) bool) ast.Expr {
 					strip = false // do not strip parentheses
 				}
 				return false
-			case *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr: // goty: their braces would be hard to tell from the statement's
+			case *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.GoForExpr: // goty: their braces would be hard to tell from the statement's
 				strip = false
 				return false
 			case *ast.IsExpr: // goty: also with type arguments, since the parser needs them

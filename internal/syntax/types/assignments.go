@@ -262,7 +262,9 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	case invalid:
 		return Typ[Invalid]
 	case variable, mapindex:
-		// ok
+		if !check.notShared(lhs) { // goty:
+			return Typ[Invalid]
+		}
 	default:
 		if check.chains[ast.Unparen(x.expr)] { // goty:
 			check.errorf(&x, UnassignableOperand, "cannot assign to %s: there is no variable if what is before the ?. is nil", x.expr)
@@ -401,6 +403,10 @@ func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
 		}
 		if try, _ := ast.Unparen(rhs0).(*ast.TryExpr); try != nil { // goty:
 			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s? returns %s", vars, try.X, vals)
+			return
+		}
+		if _, ok := ast.Unparen(rhs0).(*ast.GoForExpr); ok { // goty:
+			check.errorf(rhs0, WrongAssignCount, "assignment mismatch: %s but %s gives %s", vars, rhs0, vals)
 			return
 		}
 		if calls, _ := ast.Unparen(rhs0).(*ast.GoExpr); calls != nil { // goty:

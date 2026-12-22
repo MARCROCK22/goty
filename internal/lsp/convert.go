@@ -242,7 +242,11 @@ func (c *errorCheck) function() (fn ast.Node, results *ast.FieldList, body ast.N
 // nil if the last one is not an error.
 func (c *errorCheck) results(info *types.Info) (list []types.Type) {
 	fn, results, _ := c.function()
-	if lambda, ok := fn.(*ast.LambdaExpr); ok && results == nil {
+	if lambda, ok := fn.(*ast.LambdaExpr); ok && lambda.IsBody() {
+		if sig := signature(info, lambda); sig != nil {
+			list = tupleTypes(sig.Results())
+		}
+	} else if ok && results == nil {
 		// What the lambda is assigned to must say that there is an error.
 		want, sig := info.Lambdas[lambda], signature(info, lambda)
 		if want == nil || sig == nil || !endsInError(tupleTypes(want.Results())) {
@@ -280,6 +284,16 @@ func endsInError(list []types.Type) bool {
 // statement has zero values for the other results.
 func (c *errorCheck) returnsZeros(info *types.Info) bool {
 	results := c.results(info)
+	if results != nil {
+		if loop := c.loop(); loop != nil {
+			if info.GoFors[loop].Errors[c.ret] {
+				return true // without a value
+			}
+			if !c.keepsType(info, loop) {
+				return false
+			}
+		}
+	}
 	if results == nil || len(c.ret.Results) != len(results) {
 		return false
 	}
@@ -289,6 +303,50 @@ func (c *errorCheck) returnsZeros(info *types.Info) bool {
 		}
 	}
 	return true
+}
+
+// loop returns the loop for all the elements at the same time whose body is the innermost
+// function around the code, or nil.
+func (c *errorCheck) loop() *ast.GoForExpr {
+	for i, n := range slices.Backward(c.stack) {
+		switch n := n.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			return nil
+		case *ast.LambdaExpr:
+			if n.IsBody() {
+				return c.stack[i-1].(*ast.GoForExpr)
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// keepsType reports whether the values that the body of e gives for the elements have the same
+// type without the return statement of the error, which has one too.
+func (c *errorCheck) keepsType(info *types.Info, e *ast.GoForExpr) bool {
+	if len(c.ret.Results) != 2 {
+		return true
+	}
+	switch v := ast.Unparen(c.ret.Results[0]).(type) {
+	case *ast.BasicLit:
+		if v.Kind != token.INT && v.Kind != token.STRING {
+			return false // a 1 in other statement would be an int
+		}
+	case *ast.CompositeLit:
+	default:
+		if tv := info.Types[v]; !tv.IsNil() && (tv.Value == nil || tv.Value.Kind() != constant.Bool) {
+			return false
+		}
+	}
+	others := false
+	ast.Inspect(e.Body.Body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.ReturnStmt); ok && s != c.ret && len(s.Results) > 0 && !info.GoFors[e].Errors[s] {
+			others = true
+		}
+		return !others && (n == nil || !isFunction(n))
+	})
+	return others
 }
 
 // isZero reports whether e is for sure the zero value of type t.

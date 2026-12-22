@@ -154,3 +154,13 @@ func not(id int) (bool, error) {
 	fmt.Println(!(level(id)? is Level.Debug), (level(1)? is Level.Info), level(2)?)
 	return !(level(id)? is Level.Debug) == (level(3)? is Level.Debug), nil
 }
+
+// The variables of the condition of a loop are not in its last statement.
+func inPost(v any, n string) {
+	for i := 0; i < 2 && v is (n int); i += len(match i { 0 => n, _ => n + "a" }) {
+		fmt.Println(n + 1)
+	}
+	for i := 0; i < 2 && v is (n int); func() { type Shape string; i += len(match i { 0 => Shape(n), _ => Shape("a") }) }() {
+		fmt.Println(n + 1)
+	}
+}

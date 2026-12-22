@@ -182,7 +182,7 @@ func runs(info *types.Info, e ast.Expr) bool {
 			found = found || !tv.IsType() && !tv.IsBuiltin()
 		case *ast.UnaryExpr:
 			found = found || n.Op == token.ARROW
-		case *ast.TryExpr, *ast.GoExpr:
+		case *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
 			found = true
 		}
 		return !found

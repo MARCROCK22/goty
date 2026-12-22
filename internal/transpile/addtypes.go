@@ -36,7 +36,7 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 		}
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			lacks = lacks || !after[n] && (!hasParamTypes(n) || n.Results == nil && mayReturn(n))
+			lacks = lacks || !after[n] && !n.IsBody() && (!hasParamTypes(n) || n.Results == nil && mayReturn(n))
 		case *ast.Arm:
 			lacks = lacks || hasUntypedVars(n)
 		case *ast.IsExpr:
@@ -304,7 +304,7 @@ func (f *Source) missingTypes(t *Types) []addition {
 		}
 		switch n := n.(type) {
 		case *ast.LambdaExpr:
-			if !after[n] {
+			if !after[n] && !n.IsBody() {
 				add(l.missingSignature(n))
 			}
 		case *ast.Arm:

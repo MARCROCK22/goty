@@ -1,0 +1,204 @@
+package p
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"iter"
+	"strings"
+)
+
+type User struct {
+	Name string
+	Age  int
+}
+
+type Thumb struct {
+	URL, Name string
+	Width     int
+}
+
+type Image struct{ Width int }
+
+func decode(r io.Reader) (Image, error) { return Image{}, nil }
+
+type Store struct{}
+
+func (*Store) Get(ctx context.Context, url string) (io.ReadCloser, error) { return nil, nil }
+func (*Store) Put(ctx context.Context, name string, img Image) error      { return nil }
+func (*Store) User(ctx context.Context, id int) (*User, error)            { return nil, nil }
+func (*Store) Three(ctx context.Context, id int) (a, b int, err error)    { return 0, 0, nil }
+func (*Store) Size(name string, scale int = 2) int                        { return len(name) * scale }
+
+type Service struct{}
+
+func (Service) Ping(ctx context.Context) error { return nil }
+
+func warm(id int)                  {}
+func load() []int                  { return nil }
+func check(id int) error           { return nil }
+func some(ids []int) iter.Seq[int] { return nil }
+
+// The case of the issue.
+func thumbnails(ctx context.Context, store *Store, urls []string) ([]Thumb, error) {
+	thumbs := go(8) for i, url := range urls {
+		use body := store.Get(ctx, url)?
+		img := decode(body)? $"decoding {url}"
+		name := $"{i:04d}.png"
+		store.Put(ctx, name, img)?
+		return Thumb{URL: url, Name: name, Width: img.Width}
+	}? $"{len(urls)} thumbnails"
+	return thumbs, nil
+}
+
+// One expression.
+func users(ctx context.Context, store *Store, ids []int, services []Service) ([]*User, error) {
+	go(4) for _, service := range services { service.Ping(ctx) }?
+	go for _, id := range ids { warm(id) }
+	go for _, id := range load() {
+		// The errors are not for anybody.
+		check(id) // as in Go
+	}
+	users := go for _, id := range ids { store.User(ctx, id) }?
+	users = append(users, go for _, id := range load() { store.User(ctx, id) }?...)
+
+	more, err := go for _, id := range ids { store.User(ctx, id) }
+	if err != nil {
+		return more, err
+	}
+	more, err = go for id := range len(ids) { store.User(ctx, id) }
+	_, err = go for _, u := range more { check(u.Age)?; return u.Name }
+	return go for i, id := range ids { store.User(ctx, id*i) }
+}
+
+// Without errors.
+func plain(limit int, words []string, names map[string]int, text string) int {
+	sizes := go(limit) for _, w := range words { len(w) }
+	kinds := go for i, w := range words { return if i > 0 { w } else { $"first {w}" } }
+	signs := go for _, w := range words { match w { "-" => -1, "+" => 1, _ => 0 } }
+	ages := go for name, age := range names {
+		if name == "" {
+			return 0
+		}
+		return age
+	}
+	runes := go for _, r := range text { r + 1 }
+	squares := go for i := range limit { i * i }
+	fixed := go for i := range 10 { i++; return i }
+	go for range 3 { warm(1) }
+	go for _, w := range words {
+		if w == "" {
+			continue
+		}
+		for _, r := range w {
+			if r == 'x' {
+				continue
+			}
+			if r == 'y' {
+				return
+			}
+			warm(int(r))
+		}
+	}
+	return len(sizes) + len(kinds) + len(signs) + len(ages) + len(runes) + len(squares) + len(fixed)
+}
+
+// What has no length.
+func streams(ctx context.Context, store *Store, ids <-chan int, list []int) (n int, err error) {
+	users := go(2) for id := range ids { store.User(ctx, id) }?
+	go for id := range some(list) { check(id) }? $"checking"
+	names := go for id := range some(list) { fmt.Sprint(id) }
+	return len(users) + len(names), nil
+}
+
+// Returns of all kinds.
+func returns(ctx context.Context, store *Store, ids []int) error {
+	ages := go for _, id := range ids {
+		if id < 0 {
+			return fmt.Errorf("bad id %d", id)
+		}
+		if id == 0 {
+			return if len(ids) > 1 { 1 } else { 2 }
+		}
+		if id > 100 {
+			return 3, check(id)
+		}
+		user := store.User(ctx, id)?
+		return user.Age
+	}?
+	go for _, age := range ages {
+		if age > 0 {
+			for range age {
+				use f := store.Get(ctx, "x")?
+				if age > 3 {
+					continue
+				}
+				if age > 2 {
+					return
+				}
+			}
+			return
+		}
+		check(age)?
+	}?
+	go for _, id := range ids {
+		match id {
+			1 => { return },
+			2 => check(2)?,
+			_ => { continue },
+		}
+	}?
+	go for _, id := range ids { store.Three(ctx, id) }?
+	return go for _, id := range ids { check(id) }
+}
+
+// Inside others.
+func nested(ctx context.Context, store *Store, rows [][]string) ([][]int, error) {
+	i := 1
+	sizes := go for _, row := range rows {
+		go for _, cell := range row { strings.ToUpper(cell) + $"{i}" }
+	}
+	all := go for _, row := range rows {
+		return go(2) for _, cell := range row {
+			errdefer warm(1)
+			check(len(cell))?
+			return store.Size(cell)
+		}?
+	}?
+	return all, if len(sizes) > 0 { nil } else { fmt.Errorf("none") }
+}
+
+var lengths = go for _, w := range []string{"a", "b"} { len(w) }
+
+func generic[S ~[]E, E any](list S, f func(E) (string, error)) (S, error) {
+	if texts, err := go for _, x := range list { f(x) }; err != nil {
+		return nil, err
+	} else if len(texts) == 0 {
+		return nil, nil
+	}
+	same := go for _, x := range list { x }
+	return same, nil
+}
+
+type Pool struct {
+	jobs []int
+	size int
+}
+
+func (p *Pool) workers() int { return p.size }
+func (p *Pool) list() []int  { return p.jobs }
+
+// First the limit, which can change the list, and then the list, which can change the limit.
+func order(p *Pool, n int, jobs func() []int) error {
+	a := go(p.workers()) for _, job := range p.jobs { job + 1 }
+	b := go(p.size) for _, job := range p.list() { job + 1 }
+	c := go(p.workers()) for _, job := range p.list() { job + 1 }
+	d := go(n) for _, job := range jobs() { job + 1 }
+	go(p.size) for _, job := range p.list() { warm(job) }
+	more := () => { n++; return p.jobs }
+	e := go(n) for _, job := range more() { job + 1 }
+	f := go(n + 1) for _, job := range more() { job + 1 }
+	g := go(n) for _, job := range p.jobs { job + 1 }
+	warm(len(a) + len(b) + len(c) + len(d) + len(e) + len(f) + len(g))
+	return go for _, r := range "abc" { check(int(r)) }
+}

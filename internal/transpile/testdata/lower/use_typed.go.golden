@@ -866,3 +866,57 @@ func empties(n int, c chan int) string {
 	}
 	return ""
 }
+
+// The values of a call go in variables to return them, also if its arguments need statements before.
+func callWithTry(names []string, f *File) (int, error) {
+	for i, name := range names {
+		if tmp14, tmp15, err := func() (_ bool, _ int, err error) {
+			g, err := open(name)
+			if err != nil {
+				return false, 0, err
+			}
+			defer func() { err = cmp.Or(err, g.Close()) }()
+			switch i {
+			case 0:
+				tmp2, err := two()
+				if err != nil {
+					return false, 0, err
+				}
+				tmp3, tmp4 := add(tmp2)
+				return true, tmp3, tmp4
+			case 1:
+				var tmp5 int
+				tmp6 := g.Size()
+				tmp7, err := two()
+				if err != nil {
+					return false, 0, err
+				}
+				if tmp6 > tmp7 {
+					tmp5 = 1
+				} else {
+					tmp5 = 2
+				}
+				tmp8, tmp9 := (add(tmp5))
+				return true, tmp8, tmp9
+			case 2:
+				var tmp10 int
+				var tmp11 error
+				if tmp12 := f; tmp12 != nil {
+					tmp13, err := two()
+					if err != nil {
+						return false, 0, err
+					}
+					tmp10, tmp11 = tmp12.add(tmp13)
+				}
+				return true, tmp10, tmp11
+			}
+			return false, 0, nil
+		}(); tmp14 || err != nil {
+			return tmp15, err
+		}
+	}
+	return 0, nil
+}
+
+func add(n int) (int, error)           { return n + 1, nil }
+func (f *File) add(n int) (int, error) { return n + 2, nil }

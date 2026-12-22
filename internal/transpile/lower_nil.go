@@ -951,7 +951,7 @@ func (l *lowerer) callsUnseen(e ast.Expr) bool {
 				found = true
 			}
 			found = found || isTypeParam(t)
-		case *ast.UseStmt:
+		case *ast.UseStmt, *ast.GoForExpr:
 			found = true
 		case *ast.StringExpr:
 			found = found || l.unmarshals(n)

@@ -1,0 +1,34 @@
+# What cannot be in go for.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func one(n int) int           { return n }
+func fail(n int) (int, error) { return 0, nil }
+
+func f(xs []int) error {
+	total := 0
+	go for _, x := range xs { total += x }
+	go for _, x := range xs { if x > 1 { break } }
+	go for _, x := range xs { fail(x)? }
+	go for _, x := range xs { one(x) }?
+	go(0) for range xs { one(1) }
+	go("a") for range xs { one(1) }
+	go for x := range nope { one(x) }
+	return go for _, x := range xs { one(x) }
+}
+-- want/stderr --
+# example.com/m
+./m.gty:8:28: cannot assign to total in the body of go for: total is not of the element, and all of them would do it at the same time
+./m.gty:9:39: break cannot end a go for, whose elements are all running: return an error for no other one to start
+./m.gty:10:35: the error would be lost: put a ? after the body of go for, or give its error to a variable
+./m.gty:11:5: cannot use ? on a go for whose body never gives an error
+./m.gty:12:5: the limit of go for must be at least 1, and is 0: no element could run
+./m.gty:13:5: cannot convert "a" (untyped string constant) to type int
+./m.gty:14:20: undefined: nope
+./m.gty:15:9: cannot use go for _, x := range xs {…} (value of type []int) as error value in return statement: []int does not implement error (missing method Error)

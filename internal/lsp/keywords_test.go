@@ -150,6 +150,24 @@ func TestKeywordsAt(t *testing.T) {
 		{in("switch y {\n\tcase 1: g|\n\t}"), ""},
 		{in("g| a()"), ""},
 		{in("var g|"), ""},
+		{in("x := g| for _, y := range xs { y }"), "go"},
+		{in("x := g|(8) for _, y := range xs { y }"), "go"},
+		{in("g| for _, y := range xs { y }"), ""},
+
+		{in("x := go f|"), "for"},
+		{in("x := go(8) f|"), "for"},
+		{in("x := go f| _, y := range xs { y }"), "for"},
+		{in("go f|"), "for"},
+		{in("go(8) f|\n\tx = 1"), "for"},
+		{in("return go f|"), "for"},
+		{in("f|"), ""}, // the one of Go
+		{in("x = f|"), ""},
+		{in("x := go for f|"), ""},
+		{in("x := go for _, e| := range xs { 1 }"), ""},
+		{in("x := go for _, y := range xs { m| }"), "match"},
+		{in("x := go for _, y := range xs { return i| }"), "if"},
+		{in("go for _, y := range xs { errd| }"), "errdefer"},
+		{in("go for _, y := range xs { u| }"), "use"},
 
 		// After a pattern.
 		{in("x = match s {\n\t\tShape.Circle(r) i|\n\t}"), "if"},

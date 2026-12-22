@@ -1531,6 +1531,9 @@ func (check *Checker) armReturn(s *ast.ReturnStmt) {
 		}
 		check.errorf(at, WrongResultCount, "a return statement in an arm of match has one value, that of the arm, and not %d", len(s.Results))
 		b.failed = true
+		if r := check.lambdaResults[check.sig]; r != nil && r.each != nil {
+			r.failed = true // it may be what somebody wanted to return for the element
+		}
 		return
 	}
 	first := len(check.openExprList)
