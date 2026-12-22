@@ -14,13 +14,14 @@ import (
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
-// Default values and attributes of fields in what gopls says about a field or a struct.
+// Default values and attributes of fields in what gopls says about a field or a struct, and the
+// attributes of types.
 // As for those of parameters, goty-lsp asks it where they are declared: see defaults.go.
 
 // fieldAt returns the name that a hover request is about, if there are fields with
-// default values or attributes. all are the translations that gopls has.
+// default values or attributes, or types with attributes. all are the translations that gopls has.
 func (p *proxy) fieldAt(m message, all map[string]*translation) *functionName {
-	if !p.enums.enums[transpile.FieldsCall] {
+	if !p.enums.enums[transpile.FieldsCall] && !p.enums.enums[transpile.AttributesCall] {
 		return nil
 	}
 	d, src, at := p.sourceAt(m.Params)
@@ -31,7 +32,7 @@ func (p *proxy) fieldAt(m message, all map[string]*translation) *functionName {
 }
 
 // addFields adds to result, the answer of gopls to the hover request q about a field or
-// a type, what the source says of the fields.
+// a type, what the source says of the fields and of the type.
 func (p *proxy) addFields(result any, q *pending, enc encoding) {
 	const begin, end, field = "```go\n", "\n```", "field "
 	text := object(object(result)["contents"])
@@ -76,7 +77,7 @@ func (p *proxy) addFields(result any, q *pending, enc encoding) {
 		}
 		const prefix, suffix = "type T struct {\n\t", "\n}"
 		code = strings.TrimPrefix(code, field)
-		code = withFields(prefix+code+suffix, func(t goast.Expr, add func(*goast.Field, *ast.Field)) {
+		code = withFields(prefix+code+suffix, nil, func(t goast.Expr, add func(*goast.Field, *ast.Field)) {
 			if t, ok := t.(*goast.StructType); ok && len(t.Fields.List) == 1 {
 				add(t.Fields.List[0], decl)
 			}
@@ -86,17 +87,28 @@ func (p *proxy) addFields(result any, q *pending, enc encoding) {
 		if isField {
 			return
 		}
-		code = withFields(code, func(t goast.Expr, add func(*goast.Field, *ast.Field)) { sameFields(t, decl.Type, add) }, src)
+		code = withFields(code, typeAttributes(src.AST, decl), func(t goast.Expr, add func(*goast.Field, *ast.Field)) { sameFields(t, decl.Type, add) }, src)
 	default:
 		return
 	}
 	text["value"] = "```goty\n" + code + end + after
 }
 
+// typeAttributes returns the attributes of the type that spec declares in file, or nil.
+func typeAttributes(file *ast.File, spec *ast.TypeSpec) *ast.Attributes {
+	for _, d := range file.Decls {
+		if d, ok := d.(*ast.GenDecl); ok && d.Attrs != nil && slices.Contains(d.Specs, ast.Spec(spec)) {
+			return d.Attrs
+		}
+	}
+	return spec.Attrs
+}
+
 // withFields returns code, the declaration of a type, which can be after that of another
-// name for it, with what the fields of goty have and those of Go do not. pairs calls add for each two that are the same, and src is the
+// name for it, with attrs, its attributes, which can be nil, and with what the fields of goty
+// have and those of Go do not. pairs calls add for each two that are the same, and src is the
 // source of the former.
-func withFields(code string, pairs func(t goast.Expr, add func(*goast.Field, *ast.Field)), src *transpile.Source) string {
+func withFields(code string, attrs *ast.Attributes, pairs func(t goast.Expr, add func(*goast.Field, *ast.Field)), src *transpile.Source) string {
 	const header = "package p\n\n"
 	fset := token.NewFileSet()
 	file, err := goparser.ParseFile(fset, "", header+code, goparser.SkipObjectResolution)
@@ -123,8 +135,11 @@ func withFields(code string, pairs func(t goast.Expr, add func(*goast.Field, *as
 		}
 		return s
 	}
+	at := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	if attrs != nil {
+		list = append(list, insertion{at(decl.Pos()), source(attrs) + "\n"})
+	}
 	pairs(spec.Type, func(f *goast.Field, from *ast.Field) {
-		at := func(pos token.Pos) int { return fset.Position(pos).Offset }
 		if from.Default != nil {
 			list = append(list, insertion{at(f.Type.End()), " = " + source(from.Default.Value)})
 		}

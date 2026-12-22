@@ -13,7 +13,7 @@ func TestAttributesAt(t *testing.T) {
 		names string
 	}{
 		{"@[|]\nenum A { B }", onEnum, ""},
-		{"@[|", onEnum, ""},
+		{"@[|", onDecl, ""},
 		{"@[fl|\nenum A { B }", onEnum, ""},
 		{"@[fl|]\nenum A { B }", onEnum, ""},
 		{"@[fl|ag]\nenum A { B }", onEnum, ""},
@@ -61,6 +61,24 @@ func TestAttributesAt(t *testing.T) {
 		{"var s = $\"@[|] {x}\"", onNothing, ""},
 		{"var s = $\"{x} @[|]\"", onNothing, ""},
 		{"enum A { B = f($\"{x}\") @[|] }", onVariant, ""},
+
+		{"@[|]\ntype T int", onType, ""},
+		{"@[im|\ntype T int", onType, ""},
+		{"@[a, |] // b\n\n// c\ntype T int", onType, "a"},
+		{"@[|, implements: J]\ntype T int", onType, "implements"},
+		{"@[implements|: J, K]\ntype T int", onType, "K"}, // K is a type
+		{"@[implements: |]\ntype T int", onNothing, ""},
+		{"@[implements: J, |]\ntype T int", onNothing, ""},
+		{"@[implements: J[|], K]\ntype T int", onNothing, ""},
+		{"@[json, implements: J[K, V], |]\nenum E { A @[json] }", onNothing, ""},
+		{"@[implements: J[K]]\nenum E { A @[|] }", onVariant, ""},
+		{"@[implements: J\nenum E { A @[|] }", onVariant, ""},
+		{"@[|]\nfunc f() {}", onDecl, ""},
+		{"type (\n\t@[|]\n\tT int\n)", onType, ""},
+		{"type (\n\tA int\n\n\t// b\n\t@[|]\n\tT int\n)", onType, ""},
+		{"type (\n\tA int @[|]\n)", onNothing, ""},
+		{"type (\n\tA struct{ a int @[|] }\n)", onField, ""},
+		{"var (\n\t@[|]\n\tA int\n)", onNothing, ""},
 	} {
 		line, rest, _ := strings.Cut(c.src, "|")
 		src := "package p\n\n" + line

@@ -38,7 +38,7 @@ type Names struct {
 	// Funcs has the calls with fewer arguments than parameters that the functions
 	// and methods of the file can have, each one as their name and the number of
 	// arguments: connect/1. Calls has those that are in the file. Both can have
-	// FieldsCall too.
+	// FieldsCall too, and the first one AttributesCall.
 	Funcs, Calls []string
 
 	// Imports are the paths of the packages that Uses, MayBe and Aliases may name
@@ -52,6 +52,10 @@ type Names struct {
 // the same fields, declared in a .go file: one that has the struct embedded, or a slice
 // of it, whose elements need no type.
 const FieldsCall = "{}"
+
+// AttributesCall is in Names.Funcs if the file declares a type with attributes. Nothing
+// depends on them, but the editor says what they are.
+const AttributesCall = "@["
 
 // Matter reports whether the file declares something that the translation of
 // others can depend on.
@@ -77,7 +81,8 @@ func (f *Source) Names() *Names {
 		}
 	}
 	uses, pkgs, calls, maybe := make(map[string]bool), make(map[string]bool), make(map[string]bool), make(map[string]bool)
-	marked := false // whether some field is
+	marked := false     // whether some field is
+	attributes := false // whether some type has them
 	ast.Inspect(f.AST, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.EnumDecl:
@@ -92,7 +97,10 @@ func (f *Source) Names() *Names {
 			for _, v := range node.Variants {
 				n.Variants = append(n.Variants, variantName(node.Name.Name+v.Name.Name))
 			}
+		case *ast.GenDecl:
+			attributes = attributes || node.Attrs != nil
 		case *ast.TypeSpec:
+			attributes = attributes || node.Attrs != nil
 			if pkg, name := typeName(node.Type); node.Assign.IsValid() && name != "" {
 				n.Aliases = append(n.Aliases, Alias{node.Name.Name, pkg, name})
 				pkgs[pkg] = true
@@ -129,6 +137,9 @@ func (f *Source) Names() *Names {
 	})
 	if marked {
 		n.Funcs = append(n.Funcs, FieldsCall)
+	}
+	if attributes {
+		n.Funcs = append(n.Funcs, AttributesCall)
 	}
 	delete(uses, "")
 	n.Uses = slices.Sorted(maps.Keys(uses))
