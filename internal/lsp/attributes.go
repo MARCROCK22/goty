@@ -25,6 +25,9 @@ const (
 	onEnum
 	onVariant
 	onDecl // an enum or a type, which is not there yet
+
+	// It is not the place of an attribute, but that of an interface of implements.
+	inImplements
 	onField
 )
 
@@ -113,7 +116,7 @@ func (p *proxy) attributeCompletions(m message) []any {
 		start--
 	}
 	list := attributesAt(src.Src, start, end)
-	if list.place == onNothing {
+	if list.place == onNothing || list.place == inImplements {
 		return nil
 	}
 	name := "name"   // for the one in JSON
@@ -163,6 +166,35 @@ func (p *proxy) attributeCompletions(m message) []any {
 	return items
 }
 
+// wantsInterface reports whether the position of a completion request is that of an interface
+// of an attribute implements, or of its package.
+func (p *proxy) wantsInterface(m message) bool {
+	d, src, at := p.sourceAt(m.Params)
+	if d == nil {
+		return false
+	}
+	end := src.File.Offset(at)
+	start := end
+	for start > 0 && (isNameByte(src.Src[start-1]) || src.Src[start-1] == '.') {
+		start--
+	}
+	return attributesAt(src.Src, start, end).place == inImplements
+}
+
+// canBeInterface reports whether label, a completion of that kind, can be an interface that a
+// type implements, or have one after it.
+func canBeInterface(label, kind string) bool {
+	switch kind {
+	case "8": // an interface
+		return label != "comparable"
+	case "9": // a package
+		return true
+	case "14": // a keyword
+		return label == "interface"
+	}
+	return false
+}
+
 // An attributeList is a list of attributes where somebody writes the name of one.
 type attributeList struct {
 	place    attributePlace
@@ -174,7 +206,7 @@ type attributeList struct {
 
 // attributesAt returns the list of attributes of src that can have the name of one at
 // start, where the name that there is now, if any, ends at end. Its place is onNothing
-// if there is no such list, or if it is among the interfaces of an attribute implements. It only needs the tokens, because the tree of a list that
+// if there is no such list, and inImplements if what goes there is an interface. It only needs the tokens, because the tree of a list that
 // somebody is writing is not reliable.
 func attributesAt(src []byte, start, end int) attributeList {
 	const begin = token.Token(-1) // what prev is after @[
@@ -206,6 +238,9 @@ func attributesAt(src []byte, start, end int) attributeList {
 		pos, tok, lit := s.Scan()
 		offset := file.Offset(pos)
 		if tok == token.EOF || offset >= start {
+			if top() == ofInterfaces && (prev == token.COMMA || prev == token.COLON) {
+				return attributeList{place: inImplements}
+			}
 			if top() != ofAttributes || prev != token.COMMA && prev != begin {
 				return attributeList{}
 			}

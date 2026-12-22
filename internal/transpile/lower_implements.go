@@ -33,6 +33,9 @@ type implementing struct {
 	types   []ast.Expr     // the interfaces
 	from    token.Pos      // where the comments about them begin, and where they end
 	to      token.Pos
+	// next is where somebody can write one more: after the comma or the colon at its beginning,
+	// and before the bracket at its end. It is for an Editor translation.
+	next span
 }
 
 // inspectAttributes looks for attributes in n, a declaration or a type in a group, the last of
@@ -74,6 +77,18 @@ func (l *lowerer) inspectAttributes(stack []ast.Node, n ast.Node) {
 		return // there is an error, or it is an enum
 	}
 	impl.types = a.Types
+	if n := len(a.Types); attrs.Rbrack.IsValid() && l.mode == Editor {
+		last := a.Types[n-1]
+		if _, bad := last.(*ast.BadExpr); bad && last.Pos() == last.End() {
+			impl.types = a.Types[:n-1]
+			impl.next = span{a.Colon + 1, attrs.Rbrack}
+			if n > 1 {
+				impl.next.from = l.afterComma(a.Types[n-2].End(), attrs.Rbrack)
+			}
+		} else if from := l.afterComma(last.End(), attrs.Rbrack); from < attrs.Rbrack {
+			impl.next = span{from, attrs.Rbrack}
+		}
+	}
 	if len(attrs.List) > 1 {
 		impl.from = a.Pos() // the others are not about them
 	}
@@ -88,6 +103,14 @@ func (l *lowerer) inspectAttributes(stack []ast.Node, n ast.Node) {
 // comments in the rest of their line, which are about them.
 func (l *lowerer) attributesEnd(attrs *ast.Attributes, next token.Pos) token.Pos {
 	return l.lineEnd(attrs.End(), next)
+}
+
+// afterComma returns the position after the first comma from from to to, or to if there is none.
+func (l *lowerer) afterComma(from, to token.Pos) token.Pos {
+	if i := bytes.IndexByte(l.Src[l.offset(from):l.offset(to)], ','); i >= 0 {
+		return from + token.Pos(i+1)
+	}
+	return to
 }
 
 // lineEnd returns the end of the line of from, or to if it is before. A comment is in the line
@@ -150,6 +173,15 @@ func (l *lowerer) implementations(d ast.Decl) {
 		if group {
 			l.gen(")", at)
 		}
+		if impl.next.from.IsValid() {
+			if len(impl.types) > 0 {
+				l.gen("; ", at)
+			}
+			// For gopls, a type goes there. Nothing else can have new lines before it.
+			l.gen("var _ func(", at)
+			l.copy(impl.next.from, impl.next.to)
+			l.gen("interface{})", at)
+		}
 		if impl.tparams != nil {
 			if group {
 				l.gen("\n", at)
@@ -163,8 +195,8 @@ func (l *lowerer) implementations(d ast.Decl) {
 // called name implements.
 func (l *lowerer) implementation(name string, pos token.Pos, e ast.Expr) {
 	if l.mode == Editor { // the type checker of goty reports the errors
-		if _, bad := e.(*ast.BadExpr); bad { // it is going to be there
-			l.gen("_", e.Pos())
+		if _, bad := e.(*ast.BadExpr); bad {
+			l.gen("interface{}", e.Pos())
 			return
 		}
 		l.copy(e.Pos(), e.End())

@@ -39,10 +39,14 @@ func (p *proxy) keywordRename(name string, edit any) error {
 	}
 	for _, uri := range uris {
 		if p.isGotyFile(pathFromURI(uri)) {
-			return fmt.Errorf("goty-lsp cannot use the name %s: it is a keyword of goty, which cannot be a name in a .gty file", name)
+			return keywordError(name)
 		}
 	}
 	return nil
+}
+
+func keywordError(name string) error {
+	return fmt.Errorf("goty-lsp cannot use the name %s: it is a keyword of goty, which cannot be a name in a .gty file", name)
 }
 
 // messageRename returns an error if m is a request for a rename that would give another

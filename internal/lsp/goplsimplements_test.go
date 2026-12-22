@@ -34,45 +34,145 @@ type (
 func (c *Cache[K, V]) Get(k K) (V, bool) { v, ok := c.values[k]; return v, ok }
 
 @[json, implements: fmt.Stringer]
-enum Level { Low, High }
+enum Level int { Low, High }
+
+enum Tree[T any] { Leaf(v T); Node(l, r *Tree[T]) }
 
 func main() {
-	fmt.Println(recorder{}, &Cache[int, int]{}, plain(1), Level.Low)
+	fmt.Println(recorder{}.status, &Cache[int, int]{}, plain(1), Level.Low, Tree[int].Leaf(1))
 }
 `
 
-func TestZZ(t *testing.T) {
+// TestGoplsImplements checks what an editor gets for the attribute implements of a type.
+func TestGoplsImplements(t *testing.T) {
 	const name = "x.gty"
 	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: implementsSource})
 	s.open(name)
 	s.wait(name)
-	for _, m := range []string{"@[impl|ements: http", "http.Response|Writer, io", "io.Wr|iter]", "type reco|rder", "Cac|he[K comparable", "St|ore[K, V]]", "Store[|K, V]]", "fmt.String|er]", "enum Le|vel", "&Cac|he"} {
-		t.Logf("%s: %q\n%q", m, s.hover(name, m), s.places("textDocument/definition", s.params(name, m)))
+
+	for _, c := range []struct {
+		mark, hover string
+		def         string // the end of it
+		refs        []string
+	}{
+		{"@[impl|ements: http", "```goty\n@[implements]\n```\n\nThe interfaces that the type implements, or a pointer to it", "", nil},
+		{"http.Response|Writer, io", "```go\ntype ResponseWriter interface {", "net/http/server.go:97:", nil},
+		{"io.Wr|iter]", "```go\ntype Writer interface {", "io/io.go:99:", nil},
+		{"type reco|rder", "```goty\n@[implements: http.ResponseWriter, io.Writer]\ntype recorder struct { // size=24 (0x18)\n\thttp.ResponseWriter\n\tstatus int\n}\n```\n\n---\n\nrecorder keeps the status.", "x.gty:13:recorder", nil},
+		{"&Cac|he[int", "```goty\n@[implements: Store[K, V]]\ntype Cache[K comparable, V any] struct{ values map[K]V }\n```\n\n---\n\nCache is in memory.", "x.gty:21:Cache", nil},
+		{"St|ore[K, V]]", "```go", "x.gty:9:Store", []string{"x.gty:20:Store", "x.gty:9:Store"}},
+		{"Store[|K, V]]", "```go\ntype parameter K comparable\n```", "x.gty:21:K", []string{"x.gty:20:K", "x.gty:21:K", "x.gty:21:K"}},
+		{"map[|K]V }", "```go\ntype parameter K comparable\n```", "x.gty:21:K", []string{"x.gty:20:K", "x.gty:21:K", "x.gty:21:K"}},
+		{"Tree[|T any", "```go\ntype parameter T any\n```", "x.gty:31:T", []string{"x.gty:31:T", "x.gty:31:T", "x.gty:31:T"}},
+		{"fmt.String|er]", "```go\ntype Stringer interface {", "fmt/print.go:63:", nil},
+		{"enum Le|vel", "```goty\n@[json, implements: fmt.Stringer]\nenum Level int { Low, High }\n```", "x.gty:29:Level", nil},
+	} {
+		if got := s.hover(name, c.mark); !strings.HasPrefix(got, c.hover) {
+			t.Errorf("hover at %s: %q, want %q", c.mark, got, c.hover)
+		}
+		if got := s.places("textDocument/definition", s.params(name, c.mark)); c.def != "" && (len(got) != 1 || !strings.HasSuffix(got[0], c.def)) {
+			t.Errorf("definition at %s: %q", c.mark, got)
+		}
+		params := s.params(name, c.mark)
+		params["context"] = map[string]any{"includeDeclaration": true}
+		if got := s.places("textDocument/references", params); c.refs != nil && !slices.Equal(got, c.refs) {
+			t.Errorf("references at %s: %q", c.mark, got)
+		}
 	}
-	params := s.params(name, "type |Store")
-	params["context"] = map[string]any{"includeDeclaration": true}
-	t.Log(s.places("textDocument/references", params))
-	t.Log(s.places("textDocument/implementation", s.params(name, "type |Store")))
-	t.Log(s.rename(name, "type |Store", "X"))
-	t.Log(s.rename(name, "St|ore[K, V]]", "X"))
-	t.Log(s.rename(name, "Cache[|K comp", "X"))
-	t.Log(s.rename(name, "Store[|K, V]]", "X"))
-	t.Log(s.tokens(name, map[string]any{"uri": s.uri(name)}))
-	for _, c := range []struct{ old, new, mark string }{
-		{"io.Writer] //", "] //", "http.ResponseWriter, |] //"},
-		{"io.Writer] //", "io.] //", "http.ResponseWriter, io.|] //"},
-		{"http.ResponseWriter, io.Writer] //", "] //", "@[implements: |] //"},
-		{"http.ResponseWriter, io.Writer] //", "St] //", "@[implements: St|] //"},
-		{"Store[K, V]]", "Store[]]", "Store[|]]"},
-		{"Store[K, V]]", "]", "@[implements: |]\n\tCac"},
-		{"@[implements: http.ResponseWriter, io.Writer] //", "@[] //", "@[|] //"},
+	for _, c := range []struct {
+		mark, to string
+		want     []string
+	}{
+		{"type |Store", "S", []string{"x.gty:20:Store=S", "x.gty:9:Store=S"}},
+		{"Store[|K, V]]", "Key", []string{"x.gty:20:K=Key", "x.gty:21:K=Key", "x.gty:21:K=Key"}},
+		{"Cache[K comparable, |V any", "W", []string{"x.gty:20:V=W", "x.gty:21:V=W", "x.gty:21:V=W"}},
+		{"Leaf(v |T", "X", []string{"x.gty:31:T=X", "x.gty:31:T=X", "x.gty:31:T=X"}},
+		{"Get(k |K)", "X", []string{"x.gty:26:K=X", "x.gty:26:K=X"}},
+	} {
+		if got := s.rename(name, c.mark, c.to); !slices.Equal(got, c.want) {
+			t.Errorf("rename at %s: %q", c.mark, got)
+		}
+	}
+	for _, c := range []struct{ to, want string }{
+		{"V", "goty-lsp cannot use the name V: the declaration of the type has another V"},
+		{"use", "goty-lsp cannot use the name use: it is a keyword of goty"},
+		{"a b", `goty-lsp cannot use the name \"a b\" for a type parameter`},
+	} {
+		params := s.params(name, "Store[|K, V]]")
+		params["newName"] = c.to
+		if m := s.request("textDocument/rename", params); !strings.Contains(string(m.Error), c.want) {
+			t.Errorf("rename to %s: %s, %s", c.to, m.Result, m.Error)
+		}
+	}
+	tokens := s.tokens(name, map[string]any{"uri": s.uri(name)})
+	if got, want := tokens["12"], []string{"12:http:namespace", "12:ResponseWriter:type", "12:io:namespace", "12:Writer:type"}; !slices.Equal(got, want) {
+		t.Errorf("semantic tokens: %q", got)
+	}
+	if got := s.format(name); len(got) > 0 {
+		t.Errorf("format: %q", got)
+	}
+
+	const unused = `x.gty:5:"io": "io" imported and not used`
+	const list = "http.ResponseWriter, io.Writer] //"
+	for _, c := range []struct {
+		old, new, mark string
+		want, others   string // some of the labels that there have to be, and some that cannot be there
+	}{
+		{"@[implements: " + list, "@[] //", "@[|] //", "implements", "json flag required Store"},
+		{"@[implements: " + list, "@[im //", "@[im| //", "implements", "json"},
+		{"@[json, implements: fmt.Stringer]", "@[json, ]", "@[json, |]", "flag implements", "json"},
+		{"@[json, implements: fmt.Stringer]", "@[|, json]", "@[|, json]", "", "implements json"},
+		{"enum Tree", "@[i]\nenum Tree", "@[i|]\nenum Tree", "implements", "json flag"},
+		{list, "] //", "@[implements: |] //", "Store any error io http interface", "recorder plain int string comparable"},
+		{list, "http.ResponseWriter, ] //", "http.ResponseWriter, |] //", "Store any error io http interface", "recorder plain int"},
+		{list, "\n\thttp.ResponseWriter, // a\n\t\n] //", "// a\n\t|\n] //", "Store any error io http interface", "recorder plain int"},
+		{list, "http.ResponseWriter, io.] //", "http.ResponseWriter, io.|] //", "Reader Writer", "PipeReader"},
+		{list, "htt, int] //", "@[implements: htt|, int] //", "http", ""},
+		{list, "St] //", "@[implements: St|] //", "Store", "string struct"},
+		{"Store[K, V]]", "Store[]]", "Store[|]]\n", "K int string", ""},
+		{"@[implements: Store[K, V]]", "@[implements: ]", "@[implements: |]\n\tCac", "Store", "Cache"},
+	} {
+		s.edit(name, c.old, strings.Replace(c.new, "|", "", 1))
+		_, got := s.items(name, c.mark)
+		for _, label := range strings.Fields(c.want) {
+			if !slices.Contains(got, label) {
+				t.Errorf("completions at %s: there is no %s in %q", c.mark, label, got)
+			}
+		}
+		for _, label := range strings.Fields(c.others) {
+			if slices.Contains(got, label) {
+				t.Errorf("completions at %s: there is %s", c.mark, label)
+			}
+		}
+		s.edit(name, strings.Replace(c.new, "|", "", 1), c.old)
+	}
+	s.wait(name)
+	s.edit(name, "@[implements: "+list, "@[impl] //")
+	if !s.accept(name, "@[impl|] //", "implements") || !strings.Contains(s.texts[name], "@[implements: ] //") {
+		t.Errorf("completion of implements:\n%s", s.texts[name])
+	}
+	s.edit(name, "@[implements: ] //", "@[implements: "+list)
+	s.wait(name)
+
+	for _, c := range []struct {
+		old, new string
+		want     []string
+	}{
+		{"io.Writer] //", "io.Writer, http.Flusher] //", []string{"x.gty:12:http.Flusher: *recorder does not implement http.Flusher (missing method Flush)"}},
+		{"io.Writer] //", "http.Header] //", []string{unused, "x.gty:12:http.Header: recorder cannot implement http.Header: it is not an interface"}},
+		{"io.Writer] //", "comparable] //", []string{unused, "x.gty:12:comparable: cannot use type comparable outside a type constraint: interface is (or embeds) comparable"}},
+		{"io.Writer] //", "Stor] //", []string{unused, "x.gty:12:Stor: undefined: Stor"}},
+		{"io.Writer] //", "Store] //", []string{unused, "x.gty:12:Store: cannot use generic type Store[K comparable, V any] without instantiation"}},
+		{"Store[K, V]]", "Store[V, V]]", []string{"x.gty:20:Store[V, V]: *Cache[K, V] does not implement Store[V, V] (wrong type for method Get)\n\t\thave Get(K) (V, bool)\n\t\twant Get(V) (V, bool)", "x.gty:20:V: V does not satisfy comparable"}},
+		{"Store[K, V]]", "Store[K, V], json]", []string{"x.gty:20:json: undefined: json: the attribute implements must be the last one, because all that is after it are interfaces"}},
+		{"json, implements", "json, impl", []string{"x.gty:28:impl: fmt.Stringer: unknown attribute impl: an enum can have flag, json, implements"}},
+		{"@[implements: Store[K, V]]", "@[implements]", []string{"x.gty:20:implements: the attribute implements needs interfaces: @[implements: io.Reader]"}},
+		{"type recorder", "type (\n\tother int\n)\n\ntype recorder", []string{"x.gty:12:: the attributes of a type in a group must come before it, inside the parentheses"}},
 	} {
 		s.edit(name, c.old, c.new)
-		own, all := s.items(name, c.mark)
-		t.Logf("%s: %q %d %q", c.mark, own, len(all), all[:min(len(all), 25)])
+		s.wait(name, c.want...)
 		s.edit(name, c.new, c.old)
+		s.wait(name)
 	}
 	s.stop(served)
-	_ = slices.Sort[[]string]
-	_ = strings.Cut
 }

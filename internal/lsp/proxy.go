@@ -346,10 +346,16 @@ func (p *proxy) handleClient(m message, body []byte) (err error) {
 				go func() { p.client.write(p.toClient.rewrite(encode(answer(), nil))) }()
 				return nil
 			}
-			if err := p.messageRename(m); err != nil {
+			answered, err, ok := p.typeParamRequest(m)
+			if err == nil {
+				err = p.messageRename(m)
+			}
+			if err != nil {
 				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": 0, "message": err.Error()}})
 			}
-			var ok bool
+			if ok {
+				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": answered})
+			}
 			var answer any
 			if body, answer, ok = p.mapRequest(m, body); !ok {
 				return p.client.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": answer})
