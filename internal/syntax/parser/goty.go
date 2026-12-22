@@ -1710,7 +1710,8 @@ func (p *parser) parseImplements(a *ast.Attribute) bool {
 			return false
 		}
 		if p.tok != token.COMMA {
-			return !p.beginsDecl() // after a name and its dot
+			sel, ok := a.Types[len(a.Types)-1].(*ast.SelectorExpr)
+			return !ok || sel.Sel.Name != "" // otherwise, the error is that there is no name after the dot
 		}
 		a.Commas = append(a.Commas, p.pos)
 		p.next()
