@@ -313,7 +313,38 @@ func (p *printer) isExpr(x *ast.IsExpr, prec1, depth int) {
 	p.print(blank)
 	p.setPos(x.Is)
 	p.print("is", blank)
-	p.expr1(x.Pattern, prec+1, depth+1)
+	p.expr1(keepProduct(x.Pattern), prec+1, depth+1)
+}
+
+// A productPattern is the pattern ((a * b)), a product of constants: with only one pair of
+// parentheses, it would be the variable a with the type *b.
+type productPattern struct{ *ast.ParenExpr }
+
+// keepProduct returns the only pattern of an arm or of is, so that it is printed with the
+// parentheses that it needs. The printer leaves one pair of those that are together.
+func keepProduct(x ast.Expr) ast.Expr {
+	paren, ok := x.(*ast.ParenExpr)
+	if !ok {
+		return x
+	}
+	inner, ok := paren.X.(*ast.ParenExpr)
+	for ok {
+		paren = inner
+		inner, ok = paren.X.(*ast.ParenExpr)
+	}
+	if product, ok := paren.X.(*ast.BinaryExpr); !ok || product.Op != token.MUL || paren == x {
+		return x
+	} else if _, ok := product.X.(*ast.Ident); !ok {
+		return x
+	}
+	return productPattern{paren}
+}
+
+// productPattern prints ((a * b)).
+func (p *printer) productPattern(x productPattern, depth int) {
+	p.print(token.LPAREN)
+	p.expr0(x.ParenExpr, depth)
+	p.print(token.RPAREN)
 }
 
 // inExpr prints x in Y, as a comparison.
@@ -346,10 +377,18 @@ func (p *printer) tupleExpr(x *ast.TupleExpr, depth int) {
 	p.print(token.RPAREN)
 }
 
+// patternsOf returns the patterns of an arm, to print them.
+func patternsOf(a *ast.Arm) []ast.Expr {
+	if len(a.Patterns) != 1 {
+		return a.Patterns
+	}
+	return []ast.Expr{keepProduct(a.Patterns[0])}
+}
+
 // headSize returns the size of what an arm has before its arrow.
 func (p *printer) headSize(a *ast.Arm) int {
 	size := 0
-	for i, x := range a.Patterns {
+	for i, x := range patternsOf(a) {
 		if i > 0 {
 			size += len(", ")
 		}
@@ -375,7 +414,7 @@ func (p *printer) isOneLine(a *ast.Arm) bool {
 
 // arm prints an arm of a match expression. sep is the space before the arrow.
 func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
-	p.exprList(a.Pos(), a.Patterns, 1, 0, a.Arrow, false)
+	p.exprList(a.Pos(), patternsOf(a), 1, 0, a.Arrow, false)
 	if a.Guard != nil {
 		p.print(blank)
 		p.setPos(a.If)

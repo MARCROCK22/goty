@@ -693,6 +693,10 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match s {\n\tOf(\n\t\tSome( // a\n\t\t\tb B,\n\t\t),\n\t\tNone,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match s {\n\tCircle(r float64) => r,\n\tOf(\n\t\ta A, // a\n\t\tb B,\n\t) => 1,\n\t_ => 2,\n}", ""},
 		{"x := match f(x => { for { } }) { A => 1 }", "x := match f(x => {\n\tfor {\n\t}\n}) {\n\tA => 1,\n}"},
+		// A product of constants: with one pair of parentheses, it is a variable with its type.
+		{"x := match n { ((a*b)) => 1, (((a*b.c)))if c => 2, ((a*b)), 3 => 4, 5, ((a*b)) => 6, ((2*a)) => 7, ((a+b)) => 8 }",
+			"x := match n { ((a * b)) => 1, ((a * b.c)) if c => 2, (a * b), 3 => 4, 5, (a * b) => 6, (2 * a) => 7, (a + b) => 8 }"},
+		{"x := match n {\n\t((a * b)) => 1,\n\t2         => 3,\n}", ""},
 		// Several values.
 		{"x:=match(a,b){(1,2)=>x;(_,c int)if c>0=>y}", "x := match (a, b) { (1, 2) => x, (_, c int) if c > 0 => y }"},
 		{"x := match (s, e) {\n(State.Idle, Event.Start)=>1\n(_, _)=>2}", "x := match (s, e) {\n\t(State.Idle, Event.Start) => 1,\n\t(_, _)                    => 2,\n}"},

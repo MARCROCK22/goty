@@ -114,6 +114,7 @@ func TestFormatIs(t *testing.T) {
 		{"if (T{1}) is Some(_) {\n}", "if (T{1}) is Some(_) {\n}"},
 		{"if (T{1} is Some(_)) {\n}", ""},
 		{"if f()?  is Circle(r) {\n}", "if f()? is Circle(r) {\n}"},
+		{"x := n is (((a*b)))||n is ((a+b))||n is (a*b)", "x := n is ((a*b)) || n is (a+b) || n is (a *b)"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
 	}
