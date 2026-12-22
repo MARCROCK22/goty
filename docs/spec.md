@@ -2512,7 +2512,7 @@ is in its place.
   pattern in the end: it should only change its value.
 - Between two values there must be some text, or nothing would say where the first one ends. A
   value has no format, `{x:d}`. `{{` and `}}` are braces, as in any other string with values, and the
-  pattern can be between back quotes, also in several lines.
+  pattern can be between back quotes or [`"""`](#texts-of-several-lines-), also in several lines.
 - `$"{x}"` has any text, as `x` does, so no arm can be after it; and `$"abc"`, without values, is the
   constant `"abc"`.
 - A match on a text needs an arm for any other, `_` or a variable. A pattern is an error if one
@@ -3590,7 +3590,7 @@ page := $`<h1>{title}</h1>
 
 ```ebnf
 Operand    = /* those of Go */ | StringExpr .
-StringExpr = `$"` { text | Value } `"` | "$`" { text | Value } "`" .
+StringExpr = `$"` { text | Value } `"` | "$`" { text | Value } "`" | `$"""` { text | Value } `"""` .
 Value      = "{" Expression [ ":" Format ] "}" .
 Format     = { "+" | "-" | "#" | " " | "0" } [ decimals ] [ "." [ decimals ] ] [ letter ] .
 ```
@@ -3600,9 +3600,10 @@ There are two formats more in the [queries of SQL](#values-in-queries-of-sql), `
 
 - The text is that of a string literal of Go, with its escapes, or that of one between
   back quotes, which can have several lines. In both, a brace is written `{{` or `}}`.
-  There is nothing between the `$` and the quote.
+  There is nothing between the `$` and the quote. Between `"""` it has
+  [several lines without their indentation](#texts-of-several-lines-).
 - A value is any expression, with strings in it too: `$"{m["a"]}"`. It cannot have
-  comments, and it ends in its line, unless the string is between back quotes: there it
+  comments, and it ends in its line, unless the string is between back quotes or `"""`: there it
   can have line breaks where any expression of Go can, and also around it.
 - The format is what would follow the `%` in package `fmt`: `{x:.2f}`, `{name:-10s}`,
   `{v:+v}`. Without a letter it is `v`, as in `{x:8.3}`; and without a format, `%v`.
@@ -3777,15 +3778,144 @@ in another one too, also those in a string, and then that one:
 `fmt.Printf("%s: %v\n", fmt.Sprintf("%d", n), errors.New($"no {x}"))` is
 `fmt.Println($"{$"{n}"}: {errors.New($"no {x}")}")`. `goty fmt` does not change any of them.
 
+## Texts of several lines: `"""`
+
+```go
+const usage = """
+	usage: tool [flags]
+
+	  `-v`   say more
+	  -n     how many
+	"""
+
+func search(ctx context.Context, db *sql.DB, f Filter) (*sql.Rows, error) {
+	return db.QueryContext(ctx, $"""
+		select id, total
+		from orders
+		where customer_id = {f.Customer:?}
+		  and total > {f.Min:?}
+		order by {if f.Newest { "created_at desc" } else { "total" }:s}
+		""")
+}
+```
+
+A text between `"""` has several lines, each one with the indentation that the code has there,
+which is not in the text. `usage` begins with `usage: tool`, and its last line is `  -n     how many`,
+with two spaces before it.
+
+### Syntax
+
+```ebnf
+Operand = /* those of Go */ | Block | StringExpr .
+Block   = `"""` newline { line newline } [ line ] `"""` .
+```
+
+`$"""` is a [string with values inside](#strings-with-values-inside), as `$"` is.
+
+- The text begins on the line after the first `"""`. Nothing else can be on that line after them.
+- The text is as it is written, without escapes, as between back quotes: `\n` is two characters. It
+  can have back quotes, and `"`, but not three of these in a row. The last three quotes in a row end
+  it, so in `say "hi""""` the first one is of the text.
+- The indentation that all the lines have is not in the text: the spaces and tabs at the
+  beginning of the line that has the least. What a line has beyond it is. The line of the last
+  `"""` counts if there is nothing else on it. A line with only spaces and tabs does not count, and
+  is empty in the text.
+- With the last `"""` on a line of their own, the text ends in a line break. Right after the last word,
+  it does not:
+
+  ```go
+	a := """
+		one
+		two
+		""" // "one\ntwo\n"
+	b := """
+		one
+		two""" // "one\ntwo"
+	c := """
+		one
+		  two
+	""" // "\tone\n\t  two\n"
+  ```
+
+- In what goes away, a line cannot have a space where another one has a tab: that is an
+  error, and not a text with an indentation that nobody expected.
+- The line breaks are `\n`, also if the file has `\r\n`, as between back quotes.
+- In `$"""`, the values are as in the other strings: `{x}`, `{x:.2f}`, and `{{` for a brace. They can have
+  line breaks, as between back quotes, and those lines are code: their indentation does not count.
+- It can be wherever a string can, except as the path of an `import` and the tag of a field, which
+  the tools of Go read too.
+
+`goty fmt` moves the lines together, for the text to have one tab more than the line where it begins,
+and so do the lines of code in its values. The text does not change.
+
+### Type and value
+
+- `"""` is an untyped constant, as any other string literal: it can be a `const`, a `case`, or the
+  pattern of a `match`. `$"""` is a `string`, and never a constant.
+- `$"""` in a pattern [takes a text apart](#texts), and as a query it has
+  [arguments](#values-in-queries-of-sql), with `{x:?}` and `{x:$}`.
+
+### Translation
+
+It is between back quotes in the files of `goty export`, whose lines do not have the indentation,
+and a back quote is in another literal:
+
+```go
+const usage = `usage: tool [flags]
+
+  ` + "`-v`" + `   say more
+  -n     how many
+`
+
+func search(ctx context.Context, db *sql.DB, f Filter) (*sql.Rows, error) {
+	var tmp1 any
+	if f.Newest {
+		tmp1 = "created_at desc"
+	} else {
+		tmp1 = "total"
+	}
+	return db.QueryContext(ctx, fmt.Sprintf(`select id, total
+from orders
+where customer_id = ?
+  and total > ?
+order by %s
+`, tmp1), f.Customer, f.Min)
+}
+```
+
+A text of one line is as one would write it, `"` or back quotes, and one with characters that cannot be
+between back quotes is between `"`. The commands that compile use a literal in one line, for what comes
+after it to have its line of the source.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `the text of a """ begins on the line after it` | `"""a"""`, and also `""""""`. |
+| `the indentation of this line has a space where that of the lines before it has a tab` | Or the other way around. |
+| `string literal between """ not terminated` | It is at the first `"""`. The lines after it that have more indentation are of the text, and the others are read as code. |
+| `the path of an import cannot be between """` | |
+| `the tag of a field cannot be between """` | |
+
+### Coverage, debugger and editor
+
+As those of [a string with values](#strings-with-values-inside). `go vet` says that a format is not for its
+value at the line where the text begins.
+
+The code action `Convert to """` changes a string between back quotes that has several lines, with
+values or without them, if its text can stay as it is. In VS Code, a line break after the first
+`"""` indents the next line.
+
 ## Values in queries of SQL
 
 ```go
-rows := db.QueryContext(ctx, $`
+rows := db.QueryContext(ctx, $"""
 	select {columns} from orders
 	where customer = {f.Customer:?}
-		and ({f.Status:?} = '' or status = {f.Status:?})
+	  and ({f.Status:?} = '' or status = {f.Status:?})
 	order by {order:s}
-	limit {f.Size:?}`)?
+	limit {f.Size:?}
+	""")?
 
 tx.ExecContext(ctx, $"update accounts set balance = balance + {amount:$} where id = {to:$}")?
 ```
