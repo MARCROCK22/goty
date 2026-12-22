@@ -83,8 +83,11 @@ func (l *lowerer) expr(e ast.Expr) code {
 				return l.expr(x)
 			}
 			in, ok := x.(*ast.InExpr)
-			isCall := ok && l.mode == Plain && l.valuesOf(in) != nil && !l.isOtherBool(x)
-			if isCall && len(l.allComments(e.Pos(), x.Pos())) == 0 && len(l.allComments(x.End(), e.End())) == 0 {
+			drop := ok && l.mode == Plain && l.valuesOf(in) != nil && !l.isOtherBool(x) // it is a call
+			if is, ok := x.(*ast.IsExpr); ok {
+				drop = l.andFree[x] && isParts(is.Pattern) // they are necessary in goty: see parseIs
+			}
+			if drop && len(l.allComments(e.Pos(), x.Pos())) == 0 && len(l.allComments(x.End(), e.End())) == 0 {
 				return l.expr(x)
 			}
 		}
@@ -263,6 +266,8 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		switch {
 		case !l.isComparison(x):
 			return l.expr(x)
+		case isParts(x.Pattern): // something else can change them
+			return l.define(x, l.expr(x))
 		case x == e:
 			return l.comparison(x, l.evaluate(x.X), token.EQL)
 		}

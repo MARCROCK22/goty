@@ -249,7 +249,6 @@ func around(s Shape, n int, list []Shape) (total int) {
 			fmt.Println(n)
 		}
 		tmp1 = n
-
 	default:
 		tmp1 = 3
 	}
@@ -288,12 +287,10 @@ loop1:
 				tmp4 = 4
 			}
 			total += x * tmp4
-
 		case ShapeRect:
 			f := func() int { return 1 }
 			g := func(a int) int { return a + f() }
 			total += g(1)
-
 		case ShapeEmpty:
 			total += 0
 		default:
@@ -334,7 +331,6 @@ var name = func() string {
 			return "b"
 		}
 		return "a"
-
 	default:
 		return "other"
 	}

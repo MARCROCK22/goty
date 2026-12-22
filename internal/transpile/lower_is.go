@@ -45,12 +45,13 @@ import (
 //	}
 
 // isComparison reports whether e is a comparison in Go, or a call of errors.Is or
-// errors.As without a variable.
+// errors.As without a variable; or several of them, for the parts of a value that needs no
+// variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	known := l.needTypes().Patterns[e.Pattern]
 	if isParts(e.Pattern) {
-		t := l.onlyTest(e)
-		return t != nil && (t.list || isErrorPattern(t.known) && !t.isNamedAs() || t.known.Kind == types.ValuePattern || t.isVariant() && len(t.known.Variant.Params()) == 0)
+		n := l.onlyConditions(e)
+		return n == 1 || n > 1 && !l.apart(e)
 	}
 	if isErrorPattern(known) {
 		return !isNamedAs(e.Pattern, known)
@@ -58,36 +59,86 @@ func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	return known != nil && known.Variant != nil && len(known.Variant.Params()) == 0
 }
 
-// onlyTest returns the test for e, whose pattern is for the parts of the value, if it is only
-// one, and there are no variables; or nil. In an Editor translation, there is none: what
-// writes the use of the names in the pattern needs statements.
-func (l *lowerer) onlyTest(e *ast.IsExpr) *test {
+// onlyConditions returns how many conditions say that e is true, whose pattern is for the
+// parts of the value, or 0 if it takes something else: a variable, or statements. In an Editor
+// translation it does, for a use of the names in the pattern.
+func (l *lowerer) onlyConditions(e *ast.IsExpr) int {
 	if l.mode == Editor || l.types.Info.Patterns[e.Pattern] == nil {
-		return nil
+		return 0
 	}
 	_, r := l.isMatcher(e)
-	if len(r.tests) != 1 || len(r.vars) > 0 || l.usesParts(e.Pattern) {
-		return nil
+	n := len(r.tests)
+	if len(r.vars) > 0 || l.usesParts(e.Pattern) || n > 1 && (l.mode == reference || l.isOtherBool(e)) ||
+		slices.ContainsFunc(r.tests, func(t test) bool { return t.known == nil || t.needsIf() && !t.isEmpty() }) {
+		return 0
 	}
-	return &r.tests[0]
+	return n
+}
+
+// isEmpty reports whether the test is that of a variant without data.
+func (t test) isEmpty() bool { return t.isVariant() && len(t.known.Variant.Params()) == 0 }
+
+// partsComparison is comparison for a pattern for the parts of the value.
+func (l *lowerer) partsComparison(e *ast.IsExpr, x code, op token.Token) code {
+	m, r := l.isMatcher(e)
+	m.x = l.primary(e.X, x)
+	if len(r.tests) == 1 {
+		return m.testCode(r.tests[0], op == token.NEQ, l.isOtherBool(e))
+	}
+	m.v = m.x
+	start, end := "", ""
+	switch {
+	case op == token.NEQ:
+		start, end = "!(", ")"
+	case !l.andBare[e]:
+		start, end = "(", ")"
+	}
+	c := gen(start, l.offset(e.Pos()))
+	for i, t := range r.tests {
+		if i > 0 {
+			c = append(c, gen(" && ", l.offset(t.Pos()))...)
+		}
+		c = append(c, m.testCode(t, false, false)...)
+	}
+	return append(c, gen(end, l.offset(e.End()))...)
+}
+
+// andStands reports whether the code of an expression can be an operation with && in the place
+// where it is, the last one of stack, without parentheses of its own. free tells whether it
+// can also be without those that it has there.
+func andStands(stack []ast.Node) (bare, free bool) {
+	i := len(stack) - 2
+	for i > 0 {
+		if _, ok := stack[i].(*ast.ParenExpr); !ok {
+			break
+		}
+		i--
+	}
+	bare = i < len(stack)-2
+	child, _ := stack[i+1].(ast.Expr)
+	switch n := stack[i].(type) {
+	case *ast.BinaryExpr:
+		free = isLogical(n)
+	case *ast.CallExpr:
+		free = child != n.Fun
+	case *ast.Arm:
+		free = child == n.Guard || child == n.X
+	case *ast.IfStmt, *ast.ForStmt, *ast.ReturnStmt, *ast.AssignStmt, *ast.ValueSpec, *ast.IfExpr, *ast.LambdaExpr:
+		free = true
+	}
+	return bare || free, free
 }
 
 // comparison returns the code for e, for which see isComparison, or for its opposite if op
 // is !=. x is the one for its left operand.
 func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
-	m, r := l.isMatcher(e)
-	pattern, known := e.Pattern, l.types.Info.Patterns[e.Pattern]
 	if isParts(e.Pattern) {
-		t := r.tests[0]
-		m.x = l.primary(e.X, x)
-		x = m.at(t.at, e.X.End())
-		if t.list {
-			return m.lengthTest(t, x, op == token.NEQ)
-		}
-		pattern, known = t.Expr, t.known
+		return l.partsComparison(e, x, op)
 	}
+	m, _ := l.isMatcher(e)
+	known := l.types.Info.Patterns[e.Pattern]
 	if isErrorPattern(known) {
-		c := m.errorTest(pattern, known, x, nil)
+		c := m.errorTest(e.Pattern, known, x, nil)
 		switch {
 		case l.isOtherBool(e): // the result of the call is a bool, and that of e is untyped
 			want := "true"
@@ -102,13 +153,13 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	}
 	var y code
 	if known.Kind == types.VariantPattern {
-		off := l.offset(pattern.End())
-		y = slices.Concat(gen("(", l.offset(pattern.Pos())), l.capture(func() { m.typeCase(pattern, known) }), gen("{})", off))
+		off := l.offset(e.Pattern.End())
+		y = slices.Concat(gen("(", l.offset(e.Pattern.Pos())), l.capture(func() { m.typeCase(e.Pattern, known) }), gen("{})", off))
 	} else {
-		y = m.operand(pattern, known)
+		y = m.operand(e.Pattern, known)
 	}
 	if l.mode == Editor && !l.canonical {
-		l.eachEnum(e.Pattern, l.types.Info.Patterns[e.Pattern], func(enum ast.Expr, args string) {
+		l.eachEnum(e.Pattern, known, func(enum ast.Expr, args string) {
 			y = slices.Concat(l.source(enum.Pos(), enum.End()), gen(args+"(", l.offset(enum.End())), y, gen(")", l.offset(e.End())))
 		})
 	}
@@ -535,6 +586,14 @@ func (l *lowerer) asked(e ast.Expr) code {
 		}
 	}
 	if l.assignsOk(e, assign, "; ") {
+		return l.ref(name, e)
+	}
+	if is, ok := e.(*ast.IsExpr); ok && isParts(is.Pattern) && l.onlyConditions(is) > 0 {
+		x := l.define(is.X, l.expr(is.X))
+		l.gen(name+" := ", e.Pos())
+		l.andBare[e] = true
+		l.add(l.partsComparison(is, x, token.EQL))
+		l.gen("; ", e.End())
 		return l.ref(name, e)
 	}
 	l.gen("var "+name+" "+text+"; ", e.Pos())

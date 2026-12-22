@@ -167,6 +167,7 @@ func isRest(p ast.Expr) bool {
 // addParts adds to the row the patterns in p, one for the parts of the value at at.
 func (r *row) addParts(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	info := l.types.Info
+	r.wrong = r.wrong || known == nil
 	switch p := p.(type) {
 	case *ast.CompositeLit:
 		for _, elt := range p.Elts {

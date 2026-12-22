@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"slices"
+	"strconv"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -139,6 +140,7 @@ type row struct {
 	tests []test
 	vars  []patternVar
 	never bool // all the patterns of the arm have errors, in an Editor translation
+	wrong bool // some pattern for the parts of a value has an error, in one too
 }
 
 // A patternVar is a variable of a pattern, and the place of its value.
@@ -165,7 +167,7 @@ func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 // in returns the row that is left of r in an option where the value has passed its
 // test number i.
 func (r *row) in(l *lowerer, o *option, i int, data []datum) *row {
-	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Clone(r.tests[:i])}
+	next := &row{arm: r.arm, wrong: r.wrong, vars: slices.Clone(r.vars), tests: slices.Clone(r.tests[:i])}
 	for j, d := range data {
 		at := o.fields[j]
 		at.typ, at.field = d.typ, d.field
@@ -645,27 +647,49 @@ func (m *matcher) armIf(rows []*row, last bool) {
 
 // condition writes the condition that a value is the constant of t, or nil, or has
 // its error.
-func (m *matcher) condition(t test) {
+func (m *matcher) condition(t test) { m.l.add(m.testCode(t, false, false)) }
+
+// testCode returns the code for the condition that t is true, or false if not is set. If
+// untyped is set, that condition cannot have the type bool.
+func (m *matcher) testCode(t test, not, untyped bool) code {
 	l := m.l
+	at := l.offset(t.Pos())
 	v := m.at(t.at, t.Pos())
-	if t.list {
-		l.add(m.lengthTest(t, v, false))
-		return
+	bang := func(is bool, c code) code {
+		if is {
+			return slices.Concat(gen("!", at), c)
+		}
+		return c
 	}
-	if isErrorPattern(t.known) {
-		l.add(m.errorTest(t.Expr, t.known, v, nil))
-		return
+	switch {
+	case t.list:
+		return m.lengthTest(t, v, not)
+	case isErrorPattern(t.known):
+		c := m.errorTest(t.Expr, t.known, v, nil)
+		if untyped {
+			return append(c, gen(" == "+l.builtin(strconv.FormatBool(!not), t.End()), l.offset(t.End()))...)
+		}
+		return bang(not, c)
+	case t.isVariant(): // without data
+		c := l.capture(func() { m.typeCase(t.Expr, t.known) })
+		return slices.Concat(v, gen(equals(not)+"(", at), c, gen("{})", l.offset(t.End())))
 	}
-	if isBoolean(t.at.typ) && types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor {
+	if types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor && !untyped {
 		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
-			if !constant.BoolVal(tv.Value) {
-				l.gen("!", t.Pos())
-			}
-			l.add(v)
-			return
+			return bang(constant.BoolVal(tv.Value) == not, v)
 		}
 	}
-	l.add(m.compare(v, t.Expr, t.known))
+	if not {
+		return slices.Concat(v, gen(equals(not), at), m.operand(t.Expr, t.known))
+	}
+	return m.compare(v, t.Expr, t.known)
+}
+
+func equals(not bool) string {
+	if not {
+		return " != "
+	}
+	return " == "
 }
 
 // inside writes if statements for the tests of the row, and in them what then

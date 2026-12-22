@@ -661,8 +661,12 @@ func (p *parser) parseArm() *ast.Arm {
 	}
 	if p.tok == token.IF {
 		a.If = p.pos
-		p.next()
-		a.Guard = p.parseRhs()
+		if p.next(); p.isArrow() { // somebody is writing it
+			p.errorExpected(p.pos, "condition")
+			a.Guard = &ast.BadExpr{From: p.pos, To: p.pos}
+		} else {
+			a.Guard = p.parseRhs()
+		}
 	}
 	if !p.isArrow() {
 		p.errorExpected(p.pos, "'=>'")
@@ -728,9 +732,7 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 // parseParenPattern parses a variable with its type in parentheses.
 func (p *parser) parseParenPattern() ast.Expr {
 	lparen := p.pos
-	p.next()
-	vars := p.parsePatternData(token.RPAREN, true)
-	rparen := p.expectClosing(token.RPAREN, "pattern")
+	vars, rparen := p.parsePatternData(token.RPAREN, true)
 	for _, v := range vars { // there is one at most: with a comma, they are a tuple
 		if v, ok := v.(*ast.PatternVar); ok {
 			return &ast.ParenExpr{Lparen: lparen, X: v, Rparen: rparen}
@@ -757,9 +759,7 @@ func (p *parser) parseTuplePattern() *ast.TupleExpr {
 	}
 
 	x := &ast.TupleExpr{Lparen: p.pos}
-	p.next()
-	x.Elts = p.parsePatternData(token.RPAREN, true)
-	x.Rparen = p.expectClosing(token.RPAREN, "patterns")
+	x.Elts, x.Rparen = p.parsePatternData(token.RPAREN, true)
 	return x
 }
 
@@ -774,9 +774,7 @@ func (p *parser) parseListPattern() *ast.ListPattern {
 	}
 
 	x := &ast.ListPattern{Lbrack: p.pos}
-	p.next()
-	x.Elts = p.parsePatternData(token.RBRACK, true)
-	x.Rbrack = p.expectClosing(token.RBRACK, "pattern")
+	x.Elts, x.Rbrack = p.parsePatternData(token.RBRACK, true)
 	return x
 }
 
@@ -789,9 +787,7 @@ func (p *parser) parseStructPattern(typ ast.Expr) *ast.CompositeLit {
 	}
 
 	x := &ast.CompositeLit{Type: typ, Lbrace: p.pos}
-	p.next()
-	p.exprLev++
-	for p.tok != token.RBRACE && p.tok != token.EOF {
+	x.Rbrace = p.parsePatternList(token.RBRACE, func() {
 		var kv *ast.KeyValueExpr
 		if tok, _ := p.peek(); p.tok == token.IDENT && tok == token.COLON {
 			kv = &ast.KeyValueExpr{Key: p.parseIdent(), Colon: p.pos}
@@ -810,13 +806,7 @@ func (p *parser) parseStructPattern(typ ast.Expr) *ast.CompositeLit {
 			elt = kv
 		}
 		x.Elts = append(x.Elts, elt)
-		if p.isArrow() || !p.atComma("pattern", token.RBRACE) {
-			break
-		}
-		p.next()
-	}
-	p.exprLev--
-	x.Rbrace = p.expectClosing(token.RBRACE, "pattern")
+	})
 	return x
 }
 
@@ -827,7 +817,7 @@ func (p *parser) parseRest(closing token.Token) ast.Expr {
 	p.next()
 	if p.tok == token.IDENT || p.atKeyword() {
 		x.Name = p.parseIdent()
-		if p.tok != token.COMMA && p.tok != closing && p.tok != token.SEMICOLON && !p.isArrow() {
+		if p.tok != token.COMMA && p.tok != closing && p.tok != token.SEMICOLON && p.tok != token.LBRACE && !p.isArrow() {
 			x.Type = p.parseType()
 		}
 	}
@@ -865,26 +855,51 @@ func (p *parser) parseVariantPattern() ast.Expr {
 		return fun // there is an error between the brackets
 	}
 	x := &ast.CallExpr{Fun: fun, Lparen: p.pos}
-	p.next()
-	x.Args = p.parsePatternData(token.RPAREN, token.IsExported(name.Name))
-	x.Rparen = p.expectClosing(token.RPAREN, "pattern")
+	x.Args, x.Rparen = p.parsePatternData(token.RPAREN, token.IsExported(name.Name))
 	return x
 }
 
 // parsePatternData parses the data of a variant in a pattern, or the elements of a slice,
-// up to closing. See hasPatternVars for products.
-func (p *parser) parsePatternData(closing token.Token, products bool) []ast.Expr {
-	p.exprLev++
-	defer func() { p.exprLev-- }()
-	var list []ast.Expr
-	for p.tok != closing && p.tok != token.EOF {
-		list = append(list, p.parseDatum(closing, products)...)
-		if p.isArrow() || !p.atComma("pattern", closing) {
-			break
+// after the current token, which opens them, up to closing, and returns where it is. See
+// hasPatternVars for products.
+func (p *parser) parsePatternData(closing token.Token, products bool) (list []ast.Expr, end token.Pos) {
+	end = p.parsePatternList(closing, func() { list = append(list, p.parseDatum(closing, products)...) })
+	return list, end
+}
+
+// parsePatternList calls parse for each pattern after the current token, which opens them, up
+// to closing, and returns where it is. Without it, somebody is writing them: they end before
+// the arrow of the arm, a block or the next line.
+func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.Pos) {
+	isClosed := p.look().group()
+	// next goes to the next token, and reports whether there is a pattern.
+	next := func() bool {
+		if l := p.look(); !isClosed {
+			if l.next(); l.tok == token.EOF || p.file.Line(l.pos) > p.file.Line(p.pos) {
+				p.tok, p.lit = token.SEMICOLON, "\n"
+				return false
+			}
 		}
 		p.next()
+		return p.tok != closing && p.tok != token.EOF && !p.isArrow() && (isClosed || p.tok != token.LBRACE)
 	}
-	return list
+
+	defer func(exprLev, armLev int) { p.exprLev, p.armLev = exprLev, armLev }(p.exprLev, p.armLev)
+	if isClosed { // otherwise, what comes after it can be a block
+		p.exprLev++
+	}
+	p.armLev = p.exprLev + 2 // no lambda is a pattern
+	for next() {
+		parse()
+		if p.isArrow() || p.tok != token.COMMA && !isClosed || !p.atComma("pattern", closing) {
+			break
+		}
+	}
+	if p.isArrow() || !isClosed && p.tok != closing {
+		p.errorExpected(p.pos, "'"+closing.String()+"'")
+		return p.pos
+	}
+	return p.expectClosing(closing, "pattern")
 }
 
 // parseDatum parses a pattern in another, which closing ends. There can be several if they
@@ -898,10 +913,8 @@ func (p *parser) parseDatum(closing token.Token, products bool) []ast.Expr {
 		return []ast.Expr{p.parseListPattern()}
 	case inner.parens() == typed:
 		lparen := p.pos
-		p.next()
-		vars := p.parsePatternData(token.RPAREN, true)
 		p.error(lparen, "a pattern in another cannot be in parentheses")
-		rparen := p.expectClosing(token.RPAREN, "pattern")
+		vars, rparen := p.parsePatternData(token.RPAREN, true)
 		if vars == nil {
 			vars = append(vars, &ast.BadExpr{From: lparen, To: rparen})
 		}
@@ -917,7 +930,7 @@ func (p *parser) parseDatum(closing token.Token, products bool) []ast.Expr {
 		v := &ast.PatternVar{Name: p.parseIdent()}
 		v.Type = p.parseType()
 		return []ast.Expr{v}
-	case variant.variant(true) != notTyped:
+	case variant.variant(p.exprLev >= 0) != notTyped:
 		return []ast.Expr{p.parseVariantPattern()}
 	}
 	return []ast.Expr{p.parseExpr()}
@@ -980,6 +993,12 @@ func (l *lookahead) variant(structs bool) patternVars {
 	}
 	if l.tok != token.LPAREN {
 		return notTyped
+	}
+	if after := *l; !after.group() { // somebody is writing it
+		for l.tok != token.EOF {
+			l.next()
+		}
+		return typed
 	}
 	l.next()
 	return l.data(token.IsExported(name))

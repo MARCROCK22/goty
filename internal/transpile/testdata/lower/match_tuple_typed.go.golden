@@ -172,17 +172,15 @@ func next(n *int) int {
 // Calls has values that run code, which are in variables, in their order.
 func Calls() string {
 	n := 0
-	switch tmp1, tmp2, tmp3 := next(&n), next(&n), strings.ToUpper("x"); {
-	default:
-		if tmp1 == 1 && tmp2 == 2 {
-			s := tmp3
-			return "in order " + s
-		}
-		if a, b := tmp1, tmp2; a > b {
-			return "reversed"
-		}
-		return "other"
+	tmp1, tmp2, tmp3 := next(&n), next(&n), strings.ToUpper("x")
+	if tmp1 == 1 && tmp2 == 2 {
+		s := tmp3
+		return "in order " + s
 	}
+	if a, b := tmp1, tmp2; a > b {
+		return "reversed"
+	}
+	return "other"
 }
 
 // Unused has a value that no arm reads.
@@ -212,14 +210,12 @@ func Blocks(state State, n int) int {
 	case state == StateIdle && n == 0:
 		fmt.Println("idle")
 		return 1
-
 	case state == StateRunning:
 		m := n
 		if m > 10 {
 			return m
 		}
 		return 2
-
 	default:
 		return 3
 	}
@@ -238,10 +234,8 @@ loop1:
 		case s == StateRunning:
 			e := tmp1
 			total += int(e)
-
 		default:
 			total++
-
 		}
 	}
 	return total

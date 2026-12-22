@@ -293,23 +293,21 @@ func fallThrough(o Option[Shape], e Event, f func() Option[int]) string {
 		x := e
 		fmt.Println("other", x)
 	}
-	switch tmp13 := f(); {
-	default:
-		if tmp14, ok := tmp13.(OptionSome[int]); ok && tmp14.Value == 1 {
-			return "one"
-		}
-		tmp15 := false
-		if _, ok := tmp13.(OptionNone[int]); ok {
-			tmp15 = true
-		}
-		if tmp16, ok := tmp13.(OptionSome[int]); ok && tmp16.Value == 2 {
-			tmp15 = true
-		}
-		if tmp15 {
-			return "two or none"
-		}
-		return "many"
+	tmp13 := f()
+	if tmp14, ok := tmp13.(OptionSome[int]); ok && tmp14.Value == 1 {
+		return "one"
 	}
+	tmp15 := false
+	if _, ok := tmp13.(OptionNone[int]); ok {
+		tmp15 = true
+	}
+	if tmp16, ok := tmp13.(OptionSome[int]); ok && tmp16.Value == 2 {
+		tmp15 = true
+	}
+	if tmp15 {
+		return "two or none"
+	}
+	return "many"
 }
 
 func loop(list []Event) (n int) {
@@ -326,7 +324,6 @@ loop1:
 					continue
 				}
 				n += len(s)
-
 			default:
 				n++
 			}
@@ -351,7 +348,6 @@ func blocks(o Option[Option[int]]) (int, error) {
 				break
 			}
 			n = x * 2
-
 		case OptionNone[int]:
 			n = 0
 		default:

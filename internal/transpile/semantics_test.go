@@ -464,6 +464,27 @@ func sh(id, v int) Sh {
 	return match t(id, v) & 3 { 0 => Sh.Ci(v), 1 => Sh.Re(v, id & 3), 2 => Sh.Em, _ => nil }
 }
 
+// li and rc are calls that leave a trace, and return a slice and a struct.
+func li(id, v int) []int {
+	n := t(id, v)
+	return if n & 7 == 0 { nil } else { []int{n & 3, v >> 1 & 3, 3, id & 1}[:(n & 7) % 5] }
+}
+
+type Rc struct {
+	A  int
+	S  Sh
+	Er error
+	Rq
+}
+
+type Rq struct {
+	Li []int
+	Ok bool
+	L  L
+}
+
+func rc(id, v int) Rc { return Rc{v & 3, sh(id, v), er(id, v >> 1), Rq{li(id, v + id), v & 4 == 0, L(id & 3)}} }
+
 // run0, run1, runErr and run call functions.
 func run0(f func() int) int { return f() }
 
@@ -776,7 +797,19 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 // of its pattern, if it can have some: first the integers, and then the others.
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
-	switch g.IntN(7) {
+	parens := false
+	switch g.IntN(9) {
+	case 7:
+		subject = fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1))
+		if g.IntN(4) == 0 {
+			subject = "xs"
+		}
+		pattern = []string{"[]", "[%]", "[1, %]", "[%, ...]", "[..., %]", "[%, ..., 3]", "[_, 1, ...]", "[..., 3, _]", "[_, _]"}[g.IntN(9)]
+	case 8: // the braces could be those of the statement
+		parens = true
+		subject = fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"Rc{A: 1}", "Rc{A: %, Ok: true}", "Rc{S: Sh.Ci(%), Li: [_, ...]}", "Rc{Er: @ *E, Li: [..., %]}", "Rc{Rq: Rq{L: L.A, Li: []}}",
+			"Rc{Li: [%, %]}", "Rc{Er: ErA}", "Rc{S: Sh.Em, A: %}", "Rc{Ok: false}", "Rc{S: Sh.Re(%, _), Er: nil}"}[g.IntN(10)]
 	case 0:
 		subject = fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"L.A", "L.C", "L.B"}[g.IntN(3)]
@@ -824,7 +857,10 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		}
 		pattern = strings.Replace(pattern, "%", v, 1)
 	}
-	return subject + " is " + pattern, ints, others
+	if cond = subject + " is " + pattern; parens {
+		cond = "(" + cond + ")"
+	}
+	return cond, ints, others
 }
 
 // holds returns a condition with is, and perhaps others around it, whose variables are
@@ -870,7 +906,17 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(10) {
+	switch g.IntN(13) {
+	case 10, 12:
+		subject, inOrder = fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1)), true
+		if g.IntN(4) == 0 {
+			subject = "xs"
+		}
+		patterns = g.some("[1, 2]", "[0, ...]", "![%]", "[..., 1 + 2]", "[%, 1, ...]", "![]", "[%, _, %]", "![%, ..., %]")
+	case 11:
+		subject, inOrder = fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1)), true
+		patterns = g.some("Rc{A: 0}", "Rc{S: Sh.Ci(%), Li: [_, ...]}", "Rc{Li: [], Er: nil}", "Rc{L: L.A, Ok: true}", "!Rc{S: Sh.Re(%, %)}", "Rc{Er: ErA}",
+			"Rc{S: Sh.Em, Li: [%, ...]}", "Rc{Er: @ *E}", "Rc{Li: [%, %], A: %}", "!Rc{Rq: Rq{Ok: true}, S: Sh.Ci(%)}", "!Rc{S: Sh.Em, A: %}", "!Rc{S: nil}", "!Rc{S: Sh.Ci(1), A: %}", "!Rc{}")
 	case 0:
 		subject, patterns, isInt = g.int(d-1), []string{"0", "1", "2", "1 + 2"}, true
 	case 1:
@@ -904,7 +950,11 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		patterns = []string{""}
 		for range n {
 			var values []string
-			switch g.IntN(6) {
+			switch g.IntN(8) {
+			case 6:
+				subjects, values = append(subjects, fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1))), []string{"[]", "[%]", "[%, ..., _]"}
+			case 7:
+				subjects, values = append(subjects, fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1))), []string{"Rc{Ok: true, A: %}", "Rc{Ok: false}"}
 			case 0:
 				subjects, values = append(subjects, fmt.Sprintf("l(%d, %s)", g.call(), g.int(d-1))), []string{"L.A", "L.B", "L.C"}
 			case 1:
@@ -1047,20 +1097,22 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	return b.String()
 }
 
+// some returns the patterns of list with a "!", and some of the others.
+func (g *generator) some(list ...string) []string {
+	var chosen []string
+	for _, p := range list {
+		p, always := strings.CutPrefix(p, "!")
+		if always || g.IntN(3) == 0 {
+			chosen = append(chosen, p)
+		}
+	}
+	return chosen
+}
+
 // nested returns patterns for a value of type N, which have all the variants. If
 // one has all the values of another, it is after it.
 func (g *generator) nested() []string {
-	// some returns the patterns of list with a "!", and some of the others.
-	some := func(list ...string) []string {
-		var chosen []string
-		for _, p := range list {
-			p, always := strings.CutPrefix(p, "!")
-			if always || g.IntN(3) == 0 {
-				chosen = append(chosen, p)
-			}
-		}
-		return chosen
-	}
+	some := g.some
 	groups := [][]string{
 		some("N.Pr(L.A, Sh.Ci(%))", "N.Pr(@, Sh.Ci(1))", "N.Pr(L.B, @)", "N.Pr(@, nil)", "N.Pr(@, Sh.Re(%, 0))", "N.Pr(L.C, Sh.Re(1, %))", "!N.Pr(@, @)"),
 		pick[[]string](g,

@@ -71,6 +71,9 @@ type lowerer struct {
 	// is; but not those that only have it in the body of a function literal,
 	// or in the body of a statement.
 	hoists map[ast.Node]bool
+	// Where the code for an "is" can have && without parentheses of its own, and without those
+	// that it has: see andStands.
+	andBare, andFree map[ast.Expr]bool
 
 	names    map[string]bool             // the names in the file
 	declared map[string]bool             // those that the file declares, anywhere
@@ -151,6 +154,8 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		types:    t,
 		changes:  make(map[ast.Node]bool),
 		hoists:   make(map[ast.Node]bool),
+		andBare:  make(map[ast.Expr]bool),
+		andFree:  make(map[ast.Expr]bool),
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[ast.Expr]code),
@@ -511,6 +516,7 @@ func (l *lowerer) inspect() {
 		case *ast.IsExpr:
 			l.needTypes()
 			declare(patternNames(n.Pattern)...)
+			l.andBare[n], l.andFree[n] = andStands(stack)
 			l.markAs(stack, l.mode != reference && !l.isComparison(n))
 		case *ast.InExpr:
 			l.needTypes()

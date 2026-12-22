@@ -119,7 +119,8 @@ func (m *matcher) tupleMatch() {
 		m.v = m.places[0].elem
 	}
 
-	if !conditions && header == nil && m.isPlain(covered) {
+	if !conditions && m.isPlain(covered) {
+		m.plainHeader(header)
 		m.endPlain(m.tupleIfs(rows, covered, m.firstPlain()), !covered)
 		return
 	}
@@ -154,7 +155,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 	var rows []*row
 	if m.tuple == nil {
 		rows = m.rows([]*matchArm{a}, m.places[0])
-		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 }); i >= 0 {
+		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 && !r.wrong }); i >= 0 {
 			return rows[i : i+1]
 		}
 	}
@@ -179,6 +180,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 		}
 		rows = append(rows, r)
 	}
+	rows = slices.DeleteFunc(rows, func(r *row) bool { return r.wrong && len(r.tests) == 0 })
 	if len(rows) == 0 {
 		return []*row{{arm: a, never: true}}
 	}

@@ -46,8 +46,9 @@ type matcher struct {
 	// The variable of a type switch, if it has the name of the variables of the patterns
 	// that take the values of a type; or nil.
 	typeName *ast.Ident
-	and      func() // writes what else the header of the last if statement of a pattern has; or nil. See hold.
-	header   code   // what the header of the first one has before its condition; or nil
+	shared   *ast.Ident // the variable of the arms that the value has, or nil: see sharedVariable
+	and      func()     // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	header   code       // what the header of the first one has before its condition; or nil
 	// The variables for errors.As of the arms, in the header of the statement.
 	targets map[*matchArm]code
 	// For a match on several values.
@@ -187,6 +188,7 @@ func (m *matcher) variableParts() (name, assign, value code) {
 	if id := m.sharedVariable(); id != nil {
 		name = l.source(id.Pos(), id.End())
 		m.v = name[:1].repeat()
+		m.shared = id
 		for _, a := range m.arms {
 			if a.variable != nil {
 				a.variable = nil
@@ -934,6 +936,9 @@ func (m *matcher) arm(a *matchArm) {
 		if !end.IsValid() {
 			end = a.Body.End()
 		}
+		if n := len(a.Body.List); n > 0 && l.mode == Plain && m.isBlank(a.Body.List[n-1].End(), end) {
+			end = a.Body.List[n-1].End() // the brace is not there, so its line would be empty
+		}
 		l.markAt(a.Body.Lbrace + 1)
 		l.stmts(a.Body.List, a.Body.Lbrace+1, end)
 	case m.stmt || m.isVoid(a):
@@ -1149,9 +1154,10 @@ func (m *matcher) shareBindings(group []*matchArm) bool {
 func (m *matcher) sequence() {
 	l := m.l
 	header, covered := m.variable(), m.covered()
-	plain := header == nil && m.isPlain(covered)
+	plain := m.isPlain(covered)
 	pos := m.e.Lbrace + 1
 	if plain {
+		m.plainHeader(header)
 		pos = m.firstPlain()
 	} else {
 		l.gen("switch ", m.e.Match)
@@ -1189,13 +1195,16 @@ func (m *matcher) isPlain(covered bool) bool {
 		jumps = jumps || ok && s.Tok == token.GOTO
 		return !jumps
 	})
-	if jumps || !covered {
+	if jumps || !covered && m.shared == nil {
 		return !jumps
 	}
 	last := m.arms[len(m.arms)-1]
 	names := make(map[string]bool)
 	for _, id := range patternVars(last.Arm) {
 		names[id.Name] = true
+	}
+	if m.shared != nil {
+		names[m.shared.Name] = true
 	}
 	if last.Body != nil {
 		addBlock(last.Body, names)
@@ -1212,6 +1221,14 @@ func (m *matcher) isPlain(covered bool) bool {
 		}
 	}
 	return true
+}
+
+// plainHeader writes, as a statement, the header that the switch statement would have.
+func (m *matcher) plainHeader(header code) {
+	if header != nil {
+		m.l.add(header)
+		m.l.gen("; ", m.e.X.End())
+	}
 }
 
 // firstPlain returns where the code for the arms begins, if there is no switch statement

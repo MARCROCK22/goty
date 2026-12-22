@@ -75,7 +75,7 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `match x { [a b c] => 1 }`, err: "2:14: missing ',' in pattern"},
 		{src: `match x { [1 => 1 }`, err: "2:14: expected ']', found '=>'"},
 		{src: `match x { T{a: 1 => 1 }`, err: "2:18: expected '}', found '=>'"},
-		{src: `match x { [a) => 1 }`, err: "2:13: missing ',' in pattern"},
+		{src: `match x { [a) => 1 }`, err: "2:13: expected ']', found ')'"},
 		{src: `match x { T{a: } => 1 }`, err: "2:16: expected pattern, found '}'"},
 		{src: `match x { T{a: , b: 1} => 1 }`, err: "2:16: expected pattern, found ','"},
 		{src: `match x { Some(a, ...) => 1 }`, err: "2:19: " + dots},
