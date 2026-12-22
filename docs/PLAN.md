@@ -609,7 +609,7 @@ type recorder struct { ... }
 
 ### Milestones of phase 6
 
-39. [ ] **Patterns for slices and structs** (issue #110).
+39. [x] **Patterns for slices and structs** (issue #110, PR #116).
 40. [ ] **Enums of errors** (issue #111).
 41. [ ] **Values as arguments in SQL** (issue #112).
 42. [ ] **Several calls at the same time** (issue #113).
