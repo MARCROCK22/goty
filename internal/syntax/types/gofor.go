@@ -124,7 +124,11 @@ func (check *Checker) goForBody(e *ast.GoForExpr, each *eachBody) bool {
 		check.lambdaResults = make(map[*Signature]*lambdaResults)
 	}
 	check.lambdaResults[sig] = r
-	if e.Body.Body != nil {
+	if list := ifForValue(e.Body.Body); list != nil && !each.Unused {
+		check.error(e.Body.Body.List[0], UnusedExpr, "an if that begins a statement has no value: write return if … for the value of the element")
+		check.use(list...)
+		r.failed = true
+	} else if e.Body.Body != nil {
 		check.stmtList(isBody, e.Body.Body.List)
 		if check.hasLabel {
 			check.labels(e.Body.Body)
@@ -139,6 +143,53 @@ func (check *Checker) goForBody(e *ast.GoForExpr, each *eachBody) bool {
 	check.closeScope()
 	check.recordTypeAndValue(e.Body, value, sig, nil)
 	return !r.failed
+}
+
+// ifForValue returns the conditions and the values of the only statement of body if it is an if
+// statement that can only be there as an expression: each branch is one, and some of them cannot be
+// a statement. If not, it returns nil.
+func ifForValue(body *ast.BlockStmt) (list []ast.Expr) {
+	if body == nil || len(body.List) != 1 {
+		return nil
+	}
+	first, _ := body.List[0].(*ast.IfStmt)
+	isValue := false
+	branch := func(b *ast.BlockStmt) bool {
+		if len(b.List) != 1 {
+			return false
+		}
+		s, ok := b.List[0].(*ast.ExprStmt)
+		if !ok {
+			return false
+		}
+		switch x := ast.Unparen(s.X).(type) {
+		case *ast.CallExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr, *ast.MatchExpr:
+		case *ast.UnaryExpr:
+			isValue = isValue || x.Op != token.ARROW
+		default:
+			isValue = true
+		}
+		list = append(list, s.X)
+		return true
+	}
+	for s := first; s != nil; {
+		if s.Init != nil || !branch(s.Body) {
+			return nil
+		}
+		list = append(list, s.Cond)
+		switch other := s.Else.(type) {
+		case *ast.IfStmt:
+			s = other
+		case *ast.BlockStmt:
+			if branch(other) && isValue {
+				return list
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // goForValue checks a body that is the expression e alone. If the loop is a statement, so is e.

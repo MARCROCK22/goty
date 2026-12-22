@@ -697,10 +697,32 @@ db.QueryContext(ctx, $"""
 - `goty fmt` moves all the lines together: the text has one tab more than the line where it begins.
 - It cannot be the path of an `import` nor the tag of a field.
 
+### All the elements of a list at the same time: `go for`
+
+```go
+thumbs := go(8) for i, url := range urls {
+	use body := store.Get(ctx, url)?
+	img := decode(body)? $"decoding {url}"
+	return Thumb{URL: url, Name: $"{i:04d}.png", Width: img.Width}
+}? $"{len(urls)} thumbnails"
+users := go for _, id := range ids { api.User(ctx, id) }?
+```
+
+- It runs the body for all the elements of what `range` takes, waits for all that have started, and has
+  their values in the order of the list. `go(8) for` has 8 at the same time at most.
+- The body is one expression, or a block where `return v` gives the value of the element. A `?` in it
+  ends that element with its error, and the one after the body returns the first error in the order of
+  the list. Without that one, the value is the slice and the error.
+- With a limit, no other element starts after an error. What stops those that have started is a `context`.
+- To give a value to a variable from out of the body is an error, and `break` too. `continue` ends the
+  element if the body has no value.
+- A limit that is a constant below 1 is an error, and a variable counts as 1 at least.
+
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
 46. [x] **Patterns that take a text apart** (issue #126, PR #131).
+47. [x] **All the elements of a list at the same time: `go for`** (issue #127, PR #NNN).
 48. [x] **`??=`** (issue #128, PR #130).
 49. [x] **Texts of several lines without their indentation** (issue #129, PR #132).
 
@@ -1385,3 +1407,12 @@ db.QueryContext(ctx, $"""
   that a text without its last quotes took the code up to the next `"""` of the file, which are those of
   another text. The scanner now tries both ways with a copy of itself, and there is an error at the first
   ones only if what is left of the file has fewer errors then.
+- 2026-12-22: `go for` (milestone 47). In the tree, the body is a lambda without parameters nor an arrow, so
+  that all that asks for the function around some code, such as what a `return`, a `?`, a `use` or an
+  `errdefer` is for, finds it. If the body is an expression, its values go to their places without a
+  function in the middle, which is what one would write. The elements start in the order of the list, so the
+  first error in that order is always there, also if the loop stops. To compare the translation with what a
+  program has to do, the random programs of `TestSemantics` have a package `sync` that runs the goroutines
+  one after the other, since a panic in a real one would end them all; that they are right at the same time
+  is for the scenarios with `-race`. Of the errors, the one that found the most in the examples was that
+  of a variable from out of the body, which in Go is a data race that nobody sees.

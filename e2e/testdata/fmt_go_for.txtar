@@ -17,6 +17,8 @@ func f(ids   []int)   ([]int,error) {
 	return go for _, id := range ids {
 	get(id) },nil
 }
+-- want/stdout --
+m.gty
 -- after/m.gty --
 package m
 

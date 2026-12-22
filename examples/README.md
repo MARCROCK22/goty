@@ -36,7 +36,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
   so does a match on it.
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
-- [goroutines](errors/goroutines/main.gty): in lambdas that run at the same time.
+- [goroutines](errors/goroutines/main.gty): in the body of a `go for`, for one of its elements.
 - [wrap](errors/wrap/main.gty): a function after the `?`, which gives the error to return, and a
   `match` on the error that finds it.
 
@@ -60,8 +60,13 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [page](go/page/main.gty): what several services say, with a `?` for all of them and a
   context that stops them.
 - [checks](go/checks/main.gty): several checks of a text, with all their errors.
-- Where how many calls there are is not known, as in [goroutines](errors/goroutines/main.gty), a
-  `sync.WaitGroup` is still what waits for them.
+
+## `go for` for all the elements of a list at the same time
+
+- [links](go/links/main.gty): the pages of a site, three at a time, and what each one says in the
+  order of the list.
+- [goroutines](errors/goroutines/main.gty): the `?` in the body and the one after it.
+- [locks](use/locks/main.gty): several that take from the same place, which a mutex locks.
 
 ## `?.`, `??` and `??=` for what can be missing
 

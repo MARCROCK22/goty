@@ -42,20 +42,18 @@ func (s *Stock) Left(thing string) int {
 
 func main() {
 	s := &Stock{units: map[string]int{"cup": 100, "spoon": 99}}
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	missing := 0
-	for range 10 {
-		wg.Go(() => {
-			for range 10 {
-				n := len(s.Take("cup", "spoon"))
-				use l := Lock(&mu)
-				missing += n
-			}
-		})
+	missing := go for range 10 { // at the same time
+		n := 0
+		for range 10 {
+			n += len(s.Take("cup", "spoon"))
+		}
+		return n
 	}
-	wg.Wait()
-	fmt.Println("cups:", s.Left("cup"), "spoons:", s.Left("spoon"), "missing:", missing)
+	total := 0
+	for _, n := range missing {
+		total += n
+	}
+	fmt.Println("cups:", s.Left("cup"), "spoons:", s.Left("spoon"), "missing:", total)
 }
 
 // Output:

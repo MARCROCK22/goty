@@ -86,6 +86,30 @@
   with the code, and the code action `Convert to """` of the editor changes a string between back
   quotes to one.
 
+- **`go for`** runs the body of a loop for all the elements of a list at the same time, waits for them, and
+  has their values in the order of the list. `go(8) for` runs 8 at the same time at most:
+
+  ```go
+  func thumbnails(ctx context.Context, store *Store, urls []string) ([]Thumb, error) {
+  	thumbs := go(8) for i, url := range urls {
+  		use body := store.Get(ctx, url)?
+  		img := decode(body)? $"decoding {url}"
+  		name := $"{i:04d}.png"
+  		store.Put(ctx, name, img)?
+  		return Thumb{URL: url, Name: name, Width: img.Width}
+  	}? $"{len(urls)} thumbnails"
+  	return thumbs, nil
+  }
+
+  users := go for _, id := range ids { api.User(ctx, id) }?
+  go(4) for _, service := range services { service.Ping(ctx) }?
+  ```
+
+  `return` and `?` in the body are for its element, and the `?` after it returns the first error in the
+  order of the list. With a limit, no other element starts after an error. A variable from out of the
+  body cannot get a value in it, since all the elements would do it at the same time. The Go code is the
+  `sync.WaitGroup` with a slice for the values and another one for the errors that one would write.
+
 - The editor offers types after `is` if the value is of an interface.
 
 ## What changes in code for v0.8.0
