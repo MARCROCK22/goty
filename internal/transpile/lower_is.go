@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -81,7 +82,11 @@ func (t test) isEmpty() bool { return t.isVariant() && len(t.known.Variant.Param
 // partsComparison is comparison for a pattern for the parts of the value.
 func (l *lowerer) partsComparison(e *ast.IsExpr, x code, op token.Token) code {
 	m, r := l.isMatcher(e)
+	r.tests = l.newLengths(e, r.tests)
 	m.x = l.primary(e.X, x)
+	if p := l.pointerOf(e.X); p != nil && !isName(x) {
+		m.pointer, m.x = p, x
+	}
 	if len(r.tests) == 1 {
 		return m.testCode(r.tests[0], op == token.NEQ, l.isOtherBool(e))
 	}
@@ -101,6 +106,160 @@ func (l *lowerer) partsComparison(e *ast.IsExpr, x code, op token.Token) code {
 		c = append(c, m.testCode(t, false, false)...)
 	}
 	return append(c, gen(end, l.offset(e.End()))...)
+}
+
+// A chain is the operation with && that has an "is", with its other operands, which are
+// before or after it. If it is the guard of an arm, what the arm is and the value that its
+// patterns are for too.
+type chain struct {
+	before, after []ast.Expr
+	arm           *ast.Arm
+	value         ast.Expr
+}
+
+// chainOf returns the chain of the expression that is the last one of stack.
+func chainOf(stack []ast.Node) (c chain) {
+	i := len(stack) - 2
+	for ; i > 0; i-- {
+		if _, ok := stack[i].(*ast.ParenExpr); ok {
+			continue
+		}
+		b, ok := stack[i].(*ast.BinaryExpr)
+		if !ok || b.Op != token.LAND {
+			break
+		}
+		if stack[i+1] == b.Y {
+			c.before = append(conditions(b.X), c.before...)
+		} else {
+			c.after = append(c.after, conditions(b.Y)...)
+		}
+	}
+	if a, ok := stack[i].(*ast.Arm); ok && stack[i+1] == a.Guard {
+		if e, ok := stack[i-1].(*ast.MatchExpr); ok && len(a.Patterns) == 1 {
+			c.arm, c.value = a, e.X
+		}
+	}
+	return c
+}
+
+// lengthTexts returns the conditions on lengths that say that x has the pattern p, if it is
+// for the parts of a value, without blanks.
+func (l *lowerer) lengthTexts(x, p ast.Expr) []string {
+	if !isParts(p) || l.types.Info.Patterns[p] == nil {
+		return nil
+	}
+	m, r := l.isMatcher(&ast.IsExpr{X: x, Is: x.End(), Pattern: p})
+	m.x = gen(string(l.Src[l.offset(x.Pos()):l.offset(x.End())]), l.offset(x.Pos()))
+	m.v = m.x
+	var list []string
+	for _, t := range r.tests {
+		if !t.list {
+			break // it can need a statement, and the next ones what that declares
+		}
+		list = append(list, m.lengthText(t))
+	}
+	return list
+}
+
+// lengthText returns the condition on the length that t needs, without blanks.
+func (m *matcher) lengthText(t test) string {
+	var b strings.Builder
+	for _, p := range m.lengthTest(t, m.at(t.at, t.Pos()), false) {
+		b.WriteString(p.text)
+	}
+	return withoutBlanks(b.String())
+}
+
+func withoutBlanks(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// newLengths returns tests, those of e, without the ones for a length that something before
+// it in its chain has said already, as in
+//
+//	s is [1, ...] && s is [..., 2]
+//
+//	len(s) >= 1 && s[0] == 1 && s[len(s)-1] == 2
+//
+// If it could be another one by then, or nothing else is left, it is written in another way:
+// go vet, which runs before the tests, does not want the same condition twice.
+func (l *lowerer) newLengths(e *ast.IsExpr, tests []test) []test {
+	c := l.chains[e]
+	if l.mode != Build && l.mode != Plain || !slices.ContainsFunc(tests, func(t test) bool { return t.list }) || c.arm == nil && len(c.before)+len(c.after) == 0 {
+		return tests
+	}
+	said, again := make(map[string]bool), make(map[string]bool) // the second ones cannot go away
+	add := func(texts []string, x ast.Expr, holds bool) {
+		for _, text := range texts {
+			if holds && l.sameNames(x, e.X) {
+				said[text] = true
+			} else {
+				again[text] = true
+			}
+		}
+	}
+	holds := !slices.ContainsFunc(c.before, l.canChange)
+	for i, x := range slices.Concat(c.before, c.after) {
+		isBefore := i < len(c.before)
+		if is, ok := x.(*ast.IsExpr); !ok {
+			add([]string{withoutBlanks(string(l.Src[l.offset(x.Pos()):l.offset(x.End())]))}, x, holds && isBefore)
+		} else if isBefore {
+			add(l.lengthTexts(is.X, is.Pattern), is.X, holds)
+		}
+	}
+	if c.arm != nil {
+		values, patterns := []ast.Expr{c.value}, c.arm.Patterns
+		if t, ok := c.value.(*ast.TupleExpr); ok {
+			values = nil
+			if p, ok := patterns[0].(*ast.TupleExpr); ok && len(p.Elts) == len(t.Elts) {
+				values, patterns = t.Elts, p.Elts
+			}
+		}
+		for i, x := range values {
+			add(l.lengthTexts(x, patterns[i]), x, holds && l.isPrivate(x))
+		}
+	}
+
+	m, _ := l.isMatcher(e)
+	m.x = gen(string(l.Src[l.offset(e.X.Pos()):l.offset(e.X.End())]), l.offset(e.X.Pos()))
+	m.v = m.x
+	var left []test
+	for _, t := range tests {
+		if t.list {
+			text := m.lengthText(t)
+			t.other = again[text]
+			if said[text] && !t.other {
+				if len(tests) > 1 {
+					continue
+				}
+				t.other = true
+			}
+		}
+		left = append(left, t)
+	}
+	if len(left) == 0 {
+		tests[0].other = true
+		return tests[:1]
+	}
+	return left
+}
+
+// sameNames reports whether the names of y are the same variables in x, if x has them.
+func (l *lowerer) sameNames(x, y ast.Expr) bool {
+	uses := l.types.Info.Uses
+	objects := make(map[string]types.Object)
+	ast.Inspect(y, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			objects[id.Name] = uses[id]
+		}
+		return true
+	})
+	same := true
+	ast.Inspect(x, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && objects[id.Name] != nil && uses[id] != objects[id.Name] {
+			same = false
+		}
+		return same
+	})
+	return same
 }
 
 // andStands reports whether the code of an expression can be an operation with && in the place
@@ -324,7 +483,7 @@ func (l *lowerer) apart(e *ast.IsExpr) bool {
 	}
 	_, isIdent := ast.Unparen(e.X).(*ast.Ident)
 	m, _ := l.isMatcher(e)
-	return !isIdent || m.looksForErrors() && !l.isPrivate(e.X)
+	return !isIdent && l.pointerOf(e.X) == nil || m.looksForErrors() && !l.isPrivate(e.X)
 }
 
 // hold writes if statements for the steps, one in the other, with what then writes in
@@ -394,6 +553,9 @@ func (l *lowerer) hold(steps []step, then func()) {
 		m.x = m.asserted(x)
 	case isName(x) || !l.apart(e):
 		m.v = x
+		if !isName(x) {
+			m.pointer = l.pointerOf(e.X)
+		}
 	case r.beginsWithIf():
 		m.v = l.define(e.X, x)
 	default:
@@ -589,7 +751,10 @@ func (l *lowerer) asked(e ast.Expr) code {
 		return l.ref(name, e)
 	}
 	if is, ok := e.(*ast.IsExpr); ok && isParts(is.Pattern) && l.onlyConditions(is) > 0 {
-		x := l.define(is.X, l.expr(is.X))
+		x := l.expr(is.X)
+		if l.apart(is) {
+			x = l.define(is.X, x)
+		}
 		l.gen(name+" := ", e.Pos())
 		l.andBare[e] = true
 		l.add(l.partsComparison(is, x, token.EQL))

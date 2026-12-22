@@ -130,6 +130,8 @@ type test struct {
 	list bool
 	n    int
 	more bool
+
+	other bool // the condition on the length is there already, and has to be another one
 }
 
 func (t test) isVariant() bool { return t.known != nil && t.known.Kind == types.VariantPattern }

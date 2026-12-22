@@ -47,6 +47,7 @@ type matcher struct {
 	// that take the values of a type; or nil.
 	typeName *ast.Ident
 	shared   *ast.Ident // the variable of the arms that the value has, or nil: see sharedVariable
+	pointer  code       // the one to p, if the value is *p and it is read there: see pointerOf; or nil
 	and      func()     // writes what else the header of the last if statement of a pattern has; or nil. See hold.
 	header   code       // what the header of the first one has before its condition; or nil
 	// The variables for errors.As of the arms, in the header of the statement.
@@ -1186,7 +1187,10 @@ func (m *matcher) sequence() {
 func (m *matcher) isPlain(covered bool) bool {
 	l := m.l
 	if l.mode != Plain && l.mode != Build || len(m.arms) == 0 || !m.e.Rbrace.IsValid() ||
-		slices.ContainsFunc(m.arms, func(a *matchArm) bool { return !m.terminates(a) }) {
+		slices.ContainsFunc(m.arms, func(a *matchArm) bool {
+			// In a block that ends in a panic, a return statement before it has a break.
+			return !m.terminates(a) || a.block != nil && !m.to.returns
+		}) {
 		return false
 	}
 	jumps := false // a goto statement cannot jump over the variables
@@ -1213,13 +1217,17 @@ func (m *matcher) isPlain(covered bool) bool {
 	}
 	scope := l.types.Info.Scopes[l.AST].Innermost(m.e.Pos())
 	for name := range names {
-		if scope == nil || scope.Lookup(name) != nil {
+		if scope == nil || scope.Lookup(name) != nil || l.plain[scope][name] {
 			return false // it can also be declared after the match
 		}
 		if v, ok := l.lookup(name, m.e.Pos()).(*types.Var); ok && v.Parent() != l.types.Pkg.Scope() {
 			return false
 		}
 	}
+	if l.plain[scope] == nil {
+		l.plain[scope] = make(map[string]bool)
+	}
+	maps.Copy(l.plain[scope], names)
 	return true
 }
 

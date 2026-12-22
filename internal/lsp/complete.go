@@ -700,9 +700,10 @@ func addCompletions(result any, items []any) any {
 	if obj != nil {
 		list, _ = obj["items"].([]any)
 	}
-	isKeyword := func(item any, label any) bool {
-		return fmt.Sprint(object(item)["kind"]) == "14" && object(item)["label"] == label
+	is := func(item any, kind string, label any) bool {
+		return fmt.Sprint(object(item)["kind"]) == kind && object(item)["label"] == label
 	}
+	isKeyword := func(item any, label any) bool { return is(item, "14", label) }
 	var before, middle, after []any
 	for _, item := range items {
 		if label := object(item)["label"]; isKeyword(item, label) { // gopls can have it too: "if"
@@ -712,6 +713,11 @@ func addCompletions(result any, items []any) any {
 				}
 				list = slices.Delete(list, i, i+1)
 			}
+		} else if text := fmt.Sprint(label); is(item, "5", label) || strings.HasSuffix(text, "{}") {
+			// A field or a struct in a pattern, which gopls can have for a composite literal.
+			list = slices.DeleteFunc(list, func(other any) bool {
+				return object(other)["label"] == label && (strings.HasSuffix(text, "{}") || is(other, "5", label))
+			})
 		}
 		switch order, _ := object(item)["sortText"].(string); {
 		case strings.HasPrefix(order, lastItems):

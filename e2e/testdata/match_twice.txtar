@@ -1,0 +1,38 @@
+# Two matches of the same function whose arms leave it, with statements before their
+# conditions, can have variables with the same name.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func same(x any) (bool, error) { return x == nil, nil }
+func fails(n int) (bool, error) { return n > 5, if n > 7 { errors.New("long") } else { nil } }
+
+// Both have statements with a variable n of their own, and nothing around them.
+func f(s string) (string, error) {
+	match len(s) {
+		n if n > 1 && fails(n)? => { return "a", nil },
+		n if n > 0 || len(os.Args) > 90 => { return fmt.Sprint(n), nil },
+		_ => { panic("empty") },
+	}
+	return match s + "?" { n if same(n)? => n, n => n + "!" }, nil
+}
+
+func main() {
+	fmt.Println(f("abc"))
+	fmt.Println(f("abcdefg"))
+	fmt.Println(f("abcdefghi"))
+}
+-- want/stdout --
+3 <nil>
+a <nil>
+ long

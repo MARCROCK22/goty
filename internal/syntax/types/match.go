@@ -164,6 +164,7 @@ func (m *matcher) patterns() {
 		err.addf(atPos(m.all), "this pattern has them all")
 		err.report()
 	}
+	seen := m.seen
 	for _, p := range m.arm.Patterns {
 		var vals *values
 		if m.tuple != nil {
@@ -185,6 +186,9 @@ func (m *matcher) patterns() {
 			m.cover(p, vals)
 		}
 	}
+	if m.arm.Guard != nil {
+		m.seen = seen // the next arms can have them too
+	}
 }
 
 // cover records that the arm has vals, those of the pattern p, if no other one
@@ -199,9 +203,7 @@ func (m *matcher) cover(p ast.Expr, vals *values) {
 			return
 		}
 	}
-	if m.arm.Guard == nil {
-		m.seen = append(m.seen, vals)
-	}
+	m.seen = append(m.seen, vals)
 }
 
 // tuplePattern checks the pattern p for the values of a match on several, and

@@ -208,9 +208,9 @@ func arrays(a [3]int, b [2]bool, p *[2]bool) int {
 		y = 3
 	}
 	var tmp1 int
-	switch tmp2 := *p; {
+	switch {
 	default:
-		x, y := tmp2[0], tmp2[1]
+		x, y := (*p)[0], (*p)[1]
 		switch {
 		case x:
 			tmp1 = 1

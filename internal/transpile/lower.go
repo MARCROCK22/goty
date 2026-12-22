@@ -74,6 +74,11 @@ type lowerer struct {
 	// Where the code for an "is" can have && without parentheses of its own, and without those
 	// that it has: see andStands.
 	andBare, andFree map[ast.Expr]bool
+	// The names that matches without a switch statement around their arms declare in the block
+	// that they are in: see isPlain.
+	plain map[*types.Scope]map[string]bool
+	// What else has to be true around each "is" for the parts of a value: see chainOf.
+	chains map[*ast.IsExpr]chain
 
 	names    map[string]bool             // the names in the file
 	declared map[string]bool             // those that the file declares, anywhere
@@ -156,6 +161,8 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		hoists:   make(map[ast.Node]bool),
 		andBare:  make(map[ast.Expr]bool),
 		andFree:  make(map[ast.Expr]bool),
+		chains:   make(map[*ast.IsExpr]chain),
+		plain:    make(map[*types.Scope]map[string]bool),
 		names:    make(map[string]bool),
 		declared: make(map[string]bool),
 		known:    make(map[ast.Expr]code),
@@ -517,6 +524,9 @@ func (l *lowerer) inspect() {
 			l.needTypes()
 			declare(patternNames(n.Pattern)...)
 			l.andBare[n], l.andFree[n] = andStands(stack)
+			if isParts(n.Pattern) {
+				l.chains[n] = chainOf(stack)
+			}
 			l.markAs(stack, l.mode != reference && !l.isComparison(n))
 		case *ast.InExpr:
 			l.needTypes()

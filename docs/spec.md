@@ -781,7 +781,7 @@ types, so goty type-checks every package with a `?.` or a `??`.
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
-| `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it, also for the `?` after a call. The same can happen with `panic` and a `match`. |
+| `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it, also for the `?` after a call. The same can happen with `panic` and a `match`, and with `len` and a pattern for a slice. |
 
 ### Coverage
 
@@ -1651,6 +1651,8 @@ Name      = identifier | "_" .
 - `(a * b)` and `Option.Some(a * b)`, when they are the only pattern of the arm, have a
   variable `a` whose type is a pointer, `*b`. To compare with the product of two
   constants, write it without parentheses, `a * b`, or with others, `Option.Some((a * b))`.
+  In the brackets of a pattern for a slice too: `[a * b, _]` has a variable, and `[(a * b), _]`
+  has none.
   `_ *T` is always `_` with its type, since `_` cannot be in a product.
 - A variant in a pattern cannot be in parentheses, unless it is one of an enum without data
   in a `match`, which is as any other constant. Nor can a pattern with the type of a variable
@@ -1698,7 +1700,7 @@ Then the message has the whole value: `Option[Shape](p.OptionSome[p.Shape]{Value
 - As a statement, an arm is an expression that can be a statement, such as a call,
   or a block in braces, which can have any statement. `return`, `continue` and
   labels work as in a `switch`; a `break` without a label is for the statement around
-  the match if it is a loop, and not for the match.
+  the match if it is a loop, and not for the match, which cannot have a label for one.
 
 ### Blocks with a value
 
@@ -1795,8 +1797,10 @@ func describe(o Order) string {
 - To know whether a match is exhaustive, goty looks at the lengths and at what each element and
   each field can be. `[]`, `[x]` and `[x, y, ...]` are together all the slices, and after
   `Order{Items: []}` and `Order{Paid: true}`, `Order{Paid: false, Items: [_, ...]}` is
-  missing. So a match that has them all needs no arm with `_`, and an index out of range is
-  not possible.
+  missing. So a match that has them all needs no arm with `_`.
+- The length is tested before the elements are read, so an index out of range is not possible,
+  unless a guard changes the elements that the next arms ask for: after
+  `[[a, ...], ...] if clear(list)`, the inner slice can be another one.
 - In the data of a variant, in the patterns for several values and in those of other elements and
   fields, the patterns are the same: `Tree.Node([left, right])`.
 - A value of an interface has no elements nor fields. Ask for its type first, with a variable
@@ -2047,6 +2051,9 @@ func describe(o Order) string {
 	return fmt.Sprintf("order %v", id)
 }
 ```
+
+The value is not copied either if it is `*p`, for which the fields are `p.ID` and the elements
+`(*p)[0]`, but when a guard could change it.
 
 Several values are in variables in the header of the `switch`, but for those that are names
 of variables, when nothing can change them before the arms read them. Each pattern is a

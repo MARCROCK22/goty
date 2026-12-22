@@ -255,7 +255,7 @@ func main() {
 	area(Order{Status.Pending, []int{5, 3}})
 }
 `)
-	checkSteps(t, out, "area", "?")
+	checkSteps(t, out, "area", "13 14 15 16 17 18 20 24 25 "+"13 14 15 16 17 18 20 21 24 26")
 	if !regexp.MustCompile(`(?m)^last = 3$`).MatchString(out) {
 		t.Errorf("no last among the variables:\n%s", out)
 	}

@@ -94,6 +94,10 @@ func (m *matcher) tupleMatch() {
 		case isIdent && l.mode != Editor && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(elt)):
 			m.places[i].elem = c.repeat()
 			continue
+		case m.tuple == nil && !m.guardsRun() && l.pointerOf(elt) != nil && rows[m.arms[0]][0].reads():
+			m.pointer = l.pointerOf(elt)
+			m.places[i].elem = c.repeat()
+			continue
 		default:
 			name = l.newName()
 			m.places[i].elem = l.ref(name, elt)

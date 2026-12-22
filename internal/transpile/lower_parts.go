@@ -81,6 +81,12 @@ func (m *matcher) partCode(p *place, pos token.Pos, whole func() code) code {
 		return slices.Concat(gen(l.builtin("len", pos)+"(", at), whole().repeat(), gen(")-"+strconv.Itoa(n), at))
 	}
 	c := whole()
+	if m.pointer != nil && p.in.in == nil {
+		if p.part.kind == fieldPart {
+			return append(m.again(m.pointer, pos), gen("."+p.part.field, at)...)
+		}
+		c = slices.Concat(gen("(", at), c, gen(")", at))
+	}
 	switch p.part.kind {
 	case fieldPart:
 		if p.key != nil && l.mode == Editor {
@@ -106,6 +112,25 @@ func (m *matcher) partCode(p *place, pos token.Pos, whole func() code) code {
 	}
 	return append(c, gen("]", at)...)
 }
+
+// pointerOf returns the code for p if e, whose parts have patterns, is *p. If nothing can
+// change it in the meantime, they are read there, as p.Field: a copy of all of it is only to
+// read some of them, and go vet reports the one of a struct with a lock.
+func (l *lowerer) pointerOf(e ast.Expr) code {
+	star, ok := ast.Unparen(e).(*ast.StarExpr)
+	if !ok || l.mode != Build && l.mode != Plain {
+		return nil
+	}
+	p, ok := ast.Unparen(star.X).(*ast.Ident)
+	if !ok || isTypeParam(l.types.Info.TypeOf(p)) {
+		return nil
+	}
+	return l.expr(p).repeat()
+}
+
+// reads reports whether the code of the row reads its value, which panics if it is *p and p
+// is nil.
+func (r *row) reads() bool { return len(r.tests)+len(r.vars) > 0 }
 
 // isParts reports whether p is a pattern for the parts of a value.
 func isParts(p ast.Expr) bool {
@@ -246,6 +271,19 @@ func (m *matcher) lengthTest(t test, v code, not bool) code {
 		op = " != "
 	}
 	start, end := m.l.offset(t.Pos()), m.l.offset(t.End())
+	if t.other {
+		op := " <= "
+		switch {
+		case t.more && not:
+			op = " > "
+		case !t.more:
+			op = " == "
+			if not {
+				op = " != "
+			}
+		}
+		return slices.Concat(gen(strconv.Itoa(t.n)+op+m.l.builtin("len", t.Pos())+"(", start), v, gen(")", end))
+	}
 	return slices.Concat(gen(m.l.builtin("len", t.Pos())+"(", start), v, gen(")"+op+strconv.Itoa(t.n), end))
 }
 

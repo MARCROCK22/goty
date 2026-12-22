@@ -125,6 +125,11 @@ func TestGoplsPartsPatterns(t *testing.T) {
 			t.Errorf("completions at %s: %q, want %q", mark, own, want)
 		} else if slices.ContainsFunc(all, func(label string) bool { return strings.HasPrefix(label, "gotyTmp") }) {
 			t.Errorf("completions at %s: %q", mark, all)
+		} else if len(want) > 0 {
+			label, _, _ := strings.Cut(want[len(want)-1], ":")
+			if n := len(slices.DeleteFunc(slices.Clone(all), func(l string) bool { return l != label })); n != 1 {
+				t.Errorf("completions at %s have %s %d times: %q", mark, label, n, all)
+			}
 		}
 	}
 	edit := func(from, to, mark string, want ...string) {
@@ -135,6 +140,7 @@ func TestGoplsPartsPatterns(t *testing.T) {
 	}
 	all := []string{"Meta: Meta: ", "ID: ID: ", "Status: Status: ", "Customer: Customer: ", "Items: Items: ", "Note: Note: ", "At: At: "}
 	const line = "\t\tOrder{ID: id} => fmt.Sprint(id)\n"
+	check("Customer{VI|P: true", "VIP: VIP")
 	edit(line, "\t\tOrder{}\n"+line, "\t\tOrder{|}", all...)
 	edit(line, "\t\tOrder{I} => 1\n"+line, "\t\tOrder{I|}", all...)
 	edit(line, "\t\tOrder{ID: 1, }\n"+line, "\t\tOrder{ID: 1, |}", append([]string{all[0]}, all[2:]...)...)

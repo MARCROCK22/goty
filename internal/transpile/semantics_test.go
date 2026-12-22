@@ -470,6 +470,8 @@ func li(id, v int) []int {
 	return if n & 7 == 0 { nil } else { []int{n & 3, v >> 1 & 3, 3, id & 1}[:(n & 7) % 5] }
 }
 
+var gx = &[]int{1, 2, 3}
+
 type Rc struct {
 	A  int
 	S  Sh
@@ -798,7 +800,14 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
 	parens := false
-	switch g.IntN(9) {
+	switch g.IntN(10) {
+	case 9: // read through a pointer
+		parens = true
+		if g.IntN(3) == 0 {
+			subject, pattern = "*gx", []string{"[]", "[%, ...]", "[1, %]", "[1, ..., 3]"}[g.IntN(4)]
+			break
+		}
+		subject, pattern = "*d", []string{"Nd{next: nil}", "Nd{v: %, next: nil}", "Nd{v: 1, next: nil}", "Nd{w: %, v: 2}"}[g.IntN(4)]
 	case 7:
 		subject = fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1))
 		if g.IntN(4) == 0 {
@@ -860,6 +869,11 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	if cond = subject + " is " + pattern; parens {
 		cond = "(" + cond + ")"
 	}
+	if subject == "*d" { // Go does not tell when a nil one panics, if there are calls after it
+		if cond = "d != nil && " + cond; !vars {
+			cond = "(" + cond + ")"
+		}
+	}
 	return cond, ints, others
 }
 
@@ -906,7 +920,14 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(13) {
+	switch g.IntN(14) {
+	case 13: // as above, but this one has its place in the order
+		inOrder = true
+		if g.IntN(3) == 0 {
+			subject, patterns = "*gx", g.some("[1, 2]", "[0, ...]", "![%]", "[1, %, 3]", "![%, ..., %]", "![]")
+			break
+		}
+		subject, patterns = "*d", g.some("Nd{v: 1}", "Nd{v: 2, next: nil}", "Nd{next: nil, v: 0}", "Nd{v: %, next: nil}", "!Nd{v: %}")
 	case 10, 12:
 		subject, inOrder = fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1)), true
 		if g.IntN(4) == 0 {
