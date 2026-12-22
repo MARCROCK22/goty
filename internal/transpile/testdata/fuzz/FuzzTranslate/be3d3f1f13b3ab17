@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\ntype P[T A]struct {V T;L[]T;a[3]A}\nfunc A[T A](p P[T],q P[P[int]])B{match p.a{ [a, ...]if 0=>00,[_,_,a]=>0}%match q{0[0]{0,A[A00]{000}},A{A00{A,[0,...]}}=>0,0=>0}%match 0{A{A,[...A0]} =>0,0[0]{}=>0}}")

@@ -722,7 +722,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
 	if _, ok := p.(*ast.CallExpr); !ok {
-		for _, d := range ast.PatternParts(p) {
+		for _, d := range partsOf(p) {
 			l.eachEnum(d, l.types.Info.Patterns[d], f)
 		}
 	}
@@ -798,7 +798,7 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 		case *ast.ParenExpr:
 			visit(p.X, as)
 		}
-		for _, d := range ast.PatternParts(p) {
+		for _, d := range partsOf(p) {
 			visit(d, false)
 		}
 	}
