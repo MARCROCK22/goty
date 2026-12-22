@@ -1,0 +1,38 @@
+# What cannot be in go (...).
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+type T struct{}
+
+func (*T) m()             {}
+func one() int            { return 1 }
+func fail() (int, error)  { return 0, nil }
+
+func f(t *T) error {
+	_, _ = go (fail(), one())
+	go (fail()?, one())
+	go (one(), one())?
+	go (one(), 1)
+	go (one(), len("a"))
+	go (t?.m(), one())
+	_ = go (one(), fail()) ?? 1
+	return go (one(), one())
+}
+-- want/stderr --
+# example.com/m
+./m.gty:10:9: assignment mismatch: 2 variables but go (fail(), one()) returns 3 values
+./m.gty:11:12: the ? for calls at the same time goes after the parentheses, and is for all of them: go (...)?
+./m.gty:12:2: cannot use ? on calls of which none has an error as its last result: go (one(), one()) (value of type (int, int))
+./m.gty:13:13: go (...) is for calls of functions, and 1 is not one
+./m.gty:14:13: go (...) is for calls of functions, and len("a") is not one
+./m.gty:15:6: a call after ?. cannot be in go (...), since there may be nothing to call: do it in a function literal
+./m.gty:16:6: the left of ?? cannot be go (...): put its results in variables
+./m.gty:17:9: too many return values
+	have (int, int)
+	want (error)

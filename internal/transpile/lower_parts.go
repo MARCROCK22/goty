@@ -168,6 +168,29 @@ func isTypeName(e ast.Expr) bool {
 	return false
 }
 
+// isType reports whether Go can parse e as a type. T[A][B] and T[1], which are errors, are not
+// types.
+func isType(e ast.Expr) bool {
+	var args []ast.Expr
+	switch x := e.(type) {
+	case *ast.ArrayType, *ast.StructType, *ast.FuncType, *ast.InterfaceType, *ast.MapType, *ast.ChanType:
+		return true
+	case *ast.ParenExpr:
+		return isType(x.X)
+	case *ast.StarExpr:
+		return isType(x.X)
+	case *ast.IndexExpr:
+		e, args = x.X, []ast.Expr{x.Index}
+	case *ast.IndexListExpr:
+		e, args = x.X, x.Indices
+	}
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		e = sel.X
+	}
+	_, ok := e.(*ast.Ident)
+	return ok && !slices.ContainsFunc(args, func(e ast.Expr) bool { return !isType(e) })
+}
+
 // hasParts reports whether some pattern of the arms is for the parts of the value.
 func (m *matcher) hasParts() bool {
 	return slices.ContainsFunc(m.arms, func(a *matchArm) bool { return slices.ContainsFunc(a.Patterns, isParts) })

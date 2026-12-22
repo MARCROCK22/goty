@@ -24,6 +24,13 @@ import (
 // one, the error. If it has none, which the type checker has reported, ok is
 // false.
 func (l *lowerer) tryResults(e *ast.TryExpr) (results []types.Type, ok bool) {
+	if calls, isGo := ast.Unparen(e.X).(*ast.GoExpr); isGo {
+		groups, ok := l.goResults(calls, true)
+		if !ok {
+			l.fail(e)
+		}
+		return resultTypes(valueResults(groups)), ok
+	}
 	switch t := l.needTypes().TypeOf(e.X).(type) {
 	case nil:
 	case *types.Tuple:
@@ -49,6 +56,9 @@ func isError(t types.Type) bool {
 // there is one, and returns the code for its other results: variables, with
 // commas between them.
 func (l *lowerer) tryExpr(e *ast.TryExpr) code {
+	if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
+		return l.goTry(e, calls)
+	}
 	results, ok := l.tryResults(e)
 	if ok && len(results) == 0 {
 		l.fail(e) // it has no value
@@ -111,6 +121,10 @@ func takesSeveral(stack []ast.Node) bool {
 // tryStmt writes an if statement that does the call of e, whose results
 // nothing uses, and returns the error, if there is one.
 func (l *lowerer) tryStmt(e *ast.TryExpr) {
+	if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
+		l.goStmt(calls, e)
+		return
+	}
 	results, ok := l.tryResults(e)
 	if !ok {
 		l.add(l.notTry(e))
@@ -129,6 +143,9 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 // variables on its left side can have them without being written when there is
 // an error. Those must be new.
 func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
+	if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
+		return l.assignGo(s, calls, e)
+	}
 	results, ok := l.tryResults(e)
 	if !ok || len(results) != len(s.Lhs) {
 		return false

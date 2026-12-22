@@ -84,7 +84,7 @@ type lowerer struct {
 	declared map[string]bool             // those that the file declares, anywhere
 	temps    int                         // the number of names made in the declaration
 	known    map[ast.Expr]code           // types of if and match expressions written in the source
-	several  map[ast.Expr]bool           // calls with a "?" that can have several values
+	several  map[ast.Expr]bool           // calls with a "?", and go (...), that can have several values
 	opened   map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
 	points   map[*ast.TryExpr]code       // what is before each "?." in them
 	given    map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
@@ -133,6 +133,7 @@ type lowerer struct {
 	errName  string    // the name for errors in the declaration; empty if it has none yet
 	errTaken bool      // it cannot be err
 	errs     int       // the number of other names for errors made in the declaration
+	groups   int       // the number of names for a sync.WaitGroup made in the declaration
 
 	problems []*lowerError // in an Editor translation, which goes on after them
 }
@@ -571,6 +572,10 @@ func (l *lowerer) inspect() {
 				l.several[n.Chain] = takesSeveral(stack[:1+slices.Index(stack, ast.Node(n.Chain))])
 			}
 			l.mark(stack)
+		case *ast.GoExpr:
+			l.needTypes()
+			l.several[n] = takesSeveral(stack)
+			l.mark(stack)
 		case *ast.CoalesceExpr:
 			l.needTypes()
 			l.mark(stack)
@@ -897,7 +902,7 @@ func (l *lowerer) problem(err *lowerError) {
 // Declarations.
 
 func (l *lowerer) decl(d ast.Decl) {
-	l.temps = 0
+	l.temps, l.groups = 0, 0
 	l.errs, l.errName, l.errTaken = 0, "", l.mentionsErr(d) || l.isGlobal("err")
 	switch d := d.(type) {
 	case *ast.EnumDecl:

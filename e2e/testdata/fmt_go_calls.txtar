@@ -1,0 +1,36 @@
+# goty fmt writes several calls as the arguments of one.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f(a,b func(int) (int,error)) (int,error) {
+	x,y:=go   (a( 1 ),b(2) )  ?   "context"
+	x,y=go(
+	a(x), // the first
+		b(y+1))?
+	go (func(){
+	x++
+	}( ),a(1),)
+	go(a)(1)
+	return x+y,nil
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+func f(a, b func(int) (int, error)) (int, error) {
+	x, y := go (a(1), b(2))? "context"
+	x, y = go (
+		a(x), // the first
+		b(y+1))?
+	go (func() {
+		x++
+	}(), a(1))
+	go (a)(1)
+	return x + y, nil
+}

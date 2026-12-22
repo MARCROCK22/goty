@@ -149,3 +149,10 @@ func search(run func(query string, args ...any), u user, id int) {
 	run($`select 'in' from t
 		where id = {id:$} order by {u.name:s}`)
 }
+
+func sameTime(paths []string) (*server, error) {
+	first, second := go (opened(paths[0]), opened(paths[1]))? "both"
+	go (first.stop(), func() { second.next = first }())
+	return go(first.stop(), opened("b"), // the last
+		println("c"))
+}

@@ -198,6 +198,7 @@ type Checker struct {
 	wrapStrings map[*ast.StringExpr]bool
 	suspended   *ast.CallExpr             // the call of the go or defer statement being checked
 	queries     map[*ast.StringExpr]query // goty: those that are queries of SQL
+	groups      map[*ast.GoExpr][][]*Var  // goty: the results of each one of their calls
 
 	// environment within which the current object is type-checked (valid only
 	// for the duration of type-checking a specific object)

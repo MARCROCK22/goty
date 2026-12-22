@@ -234,7 +234,7 @@ func (l *lowerer) errdefer(s *ast.DeferStmt) code {
 	if body := l.inlined(s.Call); body != nil {
 		c = body
 	} else {
-		c = l.later(s.Call)
+		c = l.later(s.Call, "errdefer")
 	}
 	failure := l.fn.failure
 	if l.isHidden(s) {
@@ -328,8 +328,9 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 }
 
 // later returns the code for a call that runs after other things, and that does what it
-// would do now. It writes the statements that keep in variables what can change.
-func (l *lowerer) later(call *ast.CallExpr) code {
+// would do now. It writes the statements that keep in variables what can change. of is what
+// has the call, for the errors.
+func (l *lowerer) later(call *ast.CallExpr, of string) code {
 	list := l.operandsOf(call)
 	recv := l.receiver(call)
 	instances := make([]string, len(list))
@@ -352,7 +353,7 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 			values[i] = l.define(e, append(values[i], gen(instances[i], l.offset(e.End()))...))
 		case isName(values[i]):
 		case !l.isSettled(e):
-			values[i] = l.keep(e, values[i], "errdefer", "do the call in a function literal")
+			values[i] = l.keep(e, values[i], of, "do the call in a function literal")
 		}
 		if i == end-1 {
 			l.keepQuery(call, values)

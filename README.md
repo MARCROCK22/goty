@@ -59,6 +59,13 @@ goty's own syntax, so far:
 	return f, nil // open
   ```
 
+- **`go (...)` for several calls at the same time**, which waits for all of them and has their
+  results. With a `?`, it returns the first error in the order of the source:
+
+  ```go
+	user, orders := go (api.User(ctx, id), api.Orders(ctx, id))? $"loading {id}"
+  ```
+
 - **`?.` and `??` for what can be missing**: `user?.Address?.City` is `""` if `user` or its
   address is nil, instead of a panic, and `a ?? b` is `b` if there is nothing in `a`: a nil,
   a key that is not in a map, or a call that returns an error, or a false after its value.
@@ -280,7 +287,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [73 small programs](examples/README.md) that show each feature, in
+There are [75 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -307,7 +314,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `?.`, `??`, enums, `match`, `is`, `in`,
+`?`, which returns zero values, and with `errdefer`, `go (...)`, `?.`, `??`, enums, `match`, `is`, `in`,
 `assert`, lambdas, calls of functions with default values and literals of structs that have
 them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its

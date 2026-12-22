@@ -125,6 +125,20 @@ func TestKeywordsAt(t *testing.T) {
 		{in("a(if y == 1 { 1 } el|)"), "else"},
 		{in("x = if y == 1 { el| }"), ""},
 
+		{in("x = g|"), "go"},
+		{in("x, y := g|"), "go"},
+		{in("x, y := g|(a(), b())?"), "go"},
+		{in("return g|"), "go"},
+		{in("a(g|)"), "go"},
+		{in("a(n: g|)"), "go"},
+		{in("x = match s { Shape.Empty => g| }"), "go"},
+		{in("a(() => g|)"), "go"},
+		{in("g|"), ""}, // the one of Go
+		{in("if y == 1 { g| }"), ""},
+		{in("switch y {\n\tcase 1: g|\n\t}"), ""},
+		{in("g| a()"), ""},
+		{in("var g|"), ""},
+
 		// After a pattern.
 		{in("x = match s {\n\t\tShape.Circle(r) i|\n\t}"), "if"},
 		{in("x = match s {\n\t\tShape.Circle(r) i| => 1\n\t\tShape.Empty => 2\n\t}"), "if"},

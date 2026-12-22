@@ -63,6 +63,10 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	check.rawExpr(nil, x, e.X, nil, false)
 	inMap := x.mode() == mapindex
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
+	if _, ok := ast.Unparen(e.X).(*ast.GoExpr); ok && x.isValid() {
+		check.error(x, InvalidCall, "the left of ?? cannot be go (...): put its results in variables")
+		x.invalidate()
+	}
 	canFail := check.fallible(x)
 	check.singleValue(x)
 	check.settle(x)

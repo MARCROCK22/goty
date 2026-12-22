@@ -1,0 +1,36 @@
+package p
+
+import (
+	"errors"
+	"strings"
+)
+
+type wg2 struct{}
+
+var err2 error
+
+func count() int                  { return 0 }
+func parse(s string) (int, error) { return 0, nil }
+func when() (time, error)         { return time{}, nil }
+func user() (*User, []User)       { return nil, nil }
+
+type time struct{}
+type User struct{}
+
+// The names of the function, and those of the package.
+func names(sync, cmp, wg, err1 string) error {
+	err, tmp1 := go (errors.New(sync), strings.ToUpper(cmp+wg+err1))
+	_, _ = err, tmp1
+	string, count := go (count(), count())
+	_, _ = string, count
+	go (parse(wg), parse(sync))?
+	{
+		error, nil := go (parse("a"), parse("b"))?
+		println(error, nil)
+	}
+	time, _ := go (when(), parse("c"))?
+	_ = time
+	User, users := go (user(), println())
+	_, _ = User, users
+	return errors.New("")
+}

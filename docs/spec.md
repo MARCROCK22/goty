@@ -640,6 +640,142 @@ and the other words of goty where they can be: `enum` in a declaration, `assert`
 enum, and `in` after any. After the first name of a `for` there is only `is`, and only if it is
 of an enum: it is where `:=` and `range` go.
 
+## `go (...)`: several calls at the same time
+
+```go
+func load(ctx context.Context, api *API, id int) (*Page, error) {
+	user, orders, total := go (api.User(ctx, id), api.Orders(ctx, id))? $"loading {id}"
+	rate, tips := go (api.Rate(ctx, user.Country), api.Tips(ctx, orders[0].ID))?
+	return &Page{user, orders, total, rate, tips}, nil
+}
+```
+
+`go (f(), g())` does the calls at the same time, each one in its goroutine, waits for all of
+them, and has the results of all.
+
+### Syntax
+
+```ebnf
+Expression = /* those of Go */ | GoExpr .
+GoExpr     = "go" "(" Expression "," Expression { "," Expression } [ "," ] ")" .
+```
+
+- There are two calls at least. `go (f(), g())` is an error in Go, so that no code changes its
+  meaning: a `go` with one call, with parentheses in its function or not, is the statement of
+  Go, which does not wait. `go (f())` is an error, as there.
+- It is an operand, so it can be wherever Go takes a value, and `go (f(), g())?` has its `?`
+  after the parentheses. It can also be a statement, with a `?` or without it.
+- The calls can be in several lines, with a comma after the last one, as the arguments of a
+  call.
+
+`goty fmt` writes it with a blank after `go`, and the calls as the arguments of a call.
+
+### Type and value
+
+- Each expression is a call of a function or a method. A conversion, a variant of an enum, or a
+  built-in function that a statement cannot call, such as `len`, is an error. So is a call after
+  a `?.`.
+- The value has the results of all the calls in the order of the source, as if they were those
+  of one call: `a, err1, b, err2 := go (f(), g())`. A call without results adds none. If there
+  is only one in all of them, it can be anywhere that a value can, and if there are several,
+  where Go takes a call with several: an assignment, a `return`, or all the arguments of a call.
+- With a [`?`](#-return-the-error), the last result of each call that has an `error` there is
+  not in the value. If one is not nil, the function returns it. One of the calls has to have it
+  at least, and the others do not need to.
+- It always waits for all the calls, also when one fails. The error that a `?` returns is the
+  first one in the order of the source, and not in time, so that it is always the same.
+- If one fails, the others go on: what stops them is a `context`, if they look at it.
+- The functions, their receivers and the arguments are evaluated before any call begins, from
+  left to right, as those of a `go` statement: an error in one of them, such as that of a `?` in
+  an argument, comes before the calls. As in an [`errdefer`](#errdefer-undo-after-an-error), the
+  panic of the method of a nil interface, or of the address of a field through a nil pointer,
+  comes with the call, in its goroutine.
+- The calls run in goroutines of their own. What several of them change needs a mutex, or
+  something like it, as in any goroutine. What is after `go (...)` sees all that they did.
+- A panic in one of the calls ends the program, as in any goroutine: a `recover` in the function
+  that has the `go (...)` does not see it. In the same way, `runtime.Goexit` only ends the call
+  that it is in, whose results are zero values, so that a `t.Fatal` or an
+  [`assert`](#assert-what-has-to-be-true-in-a-test) there does not end the test.
+
+### Translation
+
+The results are variables, and a `sync.WaitGroup` waits for the calls. The example at the
+beginning becomes:
+
+```go
+func load(ctx context.Context, api *API, id int) (*Page, error) {
+	var (
+		user       *User
+		orders     []Order
+		total      int
+		err1, err2 error
+		wg         sync.WaitGroup
+	)
+	wg.Go(func() { user, err1 = api.User(ctx, id) })
+	wg.Go(func() { orders, total, err2 = api.Orders(ctx, id, 1) })
+	wg.Wait()
+	if err := cmp.Or(err1, err2); err != nil {
+		return nil, fmt.Errorf("loading %v: %w", id, err)
+	}
+	tmp1 := user.Country
+	tmp2 := orders[0].ID
+	var (
+		rate       float64
+		tips       []string
+		err3, err4 error
+		wg2        sync.WaitGroup
+	)
+	wg2.Go(func() { rate, err3 = api.Rate(ctx, tmp1) })
+	wg2.Go(func() { tips, err4 = api.Tips(ctx, tmp2) })
+	wg2.Wait()
+	if err := cmp.Or(err3, err4); err != nil {
+		return nil, err
+	}
+	return &Page{user, orders, total, rate, tips}, nil
+}
+```
+
+- What the calls need goes into variables before them if something can change it, as in an
+  [`errdefer`](#translation-3): what a goroutine reads, nothing writes. The statements of a
+  function literal without parameters nor results are in the function of the goroutine.
+- The variables of a `:=` are those of the results. In any other place, such as an assignment or
+  the argument of a call, the results have variables of their own, `tmp1`, `tmp2`..., which what
+  is around uses. A result that nothing uses has none.
+- `err1`, `err2`..., `wg` and `wg2` are other names if the file has them.
+- `sync.WaitGroup` has the method `Go` since Go 1.25, and `cmp.Or` is from Go 1.22. If the
+  `go.mod` or the `//go:build` of the file has an earlier version, the calls are in `go`
+  statements with `wg.Add(1)` and `defer wg.Done()`, and `if err1 == nil { err1 = err2 }` finds
+  the first error.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `go (...) is for several calls at the same time: there have to be two at least` | `x := go (f())`. |
+| `expression in go must not be parenthesized` | That of Go, for the statement `go (f())`. |
+| `go (...) is for calls of functions, and x is not one` | |
+| `the ? for calls at the same time goes after the parentheses, and is for all of them: go (...)?` | `go (f()?, g())`. |
+| `cannot use ? on calls of which none has an error as its last result: go (f(), g()) (...)` | |
+| `a call after ?. cannot be in go (...), since there may be nothing to call: do it in a function literal` | `go (a?.f(), g())`. |
+| `the left of ?? cannot be go (...): put its results in variables` | |
+| `assignment mismatch: 1 variable but go (f(), g()) returns 2 values` | As for a call. |
+| `cannot name the type of this operand of a call of go (...), T: ...; do the call in a function literal` | As with `errdefer`: a value that needs a variable has a type that the file cannot write. |
+| `cannot name the type of a result of this call, T: ...; do the call in a function literal whose results have types that you can name` | The variable for the result needs a type, and it has names that the file cannot write, such as a type that another package does not export. |
+
+### Coverage
+
+With `-cover`, the calls are part of the block that they are in. What the `?` does with an error
+is a block with one statement, as after one call, and so is the body of a function literal.
+
+### Debugger and editor
+
+A step over `go (...)` goes through the lines of its calls, which begins them, and then to what
+is after it, when all of them have ended. A breakpoint in a function that one of them calls
+stops in its goroutine.
+
+In the editor, `go` has the color of a keyword, everything works in the calls as in any other,
+and the variables have the types of the results. Completion offers `go` where a value goes.
+
 ## `?.` and `??`: values that can be missing
 
 ```go
@@ -1222,7 +1358,7 @@ Separator    = "," | ";" | newline .
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
 - The [attributes](#attributes) of an enum are in the line before it, after its comment, and
-  those of a variant in its line. Both are written as [those of a field](#syntax-6).
+  those of a variant in its line. Both are written as [those of a field](#syntax-7).
 
 ### Enums without data
 
@@ -2396,7 +2532,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
   In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
-  [`??`](#syntax-3) goes before a comparison.
+  [`??`](#syntax-4) goes before a comparison.
 - `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
   is an error, `is is a keyword of goty, so it cannot be a name`.
 - The variant begins on the line of `is`.
@@ -2533,7 +2669,7 @@ if len(args) >= 2 && args[0] == "add" {
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-8):
+[patterns of `match`](#errors-9):
 
 | Error | When |
 |---|---|
@@ -2595,7 +2731,7 @@ InExpr = Expression "in" Expression .
 
 - `in` has the precedence of a comparison: `a + b in xs && c` is `((a + b) in xs) && c`, and
   `!x in xs` is `(!x) in xs`, so what somebody wants to write is `!(x in xs)`. In the same way,
-  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-3) goes before a comparison.
+  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-4) goes before a comparison.
 - A list in brackets, as `x in [1, 2]` in other languages, is not a value of Go, and it is an
   error: the slice is `x in []int{1, 2}`.
 - `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`

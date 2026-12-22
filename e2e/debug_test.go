@@ -340,6 +340,45 @@ func main() {
 	}
 }
 
+// TestDebugGoCalls steps through calls at the same time, which are the lines that they have in
+// the source, and stops in one of them, that the goroutine calls from its line.
+func TestDebugGoCalls(t *testing.T) {
+	out := debug(t, "break main.load", "continue", "next 6", "print a", "print b", "clear 1", "break main.get", "continue", "stack")(`package main
+
+import "errors"
+
+func get(n int) (int, error) {
+	if n < 0 {
+		return 0, errors.New("bad")
+	}
+	return n * 2, nil
+}
+
+func load(n int) (int, error) {
+	a, b := go (
+		get(n),
+		get(n+1),
+	)?
+	a += b
+	return a, nil
+}
+
+func main() {
+	load(1)
+	load(-3)
+}
+`)
+	checkSteps(t, out, "load", "12 13 14 15 16 17 18")
+	for _, want := range []string{
+		`(?m)^6$`, `(?m)^4$`,
+		`(?s)\[Breakpoint 2\] main\.get.*\n0 .* in main\.get\n.*\n1 .* in main\.load\.func[12]\n +at \./main\.gty:1[45]\n`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+}
+
 // TestDebugAssert steps through a test: each assert is a line, or the lines of its
 // condition.
 func TestDebugAssert(t *testing.T) {

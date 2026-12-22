@@ -49,6 +49,14 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [order](errdefer/order/main.gty): together with `defer`, and with the values of which
   moment.
 
+## `go (...)` for several calls at the same time
+
+- [page](go/page/main.gty): what several services say, with a `?` for all of them and a
+  context that stops them.
+- [checks](go/checks/main.gty): several checks of a text, with all their errors.
+- Where how many calls there are is not known, as in [goroutines](errors/goroutines/main.gty), a
+  `sync.WaitGroup` is still what waits for them.
+
 ## `?.` and `??` for what can be missing
 
 - [profile](nil/profile/main.gty): JSON, where almost everything can be nil.
