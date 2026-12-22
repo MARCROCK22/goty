@@ -1365,7 +1365,7 @@ required.
 ```ebnf
 FieldDecl  = ( IdentifierList Type | EmbeddedField ) [ "=" Expression ] [ Tag ] [ Attributes ] .
 Attributes = "@[" Attribute { "," Attribute } [ "," ] "]" .
-Attribute  = identifier [ ":" Expression ] .
+Attribute  = identifier [ ":" ( Expression | Type { "," Type } ) ] .
 ```
 
 - They are in that order, in the line of the field: first the default value, then the tag, and
@@ -1379,7 +1379,8 @@ Attribute  = identifier [ ":" Expression ] .
 - `required` is the only attribute that a field has, and it has no value. `@[required]` is for
   all the names before it, `a, b int @[required]`, and can be in an embedded field.
 - Any other name is an error, as are the same one twice, two lists, and attributes anywhere
-  else. Those of [enums](#attributes) are others.
+  else. Those of [enums](#attributes) are others, and so is the one of
+  [types](#interfaces-that-a-type-has-to-implement), the only one whose value is a list of types.
 - `@` means nothing else in goty, as in Go.
 
 `goty fmt` puts the default values, the tags and the attributes in the column where Go has the
@@ -1629,6 +1630,9 @@ With `@[json]`, the values are their names in JSON, and not numbers:
 
 A package cannot declare the methods that the attributes give, but `String`.
 
+Any enum, also one with data, can have a third one after them, which gives it nothing:
+[`implements`](#interfaces-that-a-type-has-to-implement).
+
 ### Enums with data
 
 If some variant has data, the enum is an interface that only its variants
@@ -1680,7 +1684,8 @@ func (s *Store) Get(id int) (Item, error) {
 ```
 
 It is an enum with data, also if none of its variants has some: in Go it is an interface, its zero
-value is `nil`, it can have type parameters and methods, and it has no attributes. Besides:
+value is `nil`, it can have type parameters and methods, and its only attribute is
+[`implements`](#interfaces-that-a-type-has-to-implement). Besides:
 
 - Every variant has a message, any expression whose type is `string`. The data of the variant are
   variables in it, and hide whatever has their name outside. It is evaluated each time that
@@ -1902,7 +1907,7 @@ Besides those of Go for what is in the declaration:
 | `E.V is not a type` | |
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
 | `cannot name the type of this variant, T: ...; declare a type alias for it, or rename what hides it` | The translation needs a type with names that the file cannot write. |
-| `unknown attribute x: an enum can have flag, json`, `unknown attribute x: a variant can have json` | |
+| `unknown attribute x: an enum can have flag, json, implements`, `unknown attribute x: a variant can have json` | |
 | `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json`, and one for its variants. |
 | `the attribute flag has no value`, `the attribute json of an enum has no value: its variants can have one` | In `@[flag: 1]`. |
 | `the value of a variant must come before its attributes` | |
@@ -1933,9 +1938,130 @@ patterns, `Level.Warn` in `.gty` files and `LevelWarn` in `.go` files. So
 references finds them all, and a new name for a variant, for the data of one or
 for the enum changes each place in its way. Hover shows the declaration in goty.
 After `Level.`, completion offers the variants, after `@[` the attributes that can
-be there, and in the message of an error the data of its variant. The names in Go are only among the completions of `.go` files, and the symbols of
-the workspace are `Level.Warn` and `Shape.Circle`. The definition of a method that only the translation has, such as `Has`, is
-the enum, and it cannot have another name.
+be there, and in the message of an error the data of its variant. The names in Go
+are only among the completions of `.go` files, and the symbols of the workspace are
+`Level.Warn` and `Shape.Circle`. The definition of a method that only the
+translation has, such as `Has`, is the enum, and it cannot have another name.
+
+## Interfaces that a type has to implement
+
+```go
+// A cache is a Store in memory.
+@[implements: Store[K, V], fmt.Stringer]
+type cache[K comparable, V any] struct{ values map[K]V }
+
+// A handler can fail.
+@[implements: http.Handler]
+type handler func(w http.ResponseWriter, r *http.Request) error
+
+// A recorder knows the status of a response.
+@[implements: http.ResponseWriter, http.Flusher]
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+```
+
+The attribute `implements` says which interfaces a type has to implement, and it is an error if it
+does not: here, `*recorder does not implement http.Flusher (missing method Flush)`, because the
+`Flush` of the value inside is not a method of `http.ResponseWriter`. In Go nothing says it, and
+who looks for that method when the program runs does not find it.
+
+### Syntax
+
+```ebnf
+TypeDecl  = /* those of Go */ | Attributes "type" TypeSpec .
+TypeSpec  = /* those of Go */ .
+TypeGroup = "type" "(" { [ Attributes ] TypeSpec ";" } ")" .
+Attribute = identifier [ ":" ( Expression | Type { "," Type } ) ] .
+```
+
+- The attributes are before the type, after its comment, in a line of their own or in that of the
+  type. In a group, they are before each type, inside the parentheses. They are for types declared
+  outside functions, and for [enums](#enums), of any kind.
+- `implements` is the only attribute of a type that is not an enum. Its value is a list of types,
+  that ends at the `]`: so in an enum with other attributes it is the last one,
+  `@[json, implements: fmt.Stringer]`.
+- `goty fmt` writes the list in one line, unless there are comments in it, and in its own line
+  before the type.
+
+### Type and value
+
+- Each type of the list is an interface: one with a name, of any package, an instance of a generic
+  one, `error`, or one written there, `interface{ Len() int }`. It cannot be a constraint, such as
+  `comparable`, nor be there twice.
+- The type implements the interface, or a pointer to it does. It does not matter which one: a type
+  whose methods have pointers as receivers is what most of them are.
+- A type that is an interface has to have the methods of those of the list, and so does an [enum
+  with data](#enums-with-data), whose variants have all of its methods.
+- If the type is generic, the interfaces can use its type parameters, and it has to implement them
+  for all the type arguments that it can have.
+- Methods of an embedded field count, as do those that goty gives to an enum: `String`, and those
+  of its attributes.
+- It only checks. The type is the same without it, and can implement others.
+
+### Translation
+
+A variable without a name for each interface, after the declaration of the type, or after the
+group where it is. For `cache`, `handler` and `recorder`, with one more method for the last one:
+
+```go
+type cache[K comparable, V any] struct{ values map[K]V }
+
+func _[K comparable, V any]() {
+	var (
+		_ Store[K, V]  = (*cache[K, V])(nil)
+		_ fmt.Stringer = (*cache[K, V])(nil)
+	)
+}
+
+type handler func(w http.ResponseWriter, r *http.Request) error
+
+var _ http.Handler = handler(nil)
+
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+var (
+	_ http.ResponseWriter = (*recorder)(nil)
+	_ http.Flusher        = (*recorder)(nil)
+)
+```
+
+- The value is `T(nil)` if `T` can be `nil` and implements the interface, as a function, a map, a
+  slice or an interface can. Otherwise it is `(*T)(nil)`, since a pointer to a type has its methods
+  too.
+- Only a generic function can use type parameters, so the variables of a generic type are in one
+  without a name, that nothing calls.
+- [`goty export`](#goty-export) writes the same, with the comments of the list next to each
+  variable.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `*T does not implement I (missing method M)` | And the other reasons that Go gives, at the interface in the list. It is about `T` if it is an interface, an enum with data among them. |
+| `T cannot implement X: it is not an interface` | Or `it is a type parameter, not an interface`. |
+| `the interface I is there twice` | |
+| `cannot use type I outside a type constraint: interface is (or embeds) comparable` | Or `interface contains type constraints`, for the list and for the type itself: `T cannot have the attribute implements, because it is a constraint`. |
+| `the attribute implements needs interfaces: @[implements: io.Reader]` | In `@[implements]`. |
+| `the attribute implements is for the declaration of a type, and T is an alias` | |
+| `T cannot have the attribute implements, because its type parameter T hides it` | In `type T[T any] ...`: nothing can name the type there. |
+| `unknown attribute x: a type can have implements` | |
+| `undefined: json: the attribute implements must be the last one, because all that is after it are interfaces` | Or `flag`. With `json: "x"` after it, `the attribute implements must be the last one, because its types end at the ]`. |
+| `the attributes of a type in a group must come before it, inside the parentheses` | Before `type (`. |
+| `all the attributes of a type must be in one list: @[a, b]` | |
+| `attributes must come before a type or an enum outside functions, or after a field or a variant, on its line` | Before the type of a function, or after a type. |
+
+### Coverage, debugger and editor
+
+It has no statements, and nothing of it is in the program.
+
+In the editor, the interfaces of the list are as in any other place: hover, definition, references
+and rename. After `@[implements: ` and after each comma, completion offers types and packages, and
+after `@[`, the name of the attribute.
 
 ## `match`
 
@@ -2870,7 +2996,7 @@ if len(args) >= 2 && args[0] == "add" {
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-10):
+[patterns of `match`](#errors-11):
 
 | Error | When |
 |---|---|

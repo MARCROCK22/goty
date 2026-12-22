@@ -176,14 +176,14 @@ func TestGoplsAttributes(t *testing.T) {
 	}
 
 	for _, c := range []struct{ old, new, mark, want string }{
-		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag implements json"},
-		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag implements json"},
+		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag json implements"},
+		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag json implements"},
 		{"@[json]\nenum Role", "@[json, ]\nenum Role", "@[json, |]\nenum Role", "flag implements"},
 		{"enum Shape", "@[]\nenum Shape", "@[|]\nenum Shape", "implements"},
 		{"Editor", "Editor @[]", "Editor @[|]", "json"},
 		{"Editor", "Editor @[j", "Editor @[j|", "json"},
 		{"Empty }", "Empty @[] }", "Empty @[|] }", ""},
-		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag implements json"},
+		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag json implements"},
 	} {
 		s.edit(name, c.old, c.new)
 		var got []string

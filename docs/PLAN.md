@@ -606,6 +606,8 @@ type recorder struct { ... }
 ```
 
 - It is an error if neither the type nor its pointer implements each one of the interfaces.
+- It is also for generic types, whose type parameters the interfaces can use, and for enums, where
+  it goes after the other attributes.
 
 ### Milestones of phase 6
 
