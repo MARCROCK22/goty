@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"go/token"
 	"slices"
 	"strconv"
@@ -871,11 +872,13 @@ func (p *parser) parsePatternData(closing token.Token, products bool) (list []as
 // to closing, and returns where it is. Without it, somebody is writing them: they end before
 // the arrow of the arm, a block or the next line.
 func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.Pos) {
-	isClosed := p.look().group()
+	isClosed := p.look().patterns()
 	// next goes to the next token, and reports whether there is a pattern.
 	next := func() bool {
 		if l := p.look(); !isClosed {
 			if l.next(); l.tok == token.EOF || p.file.Line(l.pos) > p.file.Line(p.pos) {
+				rest := p.src[p.file.Offset(p.pos)+1:] // after a "," or what opens the patterns
+				p.pos += token.Pos(1 + len(rest) - len(bytes.TrimLeft(rest, " \t")))
 				p.tok, p.lit = token.SEMICOLON, "\n"
 				return false
 			}
@@ -1227,9 +1230,20 @@ func (l *lookahead) isArrow() bool { return l.tok == token.ILLEGAL && l.lit == "
 
 // group goes to the token after the one that closes the parentheses, brackets
 // or braces that the current token opens. It reports whether there is one.
-func (l *lookahead) group() bool {
+func (l *lookahead) group() bool { return l.groupUntil(func() bool { return false }) }
+
+// patterns is group for those that have patterns. An arrow in them is that of an arm: what
+// closes its match expression, or a block in it, does not close them.
+func (l *lookahead) patterns() bool { return l.groupUntil(l.isArrow) }
+
+// groupUntil is group, but there is none if the group has, not in another one, a token for
+// which isEnd returns true.
+func (l *lookahead) groupUntil(isEnd func() bool) bool {
 	closing := make([]token.Token, 0, 16)
 	for l.tok != token.EOF {
+		if len(closing) == 1 && isEnd() {
+			return false
+		}
 		switch l.tok {
 		case token.LPAREN:
 			closing = append(closing, token.RPAREN)
