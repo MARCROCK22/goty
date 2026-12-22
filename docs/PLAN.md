@@ -611,7 +611,7 @@ type recorder struct { ... }
 
 39. [x] **Patterns for slices and structs** (issue #110, PR #116).
 40. [x] **Enums of errors** (issue #111, PR #117).
-41. [ ] **Values as arguments in SQL** (issue #112).
+41. [x] **Values as arguments in SQL** (issue #112, PR #118).
 42. [ ] **Several calls at the same time** (issue #113).
 43. [ ] **`use`** (issue #114).
 44. [ ] **`@[implements: ...]`** (issue #115).
@@ -1191,3 +1191,13 @@ type recorder struct { ... }
   meaning to a name of a message. The fuzzer found two panics of the type checker: one with a
   pattern for a struct after an error in its type, and one with `type P[A any] struct{ x
   [P[int].y]int }`, which Go has too.
+- 2026-12-22: values that are arguments in queries of SQL (milestone 41). A query is known by the
+  shape of the function, so the methods of `database/sql` and pgx have it without a list of
+  them. A value in the quotes or in a comment of SQL is an error, and so is a `?` or a `$1` in the
+  text of a query that has arguments: a test with SQLite shows that the first one finds nothing
+  and says nothing. MySQL has another rule for a backslash before a quote, and goty only speaks
+  where both agree. CI runs the queries of `e2e/testdata/databases` in SQLite and in Postgres.
+  **The notes of the next version have to say that `{id}` in a query, without a format, is now an
+  error**, if it is not a constant. A bug of v0.7.0 came up on the way: with an error of syntax in
+  a file of a package, goty could show another one before it, such as an import that is not used
+  because goty had not read the rest of the file. As go, it now shows only those of syntax.

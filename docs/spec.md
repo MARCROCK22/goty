@@ -2882,6 +2882,9 @@ Value      = "{" Expression [ ":" Format ] "}" .
 Format     = { "+" | "-" | "#" | " " | "0" } [ decimals ] [ "." [ decimals ] ] [ letter ] .
 ```
 
+There are two formats more in the [queries of SQL](#values-in-queries-of-sql), `{id:?}` and
+`{id:$}`.
+
 - The text is that of a string literal of Go, with its escapes, or that of one between
   back quotes, which can have several lines. In both, a brace is written `{{` or `}}`.
   There is nothing between the `$` and the quote.
@@ -3061,6 +3064,148 @@ goty-lsp has an action of the kind `source.convertToString` for that. It convert
 in another one too, also those in a string, and then that one:
 `fmt.Printf("%s: %v\n", fmt.Sprintf("%d", n), errors.New($"no {x}"))` is
 `fmt.Println($"{$"{n}"}: {errors.New($"no {x}")}")`. `goty fmt` does not change any of them.
+
+## Values in queries of SQL
+
+```go
+rows := db.QueryContext(ctx, $`
+	select {columns} from orders
+	where customer = {f.Customer:?}
+		and ({f.Status:?} = '' or status = {f.Status:?})
+	order by {order:s}
+	limit {f.Size:?}`)?
+
+tx.ExecContext(ctx, $"update accounts set balance = balance + {amount:$} where id = {to:$}")?
+```
+
+In a string with values that is a query of SQL, the format `?` makes the value an argument of
+the call, for which the text has a `?`, and `$` does it with `$1`, `$2`…, as Postgres has them.
+A value that is written in the text is an SQL injection if somebody else chooses it; an
+argument never is.
+
+### Syntax
+
+```ebnf
+Value = "{" Expression [ ":" ( Format | "?" | "$" ) ] "}" .
+```
+
+The two formats have no flags, width nor letter: `{x:?d}` is an error of syntax.
+
+### What a query is
+
+It is a string with values that is the whole argument, in parentheses or not, of a parameter
+
+- called `query` or `sql`, of type `string`,
+- that comes right before the last one, which is `...any`.
+
+So are those of `Query`, `QueryRow`, `Exec` and their `Context` versions in `database/sql`, of
+`*sql.DB`, `*sql.Tx`, `*sql.Conn`; those of [pgx](https://github.com/jackc/pgx), and `Queue` of its
+`Batch`; and those of any function, method, interface or variable of a function type whose
+parameters are so. The name is that of the declaration, also of one in a `.go` file or in
+another module. A parameter without a name is not one.
+
+It is not a query, and `{id:?}` is an error there, when the string is in a variable, is a part of
+another expression, as in `"select " + $"…"`, or is the argument of a function without the last
+parameter: `db.Prepare(query)`, whose arguments come later.
+
+### The values
+
+- Each `{x:?}` and `{x:$}` is an argument of the call, in the order of the text, with the type
+  that the value has: as in a call of Go, an untyped constant gets its default type, `nil` is a
+  null, and there is no other conversion. One that is twice in the text is evaluated twice,
+  and is two arguments: `{s:$} = '' or status = {s:$}` is `$1 = '' or status = $2`. Postgres can
+  need its type then, in `{s:$}::text is null`.
+- A value without a format has to be a constant, such as the names of some columns, since those
+  are in the source: `{columns}`. **Any other is an error**, whose message says what to write.
+- With a format of package `fmt` it goes into the text, as in any string. `{order:s}` says that
+  it is on purpose: for what cannot be an argument, such as the name of a table or an
+  `order by`. It should be one of some that the program knows.
+- All the arguments of a query have the same format, and then the call has none after the
+  query. A query without `{x:?}` or `{x:$}` can have them, with their `?` in its text:
+  `db.Query($"select * from {table:s} where id = ?", id)`. So has one with the options that pgx
+  takes as its first arguments.
+
+In a query with arguments, goty looks at the quotes of SQL (`'…'`, `"…"`, `` `…` ``, `$tag$…$tag$`)
+and at its comments (`--` and `/* */`), in the text and in the constants without a format:
+
+- A value in them would not be an argument: the database would take the `?` as text. With
+  SQLite, `where name like '%?%'` runs, says nothing and finds nothing. So it is an error, and
+  what to write is `'%' || {name:?} || '%'`, or `concat('%', {name:?}, '%')` in MySQL.
+- A `?`, or a `$1`, that is in the text out of them, and not in the braces, is an error too: it
+  would take one of the arguments. In a query with `{x:$}` a `?` is what it is for Postgres, an
+  operator of `jsonb`. In one with `{x:?}`, a `$1` is not looked at.
+
+A backslash before a quote is a part of the text in MySQL, and is not in the others: goty says
+something only if it is an error in both. It does not know what the values with a format of
+`fmt` have.
+
+### Translation
+
+The query is a literal if all its values are arguments, and a call of `fmt.Sprintf` if it has
+others, as any string with values. The arguments come after it:
+
+```go
+db.Exec($"insert into users values ({id:$}, {name:$}, 100 % 7)")?
+rows := db.QueryContext(ctx, $`
+	select {columns} from orders
+	where customer = {f.Customer:?}
+	order by {order:s}`)?
+```
+```go
+if _, err := db.Exec("insert into users values ($1, $2, 100 % 7)", id, name); err != nil {
+	return nil, err
+}
+rows, err := db.QueryContext(ctx, fmt.Sprintf(`
+	select %v from orders
+	where customer = ?
+	order by %s`, columns, order), f.Customer)
+if err != nil {
+	return nil, err
+}
+```
+
+The values are evaluated in the [order](#order) of the text. When that is not the one of the
+translation, because a call in an argument comes before one in the text, they go to variables
+before the statement:
+
+```go
+db.Exec($"{next():?} {name():s}")
+```
+```go
+tmp1 := next()
+db.Exec(fmt.Sprintf("? %s", name()), tmp1)
+```
+
+In a `go`, `defer` or `errdefer` statement the arguments and the text are those of the moment of
+the statement, as the arguments of any call there. With
+[names of arguments](#names-of-arguments), the query can be anywhere: the arguments
+still go last.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `a value in a query needs a format: {id:?}, or {id:$} for Postgres, makes it an argument, and {id:s} writes it in the text` | `{id}`, if `id` is not a constant. |
+| `the format ? is only for a query of SQL: a string that is the whole argument of a parameter called query or sql, before a last one ...any` | `fmt.Println($"{id:?}")` |
+| `the arguments of a query have the same format: {name:?}, as the ones before` | `$"{id:?} {name:$}"` |
+| `a query with {id:?} cannot have other arguments after it: write them in the query too` | `db.Query($"{id:?} ?", name)` |
+| `name is in a text of the query, where the database takes ? as such, and not as an argument: write it outside, as in '%' \|\| {name:?} \|\| '%'` | `$"like '%{name:?}%'"`. Also `a name in quotes`, `a comment`. |
+| `the text of the query has a $1 too: write the value that it stands for there, as in {id:$}` | `$"a = {id:$} and b = $1"` |
+
+### What it does not see
+
+- A query that is in a variable before the call, or that is made in pieces: nothing says there
+  that it is SQL. `db.Query("… '" + name + "'")` compiles, as in Go.
+- A list for `in (…)`: the number of `?` is not known. Postgres has `= any({ids:$})`.
+- Whether the text is right, or which database gets it: `{x:$}` in one that has `?` is an error
+  of the database when it runs.
+
+### Coverage, debugger and editor
+
+As those of [a string with values](#strings-with-values-inside). A plain `{id}` in a query has
+two quick fixes, `Send the value as an argument: {id:?}` and the same with `{id:$}`, or only the
+one that the query has already. The conversion of a `fmt.Sprintf` that is a query keeps the
+formats of its values, as in `{name:s}`, so that it does the same as before.
 
 ## `assert`: what has to be true in a test
 
