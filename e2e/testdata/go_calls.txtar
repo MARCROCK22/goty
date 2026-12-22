@@ -1,5 +1,6 @@
 # go (a(), b()) does the calls at the same time, waits for all of them, and has their results.
 # With a ? it returns the first error in the order of the source, and not in time.
+requires cgo
 goty run -race .
 -- go.mod --
 module example.com/m

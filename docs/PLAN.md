@@ -612,7 +612,7 @@ type recorder struct { ... }
 39. [x] **Patterns for slices and structs** (issue #110, PR #116).
 40. [x] **Enums of errors** (issue #111, PR #117).
 41. [x] **Values as arguments in SQL** (issue #112, PR #118).
-42. [ ] **Several calls at the same time** (issue #113).
+42. [x] **Several calls at the same time** (issue #113, PR #119).
 43. [ ] **`use`** (issue #114).
 44. [ ] **`@[implements: ...]`** (issue #115).
 
