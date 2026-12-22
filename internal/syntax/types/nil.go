@@ -173,7 +173,7 @@ func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
 	var y operand
 	check.expr(newTarget(typ, "the right of ??="), &y, rhs)
 	p, _ := typ.Underlying().(*Pointer)
-	if p != nil && y.isValid() && isValid(y.typ()) && !check.canAssign(&y, typ) && check.canAssign(&y, p.base) {
+	if p != nil && y.isValid() && isValid(y.typ()) && !check.canAssign(&y, typ) && check.canAssign(&y, p.base) && check.fits(&y, p.base) {
 		// With "??", it would be the value that the left points to.
 		advice := "&v, where v is a variable that has it"
 		if check.allowVersion(go1_26) {
@@ -187,6 +187,12 @@ func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
 		return
 	}
 	check.assignVar(lhs, nil, &y, "assignment")
+}
+
+// fits reports whether the type T has the value of x, if it is a constant.
+func (check *Checker) fits(x *operand, T Type) bool {
+	b, ok := T.Underlying().(*Basic)
+	return x.mode() != constant_ || !ok || representableConst(x.val, check, b, nil)
 }
 
 // canBeMissing reports whether x, the value of e, which is the left of op, can be missing,

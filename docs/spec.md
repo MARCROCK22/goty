@@ -1081,7 +1081,8 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
   left keeps its type: with a `*int`, `port ?? 8080` is an `int`, but `port ??= 8080` is an error,
   which says to write `new(8080)`. The right can be nil, and then so is the left.
 - The calls at the left of a `??=` run once, before the right, and an index has the value that it
-  had before the right: in `list[i] ??= next()`, it does not matter if `next` changes `i`. As in
+  had before the right: in `list[i] ??= next()`, it does not matter if `next` changes `i`. So has
+  any other value on the way, such as that of `list[i].(*T)` in `list[i].(*T).p ??= next()`. As in
   any other assignment, there is a panic for a key of a nil map, for an index that is not in a
   slice and for a field of a nil pointer.
 
@@ -1174,7 +1175,7 @@ types, so goty type-checks every package with a `?.`, a `??` or a `??=`.
 | `the left of ?? can be one value, or one and an error or a bool, but not f() (value of type (T, U))` | |
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
-| `the left of ??= is never missing: ...`, `the left of ??= cannot be a type assertion...` | As with `??`. |
+| `the left of ??= is never missing: ...` | As with `??`. |
 | `cannot use 8080 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write new(8080))` | Before Go 1.26, where `new` takes no values, it says to write `&v`, with a variable. |
 | `assignment operation ??= requires single-valued expressions` | `a, b ??= f()`, as with `+=`. |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
@@ -1194,8 +1195,9 @@ assigns something.
 
 The code action "Convert to ??=" turns `if x == nil { x = v }` and
 `if _, ok := m[k]; !ok { m[k] = v }` into `x ??= v` and `m[k] ??= v`. It is not there if the
-program would not do the same: if there is a call in `x`, which would run once, or if the
-values of the map can be nil, since one would be missing too. `goty fmt` does not do it by itself.
+program would not do the same: if there is a call in `x`, which would run once, if `v` could
+change an index of `x`, which the `if` reads again, or if the values of the map can be nil, since
+one would be missing too. `goty fmt` does not do it by itself.
 
 ## Default values of parameters
 

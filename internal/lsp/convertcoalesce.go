@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"go/token"
+	"slices"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -97,7 +98,7 @@ func isNamed(e ast.Expr, name string) bool {
 
 // convertMissingCheck returns the edits that put a "??=" in the place of c, or nil if it
 // would not be the same.
-func convertMissingCheck(c *missingCheck, file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+func convertMissingCheck(c *missingCheck, src *transpile.Source, t *transpile.Types) []offsetEdit {
 	info := t.Info
 	left, right := c.assign.Lhs[0], c.assign.Rhs[0]
 	typ := info.TypeOf(left)
@@ -117,15 +118,39 @@ func convertMissingCheck(c *missingCheck, file *token.File, src []byte, t *trans
 			return nil
 		}
 	}
-	if runs(info, left) { // twice
+	if runs(info, left) || src.ReadsOnce(t, left, right) { // it would not be twice
 		return nil
 	}
-	offset := file.Offset
-	text := func(e ast.Expr) string { return string(src[offset(e.Pos()):offset(e.End())]) }
-	return []offsetEdit{
-		{offset(c.stmt.Pos()), offset(right.Pos()), text(left) + " ??= "},
-		{offset(right.End()), offset(c.stmt.End()), ""},
+	offset := src.File.Offset
+	edits := []offsetEdit{{offset(c.stmt.Pos()), offset(right.Pos()), string(src.Src[offset(left.Pos()):offset(left.End())]) + " ??= "}}
+	edits = append(edits, dedent(src, right)...)
+	return append(edits, offsetEdit{offset(right.End()), offset(c.stmt.End()), ""})
+}
+
+// dedent returns the edits that take a tab from the beginning of the lines of e, but for the first
+// one, which leaves a block: those that begin in a string or in a comment stay as they are.
+func dedent(src *transpile.Source, e ast.Expr) []offsetEdit {
+	var fixed []ast.Node
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.BasicLit, *ast.StringExpr:
+			fixed = append(fixed, n)
+			return false
+		}
+		return true
+	})
+	for _, c := range src.AST.Comments {
+		fixed = append(fixed, c)
 	}
+	var edits []offsetEdit
+	text := src.Src[src.File.Offset(e.Pos()):src.File.Offset(e.End())]
+	for i := range text {
+		at := e.Pos() + token.Pos(i)
+		if text[i] == '\t' && i > 0 && text[i-1] == '\n' && !slices.ContainsFunc(fixed, func(n ast.Node) bool { return n.Pos() < at && at < n.End() }) {
+			edits = append(edits, offsetEdit{src.File.Offset(at), src.File.Offset(at) + 1, ""})
+		}
+	}
+	return edits
 }
 
 // runs reports whether the evaluation of e does a call other than a conversion or one of a

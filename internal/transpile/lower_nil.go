@@ -821,17 +821,9 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 		l.fail(s)
 	}
 
-	assigned := l.assignedIn(rhs)
-	changes := assigned != nil || l.canChange(rhs) // the right can change other variables
-	var changing map[types.Object]bool
-	if changes {
-		changing = maps.Clone(l.callsChange())
-		maps.Copy(changing, assigned)
-	}
+	isChanged := l.changedBy(rhs)
 	var place code
-	before := l.capture(func() {
-		place = l.place(lhs, func(index ast.Expr) bool { return changes && !l.isSame(index, changing) })
-	})
+	before := l.capture(func() { place = l.place(lhs, isChanged) })
 	if len(before) > 0 && l.fn.hasGoto { // see changedStmt
 		l.gen("{ ", s.Pos())
 		defer l.gen(" }", s.End())
@@ -854,17 +846,116 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	}
 	l.markAt(end)
 	l.comments(lhs.End(), s.TokPos)
-	l.right(end, rhs, sink{
+	to := sink{
 		typ:    typ,
-		zeroed: !inMap && !changes,
+		zeroed: !inMap && isChanged == nil,
 		use: func(v ast.Expr, c code) {
-			l.add(place)
-			l.gen(" = ", v.Pos())
-			l.add(c)
+			if head, c := l.notItself(lhs, v, place, c); head != nil {
+				l.add(head)
+				l.add(c)
+			} else {
+				l.add(place)
+				l.gen(" = ", v.Pos())
+				l.add(c)
+			}
 			place = place.repeat() // there can be others, in the branches
 		},
-	})
+	}
+	hidden := false // the left would have another meaning in a branch of the right
+	for name := range l.declaredIn(rhs) {
+		hidden = hidden || hasIdent(lhs, name)
+	}
+	if hidden {
+		l.comments(end, rhs.Pos())
+		to.use(rhs, l.expr(rhs))
+	} else {
+		l.right(end, rhs, to)
+	}
 	l.gen(" }", s.End())
+}
+
+// changedBy returns a function that reports whether e, the right of a "??=", can change the value
+// of another expression, or nil if it changes nothing.
+func (l *lowerer) changedBy(e ast.Expr) func(ast.Expr) bool {
+	assigned := l.assignedIn(e)
+	if assigned == nil && !l.canChange(e) && !l.callsUnseen(e) {
+		return nil
+	}
+	changing := maps.Clone(l.callsChange())
+	maps.Copy(changing, assigned)
+	return func(e ast.Expr) bool { return !l.isSame(e, changing) }
+}
+
+// ReadsOnce reports whether it is not the same to evaluate left twice, once before right and once
+// after it, as the if statement for a missing value does, and only once, as left ??= right does.
+func (f *Source) ReadsOnce(t *Types, left, right ast.Expr) bool {
+	l := &lowerer{Source: f, mode: Plain, types: t, names: make(map[string]bool)}
+	if l.canChange(left) {
+		return true
+	}
+	isChanged := l.changedBy(right)
+	if isChanged == nil {
+		return false
+	}
+	var visit func(e ast.Expr) bool
+	visit = func(e ast.Expr) bool { // as place
+		switch e := e.(type) {
+		case *ast.IndexExpr:
+			return visit(e.X) || isChanged(e.Index)
+		case *ast.ParenExpr:
+			return visit(e.X)
+		case *ast.SelectorExpr:
+			return visit(e.X)
+		case *ast.StarExpr:
+			return visit(e.X)
+		case *ast.Ident:
+			return false
+		}
+		return isChanged(e)
+	}
+	return visit(left)
+}
+
+// notItself returns the code for the left of an assignment of v, whose code is c, to lhs, if they
+// are the same: go vet would not like x = x. head is nil if they are not, and what has the
+// assignment needs no other left.
+func (l *lowerer) notItself(lhs, v ast.Expr, place, c code) (head, value code) {
+	if !l.same(lhs, v) && l.text(place) != l.text(c) {
+		return nil, c
+	}
+	if _, ok := lhs.(*ast.Ident); ok {
+		return gen("_ = ", l.offset(v.Pos())), c
+	}
+	return slices.Concat(place, gen(" = ", l.offset(v.Pos()))), slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+}
+
+// callsUnseen reports whether the evaluation of e calls something that is not in a call of its
+// code, which can change a variable: the function of a range statement, what another goroutine
+// did before it sent a value, the Close of a use, or the method Is or As of an error.
+func (l *lowerer) callsUnseen(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.RangeStmt:
+			t := l.types.Info.TypeOf(n.X)
+			if t == nil {
+				break // an error
+			}
+			switch t.Underlying().(type) {
+			case *types.Signature, *types.Chan:
+				found = true
+			}
+			found = found || isTypeParam(t)
+		case *ast.UseStmt:
+			found = true
+		case ast.Expr:
+			found = found || isErrorPattern(l.types.Info.Patterns[n])
+		}
+		return !found
+	})
+	return found
 }
 
 // coalesceInHeader returns the code for s, a ??= b in the header of a statement, which is
@@ -886,19 +977,22 @@ func (l *lowerer) coalesceInHeader(s *ast.AssignStmt) code {
 }
 
 // place returns the code for e, the left of a "??=", which its statement has twice. It
-// writes the statements that evaluate what has to be evaluated once: the calls, and the
-// indexes that the right changes. They are not for the variable, the map or the slice
-// where the value goes: like those that people write, the statement reads it again.
-func (l *lowerer) place(e ast.Expr, changes func(index ast.Expr) bool) code {
+// writes the statements that evaluate what has to be evaluated once: the calls, and what the
+// right changes of the indexes and of other values, such as that of a type assertion, which is
+// a pointer, a map or a slice. They are not for the variable, the map or the slice where the
+// value goes: like those that people write, the statement reads it again. isChanged is for the
+// right: see changedBy.
+func (l *lowerer) place(e ast.Expr, isChanged func(ast.Expr) bool) code {
 	in := func(x ast.Expr, c code) code { // e with the code c for x
 		return slices.Concat(l.source(e.Pos(), x.Pos()), c, l.source(x.End(), e.End()))
 	}
+	isRead := func(x ast.Expr) bool { return l.mode == reference || isChanged != nil && isChanged(x) } // here, and not later
 	if l.chainOf(e) == nil {
 		switch x := e.(type) {
 		case *ast.IndexExpr:
-			c := l.place(x.X, changes)
+			c := l.place(x.X, isChanged)
 			at := l.evaluate(x.Index)
-			if !isName(at) && l.types.Info.Types[x.Index].Value == nil && (l.mode == reference || changes(x.Index)) {
+			if !isName(at) && l.types.Info.Types[x.Index].Value == nil && isRead(x.Index) {
 				if hasOwnType(x.Index) {
 					at = l.define(x.Index, at)
 				} else {
@@ -907,21 +1001,25 @@ func (l *lowerer) place(e ast.Expr, changes func(index ast.Expr) bool) code {
 			}
 			return slices.Concat(c, l.source(x.X.End(), x.Index.Pos()), at, l.source(x.Index.End(), x.End()))
 		case *ast.ParenExpr:
-			c := l.place(x.X, changes)
+			c := l.place(x.X, isChanged)
 			if isName(c) {
 				return c
 			}
 			return in(x.X, c)
 		case *ast.SelectorExpr:
-			return in(x.X, l.place(x.X, changes))
+			return in(x.X, l.place(x.X, isChanged))
 		case *ast.StarExpr:
-			return in(x.X, l.place(x.X, changes))
+			return in(x.X, l.place(x.X, isChanged))
 		}
 	}
 	if l.mode == reference && l.ordered(e) {
 		return l.define(e, l.expr(e))
 	}
-	return l.evaluate(e)
+	c := l.evaluate(e)
+	if _, isVariable := e.(*ast.Ident); !isVariable && !isName(c) && isRead(e) {
+		return l.define(e, c)
+	}
+	return c
 }
 
 // hasOwnType reports whether e, which is not a constant, has a type by itself. The one of a

@@ -161,3 +161,29 @@ func interfaces(s Shape, err error, x any) (Shape, error, any) {
 	x ??= small ?? 1
 	return s, err, x
 }
+
+type node struct {
+	n    int
+	next *node
+}
+
+// hidden has variables in the right with the names of the left.
+func hidden(m map[int]int, list []*node, k, i int, p *node, x any) {
+	p ??= if p := list[0]; p.n > 0 { p } else { nil }
+	m[k] ??= if x is (k int) { k } else { 0 }
+	list[i] ??= match k { 1 => p, i => list[i&1] }
+	p ??= match k { _ => { p := list[1]; return p } }
+	m[k] ??= if n := k; n > 0 { n } else { 0 } // another name
+	p ??= if k > 0 { p } else { list[k] }
+}
+
+// once has what the right changes in the left.
+func once(list []any, nodes []node, k *int, next func() *node, seq func(func(int) bool), err, target error) {
+	i := 0
+	list[*k].(*node).next ??= next()
+	*(&nodes[*k].next) ??= next()
+	list[i].(*node).next ??= next() // nothing changes i
+	list[*k].(*node).next ??= nil
+	nodes[*k].next ??= match i { _ => { for v := range seq { return &nodes[v] }; return nil } }
+	nodes[*k].next ??= if err is (target) { &nodes[0] } else { nil }
+}

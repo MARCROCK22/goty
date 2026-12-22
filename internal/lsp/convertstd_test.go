@@ -241,7 +241,7 @@ func convertPackages(t *testing.T, dir string, patterns []string) (files map[str
 									checks++
 								}
 							} else if c := findMissingCheck(src.AST, src.File, src.Src, n.If, n.If); c != nil && c.stmt == n {
-								if e = convertMissingCheck(c, src.File, src.Src, &info.Types); e != nil {
+								if e = convertMissingCheck(c, src, &info.Types); e != nil {
 									missing++
 								}
 							}

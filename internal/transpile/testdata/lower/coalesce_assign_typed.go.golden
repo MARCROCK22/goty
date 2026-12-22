@@ -350,3 +350,104 @@ func interfaces(s Shape, err error, x any) (Shape, error, any) {
 	}
 	return s, err, x
 }
+
+type node struct {
+	n    int
+	next *node
+}
+
+// hidden has variables in the right with the names of the left.
+func hidden(m map[int]int, list []*node, k, i int, p *node, x any) {
+	if p == nil {
+		var tmp2 *node
+		if p := list[0]; p.n > 0 {
+			tmp2 = p
+		} else {
+			tmp2 = nil
+		}
+		p = tmp2
+	}
+	if _, tmp3 := m[k]; !tmp3 {
+		var tmp4 int
+		if k, tmp5 := x.(int); tmp5 {
+			tmp4 = k
+		} else {
+			tmp4 = 0
+		}
+		m[k] = tmp4
+	}
+	if list[i] == nil {
+		var tmp6 *node
+		switch k {
+		case 1:
+			tmp6 = p
+		default:
+			i := k
+			tmp6 = list[i&1]
+		}
+		list[i] = tmp6
+	}
+	if p == nil {
+		var tmp7 *node
+		switch _ = k; {
+		default:
+			p := list[1]
+			tmp7 = p
+		}
+		p = tmp7
+	}
+	if _, tmp8 := m[k]; !tmp8 {
+		if n := k; n > 0 {
+			m[k] = n
+		} else {
+			m[k] = 0
+		}
+	} // another name
+	if p == nil {
+		if k > 0 {
+			_ = p
+		} else {
+			p = list[k]
+		}
+	}
+}
+
+// once has what the right changes in the left.
+func once(list []any, nodes []node, k *int, next func() *node, seq func(func(int) bool), err, target error) {
+	i := 0
+	tmp2 := list[*k].(*node)
+	if tmp2.next == nil {
+		tmp2.next = next()
+	}
+	tmp3 := &nodes[*k].next
+	if *tmp3 == nil {
+		*tmp3 = next()
+	}
+	tmp4 := list[i].(*node)
+	if tmp4.next == nil {
+		tmp4.next = next()
+	} // nothing changes i
+	if list[*k].(*node).next == nil {
+		list[*k].(*node).next = nil
+	}
+	tmp5 := *k
+	if nodes[tmp5].next == nil {
+		switch _ = i; {
+		default:
+			nodes[tmp5].next = func() *node {
+				for v := range seq {
+					return &nodes[v]
+				}
+				return nil
+			}()
+		}
+	}
+	tmp6 := *k
+	if nodes[tmp6].next == nil {
+		if errors.Is(err, target) {
+			nodes[tmp6].next = &nodes[0]
+		} else {
+			nodes[tmp6].next = nil
+		}
+	}
+}

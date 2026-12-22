@@ -655,7 +655,7 @@ c.users[id] ??= c.fetch(id)?
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
-48. [ ] **`??=`** (issue #128).
+48. [x] **`??=`** (issue #128, PR #130).
 
 ## Out of the plan
 
@@ -1305,4 +1305,10 @@ c.users[id] ??= c.fetch(id)?
 - 2026-12-22: `??=` (milestone 48). In the tree it is an assignment with a mark, as the code that
   looks for assignments has to find it. In Go it is the `if` that one would write: what the value is in
   is read again to store it, a call at the left goes to a variable, and so does an index that the right
-  could change, which the translation knows from what the right assigns, or because it has a call.
+  could change, which the translation knows from what the right assigns, or because it has a call. The
+  independent review of the pull request found that a name of the right could hide one of the left
+  when the value was stored; that an index inside an assertion, a conversion or `&x[i].p` was read
+  again after the right changed it; that a loop over a function or a channel, and `is (target)`, also
+  run code that is not seen; that the action converted checks where the value changes the index; that a
+  variable that only `??=` assigns could be left without the value of a `:=` after it; and that the
+  advice was `new(1.5)` for a `*int`.

@@ -179,7 +179,7 @@ func (p *proxy) ownActions(m message) {
 		if s := findMissingCheck(src.AST, src.File, src.Src, start, end); s != nil {
 			possible = append(possible, ownAction{
 				map[string]any{"title": "Convert to ??=", "kind": coalesceKind},
-				func(t *transpile.Types) []offsetEdit { return convertMissingCheck(s, src.File, src.Src, t) },
+				func(t *transpile.Types) []offsetEdit { return convertMissingCheck(s, src, t) },
 			})
 		}
 	}

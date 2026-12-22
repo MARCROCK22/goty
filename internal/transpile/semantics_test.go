@@ -1725,6 +1725,26 @@ func (g *generator) coalesceAssign(d int) string {
 		1, func() string { return fmt.Sprintf("%s.opt ??= %s", base(), g.chain(d, "opt")) },
 		1, func() string { return fmt.Sprintf("%s.opt ??= opt(%d, %s)", base(), g.call(), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("%s.tags ??= map[int]int{1: %s}", base(), g.int(d-1)) },
+		// The right has other variables with the names of the left, or changes them.
+		2, func() string {
+			return fmt.Sprintf("m[%s] ??= %s", []string{"x", "y&3", "len(xs)"}[g.IntN(3)], pick[string](g,
+				1, func() string {
+					return fmt.Sprintf("if x := %s; x > 1 { x } else { %s }", g.int(d-1), g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("match (%s) { 0 => y; x if x&1 == 0 => x; y => { xs := []int{y}; return len(xs) } }", g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("if li(%d, %s) is [y, ..., x] && x != 3 { x + y } else { y }", g.call(), g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("match %d { _ => { x, y = y, %s; xs = nil; return x } }", g.IntN(2), g.int(d-1))
+				}))
+		},
+		2, func() string {
+			list := fmt.Sprintf("[]any{nd(%d, 1), &Nd{v: 1}, %s, &Nd{v: 2}}", g.call(), base())
+			return fmt.Sprintf("%s[%s&3].(*Nd).opt ??= match %d { _ => { x++; y += 2; return opt(%d, %s) } }", list, []string{"x", "y", "(x + y)"}[g.IntN(3)], g.IntN(2), g.call(), g.int(d-1))
+		},
 	)
 }
 

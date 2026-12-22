@@ -316,7 +316,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	tail := l.source(list[last].End(), s.End())
 	to.use = func(v ast.Expr, c code) {
 		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && (l.same(a.Lhs[0], v) || strings.TrimRight(l.text(head), " \t=") == l.text(c)) {
-			// x = if c { x } else { y }. go vet would not like x = x.
+			// x = if c { x } else { y }. go vet would not like x = x. See notItself.
 			if _, ok := a.Lhs[0].(*ast.Ident); ok {
 				l.gen("_ = ", v.Pos())
 				l.add(c)

@@ -24,7 +24,10 @@ type T struct {
 	list []*T
 }
 
-func get() *T { return nil }
+var last int
+var all []any
+
+func get() *T { last++; return nil }
 func key() string { return "" }
 func number() int { return 1 }
 func see(...any) {}
@@ -44,6 +47,11 @@ func see(...any) {}
 		{"a statement in lines", "if| x == nil {\n\tx = &T{\n\t\ts: \"a\",\n\t}\n}", "x ??= &T{\n\ts: \"a\",\n}"},
 		{"a comment after it", "if| x == nil {\n\tx = get()\n} // c", "x ??= get() // c"},
 		{"a comment in the value", "if| x == nil {\n\tx = get( /* c */ )\n}", "x ??= get( /* c */ )"},
+		{"a value in lines with others", "if| x == nil {\n\tx = &T{\n\t\ts: `a\n\tb`,\n\t\t/* c\n\t\td */\n\t\tp: get(),\n\t}\n}", "x ??= &T{\n\ts: `a\n\tb`,\n\t/* c\n\t\td */\n\tp: get(),\n}"},
+		{"an index that nothing changes", `if| x.list[i+1] == nil { x.list[i+1] = get() }`, `x.list[i+1] ??= get()`},
+		{"a field of a struct as the key", `v := *x; if| _, ok := x.m[v.s]; !ok { x.m[v.s] = number() }`, `v := *x; x.m[v.s] ??= number()`},
+		{"an index that changes, and a value that does not change it", `if| x.list[last] == nil { x.list[last] = &T{} }`, `x.list[last] ??= &T{}`},
+		{"an assertion", `if| a.(*T).p == nil { a.(*T).p = x }`, `a.(*T).p ??= x`},
 		{"in another one", `if i > 0 { if| x == nil { x = get() } }`, `if i > 0 { x ??= get() }`},
 		{"in a function", `f := func() { if| x == nil { x = get() } }; f()`, `f := func() { x ??= get() }; f()`},
 		{"in a case", `switch { case i > 0: if| x == nil { x = get() } }`, `switch { case i > 0: x ??= get() }`},
@@ -70,6 +78,13 @@ func see(...any) {}
 		{"a nil in a map", `if| _, ok := x.ps[k]; !ok { x.ps[k] = x }`, same},
 		{"the value is used", `if| v, ok := x.m[k]; !ok { x.m[k] = v }`, same},
 		{"the variable is used", `if| _, ok := x.m[k]; !ok { x.m[k] = len(map[bool]int{ok: 1}) }`, same},
+		{"the value changes the index", `if| x.list[last] == nil { x.list[last] = get() }`, same},
+		{"the value changes the key", `if| _, ok := x.m[x.s]; !ok { x.m[x.s] = number() }`, same},
+		{"a function changes the index", `next := func() *T { i++; return x }; if| x.list[i] == nil { x.list[i] = next() }`, same},
+		{"something has the address of the index", `see(&i); if| x.list[i] == nil { x.list[i] = get() }`, same},
+		{"a block changes the index", `if| x.list[i] == nil { x.list[i] = match 1 { _ => { i++; return x } } }`, same},
+		{"the value changes an assertion", `if| all[last].(*T).p == nil { all[last].(*T).p = get() }`, same},
+		{"a method in the key", `if| _, ok := x.m[$"{x}"]; !ok { x.m[$"{x}"] = 1 }`, same},
 		{"another nil", `nil := y; if| x == nil { x = get() }`, same},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -78,7 +93,7 @@ func see(...any) {}
 			}
 			got := editAt(t, file(test.src), func(f *transpile.Source, at token.Pos, info *transpile.Types) []offsetEdit {
 				if c := findMissingCheck(f.AST, f.File, f.Src, at, at); c != nil {
-					return convertMissingCheck(c, f.File, f.Src, info)
+					return convertMissingCheck(c, f, info)
 				}
 				return nil
 			})
