@@ -30,6 +30,10 @@ const stringKind = "refactor.rewrite.convertToString"
 // file. VS Code asks for it when it saves one.
 const allStringsKind = "source.convertToString"
 
+// blockKind is the kind of the action that puts a string of several lines between """: see
+// convertblock.go.
+const blockKind = "refactor.rewrite.convertToBlock"
+
 // casesKind is the kind of the action that adds the missing arms to a match
 // expression, and that of the one that adds the required fields to a composite literal:
 // see cases.go and addfields.go.
@@ -83,7 +87,7 @@ func (p *proxy) ownActions(m message) {
 		Context actionContext `json:"context"`
 	}
 	if json.Unmarshal(m.Params, &params) != nil ||
-		!params.Context.wants(convertKind) && !params.Context.wants(coalesceKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) && !params.Context.asks(allStringsKind) {
+		!params.Context.wants(convertKind) && !params.Context.wants(coalesceKind) && !params.Context.wants(stringKind) && !params.Context.wants(blockKind) && !params.Context.wants(casesKind) && !params.Context.asks(allStringsKind) {
 		return
 	}
 	p.mu.Lock()
@@ -188,6 +192,14 @@ func (p *proxy) ownActions(m message) {
 			possible = append(possible, ownAction{
 				map[string]any{"title": c.title(), "kind": stringKind},
 				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
+			})
+		}
+	}
+	if params.Context.wants(blockKind) && src.Err == nil {
+		if e := findRawText(src.AST, start, end); e != nil {
+			possible = append(possible, ownAction{
+				map[string]any{"title": `Convert to """`, "kind": blockKind},
+				func(*transpile.Types) []offsetEdit { return convertRawText(e, src) },
 			})
 		}
 	}

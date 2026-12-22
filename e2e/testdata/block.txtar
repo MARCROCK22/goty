@@ -1,0 +1,158 @@
+# A text between """ has several lines, without the indentation that they need in the code. It
+# is a constant, and between $""" it has values.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- db/db.go --
+// Package db has a method of database/sql, for a database that prints.
+package db
+
+import "fmt"
+
+type DB struct{}
+
+func (DB) Exec(query string, args ...any) (int, error) {
+	fmt.Printf("%q %v\n", query, args)
+	return len(args), nil
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"example.com/m/db"
+)
+
+const usage = """
+	usage: tool [flags]
+
+	  `-v`   say "more" \n
+	  -n {}  how many: 100%
+	"""
+
+const (
+	noBreak = """
+		one
+		two"""
+	oneLine = """
+		C:\dir"""
+	empty = """
+		"""
+	quotes = """
+		say "hi""""
+	least = """
+			three
+		two
+				four
+		"""
+	size = len(noBreak + """
+		three
+		""")
+)
+
+var array [len("""
+	four
+	""")]int
+
+enum Fail error {
+	None = """
+		it is
+		none"""
+	Many(n int) = $"""
+		they are
+		{n}"""
+}
+
+type page struct {
+	title string
+	body  string = """
+		<p>
+			nothing
+		</p>
+		"""
+}
+
+func (p page) html(posts ...string) string {
+	return $"""
+		<h1>{strings.ToUpper(p.title)}</h1>
+		{p.body}<ul>{strings.Join(posts, """
+			,
+			""")}</ul>
+		{{{len(posts):03d}}} {if len(posts) == 1 {
+			"post"
+		} else {
+			"posts"
+		}} 100%
+		"""
+}
+
+func kind(s string) string {
+	return match s {
+		"""
+			a
+			b
+			""" => "two lines"
+		"a", """
+			c""" => "one"
+		$"""
+			id: {id int}
+			name: {name}
+			""" if id > 0 => $"{name} is {id}"
+		_ => "none"
+	}
+}
+
+func save(d db.DB, id int, names []string) error {
+	n := d.Exec($"""
+		insert into names (id, name)
+		values ({id:?}, {names[0]:?}),
+		       ({id + 1:?}, {names[1]:?})
+		""")?
+	if n != 4 {
+		return errors.New($"""
+			it has
+			{n} arguments""")
+	}
+	check()? """
+		checking
+		all"""
+	return nil
+}
+
+func check() error { return errors.New("no") }
+
+func main() {
+	fmt.Print(usage)
+	fmt.Printf("%q %q %q %q %q\n", noBreak, oneLine, empty, quotes, least)
+	fmt.Println(size, len(array), size == 13)
+	fmt.Printf("%q %q\n", page{title: "a"}.html("x", "y"), page{title: "b", body: ""}.html())
+	fmt.Printf("%q\n", """
+		abc
+		"""[1:])
+	fmt.Println(kind("a\nb\n"), kind("c"), kind("id: 3\nname: Ada\n"), kind("id: 0\nname: Ada\n"))
+	fmt.Printf("%q\n", $"{save(db.DB{}, 7, []string{"a", "b"})}")
+	fmt.Println("""
+		x
+		y
+		""" in []string{"x", "x\ny\n"}, Fail.None, Fail.Many(3))
+}
+-- want/stdout --
+usage: tool [flags]
+
+  `-v`   say "more" \n
+  -n {}  how many: 100%
+"one\ntwo" "C:\\dir" "" "say \"hi\"" "\tthree\ntwo\n\t\tfour\n"
+13 5 true
+"<h1>A</h1>\n<p>\n\tnothing\n</p>\n<ul>x,\ny</ul>\n{002} posts 100%\n" "<h1>B</h1>\n<ul></ul>\n{000} posts 100%\n"
+"bc\n"
+two lines one Ada is 3 none
+"insert into names (id, name)\nvalues (?, ?),\n       (?, ?)\n" [7 a 8 b]
+"checking\nall: no"
+true it is
+none they are
+3

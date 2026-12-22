@@ -194,3 +194,23 @@ func route(path string, names []string) user {
 		_ => user{},
 	}
 }
+
+const usage = """
+	usage: "colors" [%d] return {names}
+	  a 'b' "\n""""
+
+func letter(to user, names []string) string {
+	fmt.Printf("""
+		with %d names
+		""", len(names))
+	return $"""
+		Dear "{to.name}", {{names}} are {len(names):03d}:
+		{match names {
+			[] => "nobody",
+			[one, ...] => $"only {one}"
+		}} and {to}""""" + usage
+}
+
+func isLetter(s string) bool { return s is $"""
+	Dear {name string}, {_}
+	""" && name in usage }

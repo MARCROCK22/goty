@@ -60,6 +60,32 @@
   does not have the pattern, and the next arm has its chance. The Go code is the `strings.Cut` and
   `strconv.Atoi` that one would write.
 
+- **Texts of several lines without their indentation**, between `"""`:
+
+  ```go
+  func search(ctx context.Context, db *sql.DB, f Filter) (*sql.Rows, error) {
+  	return db.QueryContext(ctx, $"""
+  		select id, total
+  		from orders
+  		where customer_id = {f.Customer:?}
+  		  and total > {f.Min:?}
+  		limit {f.Limit:?}
+  		""")
+  }
+
+  const usage = """
+  	usage: tool [flags]
+
+  	  -n   how many
+  	  `-v`  say more
+  	"""
+  ```
+
+  What all the lines have at the beginning is not in the text, and nothing in it is an escape. `"""` is
+  a constant, as any other string literal, and `$"""` has values, as `$"…"`. `goty fmt` moves the lines
+  with the code, and the code action `Convert to """` of the editor changes a string between back
+  quotes to one.
+
 - The editor offers types after `is` if the value is of an interface.
 
 ## What changes in code for v0.8.0

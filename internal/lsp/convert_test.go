@@ -251,6 +251,12 @@ func TestConvert(t *testing.T) {
 		// The context.
 		{"context", `func f() error { err := e(); if| err != nil { return fmt.Errorf("doing it: %w", err) }; return nil }`,
 			`func f() error { e()? "doing it"; return nil }`},
+		{"a context between three quotes", "func f() error { err := e(); if| err != nil { return fmt.Errorf(\"\"\"\n\t\ta \"b\"\n\t\t  c: %w\"\"\", err) }; return nil }",
+			"func f() error { e()? \"\"\"\n\t\ta \"b\"\n\t\t  c\"\"\"; return nil }"},
+		{"a context between three quotes, with values", "func f(s string) error { err := e(); if| err != nil { return fmt.Errorf(\"\"\"\n\t\ta {b}\n\t\t  %s: %w\"\"\", s, err) }; return nil }",
+			"func f(s string) error { e()? $\"\"\"\n\t\ta {{b}}\n\t\t  {s}\"\"\"; return nil }"},
+		{"a context between three quotes that is alone in its line", "func f() error { err := e(); if| err != nil { return fmt.Errorf(\"\"\"\n\t\ta\n\t\t  : %w\"\"\", err) }; return nil }",
+			"func f() error { e()? \"a\\n  \"; return nil }"},
 		{"raw context", "func f() error { err := e(); if| err != nil { return fmt.Errorf(`a \"b\": %w`, err) }; return nil }",
 			"func f() error { e()? `a \"b\"`; return nil }"},
 		{"context with %%", `func f() error { err := e(); if| err != nil { return fmt.Errorf("100%%: %w", err) }; return nil }`,
@@ -416,6 +422,7 @@ func TestConvertSprintf(t *testing.T) {
 		{"constants", `fmt.Sprintf|("%d %d %s %t", 1<<3, 'a', "b", true)`, `$"{1<<3} {'a'} {"b"} {true}"`},
 		{"formats", `fmt.Sprintf|("%+.2f %-5s|%05d %#x % d", f, s, n, n, n)`, `$"{f:+.2f} {s:-5s}|{n:05d} {n:#x} {n: d}"`},
 		{"braces and %", `fmt.Sprintf|("{%d} 100%% }{\t\"", n)`, `$"{{{n}}} 100% }}{{\t\""`},
+		{"between three quotes", "fmt.Sprintf|(\"\"\"\n\t\"%s\"\n\t\t{} 100%%\n\t\"\"\", s)", "$\"\"\"\n\t\"{s}\"\n\t\t{{}} 100%\n\t\"\"\""},
 		{"raw", "fmt.Sprintf|(`\"%s\"\n{}\n`, s)", "$`\"{s}\"\n{{}}\n`"},
 		{"expressions", `fmt.Sprintf|("%v %v %v", (n + 1), m["a"], T{n, s})`, `$"{n + 1} {m["a"]} {T{n, s}}"`},
 		{"a function", `fmt.Sprintf|("%v", func() int { x := 1; return x }())`, `$"{func() int { x := 1; return x }()}"`},
@@ -502,6 +509,11 @@ func TestConvertFormat(t *testing.T) {
 		{"testing", `t.Errorf|("got %v, want %v", n, 1)`, `t.Error($"got {n}, want {1}")`},
 		{"testing, with a line break", `t.Logf|("%d\n", n)`, `t.Log($"{n}")`},
 		{"testing, with two", `t.Fatalf|("%d\n\n", n)`, `t.Fatal($"{n}\n")`},
+		{"between three quotes", "fmt.Printf|(\"\"\"\n\ta %d\n\t\"\"\", n)", "fmt.Print($\"\"\"\n\ta {n}\n\t\"\"\")"},
+		{"testing, between three quotes", "t.Logf|(\"\"\"\n\t\ta %d\n\n\t\t\tb\n\t\"\"\", n)", same},
+		{"testing, between three quotes, with the same indentation", "t.Logf|(\"\"\"\n\ta %d\n\t\tb\"\n\t\"\"\", n)", "t.Log($\"\"\"\n\ta {n}\n\t\tb\"\"\"\")"},
+		{"testing, between three quotes, without a line break", "t.Logf|(\"\"\"\n\ta\n\t%d\"\"\", n)", "t.Log($\"\"\"\n\ta\n\t{n}\"\"\")"},
+		{"testing, between three quotes, two line breaks", "t.Logf|(\"\"\"\n\ta %d\n\n\t\"\"\", n)", same},
 		{"testing, raw", "t.Logf|(`%d\n\n`, n)", "t.Log($`{n}\n`)"},
 		{"testing.TB", `tb.Skipf|("%d", n)`, `tb.Skip($"{n}")`},
 		{"an error", `err := fmt.Errorf|("no %d", n); _ = err`, `err := errors.New($"no {n}"); _ = err`},
@@ -517,6 +529,9 @@ func TestConvertFormat(t *testing.T) {
 		{"a string with two line breaks", `fmt.Printf|($"{n}\n\n")`, `fmt.Print($"{n}\n\n")`},
 		{"a string with a backslash and an n", `fmt.Printf|($"{n}\\n")`, `fmt.Print($"{n}\\n")`},
 		{"a raw string", "fmt.Printf|($`{n}\n`)", "fmt.Print($`{n}\n`)"},
+		{"a string between three quotes", "fmt.Printf|($\"\"\"\n\ta {n}\n\t\"\"\")", "fmt.Print($\"\"\"\n\ta {n}\n\t\"\"\")"},
+		{"a string between three quotes, in testing", "t.Errorf|($\"\"\"\n\t\ta {n}\n\t\tb {n:03d} c\n\t\t\"\"\")", "t.Error($\"\"\"\n\t\ta {n}\n\t\tb {n:03d} c\"\"\")"},
+		{"a string between three quotes without values, in testing", "t.Errorf|($\"\"\"\n\ta\n\t\"\"\")", "t.Error($\"\"\"\n\ta\"\"\")"},
 		{"a string with braces", `fmt.Printf|($"{{{n}}}\n")`, `fmt.Println($"{{{n}}}")`},
 		{"a string for Fprintf", `fmt.Fprintf|(w, $"{n}\n")`, `fmt.Fprintln(w, $"{n}")`},
 		{"a string for Appendf", `_ = fmt.Appendf|(nil, $"{n}")`, `_ = fmt.Append(nil, $"{n}")`},
@@ -689,6 +704,8 @@ func TestConvertFile(t *testing.T) {
 	fmt.Println($"{n:03d}", s)
 }
 `},
+		{"between three quotes", fmtOnly + "func f(n int) {\n\tfmt.Printf(\"\"\"\n\t\ta %s\n\t\t\"\"\", fmt.Sprintf(\"%03d\", n))\n\tfmt.Printf($\"\"\"\n\t\ta {fmt.Sprintf(\"%x\", n)}\n\t\t\"\"\")\n}\n",
+			fmtOnly + "func f(n int) {\n\tfmt.Print($\"\"\"\n\t\ta {$\"{n:03d}\"}\n\t\t\"\"\")\n\tfmt.Print($\"\"\"\n\t\ta {$\"{n:x}\"}\n\t\t\"\"\")\n}\n"},
 		{"the last uses of fmt", fmtOnly + `func f(n int) string { return fmt.Sprintf("%d", n) + fmt.Sprintf("%x", n) }
 `, `func f(n int) string { return $"{n}" + $"{n:x}" }
 `},

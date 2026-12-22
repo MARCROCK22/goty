@@ -673,11 +673,36 @@ if header is $"{name}: {value}" && name == "Host" { ... }
 - It is an error if there is no text between two values, or if one has a format.
 - `$"{x}"` alone has any text, and `$"abc"` is the text `abc`.
 
+### Texts of several lines: `"""`
+
+```go
+const usage = """
+	usage: tool [flags]
+
+	  -n   how many
+	"""
+db.QueryContext(ctx, $"""
+	select id, total from orders
+	where customer_id = {customer:?}
+	""")
+```
+
+- The text begins on the line after the first `"""`, and nothing else can be on that line after them. With
+  the last ones on their own line it ends in a line break; right after the last word, it does not.
+- The indentation that all the lines have goes away, that of the last `"""` too if they are on their own
+  line. What a line has beyond it stays. In what goes away, tabs in a line where another one has spaces
+  are an error. A line with only spaces and tabs does not count, and is empty.
+- It has no escapes, as between back quotes. It can have back quotes and `"`, but not `"""`.
+- `"""` is an untyped constant, and `$"""` has values, as `$"…"`: it can be a query of SQL, and a pattern.
+- `goty fmt` moves all the lines together: the text has one tab more than the line where it begins.
+- It cannot be the path of an `import` nor the tag of a field.
+
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
 46. [x] **Patterns that take a text apart** (issue #126, PR #131).
 48. [x] **`??=`** (issue #128, PR #130).
+49. [x] **Texts of several lines without their indentation** (issue #129, PR #132).
 
 ## Out of the plan
 
@@ -1347,3 +1372,16 @@ if header is $"{name}: {value}" && name == "Host" { ... }
   a `slog.LevelVar` or a `strings.Builder` does not allow; that `is` read a value again after a method
   that could change it, which `match` did not; and that a method of something embedded that is nil was
   accepted.
+- 2026-12-22: texts between `"""` (milestone 49). In the tree it is the same literal as the others, with
+  its lines aside, so what reads the value of a literal needs nothing new. Between them, the scanner is
+  in a mode of its own: a literal without its last quotes only takes the lines with more indentation than
+  the one where it begins, for the rest of a file to be code while somebody writes it. Go has the text
+  between back quotes, and in one line where the lines after it have to be those of the source. The random
+  programs of `TestSemantics` have such texts too, and found that `f()? """` in a value was taken for the
+  end of the text, and that the mix of tabs and spaces was an error or not by the order of the lines: now
+  only what goes away counts. VS Code cannot write over a pair of three characters that it closed by
+  itself, so it does not close `"""`; it indents the line after them.
+  The review found that `goty fmt` broke the code when a comment comes after a text that gets longer, and
+  that a text without its last quotes took the code up to the next `"""` of the file, which are those of
+  another text. The scanner now tries both ways with a copy of itself, and there is an error at the first
+  ones only if what is left of the file has fewer errors then.

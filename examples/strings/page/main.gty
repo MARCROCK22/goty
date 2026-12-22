@@ -1,5 +1,5 @@
-// Page makes HTML with strings between back quotes, which can have several lines. The
-// text stays as it is written, and the values can have functions and other strings.
+// Page makes HTML with texts between """, which have several lines, and not the indentation
+// that the code has. The values in them can have functions and other texts.
 package main
 
 import (
@@ -23,16 +23,18 @@ func join[T any](list []T, f func(T) string) string {
 }
 
 func page(title string, posts []Post) string {
-	return $`<!doctype html>
-<title>{html.EscapeString(title)}</title>
-<style>li {{ margin: 1em }}</style>
-<h1>{html.EscapeString(title)}</h1>
-<ul>{join(posts, (p Post) string => $`
-  <li{if p.Draft { ` class="draft"` } else { "" }}>
-    {html.EscapeString(p.Title)}{join(p.Tags, (tag string) string => $` <a href="/tags/{tag}">#{tag}</a>`)}
-  </li>`)}
-</ul>
-`
+	return $"""
+		<!doctype html>
+		<title>{html.EscapeString(title)}</title>
+		<style>li {{ margin: 1em }}</style>
+		<h1>{html.EscapeString(title)}</h1>
+		<ul>
+		{join(posts, (p Post) string => $"""
+			  <li{if p.Draft { ` class="draft"` } else { "" }}>
+			    {html.EscapeString(p.Title)}{join(p.Tags, (tag string) string => $` <a href="/tags/{tag}">#{tag}</a>`)}
+			  </li>
+			""")}</ul>
+		"""
 }
 
 func main() {

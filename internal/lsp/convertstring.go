@@ -224,15 +224,15 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 	if !ok || len(c.call.Args) < first+2 {
 		return nil
 	}
-	literal := format.Value
-	switch line, endsLine, ok := cutNewline(literal); {
+	literal := sourceOf(format)
+	switch line, endsLine, ok := cutNewline(literal, format.Block); {
 	case f.Pkg().Path() == "testing" && endsLine:
 		// Error adds a line break always, and Errorf if there is none.
 		if !ok {
 			return nil
 		}
 		literal = line
-	case inFmt && name != "Sprint" && name != "Error" && ok && literal[0] == '"' && !strings.HasSuffix(line, `\n"`):
+	case inFmt && name != "Sprint" && name != "Error" && ok && literal[0] == '"' && format.Block == nil && !strings.HasSuffix(line, `\n"`):
 		literal, name = line, name+"ln"
 	}
 	text, ok := interpolate(t.Info, source, literal, c.call.Args[first+1:], inFmt && name == "Error", name == "Sprint" && c.isQuery(t.Info))
@@ -362,14 +362,14 @@ func (c *formatCall) textEdits(file *token.File, src []byte, source func(ast.Nod
 		tail = s.Text[:2][1:] + text[len(text)-(len(s.Text)-end):]
 	}
 	head := text[:len(text)-len(tail)+1]
-	switch line, endsLine, ok := cutNewline(tail); {
+	switch line, endsLine, ok := cutNewline(tail, s.Block); {
 	case inTesting && endsLine:
 		// Error adds a line break always, and Errorf if there is none.
 		if !ok {
 			return nil
 		}
 		tail = line
-	case inFmt && name != "Sprint" && name != "Error" && ok && tail[0] == '"' && !strings.HasSuffix(line, `\n"`):
+	case inFmt && name != "Sprint" && name != "Error" && ok && tail[0] == '"' && s.Block == nil && !strings.HasSuffix(line, `\n"`):
 		tail, name = line, name+"ln"
 	}
 	text = head + tail[1:]
@@ -459,10 +459,67 @@ func (c *stringImports) edits(f *ast.File, file *token.File, src []byte, t *tran
 	return []offsetEdit{diffSpan(src, text)}, true
 }
 
-// cutNewline returns the literal of a string without the line break at its end.
-// endsLine reports whether the string has one, and ok whether the literal could be
-// cut.
-func cutNewline(literal string) (line string, endsLine, ok bool) {
+// sourceOf returns the source code of lit.
+func sourceOf(lit *ast.BasicLit) string {
+	if lit.Block != nil {
+		return lit.Block.Source
+	}
+	return lit.Value
+}
+
+// unquote returns the string of a literal, given by its source code.
+func unquote(literal string) (string, error) {
+	if b := blockOf(literal); b != nil {
+		return b.Text(), nil
+	}
+	return strconv.Unquote(literal)
+}
+
+// blockOf returns the literal as one between """, or nil if it is not.
+func blockOf(literal string) *ast.Block {
+	if !strings.HasPrefix(literal, blockQuotes) || len(literal) < 2*len(blockQuotes) {
+		return nil
+	}
+	if b, errs := ast.NewBlock(literal, nil); errs == nil {
+		return b
+	}
+	return nil
+}
+
+// lastBreak returns what is between the last line of the text of b and its last quotes, if they
+// are alone in the next one. ok reports whether the text would only lose that line break without
+// it.
+func lastBreak(b *ast.Block) (blank string, endsLine, ok bool) {
+	last := len(b.Lines) - 1
+	if last < 1 || b.Lines[last].Text < b.Close {
+		return "", false, false
+	}
+	isBlank := func(i int) bool { return strings.TrimSpace(b.Source[b.Lines[i].Text:b.Lines[i+1].Start]) == "" }
+	if isBlank(last - 1) {
+		return "", true, false // the quotes would be alone too
+	}
+	for i := range last {
+		text := b.Lines[i].Text
+		if !isBlank(i) && b.Source[text] != ' ' && b.Source[text] != '\t' {
+			end := len(strings.TrimRight(b.Source[:b.Lines[last].Start], "\r\n"))
+			return b.Source[end:b.Close], true, true
+		}
+	}
+	return "", true, false // it would have another indentation
+}
+
+// cutNewline returns the literal of a string without the line break at its end; or what is after
+// the last value of one with values, between the same quotes. block is the whole one, if its text
+// is between """. endsLine reports whether the string has a line break there, and ok whether the
+// literal could be cut.
+func cutNewline(literal string, block *ast.Block) (line string, endsLine, ok bool) {
+	if block != nil {
+		blank, endsLine, ok := lastBreak(block)
+		if ok {
+			literal = strings.TrimSuffix(literal, blank+blockQuotes) + blockQuotes
+		}
+		return literal, endsLine, ok
+	}
 	s, err := strconv.Unquote(literal)
 	if err != nil || !strings.HasSuffix(s, "\n") {
 		return literal, false, false
@@ -488,7 +545,7 @@ var doubleBraces = strings.NewReplacer("{", "{{", "}", "}}")
 // errors with the format w, as those of %w for fmt.Errorf. If explicit is set, every value
 // that is not a constant has its format.
 func interpolate(info *types.Info, source func(ast.Node) string, literal string, args []ast.Expr, wrap, explicit bool) (text string, ok bool) {
-	format, err := strconv.Unquote(literal)
+	format, err := unquote(literal)
 	if err != nil || strings.Count(format, "%") != strings.Count(literal, "%") {
 		return "", false // a % is written in another way
 	}

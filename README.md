@@ -278,7 +278,7 @@ goty's own syntax, so far:
   `(x int) int => x + 1` or `() => { ... }`.
 
 - **Strings with values inside**: `$"hello {name}, pi is {math.Pi:.2f}"`, with the formats
-  of package `fmt`, and the same between back quotes, for several lines. As what they say
+  of package `fmt`, and the same between back quotes or `"""`, for several lines. As what they say
   about an error: `data := os.ReadFile(path)? $"reading {path}"`.
 
   In a pattern they do the opposite, and take a text apart:
@@ -307,22 +307,43 @@ goty's own syntax, so far:
 	}
   ```
 
+- **Texts of several lines**, without the indentation that they have in the code, which is not in
+  the text:
+
+  ```go
+	const usage = """
+		usage: tool [flags]
+
+		  -v   say more
+		"""
+  ```
+  ```go
+	// what go gets
+	const usage = `usage: tool [flags]
+
+  -v   say more
+`
+  ```
+
+  As between back quotes, nothing in it is an escape. `$"""` has values too, as `$"…"`.
+
 - **Values in SQL queries** are arguments, never text: `{id:?}` writes the `?` in the query and
   sends `id` after it, and `{id:$}` writes the `$1`, `$2`… of Postgres. A plain `{id}` is an
   error there, so nobody writes an SQL injection by accident:
 
   ```go
-	rows := db.QueryContext(ctx, $`
+	rows := db.QueryContext(ctx, $"""
 		select id, total from orders
 		where customer = {customer:?} and total > {least:?}
-		order by {order:s}`)?
+		order by {order:s}
+		""")?
   ```
   ```go
 	// what go gets
-	rows, err := db.QueryContext(ctx, fmt.Sprintf(`
-		select id, total from orders
-		where customer = ? and total > ?
-		order by %s`, order), customer, least)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`select id, total from orders
+where customer = ? and total > ?
+order by %s
+`, order), customer, least)
   ```
 
 - **`assert` in tests**, whose message has the condition and the values in it:
@@ -546,7 +567,8 @@ words of goty where they can be, such as `errdefer`, `match` or `in`, and of the
 of the data of a variant, the declaration of an enum in goty when you hover over it,
 and code actions: "Convert error check to ?",
 `Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
-like, "Convert to ??=" for an `if x == nil { x = v }`, "Add the missing cases" to a match that
+like, "Convert to ??=" for an `if x == nil { x = v }`, `Convert to """` for a string of several
+lines between back quotes, "Add the missing cases" to a match that
 does not have them all, and "Add the required fields" to the literal of a struct.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with

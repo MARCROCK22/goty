@@ -38,12 +38,14 @@ func describe(u *User) string {
 
 func main() {
 	var users []*User
-	err := json.Unmarshal([]byte(`[
-		{"name": "Ana", "age": 0, "address": {"street": "Main", "city": {"name": "Lima", "country": "PE"}}},
-		{"name": "Bob", "address": {"street": "Elm"}, "boss": {"name": "Ana", "age": 40}},
-		{"age": 7, "boss": {}},
-		null
-	]`), &users)
+	err := json.Unmarshal([]byte("""
+		[
+			{"name": "Ana", "age": 0, "address": {"street": "Main", "city": {"name": "Lima", "country": "PE"}}},
+			{"name": "Bob", "address": {"street": "Elm"}, "boss": {"name": "Ana", "age": 40}},
+			{"age": 7, "boss": {}},
+			null
+		]
+		"""), &users)
 	if err != nil {
 		panic(err)
 	}

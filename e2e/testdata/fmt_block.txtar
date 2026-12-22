@@ -1,0 +1,93 @@
+# goty fmt moves the lines of a text between """ with the code, so that they have one tab more
+# than the line where it begins. The text is the same.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "strings"
+
+const  a="""
+usage: tool
+
+    -v  more
+"""
+
+func f( n int,list []string ) string {
+  if n>0 {
+    x:="""
+      a
+        b
+      c"""
+    return x+$"""
+            {n+1:d} {strings.Map((r)=>r+1, """
+          x
+             y
+          """)}
+            {if n==1 {
+              "one"
+            } else {
+              "two"
+            }}
+                 """
+  }
+		return strings.Join(list,
+"""
+,
+""")
+}
+-- same/same.gty --
+package same
+
+const a = """
+	usage: tool
+
+	  -v  more
+	"""
+
+var b = []string{
+	"""
+		a
+		""",
+	"""
+		b""",
+}
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import "strings"
+
+const a = """
+	usage: tool
+
+	    -v  more
+	"""
+
+func f(n int, list []string) string {
+	if n > 0 {
+		x := """
+			a
+			  b
+			c"""
+		return x + $"""
+			{n+1:d} {strings.Map((r rune) rune=>r+1, """
+          x
+             y
+          """)}
+			{if n==1 {
+			  "one"
+			} else {
+			  "two"
+			}}
+			"""
+	}
+	return strings.Join(list,
+		"""
+			,
+			""")
+}

@@ -196,7 +196,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isCoalesce() || p.isCoalesceAssign() || p.isArrow() || p.isString() || p.isAttributes() || p.atKeyword() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isCoalesceAssign() || p.isArrow() || p.isString() || p.isBlock() || p.isAttributes() || p.atKeyword() { // goty:
 			p.goty = true
 		}
 		break
@@ -784,7 +784,8 @@ func (p *parser) parseFieldDecl() *ast.Field {
 
 	var tag *ast.BasicLit
 	if p.tok == token.STRING {
-		tag = &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit}
+		block := p.noBlock("the tag of a field") // goty:
+		tag = &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit, Block: block}
 		p.next()
 	}
 
@@ -1593,6 +1594,7 @@ func (p *parser) parseOperand() ast.Expr {
 
 	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
 		x := &ast.BasicLit{ValuePos: p.pos, ValueEnd: p.end(), Kind: p.tok, Value: p.lit}
+		p.parseBlock(x) // goty:
 		p.next()
 		return x
 
@@ -2727,7 +2729,9 @@ func (p *parser) parseImportSpec(doc *ast.CommentGroup, _ token.Token, _ int) as
 	pos := p.pos
 	end := p.pos
 	var path string
+	var block *ast.Block // goty:
 	if p.tok == token.STRING {
+		block = p.noBlock("the path of an import") // goty:
 		path = p.lit
 		end = p.end()
 		p.next()
@@ -2744,7 +2748,7 @@ func (p *parser) parseImportSpec(doc *ast.CommentGroup, _ token.Token, _ int) as
 	spec := &ast.ImportSpec{
 		Doc:     doc,
 		Name:    ident,
-		Path:    &ast.BasicLit{ValuePos: pos, ValueEnd: end, Kind: token.STRING, Value: path},
+		Path:    &ast.BasicLit{ValuePos: pos, ValueEnd: end, Kind: token.STRING, Value: path, Block: block},
 		Comment: comment,
 	}
 	p.imports = append(p.imports, spec)

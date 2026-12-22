@@ -233,6 +233,25 @@ suite('goty', () => {
 			['$`{first} {_ int}\n{when time.', 'Duration', 'entity.name.type.go'],
 			['$`{first} {_ int}\n{when time.Duration}` ', '=>', 'keyword.operator.arrow.gty'],
 			['user{$"{first ', 'in', 'keyword.operator.in.gty'],
+			['const usage = ', '"""', 'punctuation.definition.string.begin.gty'],
+			['const usage = """\n', 'usage: "colors" [', 'string.quoted.triple.gty'],
+			['const usage = """\nusage: "colors" [', '%d', 'constant.other.placeholder.go'],
+			['"colors" [%d] return {names}\n', 'a \'b\' "\\n', 'string.quoted.triple.gty'],
+			['a \'b\' "\\n', '""""', 'punctuation.definition.string.end.gty'],
+			['a \'b\' "\\n""""\n', 'func', 'keyword.function.go'],
+			['fmt.Printf("""\nwith %d names\n""", ', 'len', 'entity.name.function.support.builtin.go'],
+			['return ', '$"""', 'punctuation.definition.string.begin.gty'],
+			['return $"""\nDear "{to.', 'name', 'variable.other.go'],
+			['return $"""\nDear "{to.name}", ', '{{', 'constant.character.escape.gty'],
+			['return $"""\nDear "{to.name}", {{', 'names', 'string.quoted.triple.gty'],
+			['are {len(names)', ':03d', 'constant.other.placeholder.gty'],
+			['are {len(names):03d}:\n{', 'match', 'keyword.control.match.gty'],
+			['=> "nobody",\n[one, ...] => $"', 'only', 'string.quoted.double.gty'],
+			['}} and {to}', '"""""', 'punctuation.definition.string.end.gty'],
+			['}} and {to}""""" ', '+', 'keyword.operator.arithmetic.go'],
+			['return s is $"""\nDear {', 'name', 'variable.parameter.go'],
+			['return s is $"""\nDear {name ', 'string', 'storage.type.string.go'],
+			['return s is $"""\nDear {name string}, {_}\n""" && name ', 'in', 'keyword.operator.in.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}
@@ -276,10 +295,13 @@ suite('goty', () => {
 			const want = text.split('\n').map((line) => /(^|[\t ])\/\/(\s.*)?$/.exec(line)?.[0].trim() ?? '').join('');
 			assert.strictEqual(got.replace(/\s/g, ''), want.replace(/\s/g, ''), name);
 
-			const strings = text.replace(/^\/\/.*/gm, '').match(/\$["`]/g) ?? [];
+			// Those between three quotes have the same punctuation, also without values.
+			const code = text.replace(/^\/\/.*/gm, '');
+			const count = (re: RegExp) => code.match(re)?.length ?? 0;
+			const strings = count(/\$["`]/g) + count(/"""/g) / 2 - count(/\$"""/g);
 			for (const end of ['begin', 'end']) {
 				const found = tokens.filter(({ t }) => t.endsWith(`punctuation.definition.string.${end}.gty`));
-				assert.strictEqual(found.length, strings.length, `${end} of the strings with values of ${name}`);
+				assert.strictEqual(found.length, strings, `${end} of the strings with values of ${name}`);
 			}
 		}
 	});
