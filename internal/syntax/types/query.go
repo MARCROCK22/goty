@@ -1,6 +1,8 @@
 package types
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -90,7 +92,7 @@ func nameInQuery(v *ast.StringValue) string {
 }
 
 // query checks the text of e, which is q, with its values, those of which that are constants
-// without a format or with the format s are in consts.
+// without a format, or with the one of a text or of a number, are in consts.
 func (check *Checker) query(e *ast.StringExpr, q query, consts map[*ast.StringValue]string) {
 	var first *ast.StringValue // the first argument
 	for _, v := range e.Values {
@@ -112,104 +114,209 @@ func (check *Checker) query(e *ast.StringExpr, q query, consts map[*ast.StringVa
 		return
 	}
 
-	// In MySQL, a quote after a backslash is a part of the text, and in the others it is not.
-	// What is an error is so in both.
-	plain := scanQuery(e, first.Format, consts, false)
-	escaped := scanQuery(e, first.Format, consts, true)
+	// goty does not know which database it is: what is an error is so in all those that take
+	// arguments with that format.
+	text, at := textOfQuery(e, consts)
+	dialects := []*dialect{sqlite, mysql, postgres}
+	if first.Format == "$" {
+		dialects = []*dialect{postgres}
+	}
+	scans := make([]*scannedQuery, len(dialects))
+	for i, d := range dialects {
+		scans[i] = d.scan(text, first.Format, at)
+	}
+	n := 0 // how many arguments there are before
 	for i, v := range e.Values {
-		if in := plain.inside[v]; in != "" && escaped.inside[v] != "" {
-			advice := ""
+		if !v.IsArg() {
+			continue
+		}
+		name, start := nameInQuery(v), at[v]
+		n++
+		placeholder := v.Format
+		if placeholder == "$" {
+			placeholder += strconv.Itoa(n)
+		}
+		switch end := start + len(argument); {
+		case !slices.ContainsFunc(scans, func(q *scannedQuery) bool { return q.inside[v] == "" }):
+			in, advice := scans[0].inside[v], ""
 			if in == "a text" {
-				advice = ": write it outside, as in '%' || {" + nameInQuery(v) + ":" + v.Format + "} || '%'"
+				advice = ": write it outside, as in '%' || {" + name + ":" + v.Format + "} || '%'"
 				if strings.HasSuffix(e.TextBefore(i), "'") && strings.HasPrefix(e.TextBefore(i+1), "'") {
 					advice = ": write it without the quotes"
 				}
 			}
-			check.errorf(v.X, InvalidCall, "%s is in %s of the query, where the database takes %s as such, and not as an argument%s", nameInQuery(v), in, plain.placeholder(v), advice)
+			check.errorf(v.X, InvalidCall, "%s is in %s of the query, where the database takes %s as such, and not as an argument%s", name, in, placeholder, advice)
+			return
+		case end < len(text) && isDigit(text[end]):
+			check.errorf(v.X, InvalidCall, "the %c after {%s:%s} would be a part of its %s: write a space between them", text[end], name, v.Format, placeholder)
+			return
+		case v.Format == "$" && start > 0 && isInName(text[start-1]):
+			check.errorf(v.X, InvalidCall, "the %s of {%s:%s} would be a part of the word before it: write a space between them", placeholder, name, v.Format)
 			return
 		}
 	}
-	if plain.other != "" && escaped.other != "" {
-		check.errorf(e, InvalidCall, "the text of the query has a %s too: write the value that it stands for there, as in {%s:%s}", plain.other, nameInQuery(first), first.Format)
+	if !slices.ContainsFunc(scans, func(q *scannedQuery) bool { return q.other == "" }) {
+		check.errorf(e, InvalidCall, "the text of the query has a %s too: write the value that it stands for there, as in {%s:%s}", scans[0].other, nameInQuery(first), first.Format)
 	}
 }
 
-// A scannedQuery is what a query has.
+// These are nothing in SQL, and stand in the text of a query for its values.
+const (
+	argument = "\x01"
+	unknown  = "\x02" // one that goty does not know
+)
+
+// textOfQuery returns the text of e, a query, and where each of its arguments is there. The
+// constants are in consts.
+func textOfQuery(e *ast.StringExpr, consts map[*ast.StringValue]string) (text string, at map[*ast.StringValue]int) {
+	var b strings.Builder
+	at = make(map[*ast.StringValue]int)
+	for i, v := range e.Values {
+		b.WriteString(e.TextBefore(i))
+		if v.IsArg() {
+			at[v] = b.Len()
+			b.WriteString(argument)
+		} else if c, ok := consts[v]; ok {
+			b.WriteString(c)
+		} else {
+			b.WriteString(unknown)
+		}
+	}
+	b.WriteString(e.TextBefore(len(e.Values)))
+	return b.String(), at
+}
+
+// A dialect is what is particular to the SQL of a database in its texts and comments.
+type dialect struct {
+	backslash bool   // a backslash in a text changes what the character after it is
+	hash      bool   // a # begins a comment
+	dashes    string // what can go after the -- of a comment; anything if it is empty
+	endOfLine string // the characters that end the comment of a --
+	nested    bool   // a comment can have others inside
+	brackets  bool   // a name can be in [ ]
+	dollars   bool   // a text can be in $tag$
+	quotes    string // what is in "" is this
+}
+
+var (
+	sqlite   = &dialect{endOfLine: "\n", brackets: true, quotes: "a name in quotes"}
+	mysql    = &dialect{endOfLine: "\n", backslash: true, hash: true, dashes: " \t\r\n\v\f", quotes: "a text"}
+	postgres = &dialect{endOfLine: "\n\r", nested: true, dollars: true, quotes: "a name in quotes"}
+)
+
+// A scannedQuery is what a query has for a database.
 type scannedQuery struct {
-	format string
 	inside map[*ast.StringValue]string // the arguments that are in quotes or in a comment, and which one it is
 	other  string                      // the first ? or $1 of the text, if the format is that one
 }
 
-// placeholder returns what the text has in the place of v.
-func (q *scannedQuery) placeholder(v *ast.StringValue) string {
-	if v.Format == "$" {
-		return "$1"
-	}
-	return "?"
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+// isInName reports whether c can be in a name of SQL without quotes, but for a $.
+func isInName(c byte) bool {
+	return c == '_' || c >= 0x80 || 'a' <= c|0x20 && c|0x20 <= 'z' || isDigit(c)
 }
 
-// scanQuery looks for what is in quotes and in comments in the text of e, which has arguments
-// with that format. escapes tells whether a backslash changes what the character after it is.
-func scanQuery(e *ast.StringExpr, format string, consts map[*ast.StringValue]string, escapes bool) *scannedQuery {
-	q := &scannedQuery{format: format, inside: make(map[*ast.StringValue]string)}
-	end, in := "", "" // of the quotes or the comment that the text is in
-	isLetter := func(c byte) bool { return c == '_' || c >= 0x80 || 'a' <= c|0x20 && c|0x20 <= 'z' }
-	isDigit := func(c byte) bool { return '0' <= c && c <= '9' }
-	scan := func(text string) {
-		for i := 0; i < len(text); {
-			rest := text[i:]
-			switch {
-			case end != "":
-				if strings.HasPrefix(rest, end) {
-					i += len(end)
-					end, in = "", ""
-				} else if escapes && in == "a text" && rest[0] == '\\' {
-					i += 2
-				} else {
-					i++
-				}
-				continue
-			case strings.HasPrefix(rest, "--"):
-				end, in = "\n", "a comment"
-			case strings.HasPrefix(rest, "/*"):
-				end, in = "*/", "a comment"
-				i++
-			case rest[0] == '\'':
-				end, in = "'", "a text"
-			case rest[0] == '"', rest[0] == '`':
-				end, in = rest[:1], "a name in quotes"
-			case rest[0] == '?':
-				if format == "?" && q.other == "" {
-					q.other = "?"
-				}
-			case rest[0] == '$' && (i == 0 || !isLetter(text[i-1]) && !isDigit(text[i-1])):
-				n := 1
-				for n < len(rest) && (isLetter(rest[n]) || isDigit(rest[n])) {
-					n++
-				}
-				if n > 1 && isDigit(rest[1]) {
-					if format == "$" && q.other == "" {
-						q.other = rest[:n]
-					}
-				} else if n < len(rest) && rest[n] == '$' {
-					end, in = rest[:n+1], "a text"
-					i += n
-				}
+// scan looks for what is in quotes and in comments in text, the one of a query whose
+// arguments have that format, and are at at.
+func (d *dialect) scan(text, format string, at map[*ast.StringValue]int) *scannedQuery {
+	q := &scannedQuery{inside: make(map[*ast.StringValue]string)}
+	// to notes the arguments from i to the end of what is in quotes or in a comment there.
+	to := func(i, end int, in string) int {
+		for v, at := range at {
+			if i <= at && at < end {
+				q.inside[v] = in
 			}
+		}
+		return end
+	}
+	// after returns the place after the first end of text[i:], or the end of text.
+	after := func(i int, end string) int {
+		if n := strings.Index(text[i:], end); n >= 0 {
+			return i + n + len(end)
+		}
+		return len(text)
+	}
+	for i := 0; i < len(text); {
+		rest := text[i:]
+		switch c := rest[0]; {
+		case strings.HasPrefix(rest, "--") && (d.dashes == "" || len(rest) == 2 || strings.IndexByte(d.dashes, rest[2]) >= 0), c == '#' && d.hash:
+			end := len(text)
+			if n := strings.IndexAny(rest, d.endOfLine); n >= 0 {
+				end = i + n
+			}
+			i = to(i, end, "a comment")
+		case strings.HasPrefix(rest, "/*!") && d == mysql: // what follows is not a comment there
+			i += 3
+		case strings.HasPrefix(rest, "/*"):
+			i = to(i, d.endOfComment(text, i), "a comment")
+		case c == '\'':
+			// In Postgres, only those of an e'…' have escapes.
+			escapes := d.backslash || d == postgres && i > 0 && text[i-1]|0x20 == 'e' && (i == 1 || !isInName(text[i-2]))
+			i = to(i, endOfQuotes(text, i, escapes), "a text")
+		case c == '"':
+			i = to(i, endOfQuotes(text, i, d.backslash), d.quotes)
+		case c == '`':
+			i = to(i, endOfQuotes(text, i, false), "a name in quotes")
+		case c == '[' && d.brackets:
+			i = to(i, after(i, "]"), "a name in quotes")
+		case c == '?' && format == "?" && q.other == "":
+			q.other = "?"
+			i++
+		case c == '$' && (i == 0 || !isInName(text[i-1])):
+			n := 1
+			for n < len(rest) && isInName(rest[n]) {
+				n++
+			}
+			switch {
+			case n > 1 && isDigit(rest[1]):
+				if format == "$" && q.other == "" {
+					q.other = rest[:n]
+				}
+				i += n
+			case d.dollars && n < len(rest) && rest[n] == '$':
+				i = to(i, after(i+n+1, rest[:n+1]), "a text")
+			default:
+				i++
+			}
+		default:
 			i++
 		}
 	}
-	for i, v := range e.Values {
-		scan(e.TextBefore(i))
-		if v.IsArg() {
-			if in != "" {
-				q.inside[v] = in
+	return q
+}
+
+// endOfComment returns the place after the comment that is at i in text.
+func (d *dialect) endOfComment(text string, i int) int {
+	depth := 0
+	for i < len(text) {
+		switch rest := text[i:]; {
+		case strings.HasPrefix(rest, "/*") && (depth == 0 || d.nested):
+			depth++
+			i += 2
+		case strings.HasPrefix(rest, "*/"):
+			i += 2
+			if depth--; depth == 0 {
+				return i
 			}
-		} else {
-			scan(consts[v])
+		default:
+			i++
 		}
 	}
-	scan(e.TextBefore(len(e.Values)))
-	return q
+	return i
+}
+
+// endOfQuotes returns the place after what is in quotes at i in text. Two of them are one in
+// there, which is as if others came next. escapes tells whether a backslash changes what the
+// character after it is.
+func endOfQuotes(text string, i int, escapes bool) int {
+	for j := i + 1; j < len(text); j++ {
+		switch {
+		case text[j] == text[i]:
+			return j + 1
+		case text[j] == '\\' && escapes:
+			j++
+		}
+	}
+	return len(text)
 }

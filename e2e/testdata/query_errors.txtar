@@ -12,7 +12,6 @@ package m
 import (
 	"context"
 	"database/sql"
-	"fmt"
 )
 
 const columns = "id, name"
@@ -27,17 +26,17 @@ func f(ctx context.Context, db *sql.DB, id int, name string) {
 	db.Exec($"insert into t values ({id:$}, $1)")
 	db.Query($"select * from t where name like '%{name:?}%'")
 	db.Query($"select * from t where name = '{name:?}'")
-	fmt.Println($"{id:?}")
+	db.Query($"select * from t limit {id:$}0")
 	db.Prepare($"select * from t where id = {id:$}")
 }
 -- want/stderr --
 # example.com/m
-./m.gty:12:52: a value in a query needs a format: {name:?}, or {name:$} for Postgres, makes it an argument, and {name:s} writes it in the text
-./m.gty:15:15: a value in a query needs a format: {id:?}, or {id:$} for Postgres, makes it an argument, and {id:s} writes it in the text
-./m.gty:16:48: the arguments of a query have the same format: {name:?}, as the ones before
-./m.gty:17:38: a query with {id:?} cannot have other arguments after it: write them in the query too
-./m.gty:18:10: the text of the query has a $1 too: write the value that it stands for there, as in {id:$}
-./m.gty:19:48: name is in a text of the query, where the database takes ? as such, and not as an argument: write it outside, as in '%' || {name:?} || '%'
-./m.gty:20:44: name is in a text of the query, where the database takes ? as such, and not as an argument: write it without the quotes
-./m.gty:21:20: the format ? is only for a query of SQL: a string that is the whole argument of a parameter called query or sql, before a last one ...any
-./m.gty:22:46: the format $ is only for a query of SQL: a string that is the whole argument of a parameter called query or sql, before a last one ...any
+./m.gty:11:52: a value in a query needs a format: {name:?}, or {name:$} for Postgres, makes it an argument, and {name:s} writes it in the text
+./m.gty:14:15: a value in a query needs a format: {id:?}, or {id:$} for Postgres, makes it an argument, and {id:s} writes it in the text
+./m.gty:15:48: the arguments of a query have the same format: {name:?}, as the ones before
+./m.gty:16:38: a query with {id:?} cannot have other arguments after it: write them in the query too
+./m.gty:17:10: the text of the query has a $1 too: write the value that it stands for there, as in {id:$}
+./m.gty:18:48: name is in a text of the query, where the database takes ? as such, and not as an argument: write it outside, as in '%' || {name:?} || '%'
+./m.gty:19:44: name is in a text of the query, where the database takes ? as such, and not as an argument: write it without the quotes
+./m.gty:20:36: the 0 after {id:$} would be a part of its $1: write a space between them
+./m.gty:21:46: the format $ is only for a query of SQL: a string that is the whole argument of a parameter called query or sql, before a last one ...any

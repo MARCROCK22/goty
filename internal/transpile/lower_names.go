@@ -111,25 +111,46 @@ func (l *lowerer) markNamed() {
 // translation there are none: the order in which things run is the same for the
 // editor.
 func (l *lowerer) early(call *ast.CallExpr) int {
+	n, _ := l.earlyText(call)
+	return n
+}
+
+// earlyText returns what early does, and whether the text of the query of call must be in a
+// statement too, after the values that it has.
+func (l *lowerer) earlyText(call *ast.CallExpr) (n int, text bool) {
 	if l.mode == Editor {
-		return 0
+		return 0, false
 	}
 	order := l.orderOf(call)
 	if order == nil {
-		return 0
+		return 0, false
 	}
 	list := l.operandsOf(call)
-	n, last := 0, 0
-	for _, i := range order {
-		if !l.ordered(list[i]) {
-			continue
+	start, end := l.placeOfQuery(call)
+	inText := -1 // the last value that is in the text of the query, if when it is made matters
+	if s := l.queries[call]; s != nil && l.textCanChange(s) {
+		for i, v := range s.Values {
+			if !v.IsArg() {
+				inText = start + i
+			}
 		}
-		if i < last {
-			n = max(n, i+1) // with what it calls
-		}
-		last = max(last, i)
 	}
-	return n
+	last := 0
+	for _, i := range order {
+		if l.ordered(list[i]) {
+			if i < last {
+				n = max(n, i+1) // with what it calls
+			}
+			last = max(last, i)
+		}
+		if i == inText { // the code makes the text here, and the source after all its values
+			if text = last >= end; text {
+				n = max(n, end)
+			}
+			last = max(last, end)
+		}
+	}
+	return n, text
 }
 
 // trailing returns the default values that go after the last argument of call.
@@ -155,7 +176,7 @@ func (l *lowerer) reorderedCall(call *ast.CallExpr) code {
 	if (l.closures || l.mode == reference) && l.early(call) > 0 {
 		return l.callClosure(call)
 	}
-	return l.withOperands(call, l.valuesAfter(l.operandsOf(call), l.early(call)))
+	return l.withOperands(call, l.valuesOfCall(call))
 }
 
 // callClosure is reorderedCall for a call that needs statements before it where there
@@ -192,6 +213,7 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 			// does the call.
 			l.gen("func() func() "+results+"{ ", call.Pos())
 			values := make([]code, 0, 1+len(call.Args))
+			_, end := l.placeOfQuery(call)
 			for i, e := range l.operandsOf(call) {
 				c := l.expr(e)
 				if l.ordered(e) {
@@ -205,7 +227,9 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 					l.gen("; ", e.End())
 					c = l.ref(name, e)
 				}
-				values = append(values, c)
+				if values = append(values, c); i == end-1 {
+					l.keepQuery(call, values)
+				}
 			}
 			l.gen("return func() "+results+"{ "+giveBack, call.Pos())
 			l.add(l.withOperands(call, values))
@@ -213,7 +237,7 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 			return
 		}
 		l.gen("func() "+results+"{ ", call.Pos())
-		c := l.withOperands(call, l.valuesAfter(l.operandsOf(call), l.early(call)))
+		c := l.withOperands(call, l.valuesOfCall(call))
 		l.gen(giveBack, call.Pos())
 		l.add(c)
 		l.gen(" }()", call.End())

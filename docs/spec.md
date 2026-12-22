@@ -3125,8 +3125,8 @@ parameter: `db.Prepare(query)`, whose arguments come later.
   `db.Query($"select * from {table:s} where id = ?", id)`. So has one with the options that pgx
   takes as its first arguments.
 
-In a query with arguments, goty looks at the quotes of SQL (`'…'`, `"…"`, `` `…` ``, `$tag$…$tag$`)
-and at its comments (`--` and `/* */`), in the text and in the constants without a format:
+In a query with arguments, goty looks at the quotes and at the comments of SQL, in the text and in
+the constants without a format:
 
 - A value in them would not be an argument: the database would take the `?` as text. With
   SQLite, `where name like '%?%'` runs, says nothing and finds nothing. So it is an error, and
@@ -3135,9 +3135,21 @@ and at its comments (`--` and `/* */`), in the text and in the constants without
   would take one of the arguments. In a query with `{x:$}` a `?` is what it is for Postgres, an
   operator of `jsonb`. In one with `{x:?}`, a `$1` is not looked at.
 
-A backslash before a quote is a part of the text in MySQL, and is not in the others: goty says
-something only if it is an error in both. It does not know what the values with a format of
-`fmt` have.
+- A digit right after a value is an error, since `{page:$}0` would be `$10`. So is a letter or a
+  digit right before a `{x:$}`, which would be a part of the same word.
+
+What is in quotes or in a comment is not the same in all the databases. For a query with `{x:$}`
+goty follows Postgres. For one with `{x:?}` it does not know which one it is, and says something
+only if it is an error in all of them:
+
+| | SQLite | MySQL | Postgres |
+|---|---|---|---|
+| Texts | `'…'` | `'…'`, `"…"` | `'…'`, `e'…'`, `$tag$…$tag$` |
+| A backslash in them | is one | changes the next character | is one, but in `e'…'` |
+| Names | `"…"`, `` `…` ``, `[…]` | `` `…` `` | `"…"` |
+| Comments | `--`, `/* */` | `-- `, `#`, `/* */` | `--`, `/* /* */ */` |
+
+It does not know what the values with a format of `fmt` have.
 
 ### Translation
 
@@ -3176,6 +3188,10 @@ tmp1 := next()
 db.Exec(fmt.Sprintf("? %s", name()), tmp1)
 ```
 
+The text is made after all the values are evaluated, as that of any string. That matters if one
+of those in it has a method that makes its text, as `String`, or points to something that a call
+in an argument changes: then that call goes to a variable too.
+
 In a `go`, `defer` or `errdefer` statement the arguments and the text are those of the moment of
 the statement, as the arguments of any call there. With
 [names of arguments](#names-of-arguments), the query can be anywhere: the arguments
@@ -3191,6 +3207,8 @@ still go last.
 | `a query with {id:?} cannot have other arguments after it: write them in the query too` | `db.Query($"{id:?} ?", name)` |
 | `name is in a text of the query, where the database takes ? as such, and not as an argument: write it outside, as in '%' \|\| {name:?} \|\| '%'` | `$"like '%{name:?}%'"`. Also `a name in quotes`, `a comment`. |
 | `the text of the query has a $1 too: write the value that it stands for there, as in {id:$}` | `$"a = {id:$} and b = $1"` |
+| `the 0 after {id:$} would be a part of its $1: write a space between them` | `$"limit {id:$}0"` |
+| `the $1 of {id:$} would be a part of the word before it: write a space between them` | `$"limit{id:$}"` |
 
 ### What it does not see
 

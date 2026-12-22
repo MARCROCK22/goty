@@ -642,8 +642,14 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 	for _, v := range e.Values {
 		var y operand
 		check.expr(nil, &y, v.X)
-		if (!v.Colon.IsValid() || v.Format == "s") && y.mode() == constant_ && isString(y.typ()) {
-			consts[v] = constant.StringVal(y.val)
+		if y.mode() == constant_ {
+			b, _ := y.typ().(*Basic) // what is of another type can have a method String
+			switch {
+			case (!v.Colon.IsValid() || v.Format == "s") && isString(y.typ()):
+				consts[v] = constant.StringVal(y.val)
+			case (!v.Colon.IsValid() || v.Format == "d") && b != nil && isInteger(b):
+				consts[v] = y.val.ExactString()
+			}
 		}
 		check.inQuery(v, &y, isQuery)
 		if v.Format != "w" {

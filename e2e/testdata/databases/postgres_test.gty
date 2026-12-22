@@ -53,6 +53,10 @@ func TestPostgres(t *testing.T) {
 	assert conn.QueryRow(ctx, $"select name || {"!":$} from users where id = {2:$}").Scan(&name) == nil
 	assert name == "bo!"
 
+	// What Postgres has in its own way.
+	assert conn.QueryRow(ctx, $"select /* a /* b */ it's */ {"a":$} || e'\\'' || {"b":$} || 'c\\' || {"d":$} -- it's\r|| {"e":$}").Scan(&name) == nil
+	assert name == "a'bc\\de"
+
 	batch := &pgx.Batch{}
 	batch.Queue($"update users set name = {"eva":$} where id = {1:$}")
 	batch.Queue($"select name from users where id = {1:$}")

@@ -35,6 +35,15 @@ func TestQueries(t *testing.T) {
 		"db.Query($`\n\tselect {columns}\n\tfrom t -- it's all\n\twhere id = {id:?}`)",
 		`db.Query($"{{ {id:?} }}")`,
 		`db.Query($"{quote} it is {quote} {id:?} {name:s}'{name:s}'")`,
+		// What is so in some databases, and not in the others.
+		"db.Query($`select name # it's an error here\n from t where id = {id:?}`)",
+		"db.Query($`select name # really?\n from t where id = {id:?}`)",
+		`db.Query($"note = \"5\\\" pipe\" and id = {id:?}")`,
+		`db.Query($"select [it's] from t where id = {id:?}"); db.Query($"a[{id:?}] = 1")`,
+		`db.Query($"select 5--{id:?}"); db.Query($"/*!40000 {id:?} */")`,
+		`db.Query($"select 1 /* a /* b */ it's */ where id = {id:$}"); db.Query($"select 1 /* a /* b */ it's */ where id = {id:?}")`,
+		`db.Query($"-- it's\r{id:$}"); db.Query($"e'it\\'s' || {id:$} || E'\\\\' || {id:$} || name'\\' || {id:$}")`,
+		`db.Query($"{id:$}{name:$} $$ {name:s} $$ {id:$}::int, -{id:$}a")`,
 	} {
 		if _, errs := checkGotySrc(t, "package p\nfunc _() { "+code+" }"+queryDecls+"\n"); errs != nil {
 			t.Errorf("%s:\n\t%v", code, errs)
@@ -65,6 +74,13 @@ func TestQueryErrors(t *testing.T) {
 		{`db.Query($"-- {name:?}\n/* ' */ {id:?}")`, `1:16: name is in a comment of the query, where the database takes ? ` + text},
 		{`db.Query($"$a$ $$ {name:$} $a$")`, `1:20: name is in a text of the query, where the database takes $1 ` + text + `: write it outside, as in '%' || {name:$} || '%'`},
 		{`db.Query($"it''s {quote} {name:?} {quote}")`, `1:27: name is in a text of the query, where the database takes ? ` + text + `: write it outside, as in '%' || {name:?} || '%'`},
+		{`db.Query($"/* a /* b */ {id:$} */")`, `1:26: id is in a comment of the query, where the database takes $1 ` + text},
+		{`db.Query($"{id:$} $$ {id:$}{name:$} $$")`, `1:23: id is in a text of the query, where the database takes $2 ` + text + `: write it outside, as in '%' || {id:$} || '%'`},
+		{`db.Query($"like '{name:?}")`, `1:19: name is in a text of the query, where the database takes ? ` + text + `: write it outside, as in '%' || {name:?} || '%'`},
+		{`db.Query($"limit {id:$} offset {id:$}0")`, `1:33: the 0 after {id:$} would be a part of its $2: write a space between them`},
+		{`db.Query($"{id:?}, {id:?}{1 + 1}")`, `1:21: the 2 after {id:?} would be a part of its ?: write a space between them`},
+		{`db.Query($"[it's] = {id:?} and b[{id:?}]")`, `1:35: id is in a name in quotes of the query, where the database takes ? ` + text}, // or in a text
+		{`db.Query($"x{id:$}")`, `1:14: the $1 of {id:$} would be a part of the word before it: write a space between them`},
 		{`db.Query($"{id:?} and a = ?")`, `1:10: the text of the query has a ? too: write the value that it stands for there, as in {id:?}`},
 		{`db.Query($"{id:$} and a = $12")`, `1:10: the text of the query has a $12 too: write the value that it stands for there, as in {id:$}`},
 	} {

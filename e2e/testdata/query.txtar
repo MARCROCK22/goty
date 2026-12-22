@@ -62,6 +62,11 @@ func save(d *db.DB, names []string) (total int, err error) {
 	return total, nil
 }
 
+type counter struct{ n int }
+
+func (c *counter) next() int      { c.n++; return c.n }
+func (c *counter) String() string { return fmt.Sprint("t", c.n) }
+
 func find(d *db.DB, name string, sort Sort) int {
 	order := match sort { Sort.Name => "name", Sort.Age => "age desc" }
 	return d.Exec($`
@@ -76,6 +81,10 @@ func main() {
 	fmt.Println(save(&db.DB{Fail: "insert"}, []string{"bo"}))
 	fmt.Println(find(d, "' or 1 = 1 --", Sort.Age))
 	fmt.Println(find(&db.DB{Fail: "select"}, "bo", Sort.Name))
+
+	c := &counter{}
+	d.Exec($"{c.next():?} {c:s} {c.next():?}")
+	d.QueryRow(sql: $"{c:s} {c.next():?}", ctx: fmt.Sprint(c.next()))
 
 	n := 0
 	d.QueryRow(sql: $"select {next(&n):$} {next(&n):$}", ctx: $"ctx {next(&n)}")
@@ -104,6 +113,8 @@ select * from users where name like '%' || ? || '%' and 100 % 7 = ? order by age
 2
 select * from users where name like '%' || ? || '%' and 100 % 7 = ? order by name {"bo", 2}
 -1
+? t2 ? {1, 2}
+4: t3 ? {3}
 ctx 3: select $1 $2 {1, 2}
 a: select $1, '100%' users {37}
 A

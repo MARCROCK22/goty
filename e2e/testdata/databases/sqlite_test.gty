@@ -71,6 +71,11 @@ func TestSQLite(t *testing.T) {
 	assert note.String == "a ? and a $1"
 	assert db.QueryRow($"select note from users where age = {25:?} and note is {nil:?}").Scan(&note) == nil
 	assert !note.Valid
+
+	// What SQLite has in its own way.
+	var text string
+	assert db.QueryRow($"select [it's] || {"b":?} || 'c\\' || {"d":?} from (select 'a' as [it's])").Scan(&text) == nil
+	assert text == "abc\\d"
 }
 
 // TestSQLiteOrder tests that the arguments are in the order of the text, also when they are

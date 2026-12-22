@@ -121,3 +121,27 @@ func others(db *DB, x int, p *DB) error {
 	_ = $"{len(each[int]($"{n(1):?} {s(2):s}"))} {x}"
 	return nil
 }
+
+type counter struct{ n int }
+
+func (c *counter) next() int      { c.n++; return c.n }
+func (c *counter) String() string { return fmt.Sprint("t", c.n) }
+
+enum table { Users, Orders }
+
+// The text is made after all its values are evaluated, which only matters if one of those that
+// are in it has a method for that, or points to something.
+func texts(ctx context.Context, db *DB, c *counter, m map[string]int, t table, name string) (err error) {
+	db.Run(ctx, $"{c.next():?} {c:s}")
+	db.Run(ctx, $"{c:s} {c.next():?} {m:v}")
+	db.Run(ctx, $"{m:v} {name:?} {c.n:?} {len(m):?}")
+	db.Run(ctx, $"{t:s} {name:s} {c.next():?} {name:q}")
+	at(query: $"{c:s} {name:?} {c.n:d}", ctx: ctx, name: s(c.next()))
+	at(query: $"{c:s} {name:?} {c.next():?}", ctx: ctx, name: s(c.next()))
+	at(query: $"{t:s} {name:?}", ctx: ctx, name: s(c.next()))
+	at(query: $"{c:s} {name:?}", ctx: ctx, name: name)
+	defer db.Run(ctx, $"{c.next():?} {c:s} {name:?}")
+	errdefer db.Run(context.WithoutCancel(ctx), $"{c:s} {c.next():?} {t:s} {name:?}")
+	errdefer at(query: $"{c:s} {name:?}", ctx: ctx, name: s(c.next()))
+	return failing()
+}

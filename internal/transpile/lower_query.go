@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 )
 
 // Queries of SQL. The values with the format "?" or "$" of a string that is one are
@@ -172,22 +173,68 @@ func (l *lowerer) valueAfterComma(v *ast.StringValue, c code) code {
 	return slices.Concat(gen(", ", l.offset(v.Lbrace)), l.source(v.Lbrace+1, v.X.Pos()), c)
 }
 
+// placeOfQuery returns where the values of the query of call are in operandsOf, from start up
+// to end, without it. Both are 0 if it has none.
+func (l *lowerer) placeOfQuery(call *ast.CallExpr) (start, end int) {
+	s := l.queries[call]
+	if s == nil {
+		return 0, 0
+	}
+	start = 1
+	for _, arg := range call.Args {
+		if ast.Unparen(arg) == s {
+			break
+		}
+		start++
+	}
+	return start, start + len(s.Values)
+}
+
+// textCanChange reports whether the text of s, a query, can depend on when it is made, and
+// not only on when its values are evaluated: whether one that is in it has a method that
+// makes its text, or points to something.
+func (l *lowerer) textCanChange(s *ast.StringExpr) bool {
+	return slices.ContainsFunc(s.Values, func(v *ast.StringValue) bool {
+		if v.IsArg() {
+			return false
+		}
+		if l.mode == reference {
+			return true
+		}
+		t := l.types.Info.TypeOf(v.X)
+		if t == nil {
+			return true // there is an error
+		}
+		if enum := types.EnumOf(t); enum != nil && !enum.HasData() {
+			return false // its method String is that of goty
+		}
+		_, isBasic := t.Underlying().(*types.Basic)
+		return !isBasic || hasMethod(t, "Error") || hasMethod(t, "String") || hasMethod(t, "Format")
+	})
+}
+
+// valuesOfCall returns the code for the operands of call, and writes the statements that must
+// run before.
+func (l *lowerer) valuesOfCall(call *ast.CallExpr) []code {
+	early, text := l.earlyText(call)
+	_, end := l.placeOfQuery(call)
+	return l.valuesWith(l.operandsOf(call), early, func(i int, codes []code) {
+		if text && i == end-1 {
+			l.keepQuery(call, codes)
+		}
+	})
+}
+
 // keepQuery writes a statement that stores the text of the query of call, if it has some value
-// in it, for a call that comes later. values has the code for the operands of call.
+// in it. values has the code for the operands of call up to those of the query.
 func (l *lowerer) keepQuery(call *ast.CallExpr, values []code) {
 	s := l.queries[call]
 	if s == nil || !slices.ContainsFunc(s.Values, func(v *ast.StringValue) bool { return !v.IsArg() }) {
 		return
 	}
-	i := 1
-	for _, arg := range call.Args {
-		if ast.Unparen(arg) == s {
-			break
-		}
-		i++
-	}
+	start, end := l.placeOfQuery(call)
 	if l.queryTexts == nil {
 		l.queryTexts = make(map[*ast.StringExpr]code)
 	}
-	l.queryTexts[s] = l.define(s, l.queryText(s, values[i:i+len(s.Values)]))
+	l.queryTexts[s] = l.define(s, l.queryText(s, values[start:end]))
 }

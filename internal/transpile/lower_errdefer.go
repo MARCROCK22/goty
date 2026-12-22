@@ -340,9 +340,9 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 			list[i], instances[i] = l.instance(e)
 		}
 	}
-	values := l.valuesAfter(list, l.early(call))
-	for i, e := range list {
-		switch {
+	_, end := l.placeOfQuery(call)
+	values := l.valuesWith(list, l.early(call), func(i int, values []code) {
+		switch e := list[i]; {
 		case recv != nil && i == 0:
 			if !recv.settled && (recv.op+recv.path != "" || !isName(values[0])) {
 				at := l.offset(e.Pos())
@@ -354,8 +354,10 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 		case !l.isSettled(e):
 			values[i] = l.keep(e, values[i], "errdefer", "do the call in a function literal")
 		}
-	}
-	l.keepQuery(call, values)
+		if i == end-1 {
+			l.keepQuery(call, values)
+		}
+	})
 	if recv != nil {
 		values[0] = slices.Concat(l.source(call.Pos(), recv.x.Pos()), values[0], l.source(recv.x.End(), call.Fun.End()))
 	}

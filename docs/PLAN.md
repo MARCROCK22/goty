@@ -1195,9 +1195,12 @@ type recorder struct { ... }
   shape of the function, so the methods of `database/sql` and pgx have it without a list of
   them. A value in the quotes or in a comment of SQL is an error, and so is a `?` or a `$1` in the
   text of a query that has arguments: a test with SQLite shows that the first one finds nothing
-  and says nothing. MySQL has another rule for a backslash before a quote, and goty only speaks
-  where both agree. CI runs the queries of `e2e/testdata/databases` in SQLite and in Postgres.
+  and says nothing. SQLite, MySQL and Postgres have other rules for quotes and comments, and goty
+  only speaks where the ones that take that format agree. CI runs the queries of `e2e/testdata/databases` in SQLite and in Postgres.
   **The notes of the next version have to say that `{id}` in a query, without a format, is now an
   error**, if it is not a constant. A bug of v0.7.0 came up on the way: with an error of syntax in
   a file of a package, goty could show another one before it, such as an import that is not used
   because goty had not read the rest of the file. As go, it now shows only those of syntax.
+  The review found valid queries of MySQL and of Postgres that were errors, for a `#`, a `"` with a
+  backslash or a comment inside another; that `{page:$}0` became `$10`; and that the text of a
+  query was made before the calls in its arguments, which a method `String` could tell.

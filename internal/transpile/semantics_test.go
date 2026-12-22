@@ -294,7 +294,7 @@ type S struct {
 // A Ct is a number with a text, which a method changes.
 type Ct int
 
-func (c Ct) String() string { return "ct" }
+func (c Ct) String() string { return fmt.Sprint("ct", int(c)) }
 
 func (c *Ct) up(id int) bool { *c++; return t(id, int(*c))&3 != 0 }
 
@@ -1622,7 +1622,7 @@ func (g *generator) query(d int) string {
 	var b strings.Builder
 	arg := pick[string](g, 1, ":?", 1, ":$")
 	for range 1 + g.IntN(4) {
-		b.WriteString(pick[string](g, 4, "", 1, "a ", 1, "{{%d}}", 1, "100% "))
+		b.WriteString(pick[string](g, 4, " ", 1, " a ", 1, "{{%d}}", 1, " 100% "))
 		b.WriteString("{" + pick[string](g,
 			6, func() string { return g.int(d-1) + pick[string](g, 3, arg, 1, ":d") },
 			1, func() string { return g.bool(d-1) + arg },
@@ -1632,6 +1632,10 @@ func (g *generator) query(d int) string {
 			},
 			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), g.int(d-1)) + arg },
 			1, func() string { return g.text(d-1) + pick[string](g, 1, arg, 1, ":s") },
+			// What makes the text of some is their method, or what they point to.
+			1, func() string { return fmt.Sprintf("s.c.up(%d)", g.call()) + arg },
+			1, "&s.c"+pick[string](g, 2, ":v", 1, arg),
+			1, "m:v",
 		) + "}")
 	}
 	if text := b.String(); strings.Contains(text, "\n") {
