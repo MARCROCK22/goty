@@ -64,7 +64,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 	case *ast.InExpr:
 		return l.inExpr(e)
 	case *ast.CallExpr:
-		if l.isReordered(e) {
+		if l.isReordered(e) || l.queries[e] != nil {
 			return l.reorderedCall(e)
 		}
 		if f, ok := l.formats[e]; ok {
@@ -163,6 +163,12 @@ func (l *lowerer) values(list []ast.Expr) []code { return l.valuesAfter(list, 0)
 // valuesAfter is values for a list whose first early expressions must run before the
 // rest, in statements.
 func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
+	return l.valuesWith(list, early, func(int, []code) {})
+}
+
+// valuesWith is valuesAfter, and calls after with the place of each expression of list once
+// its code is in the ones that it returns.
+func (l *lowerer) valuesWith(list []ast.Expr, early int, after func(i int, codes []code)) []code {
 	last := early // the last one that moves something out
 	if !l.closures {
 		for i, e := range list {
@@ -187,6 +193,7 @@ func (l *lowerer) valuesAfter(list []ast.Expr, early int) []code {
 		} else {
 			codes[i] = l.expr(e)
 		}
+		after(i, codes)
 	}
 	return codes
 }

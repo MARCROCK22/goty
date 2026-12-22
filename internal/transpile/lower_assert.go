@@ -691,7 +691,7 @@ func (a *assertion) changesOperand(call *ast.CallExpr) bool {
 // and the values to show: its arguments, and what the method is of, if it has a text. It
 // writes the statements that must run before.
 func (a *assertion) call(x *ast.CallExpr) (code, []shownValue) {
-	list := operandsOf(x)
+	list := a.operandsOf(x)
 	fun, isMethod := withoutIndex(x.Fun).(*ast.SelectorExpr)
 	isMethod = isMethod && a.types.Info.Selections[fun] != nil && a.types.Info.Selections[fun].Kind() == types.MethodVal
 	var receiver []shownValue

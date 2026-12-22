@@ -175,8 +175,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	if got, want := tr.errors(ps, "broken/other.go"), []string{
-		"broken/broken.gty:3:30: syntax error: missing expression in {}",
-		`broken/other.go:3:13: cannot use "b" (untyped string constant) as int value in variable declaration`,
+		"broken/broken.gty:3:30: syntax error: missing expression in {}", // and not those of the types, as go
 	}; !slices.Equal(got, want) {
 		t.Errorf("errors in broken: %q, want %q", got, want)
 	}

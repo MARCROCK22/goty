@@ -404,7 +404,8 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		}
 		return append(c, gen("}", l.offset(p.End()))...)
 	case *ast.ParenExpr:
-		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), l.source(p.X.End(), p.End()))
+		// Without what is after the variable, which can be a comma: (n int,).
+		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), gen(")", l.offset(p.End())))
 	case *ast.CallExpr:
 		c := l.expr(p.Fun)
 		from := p.Fun.End()
@@ -722,7 +723,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
 	if _, ok := p.(*ast.CallExpr); !ok {
-		for _, d := range ast.PatternParts(p) {
+		for _, d := range partsOf(p) {
 			l.eachEnum(d, l.types.Info.Patterns[d], f)
 		}
 	}
@@ -798,7 +799,7 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 		case *ast.ParenExpr:
 			visit(p.X, as)
 		}
-		for _, d := range ast.PatternParts(p) {
+		for _, d := range partsOf(p) {
 			visit(d, false)
 		}
 	}

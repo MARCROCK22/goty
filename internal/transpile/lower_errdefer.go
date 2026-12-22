@@ -268,7 +268,7 @@ func (l *lowerer) onError(s *ast.DeferStmt) code {
 		return slices.Concat(head, c, end)
 	}
 	var values []code
-	for _, e := range operandsOf(s.Call) {
+	for _, e := range l.operandsOf(s.Call) {
 		values = append(values, l.expr(e))
 	}
 	values[0] = append(values[0], gen(")", l.offset(s.Call.Fun.End()))...)
@@ -330,7 +330,7 @@ func (l *lowerer) inlined(call *ast.CallExpr) code {
 // later returns the code for a call that runs after other things, and that does what it
 // would do now. It writes the statements that keep in variables what can change.
 func (l *lowerer) later(call *ast.CallExpr) code {
-	list := operandsOf(call)
+	list := l.operandsOf(call)
 	recv := l.receiver(call)
 	instances := make([]string, len(list))
 	for i, e := range list {
@@ -340,9 +340,9 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 			list[i], instances[i] = l.instance(e)
 		}
 	}
-	values := l.valuesAfter(list, l.early(call))
-	for i, e := range list {
-		switch {
+	_, end := l.placeOfQuery(call)
+	values := l.valuesWith(list, l.early(call), func(i int, values []code) {
+		switch e := list[i]; {
 		case recv != nil && i == 0:
 			if !recv.settled && (recv.op+recv.path != "" || !isName(values[0])) {
 				at := l.offset(e.Pos())
@@ -354,7 +354,10 @@ func (l *lowerer) later(call *ast.CallExpr) code {
 		case !l.isSettled(e):
 			values[i] = l.keep(e, values[i], "errdefer", "do the call in a function literal")
 		}
-	}
+		if i == end-1 {
+			l.keepQuery(call, values)
+		}
+	})
 	if recv != nil {
 		values[0] = slices.Concat(l.source(call.Pos(), recv.x.Pos()), values[0], l.source(recv.x.End(), call.Fun.End()))
 	}
@@ -367,6 +370,7 @@ func (l *lowerer) withOperands(call *ast.CallExpr, values []code) code {
 	if l.isReordered(call) {
 		return l.argsInOrder(call, values)
 	}
+	values = l.withQuery(call, values)
 	c, pos := values[0], call.Fun.End()
 	for i, e := range call.Args {
 		c = append(c, l.source(pos, e.Pos())...)

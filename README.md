@@ -240,6 +240,24 @@ goty's own syntax, so far:
   of package `fmt`, and the same between back quotes, for several lines. As what they say
   about an error: `data := os.ReadFile(path)? $"reading {path}"`.
 
+- **Values in SQL queries** are arguments, never text: `{id:?}` writes the `?` in the query and
+  sends `id` after it, and `{id:$}` writes the `$1`, `$2`… of Postgres. A plain `{id}` is an
+  error there, so nobody writes an SQL injection by accident:
+
+  ```go
+	rows := db.QueryContext(ctx, $`
+		select id, total from orders
+		where customer = {customer:?} and total > {least:?}
+		order by {order:s}`)?
+  ```
+  ```go
+	// what go gets
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(`
+		select id, total from orders
+		where customer = ? and total > ?
+		order by %s`, order), customer, least)
+  ```
+
 - **`assert` in tests**, whose message has the condition and the values in it:
 
   ```go
@@ -262,7 +280,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [72 small programs](examples/README.md) that show each feature, in
+There are [73 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

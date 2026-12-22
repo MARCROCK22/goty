@@ -1,0 +1,93 @@
+package databases
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+// url is that of a database of Postgres.
+var url = os.Getenv("GOTY_POSTGRES")
+
+func TestPostgres(t *testing.T) {
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	assert err == nil
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(ctx, "create temporary table users (id int primary key, name text, data jsonb)")
+	assert err == nil
+
+	for i, name := range []string{"ana", "bo", "o'neil"} {
+		data := map[string]int{name: i}
+		_, err := conn.Exec(ctx, $"insert into users values ({i + 1:$}, {name:$}, {data:$})")
+		assert err == nil
+	}
+
+	find := (ids []int, key, order string) ([]string, error) => {
+		rows := conn.Query(ctx, $`
+			select name from users /* it's all */
+			where id = any({ids:$}) or data ? {key:$} and name <> $x$ it's $1 $x$
+			order by {order:s}`)?
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	for _, test := range []struct {
+		ids        []int
+		key, order string
+		want       []string
+	}{
+		{[]int{1, 3}, "", "id", []string{"ana", "o'neil"}},
+		{[]int{1}, "bo", "id desc", []string{"bo", "ana"}},
+		{nil, "' or 1 = 1 --", "id", []string{}},
+	} {
+		got, err := find(test.ids, test.key, test.order)
+		assert err == nil && slices.Equal(got, test.want), test.key
+	}
+
+	// A function has the same arguments in the text of the query and out of it.
+	var name string
+	assert conn.QueryRow(ctx, $"select name || {"!":$} from users where id = {2:$}").Scan(&name) == nil
+	assert name == "bo!"
+
+	// What Postgres has in its own way.
+	assert conn.QueryRow(ctx, $"select /* a /* b */ it's */ {"a":$} || e'\\'' || {"b":$} || 'c\\' || {"d":$} -- it's\r|| {"e":$}").Scan(&name) == nil
+	assert name == "a'bc\\de"
+
+	batch := &pgx.Batch{}
+	batch.Queue($"update users set name = {"eva":$} where id = {1:$}")
+	batch.Queue($"select name from users where id = {1:$}")
+	results := conn.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err = results.Exec()
+	assert err == nil
+	assert results.QueryRow().Scan(&name) == nil
+	assert name == "eva"
+}
+
+// TestPostgresSQL tests the driver for database/sql.
+func TestPostgresSQL(t *testing.T) {
+	db, err := sql.Open("pgx", url)
+	assert err == nil
+	defer db.Close()
+
+	move := (amount int, to string) (n int64, err error) => {
+		tx := db.BeginTx(t.Context(), nil)?
+		errdefer tx.Rollback()
+		tx.Exec("create temporary table accounts (name text primary key, balance int check (balance >= 0)) on commit drop")?
+		for _, name := range []string{"ana", "bo"} {
+			tx.Exec($"insert into accounts values ({name:$}, {10:$})")?
+		}
+		tx.Exec($"update accounts set balance = balance - {amount:$} where name = {"ana":$}")?
+		tx.Exec($"update accounts set balance = balance + {amount:$} where name = {to:$}")?
+		tx.QueryRow($"select balance from accounts where name = {to:$}").Scan(&n)?
+		return n, tx.Commit()
+	}
+	n, err := move(4, "bo")
+	assert err == nil && n == 14
+	_, err = move(11, "bo")
+	assert err != nil
+}

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"go/constant"
 	"go/token"
 	"slices"
 
@@ -636,9 +637,21 @@ func isCallOrTry(e ast.Expr) bool {
 // becomes one of fmt.Errorf, or of fmt.Errorf.
 func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 	wrap, inNew := check.wrapStrings[e]
+	q, isQuery := check.queries[e]
+	consts := make(map[*ast.StringValue]string)
 	for _, v := range e.Values {
 		var y operand
 		check.expr(nil, &y, v.X)
+		if y.mode() == constant_ {
+			b, _ := y.typ().(*Basic) // what is of another type can have a method String
+			switch {
+			case (!v.Colon.IsValid() || v.Format == "s") && isString(y.typ()):
+				consts[v] = constant.StringVal(y.val)
+			case (!v.Colon.IsValid() || v.Format == "d") && b != nil && isInteger(b):
+				consts[v] = y.val.ExactString()
+			}
+		}
+		check.inQuery(v, &y, isQuery)
 		if v.Format != "w" {
 			check.assignment(&y, universeAny.Type(), "a string")
 		} else if wrap {
@@ -648,6 +661,9 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 		} else {
 			check.error(atPos(v.Colon+1), InvalidCall, `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")`)
 		}
+	}
+	if isQuery {
+		check.query(e, q, consts)
 	}
 	x.mode_ = value
 	x.typ_ = Typ[String]

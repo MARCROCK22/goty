@@ -294,7 +294,7 @@ type S struct {
 // A Ct is a number with a text, which a method changes.
 type Ct int
 
-func (c Ct) String() string { return "ct" }
+func (c Ct) String() string { return fmt.Sprint("ct", int(c)) }
 
 func (c *Ct) up(id int) bool { *c++; return t(id, int(*c))&3 != 0 }
 
@@ -334,6 +334,15 @@ func (s *S) nm(a int, f func(int) int, l L = Lb, set int = 0) int {
 	say("nm", a, l)
 	return f(a) - s.f
 }
+
+// qu and qs have queries of SQL.
+func qu(id int, query string, args ...any) int {
+	say("qu", query)
+	say(args...)
+	return t(id, len(args)) + len(query)
+}
+
+func (s *S) qs(a int, sql string, args ...any) (int, error) { return f1(a, qu(s.f, sql, args...)) }
 
 func ng[T any](v T, f func(T) T, n uint8 = 3, list []T = nil, set int = 0) (T, error) {
 	check(set&1 != 0 || n == 3, set&2 != 0 || list == nil)
@@ -1321,6 +1330,8 @@ func (g *generator) int(d int) string {
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
 		4, func() string { return g.defaults(d) },
 		6, func() string { return g.named(d) },
+		3, func() string { return fmt.Sprintf("qu(%d, %s)", g.call(), g.query(d)) },
+		g.ifTry(1), func() string { return fmt.Sprintf("ptr(%d).qs(%s, (%s))?", g.call(), i(), g.query(d)) },
 		4, func() string { return g.fields(d) },
 		1, func() string { return fmt.Sprintf("(%s ?? &Nd{v: %s}).add(%s)", g.node(d-1), i(), i()) },
 	)
@@ -1378,6 +1389,10 @@ func (g *generator) named(d int) string {
 		},
 		2, func() string {
 			return fmt.Sprintf("Sh.Re(h: %s, w: %s).Size()", i(), i())
+		},
+		1, func() string { return "qu" + args(fmt.Sprint("id ", g.call()), "query "+g.query(d)) },
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("ptr(%d).qs", g.call()) + args("a "+i(), "sql "+g.query(d)) + "?"
 		},
 		g.ifTry(3), func() string {
 			return "ng" + args("v "+i(), "f "+f(), "?n "+[]string{"4", "5"}[g.IntN(2)], "?list xs") + "?"
@@ -1594,6 +1609,33 @@ func (g *generator) errorText(d int) string {
 			1, func() string { return fmt.Sprintf("ew(%d):w", g.call()) },
 			max(min(d-1, 1), 0), func() string { return "errors.New(" + g.errorText(d-1) + "):w" },
 			1, func() string { return g.int(d - 1) },
+		) + "}")
+	}
+	if text := b.String(); strings.Contains(text, "\n") {
+		return "$`" + text + "`"
+	}
+	return `$"` + b.String() + `"`
+}
+
+// query returns a query of SQL, with arguments in it.
+func (g *generator) query(d int) string {
+	var b strings.Builder
+	arg := pick[string](g, 1, ":?", 1, ":$")
+	for range 1 + g.IntN(4) {
+		b.WriteString(pick[string](g, 4, " ", 1, " a ", 1, "{{%d}}", 1, " 100% "))
+		b.WriteString("{" + pick[string](g,
+			6, func() string { return g.int(d-1) + pick[string](g, 3, arg, 1, ":d") },
+			1, func() string { return g.bool(d-1) + arg },
+			1, func() string { return g.ifExpr(d-1, g.int) + arg },
+			1, func() string {
+				return fmt.Sprintf("js(fl(%d, %s))", g.call(), g.int(d-1)) + pick[string](g, 2, arg, 1, ":s")
+			},
+			g.ifTry(1), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), g.int(d-1)) + arg },
+			1, func() string { return g.text(d-1) + pick[string](g, 1, arg, 1, ":s") },
+			// What makes the text of some is their method, or what they point to.
+			1, func() string { return fmt.Sprintf("s.c.up(%d)", g.call()) + arg },
+			1, "&s.c"+pick[string](g, 2, ":v", 1, arg),
+			1, "m:v",
 		) + "}")
 	}
 	if text := b.String(); strings.Contains(text, "\n") {
@@ -1919,7 +1961,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 	call := func(f func() string) string {
 		for {
 			s := f()
-			if !strings.HasPrefix(s, "dg(") && !strings.HasPrefix(s, "ng(") {
+			if !strings.HasPrefix(s, "dg(") && !strings.HasSuffix(s, "?") {
 				return s
 			}
 		}
@@ -1946,6 +1988,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 			return ""
 		},
 		1, func() string { p("errdefer pair(f2(%d, %s)?)", g.call(), g.int(1)); return "" },
+		2, func() string { p("errdefer qu(%d, %s)", g.call(), g.query(2)); return "" },
 		3, func() string {
 			lit := g.funcLit(3, "func() int")
 			p("errdefer %s()", lit)
@@ -2014,6 +2057,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("say(%s, %s, %s)", g.int(2), g.ifExpr(2, g.int), g.error(2)); return "" },
 		2, func() string { p("say(%s, %s)", g.text(3), g.int(1)); return "" },
 		1, func() string { p("defer say(%s, %s)", g.int(2), g.int(1)); return "" },
+		1, func() string { p("defer qu(%d, %s)", g.call(), g.query(2)); return "" },
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.context(2)); return "" },

@@ -196,7 +196,8 @@ type Checker struct {
 	// goty: the strings that are the whole argument of errors.New, which can
 	// have values with the format w if the call is not suspended: see wrapping.
 	wrapStrings map[*ast.StringExpr]bool
-	suspended   *ast.CallExpr // the call of the go or defer statement being checked
+	suspended   *ast.CallExpr             // the call of the go or defer statement being checked
+	queries     map[*ast.StringExpr]query // goty: those that are queries of SQL
 
 	// environment within which the current object is type-checked (valid only
 	// for the duration of type-checking a specific object)

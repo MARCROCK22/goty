@@ -1,0 +1,23 @@
+# As go, only the syntax errors, also with others in the rest of the files.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.gty --
+package m
+
+func a() string { return if true { 1 } else { 2 } }
+-- b.gty --
+package m
+
+import "os"
+
+func b() {
+	x := if true { } else { 2 }
+	os.Exit(x)
+}
+-- want/stderr --
+# example.com/m
+./b.gty:6:17: syntax error: missing expression in {}

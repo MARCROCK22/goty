@@ -84,6 +84,28 @@ jobs:
           GOTY_REQUIRE_GOPLS: "1"
         run: go test -count=1 -timeout 30m ./...
 
+  databases:
+    name: SQL queries in SQLite and Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: goty
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: TestDatabases
+        env:
+          GOTY_POSTGRES: postgres://postgres:goty@localhost:5432/postgres
+        run: go test -count=1 -v ./e2e -run TestDatabases
+
   fuzz:
     name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest

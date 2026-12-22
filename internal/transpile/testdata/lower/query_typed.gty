@@ -1,0 +1,147 @@
+package p
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+type Filter struct {
+	Customer, Status, Sort string
+	Page, Size             int
+}
+
+const columns = "id, customer, total"
+
+// Queries.
+func search(ctx context.Context, db *sql.DB, f Filter) (*sql.Rows, error) {
+	order := match f.Sort { "total" => "total desc", _ => "id" }
+	rows := db.QueryContext(ctx, $`
+		select {columns} from orders
+		where customer = {f.Customer:?}
+			and ({f.Status:?} = '' or status = {f.Status:?})
+		order by {order:s}
+		limit {f.Size:?} offset {(f.Page-1)*f.Size:?}`)?
+	return rows, nil
+}
+
+func transfer(ctx context.Context, tx *sql.Tx, from, to, amount int) error {
+	tx.ExecContext(ctx, $"update accounts set balance = balance - {amount:$} where id = {from:$}")?
+	tx.ExecContext(ctx, $"update accounts set balance = balance + {amount:$} where id = {to:$}")?
+	return nil
+}
+
+// Without other values, it is a literal.
+func literals(db *sql.DB, x int) {
+	db.Exec($"select from t where id = {x:?}")
+	db.Exec($"select from t where a like '100%' and b = '{{}}' and \x25 = '\"' and id = { x + 1 :?}")
+	db.Exec($`select from t where a like '100%' and b = '{{}}' and c = '\' and id = {x:$}`)
+	db.Exec($"select from t where a like '100%' and id = {x:?} and n = {columns}")
+	db.Exec(($"select from t where id = {x:?}"))
+	db.Exec( /* a */ ( /* b */ $"select from t where id = {x:?}" /* c */) /* d */)
+	db.Exec($"select from {columns:s}")
+	db.Exec($"select from {columns}", x)
+	db.Exec($"select from t where id = {x:?}",)
+	db.Exec(
+		$"select from t where id = {x:?}",
+	)
+	db.Exec(
+		$"select from t where id = { x :?} and b = {(x):?} and {"c":s} = 1", // the query
+	)
+}
+
+type DB struct{ log []string }
+
+func (db *DB) Run(ctx context.Context, query string, args ...any) (int, error) { return len(args), nil }
+func (db *DB) Must(sql string, args ...any) *DB                              { return db }
+func at(ctx context.Context, name string = "x", query string = "", args ...any) error { return nil }
+func n(id int) int                                                              { return id }
+func s(id int) string                                                           { return fmt.Sprint(id) }
+func open() *DB                                                                 { return nil }
+func each[T any](query string, args ...any) []T                                 { return nil }
+func rows(query string, args ...any) (int, string, error)                       { return 0, "", nil }
+func failing() error                                                            { return nil }
+
+// What runs something does it in the order of the source.
+func order(ctx context.Context, db *DB, x int) (err error) {
+	db.Run(ctx, $"{n(1):?} {n(2):?}")
+	db.Run(ctx, $"{n(1):?} {s(2):s}")
+	db.Run(ctx, $"{s(1):s} {n(2):?}")
+	open().Must($"{x:?} {n(1):?} {s(2):s} {n(3):?} {s(4):s} {n(5):?}")
+	open().Must($"{n(1):?} {x:d}").Must($"{n(2):?} {s(3):s}")
+	_ = db.Run(ctx, $"{n(1):?} {s(2):s}")? + n(3)
+	if x > 1 && open().Must($"{n(1):?} {s(2):s}") != nil {
+		return nil
+	}
+	_ = () => db.Must($"{n(1):?} {s(2):s}")
+	for db.Must($"{n(1):?} {s(2):s}") != nil {
+	}
+	db.Run(ctx, $"{db.Run(ctx, $"{n(1):?} {s(2):s}")?:?} {s(3):s}")?
+	return nil
+}
+
+// Later.
+func later(ctx context.Context, db *DB, x int, name string) (err error) {
+	go db.Run(ctx, $"{x:?} {name:s} {n(1):?}")
+	go db.Run(ctx, $"{n(1):?} {s(2):s}")
+	defer db.Run(ctx, $"{x:?} {name:s}")
+	defer db.Run(ctx, $"{n(1):?} {s(2):s}")
+	errdefer db.Run(ctx, $"rollback")
+	errdefer db.Run(ctx, $"undo {x:?}")
+	errdefer db.Run(ctx, $"undo {n(1):?} {name:s} {s(2):s}")
+	for x < 3 {
+		errdefer db.Run(ctx, $"undo {n(1):?} {name:s} {x:?}")
+		x++
+	}
+	return failing()
+}
+
+// With names, and with default values.
+func names(ctx context.Context, db *DB, x int) (err error) {
+	at(ctx, query: $"{x:?} {x:?}")
+	at(ctx, query: $"{n(1):?} {s(2):s}")
+	at(query: $"{n(1):$} {s(2):s} {n(3):$}", ctx: context.WithoutCancel(ctx))
+	at(query: ($"{x:$}"), ctx: ctx, name: s(1))
+	defer at(query: $"{n(1):$} {s(2):s}", ctx: ctx, name: s(3))
+	errdefer at(query: $"{n(1):$} {s(2):s}", ctx: ctx, name: s(3))
+	return failing()
+}
+
+// In other expressions.
+func others(db *DB, x int, p *DB) error {
+	_ = each[int]($"select {x:?}")
+	_ = [...]int{1: len(each[string]($"select {x:?} from {s(1):s}"))}
+	_ = p?.Must($"select {x:?} {s(1):s}")
+	_ = p?.Must($"select {n(1):?} {s(2):s}")?.Must($"select {x:?}")
+	a, b := rows($"select {x:?}")?
+	_, _ = a, b
+	_ = match db.Must($"select {n(1):?} {s(2):s}") { nil => 1, _ => 2 }
+	_ = if db.Must($"select {n(1):?} {s(2):s}") == nil { each[int]($"{x:?}") } else { each[int]($"{n(1):?} {s(2):s}") }
+	_ = (y int) => each[int]($"{y:?} {columns}")
+	_ = $"{len(each[int]($"{n(1):?} {s(2):s}"))} {x}"
+	return nil
+}
+
+type counter struct{ n int }
+
+func (c *counter) next() int      { c.n++; return c.n }
+func (c *counter) String() string { return fmt.Sprint("t", c.n) }
+
+enum table { Users, Orders }
+
+// The text is made after all its values are evaluated, which only matters if one of those that
+// are in it has a method for that, or points to something.
+func texts(ctx context.Context, db *DB, c *counter, m map[string]int, t table, name string) (err error) {
+	db.Run(ctx, $"{c.next():?} {c:s}")
+	db.Run(ctx, $"{c:s} {c.next():?} {m:v}")
+	db.Run(ctx, $"{m:v} {name:?} {c.n:?} {len(m):?}")
+	db.Run(ctx, $"{t:s} {name:s} {c.next():?} {name:q}")
+	at(query: $"{c:s} {name:?} {c.n:d}", ctx: ctx, name: s(c.next()))
+	at(query: $"{c:s} {name:?} {c.next():?}", ctx: ctx, name: s(c.next()))
+	at(query: $"{t:s} {name:?}", ctx: ctx, name: s(c.next()))
+	at(query: $"{c:s} {name:?}", ctx: ctx, name: name)
+	defer db.Run(ctx, $"{c.next():?} {c:s} {name:?}")
+	errdefer db.Run(context.WithoutCancel(ctx), $"{c:s} {c.next():?} {t:s} {name:?}")
+	errdefer at(query: $"{c:s} {name:?}", ctx: ctx, name: s(c.next()))
+	return failing()
+}

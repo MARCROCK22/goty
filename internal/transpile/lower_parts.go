@@ -143,6 +143,15 @@ func isParts(p ast.Expr) bool {
 	return false
 }
 
+// partsOf returns the patterns that p has right in it, but for those of a literal that is not
+// a pattern, an error, whose code is that of the source.
+func partsOf(p ast.Expr) []ast.Expr {
+	if _, ok := p.(*ast.CompositeLit); ok && !isParts(p) {
+		return nil
+	}
+	return ast.PatternParts(p)
+}
+
 // isTypeName reports whether e, a type, is a name, perhaps with that of its package and
 // type arguments.
 func isTypeName(e ast.Expr) bool {
@@ -299,7 +308,7 @@ func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)
 			f(lit, args)
 		}
 	}
-	for _, d := range ast.PatternParts(p) {
+	for _, d := range partsOf(p) {
 		l.partTypes(d, f)
 	}
 }

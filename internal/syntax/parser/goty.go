@@ -2016,6 +2016,9 @@ func (p *parser) parseStringValue(lbrace token.Pos) (x ast.Expr) {
 
 // checkFormat checks the format of a value in a string.
 func (p *parser) checkFormat(v *ast.StringValue) {
+	if v.IsArg() {
+		return // the type checker sees whether it is in a query
+	}
 	verb, ok := v.Verb()
 	if !ok {
 		p.error(v.Colon+1, "the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d")
