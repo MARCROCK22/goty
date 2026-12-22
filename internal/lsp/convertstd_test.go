@@ -46,7 +46,7 @@ func TestConvertStd(t *testing.T) {
 	src := filepath.Join(goroot, "src")
 	patterns, want, wantStrings, wantMissing := sampleConverted, 100, 30, 5
 	if os.Getenv("GOTY_CONFORMANCE") == "full" {
-		patterns, want, wantStrings, wantMissing = []string{"std"}, 1800, 1100, 150 // without the files that have keywords of goty as names
+		patterns, want, wantStrings, wantMissing = []string{"std"}, 1800, 1100, 180 // without the files that have keywords of goty as names
 	}
 	files, n, texts, missing := convertPackages(t, src, patterns)
 	t.Logf("%d error checks, %d strings and %d ??= converted in %d files", n, texts, missing, len(files))
