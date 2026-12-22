@@ -66,7 +66,9 @@ func (check *Checker) recordTypeAndValue(x ast.Expr, mode operandMode, typ Type,
 		assert(val != nil)
 		// We check allBasic(typ, IsConstType) here as constant expressions may be
 		// recorded as type parameters.
-		assert(!isValid(typ) || allBasic(typ, IsConstType))
+		// goty: the type can be declared with one that is not valid, as in type P undefined.
+		// A value too large has that type, because it is taken as one of any type.
+		assert(!isValid(typ.Underlying()) || allBasic(typ, IsConstType))
 	}
 	if m := check.Types; m != nil {
 		m[x] = TypeAndValue{mode, typ, val}
