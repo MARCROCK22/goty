@@ -1,0 +1,111 @@
+# Types with the interfaces that they have to implement.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- store/store.gty --
+package store
+
+// A Store gives values by their keys.
+type Store[K comparable, V any] interface {
+	Get(key K) (V, bool)
+	Set(key K, value V)
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+
+	"example.com/m/store"
+)
+
+// A cache is in memory.
+@[implements: store.Store[K, V], fmt.Stringer]
+type cache[K comparable, V any] struct{ values map[K]V }
+
+func newCache[K comparable, V any]() *cache[K, V] { return &cache[K, V]{map[K]V{}} }
+
+func (c *cache[K, V]) Get(key K) (V, bool) {
+	v, ok := c.values[key]
+	return v, ok
+}
+
+func (c *cache[K, V]) Set(key K, value V) { c.values[key] = value }
+func (c cache[_, _]) String() string      { return $"{len(c.values)} values" }
+
+// A handler can fail.
+@[implements: http.Handler]
+type handler func(w http.ResponseWriter, r *http.Request) error
+
+func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := h(w, r); err != nil { http.Error(w, err.Error(), 500) }
+}
+
+type (
+	// It knows its status.
+	@[implements: http.ResponseWriter, http.Flusher]
+	recorder struct {
+		http.ResponseWriter
+		status int
+	}
+
+	@[implements: io.Reader, interface{ Len() int }]
+	text struct{ *strings.Reader }
+)
+
+func (r *recorder) WriteHeader(status int) { r.status = status; r.ResponseWriter.WriteHeader(status) }
+func (r *recorder) Flush()                 { r.ResponseWriter.(http.Flusher).Flush() }
+
+@[json, implements: fmt.Stringer]
+enum level { Low, High }
+
+@[implements: interface{ Area() float64 }]
+enum shape { Circle(r float64), Square(side float64) }
+
+func (s shape) Area() float64 { return match s { shape.Circle(r) => 3 * r * r, shape.Square(a) => a * a } }
+
+@[implements: error, interface{ Temporary() bool }]
+enum failure error {
+	Lost = "lost"
+	Late(by int, cause error) = $"late by {by}: {cause:w}"
+}
+
+func (f failure) Temporary() bool { return f is failure.Late(_, _) }
+
+func main() {
+	var s store.Store[string, int] = newCache[string, int]()
+	s.Set("a", 1)
+	fmt.Println(s.Get("a"))
+	fmt.Println(s)
+
+	h := handler((w, r) => {
+		if r.URL.Path == "/bad" { return errors.New("bad path") }
+		_, err := fmt.Fprintln(w, "ok")
+		return err
+	})
+	for _, path := range []string{"/", "/bad"} {
+		w := httptest.NewRecorder()
+		rec := &recorder{ResponseWriter: w}
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		rec.Flush()
+		fmt.Println(w.Code, rec.status, strings.TrimSpace(w.Body.String()))
+	}
+	var r io.Reader = text{strings.NewReader("read")}
+	b, err := io.ReadAll(r)
+	fmt.Println(string(b), err, level.High, shape.Square(2).Area())
+	fmt.Println(errors.Is(failure.Late(1, failure.Lost), failure.Lost))
+}
+-- want/stdout --
+1 true
+1 values
+200 0 ok
+500 500 bad path
+read <nil> High 4
+true

@@ -1,6 +1,7 @@
 <!-- The notes of the next version. Whoever publishes it completes them and gives the file its name. -->
 Patterns for the parts of slices and structs, enums of errors, values that are arguments of a query
-of SQL, several calls at the same time, and variables that are closed at the end of their block.
+of SQL, several calls at the same time, variables that are closed at the end of their block, and
+types that say which interfaces they implement.
 There is a new keyword, and a query needs a format for its values: see
 [what changes in code for v0.7.0](#what-changes-in-code-for-v070).
 
@@ -14,6 +15,8 @@ There is a new keyword, and a query needs a format for its values: see
   for all of them, and has their results.
 - **`use`** closes a value at the end of its block, such as each turn of a loop, and its error
   is not lost: `use f := os.Open(path)?`.
+- **`@[implements: io.Reader, io.Closer]`** before a type or an enum is an error if it does not
+  implement them.
 
 ## What changes in code for v0.7.0
 

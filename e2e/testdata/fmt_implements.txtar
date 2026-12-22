@@ -1,0 +1,63 @@
+# goty fmt writes the attributes of a type in the line before it.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import ("fmt"; "io")
+
+@[ implements:io.Reader,fmt.Stringer ] type a struct{ io.Reader }
+func (a) String()string { return "a" }
+
+// The doc of b.
+@[implements: io.Reader, // to read
+io.Writer] // both
+type b struct{ io.ReadWriter }
+
+type (
+@[implements:io.Reader] c struct{ io.Reader }
+
+	d int
+@[
+	implements: io.Reader,
+	]
+	longer struct{ io.Reader }
+)
+
+@[json,implements:fmt.Stringer] enum e { A,B }
+-- want/stdout --
+m.gty
+-- after/m.gty --
+package m
+
+import (
+	"fmt"
+	"io"
+)
+
+@[implements: io.Reader, fmt.Stringer]
+type a struct{ io.Reader }
+
+func (a) String() string { return "a" }
+
+// The doc of b.
+@[
+	implements: io.Reader, // to read
+		io.Writer,
+] // both
+type b struct{ io.ReadWriter }
+
+type (
+	@[implements: io.Reader]
+	c struct{ io.Reader }
+
+	d int
+	@[implements: io.Reader]
+	longer struct{ io.Reader }
+)
+
+@[json, implements: fmt.Stringer]
+enum e int { A, B }

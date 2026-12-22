@@ -10,6 +10,7 @@ import (
 )
 
 // A Disk has space for some bytes.
+@[implements: io.Writer]
 type Disk struct{ free int }
 
 func (d *Disk) Write(data []byte) (int, error) {
@@ -21,6 +22,7 @@ func (d *Disk) Write(data []byte) (int, error) {
 }
 
 // A File is on a disk, and writes there when it is closed.
+@[implements: io.WriteCloser]
 type File struct {
 	*bufio.Writer
 	name string

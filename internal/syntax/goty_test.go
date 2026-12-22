@@ -663,6 +663,8 @@ func TestFormatMatch(t *testing.T) {
 		{"match (x) { 1 => { return }; _ => {} }", "match x { 1 => { return }, _ => {} }"},
 		{"match x {\n\t1 => {\n\t\treturn\n\t},\n\t_ => {\n\t},\n}", ""},
 		{"match x {\n\t1   => 1,\n\t100 => 2,\n\tcolorful => T{\n\t\ta: 1,\n\t},\n\t10 => 4,\n\t2  => 5,\n}", ""},
+		// The lines of the source do not count, only those of the output.
+		{"x := match s {\n\tF => 1\n\tb.E[\nint].Bar => 2\n\tFoo => 3\n}", "x := match s {\n\tF            => 1,\n\tb.E[int].Bar => 2,\n\tFoo          => 3,\n}"},
 		{"match (-x) {\n}", "match -x {\n}"},
 		{"match ((*p).a) {}", "match (*p).a {}"},
 		{"match (T{1}) { _ => f() }", ""},

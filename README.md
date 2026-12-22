@@ -234,6 +234,17 @@ goty's own syntax, so far:
 	json.Unmarshal([]byte(`"read|fly"`), &p)  // an error: unknown Perm "fly"
   ```
 
+- **`@[implements: ...]`**, the interfaces that a type has to implement:
+
+  ```go
+	@[implements: http.ResponseWriter, http.Flusher]
+	type recorder struct {
+		http.ResponseWriter
+		status int
+	}
+	// an error: *recorder does not implement http.Flusher (missing method Flush)
+  ```
+
 - **`is`**, to ask whether a value is one variant, with the names of its data where it is:
 
   ```go
@@ -298,7 +309,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [78 small programs](examples/README.md) that show each feature, in
+There are [80 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

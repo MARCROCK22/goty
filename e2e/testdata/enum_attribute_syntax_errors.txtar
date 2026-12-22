@@ -58,10 +58,10 @@ func f() {
 }
 -- match/stderr --
 ^a/a\.gty:4:1: syntax error: all the attributes of an enum must be in one list: @\[a, b\]$
-^b/b\.gty:3:1: syntax error: attributes must come before an enum, or after a field or a variant, on its line$
+^b/b\.gty:3:3: unknown attribute flag: a type can have implements$
 ^c/c\.gty:4:2: syntax error: attributes must come after the variant, on its line$
 ^d/d\.gty:5:17: syntax error: the value of a variant must come before its attributes$
 ^e/e\.gty:5:2: syntax error: enums can only be declared outside functions$
 ^f/f\.gty:5:17: syntax error: all the attributes of a variant must be in one list: @\[a, b\]$
 ^g/g\.gty:3:7: syntax error: missing ',' or \] before newline in a list of attributes$
-^h/h\.gty:4:2: syntax error: attributes must come before an enum, or after a field or a variant, on its line$
+^h/h\.gty:4:2: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line$

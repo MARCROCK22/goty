@@ -208,6 +208,17 @@ suite('goty', () => {
 			['if len(used) > 0 { ', 'use', 'keyword.control.use.gty'],
 			['s.stop(f) }\n\t}\n\t', 'use', 'keyword.control.use.gty'],
 			['use s := (opened("a"))? ', '//', 'punctuation.definition.comment.go'],
+			['@[', 'implements', 'entity.other.attribute-name.gty'],
+			['@[implements: ', 'cache', 'entity.name.type.go'],
+			['@[implements: cache[', 'string', 'storage.type.string.go'],
+			['@[implements: cache[string, []int], ', 'interface', 'keyword.interface.go'],
+			['get(key string) []int }, ', '//', 'punctuation.definition.comment.go'],
+			['get(key string) []int }, // why\n\t', 'titled', 'entity.name.type.go'],
+			['get(key string) []int }, // why\n\ttitled', ']', 'punctuation.definition.attribute.end.gty'],
+			['titled]\n', 'type', 'keyword.type.go'],
+			['titled]\ntype ', 'shelf', 'entity.name.type.go'],
+			['@[implements: error] ', 'type', 'keyword.type.go'],
+			['@[implements: error] type ', 'fault', 'entity.name.type.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

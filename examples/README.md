@@ -96,6 +96,14 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [client](fields/client/main.gty): the structs of
   [another package](fields/client/api/api.gty), also those that only it can make.
 
+## Interfaces that a type has to implement
+
+- [cache](implements/cache/main.gty): two generic stores, one in front of the other.
+- [stream](implements/stream/main.gty): a type around an `http.ResponseWriter` that would lose
+  its `Flush`.
+- [A driver of SQL](sql/orders/fake/fake.gty), with interfaces that `database/sql` looks for
+  when the program runs.
+
 ## Enums
 
 - [levels](enums/levels/main.gty): integers with names.

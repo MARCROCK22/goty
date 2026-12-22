@@ -1,0 +1,96 @@
+// Cache has two stores of values by their keys, one in front of the other. Each one says which
+// interfaces it has to implement, so that a method that is missing is an error in its
+// declaration, and not in what uses it.
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// A Store has values by their keys.
+type Store[K comparable, V any] interface {
+	Get(key K) (V, bool)
+	Set(key K, value V)
+}
+
+// A Memory keeps all the values.
+@[implements: Store[K, V], fmt.Stringer]
+type Memory[K comparable, V any] map[K]V
+
+func (m Memory[K, V]) Get(key K) (V, bool) {
+	fmt.Println("  looking for", key)
+	v, ok := m[key]
+	return v, ok
+}
+
+func (m Memory[K, V]) Set(key K, value V) { m[key] = value }
+func (m Memory[K, V]) String() string     { return $"{len(m)} in memory" }
+
+// A Recent keeps the last values that somebody asked for, and has the rest in another store.
+@[implements: Store[K, V], fmt.Stringer]
+type Recent[K comparable, V any] struct {
+	Store[K, V] @[required]
+	max         int     = 2
+	keys        []K     = nil // the last one goes first
+	values      map[K]V @[required]
+}
+
+func (r *Recent[K, V]) Get(key K) (V, bool) {
+	if v, ok := r.values[key]; ok {
+		r.first(key)
+		return v, true
+	}
+	v, ok := r.Store.Get(key)
+	if ok {
+		r.values[key] = v
+		r.first(key)
+	}
+	return v, ok
+}
+
+func (r *Recent[K, V]) Set(key K, value V) {
+	r.Store.Set(key, value)
+	r.values[key] = value
+	r.first(key)
+}
+
+// first puts key before the others, and forgets the one that no longer fits.
+func (r *Recent[K, V]) first(key K) {
+	r.keys = slices.DeleteFunc(r.keys, (k K) bool => k == key)
+	r.keys = slices.Insert(r.keys, 0, key)
+	if len(r.keys) > r.max {
+		delete(r.values, r.keys[r.max])
+		r.keys = r.keys[:r.max]
+	}
+}
+
+func (r *Recent[K, V]) String() string { return $"{r.keys} in front of {r.Store}" }
+
+func main() {
+	var s Store[string, int] = &Recent[string, int]{
+		Store:  Memory[string, int]{"one": 1, "two": 2, "three": 3},
+		values: map[string]int{},
+	}
+	for _, key := range []string{"one", "one", "two", "one", "three", "two", "four"} {
+		n, ok := s.Get(key)
+		fmt.Println(key, n, ok)
+	}
+	s.Set("four", 4)
+	fmt.Println(s)
+}
+
+// Output:
+//   looking for one
+// one 1 true
+// one 1 true
+//   looking for two
+// two 2 true
+// one 1 true
+//   looking for three
+// three 3 true
+//   looking for two
+// two 2 true
+//   looking for four
+// four 0 false
+// [four two] in front of 4 in memory

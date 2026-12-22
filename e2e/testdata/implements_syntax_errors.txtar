@@ -1,0 +1,49 @@
+# Attributes where there can be none, and lists that are not of types.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+@[implements: error]
+func f() {}
+
+@[implements: error]
+var x int
+
+func g() {
+	@[implements: error]
+	type t int
+}
+
+@[implements: 1 + 2]
+type a int
+
+@[implements: ]
+type b int
+
+@[implements: ~int | string]
+type c int
+
+@[implements: error]
+type (
+	d int
+)
+
+type e int @[implements: error]
+
+type @[implements: error] f int
+-- want/stderr --
+# example.com/m
+./m.gty:3:1: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line
+./m.gty:6:1: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line
+./m.gty:10:2: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line
+./m.gty:14:15: syntax error: expected type, found 1
+./m.gty:17:15: syntax error: expected type, found ']'
+./m.gty:20:15: syntax error: expected type, found '~'
+./m.gty:23:1: syntax error: the attributes of a type in a group must come before it, inside the parentheses
+./m.gty:28:12: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line
+./m.gty:30:6: syntax error: attributes must come before a type or an enum outside functions, or after a field or a variant, on its line

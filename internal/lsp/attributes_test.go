@@ -13,7 +13,7 @@ func TestAttributesAt(t *testing.T) {
 		names string
 	}{
 		{"@[|]\nenum A { B }", onEnum, ""},
-		{"@[|", onEnum, ""},
+		{"@[|", onDecl, ""},
 		{"@[fl|\nenum A { B }", onEnum, ""},
 		{"@[fl|]\nenum A { B }", onEnum, ""},
 		{"@[fl|ag]\nenum A { B }", onEnum, ""},
@@ -61,6 +61,27 @@ func TestAttributesAt(t *testing.T) {
 		{"var s = $\"@[|] {x}\"", onNothing, ""},
 		{"var s = $\"{x} @[|]\"", onNothing, ""},
 		{"enum A { B = f($\"{x}\") @[|] }", onVariant, ""},
+
+		{"@[|]\ntype T int", onType, ""},
+		{"@[im|\ntype T int", onType, ""},
+		{"@[a, |] // b\n\n// c\ntype T int", onType, "a"},
+		{"@[|, implements: J]\ntype T int", onType, "implements"},
+		{"@[implements|: J, K]\ntype T int", onType, "K"}, // K is a type
+		{"@[implements: |]\ntype T int", inImplements, ""},
+		{"@[implements: J|]\ntype T int", inImplements, ""},
+		{"@[implements: J, K[|\ntype T int", onNothing, ""},
+		{"@[implements: J |]\ntype T int", onNothing, ""},
+		{"@[implements: J[K], |]\ntype T int", inImplements, ""},
+		{"@[implements: J[|], K]\ntype T int", onNothing, ""},
+		{"@[json, implements: J[K, V], |]\nenum E { A @[json] }", inImplements, ""},
+		{"@[implements: J[K]]\nenum E { A @[|] }", onVariant, ""},
+		{"@[implements: J\nenum E { A @[|] }", onVariant, ""},
+		{"@[|]\nfunc f() {}", onDecl, ""},
+		{"type (\n\t@[|]\n\tT int\n)", onType, ""},
+		{"type (\n\tA int\n\n\t// b\n\t@[|]\n\tT int\n)", onType, ""},
+		{"type (\n\tA int @[|]\n)", onNothing, ""},
+		{"type (\n\tA struct{ a int @[|] }\n)", onField, ""},
+		{"var (\n\t@[|]\n\tA int\n)", onNothing, ""},
 	} {
 		line, rest, _ := strings.Cut(c.src, "|")
 		src := "package p\n\n" + line
@@ -155,19 +176,19 @@ func TestGoplsAttributes(t *testing.T) {
 	}
 
 	for _, c := range []struct{ old, new, mark, want string }{
-		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag json"},
-		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag json"},
-		{"@[json]\nenum Role", "@[json, ]\nenum Role", "@[json, |]\nenum Role", "flag"},
-		{"enum Shape", "@[]\nenum Shape", "@[|]\nenum Shape", ""},
+		{"@[json]\nenum Role", "@[]\nenum Role", "@[|]\nenum Role", "flag json implements"},
+		{"@[json]\nenum Role", "@[fl\nenum Role", "@[fl|\nenum Role", "flag json implements"},
+		{"@[json]\nenum Role", "@[json, ]\nenum Role", "@[json, |]\nenum Role", "flag implements"},
+		{"enum Shape", "@[]\nenum Shape", "@[|]\nenum Shape", "implements"},
 		{"Editor", "Editor @[]", "Editor @[|]", "json"},
 		{"Editor", "Editor @[j", "Editor @[j|", "json"},
 		{"Empty }", "Empty @[] }", "Empty @[|] }", ""},
-		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag json"},
+		{"func main", "@[\n\nfunc main", "@[|\n\nfunc main", "flag json implements"},
 	} {
 		s.edit(name, c.old, c.new)
 		var got []string
 		for _, label := range s.complete(name, c.mark) {
-			if label == "flag" || label == "json" || label == "required" {
+			if label == "flag" || label == "json" || label == "required" || label == "implements" {
 				got = append(got, label)
 			}
 		}
@@ -190,6 +211,6 @@ func TestGoplsAttributes(t *testing.T) {
 	s.edit(name, "@[flag, json]", "@[json]")
 	s.wait(name, "x.gty:17:Read: variant Read must have a value, as others of Perm do", "x.gty:27:Has: p.Has undefined (type Perm has no field or method Has)")
 	s.edit(name, "@[json]\nenum Perm", "@[flag, jsn]\nenum Perm")
-	s.wait(name, "x.gty:15:jsn: unknown attribute jsn: an enum can have flag, json")
+	s.wait(name, "x.gty:15:jsn: unknown attribute jsn: an enum can have flag, json, implements")
 	s.stop(served)
 }

@@ -945,6 +945,7 @@ type (
 		Assign     token.Pos     // position of '=', if any
 		Type       Expr          // *Ident, *ParenExpr, *SelectorExpr, *StarExpr, or any of the *XxxTypes
 		Comment    *CommentGroup // line comments; or nil
+		Attrs      *Attributes   // goty: those of a type in a group; or nil
 	}
 )
 
@@ -957,7 +958,12 @@ func (s *ImportSpec) Pos() token.Pos {
 	return s.Path.Pos()
 }
 func (s *ValueSpec) Pos() token.Pos { return s.Names[0].Pos() }
-func (s *TypeSpec) Pos() token.Pos  { return s.Name.Pos() }
+func (s *TypeSpec) Pos() token.Pos {
+	if s.Attrs != nil { // goty:
+		return s.Attrs.Pos()
+	}
+	return s.Name.Pos()
+}
 
 func (s *ImportSpec) End() token.Pos {
 	if s.EndPos != 0 {
@@ -1010,7 +1016,8 @@ type (
 		Tok    token.Token   // IMPORT, CONST, TYPE, or VAR
 		Lparen token.Pos     // position of '(', if any
 		Specs  []Spec
-		Rparen token.Pos // position of ')', if any
+		Rparen token.Pos   // position of ')', if any
+		Attrs  *Attributes // goty: those of a type that is not in a group; or nil
 	}
 
 	// A FuncDecl node represents a function declaration.
@@ -1025,8 +1032,13 @@ type (
 
 // Pos and End implementations for declaration nodes.
 
-func (d *BadDecl) Pos() token.Pos  { return d.From }
-func (d *GenDecl) Pos() token.Pos  { return d.TokPos }
+func (d *BadDecl) Pos() token.Pos { return d.From }
+func (d *GenDecl) Pos() token.Pos {
+	if d.Attrs != nil { // goty:
+		return d.Attrs.Pos()
+	}
+	return d.TokPos
+}
 func (d *FuncDecl) Pos() token.Pos { return d.Type.Pos() }
 
 func (d *BadDecl) End() token.Pos { return d.To }

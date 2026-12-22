@@ -85,8 +85,10 @@ func stringLit(e ast.Expr) (string, bool) {
 // enumAttributes checks the attributes of an enum and of its variants.
 func (check *Checker) enumAttributes(enum *Enum) {
 	known := []string{"flag", "json"}
-	list := check.attributes(enum.decl.Attrs, "an enum", known...)
-	unknown := list != nil && slices.ContainsFunc(list.List, func(a *ast.Attribute) bool { return !slices.Contains(known, a.Name.Name) })
+	list := check.attributes(enum.decl.Attrs, "an enum", append(known, "implements")...)
+	unknown := list != nil && slices.ContainsFunc(list.List, func(a *ast.Attribute) bool {
+		return !slices.Contains(known, a.Name.Name) && a.Name.Name != "implements"
+	})
 	for _, name := range known {
 		switch a := list.Get(name); {
 		case a == nil:

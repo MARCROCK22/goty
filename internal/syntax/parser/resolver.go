@@ -493,6 +493,11 @@ func (r *resolver) Visit(node ast.Node) ast.Visitor {
 					r.walkTParams(spec.TypeParams)
 				}
 				ast.Walk(r, spec.Type)
+				for _, attrs := range []*ast.Attributes{n.Attrs, spec.Attrs} { // goty:
+					if attrs != nil {
+						ast.Walk(r, attrs)
+					}
+				}
 			}
 		}
 

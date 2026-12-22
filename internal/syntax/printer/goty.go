@@ -218,17 +218,17 @@ func (p *printer) fieldEnd(f *ast.Field) {
 // attributesStart is the token "@[", for which go/token has no token.
 type attributesStart struct{}
 
-// attributes prints a list of attributes, on one line, unless there are comments in
-// the lines of the list.
+// attributes prints a list of attributes, on one line, unless there are comments in it and it
+// has several lines, or is going to.
 func (p *printer) attributes(list *ast.Attributes) {
 	p.setPos(list.At)
 	p.print(attributesStart{})
-	if p.lineFor(list.At) < p.lineFor(list.Rbrack) && p.hasComment(list.At, list.Rbrack) {
+	if p.hasComment(list.At, list.Rbrack) && (p.lineFor(list.At) < p.lineFor(list.Rbrack) || slices.ContainsFunc(list.List, p.hasLines)) {
 		p.print(indent)
 		for i, a := range list.List {
 			p.linebreak(p.lineFor(a.Pos()), 1, ignore, i == 0) // the field is not aligned with them
-			p.attribute(a)
-			p.print(token.COMMA)
+			p.attribute(a, true)
+			p.comma(a, max(0, len(a.Types)-1))
 		}
 		p.print(unindent, formfeed)
 		p.setPos(list.Rbrack)
@@ -237,27 +237,85 @@ func (p *printer) attributes(list *ast.Attributes) {
 	}
 	for i, a := range list.List {
 		if i > 0 {
-			p.print(token.COMMA, blank)
+			p.comma(list.List[i-1], 0)
+			p.print(blank)
 		}
-		p.attribute(a)
+		p.attribute(a, false)
 	}
 	p.setPos(list.Rbrack)
 	p.print(token.RBRACK)
 }
 
-func (p *printer) attribute(a *ast.Attribute) {
+// attribute prints an attribute. If inLines, its types are on the lines that they are on in the
+// source.
+func (p *printer) attribute(a *ast.Attribute, inLines bool) {
 	p.expr(a.Name)
-	if a.Value != nil {
-		p.setPos(a.Colon)
-		p.print(token.COLON, blank)
-		p.expr(a.Value)
+	if a.Value == nil && a.Types == nil {
+		return
 	}
+	p.setPos(a.Colon)
+	p.print(token.COLON)
+	if a.Value != nil {
+		p.print(blank)
+		p.expr(a.Value)
+		return
+	}
+	line := p.lineFor(a.Colon)
+	ws, last := indent, -1 // the last type that begins a line: see exprList
+	for i, t := range a.Types {
+		if i > 0 {
+			p.comma(a, i-1)
+		}
+		if next := p.lineFor(t.Pos()); inLines && line < next && p.linebreak(next, 0, ws, last+1 < i) > 0 {
+			ws, last = ignore, i
+		} else {
+			p.print(blank)
+		}
+		p.expr(t)
+		line = p.lineFor(t.End())
+	}
+	if ws == ignore {
+		p.print(unindent)
+	}
+}
+
+// comma prints the comma i of a: see [ast.Attribute]. The comments before it stay there.
+func (p *printer) comma(a *ast.Attribute, i int) {
+	if i < len(a.Commas) {
+		p.setPos(a.Commas[i])
+	}
+	p.print(token.COMMA)
+}
+
+// hasLines reports whether a, which is on one line in the source, is going to be on several.
+func (p *printer) hasLines(a *ast.Attribute) bool {
+	return slices.ContainsFunc(a.Types, func(t ast.Expr) bool {
+		found := false
+		ast.Inspect(t, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.InterfaceType, *ast.StructType:
+				found = found || p.hasComment(n.Pos(), n.End())
+			}
+			return !found
+		})
+		return found || p.nodeSize(t, infinity) > infinity
+	})
 }
 
 // hasComment reports whether there is a comment from from to to, which is after what is
 // printed.
 func (p *printer) hasComment(from, to token.Pos) bool {
 	return slices.ContainsFunc(p.comments, func(c *ast.CommentGroup) bool { return from < c.Pos() && c.Pos() < to })
+}
+
+// hasLongComment reports whether there is a comment from from to to that takes the rest of its
+// line, or several ones.
+func (p *printer) hasLongComment(from, to token.Pos) bool {
+	return slices.ContainsFunc(p.comments, func(c *ast.CommentGroup) bool {
+		return from < c.Pos() && c.Pos() < to && slices.ContainsFunc(c.List, func(c *ast.Comment) bool {
+			return strings.HasPrefix(c.Text, "//") || strings.Contains(c.Text, "\n")
+		})
+	})
 }
 
 // depthInParams is the depth of the expressions in a list of several: see exprList.
@@ -400,16 +458,21 @@ func (p *printer) headSize(a *ast.Arm) int {
 	return size
 }
 
-// isOneLine reports whether the arm is printed on one line.
+// isOneLine reports whether the arm is printed on one line. In the source, it can have lines that
+// the format joins, as in p.T[
+// int].V => 1.
 func (p *printer) isOneLine(a *ast.Arm) bool {
 	line := p.lineFor(a.Pos())
-	if p.headSize(a) > 100 || p.lineFor(a.Arrow) != line {
+	if p.headSize(a) > 100 || slices.ContainsFunc(patternsOf(a), func(x ast.Expr) bool { return p.lineFor(x.Pos()) != line }) {
+		return false
+	}
+	if line != p.lineFor(a.Arrow) && p.hasLongComment(a.Pos(), a.Arrow) {
 		return false
 	}
 	if a.Body != nil {
 		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
 	}
-	return p.lineFor(a.X.Pos()) == line && p.fits(a.X)
+	return p.lineFor(a.X.Pos()) == p.lineFor(a.Arrow) && p.fits(a.X)
 }
 
 // arm prints an arm of a match expression. sep is the space before the arrow.
@@ -573,11 +636,16 @@ func (p *printer) hasLineComment(from, to token.Pos) bool {
 	return c != nil && from <= c.Pos() && c.End() <= to && p.lineFor(c.Pos()) == p.lineFor(from)
 }
 
-// hasAttributes reports whether d is an enum with attributes, which come before it as
+// hasAttributes reports whether d is an enum or a type with attributes, which come before it as
 // its documentation.
 func hasAttributes(d ast.Decl) bool {
-	enum, ok := d.(*ast.EnumDecl)
-	return ok && enum.Attrs != nil
+	switch d := d.(type) {
+	case *ast.EnumDecl:
+		return d.Attrs != nil
+	case *ast.GenDecl:
+		return d.Attrs != nil
+	}
+	return false
 }
 
 // variant prints a variant of an enum, without its comments. sep is the space

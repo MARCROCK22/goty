@@ -407,6 +407,10 @@ func (p *parser) expectSemi() (comment *ast.CommentGroup) {
 		}
 		return comment
 	default:
+		if p.isAttributes() { // goty:
+			p.misplacedAttributes(attributesPlace)
+			return nil
+		}
 		p.errorExpected(p.pos, "';'")
 		p.advance(stmtStart)
 		return nil
@@ -599,7 +603,7 @@ func (p *parser) parseTypeName(ident *ast.Ident) ast.Expr {
 	if p.tok == token.PERIOD {
 		// ident is a package name
 		p.next()
-		if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
+		if p.goty && (endsOperand(p.tok) || p.isArrow() || p.beginsDecl()) { // goty:
 			p.errorExpected(p.pos, "'IDENT'")
 			return &ast.SelectorExpr{X: ident, Sel: &ast.Ident{NamePos: p.pos}}
 		}
@@ -2632,7 +2636,9 @@ func (p *parser) parseStmt() (s ast.Stmt) {
 	}
 	switch tok {
 	case token.CONST, token.TYPE, token.VAR:
-		s = &ast.DeclStmt{Decl: p.parseDecl(stmtStart)}
+		d := p.parseDecl(stmtStart)
+		p.checkLocalTypes(d) // goty:
+		s = &ast.DeclStmt{Decl: d}
 	case
 		// tokens that may start an expression
 		token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING, token.FUNC, token.LPAREN, // operands
@@ -2797,8 +2803,19 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, _ token.Token, _ int) ast.
 		defer un(trace(p, "TypeSpec"))
 	}
 
+	var attrs *ast.Attributes
+	if p.isAttributes() { // goty: in a group
+		var before *ast.CommentGroup
+		if attrs, before = p.parseAttributesBefore(); before == nil {
+			doc = p.leadComment
+		}
+		if p.tok != token.IDENT && !p.isBadName() && attrs.Rbrack.IsValid() {
+			p.error(attrs.Pos(), "attributes must come "+attributesPlace)
+			return &ast.TypeSpec{Doc: doc, Attrs: attrs, Name: &ast.Ident{NamePos: p.pos, Name: "_"}, Type: &ast.BadExpr{From: p.pos, To: p.pos}}
+		}
+	}
 	name := p.parseIdent()
-	spec := &ast.TypeSpec{Doc: doc, Name: name}
+	spec := &ast.TypeSpec{Doc: doc, Attrs: attrs, Name: name}
 
 	if p.tok == token.LBRACK {
 		// spec.Name "[" ...
@@ -2963,6 +2980,9 @@ func (p *parser) parseGenDecl(keyword token.Token, f parseSpecFunction) *ast.Gen
 		rparen = p.expect(token.RPAREN)
 		p.expectSemi()
 	} else {
+		if keyword == token.TYPE {
+			p.misplacedAttributes(attributesPlace) // goty:
+		}
 		list = append(list, f(nil, keyword, 0))
 	}
 
@@ -3056,13 +3076,7 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 			return p.parseEnumDecl()
 		}
 		if p.isAttributes() { // goty:
-			if d := p.parseEnumAttributes(); d != nil {
-				return d
-			}
-			if p.tok != token.EOF {
-				return p.parseDecl(sync)
-			}
-			return &ast.BadDecl{From: p.pos, To: p.pos}
+			return p.parseDeclAttributes()
 		}
 		pos := p.pos
 		p.errorExpected(pos, "declaration")

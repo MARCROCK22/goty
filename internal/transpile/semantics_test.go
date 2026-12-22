@@ -292,6 +292,7 @@ type S struct {
 }
 
 // A Ct is a number with a text, which a method changes.
+@[implements: fmt.Stringer, interface{ up(id int) bool }]
 type Ct int
 
 func (c Ct) String() string { return fmt.Sprint("ct", int(c)) }
@@ -399,14 +400,17 @@ func f1(id, v int) (int, error) { return v + 1, f0(id, v) }
 func f2(id, v int) (int, int, error) { return v + 1, v + 2, f0(id, v) }
 
 // Those of a use. A Uc can fail when it closes, and a Uv is a value.
-type Uc struct{ id, v int }
+@[implements: interface{ Close() error }] type Uc struct{ id, v int }
 
 func (u *Uc) Close() error {
 	say("close", u.v)
 	return f0(u.id, u.v)
 }
 
-type Uv struct{ v int }
+type (
+	@[implements: Uq] // what a use needs
+	Uv struct{ v int }
+)
 
 func (u Uv) Close() { say("Close", u.v) }
 
@@ -509,11 +513,15 @@ func bb(id int, v bool) Bb { return Bb(b(id, v)) }
 
 enum L { A, B, C }
 
+@[implements: interface{ Size() int }]
 enum Sh { Ci(r int), Re(w, h int), Em }
 
+@[implements: Or[T], interface{ Or(def T) T }]
 enum Op[T any] { So(v T), No }
 
-@[flag, json]
+type Or[T any] interface{ Or(def T) T }
+
+@[flag, json, implements: fmt.Stringer, interface{ Has(Fl) bool }]
 enum Fl uint8 { X, Y = 8, XY = Fl.X | Fl.Y @[json: "xy"], Z }
 
 func (s Sh) Size() int { return match s { Sh.Ci(r) => r, Sh.Re(w, h) => w * h, Sh.Em => 0, nil => 9 } }
@@ -2455,7 +2463,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			if g.try && g.value == nil && g.IntN(4) == 0 {
 				word = fmt.Sprintf("return %s, nil", g.int(1))
 			}
-			if len(g.label) > 0 && g.IntN(2) == 0 {
+			if len(g.label) > 0 && g.IntN(2) == 0 && !strings.HasPrefix(word, "return") {
 				word += " " + g.label[g.IntN(len(g.label))]
 			}
 			p("if %s { %s }", g.bool(2), word)

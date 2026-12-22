@@ -26,7 +26,7 @@ enum Opt[T any] { Some(v T), None }
 type (
 	L = lv.Level
 	O[T any] = (shapes.Option[T])
-	N int
+	@[implements: fmt.Stringer] N int
 )
 
 func (l *L) Print() { fmt.Println(L.Warn, (lv.Kind).Big, shapes.Opt[int].Some(1), l.name, l.Name) }
@@ -52,7 +52,7 @@ func (N) Send(s string, n int = 1) { dial("a", 1, 2); (dial)("b", 1, 2, 3); (N.D
 		Aliases: []Alias{{"L", "lv", "Level"}, {"O", "shapes", "Option"}, {"S", "shapes", "Shape"}},
 		Uses:    []string{"Kind", "L", "N", "Opt", "S", "l"},
 		Imports: []string{"m/levels", "m/shapes", "m/third"},
-		Funcs:   []string{"dial/3", "dial/4", "Send/1"},
+		Funcs:   []string{"dial/3", "dial/4", "Send/1", AttributesCall},
 		Calls:   []string{"Circle/1", "Do/0", "Do/1", "Println/5", "Some/1", "Y/0", "dial/3", "dial/4", "f/1", "g/0", "x/1"},
 
 		Variants: []string{"ColorRed", "ColorGreen", "isOpt", "OptSome", "OptNone"},

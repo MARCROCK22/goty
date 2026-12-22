@@ -379,6 +379,7 @@ func (check *Checker) plainEnum(named *Named, enum *Enum) {
 	}
 	check.collectMethods(enum.obj)
 	check.enumMethods(named, enum)
+	check.implementations(enum.obj, nil, d.Attrs.Get("implements"))
 
 	if enum.flag {
 		check.later(func() {
@@ -483,6 +484,7 @@ func (check *Checker) dataEnum(named *Named, enum *Enum) {
 		check.collectTypeParams(&named.tparams, d.TypeParams)
 		check.nameTParams(named.tparams)
 	}
+	check.implementations(enum.obj, named.tparams, d.Attrs.Get("implements"))
 	smaps := make([]substMap, len(types))
 	for i, t := range types {
 		smaps[i] = check.copyTParams(t, named.tparams.list())

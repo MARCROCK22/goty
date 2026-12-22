@@ -1,0 +1,85 @@
+// Stream sends an answer in parts through a middleware, whose type is around the
+// http.ResponseWriter that it gets. Such a type loses the methods that the one inside has besides
+// those of the interface, such as Flush, and nothing says it: the parts would come all at the
+// end. With the attribute it is an error: "*recorder does not implement http.Flusher (missing
+// method Flush)".
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+// A recorder knows what a handler answers.
+@[implements: http.ResponseWriter, http.Flusher]
+type recorder struct {
+	http.ResponseWriter
+	status int = http.StatusOK
+	size   int = 0
+}
+
+func (r *recorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *recorder) Write(data []byte) (int, error) {
+	n, err := r.ResponseWriter.Write(data)
+	r.size += n
+	return n, err
+}
+
+func (r *recorder) Flush() { http.NewResponseController(r.ResponseWriter).Flush() }
+
+// logged gives log what each answer was.
+func logged(next http.Handler, log func(line string)) http.Handler {
+	return http.HandlerFunc((w http.ResponseWriter, r *http.Request) => {
+		rec := &recorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r)
+		log($"{r.Method} {r.URL}: {rec.status}, {rec.size} bytes")
+	})
+}
+
+// steps sends a line for each step, and waits until it can go on.
+func steps(goOn <-chan bool) http.HandlerFunc {
+	return (w http.ResponseWriter, r *http.Request) => {
+		f, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "this server cannot send an answer in parts", http.StatusInternalServerError)
+			return
+		}
+		for i := range 3 {
+			fmt.Fprintln(w, "step", i+1)
+			f.Flush()
+			<-goOn
+		}
+	}
+}
+
+func run() error {
+	goOn, lines := make(chan bool), make(chan string, 1)
+	server := httptest.NewServer(logged(steps(goOn), (line string) => { lines <- line }))
+	defer server.Close()
+	res := http.Get(server.URL + "/steps")?
+	use body := res.Body
+	for s := bufio.NewScanner(body); s.Scan(); {
+		fmt.Println("got", s.Text()) // before the next one exists
+		goOn <- true
+	}
+	fmt.Println(<-lines)
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println(err)
+	}
+}
+
+// Output:
+// got step 1
+// got step 2
+// got step 3
+// GET /steps: 200, 21 bytes

@@ -21,8 +21,13 @@ type attributePlace int
 
 const (
 	onNothing attributePlace = iota // where no attribute can be
+	onType
 	onEnum
 	onVariant
+	onDecl // an enum or a type, which is not there yet
+
+	// It is not the place of an attribute, but that of an interface of implements.
+	inImplements
 	onField
 )
 
@@ -33,10 +38,14 @@ type attribute struct {
 	doc   string
 }
 
+const implementsDoc = "The interfaces that the type implements, or a pointer to it: `@[implements: io.Reader, fmt.Stringer]`. It is an error if one of them does not have what it needs. It goes after the other attributes."
+
 var attributes = []attribute{
 	{"required", onField, "The composite literals of the struct must have a value for this field. It is an error in the files of goty; nothing else looks at it, such as `new`, `json.Unmarshal` or the code in .go files."},
 	{"flag", onEnum, "Each variant without a value is a bit, so a value can have several: `Read | Write`. The method `Has` tells if a value has some, and `String` gives the names of all: `Read|Write`."},
 	{"json", onEnum, "In JSON, the values are the names of the variants, and not numbers: the enum has the methods `MarshalText` and `UnmarshalText`. Another name for a variant is an attribute after it: `Admin @[json: \"admin\"]`."},
+	{"implements", onEnum, implementsDoc},
+	{"implements", onType, implementsDoc},
 	{"json", onVariant, "The name of the variant in JSON, if the enum has the attribute `json`: `Admin @[json: \"admin\"]`."},
 }
 
@@ -80,6 +89,10 @@ func (p *proxy) attributeHover(m message) any {
 // attributesOf returns the attributes of n, if it can have some, and what n is.
 func attributesOf(n ast.Node) (*ast.Attributes, attributePlace) {
 	switch n := n.(type) {
+	case *ast.GenDecl:
+		return n.Attrs, onType
+	case *ast.TypeSpec:
+		return n.Attrs, onType
 	case *ast.EnumDecl:
 		return n.Attrs, onEnum
 	case *ast.Variant:
@@ -103,10 +116,11 @@ func (p *proxy) attributeCompletions(m message) []any {
 		start--
 	}
 	list := attributesAt(src.Src, start, end)
-	if list.place == onNothing {
+	if list.place == onNothing || list.place == inImplements {
 		return nil
 	}
-	name := "name" // for the one in JSON
+	name := "name"   // for the one in JSON
+	hasData := false // whether it is of an enum with data
 	for _, decl := range src.AST.Decls {
 		enum, ok := decl.(*ast.EnumDecl)
 		if !ok {
@@ -120,15 +134,15 @@ func (p *proxy) attributeCompletions(m message) []any {
 				name = string(unicode.ToLower(r)) + v.Name.Name[n:]
 			}
 		}
-		if here && enum.HasData() { // which cannot have any of those that there are
-			return nil
-		}
+		hasData = hasData || here && enum.HasData()
 	}
 	enc := p.encoding()
 	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
 	var items []any
 	for i, a := range attributes {
-		if a.place != list.place || slices.Contains(list.names, a.name) {
+		types := a.name == "implements"
+		if a.place != list.place && !(list.place == onDecl && a.place == onEnum) || // a type has nothing else
+			slices.Contains(list.names, a.name) || types && !list.last || hasData && !types {
 			continue
 		}
 		item := map[string]any{
@@ -144,9 +158,45 @@ func (p *proxy) attributeCompletions(m message) []any {
 			item["insertTextFormat"] = 2
 			item["textEdit"] = textEdit{Range: cursor, NewText: a.name + `: "${1:` + name + `}"`}
 		}
+		if types && !list.hasValue {
+			item["textEdit"] = textEdit{Range: cursor, NewText: a.name + ": "}
+		}
 		items = append(items, item)
 	}
 	return items
+}
+
+// wantsInterface reports whether the position of a completion request is that of an interface
+// of an attribute implements, or of its package.
+func (p *proxy) wantsInterface(m message) bool {
+	d, src, at := p.sourceAt(m.Params)
+	if d == nil {
+		return false
+	}
+	end := src.File.Offset(at)
+	start := end
+	for start > 0 && (isNameByte(src.Src[start-1]) || src.Src[start-1] == '.') {
+		start--
+	}
+	return attributesAt(src.Src, start, end).place == inImplements
+}
+
+// canBeInterface reports whether item, a completion, can be an interface that a type implements,
+// or have one after it.
+func canBeInterface(item map[string]any) bool {
+	label, _ := item["label"].(string)
+	switch fmt.Sprint(item["kind"]) {
+	case "7": // a type of a package that the file does not import, for which gopls does not say more
+		detail, _ := item["detail"].(string)
+		return strings.HasPrefix(detail, "type (from ")
+	case "8": // an interface
+		return label != "comparable"
+	case "9": // a package
+		return true
+	case "14": // a keyword
+		return label == "interface"
+	}
+	return false
 }
 
 // An attributeList is a list of attributes where somebody writes the name of one.
@@ -154,12 +204,13 @@ type attributeList struct {
 	place    attributePlace
 	at       int      // offset of the list
 	names    []string // of the other attributes
+	last     bool     // whether none of them is after it
 	hasValue bool     // whether the attribute has one already
 }
 
 // attributesAt returns the list of attributes of src that can have the name of one at
 // start, where the name that there is now, if any, ends at end. Its place is onNothing
-// if there is no such list. It only needs the tokens, because the tree of a list that
+// if there is no such list, and inImplements if what goes there is an interface. It only needs the tokens, because the tree of a list that
 // somebody is writing is not reliable.
 func attributesAt(src []byte, start, end int) attributeList {
 	const begin = token.Token(-1) // what prev is after @[
@@ -168,7 +219,9 @@ func attributesAt(src []byte, start, end int) attributeList {
 		other = iota
 		ofStruct
 		ofEnum
+		ofTypes // the parentheses of a declaration of several types
 		ofAttributes
+		ofInterfaces // the brackets of attributes, after "implements:"
 	)
 	type bracket struct {
 		kind int
@@ -189,6 +242,9 @@ func attributesAt(src []byte, start, end int) attributeList {
 		pos, tok, lit := s.Scan()
 		offset := file.Offset(pos)
 		if tok == token.EOF || offset >= start {
+			if top() == ofInterfaces && (prev == token.COMMA || prev == token.COLON) {
+				return attributeList{place: inImplements}
+			}
 			if top() != ofAttributes || prev != token.COMMA && prev != begin {
 				return attributeList{}
 			}
@@ -198,6 +254,7 @@ func attributesAt(src []byte, start, end int) attributeList {
 				_, tok, lit = s.Scan()
 			}
 			list.hasValue = tok == token.COLON
+			list.last = true
 			for depth := 0; ; _, tok, lit = s.Scan() {
 				switch tok {
 				case token.COMMENT:
@@ -209,12 +266,26 @@ func attributesAt(src []byte, start, end int) attributeList {
 				case token.IDENT:
 					if depth == 0 && (prev == token.COMMA || prev == begin) {
 						list.names = append(list.names, lit)
+						list.last = false
 					}
 				}
-				if depth < 0 || tok == token.SEMICOLON || tok == token.LBRACE || tok == token.RBRACE || tok == token.EOF {
-					return list
+				if depth >= 0 && tok != token.SEMICOLON && tok != token.LBRACE && tok != token.RBRACE && tok != token.EOF {
+					prev = tok
+					continue
 				}
-				prev = tok
+				if list.place == onDecl && (depth < 0 || tok == token.SEMICOLON) {
+					_, tok, lit = s.Scan()
+					for tok == token.COMMENT || tok == token.SEMICOLON && lit == "\n" {
+						_, tok, lit = s.Scan()
+					}
+					switch {
+					case tok == token.TYPE:
+						list.place = onType
+					case lit == "enum":
+						list.place = onEnum
+					}
+				}
+				return list
 			}
 		}
 		if end < offset+len(lit) || end == offset+len(lit) && strings.HasPrefix(lit, "//") {
@@ -239,8 +310,10 @@ func attributesAt(src []byte, start, end int) attributeList {
 				b.list.place = onField
 			case top() == ofEnum && after:
 				b.list.place = onVariant
+			case top() == ofTypes && (prev == token.LPAREN || prev == token.SEMICOLON):
+				b.list.place = onType
 			case len(open) == 0 && prev == token.SEMICOLON:
-				b.list.place = onEnum
+				b.list.place = onDecl
 			}
 			open = append(open, b)
 			prev = begin
@@ -250,15 +323,25 @@ func attributesAt(src []byte, start, end int) attributeList {
 				list := &open[len(open)-1].list
 				list.names = append(list.names, lit)
 			}
+		case token.COLON:
+			if top() == ofAttributes {
+				if b := &open[len(open)-1]; len(b.list.names) > 0 && b.list.names[len(b.list.names)-1] == "implements" {
+					b.kind = ofInterfaces
+				}
+			}
 		case token.SEMICOLON:
 			if len(open) == 0 {
 				inEnum = false
 			}
-			for top() == ofAttributes { // one that does not end
+			for top() == ofAttributes || top() == ofInterfaces { // one that does not end
 				open = open[:len(open)-1]
 			}
 		case token.LPAREN, token.LBRACK:
-			open = append(open, bracket{kind: other})
+			b := bracket{kind: other}
+			if tok == token.LPAREN && prev == token.TYPE && len(open) == 0 {
+				b.kind = ofTypes
+			}
+			open = append(open, b)
 		case token.LBRACE:
 			b := bracket{kind: other}
 			switch {

@@ -165,3 +165,19 @@ func closing(paths []string, used []string) error {
 	use s := (opened("a"))? // its Close
 	return nil
 }
+
+type cache[K comparable, V any] interface{ get(key K) V }
+
+type titled interface{ String() string }
+
+// A shelf has books.
+@[implements: cache[string, []int], interface{ get(key string) []int }, // why
+	titled]
+type shelf struct{ books map[string][]int @[required] }
+
+func (s shelf) get(key string) []int { return s.books[key] }
+func (s shelf) String() string       { return "shelf" }
+
+@[implements: error] type fault struct{}
+
+func (fault) Error() string { return "fault" }

@@ -54,6 +54,8 @@ func NewInfo() *types.Info {
 		Asserts:      make(map[*ast.AssertStmt]*types.Var),
 		Closings:     make(map[*ast.UseStmt]*types.Closing),
 		Converted:    make(map[*ast.Ident]bool),
+
+		Implementations: make(map[ast.Expr]types.Type),
 	}
 }
 

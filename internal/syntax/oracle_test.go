@@ -203,6 +203,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 			fields-- // the last one: Names, OnError, Goty
 		case "Field":
 			fields -= 2 // Default and Attrs
+		case "GenDecl", "TypeSpec":
+			fields-- // Attrs
 		}
 		if fields != b.NumField() {
 			return fmt.Errorf(": %s has %d fields, want %d", typeName(a.Type()), fields, b.NumField())
@@ -306,6 +308,9 @@ func FuzzParserMatchesGoParser(f *testing.F) {
 		"package p\n\nfunc f() { x.f(\n\tlong: 1,\n\tb: 2, // c\n); go f(a:1,b :2); f(a: ); f(a: , b); f(: 1, a: b: c, a.b: 1); switch { case f(a: 1): } }\n",
 		"package p\n\nenum E error { A(a, b T) = $\"{a} {b:w}\", B = \"b\" + c // d\n\tC(x int) = (x) }\n\nvar x = match err { E.A(a, _) => 1; E.B, p.E.C => 2 }\n",
 		"package p\n\nvar x = db.Query($`a = {x:?} {f(1,2)? \"a\":$}\n{y\n:?} {$\"{z :$}\"} $1 ?`, a :$\"{ x:?}\") // b\n",
+		"package p\n\nfunc f() error { use f := open(a)? // a\n\tfor { use /* b */ g := T{f}; use (x) := 1; use a.b := c }; l: use h := h(); use\n\ti := 1; use f, g := 1, 2; use = 1 }\n",
+		"package p\n\n@[implements: I[K, V], p.J, // a\n\tinterface{ F() }] type T[K, V any] struct { a int @[required, b: 1] // b\n}\n\ntype ( // c\n\t@[implements: I,\n]\n\n\tU = int; @[a] V T )\n\n@[flag, implements: I] enum E { A @[json: \"a\"], B }\n",
+		"package p\n\n@[\n\ta, // a\n\timplements: I\n\t\tJ\n]\ntype T int\n\n@[implements: ] type U int\n@[implements: I, 1 + 2, []I, a: b]\n// b\ntype V int\n@[implements: I] func f() { @[implements: I] type W int }\n@[a",
 		"package p\n\nfunc f() { a, b := go (g(1), /* a */ h()? \"b\", // c\n\t)? \"d\"; go(g(), h()); go (g)(1, 2); x := 1 + go(\n\tg(), func() { go (h(), g())? }()).y[1] ?? 2; go (g()); return go (), go (g(),) }\n",
 	} {
 		f.Add([]byte(seed))

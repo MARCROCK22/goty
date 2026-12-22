@@ -38,6 +38,8 @@ type pending struct {
 	completions []any
 	// added are the names of the package that only the translations have.
 	added []string
+	// interfaces tells that only an interface can be where the completions go.
+	interfaces bool
 	// completion is where the completions go, in a .gty file.
 	completion *completionPlace
 	// enum is the enum that a rename is about, once gopls answers, if any.
@@ -86,6 +88,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		q.hover = p.enumHover(m)
 	case "textDocument/completion":
 		q.completions = slices.Concat(p.patternCompletions(m), p.messageCompletions(m), p.attributeCompletions(m), p.keywordCompletions(m))
+		q.interfaces = p.wantsInterface(m)
 	case "textDocument/signatureHelp":
 		if answer := p.variantSignature(m); answer != nil {
 			return nil, answer, false
@@ -384,7 +387,8 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 			if label != old && labels[label] {
 				continue // what it names has that name in the translation too
 			}
-			if q.completion != nil && q.completion.hides(old, fmt.Sprint(object(item)["kind"])) {
+			if q.completion != nil && q.completion.hides(old, fmt.Sprint(object(item)["kind"])) ||
+				q.interfaces && !canBeInterface(object(item)) {
 				continue
 			}
 			name, _, _ := strings.Cut(label, "(")
