@@ -157,10 +157,10 @@ func (t *translation) inString(pos position, enc encoding) (inText, inValue bool
 
 // missingValue returns where the translation has the value to write at the offset
 // off of the source, if it is between the braces of a string that have nothing, after
-// the name of an argument, at the end of a call that uses default values, or where an
-// attribute can have another interface.
+// the name of an argument, at the end of a call that uses default values, where an
+// attribute can have another interface, or after "is".
 func (t *translation) missingValue(off int) (out int, ok bool) {
-	if t.file == nil || off == 0 || off >= len(t.src) || !strings.ContainsRune("{:,", rune(t.src[off-1])) && !strings.ContainsRune("),", rune(t.src[off])) {
+	if t.file == nil || off == 0 || off >= len(t.src) || !strings.ContainsRune("{:, ", rune(t.src[off-1])) && !strings.ContainsRune("),", rune(t.src[off])) {
 		return 0, false
 	}
 	at := t.file.File.Pos(off)
@@ -172,6 +172,10 @@ func (t *translation) missingValue(off int) (out int, ok bool) {
 			ok = ok || n.Rparen == at || n.Names != nil && slices.ContainsFunc(n.Args, func(arg ast.Expr) bool { return arg.Pos() == at && arg.End() == at })
 		case *ast.Attributes:
 			ok = ok || slices.ContainsFunc(n.List, func(a *ast.Attribute) bool { return a.Colon+1 == at || slices.Contains(a.Commas, at-1) })
+		case *ast.IsExpr:
+			if p, isBad := n.Pattern.(*ast.BadExpr); isBad && p.Pos() == p.End() && n.Is+token.Pos(len("is")) < at && at <= p.Pos() {
+				ok, off = true, t.file.File.Offset(p.Pos()) // there can be more blanks before what comes next
+			}
 		}
 		return !ok
 	})

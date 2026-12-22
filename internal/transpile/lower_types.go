@@ -148,7 +148,12 @@ func (m *matcher) typeVar() *ast.Ident {
 
 // typeOf returns the code for the type of p, a pattern that takes the values of a type.
 func (m *matcher) typeOf(p ast.Expr) code {
-	return m.l.expr(asVar(p).Type)
+	t := asVar(p).Type
+	c := m.l.expr(t)
+	if _, isBad := t.(*ast.BadExpr); isBad { // gopls would offer methods, and not types, after "v.("
+		c = slices.Concat(gen("(", m.l.offset(t.Pos())), c, gen(")", m.l.offset(t.End())))
+	}
+	return c
 }
 
 // typeIf writes the header of an if statement up to the condition that the value has the
