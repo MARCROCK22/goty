@@ -48,6 +48,7 @@ func see(...any) {}
 		{"a comment after it", "if| x == nil {\n\tx = get()\n} // c", "x ??= get() // c"},
 		{"a comment in the value", "if| x == nil {\n\tx = get( /* c */ )\n}", "x ??= get( /* c */ )"},
 		{"a value in lines with others", "if| x == nil {\n\tx = &T{\n\t\ts: `a\n\tb`,\n\t\t/* c\n\t\td */\n\t\tp: get(),\n\t}\n}", "x ??= &T{\n\ts: `a\n\tb`,\n\t/* c\n\t\td */\n\tp: get(),\n}"},
+		{"a value with a text between three quotes", "if| x == nil {\n\t\tx = &T{\n\t\t\ts: \"\"\"\n\t\t\t\ta\n\n\t\t\t\t\tb\"\"\",\n\t\t}\n\t}", "x ??= &T{\n\t\ts: \"\"\"\n\t\t\ta\n\n\t\t\t\tb\"\"\",\n\t}"},
 		{"an index that nothing changes", `if| x.list[i+1] == nil { x.list[i+1] = get() }`, `x.list[i+1] ??= get()`},
 		{"a field of a struct as the key", `v := *x; if| _, ok := x.m[v.s]; !ok { x.m[v.s] = number() }`, `v := *x; x.m[v.s] ??= number()`},
 		{"an index that changes, and a value that does not change it", `if| x.list[last] == nil { x.list[last] = &T{} }`, `x.list[last] ??= &T{}`},

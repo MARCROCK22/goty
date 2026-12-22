@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"cmp"
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/types"
@@ -128,21 +130,34 @@ func convertMissingCheck(c *missingCheck, src *transpile.Source, t *transpile.Ty
 }
 
 // dedent returns the edits that take a tab from the beginning of the lines of e, but for the first
-// one, which leaves a block: those that begin in a string or in a comment stay as they are.
+// one, which leaves a block: those that begin in a string or in a comment stay as they are, but for
+// those between """, whose indentation is not in the text.
 func dedent(src *transpile.Source, e ast.Expr) []offsetEdit {
 	var fixed []ast.Node
+	var edits []offsetEdit
 	ast.Inspect(e, func(n ast.Node) bool {
-		switch n.(type) {
-		case *ast.BasicLit, *ast.StringExpr:
-			fixed = append(fixed, n)
-			return false
+		var block *ast.Block
+		switch n := n.(type) {
+		case *ast.BasicLit:
+			block = n.Block
+		case *ast.StringExpr:
+			block = n.Block
+		default:
+			return true
 		}
-		return true
+		if block != nil && strings.HasPrefix(block.Indent, "\t") { // which is not in the text
+			for _, line := range block.Lines {
+				if at := src.File.Offset(n.Pos()) + line.Start; src.Src[at] == '\t' {
+					edits = append(edits, offsetEdit{at, at + 1, ""})
+				}
+			}
+		}
+		fixed = append(fixed, n)
+		return false
 	})
 	for _, c := range src.AST.Comments {
 		fixed = append(fixed, c)
 	}
-	var edits []offsetEdit
 	text := src.Src[src.File.Offset(e.Pos()):src.File.Offset(e.End())]
 	for i := range text {
 		at := e.Pos() + token.Pos(i)
@@ -150,6 +165,7 @@ func dedent(src *transpile.Source, e ast.Expr) []offsetEdit {
 			edits = append(edits, offsetEdit{src.File.Offset(at), src.File.Offset(at) + 1, ""})
 		}
 	}
+	slices.SortFunc(edits, func(a, b offsetEdit) int { return cmp.Compare(a.start, b.start) })
 	return edits
 }
 
