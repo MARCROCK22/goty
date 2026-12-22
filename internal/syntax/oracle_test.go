@@ -199,8 +199,8 @@ func equalTrees(a, b reflect.Value, seen map[[2]uintptr]bool) error {
 		}
 		fields := a.NumField()
 		switch typeName(a.Type()) {
-		case "AssignStmt", "CallExpr", "DeferStmt", "File":
-			fields-- // the last one: Coalesce, Names, OnError, Goty
+		case "AssignStmt", "BasicLit", "CallExpr", "DeferStmt", "File":
+			fields-- // the last one: Coalesce, Block, Names, OnError, Goty
 		case "Field":
 			fields -= 2 // Default and Attrs
 		case "GenDecl", "TypeSpec":
