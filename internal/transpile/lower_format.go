@@ -33,8 +33,9 @@ import (
 // The string is the last argument of the call, and the only one that the function
 // takes for its text. Those calls are not so in an Editor translation, which keeps
 // the calls of the source, nor in the call of a go or defer statement: that one puts
-// the values in the string when the statement runs, and prints it later. There, the
-// format of a function that takes one is "%s", and the string comes after it:
+// the values in the string when the statement runs, and prints it later. Nor are those
+// with named arguments in another order, which run in that order. There, the format of
+// a function that takes one is "%s", and the string comes after it:
 //
 //	defer t.Logf("%s", fmt.Sprintf("got %v", x))
 //
@@ -112,7 +113,15 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 		return
 	}
 	call, ok := stack[i].(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 || ast.Unparen(call.Args[len(call.Args)-1]) != s || call.Ellipsis.IsValid() {
+	if !ok || len(call.Args) == 0 || call.Ellipsis.IsValid() {
+		return
+	}
+	last, reordered := call.Args[len(call.Args)-1], l.isReordered(call)
+	if reordered { // no function of formatFuncs has default values
+		args := l.types.Info.Arguments[call]
+		last = call.Args[args[len(args)-1].Index]
+	}
+	if ast.Unparen(last) != s {
 		return
 	}
 	suspended := false
@@ -129,7 +138,7 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 		return
 	}
 	switch {
-	case !suspended && l.mode != Editor && (l.mode != reference || wraps(s) && (f.pkg.Path() == "errors" || f.takes)):
+	case !suspended && !reordered && l.mode != Editor && (l.mode != reference || wraps(s) && (f.pkg.Path() == "errors" || f.takes)):
 	case f.takes && (l.mode != Editor || l.Err == nil):
 		f.text = true
 	default:
@@ -150,6 +159,16 @@ func isParen(n ast.Node) bool {
 // wraps reports whether s has a value with the format w.
 func wraps(s *ast.StringExpr) bool {
 	return slices.ContainsFunc(s.Values, func(v *ast.StringValue) bool { return v.Format == "w" })
+}
+
+// textFormat returns the code for the format before the argument arg of call, and the
+// comma, if arg is the text of a function that takes a format and formatCall does not
+// write the call.
+func (l *lowerer) textFormat(call *ast.CallExpr, arg ast.Expr) code {
+	if f := l.formats[call]; !f.text || ast.Unparen(arg) != f.str {
+		return nil
+	}
+	return gen(`"%s", `, l.offset(arg.Pos()))
 }
 
 // formatFuncOf returns what call calls, if it is one of formatFuncs.

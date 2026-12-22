@@ -73,8 +73,9 @@ func newLSPClient(t *testing.T, r io.Reader, w io.Writer) *lspClient {
 					ch <- m
 				}
 			case m.isRequest():
-				// Accept whatever the server asks.
-				c.s.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
+				// Accept whatever the server asks, and keep reading: the server can be
+				// waiting for that to read what the test writes.
+				go c.s.writeJSON(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 			default:
 				if m.Method == "window/logMessage" {
 					var log struct {

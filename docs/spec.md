@@ -2680,7 +2680,10 @@ and `Panicf`, also of a `*log.Logger`; and `Errorf`, `Fatalf`, `Logf` and `Skipf
 It is not so in a `go` or `defer` statement, which puts the values in the string when it
 runs, and prints it later: `defer fmt.Println($"{n}")` is
 `defer fmt.Println(fmt.Sprintf("%v", n))`, and `defer t.Logf($"{n}")` is
-`defer t.Logf("%s", fmt.Sprintf("%v", n))`; `errdefer` too. Nor with a method of a type
+`defer t.Logf("%s", fmt.Sprintf("%v", n))`; `errdefer` too. A call with
+[named arguments](#names-of-arguments) in another order, which run in that order, has that
+`"%s"` as well: `fmt.Fprintf(format: $"{n}", w: w)` is
+`fmt.Fprintf(w, "%s", fmt.Sprintf("%v", n))`. Nor is it so with a method of a type
 that has a `*log.Logger` inside and its own method with the other name, nor with `Error`,
 `Log` and the like of package `testing`, which add a line break. With a dot import of
 `fmt`, `Println($"{n}")` is `Printf("%v\n", n)`, but `fmt.Printf("%v\n", n)` where `Printf`
@@ -2742,7 +2745,9 @@ they format have the same action, which calls the one that does it with a string
 They write the same, with one exception: in a test, if the last value ends in a line break,
 there is an empty line after it. `%w` becomes `{err:w}` only in a call of `fmt.Errorf`, and
 without flags. There is no action in a `defer` or `go` statement, where the values would get
-their format before the call. It changes the imports if they have to.
+their format before the call. Nor for a `fmt.Sprintf` that is the format of another call, as
+in `fmt.Printf(fmt.Sprintf("%s\n", s))`, where a `%` in `s` is of a verb: it would not be one
+in `fmt.Printf($"{s}\n")`. It changes the imports if they have to.
 
 The editor can do it with all the calls of a `.gty` file when it saves it, as VS Code does:
 goty-lsp has an action of the kind `source.convertToString` for that. It converts the calls

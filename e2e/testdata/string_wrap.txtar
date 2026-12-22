@@ -47,6 +47,7 @@ func main() {
 	sure := "100%"
 	fmt.Printf($"{sure} sure\n")
 	log.Printf($"{sure:q} logged")
+	fmt.Fprintf(format: $"{sure} named\n", w: os.Stdout)
 	defer fmt.Printf($"{sure} at the end\n")
 }
 -- want/stdout --
@@ -61,4 +62,5 @@ true
 wrapped: open: invalid argument, true
 100% sure
 "100%" logged
+100% named
 100% at the end

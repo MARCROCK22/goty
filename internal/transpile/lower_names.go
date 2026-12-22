@@ -228,7 +228,7 @@ func (l *lowerer) argsInOrder(call *ast.CallExpr, values []code) code {
 		if arg.Default != nil {
 			return gen(l.defaultValue(arg.Default, call.Rparen), l.offset(call.Rparen))
 		}
-		return values[1+arg.Index]
+		return append(l.textFormat(call, call.Args[arg.Index]), values[1+arg.Index]...)
 	}
 	if l.mode == Build || l.mode == reference {
 		for _, arg := range args {

@@ -39,9 +39,10 @@ import (
 // A formatCall is a call that could have a string with values inside in the place
 // of its format.
 type formatCall struct {
-	call *ast.CallExpr
-	fun  *ast.SelectorExpr // its function
-	file *ast.File
+	call  *ast.CallExpr
+	fun   *ast.SelectorExpr // its function
+	file  *ast.File
+	outer *ast.CallExpr // the call that has it as an argument, or nil
 }
 
 // formatFuncs are the names of the functions and methods with a format that have
@@ -101,8 +102,11 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 	for around > 0 && isParen(stack[around]) {
 		around--
 	}
+	var outer *ast.CallExpr
 	if around >= 0 {
-		switch stack[around].(type) {
+		switch s := stack[around].(type) {
+		case *ast.CallExpr:
+			outer = s
 		case *ast.GoStmt, *ast.DeferStmt:
 			return nil // the values would get their format before
 		case *ast.ExprStmt:
@@ -111,7 +115,7 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 			}
 		}
 	}
-	return &formatCall{call, fun, file}
+	return &formatCall{call, fun, file, outer}
 }
 
 func isParen(n ast.Node) bool {
@@ -203,6 +207,10 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 		return nil
 	}
 
+	if inFmt && name == "Sprint" && c.isFormat(t) {
+		return nil
+	}
+
 	first := f.Signature().Params().Len() - 2 // the format
 	if first < 0 || len(c.call.Args) < first+1 {
 		return nil
@@ -243,6 +251,37 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 	}
 	sel := offsetEdit{file.Offset(c.fun.Sel.Pos()), file.Offset(c.fun.Sel.End()), name}
 	return []offsetEdit{sel, {from, to, text}}
+}
+
+// isFormat reports whether the call is the format of another one that has no values,
+// as in fmt.Printf(fmt.Sprintf("%s\n", s)). A % in what it makes is of a verb there, and
+// it would not be in a string with values.
+func (c *formatCall) isFormat(t *transpile.Types) bool {
+	if c.outer == nil {
+		return false
+	}
+	args := len(c.outer.Args)
+	var name *ast.Ident
+	switch fun := ast.Unparen(c.outer.Fun).(type) {
+	case *ast.Ident:
+		name = fun
+	case *ast.SelectorExpr:
+		name = fun.Sel
+		if sel := t.Info.Selections[fun]; sel != nil && sel.Kind() == types.MethodExpr {
+			args-- // the receiver
+		}
+	default:
+		return false
+	}
+	f, ok := t.Info.Uses[name].(*types.Func)
+	if !ok || f.Pkg() == nil || !formatFuncs[f.Name()] {
+		return false
+	}
+	switch f.Pkg().Path() {
+	case "fmt", "log", "testing":
+		return args == f.Signature().Params().Len()-1
+	}
+	return false
 }
 
 // callEdit returns the edit that puts text in the place of the call, a string with

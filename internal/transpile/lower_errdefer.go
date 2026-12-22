@@ -370,9 +370,7 @@ func (l *lowerer) withOperands(call *ast.CallExpr, values []code) code {
 	c, pos := values[0], call.Fun.End()
 	for i, e := range call.Args {
 		c = append(c, l.source(pos, e.Pos())...)
-		if f := l.formats[call]; f.text && i == len(call.Args)-1 {
-			c = append(c, gen(`"%s", `, l.offset(e.Pos()))...)
-		}
+		c = append(c, l.textFormat(call, e)...)
 		c = append(c, values[1+i]...)
 		pos = e.End()
 	}

@@ -49,6 +49,20 @@ func withErrdefer(name string) (err error) {
 	return nil
 }
 
+// The arguments in another order run in that order, and the string is the text too.
+func reordered(w func() io.Writer, name string) (err error) {
+	fmt.Fprintf(format: $"{name}", w: io.Discard)
+	fmt.Fprintf(format: ($"{len(name)}"), w: w())
+	_ = fmt.Appendf(
+		format: $"{name}", // the text
+		b: nil,
+	)
+	defer fmt.Fprintf(format: $"{name}", w: io.Discard)
+	errdefer fmt.Fprintf(format: $"{name}: {err}", w: w())
+	fmt.Fprintf(format: "100%%", w: io.Discard)
+	return fmt.Errorf(format: $"{name}: {err:w}")
+}
+
 // Another value after the string, or a value of a function, is not of those.
 func others(name string) {
 	printf := fmt.Printf

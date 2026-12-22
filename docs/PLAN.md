@@ -1067,4 +1067,6 @@ desc := match v {
   `fmt.Errorf($"...")` into `errors.New($"...")`, `fmt.Printf($"...\n")` into
   `fmt.Println($"...")` (milestone 38). In a `go`, `defer` or `errdefer` statement the format
   is `"%s"`, and the string gets its values there. So does the editor, as `go vet` would see a
-  format that is not a constant, and a `%` in a value is no longer a verb.
+  format that is not a constant, and a `%` in a value is no longer a verb. The review found
+  that saving `fmt.Printf(fmt.Sprintf("%s\n", s))` changed what it prints, so that `Sprintf`
+  stays, and that the calls with named arguments in another order did not have the `"%s"`.

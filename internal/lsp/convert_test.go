@@ -121,13 +121,14 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		return nil, nil, f.Err
 	}
 	info := &types.Info{
-		Types:     make(map[ast.Expr]types.TypeAndValue),
-		Defs:      make(map[*ast.Ident]types.Object),
-		Uses:      make(map[*ast.Ident]types.Object),
-		Implicits: make(map[ast.Node]types.Object),
-		Scopes:    make(map[ast.Node]*types.Scope),
-		Lambdas:   make(map[*ast.LambdaExpr]*types.Signature),
-		Matches:   make(map[*ast.MatchExpr]bool),
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Implicits:  make(map[ast.Node]types.Object),
+		Scopes:     make(map[ast.Node]*types.Scope),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Lambdas:    make(map[*ast.LambdaExpr]*types.Signature),
+		Matches:    make(map[*ast.MatchExpr]bool),
 	}
 	var errs []error
 	conf := types.Config{Importer: stubs{fset, map[string]*types.Package{}}, Error: func(err error) { errs = append(errs, err) }}
@@ -531,6 +532,15 @@ func TestConvertFormat(t *testing.T) {
 		{"a string with another value", `fmt.Printf|($"{n}", n)`, same},
 		{"a string for its own Print", `own.Printf|($"{n}")`, same},
 		{"a later call with a string", `defer fmt.Printf|($"{n}")`, same},
+		{"the format of another", `fmt.Printf(fmt.Sprintf|("%s\n", s))`, same},
+		{"the format of another, in parentheses", `t.Errorf((fmt.Sprintf|("%s", s)))`, same},
+		{"the format of another, after the writer", `fmt.Fprintf(w, fmt.Sprintf|("%s", s))`, same},
+		{"the format of another, with its name", `fmt.Fprintf(format: fmt.Sprintf|("%s", s), w: w)`, same},
+		{"the format of another, with a string", `fmt.Printf(fmt.Sprintf|($"{s}"))`, same},
+		{"the format of a method expression", `(*log.Logger).Printf(new(log.Logger), fmt.Sprintf|("%s", s))`, same},
+		{"the format of a later call", `defer log.Printf(fmt.Sprintf|("%s", s))`, same},
+		{"the format of another, with values", `fmt.Printf(fmt.Sprintf|("%s %%d", s), n)`, `fmt.Printf($"{s} %d", n)`},
+		{"the argument of its own Printf", `mine.Printf(fmt.Sprintf|("%s", s))`, `mine.Printf($"{s}")`},
 
 		{"%w for what is not an error", `_ = fmt.Errorf|("no %d: %w", n, x)`, same},
 		{"%w with a flag", `_ = fmt.Errorf|("%+w", error(nil))`, same},
@@ -735,6 +745,15 @@ func f(n int, err error) {
 func f(n int, err error) error {
 	fmt.Println($"{$"{n}"}")
 	return errors.New($"n: {err:w}")
+}
+`},
+		{"the format of another", fmtOnly + `func f(n int, s string) {
+	fmt.Printf(fmt.Sprintf("%s\n", fmt.Sprintf("%d", n)))
+	fmt.Printf(fmt.Sprintf("%s %%d", s), n)
+}
+`, fmtOnly + `func f(n int, s string) {
+	fmt.Printf(fmt.Sprintf("%s\n", $"{n}"))
+	fmt.Printf($"{s} %d", n)
 }
 `},
 		{"none", fmtOnly + "func f(n int) { fmt.Printf(\"a\"); fmt.Printf($\"{n}\", n) }\n", ""},
