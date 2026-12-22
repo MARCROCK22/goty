@@ -245,9 +245,9 @@ func (m *matcher) callBlock(a *matchArm) {
 	m.to.use(value, c)
 }
 
-// hasTry reports whether something in body, the block of an arm, can return an error from
-// the function around the block: a call with a "?", or closing the variable of a use.
-func (l *lowerer) hasTry(body *ast.BlockStmt) bool {
+// hasTry reports whether something in body, such as the block of an arm, can return an error from
+// the function around: a call with a "?", or closing the variable of a use.
+func (l *lowerer) hasTry(body ast.Node) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {

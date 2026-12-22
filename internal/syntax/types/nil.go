@@ -66,6 +66,9 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	if _, ok := ast.Unparen(e.X).(*ast.GoExpr); ok && x.isValid() {
 		check.error(x, InvalidCall, "the left of ?? cannot be go (...): put its results in variables")
 		x.invalidate()
+	} else if _, ok := ast.Unparen(e.X).(*ast.GoForExpr); ok && x.isValid() {
+		check.error(x, InvalidCall, "the left of ?? cannot be go for: put its value in a variable")
+		x.invalidate()
 	}
 	canFail := check.fallible(x)
 	check.singleValue(x)

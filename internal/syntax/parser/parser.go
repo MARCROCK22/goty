@@ -1622,6 +1622,9 @@ func (p *parser) parseOperand() ast.Expr {
 		}
 
 	case token.GO: // goty:
+		if p.startsGoFor() {
+			return p.parseGoFor()
+		}
 		if tok, _ := p.peek(); tok == token.LPAREN {
 			return p.parseGoExpr()
 		}

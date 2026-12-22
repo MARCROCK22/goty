@@ -87,6 +87,14 @@ func (s simplifier) Visit(node ast.Node) ast.Visitor {
 		// An example where it does not:
 		//       x, y := b[:n], b[n:]
 
+	case *ast.GoForExpr: // goty: as a range statement
+		if isBlank(n.Value) {
+			n.Value = nil
+		}
+		if isBlank(n.Key) && n.Value == nil {
+			n.Key = nil
+		}
+
 	case *ast.RangeStmt:
 		// - a range of the form: for x, _ = range v {...}
 		// can be simplified to: for x = range v {...}

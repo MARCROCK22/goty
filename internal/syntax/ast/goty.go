@@ -55,6 +55,30 @@ type GoExpr struct {
 	Rparen token.Pos // position of ")", if any (may be missing due to syntax error)
 }
 
+// A GoForExpr node represents a loop that runs its body for all the elements at the same time,
+// each one in its goroutine. It has the values of the body, in the order of the elements:
+//
+//	go for Key, Value := range X { ... }
+//	go (Limit) for Key, Value := range X { ... }
+//
+// The body is like that of a function without parameters, which is the one that has it for all
+// that looks for functions.
+type GoForExpr struct {
+	Go         token.Pos   // position of "go"
+	Lparen     token.Pos   // position of "(", if there is a limit
+	Limit      Expr        // how many elements can be running; or nil
+	Rparen     token.Pos   // position of ")", if there is a limit
+	For        token.Pos   // position of "for"
+	Key, Value Expr        // may be nil
+	TokPos     token.Pos   // position of Tok; invalid if Key == nil
+	Tok        token.Token // DEFINE, or ILLEGAL if Key == nil; ASSIGN is an error
+	Range      token.Pos   // position of "range"
+	X          Expr        // value to range over
+	Lbrace     token.Pos   // position of "{"
+	Body       *LambdaExpr // without parameters nor arrow; X, if it is an expression alone, is between the braces
+	Rbrace     token.Pos   // position of "}", if any (may be missing due to syntax error)
+}
+
 // A CoalesceExpr node represents a value with another one for when it is
 // missing:
 //
@@ -303,6 +327,8 @@ type RestPattern struct {
 //
 // The parameters have names. All of them have a type or none has, so that the
 // Type of the fields is nil. There can only be results if they have.
+//
+// It is also the body of a GoForExpr, which has no parameters nor arrow in the source.
 type LambdaExpr struct {
 	Params  *FieldList // without Opening and Closing if it is a name alone
 	Results *FieldList // or nil if it does not say them
@@ -410,6 +436,8 @@ func (x *Branch) Pos() token.Pos  { return x.Lbrace }
 func (x *TryExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *GoExpr) Pos() token.Pos  { return x.Go }
 
+func (x *GoForExpr) Pos() token.Pos { return x.Go }
+
 func (x *CoalesceExpr) Pos() token.Pos { return x.X.Pos() }
 func (x *IsExpr) Pos() token.Pos       { return x.X.Pos() }
 func (x *InExpr) Pos() token.Pos       { return x.X.Pos() }
@@ -431,8 +459,16 @@ func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
 func (x *PatternVar) Pos() token.Pos  { return x.Name.Pos() }
 func (x *ListPattern) Pos() token.Pos { return x.Lbrack }
 func (x *RestPattern) Pos() token.Pos { return x.Dots }
-func (x *LambdaExpr) Pos() token.Pos  { return x.Params.Pos() }
-func (x *StringExpr) Pos() token.Pos  { return x.Dollar }
+func (x *LambdaExpr) Pos() token.Pos {
+	switch {
+	case x.Arrow.IsValid():
+		return x.Params.Pos()
+	case x.Body != nil:
+		return x.Body.Pos()
+	}
+	return x.X.Pos()
+}
+func (x *StringExpr) Pos() token.Pos { return x.Dollar }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -455,6 +491,12 @@ func (x *GoExpr) End() token.Pos {
 		return x.Calls[n-1].End()
 	}
 	return x.Lparen + 1
+}
+func (x *GoForExpr) End() token.Pos {
+	if x.Rbrace.IsValid() {
+		return x.Rbrace + 1
+	}
+	return x.Body.End()
 }
 func (x *CoalesceExpr) End() token.Pos { return x.Y.End() }
 func (x *IsExpr) End() token.Pos       { return x.Pattern.End() }
@@ -550,6 +592,7 @@ func (*IfExpr) exprNode()     {}
 func (*Branch) exprNode()     {}
 func (*TryExpr) exprNode()    {}
 func (*GoExpr) exprNode()     {}
+func (*GoForExpr) exprNode()  {}
 func (*MatchExpr) exprNode()  {}
 func (*PatternVar) exprNode() {}
 func (*LambdaExpr) exprNode() {}
@@ -639,6 +682,9 @@ func PatternParts(p Expr) []Expr {
 	return nil
 }
 
+// IsBody reports whether x is the body of a GoForExpr, and not a lambda.
+func (x *LambdaExpr) IsBody() bool { return !x.Arrow.IsValid() }
+
 // Signature returns the end of what the lambda has before its arrow.
 func (x *LambdaExpr) Signature() token.Pos {
 	if x.Results != nil {
@@ -670,6 +716,19 @@ func walkGoty(v Visitor, node Node) bool {
 
 	case *GoExpr:
 		walkList(v, n.Calls)
+
+	case *GoForExpr:
+		if n.Limit != nil {
+			Walk(v, n.Limit)
+		}
+		if n.Key != nil {
+			Walk(v, n.Key)
+		}
+		if n.Value != nil {
+			Walk(v, n.Value)
+		}
+		Walk(v, n.X)
+		Walk(v, n.Body)
 
 	case *AssertStmt:
 		Walk(v, n.Cond)
@@ -765,7 +824,9 @@ func walkGoty(v Visitor, node Node) bool {
 		}
 
 	case *LambdaExpr:
-		Walk(v, n.Params)
+		if !n.IsBody() {
+			Walk(v, n.Params)
+		}
 		if n.Results != nil {
 			Walk(v, n.Results)
 		}

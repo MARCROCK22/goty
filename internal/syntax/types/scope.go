@@ -31,12 +31,13 @@ type Scope struct {
 	comment  string            // for debugging only
 	isFunc   bool              // set if this is a function scope (internal use only)
 	isGoty   bool              // goty: set if this is the scope of a file in goty (internal use only)
+	isEach   bool              // goty: set if it has the variables of an element of a go for (internal use only)
 }
 
 // NewScope returns a new, empty scope contained in the given parent
 // scope, if any. The comment is for debugging only.
 func NewScope(parent *Scope, pos, end token.Pos, comment string) *Scope {
-	s := &Scope{parent, nil, 0, nil, pos, end, comment, false, false}
+	s := &Scope{parent, nil, 0, nil, pos, end, comment, false, false, false}
 	// don't add children to Universe scope!
 	if parent != nil && parent != Universe {
 		parent.children = append(parent.children, s)

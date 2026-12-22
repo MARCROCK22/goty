@@ -467,6 +467,7 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 		Closings:    make(map[*ast.UseStmt]*types.Closing),
 		Converted:   make(map[*ast.Ident]bool),
 		Terminating: make(map[ast.Node]bool),
+		GoFors:      make(map[*ast.GoForExpr]*types.GoFor),
 
 		Implementations: make(map[ast.Expr]types.Type),
 	}

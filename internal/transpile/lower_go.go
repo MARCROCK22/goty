@@ -248,7 +248,7 @@ func (l *lowerer) together(e *ast.GoExpr, groups [][]*goResult) {
 		}
 	}
 
-	group := l.groupName()
+	group := l.numbered("wg")
 	l.declareResults(e, groups, errs, group)
 	from := e.Lparen + 1
 	for i, c := range calls {
@@ -317,20 +317,7 @@ func (l *lowerer) declareResults(e *ast.GoExpr, groups [][]*goResult, errs []*go
 	} else {
 		add(gen(group, l.offset(e.Go)), l.stdPackage("sync", e.Go)+".WaitGroup")
 	}
-	l.gen("var ", e.Go)
-	if len(specs) > 1 {
-		l.gen("(", e.Go)
-	}
-	for i, c := range specs {
-		if i > 0 {
-			l.gen("; ", e.Go)
-		}
-		l.add(c)
-	}
-	if len(specs) > 1 {
-		l.gen(")", e.Go)
-	}
-	l.gen("; ", e.Go)
+	l.declareAll(specs, e.Go)
 }
 
 // grouped returns the statement that adds call to those that group does, in a reference
@@ -462,20 +449,6 @@ func (l *lowerer) newError() string {
 	for {
 		l.errs++
 		if name := "err" + strconv.Itoa(l.errs); name != l.errName && !l.names[name] && !l.isGlobal(name) {
-			return name
-		}
-	}
-}
-
-// groupName returns the name for a new sync.WaitGroup.
-func (l *lowerer) groupName() string {
-	for {
-		l.groups++
-		name := "wg"
-		if l.groups > 1 {
-			name += strconv.Itoa(l.groups)
-		}
-		if !l.names[name] && !l.isGlobal(name) {
 			return name
 		}
 	}

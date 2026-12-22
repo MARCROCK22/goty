@@ -472,6 +472,8 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 			return
 		}
 
+		check.unusedFor = loopOf(s.X) // goty:
+
 		// spec: "With the exception of specific built-in functions,
 		// function and method calls and receive operations can appear
 		// in statement context. Such statements may be parenthesized."
@@ -595,7 +597,11 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 
 	case *ast.ReturnStmt:
 		if r := check.lambdaResults[check.sig]; r != nil { // goty:
-			check.lambdaReturn(r, s)
+			if r.each != nil {
+				check.eachReturn(r, s)
+			} else {
+				check.lambdaReturn(r, s)
+			}
 			return
 		}
 		if check.sig == nil { // goty: in a match in the header of an if expression of a variable
@@ -634,11 +640,11 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		}
 		switch s.Tok {
 		case token.BREAK:
-			if ctxt&breakOk == 0 {
+			if ctxt&breakOk == 0 && !check.leavesEach(s) { // goty: leavesEach
 				check.error(s, MisplacedBreak, "break not in for, switch, or select statement")
 			}
 		case token.CONTINUE:
-			if ctxt&continueOk == 0 {
+			if ctxt&continueOk == 0 && !check.leavesEach(s) { // goty: leavesEach
 				check.error(s, MisplacedContinue, "continue not in for statement")
 			}
 		case token.FALLTHROUGH:

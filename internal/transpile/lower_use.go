@@ -385,6 +385,8 @@ func (l *lowerer) exits(list []ast.Stmt, place usePlace, falls bool) (returns bo
 	loopLabel := "" // of the statement that a break without a label leaves
 	branch := func(s *ast.BranchStmt, loops, breaks int) {
 		switch {
+		case l.ends[s]:
+			returns = true
 		case s.Tok == token.FALLTHROUGH:
 		case s.Label != nil && labels[s.Label.Name]:
 		case s.Tok == token.GOTO:
@@ -462,6 +464,10 @@ func (l *lowerer) branchText(s *ast.BranchStmt) string {
 
 // branchStmt writes the code for s.
 func (l *lowerer) branchStmt(s *ast.BranchStmt) {
+	if l.ends[s] {
+		l.endElement(s)
+		return
+	}
 	if r := l.fn.region; r != nil {
 		if text, ok := r.exits[s]; ok {
 			l.add(code{{kind: generated, start: l.offset(s.Pos()), end: l.offset(s.End()), text: text}})
@@ -591,7 +597,7 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 	for i, t := range results {
 		vars[i] = types.NewParam(at, l.types.Pkg, "", t)
 	}
-	fn := &function{sig: types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(vars...), false), region: r}
+	fn := &function{sig: types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(vars...), false), region: r, each: l.fn.each}
 	if hasValues {
 		fn.results = len(values)
 	}

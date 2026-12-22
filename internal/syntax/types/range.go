@@ -13,6 +13,7 @@ import (
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 	"go/constant"
+	"go/token"
 )
 
 // rangeStmt type-checks a range statement of form
@@ -24,6 +25,12 @@ import (
 // declaration (:=). If the latter and there are no variables, an error is
 // reported at noNewVarPos.
 func (check *Checker) rangeStmt(inner stmtContext, rangeStmt *ast.RangeStmt, noNewVarPos positioner, sKey, sValue, sExtra, rangeVar ast.Expr, isDef bool) {
+	check.rangeClause(rangeStmt, rangeStmt.Body.Pos(), func() { check.stmt(inner, rangeStmt.Body) }, noNewVarPos, sKey, sValue, sExtra, rangeVar, isDef) // goty: the rest was here
+}
+
+// goty: rangeClause type-checks the range clause of node, a loop whose body starts at start
+// and gets checked by body, in the scope with the variables.
+func (check *Checker) rangeClause(node ast.Node, start token.Pos, body func(), noNewVarPos positioner, sKey, sValue, sExtra, rangeVar ast.Expr, isDef bool) {
 	// check expression to iterate over
 	var x operand
 
@@ -85,7 +92,7 @@ func (check *Checker) rangeStmt(inner stmtContext, rangeStmt *ast.RangeStmt, noN
 
 	// Open the for-statement block scope now, after the range clause.
 	// Iteration variables declared with := need to go in this scope (was go.dev/issue/51437).
-	check.openScope(rangeStmt, "range")
+	check.openScope(node, "range") // goty: node
 	defer check.closeScope()
 
 	// check assignment to/declaration of iteration variables
@@ -146,7 +153,7 @@ func (check *Checker) rangeStmt(inner stmtContext, rangeStmt *ast.RangeStmt, noN
 
 		// declare variables
 		if len(vars) > 0 {
-			scopePos := rangeStmt.Body.Pos()
+			scopePos := start // goty:
 			for _, obj := range vars {
 				check.declare(check.scope, nil /* recordDef already called */, obj, scopePos)
 			}
@@ -193,7 +200,7 @@ func (check *Checker) rangeStmt(inner stmtContext, rangeStmt *ast.RangeStmt, noN
 		check.assignment(&x, nil, "range clause")
 	}
 
-	check.stmt(inner, rangeStmt.Body)
+	body() // goty:
 }
 
 // rangeKeyVal returns the key and value type produced by a range clause

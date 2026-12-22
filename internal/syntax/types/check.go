@@ -203,6 +203,9 @@ type Checker struct {
 	queries     map[*ast.StringExpr]query // goty: those that are queries of SQL
 	groups      map[*ast.GoExpr][][]*Var  // goty: the results of each one of their calls
 
+	// goty: the loop that is the statement being checked, and the one that has a "?" after it.
+	unusedFor, triedFor *ast.GoForExpr
+
 	// environment within which the current object is type-checked (valid only
 	// for the duration of type-checking a specific object)
 	environment

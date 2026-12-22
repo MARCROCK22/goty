@@ -136,6 +136,26 @@ func WriteExpr(buf *bytes.Buffer, x ast.Expr) {
 		writeExprList(buf, x.Calls)
 		buf.WriteByte(')')
 
+	case *ast.GoForExpr: // goty:
+		buf.WriteString("go")
+		if x.Limit != nil {
+			buf.WriteByte('(')
+			WriteExpr(buf, x.Limit)
+			buf.WriteByte(')')
+		}
+		buf.WriteString(" for ")
+		if x.Key != nil {
+			WriteExpr(buf, x.Key)
+			if x.Value != nil {
+				buf.WriteString(", ")
+				WriteExpr(buf, x.Value)
+			}
+			buf.WriteString(" := ")
+		}
+		buf.WriteString("range ")
+		WriteExpr(buf, x.X)
+		buf.WriteString(" {…}")
+
 	case *ast.TupleExpr: // goty:
 		buf.WriteByte('(')
 		writeExprList(buf, x.Elts)

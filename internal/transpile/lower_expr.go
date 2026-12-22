@@ -48,6 +48,11 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.closure(e)
 		}
 		return l.goExpr(e)
+	case *ast.GoForExpr:
+		if l.closures || l.mode == reference {
+			return l.closure(e)
+		}
+		return l.goForExpr(e, nil)
 	case *ast.FuncLit:
 		return l.capture(func() {
 			fn := l.newFunction(e.Type, e.Body)
@@ -81,7 +86,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 			return l.expr(x)
 		}
 		switch x := x.(type) {
-		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
 			return l.expr(x)
 		case *ast.IsExpr, *ast.InExpr, *ast.BinaryExpr:
 			if l.asserts(x) || l.binds(x) {
@@ -263,7 +268,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		return l.expr(x)
 	}
 	switch x := ast.Unparen(e).(type) {
-	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
+	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
 		return l.expr(x)
 	case *ast.CallExpr:
 		if l.isCall(x) {
@@ -345,7 +350,7 @@ func contains(e ast.Expr, isCall func(ast.Expr) bool) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			return false
-		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr:
+		case *ast.IfExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
 			found = true
 		case *ast.IsExpr: // its pattern has no calls
 			found = found || contains(n.X, isCall)
@@ -549,6 +554,8 @@ func (l *lowerer) closure(e ast.Expr) code {
 	case *ast.GoExpr:
 		groups, _ := l.goResults(e, false)
 		typ = l.typeList(resultTypes(valueResults(groups)), e.Pos())
+	case *ast.GoForExpr:
+		typ = l.typeList(l.valuesOfExpr(e), e.Pos())
 	default:
 		typ = l.typeOf(e)
 	}
@@ -587,6 +594,12 @@ func (l *lowerer) closure(e ast.Expr) code {
 				l.goStmt(e, nil)
 			} else {
 				giveBack(e, l.goExpr(e))
+			}
+		case *ast.GoForExpr:
+			if len(l.valuesOfExpr(e)) == 0 {
+				l.goForStmt(e, nil)
+			} else {
+				giveBack(e, l.goForExpr(e, nil))
 			}
 		}
 		l.gen(" }()", e.End())
