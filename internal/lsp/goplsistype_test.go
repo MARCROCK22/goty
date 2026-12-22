@@ -127,3 +127,61 @@ func TestGoplsIsType(t *testing.T) {
 	s.wait(name)
 	s.stop(served)
 }
+
+const typeNamesSource = `package main
+
+type User struct {
+	Name string
+	Data any
+}
+
+func kind(v any) int {
+	return match v {
+		int => 1
+		*User => 2
+		(string) => 3
+		_ => 4
+	}
+}
+
+func data(u User) bool { return u is User{Data: []byte} }
+
+func main() { println(kind(1), data(User{})) }
+`
+
+// TestGoplsTypeNames checks the actions that write "_" before a type that is a pattern.
+func TestGoplsTypeNames(t *testing.T) {
+	const name = "x.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: typeNamesSource})
+	s.open(name)
+	message := func(typ, advice string) string {
+		return typ + " is a type, and a pattern for its values needs a variable or _ before it: " + advice
+	}
+	s.wait(name,
+		"x.gty:10:int: "+message("int", "(_ int)"),
+		"x.gty:11:*User: "+message("*User", "(_ *User)"),
+		"x.gty:12:(string): "+message("string", "(_ string)"),
+		"x.gty:17:[]byte: "+message("[]byte", "_ []byte"))
+	want := typeNamesSource
+	for _, c := range []struct{ start, end, typ, advice, old, new string }{
+		{"\t|int =>", "\tint| =>", "int", "(_ int)", "\tint =>", "\t(_ int) =>"},
+		{"\t|*User =>", "\t*User| =>", "*User", "(_ *User)", "\t*User =>", "\t(_ *User) =>"},
+		{"\t|(string) =>", "\t(string)| =>", "string", "(_ string)", "\t(string) =>", "\t(_ string) =>"},
+		{"Data: |[]byte", "Data: []byte|", "[]byte", "_ []byte", "Data: []byte", "Data: _ []byte"},
+	} {
+		title := "Write " + c.advice
+		diag := map[string]any{"range": textRange{s.at(name, c.start), s.at(name, c.end)}, "code": "InvalidPattern", "source": "compiler", "message": message(c.typ, c.advice)}
+		list := s.actions(name, c.start, c.start, diag)
+		if list[title] == nil {
+			t.Errorf("no action for %s: %q", c.typ, list)
+			continue
+		}
+		s.apply(list[title])
+		want = strings.Replace(want, c.old, c.new, 1)
+	}
+	if s.texts[name] != want {
+		t.Errorf("with the actions:\n%s", s.texts[name])
+	}
+	s.wait(name)
+	s.stop(served)
+}

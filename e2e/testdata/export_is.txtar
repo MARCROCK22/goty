@@ -8,6 +8,8 @@ go 1.27
 // Package m has shapes.
 package m
 
+import "io/fs"
+
 // A Shape is a figure.
 enum Shape {
 	Circle(r float64)
@@ -46,6 +48,15 @@ func Print(list []Shape, l Level) {
 		}
 	}
 }
+
+// Kind says what v is.
+func Kind(v any, err error) string {
+	if v is int || v is []any {
+		return "known"
+	}
+	missing := err is *fs.PathError
+	return if v is error && missing { "missing" } else { "other" }
+}
 -- want/stdout --
 m.go
 -- after/m.go --
@@ -54,7 +65,11 @@ m.go
 // Package m has shapes.
 package m
 
-import "strconv"
+import (
+	"errors"
+	"io/fs"
+	"strconv"
+)
 
 // A Shape is a figure.
 type Shape interface {
@@ -144,5 +159,26 @@ func Print(list []Shape, l Level) {
 		} else {
 			println("other")
 		}
+	}
+}
+
+// Kind says what v is.
+func Kind(v any, err error) string {
+	var tmp1 bool
+	_, tmp2 := v.(int)
+	if tmp2 {
+		tmp1 = true
+	} else {
+		_, tmp3 := v.([]any)
+		tmp1 = tmp3
+	}
+	if tmp1 {
+		return "known"
+	}
+	missing := errors.As(err, new(*fs.PathError))
+	if _, ok := v.(error); ok && missing {
+		return "missing"
+	} else {
+		return "other"
 	}
 }

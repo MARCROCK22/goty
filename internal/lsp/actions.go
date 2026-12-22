@@ -146,6 +146,19 @@ func (p *proxy) ownActions(m message) {
 				})
 			}
 		}
+		for _, raw := range params.Context.Diagnostics {
+			var diag diagnostic
+			if json.Unmarshal(raw, &diag) != nil {
+				continue
+			}
+			if advice := needsName(diag); advice != "" {
+				edits := nameType(src.Src, src.File.Offset(pos(diag.Range.Start)), src.File.Offset(pos(diag.Range.End)), advice)
+				possible = append(possible, ownAction{
+					map[string]any{"title": "Write " + advice, "kind": casesKind, "diagnostics": []json.RawMessage{raw}, "isPreferred": true},
+					func(*transpile.Types) []offsetEdit { return edits },
+				})
+			}
+		}
 		if lit := literalAt(src.AST, start); lit != nil {
 			add("Add the required fields", "InvalidStructLit", lit.Pos(), func(t *transpile.Types) []offsetEdit { return missingFields(lit, src, t) })
 		}
@@ -205,6 +218,30 @@ func (p *proxy) ownActions(m message) {
 		})
 		actions <- list
 	}()
+}
+
+// needsName returns the pattern that the message of diag says to write, if it is about a type
+// without a variable or "_" before it, or "".
+func needsName(diag diagnostic) string {
+	const text = "is a type, and a pattern for its values needs a variable or _ before it: "
+	if _, advice, ok := strings.Cut(diag.Message, text); ok && diag.Code == "InvalidPattern" {
+		return advice
+	}
+	return ""
+}
+
+// nameType returns the edits that make advice, (_ T) or _ T, of the type T, which is in src from
+// start to end and can be in parentheses.
+func nameType(src []byte, start, end int, advice string) []offsetEdit {
+	switch {
+	case start >= end || end > len(src):
+		return nil
+	case src[start] == '(' && src[end-1] == ')':
+		return []offsetEdit{{start + 1, start + 1, "_ "}}
+	case strings.HasPrefix(advice, "("):
+		return []offsetEdit{{start, start, "(_ "}, {end, end, ")"}}
+	}
+	return []offsetEdit{{start, start, "_ "}}
 }
 
 // withTypes calls f with the types of src, the source of d, when they are known,

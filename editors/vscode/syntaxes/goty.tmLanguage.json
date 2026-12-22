@@ -49,9 +49,22 @@
 					"name": "keyword.control.assert.gty"
 				},
 				{
-					"comment": "The operator of value is Variant",
+					"comment": "The operator of value is Variant, or value is Type",
 					"match": "\\bis\\b",
 					"name": "keyword.operator.is.gty"
+				},
+				{
+					"comment": "A type after is that Go's rules would see as an operand: *T, []*T or [2]*pkg.T",
+					"match": "(?<=\\bis)\\s+((?:\\*|\\[[^\\[\\],.]*\\])+(?!(?:chan|func|interface|map|struct)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)?(?:\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])?)",
+					"captures": {
+						"1": {
+							"patterns": [
+								{
+									"include": "#types"
+								}
+							]
+						}
+					}
 				},
 				{
 					"comment": "The operator of x in y",
