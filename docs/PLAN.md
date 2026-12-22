@@ -722,7 +722,7 @@ users := go for _, id := range ids { api.User(ctx, id) }?
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
 46. [x] **Patterns that take a text apart** (issue #126, PR #131).
-47. [x] **All the elements of a list at the same time: `go for`** (issue #127, PR #NNN).
+47. [x] **All the elements of a list at the same time: `go for`** (issue #127, PR #133).
 48. [x] **`??=`** (issue #128, PR #130).
 49. [x] **Texts of several lines without their indentation** (issue #129, PR #132).
 
