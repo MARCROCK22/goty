@@ -1,5 +1,5 @@
 // Machine runs the code of a small computer, whose instructions are the variants of an
-// enum with explicit values.
+// enum with explicit values. A match looks at each one and at the values that it takes.
 package main
 
 import (
@@ -18,25 +18,26 @@ enum Op byte {
 
 func run(code []byte) error {
 	var stack []int
-	pop := () int => {
-		top := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		return top
-	}
 	for pc := 0; pc < len(code); pc++ {
 		op := Op(code[pc])
 		fmt.Printf("%02x %-5v %v\n", code[pc], op, stack)
-		match op {
-			Op.Push => {
+		match (op, stack) {
+			(Op.Push, _) => {
 				pc++
 				stack = append(stack, int(code[pc]))
 			},
-			Op.Add   => { stack = append(stack, pop()+pop()) },
-			Op.Mul   => { stack = append(stack, pop()*pop()) },
-			Op.Dup   => { stack = append(stack, stack[len(stack)-1]) },
-			Op.Print => fmt.Println(pop()),
-			Op.Halt  => { return nil },
-			_        => { return fmt.Errorf("unknown instruction %v at %d", op, pc) },
+			(Op.Add, [...rest []int, a, b int]) => { stack = append(rest, a+b) },
+			(Op.Mul, [...rest []int, a, b int]) => { stack = append(rest, a*b) },
+			(Op.Dup, [..., top int])            => { stack = append(stack, top) },
+			(Op.Print, [...rest []int, top int]) => {
+				fmt.Println(top)
+				stack = rest
+			},
+			(Op.Halt, _) => { return nil },
+			(Op.Add, _), (Op.Mul, _), (Op.Dup, _), (Op.Print, _) => {
+				return fmt.Errorf("%v at %d needs more values", op, pc)
+			},
+			_ => { return fmt.Errorf("unknown instruction %v at %d", op, pc) },
 		}
 	}
 	return errors.New("the program does not stop")
@@ -55,6 +56,7 @@ func main() {
 	}
 	fmt.Println(run(program))
 	fmt.Println(run([]byte{0x99}))
+	fmt.Println(run([]byte{byte(Op.Push), 1, byte(Op.Add)}))
 }
 
 // Output:
@@ -69,3 +71,6 @@ func main() {
 // <nil>
 // 99 Op(153) []
 // unknown instruction Op(153) at 0
+// 10 Push  []
+// 20 Add   [1]
+// Add at 2 needs more values

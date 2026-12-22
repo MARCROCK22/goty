@@ -169,6 +169,14 @@ suite('goty', () => {
 			['ok := n ', 'in', 'keyword.operator.in.gty'],
 			['ok = n ', 'in', 'keyword.operator.in.gty'],
 			['ok = n in(seen) && ', 'match', 'keyword.control.match.gty'],
+			['if list ', 'is', 'keyword.operator.is.gty'],
+			['if list is [figure.', 'Blank', 'variable.other.go'],
+			['if list is [figure.Blank, ', '...', 'keyword.operator.ellipsis.go'],
+			['if list is [figure.Blank, ...', 'others', 'variable.other.go'],
+			['return match u { ', 'user', 'entity.name.type.go'],
+			['return match u { user{', 'name', 'variable.other.property.go'],
+			['return match u { user{name: "a"} ', '=>', 'keyword.operator.arrow.gty'],
+			['return match u { user{name: "a"} => "one", user{name: ', 'n', 'variable.other.go'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

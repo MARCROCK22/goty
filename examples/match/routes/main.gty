@@ -1,0 +1,92 @@
+// Routes answers the requests of a shop: a match looks at the parts of a path, which are in a
+// slice, and another one at the fields of an order.
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+enum Status {
+	Pending
+	Paid(total int)
+	Shipped(company, tracking string)
+}
+
+type Customer struct {
+	Name string
+	VIP  bool
+}
+
+type Order struct {
+	ID       int
+	Status   Status
+	Customer Customer
+	Items    []string
+}
+
+var orders = []Order{
+	{1, Status.Pending, Customer{"Ana", false}, []string{"pen", "ink", "paper"}},
+	{2, Status.Paid(250), Customer{"Bob", true}, []string{"desk"}},
+	{3, Status.Shipped("post", "X-31"), Customer{"Eva", false}, []string{"lamp"}},
+	{4, Status.Paid(20), Customer{"Bob", true}, nil},
+	{5, Status.Paid(20), Customer{"Leo", false}, []string{"cup", "tea"}},
+}
+
+func route(method, path string) string {
+	return match (method, strings.Split(strings.Trim(path, "/"), "/")) {
+		("GET", [""])                                    => $"a shop with {len(orders)} orders",
+		("GET", ["orders", id string])                   => order(id),
+		("GET", ["files", dir string, ..., file string]) => $"{file} of {dir}",
+		("POST", ["orders", id string, "items", ...items []string]) if len(items) > 0 => $"{len(items)} more in {id}: {items}",
+		(_, ["orders", ...]), (_, [""])                                               => "405",
+		_                                                                             => "404",
+	}
+}
+
+func order(id string) string {
+	n := strconv.Atoi(id) ?? 0
+	for _, o := range orders {
+		if o.ID == n {
+			return describe(o)
+		}
+	}
+	return "404"
+}
+
+// describe has no arm for the orders without a rule of their own but the last one: a field
+// that is not in a pattern can have any value.
+func describe(o Order) string {
+	return match o {
+		Order{Items: []} => "empty",
+		Order{Status: Status.Paid(total int), Customer: Customer{VIP: true, Name: name string}} if total > 100 => $"gift for {name}",
+		Order{Status: Status.Shipped(_, tracking string), Items: [only string]} => $"{only} on its way: {tracking}",
+		Order{Status: Status.Pending, Items: [first string, ...rest []string]}  => $"{first} and {len(rest)} more",
+		Order{ID: id int} => $"order {id}",
+	}
+}
+
+func main() {
+	for _, request := range []string{
+		"GET /", "GET /orders/1", "GET /orders/2", "GET /orders/3", "GET /orders/4", "GET /orders/5", "GET /orders/6",
+		"GET /files/photos/2026/cat.png", "POST /orders/1/items/cup/tea", "POST /orders/1/items", "GET /about",
+	} {
+		if strings.Fields(request) is [method, path string] {
+			fmt.Println(request, "->", route(method, path))
+		}
+	}
+}
+
+// Output:
+// GET / -> a shop with 5 orders
+// GET /orders/1 -> pen and 2 more
+// GET /orders/2 -> gift for Bob
+// GET /orders/3 -> lamp on its way: X-31
+// GET /orders/4 -> empty
+// GET /orders/5 -> order 5
+// GET /orders/6 -> 404
+// GET /files/photos/2026/cat.png -> cat.png of photos
+// POST /orders/1/items/cup/tea -> 2 more in 1: [cup tea]
+// POST /orders/1/items -> 405
+// GET /about -> 404

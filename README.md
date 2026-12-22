@@ -141,6 +141,23 @@ goty's own syntax, so far:
 	}
   ```
 
+  And at the elements of a slice and the fields of a struct. A match that has all the lengths
+  needs no arm for the rest:
+
+  ```go
+	reply := match strings.Fields(line) {
+		["add", name, ...tags] => add(name, tags)?,
+		["list"], []           => list(),
+		[other, ...]           => $"what is {other}?",
+	}
+
+	label := match order {
+		Order{Items: []} => "empty",
+		Order{Status: Status.Paid(total), Customer: Customer{VIP: true}} => gift(total),
+		Order{ID: id} => $"order {id}",
+	}
+  ```
+
   On an error, the patterns are what `errors.Is` and `errors.As` look for in it:
 
   ```go
@@ -226,7 +243,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [70 small programs](examples/README.md) that show each feature, in
+There are [71 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 

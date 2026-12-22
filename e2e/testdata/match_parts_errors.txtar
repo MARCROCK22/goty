@@ -1,0 +1,114 @@
+# What is wrong in the patterns for slices, arrays and structs, at its place.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shop/shop.go --
+package shop
+
+type Order struct {
+	ID     int
+	hidden int
+}
+-- lists/lists.gty --
+package lists
+
+import "example.com/m/shop"
+
+func f(a [3]int, s []int, p *[]int, v any) {
+	match a { [first, ...rest] => println(first, rest), _ => {} }
+	match a { [_, _] => {}, _ => {} }
+	match s { [..., 1, ...] => {}, _ => {} }
+	match s { [1, "a"] => {}, _ => {} }
+	match s { [_, _, ...] => {}, [1] => {}, [_, 2, _] => {}, _ => {} }
+	match p { [] => {}, _ => {} }
+	match v { [] => {}, _ => {} }
+	_ = s is [...]
+	_ = s is shop.Order{ID: 1}
+}
+-- missing/missing.gty --
+package missing
+
+type T struct {
+	A bool
+	B []int
+}
+
+func f(t T, s []int, a [2]bool) {
+	match s { [] => {}, [_, _, ...] => {} }
+	match s { [1, ...] => {}, [..., 1] => {} }
+	match t { T{A: true} => {}, T{B: []} => {} }
+	match a { [true, _] => {}, [_, true] => {} }
+	match (s, t) { ([], _) => {}, (_, T{A: false}) => {} }
+}
+-- structs/structs.gty --
+package structs
+
+import "example.com/m/shop"
+
+type Meta struct{ Note string }
+
+type T struct {
+	*Meta
+	A int
+	In
+}
+
+type In struct{ B int }
+
+func (T) M() {}
+
+func f(t T, p *T, o shop.Order) {
+	match t { T{C: 1} => {}, _ => {} }
+	match t { T{A: 1, A: 2} => {}, _ => {} }
+	match t { T{1} => {}, _ => {} }
+	match t { T{M: 1} => {}, _ => {} }
+	match t { T{Note: "a"} => {}, _ => {} }
+	match t { T{In: In{B: 1}, B: 1} => {}, _ => {} }
+	match p { T{A: 1} => {}, _ => {} }
+	match t { shop.Order{ID: 1} => {}, _ => {} }
+	match o { shop.Order{hidden: 1} => {}, _ => {} }
+}
+-- syntax/syntax.gty --
+package syntax
+
+func f(t T, o Option[T], s []int) {
+	if t is T{A: 1} {
+	}
+	match t { T{A: 1, ...} => {}, _ => {} }
+	match o { Option.Some(...) => {}, _ => {} }
+	match t { (T{A: 1}) => {}, _ => {} }
+	match s { [1 2] => {}, _ => {} }
+}
+-- match/stderr --
+^missing/missing\.gty:9:2: match is not exhaustive: missing \[_\]$
+^missing/missing\.gty:10:2: match is not exhaustive: missing \[\], \[_\], \[_, _, \.\.\.\]$
+^missing/missing\.gty:11:2: match is not exhaustive: missing T\{A: false, B: \[_, \.\.\.\]\}$
+^missing/missing\.gty:12:2: match is not exhaustive: missing \[false, false\]$
+^missing/missing\.gty:13:2: match is not exhaustive: missing \(\[_, \.\.\.\], T\{A: true\}\)$
+^syntax/syntax\.gty:4:10: syntax error: a struct after is needs parentheses around the condition here, as a composite literal does: \(x is T\{\.\.\.\}\)$
+^syntax/syntax\.gty:6:20: syntax error: a pattern of a struct needs no \.\.\.: the fields that are not in it can have any value$
+^syntax/syntax\.gty:7:24: syntax error: in a pattern, \.\.\. is only for the elements of a slice, in brackets$
+^syntax/syntax\.gty:8:12: syntax error: a pattern cannot be in parentheses$
+^syntax/syntax\.gty:9:15: syntax error: missing ',' in pattern$
+^structs/structs\.gty:18:14: unknown field C in struct literal of type T$
+^structs/structs\.gty:19:20: duplicate field A in a pattern$
+^structs/structs\.gty:20:14: the pattern for a struct needs the name of each field, as in T\{Meta: meta\}$
+^structs/structs\.gty:21:14: M is a method of T, and not a field$
+^structs/structs\.gty:22:14: Note is in Meta, which is a pointer and can be nil$
+^structs/structs\.gty:23:28: the field B is in In, which has a pattern too$
+^structs/structs\.gty:24:12: p is a pointer, which can be nil, and this is a pattern for what it points to: use \*p$
+^structs/structs\.gty:25:12: this is a pattern for shop\.Order, but t has type T$
+^structs/structs\.gty:26:23: cannot refer to unexported field hidden in struct literal of type shop\.Order$
+^lists/lists\.gty:6:20: the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a\[:\]$
+^lists/lists\.gty:7:12: the pattern has 2 elements, but a has 3: its type is \[3\]int$
+^lists/lists\.gty:8:21: a pattern for a slice can have \.\.\. only once$
+^lists/lists\.gty:9:16: cannot convert "a" \(untyped string constant\) to type int$
+^lists/lists\.gty:10:42: duplicate pattern \[_, 2, _\] in match expression$
+^	lists/lists\.gty:10:12: previous pattern$
+^lists/lists\.gty:11:12: p is a pointer, which can be nil, and this is a pattern for what it points to: use \*p$
+^lists/lists\.gty:12:12: a pattern in brackets is for a slice or an array, but v has type any: to know whether it has another type, use a variable of that one, as in \(v \[\]T\)$
+^lists/lists\.gty:13:11: \[\.\.\.\] takes any value, so there is nothing to ask$
+^lists/lists\.gty:14:11: this is a pattern for shop\.Order, but s has type \[\]int$

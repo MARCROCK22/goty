@@ -1556,6 +1556,12 @@ next := match (state, event) {
 	(s State, _)                => s,
 }
 
+text := match args {
+	["add", name, ...tags] => $"{name} with {len(tags)} tags",
+	["list"], []           => "all",
+	[other, ...]           => $"what is {other}?",
+}
+
 message := match err {
 	nil               => "done",
 	io.EOF            => "the end",
@@ -1566,7 +1572,8 @@ message := match err {
 
 A match expression compares a value with the patterns of its arms, from the first
 to the last, and evaluates the arm of the first one that has the value. It can
-also compare [several values](#several-values) at the same time, look for
+also look at the [elements of a slice and the fields of a struct](#slices-arrays-and-structs),
+compare [several values](#several-values) at the same time, look for
 [errors in an error](#an-error-as-the-value), and ask which type
 [a value of an interface](#a-value-of-an-interface) has.
 
@@ -1577,9 +1584,13 @@ Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" ( Expression | Values ) "{" Arm { Separator Arm } [ Separator ] "}" .
 Values    = "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | Patterns | Expression .
+Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Patterns | Expression .
 Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
+List      = "[" [ Element { "," Element } [ "," ] ] "]" .
+Element   = Data | "..." [ Name [ Type ] ] .
+Struct    = TypeName [ TypeArgs ] "{" [ Field { "," Field } [ "," ] ] "}" .
+Field     = identifier ":" Data .
 Data      = Pattern | Name Type .
 Name      = identifier | "_" .
 ```
@@ -1609,6 +1620,8 @@ Name      = identifier | "_" .
 | `Shape.Circle(r)`, `Shape.Rect(1, _)`, `Option.Some(Shape.Circle(r))` | that variant, if each one of its data has its pattern. All of them are there, in order. |
 | `Shape.Circle(r float64)`, `Shape.Rect(w, h float64)` | the same, with the types of the variables, as the parameters of a function have them |
 | `Shape.Circle`, for a variant with data | that variant, whatever its data are |
+| `[]`, `["add", name]`, `[first, ...rest]` | a [slice or an array](#slices-arrays-and-structs) with those elements |
+| `Order{Paid: true, Items: [_, ...]}`, `Point{X: x}` | a [struct](#slices-arrays-and-structs) whose fields have those patterns. The others can have any value. |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
 | `nil` | `nil`, if the value can be it |
@@ -1658,7 +1671,7 @@ after `Event.Key("a")`, `Event.Key(_)`. An arm with a guard does not count. So a
 error in each match that does not expect it, also where it is the data of another
 enum.
 
-goty looks at the combinations of the data of the variants. If they are too many (it
+goty looks at the combinations of the data of the variants, of the elements and the fields. If they are too many (it
 gives up after 100,000 steps, which no match that somebody writes by hand takes), the
 match needs an arm with `_`.
 
@@ -1734,6 +1747,63 @@ light := match (color, blinking) {
   missing is `(Color.Yellow, false)` and `(Color.Green, _)`. A combination that no arm has when
   the program runs panics with all the values: `goty: match does not cover (Color(7), true)`.
 - [`is`](#is) has one value, so it cannot have them.
+
+### Slices, arrays and structs
+
+```go
+func route(method, path string) string {
+	return match (method, strings.Split(strings.Trim(path, "/"), "/")) {
+		("GET", [""])                      => "home",
+		("GET", ["orders", id])            => $"order {id}",
+		("GET", ["files", dir, ..., file]) => $"{file} of {dir}",
+		(_, ["orders", ...])               => "405",
+		_                                  => "404",
+	}
+}
+
+func describe(o Order) string {
+	return match o {
+		Order{Items: []} => "empty",
+		Order{Status: Status.Shipped(_, tracking), Items: [only]} => $"{only} on its way: {tracking}",
+		Order{Customer: Customer{VIP: true, Name: name}, Items: [first, ...rest]} if len(rest) > 1 =>
+			$"{name}: {first} and {len(rest)} more",
+		Order{ID: id} => $"order {id}",
+	}
+}
+```
+
+- `[a, b]` is a slice of that length, whose elements have those patterns, in order. `[]` is a
+  slice without elements, also a `nil` one: to tell them apart, use `nil`, which is a pattern
+  for a slice too.
+- `...` is any number of elements, also none. It can be once, in any place: `["files", ...]`,
+  `[..., last]`, `[first, ..., last]`. With a name, `...rest`, it is a variable with them, a
+  slice of the same array, as `s[i:j]`: to change an element of `rest` changes the one of `s`,
+  and `append(rest, x)` can too.
+- The elements of a slice can change while an arm runs: a variable has the value that the
+  element had when its arm began.
+- An array has the same patterns, and one of another length is an error. The `...` of an array
+  has no name: for a slice with those elements, use the array as one, `match a[:] {`.
+- `Order{ID: id}` has the type of the value, whose type arguments can be missing, and some of
+  its fields, each one once and in any order. `Order{}` takes any `Order`. There is no way to
+  write one without the names of the fields, as `Order{id, _}`, nor for a struct whose type has
+  no name.
+- A field can be one of a struct that is embedded in it, as in a selector: `Order{Note: "x"}`
+  for the `Note` of its `Meta`. If a pointer to a struct is what is embedded, it can be `nil`,
+  so its fields cannot be there.
+- A pointer to a struct, or to an array, does not take the patterns of what it points to,
+  because it can be `nil`. Use `*p` as the value where it cannot.
+- To know whether a match is exhaustive, goty looks at the lengths and at what each element and
+  each field can be. `[]`, `[x]` and `[x, y, ...]` are together all the slices, and after
+  `Order{Items: []}` and `Order{Paid: true}`, `Order{Paid: false, Items: [_, ...]}` is
+  missing. So a match that has them all needs no arm with `_`, and an index out of range is
+  not possible.
+- In the data of a variant, in the patterns for several values and in those of other elements and
+  fields, the patterns are the same: `Tree.Node([left, right])`.
+- A value of an interface has no elements nor fields. Ask for its type first, with a variable
+  and a match on it: `(list []any) => match list { ... }`.
+- `(x T)` in brackets is not needed, as in the data of a variant: `[first, ...rest []string]`.
+  A type is for the variables just before it that have none, but not for those that are before
+  a `...`.
 
 ### An error as the value
 
@@ -1923,6 +1993,61 @@ default:
   statement that a `break` would leave. If there is a `?` in it, the function literal
   has an error as its second result, which the function around returns.
 
+- In a match whose arms are `if` statements, if all of them leave the function, as in
+  `return match ...`, nothing is around them.
+
+A pattern for a slice asks for its length before anything else, and one for a struct is a
+condition on each one of its fields:
+
+```go
+func size(o Order) int {
+	n := match o.Items {
+		[]                 => 0,
+		[one]              => len(one),
+		[first, ..., last] => len(first) + len(last),
+	}
+	return n
+}
+```
+```go
+func size(o Order) int {
+	var n int
+	switch tmp1 := o.Items; {
+	case len(tmp1) == 0:
+		n = 0
+	case len(tmp1) == 1:
+		one := tmp1[0]
+		n = len(one)
+	default:
+		first, last := tmp1[0], tmp1[len(tmp1)-1]
+		n = len(first) + len(last)
+	}
+	return n
+}
+```
+
+`describe` [has a variant](#slices-arrays-and-structs) in a field, so its arms are `if`
+statements:
+
+```go
+func describe(o Order) string {
+	if len(o.Items) == 0 {
+		return "empty"
+	}
+	if tmp1, ok := o.Status.(StatusShipped); ok && len(o.Items) == 1 {
+		tracking, only := tmp1.Tracking, o.Items[0]
+		return fmt.Sprintf("%v on its way: %v", only, tracking)
+	}
+	if o.Customer.VIP && len(o.Items) >= 1 {
+		if name, first, rest := o.Customer.Name, o.Items[0], o.Items[1:]; len(rest) > 1 {
+			return fmt.Sprintf("%v: %v and %v more", name, first, len(rest))
+		}
+	}
+	id := o.ID
+	return fmt.Sprintf("order %v", id)
+}
+```
+
 Several values are in variables in the header of the `switch`, but for those that are names
 of variables, when nothing can change them before the arms read them. Each pattern is a
 condition on each one of them, and those of its data are as above:
@@ -1948,8 +2073,7 @@ default:
 ```
 
 If a pattern is a variant with data, or a guard needs statements before it, each arm is an
-`if` statement, one after the other, in the `default` of a `switch`, as for patterns in others.
-A value that no arm reads is assigned to `_`, so that it is evaluated.
+`if` statement, one after the other, as for patterns in others. A value that no arm reads is assigned to `_`, so that it is evaluated.
 
 In a match on an error, the patterns are calls of `errors.Is` and `errors.As`. The variable
 of each one that `errors.As` looks for is in the header of the `switch`:
@@ -2043,6 +2167,20 @@ Besides those of Go for what is in it:
 | `a variant in a pattern cannot be in parentheses` | `(Option.Some(x))` |
 | `a pattern in another cannot be in parentheses` | `Option.Some((x int))` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
+| `a pattern in brackets is for a slice or an array, but x has type T` | |
+| `a pattern for a slice can have ... only once` | |
+| `the pattern has 2 elements, but a has 3: its type is [3]int` | |
+| `the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a[:]` | `[first, ...rest]` |
+| `this is a pattern for T, but x has type U` | `T{A: 1}` |
+| `T is not a struct, so it has no pattern with fields` | |
+| `the pattern for a struct needs the name of each field, as in Order{ID: iD}` | `Order{id, _}` |
+| `unknown field N in struct literal of type T`, `duplicate field N in a pattern` | |
+| `N is a method of T, and not a field` | |
+| `N is in Meta, which is a pointer and can be nil` | `Meta` is embedded in the struct. |
+| `the field Note is in Meta, which has a pattern too` | `Order{Meta: m, Note: n}` |
+| `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | |
+| `a pattern of a struct needs no ...: the fields that are not in it can have any value` | `Order{ID: id, ...}` |
+| `in a pattern, ... is only for the elements of a slice, in brackets` | `Option.Some(...)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
 | `f() is not nil, a constant or the name of a variable, which errors.Is can look for in err: to compare with it, use a guard, as in e if errors.Is(e, f())` | The value is an error. |
 | `x is not an error, so errors.Is cannot look for it in err` | |
@@ -2068,10 +2206,11 @@ The variables of the pattern are among the local variables. A block with a value
 is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, with their
-enum, also in the data of another one and in the place of each one of several values. If a
-variant is alone, the code action "Write the enum before its variants" fixes all those of the
+enum, also in the data of another one, in an element or a field, and in the place of each one of
+several values; `Order{}`, where a struct is; and in its braces, the fields that are not there.
+If a variant is alone, the code action "Write the enum before its variants" fixes all those of the
 file. The code action "Add the missing cases" adds an arm for each value that is missing, such
-as `Option.Some(Shape.Rect(_, _))` or `(Color.Green, _)`: an empty block in a statement, or a
+as `Option.Some(Shape.Rect(_, _))`, `(Color.Green, _)` or `[_, ...]`: an empty block in a statement, or a
 call of `panic("unimplemented")`.
 
 ## `is`
@@ -2099,15 +2238,17 @@ the code that only runs if it is true.
 If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`, and
 `x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
 the variable `e`. If it is a value of [another interface](#a-value-of-an-interface), such as
-`any`, `x is (n int)` is true if it has type `int`, which `n` is.
+`any`, `x is (n int)` is true if it has type `int`, which `n` is. If it is a
+[slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
+`(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields.
 
 ### Syntax
 
 ```ebnf
-IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | "(" Name Type ")" | Expression ) .
+IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | "(" Name Type ")" | Expression ) .
 ```
 
-- `Variant` and `Data` are those of the [patterns of `match`](#patterns), with the same
+- `Variant`, `Data`, `List` and `Struct` are those of the [patterns of `match`](#patterns), with the same
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
 - For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a variable
   with its type in parentheses, `err is (e *fs.PathError)`. There, `(e *T)` is always that,
@@ -2123,14 +2264,19 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | "(" N
 - The variant begins on the line of `is`.
 - After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? is Option.Some(user)`.
+- In the header of an `if`, a `for` or a `switch`, a struct after `is` needs parentheses around
+  the condition, as a composite literal does in Go: `if (o is Order{Paid: true}) && n > 1 {`. A
+  slice does not, nor what is in other parentheses or brackets: `if args is ["add", name] {`,
+  `if x is Option.Some(Order{ID: id}) {`.
 - `goty fmt` removes the parentheses of a whole condition, as in `if (x is Shape.Circle) {`, as
-  it does in Go.
+  it does in Go, but for those that a struct needs.
 
 ### Type and value
 
-- The left operand is of an enum, which has data or not, or an error. It is evaluated once,
-  before everything that is after the `is`.
-- The right one is a variant, or what `errors.Is` or `errors.As` looks for in an error. To
+- The left operand is of an enum, which has data or not, an error, a value of another interface,
+  a slice, an array or a struct. It is evaluated once, before everything that is after the `is`.
+- The right one is a variant, what `errors.Is` or `errors.As` looks for in an error, a variable
+  of another type, or a pattern for some elements or fields that not all the values have. To
   compare with anything else, such as `nil`, a constant or a variable, there is `==`.
 - The result is an untyped boolean, as that of a comparison. It is not a constant.
 - A value that is not one of the variants, as `Level(7)` or a `nil` `Shape` can be, is none
@@ -2227,6 +2373,22 @@ for {
   the `if` statement: `if e := (*fs.PathError)(nil); errors.As(err, &e) {`.
 - For a value of another interface, `v is (n int)` is a type assertion: `_, tmp1 := v.(int)`,
   or `if n, tmp1 := v.(int); tmp1 {` with the variable.
+- For a slice, an array or a struct, it is a condition on its elements and its fields, and the
+  variables are declared where it holds:
+
+```go
+if args is ["add", name, ...tags] && len(tags) < 3 {
+	return name
+}
+```
+```go
+if len(args) >= 2 && args[0] == "add" {
+	name, tags := args[1], args[2:]
+	if len(tags) < 3 {
+		return name
+	}
+}
+```
 
 ### Errors
 
@@ -2237,6 +2399,10 @@ Besides those of Go for what is in it, and those of the
 |---|---|
 | `expected variant of an enum after is, found ...` | Also if there is a line break after `is`. |
 | `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
+| `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
+| `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |
+| `a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})` | In the header of a statement. |
+| `[...] takes any value, so there is nothing to ask` | Also `Order{}` and `Order{ID: id}`. |
 | `a variant of E must come after is: to compare with nil, use ==` | |
 | `an error, or the type that errors.As looks for, must come after is: to compare with nil, use ==` | |
 | `e is a name for any value: after is, an error needs a variable or a constant that errors.Is looks for, as in (e), or a variable of the type that errors.As looks for, as in (e *T)` | |
@@ -2918,6 +3084,8 @@ place for them, and so does the editor when it formats a `.gty` file:
 | | `Option.Some(Shape.Rect(w, _)) => w` | `Option.Some(Shape.Rect(w float64, _)) => w` |
 | | `n if n > 2 => n` | `(n int) if n > 2 => n` |
 | | `if s is Shape.Circle(r) && r > 2 {` | `if s is Shape.Circle(r float64) && r > 2 {` |
+| | `[first, ...rest] => rest` | `[first string, ...rest []string] => rest` |
+| | `Order{ID: id, Items: [a, b]} => a` | `Order{ID: id int, Items: [a, b string]} => a` |
 | Variable with the value of an `if` or a `match` | `x := if c { 1 } else { 2 }` | `var x int = if c { 1 } else { 2 }` |
 | | `var s = match l { ... }` | `var s string = match l { ... }` |
 | Type arguments of an enum | `Option.Some(1)` | `Option[int].Some(1)` |

@@ -1,0 +1,169 @@
+# The patterns of a match, and those after is, can look at the elements of a slice and the
+# fields of a struct, also of another package.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shop/shop.gty --
+// Package shop has orders.
+package shop
+
+enum Status {
+	Pending
+	Paid(total int)
+	Shipped(company, tracking string)
+}
+
+type Meta struct{ Note string }
+
+type Customer struct {
+	Name string
+	VIP  bool
+}
+
+type Order struct {
+	Meta
+	ID       int
+	Status   Status
+	Customer *Customer
+	Items    []string
+	hidden   int
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"example.com/m/shop"
+)
+
+func route(method, path string) string {
+	return match (method, strings.Split(strings.Trim(path, "/"), "/")) {
+		("GET", [""])                      => "home",
+		("GET", ["orders", id])            => $"order {id}",
+		("GET", ["files", dir, ..., file]) => $"{file} of {dir}",
+		(_, ["orders", ...])               => "405",
+		_                                  => "404",
+	}
+}
+
+func describe(o shop.Order) string {
+	return match o {
+		shop.Order{Items: []}                                                     => "empty",
+		shop.Order{Status: shop.Status.Paid(total), Customer: nil} if total > 100 => $"gift for nobody: {total}",
+		shop.Order{Status: shop.Status.Shipped(_, tracking), Items: [only]}       => $"{only} on its way: {tracking}",
+		shop.Order{Status: shop.Status.Pending, Items: [first, ...rest]}          => $"{first} and {len(rest)} more",
+		shop.Order{Note: "gift", ID: id}                                          => $"gift {id}",
+		shop.Order{ID: id}                                                        => $"order {id}",
+	}
+}
+
+func length(s []int) string {
+	return match s {
+		nil               => "nil",
+		[]                => "empty",
+		[x] if x < 0      => "one that is negative",
+		[_], [_, _]       => "one or two",
+		[a, ..., b]       => $"from {a} to {b}",
+	}
+}
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+func pair[T any](p Pair[T, []T]) int {
+	return match p {
+		Pair{Second: []}            => 0,
+		Pair[T, []T]{Second: [_]}   => 1,
+		Pair{Second: [_, ...rest]}  => 1 + pair(Pair[T, []T]{Second: rest}),
+	}
+}
+
+func corner(m [2][2]int) int {
+	return match m {
+		[[1, x], _]      => x,
+		[_, [..., 1]]    => -1,
+		[[a, _], [_, d]] => a + d,
+	}
+}
+
+var calls int
+
+func args(list ...string) []string {
+	calls++
+	return list
+}
+
+func add(line string) string {
+	if strings.Fields(line) is ["add", name, ...tags] && len(tags) < 3 {
+		return $"{name} {tags}"
+	}
+	if (last is shop.Order{ID: 7, Items: [_, ...]}) {
+		return "the last one"
+	}
+	return "?"
+}
+
+var last = shop.Order{ID: 7, Items: []string{"a"}}
+
+type MyErr struct{ Code int }
+
+func (*MyErr) Error() string { return "my" }
+
+// The last arm is never the one, and its variable is there.
+func never(c bool, err error) int {
+	return match (c, err) {
+		(true, _)     => 1,
+		(false, _)    => 2,
+		(_, x *MyErr) => x.Code,
+	}
+}
+
+// The last arm has a guard, and those before it have all the values.
+func guarded(b bool, c int) int {
+	return match (b, c) { (true, _) => 1, (false, _) => 2, _ if c > 1 => 3 }
+}
+
+func main() {
+	fmt.Println(route("GET", "/"), route("GET", "/orders/7"), route("GET", "/files/a/b/c"), route("GET", "/files/a"), route("PUT", "/orders"), route("PUT", ""))
+	items := []string{"pen", "ink"}
+	fmt.Println(describe(shop.Order{}), describe(shop.Order{Status: shop.Status.Paid(200), Items: items}), describe(shop.Order{Status: shop.Status.Shipped("a", "b"), Items: items[:1]}))
+	fmt.Println(describe(shop.Order{Status: shop.Status.Pending, Items: items}), describe(shop.Order{Meta: shop.Meta{"gift"}, ID: 3, Items: items}), describe(shop.Order{ID: 4, Items: items}))
+	fmt.Println(length(nil), length([]int{}), length([]int{-1}), length([]int{2}), length([]int{2, 3, 4}))
+	fmt.Println(pair(Pair[string, []string]{"a", items}), corner([2][2]int{{1, 5}}), corner([2][2]int{{}, {0, 1}}), corner([2][2]int{{3}, {0, 4}}))
+	fmt.Println(match args("a", "b") { ["a"] => 1, ["b", ...] => 2, [_, "b", ...] => 3, _ => 4 }, calls)
+	fmt.Println(add("add x y z"), add("add"))
+	fmt.Println(never(true, io.EOF), guarded(false, 3))
+
+	// The rest is a slice of the same array, and a variable has the element of when its arm began.
+	list := []int{1, 2, 3}
+	match list {
+		[first, ...rest] => {
+			list[0], rest[0] = 10, 20
+			fmt.Println(first, rest, list)
+		},
+		[] => {},
+	}
+	match errors.Join(io.EOF, &MyErr{4}) {
+		(e *MyErr) if ([]int{e.Code} is [4]) => fmt.Println("four"),
+		_                                    => {},
+	}
+}
+-- want/stdout --
+home order 7 c of a 404 405 404
+empty gift for nobody: 200 pen on its way: b
+pen and 1 more gift 3 order 4
+nil empty one that is negative one or two from 2 to 4
+2 5 -1 7
+3 1
+x [y z] the last one
+1 2
+1 [20 3] [10 20 3]
+four
