@@ -17,12 +17,8 @@ func counter() func() int {
 func memo[K comparable, V any](f func(K) V) func(K) V {
 	known := map[K]V{}
 	return (k K) V => {
-		if v, ok := known[k]; ok {
-			return v
-		}
-		v := f(k)
-		known[k] = v
-		return v
+		known[k] ??= f(k)
+		return known[k]
 	}
 }
 

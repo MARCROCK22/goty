@@ -636,9 +636,26 @@ if err is *fs.PathError { ... }
   even if there is a type `user`. There, the name of a type of the language alone, `int =>`, was a
   variable called `int`, and is now an error.
 
+### `??=`
+
+```go
+opts ??= &Options{}
+opts.Headers["User-Agent"] ??= "goty"
+c.users[id] ??= c.fetch(id)?
+```
+
+- `a ??= b` assigns `b` to `a` if there is nothing in `a`, which is what it is for `??`: a nil, or
+  a key that a map does not have. If `a` can never be missing, it is an error.
+- `b` runs only then, and can have a `?`. The calls in `a` run once.
+- It is a statement, as `+=`: it has no value, and one expression at each side.
+- `b` has the type of `a`: with a `*int`, `port ??= 8080` is an error that says to write
+  `new(8080)`, although `port ?? 8080` is an `int`. `a` has no `?.`, as in any other assignment.
+- `goty fmt` does not write it by itself. The editor offers it.
+
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
+48. [ ] **`??=`** (issue #128).
 
 ## Out of the plan
 
@@ -1282,3 +1299,10 @@ if err is *fs.PathError { ... }
   were there before: `_ (T)` and `_ [](T)` were not patterns, an `else` after a condition with
   an error in its pattern left code that gopls could not read, and there was no information for a
   name right after `:=` with an `is` after it.
+- 2026-12-22: the user chose four of the things that were proposed after v0.8.0, and has them done:
+  patterns with `$"..."` (milestone 46, issue #126), `go for` (47, #127), `??=` (48, #128) and texts of
+  several lines without their indentation (49, #129).
+- 2026-12-22: `??=` (milestone 48). In the tree it is an assignment with a mark, as the code that
+  looks for assignments has to find it. In Go it is the `if` that one would write: what the value is in
+  is read again to store it, a call at the left goes to a variable, and so does an index that the right
+  could change, which the translation knows from what the right assigns, or because it has a call.

@@ -338,7 +338,7 @@ Context     = Expression .
   `(open()? "opening").Name()`. Other parentheses go on with the expression too, even
   around a lambda: `f()? (x)` and `f()? (e => wrap(e))` call what `f` returns.
 - After a call whose last result is not an `error`, `?.` is the operator for [values that
-  can be nil](#-and--values-that-can-be-missing).
+  can be nil](#--and--values-that-can-be-missing).
 - The `func` of a context is that of a function literal: a conversion to a function
   type, `f()? func() string(g)()`, is an error.
 - A line break after a `?` ends the statement, as after a `)`.
@@ -987,7 +987,7 @@ stops in its goroutine.
 In the editor, `go` has the color of a keyword, everything works in the calls as in any other,
 and the variables have the types of the results. Completion offers `go` where a value goes.
 
-## `?.` and `??`: values that can be missing
+## `?.`, `??` and `??=`: values that can be missing
 
 ```go
 city := user?.Address?.City         // "" if user or its address is nil
@@ -997,16 +997,22 @@ count := stock["milk"] ?? -1        // if the map does not have the key
 number := strconv.Atoi(text) ?? 0   // if there is an error
 home := os.LookupEnv("HOME") ?? "/" // if there is no such variable
 defer file?.Close()                 // nothing if file is nil
+
+options ??= &Options{}              // if options is nil
+options.Log ??= slog.Default()      // if it has no Log
+ages["ana"] ??= 18                  // if the map does not have the key
 ```
 
 `x?.name` is `x.name`, but if `x` is nil, instead of a panic there is a zero value.
-`a ?? b` is `a`, or `b` if there is nothing in `a`.
+`a ?? b` is `a`, or `b` if there is nothing in `a`. `a ??= b` assigns `b` to `a` if there is
+nothing in `a`.
 
 ### Syntax
 
 ```ebnf
 PrimaryExpr = /* those of Go */ | PrimaryExpr "?" Selector .
 Expression  = /* those of Go */ | Expression "??" Expression .
+Assignment  = /* those of Go */ | Expression "??=" Expression .
 ```
 
 - After the `?.` there is a name: a field or a method. A type assertion, `x?.(T)`, is an
@@ -1019,8 +1025,11 @@ Expression  = /* those of Go */ | Expression "??" Expression .
   `f()? ?? x`.
 - A line break after a `??` goes on with the expression, and before it ends the statement,
   as with any operator.
+- `??=` is a statement, as `+=`: it has no value, and it can be in the header of an `if`, a
+  `switch` or a `for`, as in `if o ??= options(); o.Log == nil`. There is one expression at
+  each side.
 
-`goty fmt` writes no spaces around `?.`, and one at each side of `??`.
+`goty fmt` writes no spaces around `?.`, and one at each side of `??` and `??=`.
 
 ### Type and value
 
@@ -1065,6 +1074,16 @@ Expression  = /* those of Go */ | Expression "??" Expression .
   with an `io.Reader` on the right. The place where it goes does not matter:
   `var port any = config.Port ?? 8080` is an `int`, never a pointer.
 - The result of a `??` is not a variable either, and never a constant.
+- The left of a `??=` is what can be at the left of an assignment, so it has no `?.`, and can be
+  missing as for a `??`: a value that can be nil, if it is, or the index of a map, if the map
+  does not have the key, or if it has a nil. If it can never be missing, it is an error.
+- The right of a `??=` is evaluated only if the left is missing, and can be assigned to it. The
+  left keeps its type: with a `*int`, `port ?? 8080` is an `int`, but `port ??= 8080` is an error,
+  which says to write `new(8080)`. The right can be nil, and then so is the left.
+- The calls at the left of a `??=` run once, before the right, and an index has the value that it
+  had before the right: in `list[i] ??= next()`, it does not matter if `next` changes `i`. As in
+  any other assignment, there is a panic for a key of a nil map, for an index that is not in a
+  slice and for a field of a nil pointer.
 
 ### Translation
 
@@ -1110,9 +1129,37 @@ if tmp1, err := strconv.Atoi(text); err == nil {
 if user != nil && user.Admin { ... }
 ```
 
+A `??=` is an `if` statement:
+
+```go
+opts.Log ??= slog.Default()
+opts.Headers["User-Agent"] ??= "goty"
+c.users[id] ??= c.fetch(id)?
+c.counts[strings.ToUpper(name)] ??= len(name)
+```
+```go
+if opts.Log == nil {
+	opts.Log = slog.Default()
+}
+if _, ok := opts.Headers["User-Agent"]; !ok {
+	opts.Headers["User-Agent"] = "goty"
+}
+if c.users[id] == nil {
+	tmp1, err := c.fetch(id)
+	if err != nil {
+		return nil, err
+	}
+	c.users[id] = tmp1
+}
+tmp2 := strings.ToUpper(name)
+if _, ok := c.counts[tmp2]; !ok {
+	c.counts[tmp2] = len(name)
+}
+```
+
 A variable of the function is read again instead of going to a `tmp`. In the variables of a
 package, where there are no statements, they are in a function literal. All this takes
-types, so goty type-checks every package with a `?.` or a `??`.
+types, so goty type-checks every package with a `?.`, a `??` or a `??=`.
 
 ### Errors
 
@@ -1127,19 +1174,28 @@ types, so goty type-checks every package with a `?.` or a `??`.
 | `the left of ?? can be one value, or one and an error or a bool, but not f() (value of type (T, U))` | |
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
 | `the sides of ?? have different types: T and U` | |
+| `the left of ??= is never missing: ...`, `the left of ??= cannot be a type assertion...` | As with `??`. |
+| `cannot use 8080 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write new(8080))` | Before Go 1.26, where `new` takes no values, it says to write `&v`, with a variable. |
+| `assignment operation ??= requires single-valued expressions` | `a, b ??= f()`, as with `+=`. |
 | `cannot name the type of this operand with ?., T: ...; use an if statement` | As with [if expressions](#errors). |
 | `the translation needs the predeclared nil, which has another meaning here: rename what hides it` | The comparison with `nil` needs it, also for the `?` after a call. The same can happen with `panic` and a `match`, and with `len` and a pattern for a slice. |
 
 ### Coverage
 
-With `-cover`, the right of a `??` is a block, as a branch of an if expression: the profile
-shows whether the tests have needed it. A `?.` is not, as the operands of `&&` are not.
+With `-cover`, the right of a `??` or a `??=` is a block, as a branch of an if expression: the
+profile shows whether the tests have needed it. A `?.` is not, as the operands of `&&` are not.
 
 ### Debugger and editor
 
 A step goes to the lines of the operand that run, and not to those that a nil skips. The
 editor knows the fields and methods after a `?.` as after a `.`. The hover of a `??` says when
-the value is the one on its right, and whether an error is lost.
+the value is the one on its right, and whether an error is lost, and that of a `??=`, when it
+assigns something.
+
+The code action "Convert to ??=" turns `if x == nil { x = v }` and
+`if _, ok := m[k]; !ok { m[k] = v }` into `x ??= v` and `m[k] ??= v`. It is not there if the
+program would not do the same: if there is a call in `x`, which would run once, or if the
+values of the map can be nil, since one would be missing too. `goty fmt` does not do it by itself.
 
 ## Default values of parameters
 
