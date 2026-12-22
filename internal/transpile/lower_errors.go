@@ -209,24 +209,23 @@ func (m *matcher) reads() []code {
 // asTarget returns the variable for errors.As in the pattern whose variable is v: v
 // itself, unless the code after its declaration could need something else with its
 // name: what reads the values of the match expression, the other tests, which are
-// written after it, or the code that the translation writes. Then it is another, and
-// direct is false.
+// written after it, the "else" of its statement, or the code that the translation writes.
+// Then it is another, and direct is false.
 func (m *matcher) asTarget(v *ast.PatternVar, others []test) (name code, direct bool) {
 	l := m.l
 	n := v.Name.Name
 	if !slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, n) }) &&
-		!slices.ContainsFunc(others, func(t test) bool { return hasIdent(t.Expr, n) }) && !l.codeNeeds(n) {
+		!slices.ContainsFunc(others, func(t test) bool { return hasIdent(t.Expr, n) }) && !l.codeNeeds(n) && !m.elseNeeds(n) {
 		return l.source(v.Name.Pos(), v.Name.End()), true
 	}
 	return gen(l.newName(), l.offset(v.Name.Pos())), false
 }
 
 // codeNeeds reports whether code that the translation writes could need name: the name
-// of a package of the file, of one that the translation imports (fmt, errors and
-// slices), or a predeclared one.
+// of a package of the file, of one that the translation imports, or a predeclared one.
 func (l *lowerer) codeNeeds(name string) bool {
 	switch name {
-	case "errors", "fmt", "slices":
+	case "errors", "fmt", "slices", "strconv", "strings", "time":
 		return true
 	}
 	if types.Universe.Lookup(name) != nil {
@@ -268,8 +267,8 @@ func (l *lowerer) isVariantInGo(name string) bool {
 }
 
 // looksForErrors reports whether a pattern of the arms, or one inside one, is one that
-// errors.Is or errors.As looks for. Those call methods of the error, which could change
-// a variable.
+// errors.Is or errors.As looks for, or one that calls UnmarshalText. Those call methods, which
+// could change a variable.
 func (m *matcher) looksForErrors() bool {
 	if m.l.types == nil {
 		return false
@@ -279,6 +278,9 @@ func (m *matcher) looksForErrors() bool {
 		for _, p := range a.Patterns {
 			ast.Inspect(p, func(n ast.Node) bool {
 				if e, ok := n.(ast.Expr); ok && isErrorPattern(m.l.types.Info.Patterns[e]) {
+					found = true
+				}
+				if s, ok := n.(*ast.StringExpr); ok && slices.ContainsFunc(ast.PatternParts(s), func(p ast.Expr) bool { return m.l.readingOf(p) == types.WithUnmarshal }) {
 					found = true
 				}
 				return !found
@@ -335,7 +337,7 @@ func (m *matcher) asIf(r *row, i int) *row {
 	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Delete(slices.Clone(r.tests), i, i+1)}
 	target, direct := m.asTarget(v, next.tests)
 	if !direct {
-		next.vars = append(next.vars, patternVar{v.Name, &place{elem: target}})
+		next.vars = append(next.vars, patternVar{id: v.Name, at: &place{elem: target}})
 	}
 	l.gen("if ", t.Pos())
 	l.add(target)
@@ -357,7 +359,7 @@ func (m *matcher) targetsFit() bool {
 			}
 			// What is in its data has to be in the same condition, and its variables are after it.
 			if slices.ContainsFunc(m.l.data(p, a.patterns[i]), func(d datum) bool {
-				return a.Guard != nil && d.is(types.VarPattern) || containsParts(d.Expr) || m.l.newTest(d.Expr, d.known, nil).needsIf()
+				return a.Guard != nil && d.is(types.VarPattern) || containsParts(d.Expr) || isText(d.Expr) || m.l.newTest(d.Expr, d.known, nil).needsIf()
 			}) {
 				return false
 			}

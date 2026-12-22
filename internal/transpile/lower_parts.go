@@ -191,9 +191,12 @@ func isType(e ast.Expr) bool {
 	return ok && !slices.ContainsFunc(args, func(e ast.Expr) bool { return !isType(e) })
 }
 
-// hasParts reports whether some pattern of the arms is for the parts of the value.
+// hasParts reports whether some pattern of the arms is for the parts of the value, also for those
+// of a text.
 func (m *matcher) hasParts() bool {
-	return slices.ContainsFunc(m.arms, func(a *matchArm) bool { return slices.ContainsFunc(a.Patterns, isParts) })
+	return slices.ContainsFunc(m.arms, func(a *matchArm) bool {
+		return slices.ContainsFunc(a.Patterns, func(p ast.Expr) bool { return isParts(p) || isText(p) })
+	})
 }
 
 // hasAll reports whether p has all the values that can be where it is.
@@ -209,6 +212,8 @@ func (l *lowerer) hasAll(p ast.Expr) bool {
 		if elts := p.(*ast.ListPattern).Elts; known.Len < 0 && (len(elts) != 1 || !isRest(elts[0])) {
 			return false
 		}
+	case types.TextPattern:
+		return l.anyText(p.(*ast.StringExpr))
 	case types.TuplePattern, types.StructPattern:
 	default:
 		return false
@@ -287,8 +292,10 @@ func (r *row) ready(at *place) bool {
 }
 
 // needsIf reports whether the test needs an if statement for its variable: that of a
-// variant, of errors.As or of a type.
-func (t test) needsIf() bool { return t.isVariant() || t.isNamedAs() || t.isType() || t.as }
+// variant, of errors.As or of a type, or what the next step of the one of a text gives.
+func (t test) needsIf() bool {
+	return t.isVariant() || t.isNamedAs() || t.isType() || t.as || t.isText() && t.text[0].needsIf()
+}
 
 // lengthTest returns the code for the condition that a slice, whose code is v, has the
 // length that t, one of its patterns, needs. If not is set, it is for the opposite.

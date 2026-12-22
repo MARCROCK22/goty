@@ -53,7 +53,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	subject := check.subject(*x)
 	errors := check.errors
 	_, list := e.Pattern.(*ast.ListPattern)
-	if parts := list || isStructPattern(e.Pattern); subject.valid && !parts && subject.enum == nil && !subject.asksTypes() {
+	if parts := list || isStructPattern(e.Pattern) || isTextPattern(e.Pattern); subject.valid && !parts && subject.enum == nil && !subject.asksTypes() {
 		check.noPattern(e.X, x)
 		subject.valid = false
 	}

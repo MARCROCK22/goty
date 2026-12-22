@@ -550,6 +550,27 @@ func sh(id, v int) Sh {
 }
 
 // li and rc are calls that leave a trace, and return a slice and a struct.
+// tx, tn and tl return texts for patterns, and Tm reads one of them.
+func tx(id, v int) string {
+	return []string{"", "1", "12", "a", "a:1", "1:a", "a:b:3", "3:4", "true", "-7:x", "<2>", "<a:1>", "a:", ":", "T3", "T1:2"}[t(id, v) & 15]
+}
+
+type Tx string
+
+func tn(id, v int) Tx { return Tx(tx(id, v)) }
+
+func tl(id, v int) []string { return strings.Split(tx(id, v), ":") }
+
+type Tm struct{ n int }
+
+func (m *Tm) UnmarshalText(text []byte) error {
+	say("Tm", string(text))
+	s, ok := strings.CutPrefix(string(text), "T")
+	if !ok || s == "" { return errors.New("no T") }
+	m.n = int(s[0] - '0')
+	return nil
+}
+
 func li(id, v int) []int {
 	n := t(id, v)
 	return if n & 7 == 0 { nil } else { []int{n & 3, v >> 1 & 3, 3, id & 1}[:(n & 7) % 5] }
@@ -1037,7 +1058,17 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
 	parens := false
-	switch g.IntN(10) {
+	switch g.IntN(13) {
+	case 10:
+		subject = pick[string](g, 3, "tx", 1, "tn") + fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{`$"{% int}"`, `$"{@}:{@}"`, `$"{@}:{% int}"`, `$"a{@}"`, `$"<{@}>"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@ int8}:{@ Tx}"`,
+			`$"{@ bool}"`, `$"{@}:{@}:{@ float64}"`, `$"{@}1"`, `$"{@ uint}:{@}"`}[g.IntN(13)]
+	case 11:
+		subject = fmt.Sprintf("tl(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{`[$"{% int}", ...]`, `[@, $"{% int}"]`, `[$"a{_}", $"{@}"]`, `[..., $"{@}1", $"{% int}"]`, `[$"<{@}", $"{% int}>"]`, `["a", $"{_}1"]`}[g.IntN(6)]
+	case 12:
+		subject = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{`Ee.Mi($"a{@}", %)`, `Ee.Wr(%, Ee.Mi($"{@}", %))`, `Ee.Mi($"{_ int}", _)`}[g.IntN(3)]
 	case 9: // read through a pointer
 		parens = true
 		if g.IntN(3) == 0 {
@@ -1161,14 +1192,21 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(16) {
+	switch g.IntN(19) {
+	case 16, 17:
+		subject, inOrder, open = pick[string](g, 3, "tx", 1, "tn")+fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1)), true, true
+		patterns = g.some(`""`, `$"1"`, `$"{% int}"`, `$"<{@}:{% int}>"`, `$"<{@}>"`, `$"a:{% int}"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@}:{@}:{% int}"`, `$"{% int}:{@}"`, `$"{@}:{% int}"`,
+			`"a:"`, `$"{@}:{@}"`, `$"{@ bool}"`, `$"{@}1"`, `$"a{@ Tx}"`)
+	case 18:
+		subject, inOrder, open = fmt.Sprintf("tl(%d, %s)", g.call(), g.int(d-1)), true, true
+		patterns = g.some(`[""]`, `[$"{% int}"]`, `[$"<{@}", $"{% int}>"]`, `[$"{@}"]`, `[$"a{@}", $"{% int}"]`, `[@, $"{@ Tm}"]`, `[@, @, $"{% int}"]`, `[$"{% int}", @]`, `[$"T{@}", ...]`)
 	case 14: // the variants of an enum in an error
 		subject, inOrder, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), true, true
-		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", "ErA", "Ee.Wr(%, Ee.Mi(@, %))", "(@ *E)", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)", "Ee.Ma(1)", "Ee.Cl",
-			"Ee.Mi(@, %)", "Ee.Wr(%, @)", "ErB", "Ee.Tw", "Ee.Ma(%)", "(@ Ee)", "(@ Ve)")
+		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", "ErA", `Ee.Wr(%, Ee.Mi($"{@}b", 1))`, "Ee.Wr(%, Ee.Mi(@, %))", "(@ *E)", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)", "Ee.Ma(1)", "Ee.Cl",
+			`Ee.Mi($"a{@}", %)`, "Ee.Mi(@, %)", "Ee.Wr(%, @)", "ErB", "Ee.Tw", "Ee.Ma(%)", "(@ Ee)", "(@ Ve)")
 	case 15:
 		subject, inOrder = fmt.Sprintf("ee(%d, %s)", g.call(), g.int(d-1)), true
-		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", "!Ee.Mi(@, %)", "Ee.Wr(%, Ee.Mi(@, %))", "!Ee.Cl", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)",
+		patterns = g.some("nil", "Ee.Mi(\"a\", 1)", "Ee.Mi(\"a\", %)", `Ee.Mi($"{@}b", %)`, `Ee.Mi($"{% int}", 1)`, "!Ee.Mi(@, %)", "Ee.Wr(%, Ee.Mi(@, %))", "!Ee.Cl", "Ee.Wr(1, Ee.Cl)", "Ee.Tw(ErA, @ Ve)",
 			"!Ee.Tw(@, @)", "!Ee.Wr(%, @)", "!Ee.Ma(%)")
 	case 13: // as above, but this one has its place in the order
 		inOrder = true
@@ -1220,7 +1258,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		patterns = []string{""}
 		for range n {
 			var values []string
-			switch g.IntN(8) {
+			switch g.IntN(9) {
+			case 8:
+				subjects, values, open = append(subjects, fmt.Sprintf("tx(%d, %s)", g.call(), g.int(d-1))), []string{`$"{% int}"`, `$"{@}:{% int}"`, `$"a{@}"`}, true
 			case 6:
 				subjects, values = append(subjects, fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1))), []string{"[]", "[%]", "[%, ..., _]"}
 			case 7:

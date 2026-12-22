@@ -48,6 +48,7 @@ type matcher struct {
 	typeName *ast.Ident
 	shared   *ast.Ident // the variable of the arms that the value has, or nil: see sharedVariable
 	pointer  code       // the one to p, if the value is *p and it is read there: see pointerOf; or nil
+	other    ast.Node   // the "else" of the statement that an "is" is in, or nil
 	and      func()     // writes what else the header of the last if statement of a pattern has; or nil. See hold.
 	header   code       // what the header of the first one has before its condition; or nil
 	// The variables for errors.As of the arms, in the header of the statement, and of the
@@ -385,6 +386,13 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 			c = append(c, gen(", ", l.offset(elt.End()))...)
 		}
 		return append(c, gen("}", l.offset(p.End()))...)
+	case *ast.StringExpr: // only its variables
+		c := gen(l.stdPackage("fmt", p.Pos())+".Sprint(", l.offset(p.Pos()))
+		for _, part := range ast.PatternParts(p) {
+			c = append(c, m.withoutTypes(part)...)
+			c = append(c, gen(", ", l.offset(part.End()))...)
+		}
+		return append(c, gen(")", l.offset(p.End()))...)
 	case *ast.PatternVar:
 		return l.source(p.Name.Pos(), p.Name.End())
 	case *ast.RestPattern:
@@ -420,12 +428,14 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 
 // hasPatterns reports whether there is something in the pattern p that no expression has:
 // a variable with its type, patterns for several values where p is for one, which is an
-// error, or a pattern for a slice.
+// error, or a pattern for a slice or a text.
 func hasPatterns(p ast.Expr) (has bool) {
 	ast.Inspect(p, func(n ast.Node) bool {
-		switch n.(type) {
+		switch n := n.(type) {
 		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern:
 			has = true
+		case *ast.StringExpr:
+			has = has || isText(n)
 		}
 		return !has
 	})
@@ -780,16 +790,16 @@ func isGeneric(t types.Type) bool {
 }
 
 // patternTypes returns the types that the patterns say, but for those that errors.As
-// looks for, or a type switch or assertion, which the code has.
+// looks for, a type switch or assertion, or what reads a text, which the code has.
 func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
-	var visit func(p ast.Expr, as bool)
-	visit = func(p ast.Expr, as bool) {
+	var visit func(p ast.Expr, as, inText bool)
+	visit = func(p ast.Expr, as, inText bool) {
 		known := l.needTypes().Patterns[p]
 		as = as || known != nil && (known.Kind == types.ErrorTypePattern || known.Kind == types.TypePattern)
 		switch p := p.(type) {
 		case *ast.PatternVar:
-			if !as {
+			if !as && !(inText && l.writesType(p)) {
 				list = append(list, p.Type)
 			}
 		case *ast.RestPattern:
@@ -797,14 +807,14 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 				list = append(list, p.Type)
 			}
 		case *ast.ParenExpr:
-			visit(p.X, as)
+			visit(p.X, as, false)
 		}
 		for _, d := range partsOf(p) {
-			visit(d, false)
+			visit(d, false, isText(p))
 		}
 	}
 	for _, p := range patterns {
-		visit(p, false)
+		visit(p, false, false)
 	}
 	return list
 }
@@ -1288,12 +1298,7 @@ func (m *matcher) guarded(a *matchArm, vars code, last bool) {
 		l.add(vars)
 		l.gen("; ", a.arrow)
 	}
-	body := func() {
-		m.arm(a)
-		if !last && !m.terminates(a) {
-			l.gen("; break", a.End())
-		}
-	}
+	body := func() { m.guardHolds(a, last) }
 	if a.Guard == nil {
 		body()
 		return
@@ -1318,6 +1323,14 @@ func (m *matcher) guarded(a *matchArm, vars code, last bool) {
 	l.gen(" { ", a.arrow)
 	body()
 	l.gen(" }", a.End())
+}
+
+// guardHolds writes what the arm does once its guard is true: see guarded.
+func (m *matcher) guardHolds(a *matchArm, last bool) {
+	m.arm(a)
+	if !last && !m.terminates(a) {
+		m.l.gen("; break", a.End())
+	}
 }
 
 func (m *matcher) sequenceArm(a *matchArm, last bool) {

@@ -22,6 +22,9 @@ import (
 // call, up to its parenthesis, and the last one is the other parenthesis. What is
 // between them is as in stringArgs.
 func (l *lowerer) stringExpr(e *ast.StringExpr) code {
+	if e.Pattern && len(e.Values) == 0 {
+		return l.stringLiteral(e, nil, false) // a constant
+	}
 	if l.mode != Editor && wraps(e) && !l.messages.strings[e] {
 		// Out of a message, the type checker only lets it be in a call of errors.New or fmt.Errorf,
 		// which is one of fmt.Errorf with the format: see formatCall.

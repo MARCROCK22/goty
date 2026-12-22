@@ -79,6 +79,8 @@ type lowerer struct {
 	plain map[*types.Scope]map[string]bool
 	// What else has to be true around each "is" for the parts of a value: see chainOf.
 	chains map[*ast.IsExpr]chain
+	// The "else" of the statement or expression that has an "is" as a condition.
+	elses map[*ast.IsExpr]ast.Node
 
 	names     map[string]bool             // the names in the file
 	declared  map[string]bool             // those that the file declares, anywhere
@@ -172,6 +174,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		andBare:   make(map[ast.Expr]bool),
 		andFree:   make(map[ast.Expr]bool),
 		chains:    make(map[*ast.IsExpr]chain),
+		elses:     make(map[*ast.IsExpr]ast.Node),
 		plain:     make(map[*types.Scope]map[string]bool),
 		names:     make(map[string]bool),
 		declared:  make(map[string]bool),
@@ -577,13 +580,22 @@ func (l *lowerer) inspect() {
 					}
 				}
 			}
+		case *ast.IfStmt:
+			if n.Else != nil {
+				l.addElse(n.Cond, n.Else)
+			}
 		case *ast.IfExpr:
 			l.mark(stack)
+			if n.Else != nil {
+				l.addElse(n.Cond, n.Else)
+			}
 		case *ast.StringExpr:
 			l.needTypes()
 			l.mark(stack)
-			l.inspectFormat(stack)
-			l.inspectQuery(stack)
+			if !n.Pattern {
+				l.inspectFormat(stack)
+				l.inspectQuery(stack)
+			}
 		case *ast.TryExpr:
 			l.several[n] = takesSeveral(stack)
 			if n.Chain != nil && l.isNilSafe(n) {
@@ -729,6 +741,15 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// addElse records that other is the "else" of what has the condition cond.
+func (l *lowerer) addElse(cond ast.Expr, other ast.Node) {
+	for _, e := range conditions(cond) {
+		if is, ok := e.(*ast.IsExpr); ok {
+			l.elses[is] = other
+		}
+	}
 }
 
 // mark records the nodes around the last one of stack, an expression that

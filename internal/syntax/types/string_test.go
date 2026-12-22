@@ -65,7 +65,6 @@ func TestStringExprErrors(t *testing.T) {
 		{`$"{i}"[0] = 1`, `1:1: cannot assign to $"{i}"[0] (neither addressable nor a map index expression)`},
 		{`_ = &$"{i}"`, `1:6: invalid operation: cannot take address of $"{i}" (value of type string)`},
 		{`$"{i}"()`, `1:1: invalid operation: cannot call $"{i}" (value of type string): string is not a function`},
-		{`_ = match s { $"a" => 1, _ => 2 }`, `1:15: $"a" is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"a"`},
 
 		// The values.
 		{`s = $"{nope} {i} {nope2:d}"`, `1:8: undefined: nope; 1:19: undefined: nope2`},
