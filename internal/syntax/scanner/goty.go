@@ -20,7 +20,7 @@ func IsKeyword(name string) bool {
 }
 
 // scanQuestion returns the token that the "?" before the current character
-// begins, "?" or "??". In several of them together, the ones that come first are
+// begins, "?", "??" or "??=". In several of them together, the ones that come first are
 // those of the calls that they follow:
 //
 //	f()??.name // f()? ?.name
@@ -37,6 +37,10 @@ func (s *Scanner) scanQuestion() (lit string, insertSemi bool) {
 		return "?", true
 	}
 	s.next()
+	if s.ch == '=' {
+		s.next()
+		return "??=", false
+	}
 	return "??", false
 }
 

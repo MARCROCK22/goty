@@ -716,6 +716,38 @@ func main() {
 	}
 }
 
+// TestDebugCoalesceAssign steps through "??=": the right is a step only in another line,
+// and only if it runs.
+func TestDebugCoalesceAssign(t *testing.T) {
+	out := debug(t, "break main.fill", "continue", "next 5", "locals", "continue", "next 7")(`package main
+
+type options struct {
+	name *string
+	tags map[string]int
+}
+
+func fill(o *options) *options {
+	o ??= &options{}
+	o.name ??=
+		new("none")
+	o.tags ??= map[string]int{}
+	size := len(o.tags)
+	o.tags["a"] ??= size
+	return o
+}
+
+func main() {
+	n := "a"
+	fill(&options{&n, nil})
+	fill(nil)
+}
+`)
+	checkSteps(t, out, "fill", "8 9 10 12 13 14 "+"8 9 10 11 10 12 13 14")
+	if !regexp.MustCompile(`(?m)^size = 0$`).MatchString(out) {
+		t.Errorf("no size among the variables:\n%s", out)
+	}
+}
+
 // TestDebugNilCall does it with a "??" after a call that returns an error.
 func TestDebugNilCall(t *testing.T) {
 	out := debug(t, "break main.show", "continue", "next 3", "locals", "continue", "next 5")(`package main

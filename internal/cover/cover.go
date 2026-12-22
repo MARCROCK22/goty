@@ -448,6 +448,13 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 		}
 		f.addCounters(n.Y.Pos(), n.OpPos+2, n.Y.End(), []ast.Stmt{&ast.ExprStmt{X: n.Y}}, false)
 
+	// goty: and that of a "??=", which is always in a function.
+	case *ast.AssignStmt:
+		if n.Coalesce && len(n.Rhs) == 1 {
+			y := n.Rhs[0]
+			f.addCounters(y.Pos(), n.TokPos+3, y.End(), []ast.Stmt{&ast.ExprStmt{X: y}}, false)
+		}
+
 	// goty: so is the call of an errdefer. The body of a function literal is one
 	// already.
 	case *ast.DeferStmt:
@@ -1043,6 +1050,14 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 			*f = funcLitFinder(n.Y.Pos())
 		}
 		return nil
+	case *ast.AssignStmt:
+		// goty: and that of a "??=".
+		if n.Coalesce && len(n.Lhs) == 1 && len(n.Rhs) == 1 {
+			if ast.Walk(f, n.Lhs[0]); !f.found() {
+				*f = funcLitFinder(n.Rhs[0].Pos())
+			}
+			return nil
+		}
 	case *ast.DeferStmt:
 		// goty: and the call of an errdefer.
 		if n.OnError && !callsFuncLit(n.Call) {

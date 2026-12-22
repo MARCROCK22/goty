@@ -15,6 +15,26 @@
   `v` keeps its type. To use the value with the other one, it needs a name, as before:
   `v is (n int) && n > 0`.
 
+- **`??=`** gives a value to what has none, and its right runs only then:
+
+  ```go
+  func NewClient(opts *Options) *Client {
+  	opts ??= &Options{}
+  	opts.Log ??= slog.Default()
+  	opts.Headers ??= map[string]string{}
+  	opts.Headers["User-Agent"] ??= "goty" // if the map does not have the key
+  	...
+  }
+
+  func (c *Client) User(id int) (*User, error) {
+  	c.users[id] ??= c.fetch(id)?
+  	return c.users[id], nil
+  }
+  ```
+
+  What is missing is the same as for `??`. The code action "Convert to ??=" of the editor turns an
+  `if x == nil { x = v }` into it.
+
 - The editor offers types after `is` if the value is of an interface.
 
 ## What changes in code for v0.8.0

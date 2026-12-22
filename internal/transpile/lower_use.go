@@ -328,7 +328,7 @@ func (l *lowerer) isMissed(v *types.Var, before []ast.Stmt, rest []ast.Expr) boo
 			}
 		case *ast.AssignStmt:
 			for _, e := range n.Lhs {
-				assigned[e] = true
+				assigned[e] = !n.Coalesce // that one reads it too
 			}
 		case *ast.IncDecStmt:
 			assigned[n.X] = true

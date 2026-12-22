@@ -690,6 +690,8 @@ type (
 		TokPos token.Pos   // position of Tok
 		Tok    token.Token // assignment token, DEFINE
 		Rhs    []Expr
+
+		Coalesce bool // goty: the token is "??=", for which Tok is ASSIGN
 	}
 
 	// A GoStmt node represents a go statement.

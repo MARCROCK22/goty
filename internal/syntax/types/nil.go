@@ -73,7 +73,7 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 	if x.isValid() && !isValid(x.typ()) {
 		x.invalidate() // an error was reported, or will be
 	}
-	if x.isValid() && !canFail && !check.canBeMissing(x, e, inMap) {
+	if x.isValid() && !canFail && !check.canBeMissing(x, e.X, inMap, "??") {
 		x.invalidate()
 	}
 
@@ -147,27 +147,75 @@ func Fallible(t Type) (value, last Type) {
 	return nil, nil
 }
 
-// canBeMissing reports whether x, the left of e, can be missing, so that there
-// is a reason for the right. If not, it reports the error.
-func (check *Checker) canBeMissing(x *operand, e *ast.CoalesceExpr, inMap bool) bool {
-	left := ast.Unparen(e.X)
+// coalesceAssign checks a ??= b, which assigns b to a if a is missing, as for a "??".
+func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
+	if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+		check.error(inNode(s, s.TokPos), MultiValAssignOp, "assignment operation ??= requires single-valued expressions")
+		check.use(s.Lhs...)
+		check.use(s.Rhs...)
+		return
+	}
+	lhs, rhs := s.Lhs[0], s.Rhs[0]
+	typ := check.lhsVar(lhs)
+	if !isValid(typ) {
+		check.use(rhs)
+		return
+	}
+	var x operand
+	check.rawExpr(nil, &x, lhs, nil, false) // it is a use too, as in +=
+	inMap := x.mode() == mapindex
+	check.exclude(&x, 1<<novalue|1<<builtin|1<<typexpr)
+	if !x.isValid() || !check.canBeMissing(&x, lhs, inMap, "??=") {
+		check.use(rhs)
+		return
+	}
+
+	var y operand
+	check.expr(newTarget(typ, "the right of ??="), &y, rhs)
+	p, _ := typ.Underlying().(*Pointer)
+	if p != nil && y.isValid() && isValid(y.typ()) && !check.canAssign(&y, typ) && check.canAssign(&y, p.base) && check.fits(&y, p.base) {
+		// With "??", it would be the value that the left points to.
+		advice := "&v, where v is a variable that has it"
+		if check.allowVersion(go1_26) {
+			advice = check.sprintf("new(%s)", rhs)
+			if !Identical(Default(y.typ()), p.base) {
+				advice = check.sprintf("new(%s(%s))", p.base, rhs)
+			}
+		}
+		check.errorf(&y, IncompatibleAssign, "cannot use %s as %s value in assignment: the right of ??= has the type of the left (write %s)", &y, typ, advice)
+		check.skipOpenExpr(&y)
+		return
+	}
+	check.assignVar(lhs, nil, &y, "assignment")
+}
+
+// fits reports whether the type T has the value of x, if it is a constant.
+func (check *Checker) fits(x *operand, T Type) bool {
+	b, ok := T.Underlying().(*Basic)
+	return x.mode() != constant_ || !ok || representableConst(x.val, check, b, nil)
+}
+
+// canBeMissing reports whether x, the value of e, which is the left of op, can be missing,
+// so that there is a reason for the right. If not, it reports the error.
+func (check *Checker) canBeMissing(x *operand, e ast.Expr, inMap bool, op string) bool {
+	left := ast.Unparen(e)
 	if _, ok := left.(*ast.TypeAssertExpr); ok && !check.chains[left] {
-		check.errorf(x, InvalidCall, "the left of ?? cannot be a type assertion, which panics if the value has another type: %s", x)
+		check.errorf(x, InvalidCall, "the left of %s cannot be a type assertion, which panics if the value has another type: %s", op, x)
 		return false
 	}
 	_, propagated := left.(*ast.TryExpr)
 	switch {
 	case x.isNil():
-		check.error(x, UntypedNilUse, "the left of ?? is nil")
+		check.errorf(x, UntypedNilUse, "the left of %s is nil", op)
 		check.nilOpenExpr(x)
 	case inMap, check.chains[left], hasNil(x.typ()):
 		return true
 	case propagated:
-		check.errorf(x, InvalidCall, "the left of ?? is never missing: %s (the ? returns the error: without it, there is the right of ?? for an error)", x)
+		check.errorf(x, InvalidCall, "the left of %s is never missing: %s (the ? returns the error: without it, there is the right of ?? for an error)", op, x)
 	case allBasic(x.typ(), IsConstType):
-		check.errorf(x, InvalidCall, "the left of ?? is never missing: %s (for a zero value, there is cmp.Or)", x)
+		check.errorf(x, InvalidCall, "the left of %s is never missing: %s (for a zero value, there is cmp.Or)", op, x)
 	default:
-		check.errorf(x, InvalidCall, "the left of ?? is never missing: %s", x)
+		check.errorf(x, InvalidCall, "the left of %s is never missing: %s", op, x)
 	}
 	return false
 }

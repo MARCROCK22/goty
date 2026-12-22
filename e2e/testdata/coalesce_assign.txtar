@@ -1,0 +1,137 @@
+# "??=" gives a value to what has none, once and only if it is needed.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Options struct {
+	Name    *string
+	Timeout *time.Duration
+	Headers map[string]string
+	Hook    func(string) string
+	Next    *Options
+}
+
+type User struct{ ID int }
+
+type Client struct {
+	opts  *Options
+	users map[int]*User
+	calls int
+}
+
+func NewClient(opts *Options) *Client {
+	opts ??= &Options{}
+	opts.Name ??= new("client")
+	opts.Timeout ??= new(30 * time.Second)
+	opts.Headers ??= map[string]string{}
+	opts.Headers["User-Agent"] ??= "goty"
+	opts.Hook ??= s => $"<{s}>"
+	return &Client{opts: opts, users: map[int]*User{9: nil}}
+}
+
+func (c *Client) fetch(id int) (*User, error) {
+	c.calls++
+	if id < 0 {
+		return nil, errors.New("negative")
+	}
+	return &User{id}, nil
+}
+
+func (c *Client) User(id int) (*User, error) {
+	c.users[id] ??= c.fetch(id)? $"user {id}"
+	return c.users[id], nil
+}
+
+func (o *Options) self(what string) *Options {
+	fmt.Println("self", what)
+	return o
+}
+
+func say[T any](x T) T {
+	fmt.Println("say", x)
+	return x
+}
+
+func main() {
+	c := NewClient(nil)
+	fmt.Println(*c.opts.Name, *c.opts.Timeout, c.opts.Headers, c.opts.Hook("a"))
+	c = NewClient(&Options{Name: new("mine"), Headers: map[string]string{"User-Agent": ""}})
+	fmt.Println(*c.opts.Name, $"{c.opts.Headers["User-Agent"]:q}")
+	for _, id := range []int{1, 1, 9, -1} {
+		user, err := c.User(id)
+		fmt.Println(user?.ID ?? 0, err, c.calls)
+	}
+
+	// The left runs once, before the right, which runs only if it is needed.
+	c.opts.self("a").Next ??= c.opts.self("b").self("c")
+	c.opts.self("d").Next ??= c.opts.self("e")
+	fmt.Println(c.opts.Next == c.opts)
+	counts := map[string]int{}
+	counts[say("k")] ??= say(1)
+	counts[say("k")] ??= say(2)
+	fmt.Println(counts)
+
+	// The key that it looks for is the one that gets the value.
+	i := 0
+	next := () => { i++; return i }
+	squares := map[int]int{}
+	squares[i] ??= next()
+	squares[i] ??= next() * 10
+	fmt.Println(squares, i)
+
+	// The zero value of a map is a value, and a nil is not.
+	list := map[string][]int{"a": nil}
+	zeros := map[string]int{"a": 0}
+	list["a"] ??= []int{1}
+	zeros["a"] ??= 1
+	fmt.Println(list, zeros)
+
+	var err error
+	err ??= errors.New("the first")
+	err ??= errors.New("the second")
+	fmt.Println(err)
+	if err ??= errors.New("the third"); err != nil {
+		fmt.Println(err)
+	}
+	for counts["n"] ??= 0; counts["n"] < 3; counts["m"] ??= say(5) {
+		counts["n"]++
+	}
+	fmt.Println(counts)
+
+	var nothing map[string]int
+	defer func() { fmt.Println(recover()) }()
+	nothing["a"] ??= 1
+}
+-- want/stdout --
+client 30s map[User-Agent:goty] <a>
+mine ""
+1 <nil> 1
+1 <nil> 1
+9 <nil> 2
+0 user -1: negative 3
+self a
+self b
+self c
+self d
+true
+say k
+say 1
+say k
+map[k:1]
+map[0:1 1:20] 2
+map[a:[1]] map[a:0]
+the first
+the first
+say 5
+map[k:1 m:5 n:3]
+assignment to entry in nil map

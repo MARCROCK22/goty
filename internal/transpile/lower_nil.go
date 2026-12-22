@@ -2,6 +2,7 @@ package transpile
 
 import (
 	"go/token"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -43,6 +44,18 @@ import (
 //	} else {
 //		n = 0
 //	}
+//
+// A "??=" is an if statement with an assignment:
+//
+//	options.Log ??= slog.Default()
+//
+//	if options.Log == nil { options.Log = slog.Default() }
+//
+// In a map whose values cannot be nil, it looks for the key:
+//
+//	ages[name] ??= 18
+//
+//	if _, ok := ages[name]; !ok { ages[name] = 18 }
 
 // chainOf returns the "?." that skip the rest of e, from the inside out, if e is
 // an operand with some, and its code is not being written: see chain.
@@ -491,9 +504,15 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 		if t, ok := left.(*types.Tuple); ok {
 			others = strings.Repeat(", _", max(0, t.Len()-1))
 		}
-		l.gen("if "+name+others+" := ", e.X.Pos())
-		l.add(l.inHeader(e.X, c))
-		l.gen("; 0 == 0 { ", e.X.End())
+		if sel, ok := e.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "" { // go/parser needs a brace after the dot
+			l.gen("if "+name+" := func() any { return ", e.X.Pos())
+			l.add(c)
+			l.gen(" }(); 0 == 0 { ", e.X.End())
+		} else {
+			l.gen("if "+name+others+" := ", e.X.Pos())
+			l.add(l.inHeader(e.X, c))
+			l.gen("; 0 == 0 { ", e.X.End())
+		}
 		use(l.ref(name, e.X))
 	case types.HasNil(left):
 		use(l.notNil(e.X, e.OpPos, true))
@@ -512,9 +531,20 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	l.gen(" } else { ", e.OpPos)
 	l.markAt(e.OpPos + token.Pos(len("??")))
 	l.comments(e.X.End(), e.OpPos)
-	l.comments(e.OpPos+token.Pos(len("??")), e.Y.Pos())
-	l.store(e.Y, other)
+	l.right(e.OpPos+token.Pos(len("??")), e.Y, other)
 	l.gen(" }", e.End())
+}
+
+// right writes the comments from from, the end of an operator, to e, its right, and the
+// statements that use the value of e. If somebody is writing it, the place for the cursor
+// is before what is missing.
+func (l *lowerer) right(from token.Pos, e ast.Expr, to sink) {
+	if _, ok := e.(*ast.BadExpr); ok && l.mode == Editor {
+		to.use(e, append(l.source(from, e.Pos()), l.expr(e)...))
+		return
+	}
+	l.comments(from, e.Pos())
+	l.store(e, to)
 }
 
 // fallible writes the beginning of the if statement for e, x ?? y, up to its brace, where
@@ -750,4 +780,297 @@ func (l *lowerer) untyped(e ast.Expr) types.Type {
 		}
 	}
 	return nil
+}
+
+// isCoalesce reports whether s is an assignment with "??=".
+func isCoalesce(s ast.Stmt) bool {
+	a, ok := s.(*ast.AssignStmt)
+	return ok && a.Coalesce
+}
+
+// coalesceAssign writes the if statement for s, a ??= b.
+func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
+	info := l.needTypes()
+	if len(s.Lhs) != 1 || len(s.Rhs) != 1 { // an Editor translation
+		l.fail(s)
+		l.add(l.operands(s.Pos(), s.TokPos, s.Lhs))
+		l.gen("= ", s.TokPos)
+		l.add(l.operands(s.Rhs[0].Pos(), s.End(), s.Rhs))
+		return
+	}
+	lhs, rhs := s.Lhs[0], s.Rhs[0]
+	typ := info.TypeOf(lhs)
+	index, _ := ast.Unparen(lhs).(*ast.IndexExpr)
+	inMap := index != nil && info.TypeOf(index.X) != nil && types.IsMap(info.TypeOf(index.X))
+	end := s.TokPos + token.Pos(len("??="))
+	if typ == nil || typ == types.Typ[types.Invalid] {
+		// In an Editor translation, the left can end in a dot: go/parser needs a brace there.
+		l.fail(s)
+		c := l.expr(lhs)
+		l.gen("if 0 == 0 { _ = ", s.Pos())
+		l.add(c)
+		l.gen(" }; ", lhs.End())
+		l.right(end, rhs, sink{use: func(v ast.Expr, c code) {
+			l.gen("_ = ", v.Pos())
+			l.add(c)
+		}})
+		return
+	}
+	canBeMissing := inMap || types.HasNil(typ)
+	if !canBeMissing {
+		l.fail(s)
+	}
+
+	isChanged := l.changedBy(rhs)
+	var place code
+	before := l.capture(func() { place = l.place(lhs, isChanged) })
+	if len(before) > 0 && l.fn.hasGoto { // see changedStmt
+		l.gen("{ ", s.Pos())
+		defer l.gen(" }", s.End())
+	}
+	l.add(before)
+	l.gen("if ", s.Pos())
+	switch {
+	case !canBeMissing: // an Editor translation
+		l.gen("0 == 0 { ", s.Pos())
+	case types.HasNil(typ):
+		l.add(l.inHeader(lhs, place))
+		l.gen(" == "+l.builtin("nil", s.TokPos)+" { ", s.TokPos)
+		place = place.repeat()
+	default:
+		ok := l.okName()
+		l.gen("_, "+ok+" := ", s.Pos())
+		l.add(l.inHeader(lhs, place))
+		l.gen("; !"+ok+" { ", s.TokPos)
+		place = place.repeat()
+	}
+	l.markAt(end)
+	l.comments(lhs.End(), s.TokPos)
+	to := sink{
+		typ:    typ,
+		zeroed: !inMap && isChanged == nil,
+		use: func(v ast.Expr, c code) {
+			if head, c := l.notItself(lhs, v, place, c); head != nil {
+				l.add(head)
+				l.add(c)
+			} else {
+				l.add(place)
+				l.gen(" = ", v.Pos())
+				l.add(c)
+			}
+			place = place.repeat() // there can be others, in the branches
+		},
+	}
+	hidden := false // the left would have another meaning in a branch of the right
+	for name := range l.declaredIn(rhs) {
+		hidden = hidden || hasIdent(lhs, name)
+	}
+	if hidden {
+		l.comments(end, rhs.Pos())
+		to.use(rhs, l.expr(rhs))
+	} else {
+		l.right(end, rhs, to)
+	}
+	l.gen(" }", s.End())
+}
+
+// changedBy returns a function that reports whether e, the right of a "??=", can change the value
+// of another expression, or nil if it changes nothing.
+func (l *lowerer) changedBy(e ast.Expr) func(ast.Expr) bool {
+	assigned := l.assignedIn(e)
+	if assigned == nil && !l.canChange(e) && !l.callsUnseen(e) {
+		return nil
+	}
+	changing := maps.Clone(l.callsChange())
+	maps.Copy(changing, assigned)
+	return func(e ast.Expr) bool { return !l.isSame(e, changing) }
+}
+
+// ReadsOnce reports whether it is not the same to evaluate left twice, once before right and once
+// after it, as the if statement for a missing value does, and only once, as left ??= right does.
+func (f *Source) ReadsOnce(t *Types, left, right ast.Expr) bool {
+	l := &lowerer{Source: f, mode: Plain, types: t, names: make(map[string]bool)}
+	if l.canChange(left) {
+		return true
+	}
+	isChanged := l.changedBy(right)
+	if isChanged == nil {
+		return false
+	}
+	var visit func(e ast.Expr) bool
+	visit = func(e ast.Expr) bool { // as place
+		switch e := e.(type) {
+		case *ast.IndexExpr:
+			return visit(e.X) || isChanged(e.Index)
+		case *ast.ParenExpr:
+			return visit(e.X)
+		case *ast.SelectorExpr:
+			return visit(e.X)
+		case *ast.StarExpr:
+			return visit(e.X)
+		case *ast.Ident:
+			return false
+		}
+		return isChanged(e)
+	}
+	return visit(left)
+}
+
+// notItself returns the code for the left of an assignment of v, whose code is c, to lhs, if they
+// are the same: go vet would not like x = x. head is nil if they are not, and what has the
+// assignment needs no other left.
+func (l *lowerer) notItself(lhs, v ast.Expr, place, c code) (head, value code) {
+	if !l.same(lhs, v) && l.text(place) != l.text(c) {
+		return nil, c
+	}
+	if _, ok := lhs.(*ast.Ident); ok {
+		return gen("_ = ", l.offset(v.Pos())), c
+	}
+	return slices.Concat(place, gen(" = ", l.offset(v.Pos()))), slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
+}
+
+// callsUnseen reports whether the evaluation of e calls something that is not in a call of its
+// code, which can change a variable: the function of a range statement, what another goroutine
+// did before it sent a value, the Close of a use, or the method Is or As of an error.
+func (l *lowerer) callsUnseen(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.RangeStmt:
+			t := l.types.Info.TypeOf(n.X)
+			if t == nil {
+				break // an error
+			}
+			switch t.Underlying().(type) {
+			case *types.Signature, *types.Chan:
+				found = true
+			}
+			found = found || isTypeParam(t)
+		case *ast.UseStmt:
+			found = true
+		case ast.Expr:
+			found = found || isErrorPattern(l.types.Info.Patterns[n])
+		}
+		return !found
+	})
+	return found
+}
+
+// coalesceInHeader returns the code for s, a ??= b in the header of a statement, which is
+// before it.
+func (l *lowerer) coalesceInHeader(s *ast.AssignStmt) code {
+	if l.mode != reference {
+		l.coalesceAssign(s)
+		l.gen("; ", s.End())
+		return nil
+	}
+	return l.capture(func() {
+		savedFn, savedClosures := l.fn, l.closures
+		l.fn, l.closures = &function{results: 1}, false
+		l.gen("func() { ", s.Pos())
+		l.coalesceAssign(s)
+		l.gen(" }()", s.End())
+		l.fn, l.closures = savedFn, savedClosures
+	})
+}
+
+// place returns the code for e, the left of a "??=", which its statement has twice. It
+// writes the statements that evaluate what has to be evaluated once: the calls, and what the
+// right changes of the indexes and of other values, such as that of a type assertion, which is
+// a pointer, a map or a slice. They are not for the variable, the map or the slice where the
+// value goes: like those that people write, the statement reads it again. isChanged is for the
+// right: see changedBy.
+func (l *lowerer) place(e ast.Expr, isChanged func(ast.Expr) bool) code {
+	in := func(x ast.Expr, c code) code { // e with the code c for x
+		return slices.Concat(l.source(e.Pos(), x.Pos()), c, l.source(x.End(), e.End()))
+	}
+	isRead := func(x ast.Expr) bool { return l.mode == reference || isChanged != nil && isChanged(x) } // here, and not later
+	if l.chainOf(e) == nil {
+		switch x := e.(type) {
+		case *ast.IndexExpr:
+			c := l.place(x.X, isChanged)
+			at := l.evaluate(x.Index)
+			if !isName(at) && l.types.Info.Types[x.Index].Value == nil && isRead(x.Index) {
+				if hasOwnType(x.Index) {
+					at = l.define(x.Index, at)
+				} else {
+					at = l.defineTyped(x.Index, l.typeAt(x.Index, x.Index.Pos()), at)
+				}
+			}
+			return slices.Concat(c, l.source(x.X.End(), x.Index.Pos()), at, l.source(x.Index.End(), x.End()))
+		case *ast.ParenExpr:
+			c := l.place(x.X, isChanged)
+			if isName(c) {
+				return c
+			}
+			return in(x.X, c)
+		case *ast.SelectorExpr:
+			return in(x.X, l.place(x.X, isChanged))
+		case *ast.StarExpr:
+			return in(x.X, l.place(x.X, isChanged))
+		}
+	}
+	if l.mode == reference && l.ordered(e) {
+		return l.define(e, l.expr(e))
+	}
+	c := l.evaluate(e)
+	if _, isVariable := e.(*ast.Ident); !isVariable && !isName(c) && isRead(e) {
+		return l.define(e, c)
+	}
+	return c
+}
+
+// hasOwnType reports whether e, which is not a constant, has a type by itself. The one of a
+// comparison or a shift can come from where it is.
+func hasOwnType(e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT:
+			return hasOwnType(e.X) && hasOwnType(e.Y)
+		}
+		return false
+	case *ast.UnaryExpr:
+		return e.Op != token.NOT && hasOwnType(e.X)
+	}
+	return true
+}
+
+// assignedIn returns the variables to which the blocks of e assign. It is nil if there are
+// none.
+func (l *lowerer) assignedIn(e ast.Expr) map[types.Object]bool {
+	var found map[types.Object]bool
+	assign := func(list ...ast.Expr) {
+		for _, e := range list {
+			if e == nil {
+				continue
+			}
+			if found == nil {
+				found = make(map[types.Object]bool)
+			}
+			if v := l.variableOf(e); v != nil {
+				found[v] = true
+			}
+		}
+	}
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.AssignStmt:
+			if n.Tok != token.DEFINE {
+				assign(n.Lhs...)
+			}
+		case *ast.IncDecStmt:
+			assign(n.X)
+		case *ast.RangeStmt:
+			if n.Tok == token.ASSIGN {
+				assign(n.Key, n.Value)
+			}
+		}
+		return true
+	})
+	return found
 }

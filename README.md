@@ -89,6 +89,15 @@ goty's own syntax, so far:
 	home := os.LookupEnv("HOME") ?? "/"
   ```
 
+  `a ??= b` gives `a` a value only if it has none, and the right runs only then:
+
+  ```go
+	opts ??= &Options{}
+	opts.Log ??= slog.Default()
+	opts.Headers["User-Agent"] ??= "goty" // if the map does not have the key
+	c.users[id] ??= c.fetch(id)?
+  ```
+
 - **Default values of parameters**, constants or `nil`, for the last arguments of a call:
 
   ```go
@@ -312,7 +321,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [81 small programs](examples/README.md) that show each feature, in
+There are [82 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -339,7 +348,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `?.`, `??`, enums, `match`, `is`, `in`,
+`?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `?.`, `??`, `??=`, enums, `match`, `is`, `in`,
 `assert`, lambdas, calls of functions with default values and literals of structs that have
 them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its
@@ -374,7 +383,7 @@ its `cover` tool, which reads the files from disk and ignores `-overlay`; goty
 passes `-toolexec` to `go` to run in its place, and instruments the packages
 with `.gty` files itself, with a fork of `cover` (`internal/cover`) that measures
 the blocks of the `.gty` file: each branch of an if expression is one, and so are
-each arm of a match, the expression of a lambda, the right of a `??` and what a `?` does
+each arm of a match, the expression of a lambda, the right of a `??` or a `??=`, and what a `?` does
 with an error.
 go's own tool instruments the packages without `.gty` files. `goty tool cover
 -func` and `-html` also find the packages made only of `.gty` files.
@@ -511,8 +520,8 @@ words of goty where they can be, such as `errdefer`, `match` or `in`, and of the
 of the data of a variant, the declaration of an enum in goty when you hover over it,
 and code actions: "Convert error check to ?",
 `Convert fmt.Sprintf to $"..."`, also for `Printf`, `Errorf`, `log.Printf`, `t.Errorf` and the
-like, "Add the missing cases" to a match that does not have them all, and "Add the required
-fields" to the literal of a struct.
+like, "Convert to ??=" for an `if x == nil { x = v }`, "Add the missing cases" to a match that
+does not have them all, and "Add the required fields" to the literal of a struct.
 
 goty-lsp opens the `.gty` files of the workspace folders and, like gopls with
 its `expandWorkspaceToModule` setting (on by default), those of the main modules

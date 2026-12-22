@@ -277,8 +277,8 @@
 		"R:source.goty - string - comment - meta.interpolated, R:meta.interpolated meta.template - string - comment": {
 			"patterns": [
 				{
-					"comment": "The operator for a value that is missing. In f()??.name and f()???x, the first ? is the one of a call.",
-					"match": "\\?\\?(?![.?])",
+					"comment": "The operator for a value that is missing, and the one that assigns it. In f()??.name and f()???x, the first ? is the one of a call.",
+					"match": "\\?\\?(?:=|(?![.?]))",
 					"name": "keyword.operator.coalesce.gty"
 				},
 				{

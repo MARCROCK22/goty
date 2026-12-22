@@ -1,0 +1,179 @@
+# What is evaluated once stays the same when the right of "??=" changes what
+# the left reads, and the names of the right hide those of the left.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+type T struct {
+	n int
+	p *int
+}
+
+func get(n int) *T { return &T{n: n} }
+
+var n int
+
+func next() *int { n++; return new(1) }
+
+func nextT() *T { n++; return &T{n: n} }
+
+// A target changes a variable when errors.Is asks it.
+type changer struct{ i *int }
+
+func (c changer) Error() string        { return "c" }
+func (c changer) Is(target error) bool { *c.i++; return true }
+
+func hidden() {
+	var p *T
+	p ??= if p := get(3); p.n > 0 { p } else { nil }
+	fmt.Println(p.n)
+
+	m, k := map[int]int{}, 1
+	var a any = 5
+	m[k] ??= if a is (k int) { k } else { 0 }
+	fmt.Println(m)
+
+	xs, i := make([]*T, 3), 1
+	xs[i] ??= match 5 { i => get(i) }
+	fmt.Println(xs[1].n)
+
+	var t *T
+	t ??= match 3 { _ => { t := get(4); return t } }
+	fmt.Println(t.n)
+
+	ms, key := map[string]string{}, "a"
+	ms[key] ??= match 7 { key => fmt.Sprint(key) }
+	fmt.Println(ms)
+}
+
+func once() {
+	n = 0
+	xs := []any{&T{}, &T{p: new(100)}}
+	xs[n].(*T).p ??= next()
+	fmt.Println(*xs[0].(*T).p, *xs[1].(*T).p)
+
+	n = 0
+	ms := []any{map[string]int{}, map[string]int{"a": 100}}
+	ms[n].(map[string]int)["a"] ??= *next()
+	fmt.Println(ms)
+
+	n = 0
+	type U T
+	ptrs := []*U{{}, {p: new(100)}}
+	(*T)(ptrs[n]).p ??= next()
+	fmt.Println(*ptrs[0].p, *ptrs[1].p)
+
+	n = 0
+	ts := []T{{}, {p: new(100)}}
+	*(&ts[n].p) ??= next()
+	fmt.Println(*ts[0].p, *ts[1].p)
+
+	n = 0
+	list := []*T{{}, {p: new(100)}}
+	[]*T{list[n]}[0].p ??= next()
+	fmt.Println(*list[0].p, *list[1].p)
+
+	i := 0
+	as := []any{&T{}, &T{p: new(100)}}
+	as[i].(*T).p ??= match 1 { _ => { i = 1; return new(1) } }
+	fmt.Println(*as[0].(*T).p, *as[1].(*T).p)
+
+	n = 0
+	tail := []*T{nil, get(5), get(6)}
+	tail[n:][0] ??= nextT()
+	fmt.Println(tail[0].n, tail[1].n)
+}
+
+func unseen() {
+	i := 0
+	list := []*T{nil, nil}
+	seq := func(yield func(int) bool) { i++; yield(i) }
+	list[i] ??= match 1 { _ => { for v := range seq { return get(v) }; return nil } }
+	fmt.Println(list[0] != nil, list[1] != nil)
+
+	i = 0
+	list = []*T{nil, nil}
+	ch := make(chan int)
+	go func() { i++; ch <- i; close(ch) }()
+	list[i] ??= match 1 { _ => { for v := range ch { return get(v) }; return nil } }
+	fmt.Println(list[0] != nil, list[1] != nil)
+
+	i = 0
+	list = []*T{nil, nil}
+	var err error = changer{&i}
+	target := errors.New("target")
+	list[i] ??= if err is (target) { get(1) } else { nil }
+	fmt.Println(list[0] != nil, list[1] != nil)
+
+	i = 0
+	list = []*T{nil, nil}
+	list[i] ??= match err { (target) => get(1), _ => nil }
+	fmt.Println(list[0] != nil, list[1] != nil)
+}
+
+func self(c bool) {
+	var p, q *T
+	p ??= if c { p } else { q }
+	x := []*T{nil}
+	x[0] ??= if c { x[0] } else { q }
+	fmt.Println(p == nil, x[0] == nil)
+}
+
+type file struct{ name string }
+
+func (f *file) Close() error { fmt.Println("close", f.name); return nil }
+
+func open(name string) (*file, error) { return &file{name}, nil }
+
+func used(b *file) error {
+	{
+		var a *file
+		defer fmt.Println("deferred")
+		a ??= b
+		use g := open("g")?
+		a, err := open("a")
+		fmt.Println(g.name, a.name, err)
+	}
+	return nil
+}
+
+func main() {
+	hidden()
+	once()
+	unseen()
+	self(true)
+	if err := used(nil); err != nil {
+		os.Exit(1)
+	}
+}
+-- want/stdout --
+3
+map[1:5]
+5
+4
+map[a:7]
+1 100
+[map[a:1] map[a:100]]
+1 100
+1 100
+1 100
+1 100
+1 5
+true false
+true false
+true false
+true false
+true true
+g a <nil>
+close g
+deferred

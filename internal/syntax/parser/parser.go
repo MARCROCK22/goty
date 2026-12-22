@@ -196,7 +196,7 @@ func (p *parser) next0() {
 			// Found a non-comment; top of file is over.
 			p.top = false
 		}
-		if p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isString() || p.isAttributes() || p.atKeyword() { // goty:
+		if p.isQuestion() || p.isCoalesce() || p.isCoalesceAssign() || p.isArrow() || p.isString() || p.isAttributes() || p.atKeyword() { // goty:
 			p.goty = true
 		}
 		break
@@ -341,7 +341,7 @@ func (p *parser) errorExpected(pos token.Pos, msg string) {
 		case p.tok.IsLiteral():
 			// print 123 rather than 'INT', etc.
 			msg += ", found " + p.lit
-		case p.isQuestion() || p.isCoalesce() || p.isArrow() || p.isAttributes(): // goty:
+		case p.isQuestion() || p.isCoalesce() || p.isCoalesceAssign() || p.isArrow() || p.isAttributes(): // goty:
 			msg += ", found '" + p.lit + "'"
 		case p.isString(): // goty:
 			msg += ", found a string"
@@ -1896,7 +1896,7 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 				//                pass with the new parsing logic introduced for type
 				//                parameters. Remove this once error recovery has been
 				//                more generally reconsidered.
-				if p.goty && (endsOperand(p.tok) || p.tok.IsKeyword() || p.atKeyword()) { // goty:
+				if p.goty && (endsOperand(p.tok) || p.tok.IsKeyword() || p.atKeyword() || p.isCoalesce() || p.isCoalesceAssign()) { // goty:
 					x = &ast.SelectorExpr{X: x, Sel: &ast.Ident{NamePos: dot + 1}}
 					break
 				}
@@ -2134,6 +2134,11 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 			y = p.parseList(true)
 		}
 		return &ast.AssignStmt{Lhs: x, TokPos: pos, Tok: tok, Rhs: y}, isRange
+	}
+	if p.isCoalesceAssign() { // goty:
+		pos := p.pos
+		p.next()
+		return &ast.AssignStmt{Lhs: x, TokPos: pos, Tok: token.ASSIGN, Rhs: p.parseList(true), Coalesce: true}, false
 	}
 
 	if len(x) > 1 {
@@ -2403,7 +2408,7 @@ func (p *parser) isTypeSwitchGuard(s ast.Stmt) bool {
 		return isTypeSwitchAssert(t.X)
 	case *ast.AssignStmt:
 		// v := x.(type)
-		if len(t.Lhs) == 1 && len(t.Rhs) == 1 && isTypeSwitchAssert(t.Rhs[0]) {
+		if len(t.Lhs) == 1 && len(t.Rhs) == 1 && isTypeSwitchAssert(t.Rhs[0]) && !t.Coalesce {
 			switch t.Tok {
 			case token.ASSIGN:
 				// permit v = x.(type) but complain
