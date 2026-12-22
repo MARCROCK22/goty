@@ -47,6 +47,11 @@ type (
 		Tags []string
 	}
 	wrapper struct{ Upper }
+	Inter   struct{ unmarshaler }
+	Pointer struct{ *Upper }
+	deeper  struct{ Pointer }
+
+	unmarshaler interface{ UnmarshalText(text []byte) error }
 )
 
 func (u *Upper) UnmarshalText(text []byte) error { u.s = string(text); return nil }
@@ -227,13 +232,16 @@ func TestTextPatternErrors(t *testing.T) {
 		{`_ = match s { $"{x nope}!" => x, _ => 1 }`, `1:20: undefined: nope`},
 		{`_ = match s { $"{x []int}!" => x, _ => nil }`, `1:20: []int cannot be read from a text: it is not a string, a number or a boolean, and *[]int has no method UnmarshalText([]byte) error`},
 		{`_ = match s { $"{x []byte}!" => x, _ => nil }`, `1:20: []byte cannot be read from a text: it is not a string, a number or a boolean, and *[]byte has no method UnmarshalText([]byte) error`},
-		{`_ = match s { $"{x complex128}!" => x, _ => 1 }`, `1:20: complex128 cannot be read from a text: it is not a string, a number or a boolean, and *complex128 has no method UnmarshalText([]byte) error`},
+		{`_ = match s { $"{x complex128}!" => x, _ => 1 }`, `1:20: complex128 cannot be read from a text: it is a complex number, and *complex128 has no method UnmarshalText([]byte) error`},
 		{`_ = match s { $"{x User}!" => x, _ => u }`, `1:20: User cannot be read from a text: it is not a string, a number or a boolean, and *User has no method UnmarshalText([]byte) error`},
 		{`_ = match s { $"{_ Wrong}!" => 1, _ => 2 }`, `1:20: Wrong cannot be read from a text: it is not a string, a number or a boolean, and *Wrong has no method UnmarshalText([]byte) error`},
 		{`_ = match s { $"{x Plain}!" => x, _ => pl }`, `1:20: Plain cannot be read from a text: the enum needs the attribute json, @[json] enum Plain`},
 		{`_ = match s { $"{_ Line}!" => 1, _ => 2 }`, `1:20: Line cannot be read from a text`},
 		{`_ = match s { $"{_ *netip.Addr}!" => 1, _ => 2 }`, `1:20: *netip.Addr cannot be read from a text, but netip.Addr can`},
 		{`_ = match s { $"{_ *User}!" => 1, _ => 2 }`, `1:20: *User cannot be read from a text: it is not a string, a number or a boolean, and **User has no method UnmarshalText([]byte) error`},
+		{`_ = match s { $"{_ Inter}!" => 1, _ => 2 }`, `1:20: Inter cannot be read from a text: the method UnmarshalText of *Inter is that of something embedded that is nil in a new Inter`},
+		{`_ = match s { $"{_ Pointer}!" => 1, _ => 2 }`, `1:20: Pointer cannot be read from a text: the method UnmarshalText of *Pointer is that of something embedded that is nil in a new Pointer`},
+		{`_ = match s { $"{_ deeper}!" => 1, _ => 2 }`, `1:20: deeper cannot be read from a text: the method UnmarshalText of *deeper is that of something embedded that is nil in a new deeper`},
 		{`_ = match s { $"{_ any}!" => 1, _ => 2 }`, `1:20: any cannot be read from a text`},
 		{`_ = match s { $"{_ N}!" => 1, _ => 2 }`, `1:20: N cannot be read from a text: it could be any type`},
 

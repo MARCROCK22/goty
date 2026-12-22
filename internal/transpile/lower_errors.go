@@ -274,7 +274,7 @@ func (m *matcher) looksForErrors() bool {
 		return false
 	}
 	found := false
-	for _, a := range m.e.Arms {
+	for _, a := range m.arms {
 		for _, p := range a.Patterns {
 			ast.Inspect(p, func(n ast.Node) bool {
 				if e, ok := n.(ast.Expr); ok && isErrorPattern(m.l.types.Info.Patterns[e]) {
@@ -370,7 +370,7 @@ func (m *matcher) targetsFit() bool {
 		}
 		name := v.Name.Name
 		if m.l.textMentions(m.x, name) || m.l.codeNeeds(name) ||
-			slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && hasIdent(b.Arm, name) }) {
+			slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && m.l.needsName(b.Arm, name) }) {
 			return false
 		}
 	}

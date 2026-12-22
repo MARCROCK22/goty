@@ -1,0 +1,19 @@
+# What is read from a text is not a copy, so it can have a lock.
+goty vet .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- p.gty --
+package p
+
+import "log/slog"
+
+func level(s string) slog.Level {
+	if s is $"{l slog.LevelVar}" { return l.Level() }
+	return match s {
+		$"min={l slog.LevelVar}" => l.Level()
+		$"{l slog.LevelVar}, {_}" if l.Level() > 0 => l.Level()
+		_ => 0
+	}
+}

@@ -66,16 +66,34 @@ func ReadingOf(T Type) Reading {
 	return NoReading
 }
 
-// isUnmarshaler reports whether a pointer to T has the method of encoding.TextUnmarshaler.
+// isUnmarshaler reports whether a pointer to T has the method of encoding.TextUnmarshaler, and a
+// new T can use it.
 func isUnmarshaler(T Type) bool {
+	f := unmarshalText(T)
+	return f != nil && !isOfNil(T, f)
+}
+
+// isOfNil reports whether f, a method of T, is that of a pointer or an interface that T has
+// embedded, which is nil in a new T.
+func isOfNil(T Type, f *Func) bool {
+	_, _, indirect := LookupFieldOrMethod(T, true, nil, f.name)
+	return indirect || IsInterface(f.Signature().Recv().Type())
+}
+
+// unmarshalText returns the method UnmarshalText of a pointer to T, if it is that of
+// encoding.TextUnmarshaler, or nil.
+func unmarshalText(T Type) *Func {
 	obj, _, _ := LookupFieldOrMethod(T, true, nil, "UnmarshalText")
 	f, ok := obj.(*Func)
 	if !ok {
-		return false
+		return nil
 	}
 	sig := f.Signature()
-	return !sig.Variadic() && sig.Params().Len() == 1 && Identical(sig.Params().At(0).Type(), NewSlice(universeByte)) &&
-		sig.Results().Len() == 1 && Identical(sig.Results().At(0).Type(), universeError)
+	if !sig.Variadic() && sig.Params().Len() == 1 && Identical(sig.Params().At(0).Type(), NewSlice(universeByte)) &&
+		sig.Results().Len() == 1 && Identical(sig.Results().At(0).Type(), universeError) {
+		return f
+	}
+	return nil
 }
 
 // A textValues is what a pattern for a text has: the texts before each one of its variables and
@@ -189,7 +207,14 @@ func (check *Checker) whyNoReading(T Type) string {
 	if ptr, ok := T.Underlying().(*Pointer); ok && ReadingOf(ptr.base) != NoReading {
 		return check.sprintf(", but %s can", ptr.base)
 	}
-	return check.sprintf(": it is not a string, a number or a boolean, and *%s has no method UnmarshalText([]byte) error", T)
+	if f := unmarshalText(T); f != nil {
+		return check.sprintf(": the method UnmarshalText of *%s is that of something embedded that is nil in a new %s", T, T)
+	}
+	is := "it is not a string, a number or a boolean"
+	if isComplex(T) {
+		is = "it is a complex number"
+	}
+	return check.sprintf(": %s, and *%s has no method UnmarshalText([]byte) error", is, T)
 }
 
 // any reports whether v has all the texts.

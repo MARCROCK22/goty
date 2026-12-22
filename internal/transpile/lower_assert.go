@@ -251,7 +251,7 @@ func (a *assertion) holding(list []ast.Expr) {
 	a.done = is.End()
 
 	// The message is not in the if statement if its names could be those of the variables.
-	apart := a.stmt.Message != nil && slices.ContainsFunc(a.isVars(is), func(v *ast.Ident) bool { return hasIdent(a.stmt.Message, v.Name) })
+	apart := a.stmt.Message != nil && slices.ContainsFunc(a.isVars(is), func(v *ast.Ident) bool { return a.needsName(a.stmt.Message, v.Name) })
 	codes, values := a.operands([]ast.Expr{is.X}, 0, a.messageChanges() || apart && slices.ContainsFunc(list[1:], a.canChange))
 	a.use(is.X, codes[0])
 	steps, rest := a.steps(list[:1]), list[1:]

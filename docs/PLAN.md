@@ -676,7 +676,7 @@ if header is $"{name}: {value}" && name == "Host" { ... }
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
-46. [ ] **Patterns that take a text apart** (issue #126).
+46. [x] **Patterns that take a text apart** (issue #126, PR #131).
 48. [x] **`??=`** (issue #128, PR #130).
 
 ## Out of the plan
@@ -1340,3 +1340,10 @@ if header is $"{name}: {value}" && name == "Host" { ... }
   compares random patterns and texts with a regular expression and a reading by hand. It found that a
   variable of the pattern could hide what another one is read from. On the way, a bug of `is` that was
   there before: its variables are in the header of the `if`, so the `else` saw them.
+  The independent review of the pull request found more of that: a variable could hide the value that it
+  is read from, in a list; and the `else` can need a name without writing it, for the default value of
+  a parameter or for a `return` that has the results with their names. Looking for others like it, an arm of
+  a `match` on an error had it too. It also found that what `UnmarshalText` reads was copied, which
+  a `slog.LevelVar` or a `strings.Builder` does not allow; that `is` read a value again after a method
+  that could change it, which `match` did not; and that a method of something embedded that is nil was
+  accepted.

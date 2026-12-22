@@ -294,7 +294,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	}
 	for name := range l.declaredIn(e) {
 		for i, x := range list {
-			if i != last && hasIdent(x, name) {
+			if i != last && l.needsName(x, name) {
 				return false // it would have another meaning there
 			}
 		}
@@ -694,6 +694,33 @@ func hasIdent(n ast.Node, name string) bool {
 	ast.Inspect(n, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
 		found = found || ok && id.Name == name
+		return !found
+	})
+	return found
+}
+
+// needsName reports whether name appears in n, or in what the translation of n has and n does not:
+// the default values of its calls and of its composite literals.
+func (l *lowerer) needsName(n ast.Node, name string) bool {
+	return hasIdent(n, name) || l.defaultsNeed(n, name)
+}
+
+// defaultsNeed reports whether name appears in the default values that the calls and the composite
+// literals in n get.
+func (l *lowerer) defaultsNeed(n ast.Node, name string) bool {
+	if l.types == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		var values []*types.DefaultValue
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			values = l.types.Info.DefaultsOf(n)
+		case *ast.CompositeLit:
+			values = l.types.Info.Fields[n]
+		}
+		found = found || slices.ContainsFunc(values, func(d *types.DefaultValue) bool { return d.Expr != nil && hasIdent(d.Expr, name) })
 		return !found
 	})
 	return found
