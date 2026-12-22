@@ -406,3 +406,77 @@ func TestCoalesceErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestCoalesceAssign tests the statements with "??=".
+func TestCoalesceAssign(t *testing.T) {
+	const missing = " (for a zero value, there is cmp.Or)"
+	for _, test := range []struct{ code, want string }{
+		{`a ??= b`, ``},
+		{`a ??= nil`, ``},
+		{`a ??= &User{}; a.Self ??= a; (a.Address) ??= &Address{}; a.Friends[0] ??= a`, ``},
+		{`a.Tags ??= map[string]int{}; a.Tags["a"] ??= 1`, ``},
+		{`a.Run ??= n => n + 1; a.Run ??= identity`, ``},
+		{`a.Any ??= 1; a.Err ??= a.Address; x ??= a; x ??= nil`, ``},
+		{`e ??= a?.Address; e ??= a.Close()`, ``},
+		{`p ??= &i; p ??= new(i); p ??= new(1); *pp ??= p; pp ??= &p`, ``},
+		{`m["a"] ??= 1; (m["b"]) ??= m["a"]; mf["a"] ??= 1; ms["a"] ??= v; us["a"] ??= a; vs["a"] ??= p`, ``},
+		{`m[s + "a"] ??= us["b"]?.Tags["c"] ?? 2`, ``},
+		{`m["a"] ??= if c { 1 } else { 2 }; a ??= if c { b } else { nil }`, ``},
+		{`mf["a"] ??= match i { 1 => 1, _ => 2.5 }`, ``},
+		{`user().Self ??= a; find; `, `1:20: find (value of type func() (*User, error)) is not used`},
+		{`var f *User; f ??= a`, ``}, // the statement reads it
+		{`if a ??= b; a.Name == s { }; for a ??= b; c; b ??= a { }; switch a ??= b; { }`, ``},
+		{`x ??= x => x`, `1:7: cannot infer the type of x: write it, as in (x int) => x`},
+
+		{`s ??= "a"`, `1:1: the left of ??= is never missing: s (variable of type string)` + missing},
+		{`a.Name ??= s`, `1:1: the left of ??= is never missing: a.Name (variable of type string)` + missing},
+		{`v ??= v`, `1:1: the left of ??= is never missing: v (variable of struct type User)`},
+		{`a.Array[0] ??= 1`, `1:1: the left of ??= is never missing: a.Array[0] (variable of type int)` + missing},
+		{`*p ??= 1`, `1:1: the left of ??= is never missing: *p (variable of type int)` + missing},
+		{`nil ??= a`, `1:1: cannot assign to nil (neither addressable nor a map index expression)`},
+		{`_ ??= a`, `1:1: cannot use _ as value or type`},
+		{`user() ??= a`, `1:1: cannot assign to user() (neither addressable nor a map index expression)`},
+		{`a ?? b ??= a`, `1:1: cannot assign to a ?? b (neither addressable nor a map index expression)`},
+		{`x.(*User) ??= a`, `1:1: cannot assign to x.(*User) (neither addressable nor a map index expression)`},
+		{`a?.Self ??= b`, `1:1: cannot assign to a?.Self: there is no variable if what is before the ?. is nil`},
+		{`ms["a"].Self ??= b`, `1:1: cannot assign to struct field ms["a"].Self in map`},
+		{`User ??= a`, `1:1: User (type) is not an expression`},
+		{`number ??= nil`, `1:1: cannot assign to number (neither addressable nor a map index expression)`},
+		{`nope ??= nope2`, `1:1: undefined: nope; 1:10: undefined: nope2`},
+		{`a ??= nope`, `1:7: undefined: nope`},
+		{`a, b ??= b, a`, `1:6: assignment operation ??= requires single-valued expressions`},
+		{`a, b ??= users()`, `1:6: assignment operation ??= requires single-valued expressions`},
+		{`a ??= users()`, `1:7: multiple-value users() (value of type (*User, *User)) in single-value context`},
+		{`a ??= takesAny()`, `1:7: takesAny() (no value) used as value`},
+		{`a ??= find()?`, `1:13: cannot use ? in a function whose last result is not error`},
+
+		{`p ??= 1`, `1:7: cannot use 1 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write new(1))`},
+		{`p8 ??= 1`, `1:8: cannot use 1 (untyped int constant) as *int8 value in assignment: the right of ??= has the type of the left (write new(int8(1)))`},
+		{`p ??= i + 1`, `1:7: cannot use i + 1 (value of type int) as *int value in assignment: the right of ??= has the type of the left (write new(i + 1))`},
+		{`a ??= v`, `1:7: cannot use v (variable of struct type User) as *User value in assignment: the right of ??= has the type of the left (write new(v))`},
+		{`p ??= 1.5`, `1:7: cannot use 1.5 (untyped float constant) as *int value in assignment`},
+		{`p8 ??= 300`, `1:8: cannot use 300 (untyped int constant) as *int8 value in assignment`},
+		{`p8 ??= 3.0`, `1:8: cannot use 3.0 (untyped float constant 3) as *int8 value in assignment: the right of ??= has the type of the left (write new(int8(3.0)))`},
+		{`p ??= "a"`, `1:7: cannot use "a" (untyped string constant) as *int value in assignment`},
+		{`p ??= i8`, `1:7: cannot use i8 (variable of type int8) as *int value in assignment`},
+		{`m["a"] ??= "a"`, `1:12: cannot use "a" (untyped string constant) as int value in assignment`},
+		{`m["a"] ??= nil`, `1:12: cannot use nil as int value in assignment`},
+		{`a ??= if c { i } else { b }`, `1:14: cannot use i (variable of type int) as *User value in assignment`},
+	} {
+		_, errs := checkNil(t, "func _() {\n//line f:1:1\n"+test.code+"\n}")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+	for _, test := range []struct{ code, want string }{
+		{`func _[K comparable, V any](m map[K]V, k K, v V) { m[k] ??= v }`, ``},
+		{`func _[T any, P *T](p P, x T) { p ??= &x }`, ``},
+		{`func _[T any](x, y T) { x ??= y }`, `1:25: the left of ??= is never missing: x (variable of type T constrained by any)`},
+		{`func _() error { a ??= find()?; us["a"] ??= find()? "b"; return nil }`, ``},
+	} {
+		_, errs := checkNil(t, "\n//line f:1:1\n"+test.code)
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}

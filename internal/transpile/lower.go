@@ -485,6 +485,10 @@ func (l *lowerer) inspect() {
 			l.inspectAssert(stack)
 		case *ast.AssignStmt:
 			declareExprs(n.Tok, n.Lhs...)
+			if n.Coalesce {
+				l.needTypes()
+				l.mark(stack)
+			}
 		case *ast.RangeStmt:
 			declareExprs(n.Tok, n.Key, n.Value)
 		case *ast.FuncDecl:

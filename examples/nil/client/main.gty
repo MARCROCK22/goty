@@ -1,0 +1,85 @@
+// Client has options that are all optional: ??= gives a value to those that have none, and
+// keeps the others. On the right goes what is only necessary then.
+package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+type Options struct {
+	Timeout *time.Duration
+	Headers map[string]string
+	Log     func(string)
+}
+
+type User struct {
+	ID   int
+	Name string
+}
+
+type Client struct {
+	opts  *Options
+	users map[int]*User
+}
+
+func NewClient(opts *Options) *Client {
+	opts ??= &Options{}
+	opts.Timeout ??= new(30 * time.Second)
+	opts.Log ??= (text string) => fmt.Println(" ", text)
+	opts.Headers ??= map[string]string{}
+	opts.Headers["User-Agent"] ??= "goty" // if the map does not have the key: "" is a value
+	return &Client{opts: opts, users: map[int]*User{}}
+}
+
+// User asks for each user once: with an error, there is nothing to keep.
+func (c *Client) User(id int) (*User, error) {
+	c.users[id] ??= c.fetch(id)?
+	return c.users[id], nil
+}
+
+func (c *Client) fetch(id int) (*User, error) {
+	c.opts.Log($"GET /users/{id}")
+	if id != 7 {
+		return nil, os.ErrNotExist
+	}
+	return &User{id, "ana"}, nil
+}
+
+// index has the names by their first letter.
+func index(names ...string) map[byte]*[]string {
+	letters := map[byte]*[]string{}
+	for _, name := range names {
+		letters[name[0]] ??= &[]string{}
+		*letters[name[0]] = append(*letters[name[0]], name)
+	}
+	return letters
+}
+
+func main() {
+	client := NewClient(nil)
+	fmt.Println(*client.opts.Timeout, client.opts.Headers)
+	for _, id := range []int{7, 7, 8, 8} {
+		user, err := client.User(id)
+		fmt.Println(user?.Name ?? "nobody", err)
+	}
+
+	mine := NewClient(&Options{Timeout: new(time.Second), Headers: map[string]string{"User-Agent": ""}})
+	fmt.Printf("%v %q\n", *mine.opts.Timeout, mine.opts.Headers)
+
+	letters := index("ana", "bob", "alice")
+	fmt.Println(*letters['a'], *letters['b'])
+}
+
+// Output:
+// 30s map[User-Agent:goty]
+//   GET /users/7
+// ana <nil>
+// ana <nil>
+//   GET /users/8
+// nobody file does not exist
+//   GET /users/8
+// nobody file does not exist
+// 1s map["User-Agent":""]
+// [ana alice] [bob]

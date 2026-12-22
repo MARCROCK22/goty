@@ -128,7 +128,7 @@ func Check(t *testing.T, tb testing.TB) {
 	runAll := func() string { return run("run", ".") + run("test", "-v", "./checks") }
 	want := runAll()
 
-	files, _, n := convertPackages(t, dir, []string{"./..."})
+	files, _, n, _ := convertPackages(t, dir, []string{"./..."})
 	if want := strings.Count(program, `f("`) + strings.Count(program, "f(`") + strings.Count(program, `f([]byte`) + strings.Count(program, "f(os.Std") + strings.Count(checks, `f("`); n != want {
 		t.Errorf("%d calls converted, want %d", n, want)
 	}

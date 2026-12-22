@@ -63,7 +63,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - Where how many calls there are is not known, as in [goroutines](errors/goroutines/main.gty), a
   `sync.WaitGroup` is still what waits for them.
 
-## `?.` and `??` for what can be missing
+## `?.`, `??` and `??=` for what can be missing
 
 - [profile](nil/profile/main.gty): JSON, where almost everything can be nil.
 - [settings](nil/settings/main.gty): values by default, from several places.
@@ -71,6 +71,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [environment](nil/environment/main.gty): calls that return an error or a bool, when a
   value by default is enough.
 - [contacts](nil/contacts/main.gty): together with the `?` for errors.
+- [client](nil/client/main.gty): options that are all optional, and a map with what was asked for,
+  with `??=`.
 
 ## Default values of parameters
 

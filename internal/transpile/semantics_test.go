@@ -1747,6 +1747,47 @@ func (g *generator) missing(d int) string {
 	)
 }
 
+// coalesceAssign returns an assignment with "??=".
+func (g *generator) coalesceAssign(d int) string {
+	base := func() string { // evaluated once
+		return fmt.Sprintf("(%s ?? &Nd{v: %s})", g.node(d-1), g.int(d-1))
+	}
+	return pick[string](g,
+		2, func() string { return fmt.Sprintf("d ??= %s", g.node(d)) },
+		4, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.int(d)) },
+		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.ifExpr(d, g.int)) },
+		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.matchExpr(d, g.int)) },
+		1, func() string { return fmt.Sprintf("m[%s] ??= %s ?? %s", g.int(d-1), g.missing(d-1), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("%s.next ??= nd(%d, %s)", base(), g.call(), g.int(d-1)) }, // a new one: there are no cycles
+		1, func() string {
+			return fmt.Sprintf("%s.next ??= if %s { nil } else { nd(%d, %s) }", base(), g.bool(d-1), g.call(), g.int(d-1))
+		},
+		1, func() string { return fmt.Sprintf("%s.opt ??= %s", base(), g.chain(d, "opt")) },
+		1, func() string { return fmt.Sprintf("%s.opt ??= opt(%d, %s)", base(), g.call(), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("%s.tags ??= map[int]int{1: %s}", base(), g.int(d-1)) },
+		// The right has other variables with the names of the left, or changes them.
+		2, func() string {
+			return fmt.Sprintf("m[%s] ??= %s", []string{"x", "y&3", "len(xs)"}[g.IntN(3)], pick[string](g,
+				1, func() string {
+					return fmt.Sprintf("if x := %s; x > 1 { x } else { %s }", g.int(d-1), g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("match (%s) { 0 => y; x if x&1 == 0 => x; y => { xs := []int{y}; return len(xs) } }", g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("if li(%d, %s) is [y, ..., x] && x != 3 { x + y } else { y }", g.call(), g.int(d-1))
+				},
+				1, func() string {
+					return fmt.Sprintf("match %d { _ => { x, y = y, %s; xs = nil; return x } }", g.IntN(2), g.int(d-1))
+				}))
+		},
+		2, func() string {
+			list := fmt.Sprintf("[]any{nd(%d, 1), &Nd{v: 1}, %s, &Nd{v: 2}}", g.call(), base())
+			return fmt.Sprintf("%s[%s&3].(*Nd).opt ??= match %d { _ => { x++; y += 2; return opt(%d, %s) } }", list, []string{"x", "y", "(x + y)"}[g.IntN(3)], g.IntN(2), g.call(), g.int(d-1))
+		},
+	)
+}
+
 // ifTry returns weight where an expression can have a "?", and 0 elsewhere.
 func (g *generator) ifTry(weight int) int {
 	if g.try {
@@ -2472,6 +2513,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		g.ifDefer(1), func() string { p("defer %s", g.chain(2, "do(%)", "add(%)")); return "" },
 		1, func() string { p("%s, %s = %s", g.lvalue(1), g.lvalue(1), g.chain(2, "two(%)")); return "" },
 		1, func() string { p("d = %s ?? %s", g.node(2), g.node(1)); return "" },
+		4, func() string { p("%s", g.coalesceAssign(2)); return "" },
 		1, func() string { p("d = %s", g.chain(1, "next", "self(%)")); return "" },
 		1, func() string { p("say(%s, %s, %s)", g.chain(2, "next"), g.chain(2, "ok"), g.int(1)); return "" },
 		3, func() string {
@@ -2596,6 +2638,18 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			return ""
 		},
 		1, func() string { loop(fmt.Sprintf("xs[%s&3] = range 3", g.int(2)), ""); return "" },
+		1, func() string {
+			p("if %s; %s {", g.coalesceAssign(2), g.bool(2))
+			nested()
+			p("}")
+			return ""
+		},
+		1, func() string {
+			i := g.newVar("i")
+			p("%s := 0", i)
+			loop(fmt.Sprintf("%s; %s < 3 && %s; %s", pick[string](g, 1, "", 1, func() string { return g.coalesceAssign(1) }), i, g.boolUnary(1), g.coalesceAssign(2)), "\t"+i+"++\n"+indent)
+			return ""
+		},
 		1, func() string { loop(fmt.Sprintf("_, m[%s] = range xs", g.int(2)), ""); return "" },
 		3, func() string {
 			tag := pick[string](g, 2, func() string { return g.int(2) }, 1, "")

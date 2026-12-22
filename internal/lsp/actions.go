@@ -17,6 +17,10 @@ import (
 // see convert.go.
 const convertKind = "refactor.rewrite.convertToTry"
 
+// coalesceKind is the kind of the action that converts an if statement to a "??=": see
+// convertcoalesce.go.
+const coalesceKind = "refactor.rewrite.convertToCoalesce"
+
 // stringKind is the kind of the action that converts a call of fmt.Sprintf to a
 // string with values inside, or the format of another function: see
 // convertstring.go.
@@ -79,7 +83,7 @@ func (p *proxy) ownActions(m message) {
 		Context actionContext `json:"context"`
 	}
 	if json.Unmarshal(m.Params, &params) != nil ||
-		!params.Context.wants(convertKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) && !params.Context.asks(allStringsKind) {
+		!params.Context.wants(convertKind) && !params.Context.wants(coalesceKind) && !params.Context.wants(stringKind) && !params.Context.wants(casesKind) && !params.Context.asks(allStringsKind) {
 		return
 	}
 	p.mu.Lock()
@@ -168,6 +172,14 @@ func (p *proxy) ownActions(m message) {
 			possible = append(possible, ownAction{
 				map[string]any{"title": "Convert error check to ?", "kind": convertKind},
 				func(t *transpile.Types) []offsetEdit { return c.convert(src.File, src.Src, t) },
+			})
+		}
+	}
+	if params.Context.wants(coalesceKind) && src.Err == nil {
+		if s := findMissingCheck(src.AST, src.File, src.Src, start, end); s != nil {
+			possible = append(possible, ownAction{
+				map[string]any{"title": "Convert to ??=", "kind": coalesceKind},
+				func(t *transpile.Types) []offsetEdit { return convertMissingCheck(s, src, t) },
 			})
 		}
 	}

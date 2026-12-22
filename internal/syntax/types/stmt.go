@@ -536,6 +536,10 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.assignVar(s.X, nil, &x, "assignment")
 
 	case *ast.AssignStmt:
+		if s.Coalesce { // goty:
+			check.coalesceAssign(s)
+			return
+		}
 		switch s.Tok {
 		case token.ASSIGN, token.DEFINE:
 			if len(s.Lhs) == 0 {
