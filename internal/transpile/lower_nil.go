@@ -793,9 +793,11 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	info := l.needTypes()
 	if len(s.Lhs) != 1 || len(s.Rhs) != 1 { // an Editor translation
 		l.fail(s)
-		l.add(l.operands(s.Pos(), s.TokPos, s.Lhs))
+		lhs := l.operands(s.Pos(), s.TokPos, s.Lhs)
+		rhs := l.operands(s.Rhs[0].Pos(), s.End(), s.Rhs) // what goes before it, goes before all
+		l.add(lhs)
 		l.gen("= ", s.TokPos)
-		l.add(l.operands(s.Rhs[0].Pos(), s.End(), s.Rhs))
+		l.add(rhs)
 		return
 	}
 	lhs, rhs := s.Lhs[0], s.Rhs[0]

@@ -549,7 +549,6 @@ func sh(id, v int) Sh {
 	return match t(id, v) & 3 { 0 => Sh.Ci(v), 1 => Sh.Re(v, id & 3), 2 => Sh.Em, _ => nil }
 }
 
-// li and rc are calls that leave a trace, and return a slice and a struct.
 // tx, tn and tl return texts for patterns, and Tm reads one of them.
 func tx(id, v int) string {
 	return []string{"", "1", "12", "a", "a:1", "1:a", "a:b:3", "3:4", "true", "-7:x", "<2>", "<a:1>", "a:", ":", "T3", "T1:2"}[t(id, v) & 15]
@@ -571,6 +570,7 @@ func (m *Tm) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// li and rc are calls that leave a trace, and return a slice and a struct.
 func li(id, v int) []int {
 	n := t(id, v)
 	return if n & 7 == 0 { nil } else { []int{n & 3, v >> 1 & 3, 3, id & 1}[:(n & 7) % 5] }
@@ -965,6 +965,7 @@ type generator struct {
 	value  func() string // of the arm whose block is around, or nil
 	inner  bool          // the block is not the body of a function, nor that of an arm with a value
 	using  bool          // there is a use before in an inner block
+	copies bool          // the next match is the body of a lambda, and its blocks change copies: see funcLit
 }
 
 func (g *generator) program(n int) string {
@@ -1183,6 +1184,8 @@ func (g *generator) holds(d int) (cond string, vars []string) {
 // matchExpr returns a match expression with values that f writes. If it is nil,
 // the expression is a statement.
 func (g *generator) matchExpr(d int, f func(d int) string) string {
+	copies := g.copies
+	g.copies = false
 	var b strings.Builder
 	sep := "; "
 	if f == nil {
@@ -1358,7 +1361,13 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			g.depth++
 			saved := g.inner
 			g.inner = true
+			if copies {
+				b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
+			}
 			g.block(&b, g.IntN(3), "\t\t")
+			if copies {
+				b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
+			}
 			g.inner = saved
 			g.depth--
 			b.WriteString("}")
@@ -2067,7 +2076,7 @@ func (g *generator) lambda(d int) string {
 			return fmt.Sprintf("run(%s)", g.lambdaOf(0, func() string { return "say(" + i() + ")" }))
 		},
 		1, func() string {
-			return fmt.Sprintf("run(%s)", g.lambdaOf(0, func() string { return g.matchExpr(d, nil) }))
+			return fmt.Sprintf("run(%s)", g.lambdaOf(0, func() string { g.copies = true; return g.matchExpr(d, nil) }))
 		},
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string { return fmt.Sprintf("f1(%d, %s)", g.call(), i()) }), i())

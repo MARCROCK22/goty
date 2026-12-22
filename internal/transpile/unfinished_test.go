@@ -119,6 +119,7 @@ func TestUnfinished(t *testing.T) {
 		"func f(m map[string]int) {\n\tm[] ??= 1\n\tlast(m)\n}",
 		"func f(m map[string]int) {\n\tm[\"a\"] ??= \"a\n\tlast(m)\n}",
 		"func f(p, q *int) {\n\tp, q ??= p\n\tlast(p)\n}",
+		"func f(p, q *int) {\n\tp, q ??= p ?? q, if p == q { p } else { q }\n\tlast(p)\n}",
 		"func f(p, q *int) {\n\tif p == nil {\n\t\tp, q ??= p, \n\t}\n\tlast(p)\n}",
 		"func f(p *P) {\n\tx := p. ?? 1\n\tlast(p)\n}\n\ntype P struct { A *int }",
 		"func f(p *P) {\n\tif p. ?? true {\n\t}\n\tlast(p)\n}\n\ntype P struct { A *int }",

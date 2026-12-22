@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\ntype U struct{l*int;u*U;m map[A]int;n map[A]*U}\nfunc A(u*U,i ,x any){u,0??=0??0;A00[0]??A0() %0??A00000[000]?? match 0{0=>{0+0},0=>0};i%A0??00%A{};fo%A0??000;{};(A00)??A00000[ \"\"]?? if 000{0}else{0}}")
