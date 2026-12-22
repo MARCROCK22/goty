@@ -1236,6 +1236,11 @@ type recorder struct { ... }
   variable without a name for each interface, what many programs write by hand, with `(*T)(nil)`,
   or `T(nil)` for a type that can be `nil` and implements it. Those of a generic type are in a
   function without a name, the only place where they can use its type parameters. An alias, a
-  constraint and a type in a function are errors. In the editor, the variables only have the
-  interfaces, not their values: so gopls knows the names in the list, and the only error of a
-  method that is missing is that of goty, at the interface.
+  constraint and a type in a function are errors. In the editor, a variable has its value only if
+  the type implements the interface: so the only error of a method that is missing is that of goty,
+  at the interface, and a new name for a method is also for the other one, as in Go.
+  The review found that the variables had no value there at all, so a new name for a method broke
+  the program without a word; that `goty export` failed with a `;` after the type in its line; that
+  `goty fmt` moved a comment from before a comma to after it, and needed two runs with a comment in
+  an interface of the list; and that there were no completions in a list without its `]`, or before
+  the type is there.
