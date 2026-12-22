@@ -50,6 +50,10 @@ import (
 // variable.
 func (l *lowerer) isComparison(e *ast.IsExpr) bool {
 	known := l.afterIs(e)
+	if isText(e.Pattern) {
+		_, r := l.isMatcher(e)
+		return known != nil && len(r.tests) == 1 && !r.tests[0].needsIf()
+	}
 	if isParts(e.Pattern) {
 		n := l.onlyConditions(e)
 		return n == 1 || n > 1 && !l.apart(e)
@@ -294,7 +298,11 @@ func (l *lowerer) comparison(e *ast.IsExpr, x code, op token.Token) code {
 	if isParts(e.Pattern) {
 		return l.partsComparison(e, x, op)
 	}
-	m, _ := l.isMatcher(e)
+	m, r := l.isMatcher(e)
+	if isText(e.Pattern) {
+		m.x = x
+		return m.testCode(r.tests[0], op == token.NEQ, l.isOtherBool(e))
+	}
 	known := l.afterIs(e)
 	if isErrorPattern(known) {
 		c := m.errorTest(e.Pattern, known, x, nil)
@@ -373,7 +381,7 @@ func (l *lowerer) isMatcher(e *ast.IsExpr) (*matcher, *row) {
 	}
 	end := &ast.BadExpr{From: e.End(), To: e.End()}
 	arm := &matchArm{Arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}, X: end}, arrow: e.End(), patterns: []*types.Pattern{known}}
-	m := &matcher{l: l, e: &ast.MatchExpr{Match: e.Is, X: e.X}, arms: []*matchArm{arm}}
+	m := &matcher{l: l, e: &ast.MatchExpr{Match: e.Is, X: e.X}, arms: []*matchArm{arm}, other: l.elses[e]}
 	if t := info.TypeOf(e.X); t != nil {
 		m.typ = types.Default(t)
 		m.enum = types.EnumOf(t)
@@ -464,6 +472,11 @@ func (l *lowerer) steps(list []ast.Expr) []step {
 				s.is, s.not = ast.Unparen(x.X), x
 			}
 			vars = l.isVars(s.is)
+			if is, ok := s.is.(*ast.IsExpr); ok && isText(is.Pattern) {
+				if m, r := l.isMatcher(is); m.inHeaders(r) {
+					vars = nil // they are in the header where the conditions are
+				}
+			}
 		}
 		parts := false // the code for the variables is after the conditions
 		if x, ok := s.is.(*ast.IsExpr); ok {
@@ -491,7 +504,16 @@ func (l *lowerer) isOne(steps []step) bool {
 	levels := 0
 	var visit func(p ast.Expr)
 	visit = func(p ast.Expr) {
-		if known := l.types.Info.Patterns[p]; l.newTest(p, known, nil).needsIf() {
+		t := l.newTest(p, l.types.Info.Patterns[p], nil)
+		if isText(p) {
+			for _, s := range t.text {
+				if s.needsIf() {
+					levels++
+				}
+			}
+			return
+		}
+		if t.needsIf() {
 			levels++
 		}
 		for _, d := range ast.PatternParts(p) {
@@ -591,6 +613,8 @@ func (l *lowerer) hold(steps []step, then func()) {
 	l.comments(e.X.End(), e.Is)
 	l.comments(e.Is+token.Pos(len("is")), e.Pattern.Pos())
 	switch {
+	case isText(e.Pattern):
+		m.x = x
 	case !isParts(e.Pattern):
 		m.x = m.asserted(x)
 	case isName(x) || !l.apart(e):

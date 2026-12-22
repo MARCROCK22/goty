@@ -652,9 +652,31 @@ c.users[id] ??= c.fetch(id)?
   `new(8080)`, although `port ?? 8080` is an `int`. `a` has no `?.`, as in any other assignment.
 - `goty fmt` does not write it by itself. The editor offers it.
 
+### Patterns that take a text apart
+
+```go
+match path {
+	$"/users/{id int}"        => user(id),
+	$"/files/{dir}/{name}.gz" => file(dir, name),
+	_                         => notFound(),
+}
+if header is $"{name}: {value}" && name == "Host" { ... }
+```
+
+- A string with values does in a pattern the opposite of what it does as a value. The pattern is for
+  the whole text. `{name}` is a new variable of type `string`, `{id int}` one of another type, and
+  `{_}` takes the text without a name.
+- Each one takes the text up to the first place where the fixed text after it is, and the last one
+  all the rest, less the end of the pattern. No other place is tried. It can be an empty text.
+- What cannot be read as its type does not have the pattern. The types are strings, integers, floats
+  and booleans, with `strconv`; `time.Duration`; and any whose pointer has `UnmarshalText`.
+- It is an error if there is no text between two values, or if one has a format.
+- `$"{x}"` alone has any text, and `$"abc"` is the text `abc`.
+
 ### Milestones of phase 7
 
 45. [x] **A type alone after `is`** (issue #124, PR #125).
+46. [x] **Patterns that take a text apart** (issue #126, PR #131).
 48. [x] **`??=`** (issue #128, PR #130).
 
 ## Out of the plan
@@ -1312,3 +1334,16 @@ c.users[id] ??= c.fetch(id)?
   run code that is not seen; that the action converted checks where the value changes the index; that a
   variable that only `??=` assigns could be left without the value of a `:=` after it; and that the
   advice was `new(1.5)` for a `*int`.
+- 2026-12-22: patterns that take a text apart (milestone 46). The parts are found first, from left to
+  right, and then read, so that a method that reads one does not run for a text that has not the shape.
+  Each step is an `if` with the call that one would write, or a condition if it gives nothing. A test
+  compares random patterns and texts with a regular expression and a reading by hand. It found that a
+  variable of the pattern could hide what another one is read from. On the way, a bug of `is` that was
+  there before: its variables are in the header of the `if`, so the `else` saw them.
+  The independent review of the pull request found more of that: a variable could hide the value that it
+  is read from, in a list; and the `else` can need a name without writing it, for the default value of
+  a parameter or for a `return` that has the results with their names. Looking for others like it, an arm of
+  a `match` on an error had it too. It also found that what `UnmarshalText` reads was copied, which
+  a `slog.LevelVar` or a `strings.Builder` does not allow; that `is` read a value again after a method
+  that could change it, which `match` did not; and that a method of something embedded that is nil was
+  accepted.

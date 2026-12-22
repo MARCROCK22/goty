@@ -185,3 +185,12 @@ func (s shelf) String() string       { return "shelf" }
 @[implements: error] type fault struct{}
 
 func (fault) Error() string { return "fault" }
+
+func route(path string, names []string) user {
+	return match path {
+		$"/users/{id user}/{n int}" if n > 1 => id,
+		$`{first} {_ int}
+{when time.Duration}` => user{$"{first in names} {n is any} {if when > 1 { first } else { path }}"},
+		_ => user{},
+	}
+}

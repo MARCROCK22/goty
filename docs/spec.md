@@ -2192,6 +2192,13 @@ text := match args {
 	[other, ...]           => $"what is {other}?",
 }
 
+text := match path {
+	"/"                       => "home",
+	$"/users/{id int}"        => $"user {id}",
+	$"/files/{dir}/{name}.gz" => $"{name} in {dir}",
+	_                         => "404",
+}
+
 message := match err {
 	nil               => "done",
 	io.EOF            => "the end",
@@ -2203,7 +2210,7 @@ message := match err {
 A match expression compares a value with the patterns of its arms, from the first
 to the last, and evaluates the arm of the first one that has the value. It can
 also look at the [elements of a slice and the fields of a struct](#slices-arrays-and-structs),
-compare [several values](#several-values) at the same time, look for
+take [a text](#texts) apart, compare [several values](#several-values) at the same time, look for
 [errors in an error](#an-error-as-the-value), and ask which type
 [a value of an interface](#a-value-of-an-interface) has.
 
@@ -2214,13 +2221,14 @@ Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" ( Expression | Values ) "{" Arm { Separator Arm } [ Separator ] "}" .
 Values    = "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
-Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Patterns | Expression .
+Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Text | Patterns | Expression .
 Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
 List      = "[" [ Element { "," Element } [ "," ] ] "]" .
 Element   = Data | "..." [ Name [ Type ] ] .
 Struct    = TypeName [ TypeArgs ] "{" [ Field { "," Field } [ "," ] ] "}" .
 Field     = identifier ":" Data .
+Text      = "$" ( `"` { text | "{" Name [ Type ] "}" } `"` | "`" { text | "{" Name [ Type ] "}" } "`" ) .
 Data      = Pattern | Name Type .
 Name      = identifier | "_" .
 ```
@@ -2252,6 +2260,7 @@ Name      = identifier | "_" .
 | `Shape.Circle`, for a variant with data | that variant, whatever its data are |
 | `[]`, `["add", name]`, `[first, ...rest]` | a [slice or an array](#slices-arrays-and-structs) with those elements |
 | `Order{Paid: true, Items: [_, ...]}`, `Point{X: x}` | a [struct](#slices-arrays-and-structs) whose fields have those patterns. The others can have any value. |
+| `$"/users/{id int}"` | a [text](#texts) with that shape. Each value in braces is a variable that takes a part of it. |
 | `404`, `"a"`, `math.MaxInt`, `true` | that constant, as in a `case` |
 | `Level.Warn`, if the type of the value is an interface that is not an enum, such as `any` | that variant, which cannot have data |
 | `StoreError.Closed`, `StoreError.NotFound(kind, id)`, if the value is an [error](#an-error-as-the-value) and the enum too | an error that has that variant in it |
@@ -2445,6 +2454,70 @@ func describe(o Order) string {
 - `(x T)` in brackets is not needed, as in the data of a variant: `[first, ...rest []string]`.
   A type is for the variables just before it that have none, but not for those that are before
   a `...`.
+
+### Texts
+
+```go
+enum Line {
+	Request(at time.Time, method, path string, status int)
+	Log(at time.Time, level Level, service, text string)
+	Other(text string)
+	Comment
+}
+
+func parse(line string) Line {
+	return match strings.TrimSpace(line) {
+		"", $"#{_}" => Line.Comment,
+		$"{at time.Time} {method} {path} {status int}" if status >= 100 =>
+			Line.Request(at, method, path, status),
+		$"{at time.Time} [{level Level}] {service}: {text}" => Line.Log(at, level, service, text),
+		other => Line.Other(other),
+	}
+}
+```
+
+A [string with values inside](#strings-with-values-inside) is a pattern for a text, which it takes
+apart: what is out of the braces has to be there, and each value is a variable that takes what
+is in its place.
+
+- The value of the match is a string, of any type whose underlying type is `string`. The pattern
+  can be wherever one for a string can: in an arm, in the data of a variant, `Event.Key($"ctrl+{key}")`,
+  as an element or a field, `["get", $"{id int}"]`, as one of several values, and after [`is`](#is).
+- The pattern is for the whole text. `{name}` is a variable of type `string`, and `{id int}` one of
+  another type. `{_}` and `{_ int}` take the text without a name for it. The name is always that
+  of a new variable, also if there is a constant with it.
+- Each variable takes the text up to the first place where what comes after it in the pattern is.
+  The last one takes all the rest, less what there is after it, which is at the end of the text.
+  No other place is tried: `$"{path} {status int}"` does not have the text `/a b 200`, since `path`
+  is `/a`, and `b 200` is not an integer.
+- A variable can take an empty text: `$"/users/{id}"` has `/users/`. For something else there is a
+  guard, `if id != ""`.
+- If a part cannot be read as the type of its variable, the text does not have the pattern, and the
+  next arm has its chance. It is not an error.
+- The type of a variable is one that a text can be read as:
+
+  | Type | How it is read |
+  |---|---|
+  | one whose pointer has the method `UnmarshalText([]byte) error`, such as `time.Time`, `netip.Addr` or an enum with `@[json]` | with that method |
+  | `time.Duration` | `time.ParseDuration`: `1m30s` |
+  | the integers | `strconv.Atoi`, `ParseInt` and `ParseUint`, in base 10, if they fit in the type |
+  | `float64` and `float32` | `strconv.ParseFloat` |
+  | the booleans | `strconv.ParseBool`: `true`, `false`, `1`, `0`, `T`... |
+  | the strings | they are the text |
+
+  A type whose underlying type is one of those is read in the same way. The method cannot be the one
+  of a pointer or of an interface that the type has embedded: in a new value it is nil.
+- The parts are found before any of them is read, and they are read from left to right, up to the
+  first one that cannot be. So `UnmarshalText` can be called for a text that does not have the
+  pattern in the end: it should only change its value.
+- Between two values there must be some text, or nothing would say where the first one ends. A
+  value has no format, `{x:d}`. `{{` and `}}` are braces, as in any other string with values, and the
+  pattern can be between back quotes, also in several lines.
+- `$"{x}"` has any text, as `x` does, so no arm can be after it; and `$"abc"`, without values, is the
+  constant `"abc"`.
+- A match on a text needs an arm for any other, `_` or a variable. A pattern is an error if one
+  before it without a guard has all its texts, as far as goty can tell: `$"/users/{_}/posts"` after
+  `$"/users/{_}"`, `"12"` after `$"{_ int}"`, or the same one again with other names.
 
 ### An error as the value
 
@@ -2726,6 +2799,44 @@ default:
 If a pattern is a variant with data, or a guard needs statements before it, each arm is an
 `if` statement, one after the other, as for patterns in others. A value that no arm reads is assigned to `_`, so that it is evaluated.
 
+A pattern that takes a [text](#texts) apart is an `if` statement for each step that gives something:
+`strings.CutPrefix` for the text before the first value, `strings.Cut` for the one between two of
+them, `strings.CutSuffix` for the one at the end, and then what reads the parts. Each one declares the
+variables of the pattern, if nothing after it needs something else with that name:
+
+```go
+return match path {
+	"/"                       => "home",
+	$"/users/{id int}"        => $"user {id}",
+	$"/files/{dir}/{name}.gz" => $"{name} in {dir}",
+	_                         => "404",
+}
+```
+```go
+if path == "/" {
+	return "home"
+}
+if tmp1, ok := strings.CutPrefix(path, "/users/"); ok {
+	if id, err := strconv.Atoi(tmp1); err == nil {
+		return fmt.Sprintf("user %v", id)
+	}
+}
+if tmp2, ok := strings.CutPrefix(path, "/files/"); ok {
+	if dir, tmp3, ok := strings.Cut(tmp2, "/"); ok {
+		if name, ok := strings.CutSuffix(tmp3, ".gz"); ok {
+			return fmt.Sprintf("%v in %v", name, dir)
+		}
+	}
+}
+return "404"
+```
+
+A step that gives nothing that somebody uses is a condition: `$"#{_}"` is
+`strings.HasPrefix(line, "#")`, `$"{_}.go"` is `strings.HasSuffix`, and `$"{_}: {_}"`, `strings.Contains`. A type
+with `UnmarshalText` has its variable before the `if`: `var at time.Time`, and
+`if at.UnmarshalText([]byte(tmp1)) == nil {`. If it reads the whole text, the variable is in the header:
+`if at := *new(time.Time); at.UnmarshalText([]byte(s)) == nil {`.
+
 In a match on an error, the patterns are calls of `errors.Is` and `errors.As`. The variable
 of each one that `errors.As` looks for is in the header of the `switch`:
 
@@ -2857,6 +2968,15 @@ Besides those of Go for what is in it:
 | `N is in Meta, which is a pointer and can be nil` | `Meta` is embedded in the struct. |
 | `the field Note is in Meta, which has a pattern too` | `Order{Meta: m, Note: n}` |
 | `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | |
+| `this is a pattern for a string, but x has type T` | `$"a{x}"` for a value of another type. |
+| `this is a pattern for a string, but v has type any: to know whether it has type string, use a variable, as in (s string)` | |
+| `there is no text between two values of the pattern, so nothing says where the first one ends: $"{a}{b}"` | |
+| `f() is not a variable, and a value in a pattern is one that takes a part of the text, as in {id} or {id int}` | `$"/users/{f()}"` |
+| `a value in a pattern has no format: its type says how it is read, as in {n int}` | `$"{n:d}"` |
+| `[]int cannot be read from a text: it is not a string, a number or a boolean, and *[]int has no method UnmarshalText([]byte) error` | `$"{list []int}"` |
+| `Level cannot be read from a text: the enum needs the attribute json, @[json] enum Level` | |
+| `*T cannot be read from a text, but T can` | |
+| `T cannot be read from a text: the method UnmarshalText of *T is that of something embedded that is nil in a new T` | `type T struct{ *time.Time }` |
 | `a pattern of a struct needs no ...: the fields that are not in it can have any value` | `Order{ID: id, ...}` |
 | `in a pattern, ... is only for the elements of a slice, in brackets` | `Option.Some(...)` |
 | `x is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == x` | |
@@ -2932,15 +3052,16 @@ A type alone only asks: `x is int` is `x is (_ int)`, and `err is *fs.PathError`
 
 If `x` is a
 [slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
-`(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields.
+`(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields. If it is a string,
+`x is $"{name}: {value}"` takes the [text](#texts) apart.
 
 ### Syntax
 
 ```ebnf
-IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | "(" Name Type ")" | Type | Expression ) .
+IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Text | "(" Name Type ")" | Type | Expression ) .
 ```
 
-- `Variant`, `Data`, `List` and `Struct` are those of the [patterns of `match`](#patterns), with the same
+- `Variant`, `Data`, `List`, `Struct` and `Text` are those of the [patterns of `match`](#patterns), with the same
   rules: `x is Level.Warn`, `x is Option.Some(Shape.Rect(_, h))`, `x is Shape.Circle(r float64)`.
 - For an error, after `is` there is a variable or a constant, `err is io.EOF`, or a type,
   `err is *fs.PathError`, or a variable with its type in parentheses, `err is (e *fs.PathError)`,
@@ -2976,10 +3097,10 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
 ### Type and value
 
 - The left operand is of an enum, which has data or not, an error, a value of another interface,
-  a slice, an array or a struct. It is evaluated once, before everything that is after the `is`.
+  a slice, an array, a struct or a string. It is evaluated once, before everything that is after the `is`.
 - The right one is a variant, what `errors.Is` or `errors.As` looks for in an error, another
-  type, alone or with a variable, or a pattern for some elements or fields that not all the values
-  have. To compare with anything else, such as `nil`, a constant or a variable, there is `==`.
+  type, alone or with a variable, or a pattern for some elements or fields, or for a text, that not
+  all the values have. To compare with anything else, such as `nil`, a constant or a variable, there is `==`.
 - A type has the same rules alone as with a variable: the value must be one that can have it, and
   a type for an error, an interface or one that implements `error`. A type that all the values
   have, `v is any` for an `any`, is an error. For a value of an enum, a variant has to come after
@@ -3100,6 +3221,23 @@ if len(args) >= 2 && args[0] == "add" {
 }
 ```
 
+- For a text, it is the calls that take it apart, as in a match. What comes after the pattern is in
+  the last `if` statement, if its variables are all in the headers:
+
+```go
+if header is $"{name}: {value}" && strings.EqualFold(name, "host") {
+	return value
+}
+```
+```go
+if name, value, ok := strings.Cut(header, ": "); ok && strings.EqualFold(name, "host") {
+	return value
+}
+```
+
+- The `else` does not have the variables of the pattern. If it uses something else with the name of one,
+  that one is not in the header, which the `else` is part of.
+
 ### Errors
 
 Besides those of Go for what is in it, and those of the
@@ -3112,7 +3250,8 @@ Besides those of Go for what is in it, and those of the
 | `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
 | `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |
 | `a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})` | In the header of a statement. |
-| `[...] takes any value, so there is nothing to ask` | Also `Order{}` and `Order{ID: id}`. |
+| `[...] takes any value, so there is nothing to ask` | Also `Order{}`, `Order{ID: id}` and `$"{x}"`. |
+| `$"abc" has no variables: to compare with it, use ==` | |
 | `a variant of E must come after is: to compare with nil, use ==` | |
 | `a variant of E must come after is, and int is a type` | |
 | `a type after is has no parentheses: v is int` | `v is (int)` |
@@ -3477,8 +3616,8 @@ writes [the types](#types-that-goty-fmt-writes) of what is in its values.
 ### Type and value
 
 - It is a `string`, always: to have another type, convert it, as any other value of type
-  `string`. It is never a constant, even if it has no values, so it cannot be the
-  pattern of a `match`.
+  `string`. It is never a constant, even if it has no values. In a pattern of a `match`, or after
+  `is`, it is something else: it [takes a text apart](#texts).
 - Each value is like an argument of a function with a parameter of type `any`: an
   untyped constant gets its default type, a call has exactly one result, and each
   branch of an `if` and each arm of a `match` has its own type.
@@ -3594,7 +3733,6 @@ Besides those of Go for the values:
 | `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, or the message of an enum of errors, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
 | `the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs` | `defer errors.New($"{err:w}")` |
 | `cannot use x (variable of type int) as error value in a string, with the format w: …` | |
-| `$"..." is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"..."` | In the pattern of a `match`. |
 
 ### Coverage
 

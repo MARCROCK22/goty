@@ -1,0 +1,87 @@
+// Log reads the lines of a log: the pattern of each kind of line says what its parts are, and
+// of which type, so what gets to an arm has been read already.
+package main
+
+import (
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+)
+
+@[json]
+enum Level int { Debug, Info, Warn, Error }
+
+enum Line {
+	Request(from netip.Addr, method, path string, status int, took time.Duration)
+	Message(at time.Time, level Level, service, text string)
+	Comment
+	Wrong(text string)
+}
+
+const file = `# the server of the shop
+10.0.0.7 GET /orders/12 200 35ms
+2026-12-22T10:00:01Z [Info] shop: listening on :8080
+10.0.0.9 POST /orders 503 1.2s
+2026-12-22T10:00:03Z [Error] payments: cannot charge order 12: no answer
+10.0.0.9 GET /files/2026/cat.png.gz 200 4ms
+2026-12-22T10:00:04Z [Loud] shop: what level is this?
+
+::1 GET /orders/x 404 90us
+`
+
+// parse says what a line is. If a part cannot be read as its type, as the level Loud, the line
+// does not have the pattern.
+func parse(line string) Line {
+	return match strings.TrimSpace(line) {
+		"", $"#{_}" => Line.Comment,
+		$"{from netip.Addr} {method} {path} {status int} {took time.Duration}" if status >= 100 =>
+			Line.Request(from, method, path, status, took),
+		$"{at time.Time} [{level Level}] {service}: {text}" => Line.Message(at, level, service, text),
+		(other string) => Line.Wrong(other),
+	}
+}
+
+// describe says what a path is for.
+func describe(path string) string {
+	return match path {
+		"/orders"                      => "all the orders",
+		$"/orders/{id int}"            => $"order {id}",
+		$"/files/{year int}/{name}.gz" => $"{name}, compressed, of {year}",
+		_                              => $"nothing: {path}",
+	}
+}
+
+func main() {
+	var slow []string
+	for line := range strings.Lines(file) {
+		match parse(line) {
+			Line.Request(from netip.Addr, method, path string, status int, took time.Duration) => {
+				fmt.Println(status, method, describe(path), "for", from)
+				if took > time.Second {
+					slow = append(slow, path)
+				}
+			},
+			Line.Message(at time.Time, level Level, service, text string) if level >= Level.Warn => {
+				if text is $"{what}: {why}" {
+					text = $"{what} ({why})"
+				}
+				fmt.Println(at.Format(time.TimeOnly), service, "failed:", text)
+			},
+			Line.Message, Line.Comment => {},
+			Line.Wrong(text string)    => fmt.Printf("what is this? %q\n", text),
+		}
+	}
+	slices.Sort(slow)
+	fmt.Println("slow:", slow)
+}
+
+// Output:
+// 200 GET order 12 for 10.0.0.7
+// 503 POST all the orders for 10.0.0.9
+// 10:00:03 payments failed: cannot charge order 12 (no answer)
+// 200 GET cat.png, compressed, of 2026 for 10.0.0.9
+// what is this? "2026-12-22T10:00:04Z [Loud] shop: what level is this?"
+// 404 GET nothing: /orders/x for ::1
+// slow: [/orders]

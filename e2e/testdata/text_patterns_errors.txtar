@@ -1,0 +1,57 @@
+# What can be wrong in a pattern that takes a text apart, each error once.
+goty build -gcflags=-e .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- text.gty --
+package text
+
+enum Kind { A, B }
+
+func f(s string, n int, b []byte) int {
+	return match s {
+		$"{a}{b}" => len(a + b),
+		$"{c int}:{d int}" => c,
+		$"{e}!", "x" => 1,
+		$"{int}?" => 2,
+		$"{_ []int};" => 3,
+		$"{_ Kind}." => 4,
+		$"/a/{_}" => 5,
+		$"/a/{_}/b" => 6,
+		"/a/c" => 7,
+	}
+}
+
+func g(s string, n int, b []byte) bool {
+	if n is $"{x}:{y}" {
+		return x == y
+	}
+	if s is $"{x}:{_}" {
+		return true
+	} else if s is $"{x}" || s is $"a" {
+		return x == ""
+	}
+	return b is $"a{_}"
+}
+-- want/stderr --
+# example.com/m
+./text.gty:7:8: there is no text between two values of the pattern, so nothing says where the first one ends: $"{a}{b}"
+./text.gty:8:14: declared and not used: d
+./text.gty:9:6: a pattern with variables must be the only one of its arm: e
+./text.gty:9:6: declared and not used: e
+./text.gty:10:6: int is a type, and a pattern for its values needs a variable or _ before it: _ int
+./text.gty:11:8: []int cannot be read from a text: it is not a string, a number or a boolean, and *[]int has no method UnmarshalText([]byte) error
+./text.gty:12:8: Kind cannot be read from a text: the enum needs the attribute json, @[json] enum Kind
+./text.gty:14:3: duplicate pattern $"/a/{_}/b" in match expression
+	./text.gty:13:3: previous pattern
+./text.gty:15:3: duplicate pattern "/a/c" in match expression
+	./text.gty:13:3: previous pattern
+./text.gty:20:10: this is a pattern for a string, but n has type int
+./text.gty:23:13: declared and not used: x
+./text.gty:25:17: $"{x}" takes any value, so there is nothing to ask
+./text.gty:25:20: declared and not used: x
+./text.gty:25:32: $"a" has no variables: to compare with it, use ==
+./text.gty:26:10: undefined: x
+./text.gty:28:14: this is a pattern for a string, but b has type []byte

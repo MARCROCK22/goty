@@ -139,7 +139,7 @@ func (m *matcher) typeVar() *ast.Ident {
 		}
 	}
 	for _, a := range m.arms {
-		if m.typeArm(a) == nil && hasIdent(a.Arm, id.Name) {
+		if m.typeArm(a) == nil && m.l.needsName(a.Arm, id.Name) {
 			return nil
 		}
 	}
@@ -191,7 +191,7 @@ func (m *matcher) typeIf(r *row, i int) *row {
 	if v.Name.Name != "_" {
 		target, direct := m.asTarget(v, next.tests)
 		if !direct {
-			next.vars = append(next.vars, patternVar{v.Name, &place{elem: target}})
+			next.vars = append(next.vars, patternVar{id: v.Name, at: &place{elem: target}})
 		}
 		name = target
 	}

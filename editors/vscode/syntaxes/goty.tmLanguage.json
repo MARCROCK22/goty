@@ -341,6 +341,21 @@
 				}
 			]
 		},
+		"text_variable": {
+			"comment": "In a pattern, the variable that takes a part of a text, with its type, as in {id int}",
+			"begin": "(?<=\\{)\\s*(?!(?:chan|func|go|if|interface|map|match|struct)\\b)([\\p{L}_][\\p{L}\\p{Nd}_]*)[ \\t]+(?!(?:in|is)\\b)(?=[\\p{L}_])",
+			"beginCaptures": {
+				"1": {
+					"name": "variable.parameter.go"
+				}
+			},
+			"end": "(?=\\}|$)",
+			"patterns": [
+				{
+					"include": "#types"
+				}
+			]
+		},
 		"double": {
 			"comment": "A string with values inside. Its text has the scope of a string, and the values do not, so that they have the colors of any code.",
 			"name": "meta.interpolated.gty",
@@ -381,6 +396,9 @@
 						}
 					},
 					"patterns": [
+						{
+							"include": "#text_variable"
+						},
 						{
 							"comment": "Its format, as in {x:.2f}",
 							"match": ":(?!=)[^{}\"`]*(?=\\})",
@@ -531,6 +549,9 @@
 						}
 					},
 					"patterns": [
+						{
+							"include": "#text_variable"
+						},
 						{
 							"comment": "Its format, as in {x:.2f}",
 							"match": ":(?!=)[^{}\"`]*(?=\\})",

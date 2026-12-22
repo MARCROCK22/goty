@@ -53,7 +53,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 	subject := check.subject(*x)
 	errors := check.errors
 	_, list := e.Pattern.(*ast.ListPattern)
-	if parts := list || isStructPattern(e.Pattern); subject.valid && !parts && subject.enum == nil && !subject.asksTypes() {
+	if parts := list || isStructPattern(e.Pattern) || isTextPattern(e.Pattern); subject.valid && !parts && subject.enum == nil && !subject.asksTypes() {
 		check.noPattern(e.X, x)
 		subject.valid = false
 	}
@@ -241,6 +241,10 @@ func (m *matcher) noValue(p ast.Expr) {
 	}
 	if m.x.isInterface() {
 		m.check.errorf(p, InvalidPattern, "another type than %s must come after is, as in T or (x T): to compare with %s, use ==", m.x.typ(), p)
+		return
+	}
+	if isTextPattern(p) {
+		m.check.errorf(p, InvalidPattern, "%s has no variables: to compare with it, use ==", p)
 		return
 	}
 	m.check.errorf(p, InvalidPattern, "a variant of %s must come after is: to compare with %s, use ==", m.x.typ(), p)

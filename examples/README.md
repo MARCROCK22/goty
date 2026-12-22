@@ -172,6 +172,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [table](strings/table/main.gty): an invoice in columns.
 - [page](strings/page/main.gty): HTML, in several lines.
 - [errors](strings/errors/main.gty): as what a `?` says about an error.
+- [log](strings/log/main.gty): as patterns, which take the lines of a log and the paths in it apart.
 
 ## Values in SQL
 

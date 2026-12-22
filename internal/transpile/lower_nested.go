@@ -133,12 +133,18 @@ type test struct {
 
 	other bool // the condition on the length is there already, and has to be another one
 
+	text []*textStep // if it is that of a pattern for a text, what is left of it
+
 	as bool // it is a variant that errors.As looks for with a variable: see isVariantAs
 }
 
 // newTest returns the test of p, a pattern whose kind is known, for the value at at.
 func (l *lowerer) newTest(p ast.Expr, known *types.Pattern, at *place) test {
-	return test{Expr: p, known: known, at: at, as: l.isVariantAs(p, known)}
+	t := test{Expr: p, known: known, at: at, as: l.isVariantAs(p, known)}
+	if isText(p) {
+		t.text = l.textSteps(p.(*ast.StringExpr))
+	}
+	return t
 }
 
 func (t test) isVariant() bool { return t.known != nil && t.known.Kind == types.VariantPattern }
@@ -156,6 +162,7 @@ type row struct {
 type patternVar struct {
 	id *ast.Ident
 	at *place
+	as varValue
 }
 
 // add adds to the row the pattern p, for the value at at.
@@ -163,11 +170,13 @@ func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	switch {
 	case isParts(p):
 		r.addParts(l, p, known, at)
+	case isText(p):
+		r.addText(l, p.(*ast.StringExpr), known, at)
 	case known == nil:
 		r.tests = append(r.tests, test{Expr: p, at: at})
 	case known.Kind == types.AnyPattern:
 	case known.Kind == types.VarPattern:
-		r.vars = append(r.vars, patternVar{ast.PatternName(p), at})
+		r.vars = append(r.vars, patternVar{id: ast.PatternName(p), at: at})
 	default:
 		r.tests = append(r.tests, l.newTest(p, known, at))
 	}
@@ -304,8 +313,8 @@ func (m *matcher) decideSwitch(rows []*row, all bool) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
-		if isErrorPattern(t.known) || t.isType() || t.list {
-			return nil // a case would compare the errors, the interfaces or the slices
+		if isErrorPattern(t.known) || t.isType() || t.list || t.isText() {
+			return nil // a case would compare the errors, the interfaces, the slices or the texts
 		}
 		k := key{value: "nil"}
 		if t.isVariant() {
@@ -617,6 +626,15 @@ func (m *matcher) armIf(rows []*row, last bool) {
 		if block {
 			l.gen("{ ", a.Pos())
 		}
+		if a.Guard != nil && !l.hoists[a.Guard] && !l.testsIs(a.Guard, false) && m.inHeaders(r) {
+			m.and = func() {
+				l.gen(" && ", a.If)
+				m.guard(a, true)
+			}
+			m.inside(r, func(code) { m.guardHolds(a, last) })
+			m.and = nil
+			return
+		}
 		m.inside(r, func(vars code) { m.guarded(a, vars, last) })
 		if block {
 			l.gen(" }", a.End())
@@ -665,7 +683,10 @@ func (m *matcher) condition(t test) { m.l.add(m.testCode(t, false, false)) }
 func (m *matcher) testCode(t test, not, untyped bool) code {
 	l := m.l
 	at := l.offset(t.Pos())
-	v := m.at(t.at, t.Pos())
+	var v code
+	if !t.isText() { // that reads it where it needs it
+		v = m.at(t.at, t.Pos())
+	}
 	bang := func(is bool, c code) code {
 		if is {
 			return slices.Concat(gen("!", at), c)
@@ -675,6 +696,8 @@ func (m *matcher) testCode(t test, not, untyped bool) code {
 	switch {
 	case t.list:
 		return m.lengthTest(t, v, not)
+	case t.isText():
+		return m.textCondition(t, not, untyped)
 	case isErrorPattern(t.known):
 		c := m.errorTest(t.Expr, t.known, v, nil)
 		if untyped {
@@ -706,7 +729,8 @@ func equals(not bool) string {
 // inside writes if statements for the tests of the row, and in them what then
 // writes for the declaration of its variables. A pattern of a variant, one that
 // errors.As looks for with a variable, also for a variant, and one that takes the values of a type need one
-// each, for their variables, and what is in a slice comes after the test of its length.
+// each, for their variables, and that of a text can need several; and what is in a slice comes after the test
+// of its length.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
@@ -742,6 +766,9 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 		} else if i := first(test.isType); i >= 0 {
 			r = m.typeIf(r, i)
 			and = " && "
+		} else if i := first(func(t test) bool { return t.isText() && t.needsIf() }); i >= 0 {
+			r = m.textIf(r, i, depth > 0)
+			and = " && "
 		}
 		next := *r
 		next.tests = nil
@@ -757,6 +784,14 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			}
 			and = " && "
 			m.condition(t)
+			for t.isText() && len(t.text) > 1 { // what is left of it
+				if t.text = t.text[1:]; t.needsIf() {
+					next.tests = append(next.tests, t)
+					break
+				}
+				l.gen(and, t.Pos())
+				m.condition(t)
+			}
 		}
 		if next.tests == nil && m.and != nil {
 			m.and()
@@ -786,7 +821,7 @@ func (m *matcher) declare(vars []patternVar, arrow token.Pos) code {
 			values = append(values, gen(", ", l.offset(end))...)
 		}
 		names = append(names, l.source(v.id.Pos(), end)...)
-		values = append(values, m.at(v.at, end)...)
+		values = append(values, m.valueOf(v, end)...)
 	}
 	return slices.Concat(names, gen(" := ", l.offset(arrow)), values)
 }

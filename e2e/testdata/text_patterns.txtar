@@ -1,0 +1,134 @@
+# Strings with values as patterns: each value takes a part of a text, and can say its type.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"time"
+)
+
+type Path string
+
+@[json]
+enum Level { Debug, Info }
+
+enum Event { Text(n int, text string), Quit }
+
+type Header struct {
+	Name, Value string
+}
+
+// A Pair reads itself, and says when.
+type Pair struct{ a, b string }
+
+func (p *Pair) UnmarshalText(text []byte) error {
+	fmt.Print("(", string(text), ") ")
+	if string(text) is $"{a}-{b}" {
+		p.a, p.b = a, b
+		return nil
+	}
+	return errors.New("no -")
+}
+
+func route(path string) string {
+	return match path {
+		"/"                             => "home",
+		$"/users/{id int}"              => $"user {id + 1}",
+		$"/users/{name}"                => $"user {name:q}",
+		$"/files/{dir}/{name}.gz"       => $"{name} in {dir}",
+		$"/days/{day int8}/{_ float64}" => $"day {day}",
+		_                               => "404",
+	}
+}
+
+func line(s string) string {
+	return match s {
+		"", $"#{_}"                                         => "nothing",
+		$"{at time.Time} [{level Level}] {text}"            => $"{at.Year()} {level == Level.Info} {text}",
+		$"{ip netip.Addr} {wait time.Duration}"             => $"{ip.Is4()} {wait.Seconds()}",
+		$"{pair Pair}!"                                     => pair.b + pair.a,
+		$"{a}: {b}: {c}" if a != b                          => c + b + a,
+		$`"{quoted}"\{rest}`                                => $"{quoted} {rest}",
+		$"{{{inside}}}"                                     => inside,
+		$"{ok bool},{n uint8},{x float32},{r rune},{p Path}" => $"{!ok} {n + 1} {x / 2} {r + 1} {p}",
+		other                                               => $"? {other}",
+	}
+}
+
+func event(e Event) string {
+	return match e {
+		Event.Text(n, $"/{command} {arg}") if n > 0 => $"{command}({arg})",
+		Event.Text(_, $"/{command}")                => command,
+		Event.Text(n, text)                         => $"{n} {text}",
+		Event.Quit                                  => "bye",
+	}
+}
+
+func read(h Header, args []string) string {
+	if (h is Header{Name: "host", Value: $"{name}:{port int}"}) && port > 1000 {
+		return $"{name} {port}"
+	} else if args is [$"--{flag}={value}", ...rest] {
+		return $"{flag} {value} {len(rest)}"
+	}
+	isFlag := len(args) > 0 && args[0] is $"-{_}"
+	return $"{isFlag}"
+}
+
+func main() {
+	for _, path := range []string{"/", "/users/7", "/users/", "/users/a b", "/files/a/b/c.gz", "/files/a.gz", "/days/200/1", "/days/20/1.5"} {
+		fmt.Println(path, "->", route(path))
+	}
+	for _, s := range []string{
+		"", "# a", "2026-12-22T10:00:00Z [Info] a [b] c", "2026-12-22T10:00:00Z [None] a", "10.0.0.1 1m", "10.0.0.1 1", "a-b!",
+		"a: b: c: d", "a: a: b", "\"a\"\\b", "{a}", "true,255,3,97,/a", "true,256,3,97,/a",
+	} {
+		fmt.Println(line(s))
+	}
+	fmt.Println(event(Event.Text(1, "/go home")), event(Event.Text(0, "/go home")), event(Event.Text(1, "go")), event(Event.Quit))
+	fmt.Println(read(Header{"host", "a:8080"}, nil), read(Header{"host", "a:80"}, []string{"--n=1=2", "x"}), read(Header{}, []string{"-v"}))
+
+	rest := "a,b,c"
+	for rest is $"{first},{more}" {
+		fmt.Print(first, " ")
+		rest = more
+	}
+	fmt.Println(rest)
+	match (Path("/a"), 1) {
+		($"/{name}", 2)       => fmt.Println("no", name),
+		($"/{name Path}", n) => fmt.Printf("%T %v %v\n", name, name, n),
+		_                    => {},
+	}
+}
+-- want/stdout --
+/ -> home
+/users/7 -> user 8
+/users/ -> user ""
+/users/a b -> user "a b"
+/files/a/b/c.gz -> b/c in a
+/files/a.gz -> 404
+/days/200/1 -> 404
+/days/20/1.5 -> day 20
+nothing
+nothing
+2026 true a [b] c
+? 2026-12-22T10:00:00Z [None] a
+true 60
+? 10.0.0.1 1
+(a-b) ba
+c: dba
+? a: a: b
+a b
+a
+false 0 1.5 98 /a
+? true,256,3,97,/a
+go(home) go home 1 go bye
+a 8080 n 1=2 1 true
+a b c
+main.Path a 1

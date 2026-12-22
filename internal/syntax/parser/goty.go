@@ -341,6 +341,8 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		p.afterIs = around
 	case p.tok == token.LBRACK:
 		e.Pattern = p.parseListPattern()
+	case p.isString():
+		e.Pattern = p.parseTextPattern()
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
 		p.errorExpected(p.pos, "variant of an enum or type after is")
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
@@ -783,7 +785,7 @@ func (p *parser) parseArm() *ast.Arm {
 // parsePattern parses a pattern: an expression, or one in which some variables
 // have their type after them, as parameters do:
 //
-//	Pattern  = Expression | Name "(" Data { "," Data } ")" | "(" Variable ")" | List | Struct
+//	Pattern  = Expression | Name "(" Data { "," Data } ")" | "(" Variable ")" | List | Struct | Text
 //	List     = "[" [ Element { "," Element } ] "]"
 //	Element  = Data | "..." [ identifier [ Type ] ]
 //	Struct   = Name "{" [ identifier ":" Data { "," identifier ":" Data } ] "}"
@@ -807,6 +809,9 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 			return p.parseType()
 		}
 		return p.parseListPattern()
+	}
+	if p.isString() {
+		return p.parseTextPattern()
 	}
 	if !p.hasPatternVars(first) {
 		return p.parseExpr()
@@ -832,7 +837,7 @@ func (p *parser) parseParenPattern() ast.Expr {
 	}
 	if len(vars) == 1 {
 		switch vars[0].(type) {
-		case *ast.ListPattern, *ast.CompositeLit:
+		case *ast.ListPattern, *ast.CompositeLit, *ast.StringExpr:
 			p.error(lparen, "a pattern cannot be in parentheses")
 			return vars[0]
 		}
@@ -1010,6 +1015,8 @@ func (p *parser) parseDatum(closing token.Token, products bool) []ast.Expr {
 		return []ast.Expr{p.parseRest(closing)}
 	case p.tok == token.LBRACK && p.look().list() != notTyped:
 		return []ast.Expr{p.parseListPattern()}
+	case p.isString():
+		return []ast.Expr{p.parseTextPattern()}
 	case inner.parens() == typed:
 		lparen := p.pos
 		p.error(lparen, "a pattern in another cannot be in parentheses")
@@ -1041,7 +1048,7 @@ type patternVars int
 const (
 	notTyped   patternVars = iota
 	maybeTyped             // or else they are products of constants
-	typed                  // or it has something else that only a pattern can: a slice or a struct
+	typed                  // or it has something else that only a pattern can: a slice, a struct or a text
 )
 
 // hasPatternVars reports whether the pattern that begins at the current token
@@ -1166,6 +1173,11 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 				if v = l.list(); v != typed {
 					*l = start
 					v = l.variant(true)
+				}
+				if beginsString(start.tok, start.lit) {
+					*l = start
+					l.skip()
+					v = typed
 				}
 				if v == typed && l.tok == token.EOF {
 					return typed // somebody is writing it
@@ -2159,18 +2171,30 @@ func (p *parser) foundInString() string {
 //
 //	String = "$" ( '"' { text | Value } '"' | "`" { text | Value } "`" )
 //	Value  = "{" Expression [ ":" format ] "}"
-func (p *parser) parseString() *ast.StringExpr {
+func (p *parser) parseString() *ast.StringExpr { return p.parseText(false) }
+
+// parseTextPattern parses the pattern for a text, a string whose values are variables:
+//
+//	Text     = "$" ( '"' { text | "{" TextPart "}" } '"' | "`" { text | "{" TextPart "}" } "`" )
+//	TextPart = identifier [ Type ]
+func (p *parser) parseTextPattern() *ast.StringExpr { return p.parseText(true) }
+
+func (p *parser) parseText(pattern bool) *ast.StringExpr {
 	defer decNestLev(incNestLev(p))
 
 	if p.trace {
 		defer un(trace(p, "String"))
 	}
 
-	x := &ast.StringExpr{Dollar: p.pos}
+	x := &ast.StringExpr{Dollar: p.pos, Pattern: pattern}
+	parse := p.parseRhs
+	if pattern {
+		parse = p.parseTextPart
+	}
 	end := p.pos + token.Pos(len(p.lit))
 	for p.scanner.OpensValue() {
 		v := &ast.StringValue{Lbrace: end - 1}
-		v.X = p.parseStringValue(v.Lbrace)
+		v.X = p.parseStringValue(v.Lbrace, parse)
 		x.Values = append(x.Values, v)
 		switch {
 		case strings.HasPrefix(p.lit, "}"):
@@ -2181,7 +2205,11 @@ func (p *parser) parseString() *ast.StringExpr {
 			if i := strings.IndexByte(p.lit, '}'); i > 0 {
 				v.Format = p.lit[1:i]
 				v.Rbrace = p.pos + token.Pos(i)
-				p.checkFormat(v)
+				if pattern {
+					p.error(v.Colon, "a value in a pattern has no format: its type says how it is read, as in {n int}")
+				} else {
+					p.checkFormat(v)
+				}
 			}
 		}
 		end = p.pos + token.Pos(len(p.lit))
@@ -2194,9 +2222,31 @@ func (p *parser) parseString() *ast.StringExpr {
 	return x
 }
 
-// parseStringValue parses the expression after the brace of a string, and goes to
+// parseTextPart parses the variable that takes a part of a text in a pattern, or anything else
+// that is in its place, for the type checker to say what is wrong.
+func (p *parser) parseTextPart() ast.Expr {
+	if p.tok != token.IDENT && !p.atKeyword() {
+		return p.parseRhs()
+	}
+	l := p.look()
+	l.next()
+	isType := l.tok == token.IDENT || startsType[l.tok] && l.tok != token.MUL && l.tok != token.ARROW
+	switch {
+	case l.tok == token.LPAREN: // a call, which the checker rejects
+		return p.parseRhs()
+	case l.valueEnd:
+		return p.parseIdent()
+	case isType || l.typ() && l.valueEnd:
+		v := &ast.PatternVar{Name: p.parseIdent()}
+		v.Type = p.parseType()
+		return v
+	}
+	return p.parseRhs()
+}
+
+// parseStringValue parses with parse what is after the brace of a string, and goes to
 // the token after it, which goes on with the string.
-func (p *parser) parseStringValue(lbrace token.Pos) (x ast.Expr) {
+func (p *parser) parseStringValue(lbrace token.Pos, parse func() ast.Expr) (x ast.Expr) {
 	defer func(exprLev, armLev, valueLev int) {
 		p.exprLev, p.armLev, p.valueLev = exprLev, armLev, valueLev
 	}(p.exprLev, p.armLev, p.valueLev)
@@ -2207,7 +2257,7 @@ func (p *parser) parseStringValue(lbrace token.Pos) (x ast.Expr) {
 			p.error(lbrace, "expected a value in the braces of a string: a brace is written {{")
 		}
 		x = &ast.BadExpr{From: p.pos, To: p.pos}
-	} else if x = p.parseRhs(); !p.valueEnd {
+	} else if x = parse(); !p.valueEnd {
 		p.errorExpected(p.pos, "'}' after a value in a string")
 	}
 	for !p.valueEnd && p.tok != token.EOF {

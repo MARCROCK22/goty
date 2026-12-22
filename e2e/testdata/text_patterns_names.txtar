@@ -1,0 +1,116 @@
+# The variables of a pattern do not hide what other code needs, and what is read is not a copy.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const limit = 3
+
+func top(n int = limit) int { return n }
+
+type box struct {
+	n int = limit
+}
+
+type E struct{ n int }
+
+func (e *E) Error() string { return "E" }
+
+func aType(v any) int { return match v { (limit int) => limit, _ => top() } }
+
+func anError(err error) int { return match err { (limit *E) => limit.n, _ => top() } }
+
+func aGuard(n int) int { return match n { limit if limit > 10 => limit, _ => top() } }
+
+func aField(v any) int { return match v { (limit int) => limit, _ => box{}.n } }
+
+func elseText(s string) int { if s is $"{limit int}" { return limit } else { return top() } }
+
+func elseField(s string) int { if s is $"{limit int}" { return limit } else { return box{}.n } }
+
+func elseType(v any) int { if v is (limit int) { return limit } else { return top() } }
+
+func elseError(err error) int { if err is (limit *E) { return limit.n } else { return top() } }
+
+func elseExpr(s string) int { return if s is $"{limit int}" { limit } else { top() } }
+
+func elseIn(s string) string { return if s is $"{limit int}" { $"{limit}" } else { $"{top()}" } }
+
+func bare(s string) (name string) {
+	name = "none"
+	if s is $"user {name}" { return name } else { return }
+}
+
+func bareType(v any) (name string) {
+	name = "none"
+	if v is (name string) { return name } else { return }
+}
+
+func bareError(err error) (name string, e error) {
+	e = errors.New("none")
+	if err is (e *E) { return "E", e } else { return }
+}
+
+func bareFunc(s string) (name string) {
+	name = "none"
+	if s is $"user {name}" { return name } else { f := func() (n int) { return }; return $"{f()}" }
+}
+
+func year(at []string) int {
+	if at is [$"{at time.Time}"] { return at.Year() }
+	return 0
+}
+
+type Set map[int]string
+
+func (s *Set) UnmarshalText(b []byte) error { *s = Set{len(b): string(b)}; return nil }
+
+func set(v []string) string { return match v { [$"{v Set}"] => fmt.Sprint(v), _ => "other" } }
+
+func setIn(v [][]string) string { return match v { [[$"{v Set}"], _] => fmt.Sprint(v), _ => "other" } }
+
+type Buf struct{ strings.Builder }
+
+func (b *Buf) UnmarshalText(t []byte) error { b.Write(t); return nil }
+
+func buf(s string) string {
+	if s is $"{b Buf}" { b.WriteString("!"); return b.String() }
+	return ""
+}
+
+func bufs(s string) string {
+	return match s {
+		$"({b Buf})" => { b.WriteString("!"); return b.String() }
+		$"[{a Buf},{b Buf}]" => { a.WriteString("!"); b.WriteString("?"); return a.String() + b.String() }
+		$"{b Buf}" => { b.WriteString("."); return b.String() }
+		_ => ""
+	}
+}
+
+func main() {
+	fmt.Println(aType("a"), anError(nil), aGuard(1), aField("a"), aType(1), anError(&E{4}), aGuard(11), aField(5))
+	fmt.Println(elseText("x"), elseField("x"), elseType("x"), elseError(nil), elseExpr("x"), elseIn("x"))
+	fmt.Println(elseText("7"), elseField("7"), elseType(7), elseError(&E{7}), elseExpr("7"), elseIn("7"))
+	fmt.Println(bare("x"), bare("user a"), bareType(1), bareType("a"), bareFunc("a"))
+	fmt.Println(bareError(nil))
+	fmt.Println(year([]string{"2020-01-02T00:00:00Z"}), set([]string{"abc"}), setIn([][]string{{"abcd"}, nil}))
+	fmt.Println(buf("a"), bufs("(a)"), bufs("[a,b]"), bufs("a"))
+}
+-- want/stdout --
+3 3 3 3 1 4 3 5
+3 3 3 3 3 3
+7 7 7 7 7 7
+none a none a 0
+ none
+2020 map[3:abc] map[4:abcd]
+a! a! a!b? a.

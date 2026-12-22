@@ -33,11 +33,10 @@ func Parse(r io.Reader) (*Config, error) {
 }
 
 func split(line string) (key, value string, err error) {
-	key, value, ok := strings.Cut(line, "=")
-	if !ok {
-		return "", "", fmt.Errorf("no = in %q", line)
+	if line is $"{key}={value}" {
+		return strings.TrimSpace(key), strings.TrimSpace(value), nil
 	}
-	return strings.TrimSpace(key), strings.TrimSpace(value), nil
+	return "", "", fmt.Errorf("no = in %q", line)
 }
 
 func (c *Config) set(key, value string) error {

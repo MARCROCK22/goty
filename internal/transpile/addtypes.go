@@ -446,6 +446,9 @@ func (l *lowerer) missingVars(a *ast.Arm) []addition {
 
 // missingData is missingVars for p, a pattern that can have others in it, in the arm at pos.
 func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) []addition {
+	if isText(p) {
+		return nil // a variable without a type is a string
+	}
 	var data []datum
 	var all []addition
 	if call, ok := p.(*ast.CallExpr); ok {

@@ -28,6 +28,7 @@ const (
 	TypePattern                            // a variable of a type that the value of an interface can have
 	ListPattern                            // patterns in brackets for the elements of a slice or an array
 	StructPattern                          // patterns for the fields of a struct
+	TextPattern                            // a string with variables that take parts of a text
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
@@ -300,6 +301,11 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			return m.structPattern(p, x)
 		}
 
+	case *ast.StringExpr:
+		if p.Pattern {
+			return m.textPattern(p, x)
+		}
+
 	case *ast.ParenExpr:
 		if v, ok := p.X.(*ast.PatternVar); ok {
 			return m.typedVariable(p, v, x)
@@ -422,11 +428,13 @@ func isName(e ast.Expr) bool {
 }
 
 // hasVariables reports whether there is something in the pattern p that no expression
-// has: a variable with its type, or the pattern for a slice.
+// has: a variable with its type, the pattern for a slice, or a text with variables.
 func hasVariables(p ast.Expr) bool {
 	switch p.(type) {
 	case *ast.PatternVar, *ast.ListPattern, *ast.RestPattern:
 		return true
+	case *ast.StringExpr:
+		return len(ast.PatternParts(p)) > 0
 	}
 	return slices.ContainsFunc(ast.PatternParts(p), hasVariables)
 }
@@ -969,16 +977,28 @@ func (m *matcher) value(p ast.Expr, x *subject) *values {
 		}
 		return nil
 	}
+	return m.constant(p, &v, x)
+}
+
+// constant checks the pattern p for x, whose value is v: a constant or nil.
+func (m *matcher) constant(p ast.Expr, v *operand, x *subject) *values {
+	check := m.check
+	if !x.valid {
+		return nil
+	}
+	if x.isError() && !v.isNil() {
+		return m.errorValue(p, v, x)
+	}
 	isNil := v.isNil()
 	if !isNil && x.enum != nil && x.enum.HasData() {
 		check.errorf(p, MismatchedTypes, "%s is not a variant of %s, the type of %s", p, x.typ(), x.expr)
 		return nil
 	}
-	check.convertUntyped(&v, x.typ())
+	check.convertUntyped(v, x.typ())
 	if !v.isValid() {
 		return nil
 	}
-	res, y := v, x.operand
+	res, y := *v, x.operand
 	check.inMatch = true
 	check.comparison(&res, &y, token.EQL, true)
 	check.inMatch = false
@@ -1013,6 +1033,7 @@ type values struct {
 	// For a ListPattern, how many of its elements are before the "...", or -1 if there
 	// is none; and how many an array has, or -1 for a slice.
 	rest, size int
+	text       *textValues // for a TextPattern
 	// part is set in a missing pattern whose variant is in a pattern with other
 	// data.
 	part bool
@@ -1039,6 +1060,8 @@ func (v *values) any() bool {
 		return v.anyList()
 	case TuplePattern, StructPattern:
 		return !slices.ContainsFunc(v.data, func(d *values) bool { return !d.any() })
+	case TextPattern:
+		return v.text.any()
 	}
 	return v.kind == AnyPattern || v.kind == VarPattern
 }
@@ -1075,6 +1098,10 @@ func (v *values) have(w *values) bool {
 		// What errors.As finds for the second one, it finds for the first one too. It is
 		// errors.Is that looks for one without data, and it calls the method Is of the others.
 		return len(w.variant.params) > 0 && IsInterface(v.typ) && !isTypeParam(v.typ) && Implements(w.typ, v.typ.Underlying().(*Interface))
+	}
+	if v.kind == TextPattern {
+		s, isString := w.val.(string)
+		return w.kind == TextPattern && v.text.have(w.text) || w.kind == ValuePattern && isString && v.text.has(s)
 	}
 	if v.kind == ListPattern && w.kind == ValuePattern {
 		return w.isNil && v.rest < 0 && len(v.data) == 0 // a nil slice has no elements
@@ -1157,7 +1184,7 @@ func (v *values) pattern(full bool, name func(*TypeName) string) string {
 			return constant.MakeBool(v.val.(bool)).String()
 		}
 		return ExprString(v.expr)
-	case v.kind == ErrorPattern || v.kind == ErrorTypePattern || v.kind == TypePattern:
+	case v.kind == ErrorPattern || v.kind == ErrorTypePattern || v.kind == TypePattern || v.kind == TextPattern:
 		return ExprString(v.expr)
 	}
 	data := make([]string, len(v.variant.params))

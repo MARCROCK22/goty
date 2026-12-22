@@ -227,6 +227,12 @@ suite('goty', () => {
 			['titled]\ntype ', 'shelf', 'entity.name.type.go'],
 			['@[implements: error] ', 'type', 'keyword.type.go'],
 			['@[implements: error] type ', 'fault', 'entity.name.type.go'],
+			['$"/users/{', 'id', 'variable.parameter.go'],
+			['$"/users/{id ', 'user', 'entity.name.type.go'],
+			['$"/users/{id user}/{n ', 'int', 'storage.type.numeric.go'],
+			['$`{first} {_ int}\n{when time.', 'Duration', 'entity.name.type.go'],
+			['$`{first} {_ int}\n{when time.Duration}` ', '=>', 'keyword.operator.arrow.gty'],
+			['user{$"{first ', 'in', 'keyword.operator.in.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

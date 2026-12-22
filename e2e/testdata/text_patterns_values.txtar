@@ -1,0 +1,76 @@
+# What the method UnmarshalText of a variable changes, and values that cannot be copied.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"log/slog"
+)
+
+var args = []string{"a", "b"}
+
+type Clear struct{}
+
+func (*Clear) UnmarshalText([]byte) error { args = nil; return nil }
+
+type pair struct{ a, b string }
+
+var p = pair{"a", "b"}
+
+type Change struct{}
+
+func (*Change) UnmarshalText([]byte) error { p.b = "changed"; return nil }
+
+func isIt() string { if args is [$"{_ Clear}", y] { return y } else { return "none" } }
+
+func isAnd() string { if args is [$"{_ Clear}", y] && y != "" { return y } else { return "none" } }
+
+func isBool() bool { ok := args is [$"{_ Clear}", "b"]; return ok }
+
+func isField() string { if (p is pair{a: $"{_ Change}", b: b}) { return b } else { return "none" } }
+
+func level(s string) string {
+	if s is $"{level slog.LevelVar}" { return level.Level().String() }
+	return "none"
+}
+
+func levels(s string) string {
+	return match s {
+		$"min={l slog.LevelVar}" => l.Level().String()
+		$"{l slog.LevelVar}" if l.Level() > 0 => $"high {l.Level()}"
+		$"{l slog.LevelVar}" => $"{l.Level()}"
+		_ => "none"
+	}
+}
+
+func chain(s string) string {
+	if s == "" { return "empty" } else if s is $"{l slog.LevelVar}" { return $"{l.Level()}" } else if s is $"#{n int}" { return $"{n}" } else { return "none" }
+}
+
+func loop(s string) (n int) {
+	for s is $"{l slog.LevelVar}" && n < 2 { n += int(l.Level()) + 1 }
+	return n
+}
+
+func main() {
+	fmt.Println(isIt(), args == nil)
+	args = []string{"a", "b"}
+	fmt.Println(isAnd(), args == nil)
+	args = []string{"a", "b"}
+	fmt.Println(isBool(), args == nil)
+	fmt.Println(isField(), p.b)
+	fmt.Println(level("info"), level("x"), levels("min=warn"), levels("error"), levels("debug"), levels("x"))
+	fmt.Println(chain(""), chain("warn"), chain("#5"), chain("a"), loop("info"))
+}
+-- want/stdout --
+b true
+b true
+true true
+b changed
+INFO none WARN high ERROR DEBUG none
+empty WARN 5 none 2

@@ -315,11 +315,13 @@ type LambdaExpr struct {
 //
 //	$"text {X:Format} text"
 //
-// or the same between back quotes.
+// or the same between back quotes. In a pattern, it is for a text that is like it, and each
+// value is a variable that takes a part: a name, or a PatternVar without parentheses.
 type StringExpr struct {
-	Dollar token.Pos // position of "$"
-	Values []*StringValue
-	Text   string // all of it, as it is in the source
+	Dollar  token.Pos // position of "$"
+	Values  []*StringValue
+	Text    string // all of it, as it is in the source
+	Pattern bool   // it is a pattern
 }
 
 // A StringValue is a value in the braces of a [StringExpr]. It is not a node.
@@ -605,8 +607,8 @@ func PatternName(x Expr) *Ident {
 }
 
 // PatternParts returns the patterns that p, a pattern, has right in it: the data of a
-// variant, the elements of a slice, the fields of a struct, or the patterns for several
-// values.
+// variant, the elements of a slice, the fields of a struct, the parts of a text, or the
+// patterns for several values.
 func PatternParts(p Expr) []Expr {
 	switch p := p.(type) {
 	case *CallExpr:
@@ -615,6 +617,15 @@ func PatternParts(p Expr) []Expr {
 		return p.Elts
 	case *ListPattern:
 		return p.Elts
+	case *StringExpr:
+		if !p.Pattern {
+			return nil
+		}
+		list := make([]Expr, len(p.Values))
+		for i, v := range p.Values {
+			list[i] = v.X
+		}
+		return list
 	case *CompositeLit:
 		list := make([]Expr, len(p.Elts))
 		for i, elt := range p.Elts {

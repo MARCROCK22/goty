@@ -90,7 +90,8 @@ func (l *lowerer) expr(e ast.Expr) code {
 			in, ok := x.(*ast.InExpr)
 			drop := ok && l.mode == Plain && l.valuesOf(in) != nil && !l.isOtherBool(x) // it is a call
 			if is, ok := x.(*ast.IsExpr); ok {
-				drop = l.andFree[x] && isParts(is.Pattern) // they are necessary in goty: see parseIs
+				drop = l.andFree[x] && isParts(is.Pattern) || // they are necessary in goty: see parseIs
+					l.mode == Plain && l.callsStrings(is)
 			}
 			if drop && len(l.allComments(e.Pos(), x.Pos())) == 0 && len(l.allComments(x.End(), e.End())) == 0 {
 				return l.expr(x)
