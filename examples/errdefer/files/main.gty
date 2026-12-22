@@ -30,8 +30,7 @@ func create(path string, lines []string) (*os.File, error) {
 }
 
 func show(path string, lines ...string) error {
-	f := create(path, lines)? $"creating {filepath.Base(path)}"
-	defer f.Close()
+	use f := create(path, lines)? $"creating {filepath.Base(path)}"
 	text := io.ReadAll(f)?
 	fmt.Printf("%s: %q\n", filepath.Base(path), text)
 	return nil

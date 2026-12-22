@@ -10,8 +10,8 @@ each.
 ### Syntax
 
 All valid Go is still valid goty, but for the words that goty adds: `assert`, `enum`,
-`errdefer`, `in`, `is` and `match` are keywords in a `.gty` file, as `defer`, so nothing there
-can have one of them as a name (a `.go` file still can). Each feature is translated to readable Go,
+`errdefer`, `in`, `is`, `match` and `use` are keywords in a `.gty` file, as `defer`, so nothing
+there can have one of them as a name (a `.go` file still can). Each feature is translated to readable Go,
 without a runtime package, respecting Go's order of evaluation and
 short-circuit. All of them work in any expression position (arguments, `for`
 conditions, `a && f()?`, ...).
@@ -613,7 +613,7 @@ type recorder struct { ... }
 40. [x] **Enums of errors** (issue #111, PR #117).
 41. [x] **Values as arguments in SQL** (issue #112, PR #118).
 42. [x] **Several calls at the same time** (issue #113, PR #119).
-43. [ ] **`use`** (issue #114).
+43. [x] **`use`** (issue #114, PR #120).
 44. [ ] **`@[implements: ...]`** (issue #115).
 
 ## Out of the plan
@@ -1212,3 +1212,15 @@ type recorder struct { ... }
   at the left of a `??`: both would need rules of their own. In the editor the calls are one after
   the other, which has the same types, and a module with a Go before 1.25 gets `go` statements
   instead of the method `Go` of a `sync.WaitGroup`.
+- 2026-12-22: `use` (milestone 43). In the body of a function it is a `defer`, and in another
+  block what comes after it goes into a function literal, whose first result says how the block
+  ends if it can leave it in more than one way. `Close` returns an error or nothing, and if it
+  returns one the function has to return an error too. For that literal not to change what the
+  source says, a `defer`, an `errdefer` or a `recover` after a `use` in such a block is an error,
+  a `goto` cannot go back over one, and the variable cannot get another value; a `:=` that gives
+  a value to a variable from before the `use` takes its declaration into the literal if something
+  can tell the difference. The random programs have `use` in every block, and found that a `defer`
+  in the arm of a `match` after a `use` was an error, and code that nothing reached after a
+  `continue`. The debugger enters the block from the line of its end, which is where Go calls a
+  function literal. For the notes of the next version: `use` is a keyword, so nothing in a `.gty`
+  file can have that name, and in a query of SQL a value needs a format (milestone 41).

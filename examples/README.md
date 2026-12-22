@@ -49,6 +49,12 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [order](errdefer/order/main.gty): together with `defer`, and with the values of which
   moment.
 
+## `use` to close a value at the end of its block
+
+- [find](use/find/main.gty): compressed files in a loop, each one closed before the next.
+- [full](use/full/main.gty): a disk without space, whose error comes when the file is closed.
+- [locks](use/locks/main.gty): a type to lock a mutex for a part of a function.
+
 ## `go (...)` for several calls at the same time
 
 - [page](go/page/main.gty): what several services say, with a `?` for all of them and a

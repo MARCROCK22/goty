@@ -18,8 +18,8 @@ other, but not two that only differ in that, because they would be the same file
 
 ### Keywords
 
-goty has six keywords besides those of Go: `assert`, `enum`, `errdefer`, `in`, `is` and
-`match`. In a `.gty` file they are keywords as `defer` is: nothing there can have one of them as
+goty has seven keywords besides those of Go: `assert`, `enum`, `errdefer`, `in`, `is`,
+`match` and `use`. In a `.gty` file they are keywords as `defer` is: nothing there can have one of them as
 its name, neither a variable, a constant, a function, a type, a field, a method, a parameter, a
 label, a package nor the [name of an argument](#names-of-arguments). So `errdefer(f)()` and
 `assert(a == b)` are always the statements, and what follows `match` can begin with anything,
@@ -639,6 +639,207 @@ and the other words of goty where they can be: `enum` in a declaration, `assert`
 `match` and the `if` of an if expression where there can be a value, `is` after a value of an
 enum, and `in` after any. After the first name of a `for` there is only `is`, and only if it is
 of an enum: it is where `:=` and `range` go.
+
+## `use`: close a value at the end of its block
+
+```go
+func Find(paths []string, word string) (string, error) {
+	for _, path := range paths {
+		use f := os.Open(path)?
+		if f.Stat()?.Size() == 0 { continue }
+		use z := gzip.NewReader(f)? $"reading {path}"
+		if strings.Contains(string(io.ReadAll(z)?), word) { return path, nil }
+	}
+	return "", errors.New($"no file has {word:q}")
+}
+```
+
+`use f := x` is as `f := x`, and calls `f.Close()` when the block that it is in ends. A `defer`
+in a loop waits for the end of the function, and loses the error of `Close`.
+
+### Syntax
+
+```ebnf
+Statement = /* those of Go */ | UseStmt .
+UseStmt   = "use" identifier ":=" Expression .
+```
+
+- It declares one variable, which cannot be `_`.
+- It goes where a `:=` can be a statement of its own: not in an `if`, a `for` or a `switch`
+  before their `{`, nor after a label.
+- `use` is a [keyword](#keywords): nothing else can have that name.
+
+`goty fmt` writes it as the declaration, with a blank after the keyword.
+
+### Type and value
+
+- The variable has a method `Close` without parameters, which returns an `error` or nothing.
+  Its type can be any that has it: a pointer, a value, an interface or a type parameter. What
+  ends with a method of another name, such as a `sync.Mutex` or a `context`, needs a type
+  with a `Close`.
+- The variables of a block are closed when it ends, the last one first, and each one before
+  what comes after the block. It does not matter how it ends: at its last statement, with a
+  `return`, a `break`, a `continue` or a `goto`, with a `?`, or with a panic. As with a `defer`,
+  `os.Exit` closes nothing.
+- A block is what is between two braces, or in a clause of a `switch` or a `select`. In a loop,
+  each turn closes what it opens.
+- The error of `Close` is the one of the function if there is no other before. In the body of
+  the function it is as if the last `return` had it, and in another block, as if there were a
+  `?` at its end: the function returns it, and nothing of what is after the block runs. So the
+  function has to return an `error`, as for a [`?`](#type-and-value-1), unless `Close` returns
+  nothing.
+- The other results of a `return` stay as they are, also if the error is that of `Close`.
+- The variable cannot get another value, because the one that it has is what has to be closed.
+  The fields of that value can. That `use` declares it is enough for Go not to say that it is
+  not used.
+- In the body of a function, `use` and `defer` are in the same list: the last one goes first.
+  In another block, a `defer`, an [`errdefer`](#errdefer-undo-after-an-error) or a `recover`
+  after a `use` is an error. They are for the function, and the translation of the block has
+  another one. They can be before the `use`, or in a function literal.
+- A `goto` can leave the block, but it cannot jump to a label of the block that is before the
+  `use`: the variable would be there twice.
+- In the block with a [value](#blocks-with-a-value) of an arm of a `match`, it is closed when
+  the block has its value.
+
+### Translation
+
+In the body of a function, or a function literal, it is a `defer`. The error gets the name `err`
+if it has none:
+
+```go
+func Pack(dst, text string) error {
+	use out := os.Create(dst)?
+	use z := zip.NewWriter(out)
+	io.WriteString(z.Create("text")?, text)?
+	return nil
+}
+```
+```go
+func Pack(dst, text string) (err error) {
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { err = cmp.Or(err, out.Close()) }()
+	z := zip.NewWriter(out)
+	defer func() { err = cmp.Or(err, z.Close()) }()
+	tmp1, err := z.Create("text")
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(tmp1, text); err != nil {
+		return err
+	}
+	return nil
+}
+```
+
+In another block, what is from the first `use` to the end goes into a function literal, whose end
+is that of the block. The example at the beginning becomes:
+
+```go
+func Find(paths []string, word string) (string, error) {
+	for _, path := range paths {
+		if done, tmp3, err := func() (_ bool, _ string, err error) {
+			f, err := os.Open(path)
+			if err != nil {
+				return false, "", err
+			}
+			defer func() { err = cmp.Or(err, f.Close()) }()
+			tmp1, err := f.Stat()
+			if err != nil {
+				return false, "", err
+			}
+			if tmp1.Size() == 0 {
+				return false, "", nil
+			}
+			z, err := gzip.NewReader(f)
+			if err != nil {
+				return false, "", fmt.Errorf("reading %v: %w", path, err)
+			}
+			defer func() { err = cmp.Or(err, z.Close()) }()
+			tmp2, err := io.ReadAll(z)
+			if err != nil {
+				return false, "", err
+			}
+			if strings.Contains(string(tmp2), word) {
+				return true, path, nil
+			}
+			return false, "", nil
+		}(); done || err != nil {
+			return tmp3, err
+		}
+	}
+	return "", fmt.Errorf("no file has %q", word)
+}
+```
+
+- The first result says how the block ends, if it can in more than one way. If there are
+  several besides its end, it is a string:
+
+```go
+if next, tmp1, err := func() (_ string, _ int, err error) {
+	// ...
+	if i == 0 {
+		return "continue outer", 0, nil
+	}
+	if i == 1 {
+		return "break", 0, nil
+	}
+	return "return", 1, nil
+}(); next == "return" || err != nil {
+	return tmp1, err
+} else if next == "continue outer" {
+	continue outer
+} else if next == "break" {
+	break
+}
+```
+
+- If nothing of the block leaves it, there is only the error, `if err := func() (err error) {`,
+  and without errors, a call: `func() {`.
+- If nothing of the function goes on after the block, it returns what the literal does:
+  `return func() (_ int, err error) {`.
+- If `Close` returns nothing, it is `defer f.Close()`. If the variable is a value and not a
+  pointer, and something can change it, it is `defer func() { f.Close() }()`. With a nil
+  interface, the first one panics at the `use`, and not at the end.
+- `cmp.Or` is from Go 1.22. If the `go.mod` or the `//go:build` of the file has an earlier
+  version, it is `if err1 := f.Close(); err == nil { err = err1 }`.
+- A `:=` after the `use` that gives a value to a variable from before it, such as an `err`,
+  declares another one in the literal. If the code could tell, because a function literal or a
+  pointer has the variable, its declaration goes into the literal too.
+- `done`, `next` and `err` are other names if the file has them.
+
+### Errors
+
+| Error | When |
+|---|---|
+| `use needs a value with a method Close, and f, of type T, has no method Close` | |
+| `use needs a method Close without parameters that returns an error or nothing, and that of f is Close(now bool) error` | |
+| `the error of closing f would be lost: use needs a function whose last result is error` | `Close` returns an error and the function, such as `main`, does not. |
+| `use declares a variable: use f := os.Open(path)?` | `use f`, or `use f = x`. |
+| `use declares only one variable: use f := os.Open(path)?` | `use f, err := os.Open(path)`. |
+| `expected a variable after use: use f := os.Open(path)?` | `use` at the end of a line. |
+| `a use cannot have a label` | `again: use f := x`. |
+| `cannot assign to f: the value that use gives it is the one that is closed` | |
+| `a defer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function` | Also an `errdefer` and a `recover`. |
+| `goto again jumps back over the use at line 8: put what is after the label in a block` | |
+| `cannot assign to err with := here, because the block declares it before its first use: declare the other variables with var, and assign with =` | The declaration of `err` has to go into the function literal, and there is a `defer` or a `recover` between it and the `use`. |
+
+### Coverage
+
+With `-cover`, what is in the block is counted as without the `use`, and the calls of `Close` are
+not.
+
+### Debugger and editor
+
+In the body of a function, a step over a `use` is one over a declaration. In another block, Go
+calls the function literal from the line of the `}` that ends it: a step over that line does all
+the block, and a step into it goes to the `use` and from there line by line. A breakpoint in the
+block stops there, with its variables and those from before.
+
+In the editor, `use` has the color of `defer`, completion offers it at the beginning of a
+statement, and the variable is as any other.
 
 ## `go (...)`: several calls at the same time
 
@@ -1358,7 +1559,7 @@ Separator    = "," | ";" | newline .
   the variants, or `;` if some have data. Otherwise each variant has a line of its
   own, without separators.
 - The [attributes](#attributes) of an enum are in the line before it, after its comment, and
-  those of a variant in its line. Both are written as [those of a field](#syntax-7).
+  those of a variant in its line. Both are written as [those of a field](#syntax-8).
 
 ### Enums without data
 
@@ -2532,7 +2733,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   `((a + b) is Option.Some(1)) && c`, and `!x is Shape.Circle` is `(!x) is Shape.Circle`, so
   what somebody wants to write is `!(x is Shape.Circle)`.
   In the same way, `p ?? x is Option.None` is `(p ?? x) is Option.None`, because
-  [`??`](#syntax-4) goes before a comparison.
+  [`??`](#syntax-5) goes before a comparison.
 - `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
   is an error, `is is a keyword of goty, so it cannot be a name`.
 - The variant begins on the line of `is`.
@@ -2669,7 +2870,7 @@ if len(args) >= 2 && args[0] == "add" {
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-9):
+[patterns of `match`](#errors-10):
 
 | Error | When |
 |---|---|
@@ -2731,7 +2932,7 @@ InExpr = Expression "in" Expression .
 
 - `in` has the precedence of a comparison: `a + b in xs && c` is `((a + b) in xs) && c`, and
   `!x in xs` is `(!x) in xs`, so what somebody wants to write is `!(x in xs)`. In the same way,
-  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-4) goes before a comparison.
+  `p ?? x in xs` is `(p ?? x) in xs`, because [`??`](#syntax-5) goes before a comparison.
 - A list in brackets, as `x in [1, 2]` in other languages, is not a value of Go, and it is an
   error: the slice is `x in []int{1, 2}`.
 - `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`

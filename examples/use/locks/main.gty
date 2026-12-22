@@ -1,0 +1,62 @@
+// Locks has a type whose Close unlocks a mutex, so that a part of a loop, and not all the
+// function, has it locked. Close returns nothing, so the functions do not need an error.
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Locked struct{ mu *sync.Mutex }
+
+func Lock(mu *sync.Mutex) Locked {
+	mu.Lock()
+	return Locked{mu}
+}
+
+func (l Locked) Close() { l.mu.Unlock() }
+
+// Stock is how many there are of each thing.
+type Stock struct {
+	mu    sync.Mutex
+	units map[string]int
+}
+
+// Take takes one of each of the things that there are, and returns the others.
+func (s *Stock) Take(things ...string) (missing []string) {
+	for _, thing := range things {
+		use l := Lock(&s.mu)
+		if s.units[thing] == 0 {
+			missing = append(missing, thing)
+			continue
+		}
+		s.units[thing]--
+	}
+	return missing // here it is not locked
+}
+
+func (s *Stock) Left(thing string) int {
+	use l := Lock(&s.mu)
+	return s.units[thing]
+}
+
+func main() {
+	s := &Stock{units: map[string]int{"cup": 100, "spoon": 99}}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	missing := 0
+	for range 10 {
+		wg.Go(() => {
+			for range 10 {
+				n := len(s.Take("cup", "spoon"))
+				use l := Lock(&mu)
+				missing += n
+			}
+		})
+	}
+	wg.Wait()
+	fmt.Println("cups:", s.Left("cup"), "spoons:", s.Left("spoon"), "missing:", missing)
+}
+
+// Output:
+// cups: 0 spoons: 0 missing: 1

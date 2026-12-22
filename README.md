@@ -3,9 +3,9 @@
 # goty
 
 goty is Go with some more syntax, and a drop-in replacement for the `go` command
-that understands it. Go code is goty code and means the same, but for six words that are
-keywords in goty and cannot be names there: `assert`, `enum`, `errdefer`, `in`, `is` and
-`match`. What is new goes in `.gty` files (or `.goty`, which is the same), which live next to
+that understands it. Go code is goty code and means the same, but for seven words that are
+keywords in goty and cannot be names there: `assert`, `enum`, `errdefer`, `in`, `is`, `match`
+and `use`. What is new goes in `.gty` files (or `.goty`, which is the same), which live next to
 `.go` files in the same packages, where those words are still names:
 
 ```go
@@ -57,6 +57,17 @@ goty's own syntax, so far:
 	errdefer f.Close()
 	f.Write(data)?
 	return f, nil // open
+  ```
+
+- **`use`**, a variable that is closed at the end of its block, such as each turn of a loop,
+  and not at the end of the function. The error of `Close` is not lost:
+
+  ```go
+	for _, path := range paths {
+		use f := os.Open(path)?
+		if f.Stat()?.Size() == 0 { continue }
+		io.Copy(out, f)?
+	}
   ```
 
 - **`go (...)` for several calls at the same time**, which waits for all of them and has their
@@ -287,7 +298,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [75 small programs](examples/README.md) that show each feature, in
+There are [78 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -314,7 +325,7 @@ resolves them in a `.go` file.
 The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
-`?`, which returns zero values, and with `errdefer`, `go (...)`, `?.`, `??`, enums, `match`, `is`, `in`,
+`?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `?.`, `??`, enums, `match`, `is`, `in`,
 `assert`, lambdas, calls of functions with default values and literals of structs that have
 them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its
@@ -734,7 +745,7 @@ changes what go compiles, so a difference caused by goty always happens again.
 
 A tag `vX.Y.Z` with the version of `editors/vscode/package.json` makes the workflow
 `release` build the files and draft a release with them and the notes in
-`docs/releases/vX.Y.Z.md`. It is public when somebody publishes the draft; the tag is
+`docs/releases/vX.Y.Z.md`, which is `next.md` until then. It is public when somebody publishes the draft; the tag is
 enough for `go install`.
 
 ## License

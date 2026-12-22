@@ -1,0 +1,63 @@
+// Full writes to a disk without space. What is written waits in memory, so that the error only
+// comes when the file is closed: a defer f.Close() would lose it.
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// A Disk has space for some bytes.
+type Disk struct{ free int }
+
+func (d *Disk) Write(data []byte) (int, error) {
+	if len(data) > d.free {
+		return 0, errors.New("no space left on device")
+	}
+	d.free -= len(data)
+	return len(data), nil
+}
+
+// A File is on a disk, and writes there when it is closed.
+type File struct {
+	*bufio.Writer
+	name string
+}
+
+func (d *Disk) Create(name string) *File { return &File{bufio.NewWriter(d), name} }
+
+func (f *File) Close() error {
+	f.Flush()? $"closing {f.name}"
+	fmt.Println("closed", f.name)
+	return nil
+}
+
+// save writes the notes, each one in its file.
+func save(disk *Disk, notes ...string) (int, error) {
+	use index := disk.Create("index")
+	for i, note := range notes {
+		use f := disk.Create($"note {i + 1}")
+		io.WriteString(f, note)?
+		fmt.Fprintln(index, f.name)?
+	}
+	return len(notes), nil
+}
+
+func main() {
+	fmt.Println(save(&Disk{100}, "buy milk", "call Ana"))
+	fmt.Println(save(&Disk{10}, "buy milk", "call Ana")) // the loop ends there
+	fmt.Println(save(&Disk{20}, "buy milk", "call Ana")) // only the index is left
+}
+
+// Output:
+// closed note 1
+// closed note 2
+// closed index
+// 2 <nil>
+// closed note 1
+// 0 closing note 2: no space left on device
+// closed note 1
+// closed note 2
+// 2 closing index: no space left on device
