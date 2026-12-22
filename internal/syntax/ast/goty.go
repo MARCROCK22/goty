@@ -242,6 +242,28 @@ type PatternVar struct {
 	Type Expr // also of the names alone before it, as in w, h float64
 }
 
+// A ListPattern node represents a pattern for a slice or an array:
+//
+//	[Elts]
+//
+// The elements are patterns, and one of them can be a RestPattern. A pattern for a
+// struct is a CompositeLit, whose elements are a KeyValueExpr each: the name of a field
+// and its pattern.
+type ListPattern struct {
+	Lbrack token.Pos // position of "["
+	Elts   []Expr
+	Rbrack token.Pos // position of "]", if any (may be missing due to syntax error)
+}
+
+// A RestPattern node represents any number of elements in a ListPattern:
+//
+//	...Name Type
+type RestPattern struct {
+	Dots token.Pos // position of "..."
+	Name *Ident    // the variable with them; or nil
+	Type Expr      // that of the variable; or nil
+}
+
 // A LambdaExpr node represents a short function literal:
 //
 //	Params Results => X
@@ -322,9 +344,11 @@ func (v *Variant) Pos() token.Pos   { return v.Name.Pos() }
 func (x *MatchExpr) Pos() token.Pos { return x.Match }
 func (a *Arm) Pos() token.Pos       { return a.Patterns[0].Pos() }
 
-func (x *PatternVar) Pos() token.Pos { return x.Name.Pos() }
-func (x *LambdaExpr) Pos() token.Pos { return x.Params.Pos() }
-func (x *StringExpr) Pos() token.Pos { return x.Dollar }
+func (x *PatternVar) Pos() token.Pos  { return x.Name.Pos() }
+func (x *ListPattern) Pos() token.Pos { return x.Lbrack }
+func (x *RestPattern) Pos() token.Pos { return x.Dots }
+func (x *LambdaExpr) Pos() token.Pos  { return x.Params.Pos() }
+func (x *StringExpr) Pos() token.Pos  { return x.Dollar }
 
 func (x *IfExpr) End() token.Pos { return x.Else.End() }
 func (x *Branch) End() token.Pos {
@@ -403,6 +427,24 @@ func (a *Arm) End() token.Pos {
 
 func (x *StringExpr) End() token.Pos { return x.Dollar + token.Pos(len(x.Text)) }
 func (x *PatternVar) End() token.Pos { return x.Type.End() }
+func (x *ListPattern) End() token.Pos {
+	if x.Rbrack.IsValid() {
+		return x.Rbrack + 1
+	}
+	if n := len(x.Elts); n > 0 {
+		return x.Elts[n-1].End()
+	}
+	return x.Lbrack + 1
+}
+func (x *RestPattern) End() token.Pos {
+	switch {
+	case x.Type != nil:
+		return x.Type.End()
+	case x.Name != nil:
+		return x.Name.End()
+	}
+	return x.Dots + token.Pos(len("..."))
+}
 func (x *LambdaExpr) End() token.Pos {
 	if x.Body != nil {
 		return x.Body.End()
@@ -422,6 +464,8 @@ func (*CoalesceExpr) exprNode() {}
 func (*IsExpr) exprNode()       {}
 func (*InExpr) exprNode()       {}
 func (*TupleExpr) exprNode()    {}
+func (*ListPattern) exprNode()  {}
+func (*RestPattern) exprNode()  {}
 
 func (*AssertStmt) stmtNode() {}
 
@@ -450,6 +494,32 @@ func PatternName(x Expr) *Ident {
 		if x != nil {
 			return x.Name
 		}
+	case *RestPattern:
+		return x.Name
+	}
+	return nil
+}
+
+// PatternParts returns the patterns that p, a pattern, has right in it: the data of a
+// variant, the elements of a slice, the fields of a struct, or the patterns for several
+// values.
+func PatternParts(p Expr) []Expr {
+	switch p := p.(type) {
+	case *CallExpr:
+		return p.Args
+	case *TupleExpr:
+		return p.Elts
+	case *ListPattern:
+		return p.Elts
+	case *CompositeLit:
+		list := make([]Expr, len(p.Elts))
+		for i, elt := range p.Elts {
+			if kv, ok := elt.(*KeyValueExpr); ok {
+				elt = kv.Value
+			}
+			list[i] = elt
+		}
+		return list
 	}
 	return nil
 }
@@ -555,6 +625,17 @@ func walkGoty(v Visitor, node Node) bool {
 	case *PatternVar:
 		Walk(v, n.Name)
 		Walk(v, n.Type)
+
+	case *ListPattern:
+		walkList(v, n.Elts)
+
+	case *RestPattern:
+		if n.Name != nil {
+			Walk(v, n.Name)
+		}
+		if n.Type != nil {
+			Walk(v, n.Type)
+		}
 
 	case *StringExpr:
 		for _, value := range n.Values {

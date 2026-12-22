@@ -458,7 +458,7 @@ func missingPatterns(t *testing.T, arms []testArm) []*pattern {
 	var missing []*pattern
 	for _, list := range info.Info.Missing {
 		for _, p := range list {
-			p, rest := parsePattern(p.Text(func(e *types.Enum) string { return e.Obj().Name() }))
+			p, rest := parsePattern(p.Text((*types.TypeName).Name))
 			if rest != "" {
 				t.Fatalf("unexpected pattern: %q", rest)
 			}

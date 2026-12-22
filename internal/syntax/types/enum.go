@@ -167,13 +167,18 @@ func (v *Variant) String() string { return variantString(v, nil) }
 // variantString returns the code for the variant v where the names of the packages
 // are those that qf says, or with none if it is nil.
 func variantString(v *Variant, qf Qualifier) string {
-	name := v.enum.obj.name + "." + v.Name()
+	return typeNameString(v.enum.obj, qf) + "." + v.Name()
+}
+
+// typeNameString returns the name of the type obj, after that of its package as in
+// variantString.
+func typeNameString(obj *TypeName, qf Qualifier) string {
 	if qf != nil {
-		if pkg := qf(v.enum.obj.pkg); pkg != "" {
-			return pkg + "." + name
+		if pkg := qf(obj.pkg); pkg != "" {
+			return pkg + "." + obj.name
 		}
 	}
-	return name
+	return obj.name
 }
 
 func (m *EnumMethod) Func() *Func  { return m.fun }

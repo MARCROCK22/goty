@@ -96,7 +96,7 @@ func TestIsErrors(t *testing.T) {
 		{`c = sh is nil`, `1:11: a variant of Shape must come after is: to compare with nil, use ==`},
 		{`c = l is _`, `1:10: a variant of Level must come after is: any value is _`},
 		{`c = sh is x`, `1:11: enum Shape has no variant x`},
-		{`c = sh is Shape.Circle{}`, `1:17: Shape.Circle is not a type`},
+		{`c = sh is Shape.Circle{}`, `1:11: Shape.Circle is a variant of an enum, whose data are in parentheses: Shape.Circle(r)`},
 		{`c = sh is id(sh)`, `1:11: a variant of Shape must come after is: to compare with id(sh), use ==`},
 		{`c = oi is Option.Some(i + 1)`, `1:23: i + 1 is not a constant, a variant or a name for the value: to compare with it, use a name, and && after the pattern`},
 		{`c = sh is Circle | Rect(_, 1) | Empty`, `1:11: only one variant can come after is: for others, use another is after ||`},

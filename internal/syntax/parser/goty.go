@@ -314,6 +314,9 @@ const isPrec = 3
 // The pattern is that of a variant of an enum, or what errors.Is or errors.As looks
 // for in an error. A variable with its type is in parentheses, even with a "*" after
 // its name, since a product cannot be what follows "is".
+//
+// In the header of a statement, the braces of a struct could be those of its block, so the
+// whole condition needs parentheses, as a composite literal there.
 func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	if p.trace {
 		defer un(trace(p, "Is"))
@@ -323,10 +326,17 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	p.next()
 	p.isBadName()
 	switch variant := p.look(); {
+	case p.tok == token.LBRACK:
+		e.Pattern = p.parseListPattern()
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
 		p.errorExpected(p.pos, "variant of an enum after is")
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
-	case variant.variant() != notTyped:
+	case p.exprLev < 0 && p.look().structInHeader():
+		p.error(p.pos, "a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})")
+		defer func(lev int) { p.exprLev = lev }(p.exprLev)
+		p.exprLev = 0
+		e.Pattern = p.parseVariantPattern()
+	case variant.variant(p.exprLev >= 0) != notTyped:
 		e.Pattern = p.parseVariantPattern()
 	case p.tok == token.LPAREN && !p.look().tuple() && p.look().parens() != notTyped:
 		e.Pattern = p.parseParenPattern()
@@ -680,7 +690,10 @@ func (p *parser) parseArm() *ast.Arm {
 // parsePattern parses a pattern: an expression, or one in which some variables
 // have their type after them, as parameters do:
 //
-//	Pattern  = Expression | Name "(" Data { "," Data } ")" | "(" Variable ")"
+//	Pattern  = Expression | Name "(" Data { "," Data } ")" | "(" Variable ")" | List | Struct
+//	List     = "[" [ Element { "," Element } ] "]"
+//	Element  = Data | "..." [ identifier [ Type ] ]
+//	Struct   = Name "{" [ identifier ":" Data { "," identifier ":" Data } ] "}"
 //	Data     = Pattern | Variable
 //	Variable = identifier Type
 //
@@ -695,6 +708,9 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 			p.error(t.Lparen, "a pattern for several values has two at least: without the comma, it is one")
 		}
 		return t
+	}
+	if p.tok == token.LBRACK {
+		return p.parseListPattern()
 	}
 	if !p.hasPatternVars(first) {
 		return p.parseExpr()
@@ -713,7 +729,7 @@ func (p *parser) parsePattern(first bool) ast.Expr {
 func (p *parser) parseParenPattern() ast.Expr {
 	lparen := p.pos
 	p.next()
-	vars := p.parsePatternData(true)
+	vars := p.parsePatternData(token.RPAREN, true)
 	rparen := p.expectClosing(token.RPAREN, "pattern")
 	for _, v := range vars { // there is one at most: with a comma, they are a tuple
 		if v, ok := v.(*ast.PatternVar); ok {
@@ -721,6 +737,11 @@ func (p *parser) parseParenPattern() ast.Expr {
 		}
 	}
 	if len(vars) == 1 {
+		switch vars[0].(type) {
+		case *ast.ListPattern, *ast.CompositeLit:
+			p.error(lparen, "a pattern cannot be in parentheses")
+			return vars[0]
+		}
 		p.error(lparen, "a variant in a pattern cannot be in parentheses")
 	}
 	return &ast.BadExpr{From: lparen, To: rparen}
@@ -737,12 +758,92 @@ func (p *parser) parseTuplePattern() *ast.TupleExpr {
 
 	x := &ast.TupleExpr{Lparen: p.pos}
 	p.next()
-	x.Elts = p.parsePatternData(true)
+	x.Elts = p.parsePatternData(token.RPAREN, true)
 	x.Rparen = p.expectClosing(token.RPAREN, "patterns")
 	return x
 }
 
-// parseVariantPattern parses the name of a variant and its data.
+// parseListPattern parses the pattern for a slice or an array:
+//
+//	"[" [ Element { "," Element } [ "," ] ] "]"
+func (p *parser) parseListPattern() *ast.ListPattern {
+	defer decNestLev(incNestLev(p))
+
+	if p.trace {
+		defer un(trace(p, "ListPattern"))
+	}
+
+	x := &ast.ListPattern{Lbrack: p.pos}
+	p.next()
+	x.Elts = p.parsePatternData(token.RBRACK, true)
+	x.Rbrack = p.expectClosing(token.RBRACK, "pattern")
+	return x
+}
+
+// parseStructPattern parses the fields of the pattern for a struct of the given type:
+//
+//	"{" [ identifier ":" Data { "," identifier ":" Data } [ "," ] ] "}"
+func (p *parser) parseStructPattern(typ ast.Expr) *ast.CompositeLit {
+	if p.trace {
+		defer un(trace(p, "StructPattern"))
+	}
+
+	x := &ast.CompositeLit{Type: typ, Lbrace: p.pos}
+	p.next()
+	p.exprLev++
+	for p.tok != token.RBRACE && p.tok != token.EOF {
+		var kv *ast.KeyValueExpr
+		if tok, _ := p.peek(); p.tok == token.IDENT && tok == token.COLON {
+			kv = &ast.KeyValueExpr{Key: p.parseIdent(), Colon: p.pos}
+			p.next()
+		}
+		var elt ast.Expr
+		if kv != nil && (p.tok == token.COMMA || p.tok == token.RBRACE || p.tok == token.SEMICOLON || p.isArrow()) {
+			p.errorExpected(p.pos, "pattern")
+			elt = &ast.BadExpr{From: p.pos, To: p.pos}
+		} else {
+			list := p.parseDatum(token.RBRACE, true)
+			elt = list[0]
+		}
+		if kv != nil {
+			kv.Value = elt
+			elt = kv
+		}
+		x.Elts = append(x.Elts, elt)
+		if p.isArrow() || !p.atComma("pattern", token.RBRACE) {
+			break
+		}
+		p.next()
+	}
+	p.exprLev--
+	x.Rbrace = p.expectClosing(token.RBRACE, "pattern")
+	return x
+}
+
+// parseRest parses the "..." of a pattern for a slice, and the variable for what is
+// there. closing is the token that ends the patterns that it is one of.
+func (p *parser) parseRest(closing token.Token) ast.Expr {
+	x := &ast.RestPattern{Dots: p.pos}
+	p.next()
+	if p.tok == token.IDENT || p.atKeyword() {
+		x.Name = p.parseIdent()
+		if p.tok != token.COMMA && p.tok != closing && p.tok != token.SEMICOLON && !p.isArrow() {
+			x.Type = p.parseType()
+		}
+	}
+	switch closing {
+	case token.RBRACK:
+		return x
+	case token.RBRACE:
+		p.error(x.Dots, "a pattern of a struct needs no ...: the fields that are not in it can have any value")
+	default:
+		p.error(x.Dots, "in a pattern, ... is only for the elements of a slice, in brackets")
+	}
+	return &ast.BadExpr{From: x.Dots, To: x.End()}
+}
+
+// parseVariantPattern parses the name of a variant and its data, or that of a struct and
+// its fields.
 func (p *parser) parseVariantPattern() ast.Expr {
 	defer decNestLev(incNestLev(p))
 
@@ -757,51 +858,69 @@ func (p *parser) parseVariantPattern() ast.Expr {
 		name = p.parseIdent()
 		fun = &ast.SelectorExpr{X: fun, Sel: name}
 	}
+	if p.tok == token.LBRACE && p.exprLev >= 0 {
+		return p.parseStructPattern(fun)
+	}
 	if p.tok != token.LPAREN {
 		return fun // there is an error between the brackets
 	}
 	x := &ast.CallExpr{Fun: fun, Lparen: p.pos}
 	p.next()
-	x.Args = p.parsePatternData(token.IsExported(name.Name))
+	x.Args = p.parsePatternData(token.RPAREN, token.IsExported(name.Name))
 	x.Rparen = p.expectClosing(token.RPAREN, "pattern")
 	return x
 }
 
-// parsePatternData parses the data of a variant in a pattern, up to the ")".
-// See hasPatternVars for products.
-func (p *parser) parsePatternData(products bool) []ast.Expr {
+// parsePatternData parses the data of a variant in a pattern, or the elements of a slice,
+// up to closing. See hasPatternVars for products.
+func (p *parser) parsePatternData(closing token.Token, products bool) []ast.Expr {
 	p.exprLev++
 	defer func() { p.exprLev-- }()
 	var list []ast.Expr
-	for p.tok != token.RPAREN && p.tok != token.EOF {
-		variable, variant, inner := p.look(), p.look(), p.look()
-		switch {
-		case inner.parens() == typed:
-			lparen := p.pos
-			p.next()
-			vars := p.parsePatternData(true)
-			p.error(lparen, "a pattern in another cannot be in parentheses")
-			p.expectClosing(token.RPAREN, "pattern")
-			list = append(list, vars...)
-		case p.tok == token.LPAREN && p.look().tuple():
-			t := p.parseTuplePattern()
-			p.error(t.Lparen, "a pattern in another cannot be in parentheses")
-			list = append(list, t.Elts...)
-		case variable.variable(products) != notTyped:
-			v := &ast.PatternVar{Name: p.parseIdent()}
-			v.Type = p.parseType()
-			list = append(list, v)
-		case variant.variant() != notTyped:
-			list = append(list, p.parseVariantPattern())
-		default:
-			list = append(list, p.parseExpr())
-		}
-		if p.isArrow() || !p.atComma("pattern", token.RPAREN) {
+	for p.tok != closing && p.tok != token.EOF {
+		list = append(list, p.parseDatum(closing, products)...)
+		if p.isArrow() || !p.atComma("pattern", closing) {
 			break
 		}
 		p.next()
 	}
 	return list
+}
+
+// parseDatum parses a pattern in another, which closing ends. There can be several if they
+// are in parentheses, which is an error.
+func (p *parser) parseDatum(closing token.Token, products bool) []ast.Expr {
+	variable, variant, inner := p.look(), p.look(), p.look()
+	switch {
+	case p.tok == token.ELLIPSIS:
+		return []ast.Expr{p.parseRest(closing)}
+	case p.tok == token.LBRACK && p.look().list() != notTyped:
+		return []ast.Expr{p.parseListPattern()}
+	case inner.parens() == typed:
+		lparen := p.pos
+		p.next()
+		vars := p.parsePatternData(token.RPAREN, true)
+		p.error(lparen, "a pattern in another cannot be in parentheses")
+		rparen := p.expectClosing(token.RPAREN, "pattern")
+		if vars == nil {
+			vars = append(vars, &ast.BadExpr{From: lparen, To: rparen})
+		}
+		return vars
+	case p.tok == token.LPAREN && p.look().tuple():
+		t := p.parseTuplePattern()
+		p.error(t.Lparen, "a pattern in another cannot be in parentheses")
+		if t.Elts == nil {
+			return []ast.Expr{&ast.BadExpr{From: t.Pos(), To: t.End()}}
+		}
+		return t.Elts
+	case variable.variable(products) != notTyped:
+		v := &ast.PatternVar{Name: p.parseIdent()}
+		v.Type = p.parseType()
+		return []ast.Expr{v}
+	case variant.variant(true) != notTyped:
+		return []ast.Expr{p.parseVariantPattern()}
+	}
+	return []ast.Expr{p.parseExpr()}
 }
 
 // A patternVars says whether a pattern has variables with types.
@@ -810,7 +929,7 @@ type patternVars int
 const (
 	notTyped   patternVars = iota
 	maybeTyped             // or else they are products of constants
-	typed
+	typed                  // or it has something else that only a pattern can: a slice or a struct
 )
 
 // hasPatternVars reports whether the pattern that begins at the current token
@@ -827,14 +946,15 @@ func (p *parser) hasPatternVars(first bool) bool {
 	if l.tok == token.LPAREN {
 		vars = l.parens()
 	} else {
-		vars = l.variant()
+		vars = l.variant(true)
 	}
 	return vars == typed || vars == maybeTyped && first && (l.isArrow() || l.tok == token.IF)
 }
 
 // variant goes to the token after the variant of a pattern that begins at the
-// current one, and reports whether there are variables with types in its data.
-func (l *lookahead) variant() patternVars {
+// current one, and reports whether there are variables with types in its data. It can be
+// a struct too, if structs is set: its braces are not those of a statement.
+func (l *lookahead) variant(structs bool) patternVars {
 	if l.tok != token.IDENT {
 		return notTyped
 	}
@@ -852,11 +972,57 @@ func (l *lookahead) variant() patternVars {
 		name = l.lit
 		l.next()
 	}
+	if l.tok == token.LBRACE && structs {
+		if l.group() && (l.tok == token.PERIOD || l.tok == token.LBRACK || l.tok == token.LPAREN) {
+			return notTyped // a composite literal
+		}
+		return typed
+	}
 	if l.tok != token.LPAREN {
 		return notTyped
 	}
 	l.next()
 	return l.data(token.IsExported(name))
+}
+
+// structInHeader reports whether the pattern that begins at the current token, in the
+// header of a statement, is a struct: after its braces, there are others or an operator.
+func (l *lookahead) structInHeader() bool {
+	if l.tok != token.IDENT {
+		return false
+	}
+	for l.next(); l.tok == token.PERIOD || l.tok == token.LBRACK; {
+		if l.tok == token.LBRACK {
+			if !l.group() {
+				return false
+			}
+			continue
+		}
+		if l.next(); l.tok != token.IDENT {
+			return false
+		}
+		l.next()
+	}
+	first := *l
+	if first.next(); first.tok == token.IDENT { // not the arms of a match
+		first.next()
+	}
+	if l.tok != token.LBRACE || first.tok != token.RBRACE && first.tok != token.COLON || !l.group() {
+		return false
+	}
+	return l.tok == token.LBRACE || l.tok == token.LAND || l.tok == token.LOR
+}
+
+// list goes to the token after the pattern for a slice that begins at the current one, and
+// reports whether there is one, instead of a type.
+func (l *lookahead) list() patternVars {
+	if l.tok != token.LBRACK {
+		return notTyped
+	}
+	if closed := l.group(); closed && !l.endsDatum() {
+		return notTyped
+	}
+	return typed
 }
 
 // data goes to the token after the data of a variant that begin at the current
@@ -870,13 +1036,22 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 			}
 			return typed // somebody is writing it
 		}
+		if l.tok == token.ELLIPSIS {
+			return typed // no expression begins with it: see parseRest
+		}
 		start := *l
 		v := l.variable(products)
 		if v == notTyped {
 			*l = start
 			if v = l.parens(); v != typed {
 				*l = start
-				v = l.variant()
+				if v = l.list(); v != typed {
+					*l = start
+					v = l.variant(true)
+				}
+				if v == typed && l.tok == token.EOF {
+					return typed // somebody is writing it
+				}
 			}
 			if !l.endsDatum() {
 				v = notTyped
@@ -890,8 +1065,11 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 			v = notTyped
 		}
 		vars = max(vars, v)
-		if l.tok == token.COMMA {
+		switch l.tok {
+		case token.COMMA:
 			l.next()
+		case token.RBRACK, token.RBRACE:
+			return notTyped // it closes nothing
 		}
 	}
 	l.next()
@@ -962,9 +1140,14 @@ func (l *lookahead) variable(products bool) patternVars {
 }
 
 // endsDatum reports whether the current token is after one of the data of a
-// variant in a pattern. The arrow is while somebody writes it.
+// variant in a pattern, an element of a slice or a field of a struct. The arrow is while
+// somebody writes it.
 func (l *lookahead) endsDatum() bool {
-	return l.tok == token.COMMA || l.tok == token.RPAREN || l.isArrow()
+	switch l.tok {
+	case token.COMMA, token.RPAREN, token.RBRACK, token.RBRACE:
+		return true
+	}
+	return l.isArrow()
 }
 
 // skip goes to the comma or the ")" after the expression that begins at the
@@ -976,7 +1159,7 @@ func (l *lookahead) skip() bool {
 			if !l.group() {
 				return false
 			}
-		case token.SEMICOLON, token.RBRACK, token.RBRACE, token.EOF:
+		case token.SEMICOLON, token.EOF:
 			return false
 		default:
 			l.next()
