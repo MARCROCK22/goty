@@ -455,15 +455,17 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 		return checkedFile{}, []string{err.Error()}
 	}
 	info := &types.Info{
-		Types:    make(map[ast.Expr]types.TypeAndValue),
-		Defs:     make(map[*ast.Ident]types.Object),
-		Uses:     make(map[*ast.Ident]types.Object),
-		Scopes:   make(map[ast.Node]*types.Scope),
-		Variants: make(map[ast.Expr]*types.VariantUse),
-		Patterns: make(map[ast.Expr]*types.Pattern),
-		Matches:  make(map[*ast.MatchExpr]bool),
-		Chains:   make(map[ast.Expr][]*ast.TryExpr),
-		Asserts:  make(map[*ast.AssertStmt]*types.Var),
+		Types:       make(map[ast.Expr]types.TypeAndValue),
+		Defs:        make(map[*ast.Ident]types.Object),
+		Uses:        make(map[*ast.Ident]types.Object),
+		Scopes:      make(map[ast.Node]*types.Scope),
+		Variants:    make(map[ast.Expr]*types.VariantUse),
+		Patterns:    make(map[ast.Expr]*types.Pattern),
+		Matches:     make(map[*ast.MatchExpr]bool),
+		Chains:      make(map[ast.Expr][]*ast.TryExpr),
+		Asserts:     make(map[*ast.AssertStmt]*types.Var),
+		Closings:    make(map[*ast.UseStmt]*types.Closing),
+		Terminating: make(map[ast.Node]bool),
 	}
 	conf := types.Config{
 		Importer: unsafeImporter{},

@@ -18,6 +18,8 @@ import "fmt"
 
 var in, is, match, enum = 1, 2, 3, 4
 
+func use(n int) int { return n }
+
 func errdefer(f func()) func() { return f }
 
 func assert(ok bool) { fmt.Println("assert", ok) }
@@ -25,7 +27,7 @@ func assert(ok bool) { fmt.Println("assert", ok) }
 func fromGo() int {
 	assert(in < is)
 	errdefer(func() {})()
-	return in + is + match + enum
+	return use(in + is + match + enum)
 }
 -- main.gty --
 package main
@@ -44,7 +46,12 @@ func run() error {
 	return errors.New("bad")
 }
 
+type file struct{}
+
+func (file) Close() { fmt.Println("close") }
+
 func main() {
+	use f := file{}
 	check.Equal(1, 1)
 	fmt.Println(fromGo(), 2 in []int{1, 2}, Level.Low is Level.Low, match Level.High { Level.Low => 1, Level.High => 2 })
 	fmt.Println(run())
@@ -55,3 +62,4 @@ assert true
 10 true true 2
 errdefer
 bad
+close

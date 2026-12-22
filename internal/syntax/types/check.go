@@ -46,6 +46,7 @@ type environment struct {
 	isPanic       map[*ast.CallExpr]bool // set of panic call expressions (used for termination check)
 	hasLabel      bool                   // set if a function makes use of labels (only ~1% of functions); unused outside functions
 	hasCallOrRecv bool                   // set if an expression contains a function call or channel receive operation
+	using         *ast.UseStmt           // goty: the last one before in an inner block, or in one around it, of the same function; nil otherwise
 	arm           *armBlock              // goty: the block around, of an arm of a match expression with a value, if it is in the same function; nil otherwise
 
 	// go/types only
@@ -191,6 +192,7 @@ type Checker struct {
 	inMatch      bool // whether the comparison is with a pattern of a match expression
 
 	chains map[ast.Expr]bool // goty: as Info.Chains
+	closed map[*Var]bool     // goty: those that a use statement declares
 	callee callee            // goty: the last function that a name referred to
 
 	// goty: the strings that are the whole argument of errors.New, which can

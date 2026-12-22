@@ -1,0 +1,62 @@
+# The lines of a panic in a block that use closes, and in a method Close, are those of the source.
+goty run main.gty
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+type list []int
+
+func (l list) Close() {
+	println("close", l[0])
+}
+
+func (l list) at(i int) int {
+	return l[i]
+}
+
+func first(l list) (int, error) {
+	use a := l
+	for i := range 2 {
+		use b := l
+		if i == 1 {
+			return b.at(2), nil
+		}
+	}
+	return 0, nil
+}
+
+func second(l list) error {
+	defer first(list{1, 2})
+	use a := l
+	{
+		use b := l
+
+		println("block")
+	}
+	return nil
+}
+
+func main() {
+	second(nil)
+}
+-- match/stderr --
+^block$
+^close 1$
+^panic: runtime error: index out of range \[0\] with length 0$
+^\tpanic: runtime error: index out of range \[2\] with length 2$
+^main\.list\.at\(
+^\t\$WORK/main\.gty:10
+^main\.first\.func1\(
+^\t\$WORK/main\.gty:18
+^main\.first\(
+^\t\$WORK/main\.gty:20
+^main\.list\.Close\(
+^\t\$WORK/main\.gty:6
+^main\.second\.func1\(
+^\t\$WORK/main\.gty:31
+^main\.main\(
+^\t\$WORK/main\.gty:36

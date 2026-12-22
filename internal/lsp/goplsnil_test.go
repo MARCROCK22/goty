@@ -65,7 +65,7 @@ func Calls(user *User, text string, file *os.File) string {
 
 func takes(*os.File) {}
 `,
-		"main.go": "package m\n\nfunc use(a *User) string { return Title(Best(a, nil), nil) }\n",
+		"main.go": "package m\n\nfunc see(a *User) string { return Title(Best(a, nil), nil) }\n",
 		"bad/bad.gty": `package bad
 
 type User struct{ Name string }

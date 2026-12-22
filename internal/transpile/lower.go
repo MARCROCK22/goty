@@ -80,31 +80,32 @@ type lowerer struct {
 	// What else has to be true around each "is" for the parts of a value: see chainOf.
 	chains map[*ast.IsExpr]chain
 
-	names    map[string]bool             // the names in the file
-	declared map[string]bool             // those that the file declares, anywhere
-	temps    int                         // the number of names made in the declaration
-	known    map[ast.Expr]code           // types of if and match expressions written in the source
-	several  map[ast.Expr]bool           // calls with a "?", and go (...), that can have several values
-	opened   map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
-	points   map[*ast.TryExpr]code       // what is before each "?." in them
-	given    map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
-	gotos    map[*ast.BranchStmt]string  // goto statements whose label has another name
-	starts   map[*ast.LabeledStmt]string // the names for those labels
-	breaks   map[*ast.BranchStmt]string  // the labels for break statements that a match is around
-	labels   map[ast.Stmt]string         // the names of the labels to add to statements
-	pending  map[token.Pos]code          // the labels to write before the keywords at those places
-	methods  map[*ast.FuncDecl]*types.EnumMethod
-	blocks   map[*ast.BlockStmt]bool // those of the arms that have a value: see armBlock
-	uses     []ast.Expr              // the variants of enums, in the order of the source
-	defaults defaults
-	ins      [][]ast.Node      // the nodes around the conditions with "in", and them
-	named    [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
-	bare     map[ast.Expr]bool // those that get their type from where they are
-	hiding   []string          // the names of the variables that the statement being written declares
-	imports  []addedImport
-	stdNames map[string]string       // of the packages that the code uses in an Editor translation, by their paths
-	packages map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
-	aliases  []string                // declarations to add at the end of the file
+	names     map[string]bool             // the names in the file
+	declared  map[string]bool             // those that the file declares, anywhere
+	temps     int                         // the number of names made in the declaration
+	known     map[ast.Expr]code           // types of if and match expressions written in the source
+	several   map[ast.Expr]bool           // calls with a "?", and go (...), that can have several values
+	opened    map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
+	points    map[*ast.TryExpr]code       // what is before each "?." in them
+	given     map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
+	gotos     map[*ast.BranchStmt]string  // goto statements whose label has another name
+	starts    map[*ast.LabeledStmt]string // the names for those labels
+	breaks    map[*ast.BranchStmt]string  // the labels for break statements that a match is around
+	labels    map[ast.Stmt]string         // the names of the labels to add to statements
+	pending   map[token.Pos]code          // the labels to write before the keywords at those places
+	methods   map[*ast.FuncDecl]*types.EnumMethod
+	blocks    map[*ast.BlockStmt]bool   // those of the arms that have a value: see armBlock
+	usePlaces map[*ast.UseStmt]usePlace // where the lists of statements with one are: see useBlock
+	uses      []ast.Expr                // the variants of enums, in the order of the source
+	defaults  defaults
+	ins       [][]ast.Node      // the nodes around the conditions with "in", and them
+	named     [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
+	bare      map[ast.Expr]bool // those that get their type from where they are
+	hiding    []string          // the names of the variables that the statement being written declares
+	imports   []addedImport
+	stdNames  map[string]string       // of the packages that the code uses in an Editor translation, by their paths
+	packages  map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
+	aliases   []string                // declarations to add at the end of the file
 	// elsewhere has the imports that the file uses in other places than the types
 	// in patterns and the default values of parameters; nil if it is not known yet.
 	elsewhere map[types.Object]bool
@@ -145,10 +146,12 @@ type function struct {
 	results int              // how many it has
 	hasGoto bool             // has goto statements
 
-	// For the errdefer statements: see nameError.
+	// For the errdefer and use statements: see nameError.
 	failure string // the name of the error that the function returns; empty if it needs none
 	isNamed bool   // it has that name in the source
 	pointer string // a variable with its address, for where another one hides it; or empty
+
+	region *region // if it is a function literal for the statements of a block: see useBlock
 }
 
 // lower returns the pieces of the translation.
@@ -158,31 +161,32 @@ type function struct {
 // rest in its place: see lowerer.problems.
 func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error) {
 	l = &lowerer{
-		Source:   f,
-		mode:     mode,
-		types:    t,
-		changes:  make(map[ast.Node]bool),
-		hoists:   make(map[ast.Node]bool),
-		andBare:  make(map[ast.Expr]bool),
-		andFree:  make(map[ast.Expr]bool),
-		chains:   make(map[*ast.IsExpr]chain),
-		plain:    make(map[*types.Scope]map[string]bool),
-		names:    make(map[string]bool),
-		declared: make(map[string]bool),
-		known:    make(map[ast.Expr]code),
-		several:  make(map[ast.Expr]bool),
-		opened:   make(map[ast.Expr]bool),
-		points:   make(map[*ast.TryExpr]code),
-		given:    make(map[ast.Expr]types.Type),
-		gotos:    make(map[*ast.BranchStmt]string),
-		starts:   make(map[*ast.LabeledStmt]string),
-		breaks:   make(map[*ast.BranchStmt]string),
-		labels:   make(map[ast.Stmt]string),
-		pending:  make(map[token.Pos]code),
-		methods:  make(map[*ast.FuncDecl]*types.EnumMethod),
-		blocks:   make(map[*ast.BlockStmt]bool),
-		bare:     make(map[ast.Expr]bool),
-		stdNames: make(map[string]string),
+		Source:    f,
+		mode:      mode,
+		types:     t,
+		changes:   make(map[ast.Node]bool),
+		hoists:    make(map[ast.Node]bool),
+		andBare:   make(map[ast.Expr]bool),
+		andFree:   make(map[ast.Expr]bool),
+		chains:    make(map[*ast.IsExpr]chain),
+		plain:     make(map[*types.Scope]map[string]bool),
+		names:     make(map[string]bool),
+		declared:  make(map[string]bool),
+		known:     make(map[ast.Expr]code),
+		several:   make(map[ast.Expr]bool),
+		opened:    make(map[ast.Expr]bool),
+		points:    make(map[*ast.TryExpr]code),
+		given:     make(map[ast.Expr]types.Type),
+		gotos:     make(map[*ast.BranchStmt]string),
+		starts:    make(map[*ast.LabeledStmt]string),
+		breaks:    make(map[*ast.BranchStmt]string),
+		labels:    make(map[ast.Stmt]string),
+		pending:   make(map[token.Pos]code),
+		methods:   make(map[*ast.FuncDecl]*types.EnumMethod),
+		blocks:    make(map[*ast.BlockStmt]bool),
+		usePlaces: make(map[*ast.UseStmt]usePlace),
+		bare:      make(map[ast.Expr]bool),
+		stdNames:  make(map[string]string),
 
 		testNames:   make(map[*types.Var]string),
 		hiddenTests: make(map[*ast.BlockStmt][]*types.Var),
@@ -514,6 +518,8 @@ func (l *lowerer) inspect() {
 				l.needTypes()
 				l.hoists[n] = l.mode != reference
 			}
+		case *ast.UseStmt:
+			l.inspectUse(stack)
 		case *ast.BadStmt:
 			if l.isErrdefer(n) {
 				for _, n := range stack {

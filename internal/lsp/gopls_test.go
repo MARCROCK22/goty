@@ -267,7 +267,7 @@ func TestGopls(t *testing.T) {
 	files := map[string]string{
 		"go.mod":    "module example.com/m\n\ngo 1.27\n",
 		"lib.gty":   "package m\n\n// Greet returns a greeting.\nfunc Greet(name string) string { return \"hola \" + name }\n",
-		"main.go":   "package m\n\nfunc use() string { return Greet(\"x\") }\n",
+		"main.go":   "package m\n\nfunc see() string { return Greet(\"x\") }\n",
 		"bad.gty":   "package m\n\nvar _ int = \"s\"\n",
 		"sub/x.gty": "package sub\n\nconst X = 1\n",
 	}

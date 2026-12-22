@@ -1,0 +1,52 @@
+# Before Go 1.22, there is no cmp.Or, and all the iterations of a loop have the same variables.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type file struct{ name string }
+
+func (f *file) Close() error {
+	fmt.Println("close", f.name)
+	if f.name == "c" { return errors.New("closing c") }
+	return nil
+}
+
+func each(names ...string) (n int, err error) {
+	use all := &file{"all"}
+	for i, name := range names {
+		use f := &file{name}
+		if name == "skip" { continue }
+		if name == "" { return i, errors.New("no name") }
+		n += i
+	}
+	return n, nil
+}
+
+func main() {
+	fmt.Println(each("a", "skip", "b"))
+	fmt.Println(each("a", "c", "b"))
+	fmt.Println(each("a", "", "b"))
+}
+-- want/stdout --
+close a
+close skip
+close b
+close all
+2 <nil>
+close a
+close c
+close all
+0 closing c
+close a
+close 
+close all
+1 no name

@@ -11,7 +11,7 @@ package m
 
 func find(name string, next *int = nil) {}
 
-func use() {
+func see() {
 	find("a")
 	{
 		nil := 1

@@ -37,7 +37,7 @@ func (s Shape) Scale(x, y int, z int = 3) int { return x }
 		"lib.go": "package m\n\n// Move moves.\nfunc Move(x, y int, names ...string) int { return x - y }\n",
 		"use.gty": `package m
 
-func use(p *Pool) {
+func see(p *Pool) {
 	_ = Connect("a", timeout: 3)
 	_ = Connect(port: p.Open(wait: true, size: 4), host: "b")
 	_ = Move(y: 1, x: 2)

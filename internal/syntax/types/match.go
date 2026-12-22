@@ -1412,11 +1412,11 @@ type armBlock struct {
 // give. ok is false if an error was reported.
 func (check *Checker) armBlock(T *target, body *ast.BlockStmt) (values []*operand, ok bool) {
 	b := &armBlock{target: T}
-	around, hasLabel := check.arm, check.hasLabel
-	defer func() { check.arm, check.hasLabel = around, hasLabel }()
-	check.arm, check.hasLabel = b, false
+	around, hasLabel, using := check.arm, check.hasLabel, check.using
+	defer func() { check.arm, check.hasLabel, check.using = around, hasLabel, using }()
+	check.arm, check.hasLabel, check.using = b, false, nil
 
-	check.stmt(0, body)
+	check.stmt(isBody, body)
 	if check.hasLabel {
 		check.labels(body)
 	}

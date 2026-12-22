@@ -1505,6 +1505,10 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 		}
 		p.expr(s.Call)
 
+	case *ast.UseStmt: // goty:
+		p.print("use", blank)
+		p.stmt(s.Decl, nextIsRBrace)
+
 	case *ast.AssertStmt: // goty:
 		p.print("assert", blank)
 		list := []ast.Expr{s.Cond}

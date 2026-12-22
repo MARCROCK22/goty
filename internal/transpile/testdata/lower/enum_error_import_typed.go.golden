@@ -33,4 +33,4 @@ func (tmp1 StoreErrorBoth) Unwrap() []error {
 
 func (tmp1 StoreErrorText) Error() string { return tmp1.Text }
 
-func use() string { return e.Sprint(StoreErrorNotFound{Id: 1}) }
+func see() string { return e.Sprint(StoreErrorNotFound{Id: 1}) }

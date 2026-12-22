@@ -289,7 +289,7 @@ func Pick(ok bool, a, b int) int {
 // Twice doubles x.
 func Twice(x int) int { return x * 2 }
 `,
-		"main.go": "package m\n\nfunc use() int { return Pick(true, 1, 2) + Twice(3) }\n",
+		"main.go": "package m\n\nfunc see() int { return Pick(true, 1, 2) + Twice(3) }\n",
 		"bad.gty": `package m
 
 func bad(ok bool) {
@@ -378,7 +378,7 @@ func bad(ok bool) {
 	s.wait("lib.gty")
 
 	// The types come from another file, and from a package that nobody imported.
-	s.edit("main.go", "func use()", "var big int64 = 3\n\nfunc use()")
+	s.edit("main.go", "func see()", "var big int64 = 3\n\nfunc see()")
 	s.edit("lib.gty", "{ b * 2 }", "{ big }")
 	s.wait("lib.gty", `lib.gty:7:if ok { a } else { big }: the branches of the if expression have different types: int and int64`)
 	s.edit("main.go", "big int64", "big int")

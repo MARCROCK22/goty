@@ -1,0 +1,232 @@
+# The values of use are closed when their block ends, the last one first, however it ends.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+type file struct {
+	name string
+	bad  bool
+}
+
+func (f *file) Close() error {
+	fmt.Println("  close", f.name)
+	if f.bad { return errors.New("closing " + f.name) }
+	return nil
+}
+
+type lock string
+
+func (l lock) Close() { fmt.Println("  unlock", l) }
+
+func open(name string) (*file, error) {
+	if name == "" { return nil, errors.New("no name") }
+	fmt.Println("  open", name)
+	return &file{name: name}, nil
+}
+
+// The body of a function.
+func pack(paths ...string) (int, error) {
+	use out := open("out")?
+	use l := lock("l")
+	n := 0
+	for _, path := range paths {
+		use f := open(path)?
+		if f.name == "skip" { continue }
+		if f.name == "stop" { break }
+		if f.name == "bad" { f.bad = true }
+		if f.name == "return" { return -1, nil }
+		n += len(f.name)
+		fmt.Println("  added", path)
+	}
+	return n, nil
+}
+
+// The error of Close is that of the function if there is no other.
+func errs(name string) (err error) {
+	defer func() { fmt.Println("  at the end:", err) }()
+	use a := &file{"a", true}
+	{
+		use b := &file{"b", name == "b"}
+		fmt.Println("  in the block")
+	}
+	if name == "c" {
+		use c := &file{"c", true}
+		use d := &file{"d", true}
+		return errors.New("returned")
+	}
+	return nil
+}
+
+// A block that ends because of a panic.
+func panics() (n int, err error) {
+	defer func() {
+		if r := recover(); r != nil { n, err = 7, fmt.Errorf("recovered: %v", r) }
+	}()
+	for i := range 3 {
+		use l := lock(fmt.Sprint(i))
+		if i == 1 { panic("one") }
+	}
+	return 1, nil
+}
+
+func labels(names []string) string {
+	last := ""
+outer:
+	for i := range 3 {
+		for _, name := range names {
+			use l := lock(fmt.Sprint(name, i))
+			last = string(l)
+			switch name {
+			case "x":
+				use s := lock("switch")
+				if i == 0 { break }
+				continue outer
+			case "y":
+				if i == 0 { continue outer }
+				break outer
+			}
+			fmt.Println("  after the switch")
+		}
+	}
+	return last
+}
+
+func arms(n int) (string, error) {
+	s := match n {
+		1 => {
+			use f := open("one")?
+			return f.name + "!"
+		},
+		_ => "other",
+	}
+	fmt.Println("  after the match")
+	return s, nil
+}
+
+func isTemp() (ok bool, err error) {
+	path := os.MkdirTemp("", "")?
+	defer os.Remove(path)
+	use f := os.Open(path)?
+	return f.Stat()?.IsDir(), nil
+}
+
+func main() {
+	for _, paths := range [][]string{{"a", "b"}, {"skip", "c", "stop", "d"}, {"e", "bad", "f"}, {"return", "g"}, {"h", ""}} {
+		fmt.Println(paths)
+		fmt.Println(pack(paths...))
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		fmt.Println(name)
+		fmt.Println(errs(name))
+	}
+	fmt.Println("panic")
+	fmt.Println(panics())
+	fmt.Println("labels")
+	fmt.Println(labels([]string{"x", "y"}))
+	fmt.Println("arms")
+	fmt.Println(arms(1))
+	fmt.Println(arms(2))
+	fmt.Println(isTemp())
+}
+-- want/stdout --
+[a b]
+  open out
+  open a
+  added a
+  close a
+  open b
+  added b
+  close b
+  unlock l
+  close out
+2 <nil>
+[skip c stop d]
+  open out
+  open skip
+  close skip
+  open c
+  added c
+  close c
+  open stop
+  close stop
+  unlock l
+  close out
+1 <nil>
+[e bad f]
+  open out
+  open e
+  added e
+  close e
+  open bad
+  added bad
+  close bad
+  unlock l
+  close out
+0 closing bad
+[return g]
+  open out
+  open return
+  close return
+  unlock l
+  close out
+-1 <nil>
+[h ]
+  open out
+  open h
+  added h
+  close h
+  unlock l
+  close out
+0 no name
+a
+  in the block
+  close b
+  close a
+  at the end: closing a
+closing a
+b
+  in the block
+  close b
+  close a
+  at the end: closing b
+closing b
+c
+  in the block
+  close b
+  close d
+  close c
+  close a
+  at the end: returned
+returned
+panic
+  unlock 0
+  unlock 1
+7 recovered: one
+labels
+  unlock switch
+  after the switch
+  unlock x0
+  unlock y0
+  unlock switch
+  unlock x1
+  unlock switch
+  unlock x2
+x2
+arms
+  open one
+  close one
+  after the match
+one! <nil>
+  after the match
+other <nil>
+true <nil>

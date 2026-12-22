@@ -729,6 +729,7 @@ func (check *Checker) builtin(x *operand, call *ast.CallExpr, id builtinId) (_ b
 		}
 
 	case _Recover:
+		check.inUse(call, "a recover") // goty:
 		// recover() interface{}
 		x.mode_ = value
 		x.typ_ = &emptyInterface

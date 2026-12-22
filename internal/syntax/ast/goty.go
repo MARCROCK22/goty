@@ -108,6 +108,14 @@ type AssertStmt struct {
 	Message Expr // what the test says before anything else if it is false; or nil
 }
 
+// A UseStmt node represents a variable whose value is closed at the end of its block:
+//
+//	use Decl
+type UseStmt struct {
+	Use  token.Pos // position of "use"
+	Decl Stmt      // an *AssignStmt that declares one variable, unless there is an error
+}
+
 // A Default is the value of a parameter in the calls that do not say it, or of a
 // field in the composite literals that do not:
 //
@@ -397,6 +405,7 @@ func (x *InExpr) Pos() token.Pos       { return x.X.Pos() }
 func (x *TupleExpr) Pos() token.Pos    { return x.Lparen }
 
 func (s *AssertStmt) Pos() token.Pos { return s.Assert }
+func (s *UseStmt) Pos() token.Pos    { return s.Use }
 
 func (d *EnumDecl) Pos() token.Pos {
 	if d.Attrs != nil {
@@ -454,6 +463,7 @@ func (s *AssertStmt) End() token.Pos {
 	}
 	return s.Cond.End()
 }
+func (s *UseStmt) End() token.Pos { return s.Decl.End() }
 func (d *EnumDecl) End() token.Pos {
 	switch n := len(d.Variants); {
 	case d.Rbrace.IsValid():
@@ -542,6 +552,7 @@ func (*ListPattern) exprNode()  {}
 func (*RestPattern) exprNode()  {}
 
 func (*AssertStmt) stmtNode() {}
+func (*UseStmt) stmtNode()    {}
 
 func (*EnumDecl) declNode() {}
 
@@ -645,6 +656,9 @@ func walkGoty(v Visitor, node Node) bool {
 		if n.Message != nil {
 			Walk(v, n.Message)
 		}
+	case *UseStmt:
+		Walk(v, n.Decl)
+
 	case *CoalesceExpr:
 		Walk(v, n.X)
 		Walk(v, n.Y)

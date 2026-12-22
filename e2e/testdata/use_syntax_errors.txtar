@@ -1,0 +1,78 @@
+# What cannot come after use, and where use cannot be.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+func f() error {
+	use f
+	return nil
+}
+-- b/b.gty --
+package b
+
+func f() error {
+	use f, err := g()
+	return nil
+}
+-- c/c.gty --
+package c
+
+func f() error {
+	use f = g()
+	return nil
+}
+-- d/d.gty --
+package d
+
+func f() error {
+	use f.x := g()
+	return nil
+}
+-- e/e.gty --
+package e
+
+func f() error {
+	use
+	return nil
+}
+-- f/f.gty --
+package f
+
+func f() error {
+	if use f := g(); f != nil { }
+	return nil
+}
+-- g/g.gty --
+package g
+
+import use "os"
+-- h/h.gty --
+package h
+
+func use(use int) { }
+-- i/i.go --
+package i
+
+func f() error {
+	use f := g()
+	return nil
+}
+-- match/stderr --
+^a/a\.gty:4:6: syntax error: use declares a variable: use f := os\.Open\(path\)\?$
+^b/b\.gty:4:6: syntax error: use declares only one variable: use f := os\.Open\(path\)\?$
+^c/c\.gty:4:6: syntax error: use declares a variable: use f := os\.Open\(path\)\?$
+^d/d\.gty:4:13: undefined: g$
+^d/d\.gty:4:6: non-name f\.x on left side of :=$
+^d/d\.gty:4:8: f\.x undefined \(type func\(\) error has no field or method x\)$
+^e/e\.gty:4:5: syntax error: expected a variable after use: use f := os\.Open\(path\)\?$
+^f/f\.gty:4:5: syntax error: use is a keyword of goty, so it cannot be a name$
+^f/f\.gty:5:2: syntax error: expected '\{', found 'return'$
+^f/f\.gty:6:3: syntax error: expected '\}', found 'EOF'$
+^g/g\.gty:3:8: syntax error: use is a keyword of goty, so it cannot be a name$
+^h/h\.gty:3:6: syntax error: use is a keyword of goty, so it cannot be a name$
+^i/i\.go:4:6: syntax error: unexpected name f at end of statement$

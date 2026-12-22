@@ -51,7 +51,7 @@ enum strs { X }
 
 func (strs) String() string { return strings.ToUpper("strs") }
 
-func use(p Perm, r Role) string {
+func see(p Perm, r Role) string {
 	p |= Perm.Write
 	if p.Has(Perm.Read | Perm.Write) && !p.Has(flags: Perm.Exec) {
 		return text.Sprint(p, r)

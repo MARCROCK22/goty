@@ -39,6 +39,11 @@
 					"name": "keyword.control.errdefer.gty"
 				},
 				{
+					"comment": "use: a variable whose value is closed at the end of its block",
+					"match": "\\buse\\b",
+					"name": "keyword.control.use.gty"
+				},
+				{
 					"comment": "assert: a condition that has to be true in a test",
 					"match": "\\bassert\\b",
 					"name": "keyword.control.assert.gty"
@@ -146,7 +151,7 @@
 				},
 				{
 					"comment": "Variables with their type in the data of a variant of a pattern, also in another: a, b T. The pattern is after is, or before =>.",
-					"begin": "(?<=\\(|,|, )((?:[\\p{Ll}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*(?!(?:assert|case|chan|else|enum|errdefer|func|go|if|in|interface|is|map|match|range|return|struct)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+(?=(?:\\*|\\[[^\\[\\]]*\\]|<-(?=chan\\b))*[\\p{L}_](?:(?<=[ \\t]is[ \\t]+[\\p{L}_][^&|=;{}\"'`]*)|(?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)[)\\s]*(?:=>|(?:,|if\\b).*=>)))",
+					"begin": "(?<=\\(|,|, )((?:[\\p{Ll}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*(?!(?:assert|case|chan|else|enum|errdefer|func|go|if|in|interface|is|map|match|range|return|struct|use)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+(?=(?:\\*|\\[[^\\[\\]]*\\]|<-(?=chan\\b))*[\\p{L}_](?:(?<=[ \\t]is[ \\t]+[\\p{L}_][^&|=;{}\"'`]*)|(?:[^()]|(?<parens>\\((?:[^()]|\\g<parens>)*\\)))*\\)[)\\s]*(?:=>|(?:,|if\\b).*=>)))",
 					"beginCaptures": {
 						"1": {
 							"patterns": [

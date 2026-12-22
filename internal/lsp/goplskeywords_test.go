@@ -67,6 +67,8 @@ func TestGoplsKeywords(t *testing.T) {
 		{name, "match s {\n\t\tShape.Circle(r) => { errd| }\n\t\tShape.Empty => {}\n\t}", "errdefer", "", ""},
 		{name, "match s {\n\t\tShape.Circle(r) => { ret| }\n\t\tShape.Empty => {}\n\t}", "return", "", ""},
 		{name, "func() error {\n\t\terrd|\n\t\treturn nil\n\t}()", "errdefer", "", ""},
+		{name, "us|", "use", "", ""},
+		{name, "for {\n\t\tus|\n\t}", "use", "", ""},
 		{name, "ass|", "", "", ""},
 		{name, "mat|", "match", "matched", "matched"},
 		{name, "x := mat|", "match", "matched", "matched"},
@@ -197,6 +199,7 @@ func TestGoplsFirstKeyword(t *testing.T) {
 			s.open("y.go")
 			for _, c := range []struct{ place, code, keyword string }{
 				{"\t// here", "\terrd|", "errdefer"},
+				{"\t// here", "\tus|", "use"},
 				{"\t// here", "\tx := mat|", "match"},
 				{"\t// here", "\tx := i|", "if"},
 				{"\t// here", "\tif name i|", "in"},

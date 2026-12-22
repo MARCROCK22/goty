@@ -107,8 +107,8 @@ func uses(l Level, s Shape, ch chan Shape, shapes []Shape) Shape {
 	byName := map[string]Shape{"a": Shape.Circle(1)}
 	x := Shape.Circle(2)
 	var y, z any = Shape.Empty, id(Shape.Empty)
-	use(Shape.Empty, Shape.Circle(3).Area(), Level.Warn.String())
-	use(Option.Some(1), Option[Shape].Some(Shape.Empty), Option.Some(Option.Some("a")))
+	see(Shape.Empty, Shape.Circle(3).Area(), Level.Warn.String())
+	see(Option.Some(1), Option[Shape].Some(Shape.Empty), Option.Some(Option.Some("a")))
 	var o Option[float64] = Option.Some(1)
 	o = Option.None
 	fmt.Println(x, y, z, byName, o.Or(2), none.Or(1), Shape.Kind(s), low.String(), first, other)
@@ -117,7 +117,7 @@ func uses(l Level, s Shape, ch chan Shape, shapes []Shape) Shape {
 
 func id[T any](x T) T { return x }
 
-func use(...any) {}
+func see(...any) {}
 
 // hidden uses variants where their names in Go mean something else.
 func hidden(x any, n int) Shape {

@@ -1,0 +1,83 @@
+# What is wrong about use, at its place.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- b/b.gty --
+package b
+
+import "os"
+
+type field struct{ Close func() }
+
+type args struct{}
+
+func (args) Close(now bool) error { return nil }
+
+type number struct{}
+
+func (number) Close() int { return 1 }
+
+func noError() {
+	use f := os.Stdin
+}
+
+func types() error {
+	use a := 1
+	use b := field{}
+	use c := args{}
+	use d := number{}
+	use e := nope()
+	use f := os.Stdin
+	f = nil
+	f, g := os.Stdout, 1
+	return nil
+}
+-- a/a.gty --
+package a
+
+import "os"
+
+func places(files []*os.File) error {
+	for _, f := range files {
+		use g := f
+		defer g.Sync()
+		errdefer g.Sync()
+		recover()
+		func() { defer recover() }()
+	}
+	return nil
+}
+
+func jumps(f *os.File) error {
+again:
+	use g := f
+	if g.Name() == "" { goto again }
+	goto after
+	use h := f
+after:
+	return nil
+}
+
+var x = () => {
+	use f := os.Stdin
+}
+-- match/stderr --
+^a/a\.gty:10:3: a recover cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
+^a/a\.gty:18:2: a use cannot have a label$
+^a/a\.gty:19:27: goto again jumps back over the use at line 18: put what is after the label in a block$
+^a/a\.gty:20:7: goto after jumps over variable declaration at line 21$
+^a/a\.gty:27:6: the error of closing f would be lost: use needs a function whose last result is error$
+^a/a\.gty:8:3: a defer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
+^a/a\.gty:9:3: an errdefer cannot be after a use in a block that is not the body of the function: do it before, or put the block in another function$
+^b/b\.gty:16:6: the error of closing f would be lost: use needs a function whose last result is error$
+^b/b\.gty:20:6: use needs a value with a method Close, and a, of type int, has no method Close$
+^b/b\.gty:21:6: use needs a value with a method Close, and b, of type field, has a field Close, which is not a method$
+^b/b\.gty:22:6: use needs a method Close without parameters that returns an error or nothing, and that of c is Close\(now bool\) error$
+^b/b\.gty:23:6: use needs a method Close without parameters that returns an error or nothing, and that of d is Close\(\) int$
+^b/b\.gty:24:11: undefined: nope$
+^b/b\.gty:26:2: cannot assign to f: the value that use gives it is the one that is closed$
+^b/b\.gty:27:2: cannot assign to f: the value that use gives it is the one that is closed$
+^b/b\.gty:27:5: declared and not used: g$

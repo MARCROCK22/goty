@@ -39,7 +39,7 @@ func (check *Checker) funcBody(decl *declInfo, name string, sig *Signature, body
 	}
 	check.indent = 0
 
-	check.stmtList(0, body.List)
+	check.stmtList(isBody, body.List)
 
 	if check.hasLabel {
 		check.labels(body)
@@ -96,6 +96,7 @@ const (
 	// additional context information
 	finalSwitchCase
 	inTypeSwitch
+	isBody // goty: of a function, or of an arm of a match expression with a value
 )
 
 func (check *Checker) simpleStmt(s ast.Stmt) {
@@ -115,12 +116,26 @@ func trimTrailingEmptyStmts(list []ast.Stmt) []ast.Stmt {
 
 func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
 	ok := ctxt&fallthroughOk != 0
-	inner := ctxt &^ fallthroughOk
+	inner := ctxt &^ (fallthroughOk | isBody) // goty: isBody
+	defer func(outer *ast.UseStmt) { check.using = outer }(check.using)
 	list = trimTrailingEmptyStmts(list) // trailing empty statements are "invisible" to fallthrough analysis
 	for i, s := range list {
 		inner := inner
 		if ok && i+1 == len(list) {
 			inner |= fallthroughOk
+		}
+		if s, ok := s.(*ast.UseStmt); ok { // goty:
+			body := ctxt&isBody != 0
+			check.useStmt(s, body)
+			if !body {
+				check.using = s
+				defer func() {
+					if check.Terminating != nil && check.isTerminatingList(list[i:], "") {
+						check.Terminating[s] = true
+					}
+				}()
+			}
+			continue
 		}
 		check.stmt(inner, s)
 	}
@@ -444,6 +459,9 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 
 	case *ast.LabeledStmt:
 		check.hasLabel = true
+		if use, ok := s.Stmt.(*ast.UseStmt); ok { // goty:
+			check.error(atPos(use.Use), MisplacedLabel, "a use cannot have a label")
+		}
 		check.stmt(ctxt, s.Stmt)
 
 	case *ast.ExprStmt:
@@ -551,10 +569,18 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	case *ast.GoStmt:
 		check.suspendedCall("go", s.Call)
 
+	case *ast.UseStmt: // goty: with a label, which is an error
+		check.useStmt(s, true)
+
 	case *ast.AssertStmt: // goty:
 		check.assertStmt(s)
 
 	case *ast.DeferStmt:
+		what := "a defer" // goty:
+		if s.OnError {
+			what = "an errdefer"
+		}
+		check.inUse(atPos(s.Defer), what)
 		if s.OnError { // goty:
 			check.errdefer(s)
 			return

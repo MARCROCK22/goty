@@ -1,0 +1,370 @@
+package p
+
+import (
+	"io"
+	"os"
+	"strings"
+)
+
+type File struct{ name string }
+
+func (f *File) Close() error { return nil }
+func (f *File) Size() int    { return len(f.name) }
+
+func open(name string) (*File, error) { return &File{name}, nil }
+func two() (int, error)               { return 1, nil }
+
+type Lock struct{ n int }
+
+func (l *Lock) Close() {}
+
+type Value struct{ n int }
+
+func (v Value) Close() {}
+
+// In a function, a deferred call closes the variable.
+func whole(name string) error {
+	use f := open(name)? // the file
+	use l := &Lock{1}
+	use v := Value{2}
+	use w := struct{ *Lock }{l}
+	see(f, v, w)
+	return nil
+}
+
+func see(...any) {}
+
+func named(name string) (n int, failed error) {
+	use f := open(name)?
+	n = f.Size()
+	return
+}
+
+func hidden(name string) (n int, err error) {
+	use f := open(name)?
+	if err := f.Size(); err > 0 {
+		return err, nil
+	}
+	{
+		use err := open("err")?
+		return err.Size(), nil
+	}
+}
+
+func blank() (_ int, _ error) {
+	use f := open("a")?
+	use c := io.NopCloser(strings.NewReader("a"))
+	return
+}
+
+func generic[T io.Closer](v T) error {
+	use c := v
+	return nil
+}
+
+func literal() {
+	f := func() error {
+		use f := open("a")?
+		return nil
+	}
+	g := (name string) (int, error) => {
+		use f := open(name)?
+		return f.Size(), nil
+	}
+	see(f, g)
+}
+
+// In another block, the statements go into a function literal.
+func block(name string) error {
+	{
+		use f := open(name)?
+		see(f)
+	}
+	if name != "" {
+		use f := open(name)? $"opening {name}"
+		use l := &Lock{1}
+		see(f, l)
+	} else {
+		use l := &Lock{2}
+	}
+	return nil
+}
+
+func find(names []string) (string, error) {
+	for _, name := range names {
+		use f := open(name)?
+		if f.Size() == 0 {
+			continue
+		}
+		if f.Size() == 1 {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
+func every(names []string) (n int) {
+outer:
+	for i := 0; ; i++ {
+		for _, name := range names {
+			use l := &Lock{i}
+			switch {
+			case name == "":
+				break // it leaves the switch
+			case name == "a":
+				continue
+			case name == "b":
+				continue outer
+			case name == "c":
+				break outer
+			case name == "d":
+				n = 1
+				return
+			}
+			for {
+				break
+			}
+			if i > 4 {
+				break
+			}
+		}
+	}
+	return n
+}
+
+func ends(name string) (int, error) {
+	if name == "" {
+		use f := open(name)?
+		return two()
+	}
+	{
+		use f := open(name)?
+		if name == "a" {
+			return two()? + 1, nil
+		}
+		use g := open(name)?
+		return if name == "b" { 1 } else { 2 }, nil
+	}
+}
+
+func jumps(name string) (int, error) {
+	n := 0
+again:
+	n++
+	if n < 5 {
+		use f := open(name)?
+		if n == 1 {
+			return two()
+		}
+		if n == 2 {
+			goto end
+		}
+		goto again
+	}
+end:
+	return n, nil
+}
+
+func nothing() {
+	for {
+		use l := &Lock{1}
+		return
+	}
+}
+
+func turns(names []string) int {
+	for i := 0; ; i++ {
+		use l := &Lock{i}
+		if names[i] == "" {
+			continue
+		}
+		return i
+	}
+}
+
+func breaks(names []string) error {
+	for i := range names {
+		switch {
+		case i == 0:
+			use f := open(names[i])?
+			break
+		case i == 1:
+			use f := open(names[i])?
+			if f.Size() == 0 {
+				return nil
+			}
+			continue
+		case i == 2:
+			use f := open(names[i])?
+			if f.Size() == 0 {
+				continue
+			} else {
+				return nil
+			}
+		}
+		use f := open(names[i])?
+		see(f)
+		break
+	}
+	return nil
+}
+
+func panics() int {
+	{
+		use l := &Lock{1}
+		panic("a")
+	}
+}
+
+func clauses(n int, c chan int) error {
+	switch n {
+	case 1:
+		use f := open("a")?
+		if f.Size() == 1 {
+			break
+		}
+		see(f)
+	case 2:
+		use f := open("b")?
+		if f.Size() == 1 {
+			break
+		}
+		fallthrough
+	default:
+	}
+	select {
+	case v := <-c:
+		use f := open("c")?
+		see(f, v)
+	default:
+	}
+	return nil
+}
+
+func nested(names []string) (string, error) {
+	for _, name := range names {
+		use f := open(name)?
+		for _, other := range names {
+			use g := open(other)?
+			if other == name {
+				return other, nil
+			}
+			if other == "" {
+				break
+			}
+			{
+				use l := &Lock{1}
+				if name == "c" {
+					return name, nil
+				}
+				continue
+			}
+		}
+	}
+	return "", nil
+}
+
+func matches(n int, names []string) (int, error) {
+	var x int = match n {
+		1 => {
+			use f := open("a")?
+			return f.Size()
+		},
+		2 => {
+			for _, name := range names {
+				use f := open(name)?
+				if f.Size() > 1 {
+					return n
+				}
+			}
+			return 0
+		},
+		_ => {
+			use l := &Lock{n}
+			return l.n
+		},
+	}
+	for {
+		match x {
+			1 => {
+				use f := open("a")?
+				if f.Size() == 1 {
+					break
+				}
+			},
+			2 => {
+				break
+			},
+			_ => { return x, nil },
+		}
+	}
+	return n, nil
+}
+
+// A := declares all its variables in the function literal, so that one from before goes with
+// it if something else has it.
+func redeclared(names []string) error {
+	for _, name := range names {
+		n := len(name)
+		get := () int => n
+		use f := open(name)?
+		n, m := f.Size(), 1
+		see(n, m, get())
+	}
+	for _, name := range names {
+		n, err := two()
+		if err != nil {
+			return err
+		}
+		defer see(n)
+		use f := open(name)?
+		m, err := two()
+		if err != nil {
+			return err
+		}
+		see(m)
+	}
+	return nil
+}
+
+func undo(name string) (err error) {
+	errdefer os.Remove(name)
+	use f := open(name)?
+	errdefer see(f)
+	defer see(1)
+	return nil
+}
+
+func names(done, next bool, tmp1 int) error {
+	for {
+		use f := open("a")?
+		if done {
+			break
+		}
+	}
+	for {
+		use f := open("a")?
+		if next {
+			break
+		}
+		if tmp1 == 1 {
+			return nil
+		}
+	}
+	return nil
+}
+
+// A deferred call has the value from before, unless something can change it.
+func values[T interface{ Close() }](list []Value, v T) {
+	for _, item := range list {
+		use a := item
+		use b := v
+		use c := struct{ Value }{item}
+		use d := &item
+		see(b.Close, c.n)
+	}
+	use a := list[0]
+	a.n++
+	use b := v
+	see(&b)
+}

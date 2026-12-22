@@ -245,7 +245,10 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	check.expr(nil, &x, lhs)
 
 	if v != nil {
-		check.usedVars[v] = v_used // restore v.used
+		check.usedVars[v] = v_used    // restore v.used
+		if !check.notClosed(lhs, v) { // goty:
+			return Typ[Invalid]
+		}
 	}
 
 	if !x.isValid() || !isValid(x.typ()) {
@@ -610,6 +613,7 @@ func (check *Checker) shortVarDecl(pos positioner, lhs, rhs []ast.Expr) {
 			// redeclared object must be a variable
 			if obj, _ := alt.(*Var); obj != nil {
 				lhsVars[i] = obj
+				check.notClosed(lhs, obj) // goty:
 			} else {
 				check.errorf(lhs, UnassignableOperand, "cannot assign to %s", lhs)
 				hasErr = true

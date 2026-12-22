@@ -739,7 +739,7 @@ type keyed struct {
 	n int
 }
 
-func use(v ...any) {}
+func see(v ...any) {}
 
 // A literal stays in the call if its evaluation cannot panic: hashing a key that can have an
 // interface can.
@@ -747,28 +747,28 @@ func literals(k any, s string, n int) (err error) {
 	tmp1 := map[any]bool{k: true}
 	defer func() {
 		if err != nil {
-			use(tmp1)
+			see(tmp1)
 		}
 	}()
 	defer func() {
 		if err != nil {
-			use(map[any]bool{s: true, 1: false})
+			see(map[any]bool{s: true, 1: false})
 		}
 	}()
 	tmp2 := map[keyed]int{{k, 1}: 2}
 	defer func() {
 		if err != nil {
-			use(tmp2)
+			see(tmp2)
 		}
 	}()
 	defer func() {
 		if err != nil {
-			use(map[[2]int]int{{n, 1}: 2})
+			see(map[[2]int]int{{n, 1}: 2})
 		}
 	}()
 	defer func() {
 		if err != nil {
-			use([]*keyed{{k: k, n: n}}, []any{k}, keyed{k: k})
+			see([]*keyed{{k: k, n: n}}, []any{k}, keyed{k: k})
 		}
 	}()
 	return nil

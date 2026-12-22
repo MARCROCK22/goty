@@ -35,7 +35,7 @@ func Read(path string) (string, error) { return path, nil }
 func check(s string) error                 { return nil }
 func split(s string) (string, int, error) { return s, 1, nil }
 `,
-		"main.go": "package m\n\nfunc use() (*Conf, error) { return Load(\"x\") }\n",
+		"main.go": "package m\n\nfunc see() (*Conf, error) { return Load(\"x\") }\n",
 		"bad/bad.gty": `package bad
 
 func Read(string) (string, error)

@@ -1,0 +1,28 @@
+# A := after a use that assigns to a variable of the same block, which is before a deferred
+# call.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "os"
+
+func f(paths []string) error {
+	for _, path := range paths {
+		n, err := os.Stdout.WriteString(path)
+		show := () => println(n, err)
+		defer show()
+		use f := os.Open(path)?
+		m, err := f.Read(nil)
+		println(m)
+		show()
+	}
+	return nil
+}
+-- want/stderr --
+# example.com/m
+./m.gty:11:6: cannot assign to err with := here, because the block declares it before its first use: declare the other variables with var, and assign with =

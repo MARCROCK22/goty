@@ -27,7 +27,7 @@ package m
 
 import "example.com/m/level"
 
-func use(l level.Level) string {
+func see(l level.Level) string {
 	_ = level.Level.Error
 	_ = Shape.Circle("x")
 	_ = Shape.Square
