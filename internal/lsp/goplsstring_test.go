@@ -265,6 +265,39 @@ func main() {
 	s.stop(served)
 }
 
+// TestGoplsStringFormat checks that a string with values can be the format of a function
+// while another part of the file has a syntax error: go vet says that a format has to be
+// a constant if there is nothing after it. The one of {name:d} is of the same analysis,
+// so what that says is there.
+func TestGoplsStringFormat(t *testing.T) {
+	const name = "x.gty"
+	s, served := startGotySession(t, map[string]string{"go.mod": enumFiles["go.mod"], name: `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	name := "a"
+	fmt.Printf($"hello {name}\n")
+	defer fmt.Printf($"bye {name}\n")
+	fmt.Fprintf(format: $"{name}\n", w: os.Stdout)
+	fmt.Println($"{name:d}")
+}
+`})
+	s.open(name)
+	const wrong = `x.gty:13:{name:d}: fmt.Sprintf format %d has arg name of wrong type string`
+	s.wait(name, wrong)
+	s.edit(name, `{name:d}")`, `{name:d}", if name == "" { 1 })`)
+	s.wait(name, wrong, `x.gty:13:: if expression must have an else`)
+	s.edit(name, `hello {name}`, `hello {} {name}`)
+	if got := s.complete(name, `hello {|}`); !slices.Contains(got, "name") {
+		t.Errorf("completions: %q", got)
+	}
+	s.stop(served)
+}
+
 // TestGoplsStringActions checks which changes gopls proposes in a string with
 // values inside: those of a value, and not those of the call that makes it.
 func TestGoplsStringActions(t *testing.T) {

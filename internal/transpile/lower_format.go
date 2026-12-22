@@ -139,7 +139,7 @@ func (l *lowerer) inspectFormat(stack []ast.Node) {
 	}
 	switch {
 	case !suspended && !reordered && l.mode != Editor && (l.mode != reference || wraps(s) && (f.pkg.Path() == "errors" || f.takes)):
-	case f.takes && (l.mode != Editor || l.Err == nil):
+	case f.takes && (l.mode != Editor || !l.lacks(call.Rparen, ')')):
 		f.text = true
 	default:
 		return
@@ -289,9 +289,7 @@ func (l *lowerer) formatCall(call *ast.CallExpr, f formatCall) code {
 		c = append(c, gen(`"%s", `+l.stdPackage("fmt", s.Pos())+".Sprintf(", l.offset(s.Pos()))...)
 	}
 	c = append(c, l.formatOf(s, f.line)...)
-	for i, v := range s.Values {
-		c = slices.Concat(c, gen(", ", l.offset(v.Lbrace)), l.source(v.Lbrace+1, v.X.Pos()), values[i])
-	}
+	c = append(c, l.stringValues(s, values)...)
 	if f.text {
 		c = append(c, gen(")", l.offset(s.End()))...)
 	}

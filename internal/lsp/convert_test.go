@@ -540,6 +540,13 @@ func TestConvertFormat(t *testing.T) {
 		{"the format of a method expression", `(*log.Logger).Printf(new(log.Logger), fmt.Sprintf|("%s", s))`, same},
 		{"the format of a later call", `defer log.Printf(fmt.Sprintf|("%s", s))`, same},
 		{"the format of another, with values", `fmt.Printf(fmt.Sprintf|("%s %%d", s), n)`, `fmt.Printf($"{s} %d", n)`},
+		{"in an arm of a statement", `match n { 3 => fmt.Sprintf|("%d", n), _ => {} }`, same},
+		{"in an arm in another", `match n { 3 => match s { "" => (fmt.Sprintf|("%d", n)), _ => {} }, _ => {} }`, same},
+		{"in an arm with a value", `s = match n { 3 => fmt.Sprintf|("%d", n), _ => "" }`, `s = match n { 3 => $"{n}", _ => "" }`},
+		{"in the condition of an arm", `match n { 3 if fmt.Sprintf|("%d", n) == s => {}, _ => {} }`, `match n { 3 if $"{n}" == s => {}, _ => {} }`},
+		{"in a lambda without results", `do(() => fmt.Sprintf|("%d", n))`, same},
+		{"in a lambda with a result", `get(() => fmt.Sprintf|("%d", n))`, `get(() => $"{n}")`},
+		{"an error in a lambda without results", `do(() => fmt.Errorf|("%d", n))`, `do(() => errors.New($"{n}"))`},
 		{"the argument of its own Printf", `mine.Printf(fmt.Sprintf|("%s", s))`, `mine.Printf($"{s}")`},
 
 		{"%w for what is not an error", `_ = fmt.Errorf|("no %d: %w", n, x)`, same},
@@ -576,6 +583,9 @@ type Mine struct{}
 func (Mine) Printf(string, ...any) {}
 func (Mine) Print(...any)          {}
 
+func do(func())         {}
+func get(func() string) {}
+
 var (
 	own    Own
 	mine   Mine
@@ -601,6 +611,30 @@ func f(s string, n int, x any, w any, t *testing.T, tb testing.TB) {
 				t.Errorf("got\n%s\nwant\n%s", got, want)
 			}
 		})
+	}
+}
+
+// TestFormatTitle checks the titles of the actions for the calls with a format.
+func TestFormatTitle(t *testing.T) {
+	const text = " to the function without a format"
+	for call, want := range map[string]string{
+		`fmt.Printf("%d", n)`:              `Convert fmt.Printf to $"..."`,
+		`t.Errorf("%v, %v", s, $"{n}")`:    `Convert t.Errorf to $"..."`,
+		`fmt.Fprintf(w, "%v", $"{n}")`:     `Convert fmt.Fprintf to $"..."`,
+		`a.b.Printf("%v", $"{n}")`:         `Convert Printf to $"..."`,
+		`fmt.Printf($"{n}")`:               `Convert fmt.Printf` + text,
+		`fmt.Fprintf(w, $"{n}")`:           `Convert fmt.Fprintf` + text,
+		`fmt.Appendf($"{n}"[:0], "%d", n)`: `Convert fmt.Appendf to $"..."`,
+	} {
+		src := transpile.Parse(token.NewFileSet(), "p.gty", []byte("package p\n\nvar _ = "+call+"\n"))
+		if src.Err != nil {
+			t.Fatal(src.Err)
+		}
+		if list := formatCalls(src.AST); len(list) != 1 {
+			t.Errorf("%s: %d calls", call, len(list))
+		} else if got := list[0].title(); got != want {
+			t.Errorf("%s: %s, want %s", call, got, want)
+		}
 	}
 }
 

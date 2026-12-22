@@ -21,21 +21,29 @@ func TestBrokenValues(t *testing.T) {
 		if strings.Count(value, "{") > strings.Count(value, "}") || strings.Count(value, "\"")%2 != 0 {
 			continue // what comes after it is part of the value
 		}
-		src := "package p\nvar x = 1\nvar y = $\"a {first} {" + value + "} {last}\" + z\nvar z = \"\"\n"
-		if value == "}" {
-			src = strings.Replace(src, "{}}", "}", 1)
-		}
-		fset := token.NewFileSet()
-		f := transpile.Parse(fset, "/src/p.gty", []byte(src))
-		types, _ := typecheck(f, fset)
-		res, err := f.Translate(transpile.Editor, types)
-		if err != nil {
-			t.Errorf("%s: %v", value, err)
-			continue
-		}
-		got := string(res.Go)
-		if strings.Count(got, "first") != 1 || strings.Count(got, ", last) + z\nvar z = \"\"\n") != 1 || strings.Count(got, "last") != 1 {
-			t.Errorf("%s: the translation is\n%s", value, got)
+		for _, test := range []struct{ before, after, want, wantAfter string }{
+			{"$", " + z", "", ") + z"},
+			// A function that takes a format has "%s" for it, also then: go vet would
+			// not like another one.
+			{"fmt.Errorf($", ")", `fmt.Errorf("%s", `, "))"},
+			{"fmt.Errorf(($", "))", `fmt.Errorf("%s", `, "))"},
+		} {
+			src := "package p\nimport \"fmt\"\nvar x = 1\nvar y = " + test.before + "\"a {first} {" + value + "} {last}\"" + test.after + "\nvar z = \"\"\n"
+			if value == "}" {
+				src = strings.Replace(src, "{}}", "}", 1)
+			}
+			fset := token.NewFileSet()
+			f := transpile.Parse(fset, "/src/p.gty", []byte(src))
+			types, _ := typecheck(f, fset)
+			res, err := f.Translate(transpile.Editor, types)
+			if err != nil {
+				t.Errorf("%s: %v", value, err)
+				continue
+			}
+			got := string(res.Go)
+			if strings.Count(got, "first") != 1 || strings.Count(got, ", last"+test.wantAfter+"\nvar z = \"\"\n") != 1 || strings.Count(got, "last") != 1 || !strings.Contains(got, test.want) {
+				t.Errorf("%s: the translation is\n%s", value, got)
+			}
 		}
 	}
 }

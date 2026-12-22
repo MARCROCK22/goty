@@ -39,10 +39,11 @@ import (
 // A formatCall is a call that could have a string with values inside in the place
 // of its format.
 type formatCall struct {
-	call  *ast.CallExpr
-	fun   *ast.SelectorExpr // its function
-	file  *ast.File
-	outer *ast.CallExpr // the call that has it as an argument, or nil
+	call   *ast.CallExpr
+	fun    *ast.SelectorExpr // its function
+	file   *ast.File
+	parent ast.Node       // what has it, without the parentheses, or nil
+	match  *ast.MatchExpr // the one of parent, if that is an arm
 }
 
 // formatFuncs are the names of the functions and methods with a format that have
@@ -102,11 +103,12 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 	for around > 0 && isParen(stack[around]) {
 		around--
 	}
-	var outer *ast.CallExpr
+	c := &formatCall{call: call, fun: fun, file: file}
 	if around >= 0 {
-		switch s := stack[around].(type) {
-		case *ast.CallExpr:
-			outer = s
+		c.parent = stack[around]
+		switch c.parent.(type) {
+		case *ast.Arm:
+			c.match, _ = stack[around-1].(*ast.MatchExpr)
 		case *ast.GoStmt, *ast.DeferStmt:
 			return nil // the values would get their format before
 		case *ast.ExprStmt:
@@ -115,7 +117,7 @@ func formatCallOf(file *ast.File, n ast.Node, stack []ast.Node) *formatCall {
 			}
 		}
 	}
-	return &formatCall{call, fun, file, outer}
+	return c
 }
 
 func isParen(n ast.Node) bool {
@@ -129,24 +131,24 @@ func (c *formatCall) title() string {
 	if x, ok := c.fun.X.(*ast.Ident); ok {
 		name = x.Name + "." + name
 	}
-	if c.hasText() {
+	if c.takesText() {
 		return "Convert " + name + " to the function without a format"
 	}
 	return "Convert " + name + ` to $"..."`
 }
 
-// hasText reports whether the format of the call looks like a string with values,
-// its last argument, which does not come after a literal.
-func (c *formatCall) hasText() bool {
-	args := c.call.Args
-	if _, ok := args[len(args)-1].(*ast.StringExpr); !ok {
+// takesText reports whether the format of the call is a string with values, by its
+// form alone.
+func (c *formatCall) takesText() bool {
+	format := 0
+	if name := c.fun.Sel.Name; name == "Fprintf" || name == "Appendf" {
+		format = 1
+	}
+	if format >= len(c.call.Args) {
 		return false
 	}
-	if len(args) == 1 {
-		return true
-	}
-	_, lit := args[len(args)-2].(*ast.BasicLit)
-	return !lit
+	_, ok := c.call.Args[format].(*ast.StringExpr)
+	return ok
 }
 
 // convert returns the edits that put a string with values inside in the place of
@@ -207,7 +209,7 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 		return nil
 	}
 
-	if inFmt && name == "Sprint" && c.isFormat(t) {
+	if inFmt && name == "Sprint" && (c.isFormat(t) || c.isUnused(t.Info)) {
 		return nil
 	}
 
@@ -257,12 +259,13 @@ func (c *formatCall) edits(file *token.File, src []byte, inner []offsetEdit, t *
 // as in fmt.Printf(fmt.Sprintf("%s\n", s)). A % in what it makes is of a verb there, and
 // it would not be in a string with values.
 func (c *formatCall) isFormat(t *transpile.Types) bool {
-	if c.outer == nil {
+	outer, ok := c.parent.(*ast.CallExpr)
+	if !ok {
 		return false
 	}
-	args := len(c.outer.Args)
+	args := len(outer.Args)
 	var name *ast.Ident
-	switch fun := ast.Unparen(c.outer.Fun).(type) {
+	switch fun := ast.Unparen(outer.Fun).(type) {
 	case *ast.Ident:
 		name = fun
 	case *ast.SelectorExpr:
@@ -280,6 +283,19 @@ func (c *formatCall) isFormat(t *transpile.Types) bool {
 	switch f.Pkg().Path() {
 	case "fmt", "log", "testing":
 		return args == f.Signature().Params().Len()-1
+	}
+	return false
+}
+
+// isUnused reports whether nothing uses what the call returns, in an arm of a match
+// that is a statement, or in a lambda without results: a string cannot be there.
+func (c *formatCall) isUnused(info *types.Info) bool {
+	switch n := c.parent.(type) {
+	case *ast.Arm:
+		return info.Matches[c.match]
+	case *ast.LambdaExpr:
+		sig := signature(info, n)
+		return sig != nil && sig.Results().Len() == 0
 	}
 	return false
 }

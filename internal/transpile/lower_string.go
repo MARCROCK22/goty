@@ -40,7 +40,13 @@ func (l *lowerer) stringArgs(e *ast.StringExpr) code {
 	}
 	values := l.values(list)
 
-	c := l.stringFormat(e)
+	return append(l.stringFormat(e), l.stringValues(e, values)...)
+}
+
+// stringValues returns the code for the values of e, each one after a comma. values
+// has the code of each one.
+func (l *lowerer) stringValues(e *ast.StringExpr, values []code) code {
+	var c code
 	for i, v := range e.Values {
 		c = append(c, gen(", ", l.offset(v.Lbrace))...)
 		c = append(c, l.source(v.Lbrace+1, v.X.Pos())...)

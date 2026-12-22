@@ -2707,8 +2707,8 @@ Besides those of Go for the values:
 | `the format of a value in a string is as those of package fmt, without the %, such as .2f or 5d` | `$"{x:%d}"`, `$"{x:dd}"` |
 | `the format of a value in a string cannot have braces` | The width cannot be a value. |
 | `the format w has no flags, width or precision: it is {err:w}` | `$"{err:+w}"` |
-| `the format w is only for a string that is the whole argument of errors.New, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
-| `the format w is not for errors.New in a go or defer statement, which stays as it is` | `defer errors.New($"{err:w}")` |
+| `the format w is only for a string that is the whole argument of errors.New or fmt.Errorf, as in errors.New($"read: {err:w}")` | `fmt.Println($"{err:w}")` |
+| `the format w is not for errors.New or fmt.Errorf in a go or defer statement, which gets the string when it runs` | `defer errors.New($"{err:w}")` |
 | `cannot use x (variable of type int) as error value in a string, with the format w: …` | |
 | `$"..." is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == $"..."` | In the pattern of a `match`. |
 
