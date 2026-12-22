@@ -28,6 +28,10 @@ func TestParseGoCalls(t *testing.T) {
 		{src: `match x { 1 => go (f(), g())?, _ => 1 }`},
 		{src: `func() { match x { 1 => go (f(), g()), _ => { go (f)(1, 2) } } }`},
 		{src: `go (func(a, b int) {}(1, 2), (x => x)(1), (f)(), a[1].b())`},
+		{src: `match go (f(), g()) { 1 => 2, _ => 3 }`},
+		{src: `1 in go (f(), g())`},
+		{src: `func() { assert go (f(), g()); errdefer go (f(), g())(); f()? go (f(), g()) }`},
+		{src: `go ((f()), (g()))?`},
 		{src: `go (go (f(), g()), h())`}, // the type checker says that it is not a call
 
 		// As in Go.

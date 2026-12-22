@@ -496,7 +496,7 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 			p.error(t.Question, "? must come after a function call, or before a selector")
 		}
 	}
-	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.IF || p.isString() || p.isKeyword("match") ||
+	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.GO || p.tok == token.IF || p.isString() || p.isKeyword("match") ||
 		p.tok == token.LPAREN && p.startsLambda() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
@@ -594,6 +594,7 @@ var startsOperand = map[token.Token]bool{
 var startsSubject = map[token.Token]bool{
 	token.CHAN:      true,
 	token.FUNC:      true,
+	token.GO:        true, // several calls
 	token.IF:        true,
 	token.INTERFACE: true,
 	token.MAP:       true,

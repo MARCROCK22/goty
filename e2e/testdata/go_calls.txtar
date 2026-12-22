@@ -70,6 +70,14 @@ func before(n int) string {
 	return $"{a} {b} {c} {n} {d}"
 }
 
+// A call can be in parentheses.
+func parens(api *API) error {
+	a, b := go ((api.User(1)), (api.User(2)))?
+	fmt.Println(a, b)
+	go ((api.User(0)), (api.User(-1)))?
+	return nil
+}
+
 // In other expressions.
 func sum(texts ...string) (int, error) {
 	parse := (s string) (int, error) => { var n int; fmt.Sscan(s, &n)?; return n, nil }
@@ -92,6 +100,7 @@ func main() {
 		fmt.Println(all(api, id))
 	}
 	fmt.Println(before(1))
+	fmt.Println(parens(api))
 	fmt.Println(sum("1", "2", "3", "4"))
 	fmt.Println(sum("1", "2", "3", "x"))
 	fmt.Println(sum())
@@ -105,6 +114,8 @@ user0 <nil> no orders
  loading -1: no user
  no user no orders
 4 xxx 9 12 21
+user1 user2
+no user
 10 <nil>
 0 pair 2: expected integer
 -1 <nil>

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -114,12 +115,12 @@ func results(api *API) error {
 		err error
 		wg5 sync.WaitGroup
 	)
-	wg5.Go(func() { count() })
+	wg5.Go(func() { _ = count() })
 	wg5.Go(func() { _, err = parse("b") })
 	wg5.Wait()
 	var wg6 sync.WaitGroup
-	wg6.Go(func() { count() })
-	wg6.Go(func() { count() })
+	wg6.Go(func() { _ = count() })
+	wg6.Go(func() { _ = count() })
 	wg6.Wait()
 	a := 0
 	tmp3 := a
@@ -350,8 +351,8 @@ func before(api *API, list []func(int) int, ch chan int) (n int, _ error) {
 	tmp9 := <-ch
 	tmp10 := next()
 	var wg2 sync.WaitGroup
-	wg2.Go(func() { count(tmp7, tmp8) })
-	wg2.Go(func() { count(tmp9, tmp10) })
+	wg2.Go(func() { _ = count(tmp7, tmp8) })
+	wg2.Go(func() { _ = count(tmp9, tmp10) })
 	wg2.Wait()
 	tmp11, err := parse(fmt.Sprintf("%v", x))
 	if err != nil {
@@ -361,20 +362,20 @@ func before(api *API, list []func(int) int, ch chan int) (n int, _ error) {
 	tmp13 := next()
 	tmp14 := fmt.Sprintf("%v", y)
 	var wg3 sync.WaitGroup
-	wg3.Go(func() { count(tmp11) })
-	wg3.Go(func() { tmp12.Rate(tmp14, tmp13) })
+	wg3.Go(func() { _ = count(tmp11) })
+	wg3.Go(func() { _ = tmp12.Rate(tmp14, tmp13) })
 	wg3.Wait()
 	tmp15 := *api.sub
 	var wg4 sync.WaitGroup
-	wg4.Go(func() { tmp15.get() })
-	wg4.Go(func() { API{}.Rate("a", 2) })
+	wg4.Go(func() { _ = tmp15.get() })
+	wg4.Go(func() { _ = API{}.Rate("a", 2) })
 	wg4.Wait()
 	tmp16 := api
 	tmp17 := x
 	tmp18 := *api
 	var wg5 sync.WaitGroup
-	wg5.Go(func() { (*API).Audit(tmp16, nil, tmp17) })
-	wg5.Go(func() { API.Rate(tmp18, "b", 1) })
+	wg5.Go(func() { _ = (*API).Audit(tmp16, nil, tmp17) })
+	wg5.Go(func() { _ = API.Rate(tmp18, "b", 1) })
 	wg5.Wait()
 	tmp19 := x
 	var wg6 sync.WaitGroup
@@ -406,6 +407,84 @@ func generic[T fmt.Stringer](a, b T) (string, error) {
 		return "", err1
 	}
 	return x + y + z.String(), nil
+}
+
+// In parentheses, and where a keyword of goty has it.
+func places(list []string) (n int, err error) {
+	var (
+		err1 error
+		wg   sync.WaitGroup
+	)
+	wg.Go(func() { _, err1 = parse("a") })
+	wg.Go(func() { warm() })
+	wg.Wait()
+	if err1 != nil {
+		return 0, err1
+	}
+	var (
+		x   int
+		wg2 sync.WaitGroup
+	)
+	wg2.Go(func() { x = count(1) })
+	wg2.Go(func() { _ = fmt.Sprint("b") })
+	wg2.Wait()
+	var (
+		y          int
+		err2, err3 error
+		wg3        sync.WaitGroup
+	)
+	wg3.Go(func() { _, err2 = parse("c") })
+	wg3.Go(func() { y, err3 = parse("d") })
+	wg3.Wait()
+	if err4 := cmp.Or(err2, err3); err4 != nil {
+		return 0, err4
+	}
+	var (
+		tmp1 func()
+		wg4  sync.WaitGroup
+	)
+	wg4.Go(func() { tmp1 = (func() func() { return warm })() })
+	wg4.Go(func() { warm() })
+	wg4.Wait()
+	defer func() {
+		if err != nil {
+			tmp1()
+		}
+	}()
+	var (
+		tmp2 int
+		wg5  sync.WaitGroup
+	)
+	wg5.Go(func() { tmp2 = count(x) })
+	wg5.Go(func() { warm() })
+	wg5.Wait()
+	switch tmp2 {
+	case 1:
+		n = y
+	default:
+		n = 2
+	}
+	if _, err4 := parse("e"); err4 != nil {
+		var (
+			tmp3 string
+			wg6  sync.WaitGroup
+		)
+		wg6.Go(func() { tmp3 = fmt.Sprint("f") })
+		wg6.Go(func() { warm() })
+		wg6.Wait()
+		return 0, fmt.Errorf("%s: %w", tmp3, err4)
+	}
+	var (
+		tmp4 []int
+		wg7  sync.WaitGroup
+	)
+	wg7.Go(func() { tmp4 = (func() []int { return nil })() })
+	wg7.Go(func() { warm() })
+	wg7.Wait()
+	if slices.Contains(tmp4, n) {
+		n++
+	}
+	return n, nil
 }
 
 func loops(list []string) error {

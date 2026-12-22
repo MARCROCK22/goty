@@ -111,6 +111,20 @@ func generic[T fmt.Stringer](a, b T) (string, error) {
 	return x + y + z.String(), nil
 }
 
+// In parentheses, and where a keyword of goty has it.
+func places(list []string) (n int, err error) {
+	go ((parse("a")), (warm()))?
+	x, _ := go ((count(1)), fmt.Sprint("b"))
+	_, y := go (parse("c"), (parse("d")))?
+	errdefer go ((() => warm)(), warm())()
+	n = match go (count(x), warm()) { 1 => y, _ => 2 }
+	parse("e")? go (fmt.Sprint("f"), warm())
+	if n in go ((() []int => nil)(), warm()) {
+		n++
+	}
+	return n, nil
+}
+
 func loops(list []string) error {
 	for i, s := range list {
 		go (parse(s), count(i))?
