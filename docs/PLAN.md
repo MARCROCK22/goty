@@ -1422,3 +1422,4 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   loop with a `use`, and the fuzzer that an `else if` whose pattern `$"…"` has an error left the `else`
   without a block. They also found that the scope of the variables of an `is` in the condition of a `for` had
   its last statement in it, which now has one of its own.
+- 2026-12-22: the user chose to publish v0.9.0, with phase 7 (milestones 45 to 49).
