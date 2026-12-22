@@ -72,10 +72,12 @@ var keywords = []keyword{
 		return ok && e.If == at
 	}, false, "The value of one of two branches:\n\n```goty\nif n == 1 { \"file\" } else { \"files\" }\n```"},
 
-	{"go", "go (f(), f())", func(n ast.Node, at token.Pos) bool {
-		e, ok := n.(*ast.GoExpr)
-		return ok && e.Go == at
-	}, false, "Does several calls at the same time, waits for all of them and has their results:\n\n```goty\nuser, orders := go (api.User(ctx, id), api.Orders(ctx, id))?\n```"},
+	{"go", "go (f(), f())", beginsWithGo, false, "Does several calls at the same time, waits for all of them and has their results:\n\n```goty\nuser, orders := go (api.User(ctx, id), api.Orders(ctx, id))?\n```\n\nOr runs the body of a loop for all its elements at the same time, 8 of them here:\n\n```goty\nusers := go(8) for _, id := range ids { api.User(ctx, id) }?\n```"},
+
+	{"for", "for range x { x }", func(n ast.Node, at token.Pos) bool {
+		e, ok := n.(*ast.GoForExpr)
+		return ok && e.For == at
+	}, false, "Runs the body for all the elements at the same time, waits for all of them and has their values, in the order of the list:\n\n```goty\nusers := go for _, id := range ids { api.User(ctx, id) }?\n```\n\n`go(8) for` runs 8 of them at the same time at most."},
 
 	{"else", "else { x }", func(n ast.Node, at token.Pos) bool {
 		e, ok := n.(*ast.IfExpr)
@@ -84,6 +86,17 @@ var keywords = []keyword{
 
 	{"is", "in y", isOperator, true, "Tells if a value is of a variant of its enum, whose data can have names where it is true, or has a type:\n\n```goty\nif shape is Shape.Circle(r) && r > 1 {\n```\n\n```goty\nif v is int || v is *User {\n```"},
 	{"in", "in y", isOperator, true, "Tells if a value is a key of a map, or in a slice or an array:\n\n```goty\nif role in []string{\"admin\", \"owner\"} {\n```"},
+}
+
+// beginsWithGo is the find of go.
+func beginsWithGo(n ast.Node, at token.Pos) bool {
+	switch e := n.(type) {
+	case *ast.GoExpr:
+		return e.Go == at
+	case *ast.GoForExpr:
+		return e.Go == at
+	}
+	return false
 }
 
 // isOperator is the find of those that go after an operand.
@@ -114,8 +127,7 @@ func hasNone(n ast.Node, at token.Pos) bool {
 	case *ast.Attributes:
 		return true
 	case *ast.ExprStmt:
-		e, ok := n.X.(*ast.GoExpr)
-		return ok && e.Go == at
+		return beginsWithGo(n.X, at)
 	}
 	return false
 }
@@ -153,6 +165,11 @@ func isDeclared(file *ast.File, at token.Pos) (found bool) {
 				}
 			}
 		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				isThere(n.Key)
+				isThere(n.Value)
+			}
+		case *ast.GoForExpr:
 			if n.Tok == token.DEFINE {
 				isThere(n.Key)
 				isThere(n.Value)

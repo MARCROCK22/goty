@@ -129,6 +129,7 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
 		Lambdas:    make(map[*ast.LambdaExpr]*types.Signature),
 		Matches:    make(map[*ast.MatchExpr]bool),
+		GoFors:     make(map[*ast.GoForExpr]*types.GoFor),
 	}
 	var errs []error
 	conf := types.Config{Importer: stubs{fset, map[string]*types.Package{}}, Error: func(err error) { errs = append(errs, err) }}
@@ -373,6 +374,16 @@ func TestConvert(t *testing.T) {
 		{"a variable of a lambda", `func f() error { var x int; defer (() => see(x))(); x, err := v(); if| err != nil { return err }; return nil }`, same},
 
 		// The blocks of match.
+		{"in the body of go for", `func f(ns []int) ([]int, error) { return go for _, n := range ns { x, err := v(n); if| err != nil { return 0, err }; return x } }`,
+			`func f(ns []int) ([]int, error) { return go for _, n := range ns { x := v(n)?; return x } }`},
+		{"in the body of go for, without a value", `func f(ns []int) ([]int, error) { return go for _, n := range ns { x, err := v(n); if| err != nil { return fmt.Errorf("n %d: %w", n, err) }; return x } }`,
+			`func f(ns []int) ([]int, error) { return go for _, n := range ns { x := v(n)? $"n {n}"; return x } }`},
+		{"in the body of go for that has no value", `func f(ns []int) error { go for _, n := range ns { if| err := e(); err != nil { return err }; see(n) }?; return nil }`,
+			`func f(ns []int) error { go for _, n := range ns { e()?; see(n) }?; return nil }`},
+		{"in the body of go for, with another value", `func f(ns []int) ([]int, error) { return go for _, n := range ns { x, err := v(n); if| err != nil { return 1, err }; return x } }`, same},
+		{"in the body of go for, with the only value", `func f(ns []int) ([]int, error) { return go for _, n := range ns { x, err := v(n); if| err != nil { return 0, err }; see(x); return e() } }`, same},
+		{"in the body of go for, with what gives the type", `func f(ns []int) ([]float64, error) { return go for _, n := range ns { x, err := v(n); if| err != nil { return 0.0, err }; see(x); return 1 } }`, same},
+		{"in the body of go for in another function", `func f(ns []int) []func() error { return go for _, n := range ns { () => { x, err := v(n); if| err != nil { return err }; see(x); return nil } } }`, same},
 		{"in a match", `func f(n int) error { match n { 1 => { err := e(); if| err != nil { return err }; see() }, _ => {} }; return nil }`,
 			`func f(n int) error { match n { 1 => { e()?; see() }, _ => {} }; return nil }`},
 		{"in a match with a value", `func f(n int) error { return match n { 1 => { err := e(); if| err != nil { return err }; return nil }, _ => nil } }`, same},

@@ -1,0 +1,34 @@
+# goty fmt formats a go for as a loop, and keeps a body of one line in its line.
+goty fmt ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func f(ids   []int)   ([]int,error) {
+	a  :=  go( 8 )for   _ ,id:=range  ids{get( id )}?
+	b := go   for i,id   := range ids { // all
+	x:=get(id)?;return x+i
+	}? "b"
+	go for   range ids {}
+	go(len(a)+1)   for _ := range   b { println() }
+	return go for _, id := range ids {
+	get(id) },nil
+}
+-- after/m.gty --
+package m
+
+func f(ids []int) ([]int, error) {
+	a := go(8) for _, id := range ids { get(id) }?
+	b := go for i, id := range ids { // all
+		x := get(id)?
+		return x + i
+	}? "b"
+	go for range ids {}
+	go(len(a) + 1) for _ := range b { println() }
+	return go for _, id := range ids {
+		get(id)
+	}, nil
+}

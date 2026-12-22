@@ -1,0 +1,34 @@
+# An assert in the body of a go for says that the test fails, and ends that element.
+goty test .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m_test.gty --
+package m
+
+import (
+	"slices"
+	"testing"
+)
+
+func double(n int) int { return n * 2 }
+
+func TestAll(t *testing.T) {
+	list := []int{1, 2, 3}
+	doubles := go for _, n := range list {
+		d := double(n)
+		assert d != 4, "of two"
+		return d
+	}
+	assert slices.Equal(doubles, []int{2, 0, 6})
+	assert len(go for _, n := range list { double(n) }) == 3
+	assert (go for _, n := range list { double(n) })[1] == 5
+}
+-- match/stdout --
+^--- FAIL: TestAll \(
+^    m_test\.gty:14: of two: assert d != 4$
+^        d = 4$
+^    m_test\.gty:19: assert \(go for _, n := range list \{ double\(n\) \}\)\[1\] == 5$
+^        \(go for _, n := range list \{ double\(n\) \}\)\[1\] = 4$

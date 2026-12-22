@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"bytes"
 	"cmp"
 	"go/constant"
 	"go/token"
@@ -62,6 +63,7 @@ type goFor struct {
 	x    ast.Expr         // the body, if it is only an expression, or a return statement that has one
 	name string           // of the variable for the values; empty if nothing uses them
 	id   *ast.Ident       // the one in the source that declares that variable, or nil
+	from token.Pos        // where the body begins, after its brace
 	// The variable for the errors of the elements, or for the first one if they run one after
 	// the other. It is empty if there are none.
 	errs string
@@ -70,7 +72,10 @@ type goFor struct {
 // newGoFor returns what there is to know of e.
 func (l *lowerer) newGoFor(e *ast.GoForExpr) *goFor {
 	info := l.needTypes()
-	g := &goFor{GoFor: info.GoFors[e], loop: e}
+	g := &goFor{GoFor: info.GoFors[e], loop: e, from: e.Lbrace}
+	if !l.lacks(e.Lbrace, '{') {
+		g.from++
+	}
 	g.sig, _ = info.TypeOf(e.Body).(*types.Signature)
 	if g.GoFor == nil || g.sig == nil {
 		l.fail(e)
@@ -295,8 +300,8 @@ func (l *lowerer) allAtOnce(g *goFor) {
 	limit, x := l.headerOf(e, gathers && kind != growing)
 	if limit != nil && info.Types[e.Limit].Value == nil { // it can be less than 1
 		off, end := l.offset(e.Limit.Pos()), l.offset(e.Limit.End())
-		if l.isSince("go1.21") {
-			limit = slices.Concat(gen(l.builtin("max", at)+"(", off), limit, gen(", 1)", end))
+		if l.isSince("go1.21") && l.lookup("max", at) == types.Universe.Lookup("max") { // a likely name for the limit
+			limit = slices.Concat(gen("max(", off), limit, gen(", 1)", end))
 		} else {
 			limit = l.define(e.Limit, limit)
 			name := l.text(limit)
@@ -380,9 +385,18 @@ func (l *lowerer) allAtOnce(g *goFor) {
 		l.copy(e.For, e.X.Pos())
 	}
 	l.add(x)
-	l.copy(e.X.End(), e.Lbrace+1)
-	at = e.Lbrace + 1
+	l.copy(e.X.End(), g.from)
+	at = g.from
 	l.gen(" ", at)
+	if l.mode == Plain { // a comment in the line of the brace is of the loop
+		text := l.Src[l.offset(at):]
+		line, _, isLine := bytes.Cut(text, []byte("\n"))
+		if comment := bytes.TrimLeft(line, " \t"); isLine && bytes.HasPrefix(comment, []byte("//")) {
+			g.from += token.Pos(len(line))
+			l.copy(g.from-token.Pos(len(comment)), g.from)
+			l.gen("\n", g.from)
+		}
+	}
 	if slots != "" {
 		l.gen(slots+" <- struct{}{}; ", at)
 	}
@@ -595,12 +609,12 @@ func (l *lowerer) element(g *goFor, to elementPlace) (err string) {
 		done := false
 		l.inFunction(&function{sig: types.NewSignatureType(nil, nil, nil, nil, nil, false)}, nil, func() {
 			if s := e.Body.Body; s != nil {
-				l.markAt(e.Lbrace + 1)
-				l.comments(e.Lbrace+1, s.List[0].Pos())
+				l.markAt(g.from)
+				l.comments(g.from, s.List[0].Pos())
 				l.markAt(s.List[0].Pos())
 				l.comments(s.List[0].Pos()+token.Pos(len("return")), x.Pos())
 			} else {
-				l.comments(e.Lbrace+1, x.Pos())
+				l.comments(g.from, x.Pos())
 				l.markAt(x.Pos())
 			}
 			if names = places(l.valuesOfExpr(x)); len(names) == 1 && to.lock == "" {
@@ -735,10 +749,7 @@ func (l *lowerer) elementBody(g *goFor) {
 	if !end.IsValid() {
 		end = e.End()
 	}
-	from := e.Lbrace
-	if !l.lacks(from, '{') {
-		from++
-	}
+	from := g.from
 	c := l.capture(func() {
 		l.gen(" ", from)
 		if b := body.Body; b != nil {
@@ -907,12 +918,22 @@ func (l *lowerer) oneAfterOther(g *goFor) {
 		g.errs = l.newName()
 		l.gen("var "+g.errs+" "+l.builtin("error", at)+"; ", at)
 	}
-	l.copy(e.For, e.X.Pos())
-	l.add(x)
-	from := e.X.End()
-	if l.lacks(e.Lbrace, '{') {
+	switch from := e.X.End(); {
+	case !e.Range.IsValid(): // somebody is writing it
+		l.copy(e.For, e.For+token.Pos(len("for")))
+		l.gen(" ", from)
+		if e.Tok == token.DEFINE {
+			l.copy(e.Key.Pos(), e.TokPos)
+			l.gen(":= ", from)
+		}
+		l.gen("range nil { ", from)
+	case l.lacks(e.Lbrace, '{'):
+		l.copy(e.For, e.X.Pos())
+		l.add(x)
 		l.gen(" { ", from)
-	} else {
+	default:
+		l.copy(e.For, e.X.Pos())
+		l.add(x)
 		l.copy(from, e.Lbrace)
 		l.gen("{ ", e.Lbrace)
 	}

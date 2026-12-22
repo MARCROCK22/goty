@@ -420,6 +420,49 @@ func main() {
 	}
 }
 
+// TestDebugGoFor steps through a loop for all the elements at the same time, whose lines are those
+// of the source, and through the body for one of them, where its variables are.
+func TestDebugGoFor(t *testing.T) {
+	out := debug(t, "break main.load", "continue", "next 3", "print doubles", "clear 1", "break main.gty:16", "continue", "next 2", "print i", "print n", "print m", "stack")(`package main
+
+import "errors"
+
+func get(n int) (int, error) {
+	if n < 0 {
+		return 0, errors.New("bad")
+	}
+	return n * 2, nil
+}
+
+func load(list []int) ([]int, error) {
+	doubles := go(1) for i, n := range list {
+		m := get(n)?
+		m++
+		if i > 0 {
+			return m + i
+		}
+		println(m)
+		return m
+	}?
+	return doubles, nil
+}
+
+func main() {
+	load([]int{1})
+	load([]int{4, 5})
+}
+`)
+	checkSteps(t, out, "load", "12 13 21 22")
+	checkSteps(t, out, `load\.func1\.\d+`, "16 19 20")
+	for _, want := range []string{
+		`(?m)^\[\]int len: 1, cap: 1, \[3\]$`, `(?m)^0\n(.*\n)?4\n(.*\n)?9$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("no %s in the output:\n%s", want, out)
+		}
+	}
+}
+
 // TestDebugAssert steps through a test: each assert is a line, or the lines of its
 // condition.
 func TestDebugAssert(t *testing.T) {

@@ -1,0 +1,97 @@
+# The body of a go for is a block of the profile, also if it is an expression, outside functions and
+# in another one. What a ? of an element does with its error is one too.
+goty test -race -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import "errors"
+
+var squares = go for i := range 4 { i * i }
+
+var words = go for _, w := range []string{"a", ""} {
+	if w == "" {
+		return "empty"
+	}
+	return w
+}
+
+func get(n int) (int, error) {
+	if n < 0 { return 0, errors.New("get") }
+	return n, nil
+}
+
+func Run(list []int) (int, error) {
+	a := go(2) for _, n := range list {
+		m := get(n)? $"n: {n}"
+		if m == 2 {
+			return 20
+		}
+		return m
+	}?
+	go for _, n := range list { get(n) }?
+	go for range list[:0] { never() }
+	go for i, n := range list {
+		match n {
+			1 => one(i)
+			_ => {
+				if n > 5 { return }
+				one(n)
+			}
+		}
+	}
+	rows := go for _, n := range list { go for _, m := range list { n * m } }
+	return a[0] + a[1] + rows[1][1], nil
+}
+
+func one(int) {}
+
+func never() { println("never") }
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	n, err := Run([]int{1, 2})
+	assert err == nil && n == 25
+	assert squares[3] == 9 && words[1] == "empty"
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: .*% of statements$
+-- after/c.out --
+mode: atomic
+example.com/m/m.gty:5.37,5.42 1 4
+example.com/m/m.gty:8.2,8.13 1 2
+example.com/m/m.gty:9.3,10.1 1 1
+example.com/m/m.gty:11.2,11.10 1 1
+example.com/m/m.gty:15.2,15.11 1 4
+example.com/m/m.gty:15.13,15.42 1 0
+example.com/m/m.gty:16.2,16.15 1 4
+example.com/m/m.gty:20.2,20.36 1 1
+example.com/m/m.gty:21.3,21.14 1 2
+example.com/m/m.gty:21.14,21.25 1 0
+example.com/m/m.gty:22.3,22.13 1 2
+example.com/m/m.gty:23.4,24.1 1 1
+example.com/m/m.gty:25.3,25.11 1 1
+example.com/m/m.gty:26.3,26.4 1 0
+example.com/m/m.gty:27.2,27.28 1 1
+example.com/m/m.gty:27.30,27.36 1 2
+example.com/m/m.gty:27.38,27.39 1 0
+example.com/m/m.gty:28.2,28.24 1 1
+example.com/m/m.gty:28.26,28.33 1 0
+example.com/m/m.gty:29.2,29.28 1 1
+example.com/m/m.gty:30.3,30.11 1 2
+example.com/m/m.gty:31.9,31.15 1 1
+example.com/m/m.gty:33.5,33.14 1 1
+example.com/m/m.gty:33.16,33.24 1 0
+example.com/m/m.gty:34.5,34.11 1 1
+example.com/m/m.gty:38.2,38.36 1 1
+example.com/m/m.gty:38.38,38.64 1 2
+example.com/m/m.gty:38.66,38.71 1 4
+example.com/m/m.gty:39.2,39.38 1 1
+example.com/m/m.gty:42.16,42.16 0 2
+example.com/m/m.gty:44.16,44.34 1 0

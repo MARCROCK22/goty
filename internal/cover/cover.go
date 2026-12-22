@@ -465,11 +465,24 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 	// goty: a lambda is a function literal. If its body is an expression, that
 	// is a block.
 	case *ast.LambdaExpr:
+		if n.IsBody() { // see GoForExpr
+			return f
+		}
 		if f.fn.counterVar == "" {
 			return f.visitExpr(n, "func", n.Body)
 		}
 		if n.X != nil {
 			f.addCounters(n.Arrow+2, n.X.Pos(), n.X.End(), []ast.Stmt{&ast.ExprStmt{X: n.X}}, false)
+		}
+
+	// goty: the body of a loop for all the elements at the same time is a block, as that of
+	// another loop. If it is an expression, it is one with a statement.
+	case *ast.GoForExpr:
+		if f.fn.counterVar == "" {
+			return f.visitExpr(n, "go for", nil)
+		}
+		if x := n.Body.X; x != nil {
+			f.addCounters(x.Pos(), x.Pos(), x.End(), []ast.Stmt{&ast.ExprStmt{X: x}}, false)
 		}
 
 	// goty: the message of a variant of an enum of errors is a block, that of its method Error.
@@ -1028,6 +1041,18 @@ func (f *funcLitFinder) Visit(node ast.Node) (w ast.Visitor) {
 		// goty: the block of a branch of an if expression is like the body of a
 		// function literal.
 		*f = funcLitFinder(n.Lbrace)
+		return nil
+	case *ast.GoForExpr:
+		// goty: and so is that of a loop for all the elements at the same time.
+		if n.Limit != nil {
+			ast.Walk(f, n.Limit)
+		}
+		if !f.found() {
+			ast.Walk(f, n.X)
+		}
+		if !f.found() {
+			*f = funcLitFinder(n.Lbrace)
+		}
 		return nil
 	case *ast.MatchExpr:
 		// goty: the blocks of a match are in its braces.

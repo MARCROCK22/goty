@@ -596,6 +596,9 @@ func (l *lowerer) closure(e ast.Expr) code {
 				giveBack(e, l.goExpr(e))
 			}
 		case *ast.GoForExpr:
+			if savedClosures {
+				l.markAt(e.Pos())
+			}
 			if len(l.valuesOfExpr(e)) == 0 {
 				l.goForStmt(e, nil)
 			} else {
@@ -831,7 +834,7 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 	var visit func(n ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.ParenExpr:
+		case *ast.FuncLit, *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.StringExpr, *ast.CoalesceExpr, *ast.GoForExpr, *ast.ParenExpr:
 			return false
 		case *ast.IsExpr:
 			ast.Inspect(n.X, visit)

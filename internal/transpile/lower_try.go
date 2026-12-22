@@ -218,7 +218,7 @@ func (l *lowerer) mentionsErr(n ast.Node) bool {
 		ast.Inspect(n, func(n ast.Node) bool {
 			if t, ok := n.(*ast.TryExpr); ok && t.Context != nil {
 				ast.Inspect(t.Context, func(n ast.Node) bool {
-					if x, ok := n.(*ast.LambdaExpr); ok {
+					if x, ok := n.(*ast.LambdaExpr); ok && !x.IsBody() {
 						for _, f := range x.Params.List {
 							for _, name := range f.Names {
 								if obj := l.types.Info.Defs[name]; obj != nil && name.Name == "err" {

@@ -161,6 +161,15 @@ func sameTime(paths []string) (*server, error) {
 		println("c"))
 }
 
+func allAtOnce(paths []string, most int) ([]*server, error) {
+	servers := go(most) for i, path := range paths {
+		if path == "" { continue } // none
+		return opened(path)? $"number {i}"
+	}? "all"
+	go for _, s := range servers { s.stop() }
+	return go for path := range slices.Values(paths) { opened(path) } // again
+}
+
 func closing(paths []string, used []string) error {
 	for _, path := range paths {
 		use f := opened(path)? $"no {path}"

@@ -1,0 +1,56 @@
+# What cannot be in go for: the values of its elements.
+goty build .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+func one(n int) int           { return n }
+func fail(n int) (int, error) { return 0, nil }
+func two() (int, int)         { return 1, 2 }
+
+type fault struct{}
+
+func (*fault) Error() string { return "" }
+
+func f(xs []int) {
+	a := go for _, x := range xs { fail(x) }
+	b := go for _, x := range xs { if x > 1 { return x } }
+	c := go for _, x := range xs {
+		if x > 1 {
+			return "a"
+		}
+		return x
+	}
+	d := go for range xs { two() }
+	e, err := go for _, x := range xs {
+		if x > 1 {
+			return &fault{}
+		}
+		return x
+	}
+	g := go for _, x := range xs {
+		one(x)
+		x
+	}
+	h := go for _, x := range xs {
+		if x > 1 {
+			continue
+		}
+		return x
+	}
+	_, _, _, _, _, _, _, _ = a, b, c, d, e, err, g, h
+}
+-- want/stderr --
+# example.com/m
+./m.gty:12:7: assignment mismatch: 1 variable but go for _, x := range xs {…} gives 2 values
+./m.gty:13:55: missing return
+./m.gty:18:10: the body of go for returns values of different types: untyped string and int
+./m.gty:20:25: each element of go for has one value, or one and an error, and not 2
+./m.gty:23:11: &fault{} (value of type *fault) is an error, and others give a value of type int: return it after a value, or convert it to error
+./m.gty:27:7: go for _, x := range xs {…} (no value) used as value
+./m.gty:29:3: x (variable of type int) is not used
+./m.gty:33:4: the element has no value here, and others have one: return it

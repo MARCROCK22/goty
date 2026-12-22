@@ -570,7 +570,11 @@ func (p *parser) startsGoFor() bool {
 	if l.next(); l.tok == token.FOR {
 		return p.line(l.pos) == p.line(p.pos)
 	}
-	return l.tok == token.LPAREN && l.group() && l.tok == token.FOR
+	if l.tok != token.LPAREN {
+		return false
+	}
+	// A "for" in the parentheses is that of one whose limit somebody is writing.
+	return (l.groupUntil(func() bool { return l.tok == token.FOR }) || p.line(l.pos) == p.line(p.pos)) && l.tok == token.FOR
 }
 
 // line returns the line of pos in the file.
@@ -606,8 +610,13 @@ func (p *parser) parseGoFor() ast.Expr {
 		}
 		if p.tok != token.RPAREN {
 			p.errorExpected(p.pos, "')' after the limit of go for")
-			for p.tok != token.RPAREN && p.tok != token.FOR && p.tok != token.EOF {
-				p.next()
+			for open := 0; (p.tok != token.RPAREN || open > 0) && p.tok != token.FOR && p.tok != token.EOF; p.next() {
+				switch p.tok {
+				case token.LPAREN:
+					open++
+				case token.RPAREN:
+					open--
+				}
 			}
 		}
 		x.Rparen = p.pos
@@ -619,11 +628,13 @@ func (p *parser) parseGoFor() ast.Expr {
 
 	p.exprLev = -1 // the brace after the range is not that of a composite literal
 	isRange := p.parseRange(x)
+	if !isRange {
+		x.X = &ast.BadExpr{From: p.pos, To: p.pos}
+	}
 	p.exprLev = 0
 	if p.tok != token.LBRACE {
-		end := x.For + token.Pos(len("for"))
+		end := x.X.End()
 		if isRange {
-			end = x.X.End()
 			p.errorExpected(p.pos, "'{' after the range of go for")
 		}
 		x.Lbrace, x.Body.X = end, &ast.BadExpr{From: end, To: end}
@@ -636,9 +647,6 @@ func (p *parser) parseGoFor() ast.Expr {
 			}
 		}
 	}
-	if !isRange {
-		return &ast.BadExpr{From: x.Go, To: x.End()}
-	}
 	return x
 }
 
@@ -647,7 +655,7 @@ func (p *parser) parseGoFor() ast.Expr {
 func (p *parser) parseRange(x *ast.GoForExpr) bool {
 	onlyRange := func() bool {
 		p.error(x.For, "go for is only for a loop with range: go for i, x := range list { … }")
-		for p.tok != token.LBRACE && p.tok != token.RBRACE && p.tok != token.EOF && !p.atDecl() {
+		for p.tok != token.LBRACE && p.tok != token.RBRACE && p.tok != token.EOF && !(p.tok == token.SEMICOLON && p.lit == "\n") && !p.atDecl() {
 			p.next()
 		}
 		return false
@@ -663,6 +671,12 @@ func (p *parser) parseRange(x *ast.GoForExpr) bool {
 	}
 	s, isRange := p.parseSimpleStmt(rangeOk)
 	if !isRange {
+		if s, ok := s.(*ast.AssignStmt); ok && s.Tok == token.DEFINE && len(s.Lhs) <= 2 { // the body can have them
+			x.TokPos, x.Tok, x.Key = s.TokPos, s.Tok, s.Lhs[0]
+			if len(s.Lhs) == 2 {
+				x.Value = s.Lhs[1]
+			}
+		}
 		if s, ok := s.(*ast.ExprStmt); ok {
 			if in, ok := s.X.(*ast.InExpr); ok && p.tok == token.LBRACE {
 				p.error(in.In, "expected range clause (to loop over values, use go for _, x := range)")
