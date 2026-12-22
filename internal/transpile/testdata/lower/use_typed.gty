@@ -466,3 +466,22 @@ func empties(n int, c chan int) string {
 	select { case <-c: use f := (&Lock{3});;; default: }
 	return ""
 }
+
+// The values of a call go in variables to return them, also if its arguments need statements before.
+func callWithTry(names []string, f *File) (int, error) {
+	for i, name := range names {
+		use g := open(name)?
+		switch i {
+		case 0:
+			return add(two()?)
+		case 1:
+			return (add(if g.Size() > two()? { 1 } else { 2 }))
+		case 2:
+			return f?.add(two()?)
+		}
+	}
+	return 0, nil
+}
+
+func add(n int) (int, error)             { return n + 1, nil }
+func (f *File) add(n int) (int, error) { return n + 2, nil }

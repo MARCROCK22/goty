@@ -134,3 +134,5 @@
   the one that the function has with that name.
 - In the editor, a condition with an error after `is` and an `else` no longer leaves the rest of the
   file without help, and the name in `ok := v is ...`, or the value after it, has its information.
+- `return f(g()?)`, with an `f` that has several results, did not compile in the block of a loop that has
+  a `use`.

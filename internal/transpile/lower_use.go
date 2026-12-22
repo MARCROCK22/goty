@@ -934,7 +934,10 @@ func (l *lowerer) useReturn(s *ast.ReturnStmt) {
 	l.comments(s.Return+token.Pos(len("return")), first.Pos())
 	if len(s.Results) == 1 && len(types) > 1 {
 		c := l.operands(first.Pos(), s.End(), s.Results)
-		if l.hoists[first] || head == "return " { // they are in variables already
+		// They are in variables already, unless it is a call and only its arguments need statements.
+		x, isCall := ast.Unparen(first).(*ast.CallExpr)
+		inVars := l.hoists[first] && !(isCall && l.chainOf(x) == nil)
+		if inVars || head == "return " {
 			l.gen(head, s.Pos())
 			l.add(c)
 			return
