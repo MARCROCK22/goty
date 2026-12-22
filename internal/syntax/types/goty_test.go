@@ -541,3 +541,36 @@ func TestAliasInItsTypeParams(t *testing.T) {
 		}
 	}
 }
+
+// TestConstantOfInvalidType tests a constant too large that takes a type declared with one that
+// is not valid: go/types panics.
+func TestConstantOfInvalidType(t *testing.T) {
+	for _, code := range []string{
+		`var p P = 1 << 600`,
+		`const p P = 1 << 600`,
+		`var p = []P{1 << 600}`,
+		`var p = P(1 << 600)`,
+		`func f() P { return 1 << 600 }`,
+		`func f(p P) { p = 1 << 600; f(1 << 600); f(p: 1 << 600) }`,
+		`func f(p P) { switch p { case 1 << 600: } }`,
+		`func f(p P) { match p { 1 << 600 => f(p), _ => {} } }`,
+		`func f(p P) { match (p, 1) { (1 << 600, 1) => f(p), _ => {} } }`,
+		`func f(p P) { match []P{p} { [1 << 600] => f(p), _ => {} } }`,
+		`func f(p P, c bool) { p = if c { 1 << 600 } else { p } }`,
+		`func f(p P) bool { return p in []P{1 << 600} || p is 1 << 600 }`,
+		`func f(p P = 1 << 600) {}`,
+		`type s struct { p P = 1 << 600 }; var v = s{}`,
+		`enum E { A(p P) }; var v = E.A(1 << 600)`,
+	} {
+		_, errs := checkGotySrc(t, "package p\n//line f:1:1\n"+code+"\ntype P undefined\n")
+		if len(errs) == 0 || errs[0] != "2:8: undefined: undefined" {
+			t.Errorf("%s: got %s", code, strings.Join(errs, "; "))
+			continue
+		}
+		for _, err := range errs[1:] {
+			if !strings.HasSuffix(err, ": constant shift overflow") {
+				t.Errorf("%s: got %s", code, err)
+			}
+		}
+	}
+}

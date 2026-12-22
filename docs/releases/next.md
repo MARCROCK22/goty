@@ -31,3 +31,8 @@ There is a new keyword, and a query needs a format for its values: see
 
 - With an error of syntax in a file, goty could show another one of its package before it, such as
   an import that is not used.
+- goty stopped with a panic at a constant too large, as in `var p P = 1 << 600`, if its type is
+  declared with one that does not exist, as in `type P Q` without a `Q`. The type checker of Go has
+  the same mistake.
+- `goty fmt` needed two runs to line up the arrows of a `match` with a line break in the brackets of
+  a pattern.
