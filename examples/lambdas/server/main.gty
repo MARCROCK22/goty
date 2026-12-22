@@ -11,7 +11,8 @@ import (
 	"strconv"
 )
 
-// A Handler is an http.Handler that can return an error.
+// A Handler can return an error.
+@[implements: http.Handler]
 type Handler func(w http.ResponseWriter, r *http.Request) error
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
