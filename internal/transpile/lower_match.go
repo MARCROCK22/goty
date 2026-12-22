@@ -574,6 +574,7 @@ func (m *matcher) body(groups [][]*matchArm, head func(*matchArm)) {
 			l.gen(": ", a.arrow)
 		}
 		m.useTypes(g...)
+		m.useVariants(g[1:]...)
 		if len(g) == 1 {
 			m.bind(a)
 			m.arm(a)
@@ -726,6 +727,24 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 				}
 			}
 			l.useParts(p)
+		}
+	}
+}
+
+// useVariants writes a use of the variants of arms whose code is in the case of another
+// one, for gopls to find them there.
+func (m *matcher) useVariants(arms ...*matchArm) {
+	l := m.l
+	if l.mode != Editor || l.canonical {
+		return
+	}
+	for _, a := range arms {
+		for i, p := range a.Patterns {
+			if known := a.patterns[i]; known != nil && known.Kind == types.VariantPattern {
+				l.gen("var _ ", p.Pos())
+				m.typeCase(p, known)
+				l.gen("; ", p.End())
+			}
 		}
 	}
 }
@@ -1151,8 +1170,12 @@ func (m *matcher) chain(group []*matchArm) {
 }
 
 // shareBindings reports whether the arms of the group give the same names to
-// the data, so that their variables can be the same ones.
+// the data, so that their variables can be the same ones. In an Editor translation each
+// arm has its own, for gopls to know all their names.
 func (m *matcher) shareBindings(group []*matchArm) bool {
+	if m.l.mode == Editor {
+		return false
+	}
 	names := func(a *matchArm) string {
 		s := ""
 		for _, b := range m.bindings(a) {

@@ -60,7 +60,7 @@ func NewBuilder(src []byte) *Builder {
 func (b *Builder) Copy(start, end int) { b.copy(start, end, false) }
 
 // CopyAgain adds the source bytes [start, end), which Copy adds too, before or
-// after.
+// after. If it does not, the first time that they are added is the one that counts.
 func (b *Builder) CopyAgain(start, end int) { b.copy(start, end, true) }
 
 func (b *Builder) copy(start, end int, again bool) {
@@ -94,7 +94,34 @@ func (b *Builder) Len() int { return len(b.out) }
 
 // Result returns the translation and its map.
 func (b *Builder) Result() ([]byte, *Map) {
+	b.placeAgain()
 	return b.out, newMap(b.segs, len(b.src), len(b.out))
+}
+
+// placeAgain makes the first of the segments with some text the one that ToOut takes if
+// all of them are Again ones, as the value of a match that is only a name, which is read
+// once for each test.
+func (b *Builder) placeAgain() {
+	if !slices.ContainsFunc(b.segs, func(s Segment) bool { return s.Again }) {
+		return
+	}
+	placed := make([]bool, len(b.src))
+	place := func(s Segment) {
+		for i := range s.SrcLen {
+			placed[s.Src+i] = true
+		}
+	}
+	for _, s := range b.segs {
+		if s.Copied && !s.Again {
+			place(s)
+		}
+	}
+	for i, s := range b.segs {
+		if s.Again && !slices.Contains(placed[s.Src:s.Src+s.SrcLen], true) {
+			b.segs[i].Again = false
+			place(s)
+		}
+	}
 }
 
 func newMap(segs []Segment, srcLen, outLen int) *Map {

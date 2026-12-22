@@ -719,13 +719,17 @@ func (l *lowerer) cond(e ast.Expr) code { return l.condAfter(e, nil) }
 //	u != nil && u.Admin && u != nil && u.Active
 //
 // for u?.Admin && u?.Active. So the code does not have what before already says,
-// and it is empty if that is everything in e.
+// and it is empty if that is everything in e. An Editor translation has it, for gopls to
+// know its names, but as nil != u.
 func (l *lowerer) condAfter(e ast.Expr, before []ast.Expr) code {
 	repeated := len(before) > 0 && slices.ContainsFunc(conjuncts(e), func(e ast.Expr) bool { return l.isRepeated(e, before) })
 	if !l.hoists[e] && !repeated {
 		return l.expr(e)
 	}
 	if l.isRepeated(e, before) {
+		if x := ast.Unparen(e).(*ast.BinaryExpr); l.mode == Editor {
+			return slices.Concat(l.expr(x.Y), gen(" "+x.Op.String()+" ", l.offset(x.OpPos)), l.expr(x.X))
+		}
 		return nil
 	}
 	if c, ok := l.inlineChain(e, before); ok {
