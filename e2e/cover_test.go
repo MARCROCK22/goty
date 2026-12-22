@@ -223,7 +223,7 @@ const ifExprCoverage = `package m
 func f(n int, ok bool) (r int, err error) {
 	x := if hit(1, ok) { hit(2, n) } else { hit(3, -n) }
 	x += if x > 2 { hit(4, 1) } else if x > 1 { hit(5, 2) } else { hit(6, 3) }
-	use(hit(7, x), if ok { hit(8, 1) } else { hit(9, 2) }, if n > 2 { hit(10, 1) } else { hit(11, 2) })
+	take(hit(7, x), if ok { hit(8, 1) } else { hit(9, 2) }, if n > 2 { hit(10, 1) } else { hit(11, 2) })
 
 	// The condition and the post statement move into the body.
 	for i := 0; i < (if ok { hit(12, 2) } else { hit(13, 3) }); i += if ok { hit(14, 1) } else { hit(15, 2) } {
@@ -300,13 +300,13 @@ outer:
 	}
 
 	g := if ok { func() int { hit(61, 0); return if n > 1 { hit(62, 1) } else { hit(63, 2) } } } else { func() int { return hit(64, 3) } }
-	use(g(), g(), 0)
+	take(g(), g(), 0)
 	v := ok && (if n > 1 { hit(65, true) } else { hit(66, false) }) || (if hit(67, n) > 0 { hit(68, true) } else { hit(69, false) })
 	defer func() { r += if v { hit(70, 1) } else { hit(71, 2) } }()
 	return if n > 2 { hit(72, 1) } else { if ok { hit(73, 2) } else { hit(74, 3) } }, nil
 }
 
-func use(a, b, c int) {}
+func take(a, b, c int) {}
 
 var top, second = if hit(75, 1) > 2 { hit(76, 1) } else { hit(77, 2) }, f2(if false { hit(78, 1) } else { func() int { hit(79, 0); return if false { hit(80, 1) } else { 1 } }() })
 
@@ -347,11 +347,11 @@ func f(n int, ok bool) (r int, err error) {
 		hit(28, 0)
 	}
 	w := func(a int) (int, error) { hit(29, 0); return g(hit(30, a))? hit(31, "j"), nil }(hit(32, n+z))? hit(33, "k")
-	use(hit(34, w), (g(hit(35, n))? hit(36, "l")) + hit(37, 1), func() int { return hit(38, 1) }())
+	take(hit(34, w), (g(hit(35, n))? hit(36, "l")) + hit(37, 1), func() int { return hit(38, 1) }())
 	return g(hit(39, n))? hit(40, "m"), nil
 }
 
-func use(a, b, c int) {}
+func take(a, b, c int) {}
 `
 
 // matchCoverage is like ifExprCoverage, with match expressions: each arm is a
@@ -420,7 +420,7 @@ func f(n int, ok bool) (r int, err error) {
 		true => func() int { hit(33, 0); return match n { 3 => hit(34, 1), _ => hit(35, 2) } }
 		false => func() int { return hit(36, 3) }
 	}
-	use(g(), g(), match x { 1 => if ok { hit(37, 1) } else { hit(38, 2) }, 2 => hit(39, 2), _ => hit(40, 0) })
+	take(g(), g(), match x { 1 => if ok { hit(37, 1) } else { hit(38, 2) }, 2 => hit(39, 2), _ => hit(40, 0) })
 	if (match l { Level.Low => hit(41, true), _ => hit(42, false) }) {
 		hit(43, 0)
 	} else if n > 4 {
@@ -438,7 +438,7 @@ func f(n int, ok bool) (r int, err error) {
 	}, nil
 }
 
-func use(a, b, c int) {}
+func take(a, b, c int) {}
 
 func panicking(n int) {}
 
@@ -491,9 +491,9 @@ func f(n int, ok bool) (r int, err error) {
 	return match l { Level.Low => { if ok { return hit(36, 1) }; return hit(37, 2) }, _ => { return hit(38, y) } }, nil
 }
 
-var top = match use() { 1 => { hit(39, 0); return 1 }, _ => { return hit(40, 2) } }
+var top = match take() { 1 => { hit(39, 0); return 1 }, _ => { return hit(40, 2) } }
 
-func use() int { return 1 }
+func take() int { return 1 }
 
 type none struct{}
 
@@ -541,7 +541,7 @@ func f(n int, ok bool) (int, error) {
 		}
 		return hit(11, 2)
 	})
-	do(() => { hit(12, 0) }); do(() => use(hit(13, len(ys))))
+	do(() => { hit(12, 0) }); do(() => take(hit(13, len(ys))))
 	do(() => {})
 	zs := each(ys, y => (z int) => hit(14, y+z)); hit(15, 0)
 	if each(xs, x => hit(16, x) > 2)[0] {
@@ -559,13 +559,13 @@ func f(n int, ok bool) (int, error) {
 	go () => {}()
 	l := if ok { Level.Low } else { Level.High }
 	h := match l { Level.Low => (x int) => hit(25, x), Level.High => x => { return hit(26, x) } }
-	do(() => match l { Level.Low => use(hit(27, 1)), Level.High => { hit(28, 0) } })
+	do(() => match l { Level.Low => take(hit(27, 1)), Level.High => { hit(28, 0) } })
 	hit(29, ops["neg"](1) + ops["abs"](n-2) + add(1, 2))
 	each(xs, _ => hit(30, 0)); if ok { return hit(31, h(r)), nil }
 	return func() int { return hit(32, 1) }() + h(hit(33, 1)), nil
 }
 
-func use(a int) {}
+func take(a int) {}
 
 func odd(n int) (int, error) {
 	if n%2 == 0 {
@@ -709,7 +709,7 @@ func Test(t *testing.T) {
 		t.Errorf("there are %d calls", calls)
 	}
 
-	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.gty:") || !strings.Contains(out, "use") {
+	if out := run("tool", "cover", "-func=c.out"); !strings.Contains(out, "m.gty:") || !strings.Contains(out, "take") {
 		t.Errorf("tool cover -func:\n%s", out)
 	}
 	run("tool", "cover", "-html=c.out", "-o", "c.html")
