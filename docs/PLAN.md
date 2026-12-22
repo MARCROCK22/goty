@@ -1174,3 +1174,14 @@ type recorder struct { ... }
   on the way: a match on several values could use a variable in an arm where its Go did not
   declare it, and one whose last arm has a guard, after others that have all the values, could be
   Go without a `return` at its end.
+- 2026-12-22: enums of errors (milestone 40). Each variant needs its message, and the package
+  cannot declare `Error` nor `Unwrap` for the enum. It is always an interface in Go, also if no
+  variant has data. Several `{x:w}` in a message give `Unwrap() []error`, without those that are
+  nil, as the error of `fmt.Errorf`, since `errors.As` panics with one. The variants of an enum
+  with data that has its method `Error` by hand can be in the match on an error too. A pattern
+  such as `StoreError.NotFound("user", _)` looks at the data of the first error with that variant,
+  and not at those that it has inside, because `errors.As` gives only one. In the editor, gopls
+  warns of the types whose values and pointers are both errors if the package uses neither, and
+  goty-lsp leaves out that warning for the variants. A bug of v0.7.0 came up on the way: `nil` or
+  a constant in the pattern of an `is` in an `assert` counted as a variable, and the translation
+  could fail with "nil has another meaning here".
