@@ -3,7 +3,8 @@ package types
 import (
 	"slices"
 	"strconv"
-	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
@@ -218,11 +219,12 @@ func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 
 // fieldsUsage returns an example of the fields of a pattern for s.
 func fieldsUsage(s *Struct) string {
-	if len(s.fields) == 0 || s.fields[0].name == "_" {
+	if len(s.fields) == 0 || s.fields[0].name == "_" || s.fields[0].name == "" { // the last one, after an error
 		return "Name: name"
 	}
 	name := s.fields[0].name
-	return name + ": " + strings.ToLower(name[:1]) + name[1:]
+	first, n := utf8.DecodeRuneInString(name)
+	return name + ": " + string(unicode.ToLower(first)) + name[n:]
 }
 
 // structType checks the type of p, a pattern for x, a struct. It returns that of the value
