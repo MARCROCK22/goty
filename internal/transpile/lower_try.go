@@ -250,15 +250,21 @@ func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
 }
 
 // notTry returns the code for e in an Editor translation, if it is not valid:
-// the call alone.
+// the call alone. If it is a type, which can be before the brace of a statement, as in
+// for []T? { ... }, it is in parentheses: see endsInType.
 func (l *lowerer) notTry(e *ast.TryExpr) code {
+	l.notTries[e] = true
 	if e.Context != nil {
 		c := l.expr(e.Context)
 		l.gen("_ = ", e.Context.Pos())
 		l.add(c)
 		l.gen("; ", e.Context.End())
 	}
-	return l.expr(e.X)
+	c := l.expr(e.X)
+	if endsInType(e.X) {
+		c = l.notType(e.X, c)
+	}
+	return c
 }
 
 // mentionsErr reports whether the name err is in n, other than as that of a field or a method,

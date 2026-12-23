@@ -89,6 +89,7 @@ type lowerer struct {
 	several   map[ast.Expr]bool           // calls with a "?", and go (...), that can have several values
 	opened    map[ast.Expr]bool           // operands with a "?." whose if statements are written: see chain
 	points    map[*ast.TryExpr]code       // what is before each "?." in them
+	notTries  map[*ast.TryExpr]bool       // those with an error, whose code is that of their operand: see notTry
 	given     map[ast.Expr]types.Type     // of the expressions that are not in the source: see changesType
 	gotos     map[*ast.BranchStmt]string  // goto statements whose label has another name
 	starts    map[*ast.LabeledStmt]string // the names for those labels
@@ -193,6 +194,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		several:   make(map[ast.Expr]bool),
 		opened:    make(map[ast.Expr]bool),
 		points:    make(map[*ast.TryExpr]code),
+		notTries:  make(map[*ast.TryExpr]bool),
 		given:     make(map[ast.Expr]types.Type),
 		gotos:     make(map[*ast.BranchStmt]string),
 		oldLabels: make(map[*ast.BranchStmt][]*ast.Ident),

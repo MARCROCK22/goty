@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nimport A\"\"\nenum S[A A]{A0(A A),A0(A0,A0 A),A00}\nenum A{A0,A0}\nfunc A(s S[int],A0 func() (A0000000)) (A000000000000) {A00% match A{ S?=>\"\" }}")

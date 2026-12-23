@@ -220,11 +220,9 @@ func (n *typeNamer) visit(t types.Type) {
 		}
 		n.object(types.Universe.Lookup(t.Name()))
 	case *types.Named:
-		n.object(t.Obj())
-		n.list(t.TypeArgs())
+		n.named(t)
 	case *types.Alias:
-		n.object(t.Obj())
-		n.list(t.TypeArgs())
+		n.named(t)
 	case *types.TypeParam:
 		if !slices.Contains(n.params, t) {
 			n.params = append(n.params, t)
@@ -270,6 +268,21 @@ func (n *typeNamer) visit(t types.Type) {
 	default:
 		n.problem = "unexpected " + fmt.Sprintf("%T", t)
 	}
+}
+
+// named looks at a type with a name. A generic one without its type arguments is not a type,
+// and the type checker has reported it: `match Opt { ... }`, with an enum Opt[T any].
+func (n *typeNamer) named(t interface {
+	Obj() *types.TypeName
+	TypeParams() *types.TypeParamList
+	TypeArgs() *types.TypeList
+}) {
+	if t.TypeParams().Len() > 0 && t.TypeArgs().Len() == 0 {
+		n.problem = invalidType
+		return
+	}
+	n.object(t.Obj())
+	n.list(t.TypeArgs())
 }
 
 func (n *typeNamer) list(l *types.TypeList) {

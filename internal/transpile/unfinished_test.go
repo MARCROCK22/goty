@@ -574,6 +574,49 @@ func TestInvalidShared(t *testing.T) {
 	}
 }
 
+// TestInvalidValues checks that the translation for the editor is Go where what should be a value is
+// something else, as a type that somebody is going to use: `match Option` before the `.Some(1)`.
+func TestInvalidValues(t *testing.T) {
+	for _, value := range []string{
+		"Option", "Box", "Pair", "Alias", "id", "Option.Some", "Option.None", "E", "E.B", "P", "fmt", "fmt.Println", "nope", "nope.X", "int", "[]Box", "[]Option", "map[string]Box",
+		"nil", "len", "none()", "two()", "(Box)", "*Box", "&Box", "Box{}", "Box{V: 1}", "Pair[int]", "Pair[int]{}", "[]Box{}", "func() Box { return Box{} }", "func(b Box) {}", "func() (o Option) { return }()", "struct{ B Box }{}",
+	} {
+		for _, code := range []string{
+			"_ = match %s { _ => 1 }", "match %s { x => { n = x } }", "x := match n { 1 => %s, _ => %s }; _ = x", "n = match n { 1 => %s, _ => 2 }", "n = 1 + match n { 1 => 1, y if y == %s => 2, _ => 3 }",
+			"a, b := match %s { _ => 1 }, %s; _, _ = a, b", "match (%s, n) { (x, 1) => { n = x }, _ => {} }", "x := match (n, %s) { (1, y) => y, (_, z) => z }; _ = x", "return match %s { _ => %s }",
+			"x := if n > 0 { %s } else { %s }; _ = x", "return if n > 0 { %s } else { 1 }", "x := if n > 0 { %s } else if n < 0 { 2 } else { %s }; g(x)", "g(if n > 0 { 1 } else { %s })", "g(1 + if n > 0 { 1 } else { %s }, match %s { _ => n })",
+			"if %s is (x int) { n = x }", "if %s is x { n = x }", "if %s is P{A: x} { n = x }", "if %s is Option.Some(x) { n = x }", "if %s is [x, ...y] { n = x }", "ok := %s is int; _ = ok", "if n is %s { n = 1 }", "for %s is Option.None && n > 1 { n = 2 }",
+			"x := %s ?? 1; _ = x", "x := q ?? %s; _ = x", "x := %s?.V; _ = x", "x := %s?.f(1)?.V ?? n; _ = x", "%s ??= 1", "q ??= %s", "q?.V = %s", "x := q?.f(%s); _ = x",
+			"x := %s?; _ = x", "x := h(%s)?; _ = x", "x := h(n)? %s; _ = x", "x := h(n)? (e => %s); _ = x", "return %s?", "x := g(%s, h(n)?); _ = x",
+			"x := $\"{%s}\"; _ = x", "x := $\"{%s:d} {n}\"; _ = x", "g(a: %s)", "x := (y) => %s; _ = x", "each(%s, x => x)", "var x func(int) int = y => %s; _ = x",
+			"use x := %s", "use x := %s?; _ = x", "errdefer g(%s)", "x, y := go (h(%s)?, %s); _, _ = x, y", "go for _, x := range %s { g(x) }", "go for x := range %s { h(x)? }", "x := go for y := range %s { y }; _ = x", "x := go for y := range 3 { %s }; _ = x",
+			"if n in %s { n = 1 }", "if %s in ([]int{1, n}) { n = 1 }", "ok := n in []int{1, %s}; _ = ok", "x := Q{A: %s}; _ = x", "if (Q{}) is Q{A: %s} { n = 1 }", "x := Q{}.A ?? %s; _ = x", "assert %s == n", "assert %s", "db.Query($\"a = {%s:?}\")",
+			// Where a value needs a function, with the type of what it returns.
+			"n = match n { %s? => 1, _ => 2 }", "match n { 1, %s? => { n = 1 }, _ => {} }", "n = match n { h(%s)? => 1, _ => 2 }", "match (n, 1) { (%s?, 1) => {}, _ => {} }", "n = match n { (%s ?? 1) => 1, (%s?.V) => 2, _ => 3 }",
+			"n = match n { (if n > 1 { %s } else { %s }) => 1, _ => 2 }", "n = match n { (match n { _ => %s }) => 1, _ => 2 }", "n = match n { 1 if %s? == 1 => 1, _ => 2 }", "for n > 0 && %s? == n { n = 1 }", "for ; ; n = %s? { n = 1 }",
+			"ok := n > 0 && %s? == 1 || (%s ?? n) == 2 || %s?.V == 3; _ = ok", "switch n { case %s?, h(%s)?: n = 1 }", "switch { case n > 1, %s? == 1: n = 1 }", "if n > 1 { n = 1 } else if %s? == n { n = 2 }", "x := func() int { return %s? }; _ = x", "defer g(%s?)", "go g(%s ?? 1)",
+			"if %s { n = 1 }", "if %s? { n = 1 } else if (%s) { n = 2 }", "if !%s? { n = 1 }", "for %s? { n = 1 }", "switch %s? { case 1: n = 1 }", "if x := %s?; x > n { n = x }", "for x := range %s? { n = x }", "switch x := %s?; { case x > 1: n = 1 }",
+		} {
+			code = strings.ReplaceAll(code, "%s", value)
+			src := "package p\n\nimport \"fmt\"\n\nenum Option[T any] { Some(v T), None }\n\nenum E { A, B(x int) }\n\ntype Box[T any] struct{ V T }\n\ntype Pair[A, B any] struct {\n\tX A\n\tY B\n}\n\ntype Alias[T any] = Box[T]\n\ntype P struct{ A int }\n\ntype Q struct{ A? int }\n\n" +
+				"func id[T any](x T) T { return x }\n\nfunc none() {}\n\nfunc two() (int, string) { return 1, \"\" }\n\nfunc g(a int, b int = 2) int { return a }\n\nfunc h(n int) (int, error) { return n, nil }\n\nfunc each[T any](x T, f func(T) T) {}\n\nfunc (b *Box[T]) f(n int) *Box[T] { return b }\n\n" +
+				"func f(n int, q *Box[int]) (r int, err error) {\n\t" + code + "\n\treturn\n}\n\nvar _ = fmt.Sprint\n"
+			if transpile.Parse(token.NewFileSet(), "x.gty", []byte(src)).Err != nil {
+				continue // as []Box before a block
+			}
+			res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+			if res == nil {
+				t.Errorf("%s: no translation: %v", code, err)
+				continue
+			}
+			checkMap(t, []byte(src), res, false, false)
+			if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
+				t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))
+			}
+		}
+	}
+}
+
 // TestNothingToAsk checks the translation for the editor of a condition whose pattern has every value,
 // an error: its variables have their type, and the code after it can be reached.
 func TestNothingToAsk(t *testing.T) {
