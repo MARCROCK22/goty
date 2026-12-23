@@ -1496,3 +1496,7 @@ that they take is an error until now, so no code changes its meaning.
 - 2026-12-23: an arm of `match` can have a statement that begins with an expression without braces, `n++`
   or `total += x`. In the tree it is a block without them, `Arm.Stmt`, so all that knows about blocks knows
   about it. Lambdas do not have it, as the user chose: `n => total += n` looks as if it gave a value.
+- 2026-12-23: a type alone in the patterns of `match`, as after `is`. A name in lower case is a variable unless
+  it is one of the language, so that a type that somebody declares does not change what the arms of its package
+  do; the user chose it. The error of the variable that nobody uses says how to write the type. gopls does not
+  complete the name of a new variable, so goty-lsp offers the types there itself.

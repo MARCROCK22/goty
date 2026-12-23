@@ -214,8 +214,8 @@ goty's own syntax, so far:
 	}
   ```
 
-  On a value of another interface, such as `any`, a variable with another type asks whether
-  the value has it, as a type switch does:
+  On a value of another interface, such as `any`, a type asks whether the value has it, as in a
+  type switch, alone or with a variable:
 
   ```go
 	text := match v {
@@ -223,6 +223,7 @@ goty's own syntax, so far:
 		(n int) if n < 0 => "a negative number",
 		(s string)       => s,
 		(s fmt.Stringer) => s.String(),
+		[]any, []string  => "a list",
 		_                => fmt.Sprintf("a %T", v),
 	}
   ```

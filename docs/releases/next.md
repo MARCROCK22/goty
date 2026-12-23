@@ -86,6 +86,26 @@ match level {
 
 `return`, `break` and `x := 1` still need them. In a lambda, `n => total += n` is still an error.
 
+## A type alone in the patterns of `match`
+
+As after `is`. Until now it needed a `_` before it, `(_ int)`:
+
+```go
+match v {
+	(s string)           => s,
+	int, int64           => "an integer",
+	*User                => "a user",
+	[]any                => "a list",
+	Option.Some(float64) => "some number",
+	_                    => "other",
+}
+```
+
+It is so in the data of a variant, in the elements of a slice, in the fields of a struct and with several
+values too, and in a `match` on an error: `*fs.PathError => retry()`. The name of a type of yours in lower
+case is still that of a variable, as any other name: `user` needs `(_ user)`. The error for one that is not
+used says it, and the editor writes it. The editor completes the types in all these places.
+
 ## What is fixed
 
 In the editor, all the names of a file have their information and their definition now, and renaming one
