@@ -143,7 +143,7 @@ func TestListPatterns(t *testing.T) {
 		{`i = match arr { [1, ...] => 1 }`, missing + `_`},
 		{`i = match arr { [..., 1] => 1 }`, missing + `_`},
 		{`i = match (bs, c) { ([], _) => 1, ([true, ...], true) => 2, (_, false) => 3 }`, missing + `([false, ...], true)`},
-		{`i = match a { ([]int) => 1, _ => 2 }`, `1:15: []int is a type, and a pattern for its values needs a variable or _ before it: (_ []int)`},
+		{`i = match a { ([]int) => 1, _ => 2 }`, `1:15: a type in a pattern has no parentheses: []int`},
 
 		// Patterns that others have.
 		{`i = match ss { [...] => 1, [] => 2 }`, `1:28: no value gets to this arm of match; 1:16: 	this pattern has them all`},

@@ -246,11 +246,11 @@ func (m *matcher) tuplePattern(p ast.Expr) *values {
 		m.data(t.Elts, nil, nil)
 		return nil
 	}
+	check.recordPattern(p, &Pattern{Kind: TuplePattern}) // also with errors, as a variant
 	data := m.patternsFor(t.Elts, m.tuple)
 	if slices.Contains(data, nil) {
 		return nil
 	}
-	check.recordPattern(p, &Pattern{Kind: TuplePattern})
 	return &values{expr: p, kind: TuplePattern, data: data}
 }
 
