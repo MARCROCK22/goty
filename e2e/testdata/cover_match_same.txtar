@@ -1,0 +1,46 @@
+# The profile has an arm whose patterns share their variables only once.
+goty test -coverprofile=c.out ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- cmd/cmd.gty --
+// Package cmd measures shapes.
+package cmd
+
+enum Shape { Circle(r int), Square(w int), Rect(w, h int), Empty }
+
+// Size returns the size of s.
+func Size(s Shape, path string) int {
+	n := match s {
+		Shape.Circle(r), Shape.Square(r)      => 2 * r,
+		Shape.Rect(w, _)                      => w,
+		_                                     => 0,
+	}
+	return match path {
+		$"/a/{id int}", $"/b/{id int}" if id > 1 => id + n,
+		$"/{_}"                                  => -n,
+		_                                        => n,
+	}
+}
+-- cmd/cmd_test.gty --
+package cmd
+
+import "testing"
+
+func TestSize(t *testing.T) {
+	assert Size(Shape.Square(1), "/b/2") == 4
+	assert Size(Shape.Empty, "") == 0
+}
+-- match/stdout --
+^ok  	example\.com/m/cmd	.*	coverage: 75\.0% of statements$
+-- after/c.out --
+mode: set
+example.com/m/cmd/cmd.gty:8.2,8.15 1 1
+example.com/m/cmd/cmd.gty:9.44,9.49 1 1
+example.com/m/cmd/cmd.gty:10.44,10.45 1 0
+example.com/m/cmd/cmd.gty:11.44,11.45 1 1
+example.com/m/cmd/cmd.gty:13.2,13.20 1 1
+example.com/m/cmd/cmd.gty:14.47,14.53 1 1
+example.com/m/cmd/cmd.gty:15.47,15.49 1 0
+example.com/m/cmd/cmd.gty:16.47,16.48 1 1

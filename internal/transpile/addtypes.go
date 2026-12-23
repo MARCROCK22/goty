@@ -86,10 +86,10 @@ func mayReturn(e *ast.LambdaExpr) bool {
 	return returns
 }
 
-// hasUntypedVars reports whether the pattern of a may have variables without
+// hasUntypedVars reports whether the patterns of a may have variables without
 // types.
 func hasUntypedVars(a *ast.Arm) bool {
-	return len(a.Patterns) == 1 && (mayBeVar(a.Patterns[0]) || hasUntypedData(a.Patterns[0]))
+	return slices.ContainsFunc(a.Patterns, func(p ast.Expr) bool { return mayBeVar(p) || hasUntypedData(p) })
 }
 
 func hasUntypedData(p ast.Expr) bool {
@@ -351,11 +351,14 @@ func (f *Source) missingTypes(t *Types) []addition {
 
 // missingVar returns the type of the variable id, declared without it, or "".
 func (l *lowerer) missingVar(id *ast.Ident) string {
-	obj := l.types.Info.Defs[id]
+	return l.missingTypeOf(l.types.Info.Defs[id], id.Pos())
+}
+
+func (l *lowerer) missingTypeOf(obj types.Object, pos token.Pos) string {
 	if obj == nil || obj.Type() == nil {
 		return ""
 	}
-	return l.sourceType(obj.Type(), id.Pos())
+	return l.sourceType(obj.Type(), pos)
 }
 
 // missingSignature returns the types of the parameters and the results of e, if
@@ -431,17 +434,21 @@ func (l *lowerer) missingParams(e *ast.LambdaExpr) addition {
 	return a
 }
 
-// missingVars returns the types of the variables in the pattern of a that have
+// missingVars returns the types of the variables in the patterns of a that have
 // none, those of each variant together.
-func (l *lowerer) missingVars(a *ast.Arm) []addition {
-	p := a.Patterns[0]
-	known := l.types.Info.Patterns[p]
-	if id, ok := p.(*ast.Ident); ok && known != nil && known.Kind == types.VarPattern {
-		if text := l.missingVar(id); text != "" {
-			return []addition{{{at: l.offset(id.Pos()), text: "("}, {at: l.offset(id.End()), text: " " + text + ")"}}}
+func (l *lowerer) missingVars(a *ast.Arm) (all []addition) {
+	for _, p := range a.Patterns {
+		known := l.types.Info.Patterns[p]
+		if id, ok := p.(*ast.Ident); ok && known != nil && known.Kind == types.VarPattern {
+			// In the patterns after the first one, it is a use of the variable.
+			if text := l.missingTypeOf(l.types.Info.ObjectOf(id), id.Pos()); text != "" {
+				all = append(all, addition{{at: l.offset(id.Pos()), text: "("}, {at: l.offset(id.End()), text: " " + text + ")"}})
+				continue
+			}
 		}
+		all = append(all, l.missingData(p, known, a.Pos())...)
 	}
-	return l.missingData(p, known, a.Pos())
+	return all
 }
 
 // missingData is missingVars for p, a pattern that can have others in it, in the arm at pos.
@@ -461,8 +468,8 @@ func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) [
 		}
 		for _, elt := range ast.PatternParts(p) {
 			d := datum{Expr: elt, known: l.types.Info.Patterns[elt]}
-			if id := ast.PatternName(elt); id != nil && l.types.Info.Defs[id] != nil {
-				d.typ = l.types.Info.Defs[id].Type()
+			if id := ast.PatternName(elt); id != nil && l.types.Info.ObjectOf(id) != nil {
+				d.typ = l.types.Info.ObjectOf(id).Type()
 			}
 			data = append(data, d)
 		}

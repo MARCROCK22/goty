@@ -758,7 +758,7 @@ that they take is an error until now, so no code changes its meaning.
 
 ### Milestones of phase 8
 
-50. [ ] **Rules of the syntax that are not necessary** (issue #138).
+50. [x] **Rules of the syntax that are not necessary** (issue #138).
 51. [ ] **Enums as texts in a database, `@[sql]`** (issue #139).
 
 ## Out of the plan
@@ -1506,3 +1506,10 @@ that they take is an error until now, so no code changes its meaning.
   is exhaustive takes them as a variant with one datum, and a match on a pointer has two of them, `nil` and
   the rest. A `*` before the struct, `v is *User{Age: 30}`, is an error that says what to write: whether it
   should ask for the pointer is a question for the user.
+- 2026-12-22: several patterns in an arm with the same variables, the last of the rules of issue #138. In the
+  type checker the name in the first pattern is the definition, and in the others a use, so gopls finds and
+  renames them all. The variables have the values of the first pattern that has the value of the match, and the
+  guard is evaluated once, as in OCaml and Python, and not once for each pattern, as in Rust. In Go they are
+  declared before the tests with their type (`lower_same.go`), so a type that the package cannot name is an
+  error. `goty fmt` writes the types in all the patterns. The fuzz of the parser found that the arrow of an
+  arm was not aligned the first time if the format joined its patterns on one line.

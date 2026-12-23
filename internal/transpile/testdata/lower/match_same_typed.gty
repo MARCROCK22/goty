@@ -1,0 +1,168 @@
+// Arms with several patterns that have the same variables.
+package p
+
+import (
+	"io/fs"
+	"net/url"
+	"time"
+)
+
+enum Shape { Circle(r float64), Square(w float64), Rect(w, h float64), Named(name string, at Shape), Empty }
+
+enum Option[T any] { Some(value T), Also(value T, n int), None }
+
+type User struct {
+	Name string
+	Age  int
+	Boss *User
+	Shape
+}
+
+type NotFound struct{ ID int }
+
+func (e NotFound) Error() string { return "not found" }
+
+type Gone struct {
+	ID   int
+	When time.Time
+}
+
+func (e Gone) Error() string { return "gone" }
+
+func show(x ...any) {}
+
+func variants(s Shape) float64 {
+	match s {
+		// The ones with a side.
+		Shape.Circle(r), Shape.Square(r) => show(r),
+		Shape.Rect(w, 1), /* or up */ Shape.Rect(1, w) if w > 2 => show(w),
+		_ => {},
+	}
+	x := match s {
+		Shape.Rect(a, _), Shape.Circle(a), Shape.Square(a) => a * 2,
+		Shape.Named(_, _), Shape.Empty => 0,
+	}
+	return match s { Shape.Circle(r), Shape.Square(r) => { show(r); return r }, _ => x }
+}
+
+func generic[T any](o Option[T], none T) T {
+	return match o {
+		Option.Some(v), Option.Also(v, _) => v,
+		Option.None => none,
+	}
+}
+
+func hidden(r Shape, float64 int) {
+	match r {
+		Shape.Circle(r), Shape.Square(r) => show(r, float64),
+		_ => {},
+	}
+	match r {
+		Shape.Circle(r), Shape.Square(r) if r > 1 => show(r),
+		_ => {},
+	}
+}
+
+func nested(o Option[Shape]) float64 {
+	return match o {
+		Option.Some(Shape.Circle(r)), Option.Some(Shape.Square(r)) => r,
+		Option.Also(Shape.Circle(r), 1), Option.Also(Shape.Rect(r, _), _) => -r,
+		Option.Some(Shape.Rect(w, h)) if w > h => w,
+		Option.Some(Shape.Rect(w, h)), Option.Also(Shape.Named(_, Shape.Rect(h, w)), _) => h - w,
+		_ => 0,
+	}
+}
+
+func texts(path string, u *url.URL) string {
+	match path {
+		$"/users/{id int}", $"/people/{id int}/{_}" if id > 0 => show(id),
+		$"{name}.go", $"{name}.gty", name => show(name),
+	}
+	return match u.Path {
+		$"/a/{x}/{y}", $"/b/{y}/{x}" => x + y,
+		"/c" => "c",
+		_ => "",
+	}
+}
+
+func fields(u User, p *User) string {
+	match u {
+		User{Name: "a", Age: n}, User{Age: 1, Boss: User{Age: n}} => show(n),
+		User{Shape: Shape.Circle(r)}, User{Shape: Shape.Square(r)} if r > 1 && u.Age > 2 || r < -1 => show(r),
+		_ => {},
+	}
+	return match p {
+		User{Age: 1, Name: name}, User{Boss: User{Name: name}} => name,
+		User{Name: name} => name,
+		nil => "",
+	}
+}
+
+func tuples(a, b Shape, n int) float64 {
+	return match (a, b, n) {
+		(Shape.Circle(r), Shape.Empty, _), (Shape.Empty, Shape.Circle(r), _) => r,
+		(Shape.Square(r), _, 1), (_, Shape.Square(r), 2) if n > 0 => r,
+		(Shape.Rect(_, _), _, k), (_, _, k) if k > 100 => float64(k),
+		_ => 0,
+	}
+}
+
+func errs(err error, v any) int {
+	for {
+		match err {
+			Gone{ID: 1, When: t}, Gone{When: t} if t.IsZero() => { break },
+			NotFound{ID: id}, Gone{ID: id} => show(id),
+			fs.ErrNotExist => { return 404 },
+			_ => {},
+		}
+		break
+	}
+	return match v {
+		User{Age: n}, (n int), Option[int].Some(n), $"{n int}" => n,
+		Shape.Circle(r), Shape.Square(r) => int(r),
+		_ => 0,
+	}
+}
+
+func guards(s Shape, o Option[Shape]) float64 {
+	return match s {
+		Shape.Circle(r), Shape.Square(r) if o is Option.Some(Shape.Circle(x)) && x > r => x,
+		Shape.Circle(r), Shape.Square(r) if (match o { Option.None => true, _ => false }) => r,
+		Shape.Named(name, Shape.Empty), Shape.Named(name, _) if name is $"a{_}" => 1,
+		_ => 0,
+	}
+}
+
+func trees(o Option[Shape], p Option[User]) float64 {
+	match o {
+		Option.Some(Shape.Circle(r)), Option.Some(Shape.Square(r)) => show(r),
+		Option.Some(Shape.Rect(w, h)) => show(w, h),
+		Option.Some(_), Option.None => {},
+		Option.Also(s, _) => show(s),
+	}
+	return match p {
+		Option.Some(User{Age: 1, Name: name}), Option.Also(User{Name: name}, _) => { show(name); return 1 },
+		Option.Some(User{Shape: Shape.Circle(r)}), Option.Some(User{Shape: Shape.Square(r)}) => r,
+		Option.Some(User{Name: name, Age: n}) => { show(name, n); return 2 },
+		Option.None => 0,
+	}
+}
+
+func names(path string, s Shape, v any) {
+	match path {
+		$"/users/{strings}", $"/people/{strings}" => show(strings),
+		$"/a/{strconv int}", $"/b/{strconv int}" => show(strconv),
+		$"/c/{true}/{ok int}", $"/d/{ok int}/{true}" => show(true, ok),
+		$"/e/{len}", len => show(len),
+	}
+	match s {
+		Shape.Circle(panic), Shape.Square(panic) => show(panic),
+		Shape.Rect(tmp1, _), Shape.Named(_, Shape.Circle(tmp1)) if tmp1 > 1 => {},
+		_ => {},
+	}
+	match v {
+		(s Shape), User{Shape: s} => show(s),
+		Gone{ID: 1, When: time}, Gone{When: time} => show(time),
+		_ => {},
+	}
+}

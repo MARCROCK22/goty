@@ -58,7 +58,9 @@ type matcher struct {
 	// For a match on several values.
 	tuple  *ast.TupleExpr
 	places []*place // where each value is, also for one whose parts have patterns
-	enums  bool     // some pattern for them tests an enum
+
+	sharing *sameVars // the variables of the arm whose patterns are written, if they share them; or nil
+	enums   bool      // some pattern for them tests an enum
 }
 
 type matchArm struct {
@@ -94,7 +96,9 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 				arm.all = true
 			} else if known.Kind == types.VarPattern {
 				arm.all = true
-				arm.variable = ast.PatternName(p)
+				if len(a.Patterns) == 1 { // if not, see lower_same.go
+					arm.variable = ast.PatternName(p)
+				}
 			} else if l.hasAll(p) {
 				arm.all = true
 			}
@@ -112,7 +116,8 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		m.tupleMatch()
 		return
 	}
-	byType := l.mode != reference && !guards && m.testsTypes() && m.typeCases()
+	shares := m.sharesSome()
+	byType := l.mode != reference && !guards && !shares && m.testsTypes() && m.typeCases()
 	if !byType && m.hasParts() {
 		m.tupleMatch()
 		return
@@ -151,6 +156,8 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 			groups = append(groups, []*matchArm{a})
 		}
 		m.typeSwitch(groups)
+	case shares:
+		m.sequence()
 	case !guards && len(m.arms) > 0 && !m.arms[0].all && !m.testsErrors() && !m.testsTypes():
 		m.valueSwitch()
 	case m.simpleGuards() && m.targetsFit() && !m.testsTypes():
@@ -182,7 +189,7 @@ func (m *matcher) variableParts() (name, assign, value code) {
 	read := !m.covered()
 	for i, a := range m.arms {
 		// The last arm has all the values that are left, if there are no others.
-		read = read || a.variable != nil || !a.all && i < len(m.arms)-1
+		read = read || a.variable != nil || !a.all && i < len(m.arms)-1 || m.shares(a)
 	}
 	if !read || l.mode == Editor && len(m.arms) == 0 { // somebody is going to write the arms
 		return gen("_", at), gen(" = ", at), l.inHeader(m.e.X, m.x)
@@ -243,7 +250,7 @@ func (m *matcher) typeSwitch(groups [][]*matchArm) {
 	// The variable of the switch is only there if something needs it.
 	needsVar := m.v == nil && !m.covered()
 	for _, a := range m.arms {
-		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && a.variable != nil || m.typeArm(a) != nil
+		needsVar = needsVar || len(m.bindings(a)) > 0 || m.v == nil && (a.variable != nil || m.shares(a)) || m.typeArm(a) != nil
 	}
 	m.typeHeader(needsVar)
 	m.body(groups, func(a *matchArm) {
@@ -279,16 +286,16 @@ func (m *matcher) typeHeader(needsVar bool) {
 }
 
 // typeCase writes the pattern p in a case of a type switch.
-func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) {
+func (m *matcher) typeCase(p ast.Expr, known *types.Pattern) { m.l.add(m.caseCode(p, known)) }
+
+func (m *matcher) caseCode(p ast.Expr, known *types.Pattern) code {
 	if known != nil && known.Kind == types.VariantPattern {
-		m.l.add(m.l.structName(known.Variant, known.Struct, patternName(p), p))
-		return
+		return m.l.structName(known.Variant, known.Struct, patternName(p), p)
 	}
 	if isTypePattern(known) {
-		m.l.add(m.typeOf(p))
-		return
+		return m.typeOf(p)
 	}
-	m.l.add(m.expr(p)) // nil
+	return m.expr(p) // nil
 }
 
 // patternName returns the name of the variant in the pattern p.
@@ -376,6 +383,12 @@ func (m *matcher) expr(p ast.Expr) code {
 // without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
 func (m *matcher) withoutTypes(p ast.Expr) code {
 	l := m.l
+	if sel, ok := p.(*ast.SelectorExpr); ok && l.mode == Editor && sel.Sel.Name == "_" && !bytes.HasPrefix(l.Src[l.offset(sel.Sel.Pos()):], []byte("_")) {
+		// Its name is not there yet, and what comes next would be a part of it: E. =>
+		dot := bytes.TrimRight(l.Src[l.offset(sel.Pos()):l.offset(sel.Sel.Pos())], " \t\r\n")
+		end := sel.Pos() + token.Pos(len(dot))
+		return append(l.source(sel.Pos(), end), gen("_", l.offset(end))...)
+	}
 	if !hasPatterns(p) {
 		return l.expr(p)
 	}
@@ -956,6 +969,10 @@ func (m *matcher) declaration(a *matchArm, v code) code {
 
 // bind writes the declaration of the variables of the arm.
 func (m *matcher) bind(a *matchArm) {
+	if m.shares(a) {
+		m.bindSame(a)
+		return
+	}
 	if d := m.declaration(a, m.inCase); d != nil {
 		m.l.add(d)
 		m.l.gen("; ", a.arrow)
@@ -1390,6 +1407,8 @@ func (m *matcher) sequenceArm(a *matchArm, last bool) {
 	variant := !a.all && slices.ContainsFunc(a.patterns, func(p *types.Pattern) bool { return p != nil && p.Kind == types.VariantPattern })
 	typed := !a.all && slices.ContainsFunc(a.patterns, isTypePattern)
 	switch {
+	case m.shares(a):
+		m.armIf(m.rows([]*matchArm{a}, &place{typ: m.typ}), last)
 	case last && len(m.bindings(a)) == 0 && m.namedAs(a) == nil && !typed:
 		m.bind(a)
 		guarded()

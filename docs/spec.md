@@ -2574,7 +2574,11 @@ Name      = identifier | "_" .
   only if it is one of the language, such as `int` or `error`, and nothing else has that name in
   scope. Another one, `user`, is a variable: the pattern for the type with that name is `(_ user)`.
   After [`is`](#is), where a name alone cannot be a variable, `user` is the type.
-- An arm with several patterns has the values of all of them, and no variables.
+- An arm with several patterns has the values of all of them. If they have variables, all of them have the
+  same ones, with the same types: `Shape.Circle(r), Shape.Square(r) => 2 * r`. Those are the data of the first
+  pattern that has the value, from left to right, also if the guard is then false: the guard is one, for the
+  arm, and it is evaluated once. In each pattern the variables can be in another place, as in
+  `Expr.Add(Expr.Num(0), a), Expr.Add(a, Expr.Num(0)) => a`.
 - The types of the variables are optional. They are there for who reads the code, and
   they change nothing: the type must be the one that the variable has without it, and
   not another one to which the value could be assigned. (For a value of an interface,
@@ -2595,7 +2599,7 @@ Name      = identifier | "_" .
 - After an `if`, the guard is a condition on the values of the pattern: if it is
   false, the next arms have their chance.
 - The variables of a pattern must be used, as any variable of Go.
-- A pattern is an error if one before it without a guard has all its values: the same
+- A pattern is an error if one before it without a guard, or in the same arm, has all its values: the same
   constant or variant again, `Option.Some(Shape.Circle)` after `Option.Some(_)`, or anything
   after an arm that has all the values. That several patterns together have them is not an
   error, because an enum can have [other values](#enums-without-data) when the program runs.
@@ -3034,6 +3038,63 @@ default:
 - In a match whose arms are `if` statements, if all of them leave the function, as in
   `return match ...`, nothing is around them.
 
+The variables that the patterns of an arm share are before a type switch that gives them their values, or, if
+the patterns are more than variants, before an `if` statement for each one:
+
+```go
+func size(s Shape) float64 {
+	return match s {
+		Shape.Circle(r), Shape.Square(r) => 2 * r,
+		Shape.Empty                      => 0,
+	}
+}
+
+func user(path string) string {
+	return match path {
+		$"/users/{name}", $"/people/{name}" => name,
+		_                                   => "",
+	}
+}
+```
+```go
+func size(s Shape) float64 {
+	switch s.(type) {
+	case ShapeCircle, ShapeSquare:
+		var r float64
+		switch tmp1 := s.(type) {
+		case ShapeCircle:
+			r = tmp1.R
+		case ShapeSquare:
+			r = tmp1.Side
+		}
+		return 2 * r
+	case ShapeEmpty:
+		return 0
+	default:
+		panic(fmt.Sprintf("goty: match does not cover Shape(%T)", s))
+	}
+}
+
+func user(path string) string {
+	{
+		var name string
+		tmp1 := false
+		if tmp2, ok := strings.CutPrefix(path, "/users/"); ok {
+			name, tmp1 = tmp2, true
+		}
+		if !tmp1 {
+			if tmp3, ok := strings.CutPrefix(path, "/people/"); ok {
+				name, tmp1 = tmp3, true
+			}
+		}
+		if tmp1 {
+			return name
+		}
+	}
+	return ""
+}
+```
+
 A pattern for a slice asks for its length before anything else, and one for a struct is a
 condition on each one of its fields:
 
@@ -3287,7 +3348,10 @@ Besides those of Go for what is in it:
 | `a type in a pattern has no parentheses: int` | `(int) =>` |
 | `int is a type, and a pattern for its values needs a variable or _ before it: _ int` | In a text: `$"{int}"`. |
 | `declared and not used: user; for the type user, write (_ user)` | `user =>`, a variable, where a type has that name |
-| `a pattern with variables must be the only one of its arm: x` | |
+| `r is not in Shape.Empty: all the patterns of an arm have the same variables` | `Shape.Circle(r), Shape.Empty => 1` |
+| `x has type string in this pattern, and int in another one of its arm` | `(x int), (x string) => println(x)` |
+| `no value gets to this pattern: x, before it, has them all` | `x, 1 =>` |
+| `cannot name the type of p, lex.pos: pos is not exported by package lex; write an arm for each pattern` | The variables that several patterns share are declared with their type. |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
 | `the match has 2 values, so a pattern for them is 2 in parentheses, or _` | |
 | `(a, b, c) has 3 patterns, but the match has 2 values` | |

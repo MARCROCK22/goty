@@ -1,0 +1,40 @@
+# go vet, which runs before the tests, has nothing to say about the code of the arms whose patterns share
+# their variables.
+goty test -vet=all ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- same_test.gty --
+package same
+
+import (
+	"errors"
+	"testing"
+)
+
+enum Shape { Circle(r float64), Square(w float64), Rect(w, h float64), Empty }
+
+type NotFound struct{ ID int }
+
+func (e NotFound) Error() string { return "not found" }
+
+type Gone struct{ ID int }
+
+func (e Gone) Error() string { return "gone" }
+
+func size(s Shape) float64 { return match s { Shape.Circle(r), Shape.Square(r) => r * 2, Shape.Rect(w, 1), Shape.Rect(1, w) if w > 1 => w, _ => 0 } }
+func id(err error) int { return match err { NotFound{ID: id}, Gone{ID: id} => id, _ => 0 } }
+func all(text string) string { return match text { $"{x}!", $"{x}?", x => x } }
+func shadow(err error, ok bool) bool { return match (err, ok) { (NotFound{ID: 1}, err), (Gone{}, err), (_, err) => err } }
+
+func TestSame(t *testing.T) {
+	for i, ok := range []bool{size(Shape.Square(2)) == 4, size(Shape.Rect(1, 3)) == 3, size(Shape.Rect(1, 1)) == 0, id(Gone{3}) == 3, id(errors.New("x")) == 0,
+		all("a!") == "a", all("b?") == "b", all("c") == "c", shadow(nil, true), shadow(Gone{}, true), !shadow(NotFound{1}, false)} {
+		if !ok {
+			t.Error(i)
+		}
+	}
+}
+-- match/stdout --
+^ok  	example\.com/m

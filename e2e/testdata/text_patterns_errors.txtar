@@ -39,8 +39,7 @@ func g(s string, n int, b []byte) bool {
 # example.com/m
 ./text.gty:7:8: there is no text between two values of the pattern, so nothing says where the first one ends: $"{a}{b}"
 ./text.gty:8:14: declared and not used: d
-./text.gty:9:6: a pattern with variables must be the only one of its arm: e
-./text.gty:9:6: declared and not used: e
+./text.gty:9:6: e is not in "x": all the patterns of an arm have the same variables
 ./text.gty:10:6: int is a type, and a pattern for its values needs a variable or _ before it: _ int
 ./text.gty:11:8: []int cannot be read from a text: it is not a string, a number or a boolean, and *[]int has no method UnmarshalText([]byte) error
 ./text.gty:12:8: Kind cannot be read from a text: the enum needs the attribute json, @[json] enum Kind

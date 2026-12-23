@@ -216,7 +216,7 @@ func (m *matcher) reads() []code {
 func (m *matcher) asTarget(v *ast.PatternVar, others []test) (name code, direct bool) {
 	l := m.l
 	n := v.Name.Name
-	if !slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, n) }) &&
+	if m.sharing == nil && !slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, n) }) &&
 		!slices.ContainsFunc(others, func(t test) bool { return hasIdent(t.Expr, n) }) && !l.codeNeeds(n) && !m.elseNeeds(n) {
 		return l.source(v.Name.Pos(), v.Name.End()), true
 	}

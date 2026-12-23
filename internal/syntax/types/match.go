@@ -189,12 +189,23 @@ func (m *matcher) patterns() {
 		err.report()
 	}
 	seen := m.seen
-	for _, p := range m.arm.Patterns {
+	vars := make([][]patternVar, len(m.arm.Patterns))
+	broken := make([]bool, len(vars))
+	var all ast.Expr // the pattern of the arm that takes all the values with its variables
+	for i, p := range m.arm.Patterns {
 		var vals *values
 		if m.tuple != nil {
 			vals = m.tuplePattern(p)
 		} else {
 			vals = m.pattern(p, m.x)
+		}
+		vars[i], m.vars = m.vars, nil
+		broken[i] = vals == nil
+		if vals != nil && all != nil {
+			check.errorf(p, DuplicateCase, "no value gets to this pattern: %s, before it, has them all", all)
+			all = nil
+		} else if vals != nil && vals.any() && len(vars[i]) > 0 {
+			all = p
 		}
 		switch {
 		case vals == nil:
@@ -213,7 +224,48 @@ func (m *matcher) patterns() {
 	if m.arm.Guard != nil {
 		m.seen = seen // the next arms can have them too
 	}
+	m.vars = m.sharedVars(vars, broken)
 	m.declareVars()
+}
+
+// sharedVars returns the variables of the arm. All its patterns have the same ones, with the
+// same types: vars has those of each one, and broken tells which ones have an error. The variable is the one
+// of the first pattern, and its name in the others is a use of it.
+func (m *matcher) sharedVars(vars [][]patternVar, broken []bool) []patternVar {
+	check := m.check
+	shared := vars[0]
+	if len(vars) > 1 {
+		shared = nil
+	}
+	find := func(list []patternVar, name string) int {
+		return slices.IndexFunc(list, func(v patternVar) bool { return v.id.Name == name })
+	}
+	for i, list := range vars {
+		if len(vars) == 1 {
+			break
+		}
+		for j, v := range list {
+			name := v.id.Name
+			first := find(shared, name)
+			if first >= 0 && find(list, name) == j { // or else it is twice in the pattern, which declareVars reports
+				obj := shared[first].obj
+				if isValid(obj.typ) && isValid(v.obj.typ) && !Identical(obj.typ, v.obj.typ) {
+					check.errorf(v.id, MismatchedTypes, "%s has type %s in this pattern, and %s in another one of its arm", name, v.obj.typ, obj.typ)
+				}
+				check.recordUse(v.id, obj)
+				continue
+			}
+			shared = append(shared, v)
+			for k := range vars {
+				if first < 0 && k != i && !broken[i] && !broken[k] && find(vars[k], name) < 0 {
+					check.errorf(v.id, InvalidPattern, "%s is not in %s: all the patterns of an arm have the same variables%s", name, m.arm.Patterns[k], v.obj.typeAdvice())
+					check.usedVars[v.obj] = true
+					break
+				}
+			}
+		}
+	}
+	return shared
 }
 
 // cover records that the arm has vals, those of the pattern p, if no other one
@@ -813,6 +865,15 @@ func (m *matcher) onlyType(p ast.Expr, x *subject) *values {
 	return &values{expr: p, kind: AnyPattern}
 }
 
+// typeAdvice returns what the error of v, the variable of a pattern, says if its name is that of a type
+// too: how to write the pattern for that one.
+func (v *Var) typeAdvice() string {
+	if v.typeForm == "" {
+		return ""
+	}
+	return "; for the type " + v.name + ", write " + v.typeForm
+}
+
 // wrongVariable declares id, a name that cannot be that of a variable of the pattern, as one
 // that has an error, so that what uses it, as a value or as a type, has no other.
 func (m *matcher) wrongVariable(id *ast.Ident) {
@@ -855,9 +916,6 @@ func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *val
 		return vals
 	}
 	check.recordPattern(p, &Pattern{Kind: VarPattern})
-	if len(m.arm.Patterns) > 1 {
-		check.errorf(id, InvalidPattern, "a pattern with variables must be the only one of its arm: %s", id.Name)
-	}
 	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, typ)
 	if !valid {
 		check.usedVars[v] = true // avoid follow-on errors
@@ -954,10 +1012,6 @@ func (m *matcher) typedVar(id *ast.Ident, T Type, valid bool) {
 	if id.Name == "_" {
 		check.recordDef(id, nil)
 		return
-	}
-	if len(m.arm.Patterns) > 1 {
-		check.errorf(id, InvalidPattern, "a pattern with variables must be the only one of its arm: %s", id.Name)
-		valid = false
 	}
 	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, T)
 	if !valid {

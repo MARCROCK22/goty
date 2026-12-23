@@ -143,6 +143,26 @@ host := match user {
 
 The editor completes the fields and the variants in all these places.
 
+## Several patterns with the same variables
+
+The patterns of an arm can have variables, if all of them have the same ones with the same types. Until now, each
+one needed an arm of its own:
+
+```go
+simpler := match e {
+	Expr.Add(Expr.Num(0), a), Expr.Add(a, Expr.Num(0)) => a,
+	Expr.Mul(Expr.Num(1), a), Expr.Mul(a, Expr.Num(1)) => a,
+	_                                                  => e,
+}
+match path {
+	$"/users/{id int}", $"/people/{id int}" if id > 0 => show(id),
+	_                                                 => notFound(),
+}
+```
+
+The variables have the data of the first pattern that has the value. The guard is one for the arm, and it is
+evaluated once. In the editor, renaming the variable changes it in all the patterns.
+
 ## What is fixed
 
 In the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after

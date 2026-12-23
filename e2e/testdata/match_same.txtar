@@ -1,0 +1,147 @@
+# The patterns of an arm share their variables, which have the values of the first one that has the
+# value of the match. The guard is evaluated once, after all of them.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+enum Shape {
+	Circle(R float64)
+	Square(Side float64)
+	Rect(W, H float64)
+	Empty
+}
+
+type User struct {
+	Name string
+	Age  int
+}
+
+type NotFound struct{ ID int }
+
+func (e NotFound) Error() string { return "not found" }
+
+type Gone struct{ ID int }
+
+func (e Gone) Error() string { return "gone" }
+
+func size(s Shape) float64 {
+	return match s {
+		Shape.Circle(r), Shape.Square(r) => 2 * r,
+		Shape.Rect(w, h) => w + h,
+		Shape.Empty => 0,
+	}
+}
+
+func route(path string) string {
+	return match path {
+		$"/users/{name}", $"/people/{name}" => "user " + name,
+		$"/n/{n int}", $"/number/{n int}" if n > 10 => $"big {n}",
+		_ => "?",
+	}
+}
+
+func who(u User) string {
+	return match u {
+		User{Name: "", Age: n}, User{Name: "x", Age: n} => $"anon {n}",
+		User{Name: name} => name,
+	}
+}
+
+func pair(a, b Shape) float64 {
+	return match (a, b) {
+		(Shape.Circle(r), Shape.Empty), (Shape.Empty, Shape.Circle(r)) => r,
+		(Shape.Circle(r), Shape.Circle(_)) => r * 100,
+		_ => -1,
+	}
+}
+
+func id(err error) int {
+	return match err {
+		NotFound{ID: id}, Gone{ID: id} => id,
+		fs.ErrNotExist => 404,
+		_ => 0,
+	}
+}
+
+func guarded(s Shape) float64 {
+	return match s {
+		Shape.Circle(r), Shape.Rect(r, _) if r > 1 => r,
+		_ => -1,
+	}
+}
+
+func hidden(r Shape) float64 {
+	return match r {
+		Shape.Circle(r), Shape.Square(r) => r,
+		_ => 0,
+	}
+}
+
+func main() {
+	fmt.Println(size(Shape.Circle(1)), size(Shape.Square(2)), size(Shape.Rect(3, 4)), size(Shape.Empty))
+	for _, p := range []string{"/users/a", "/people/b", "/n/5", "/number/50", "/n/11", "/x"} {
+		fmt.Println(p, route(p))
+	}
+	fmt.Println(who(User{"", 1}), who(User{"x", 2}), who(User{"y", 3}))
+	fmt.Println(pair(Shape.Circle(1), Shape.Empty), pair(Shape.Empty, Shape.Circle(2)), pair(Shape.Circle(3), Shape.Circle(4)), pair(Shape.Empty, Shape.Empty))
+	fmt.Println(id(NotFound{1}), id(errors.Join(errors.New("x"), Gone{2})), id(fs.ErrNotExist), id(nil))
+	fmt.Println(guarded(Shape.Circle(1)), guarded(Shape.Rect(2, 1)), guarded(Shape.Empty))
+	fmt.Println(hidden(Shape.Circle(1)), hidden(Shape.Square(2)), hidden(Shape.Empty))
+	order()
+}
+
+func count(n *int, what string) bool {
+	*n++
+	fmt.Print(what, *n, " ")
+	return false
+}
+
+func order() {
+	n := 0
+	for _, s := range []Shape{Shape.Rect(1, 2), Shape.Rect(5, 1), Shape.Circle(5)} {
+		match s {
+			Shape.Rect(1, x), Shape.Rect(x, _), Shape.Circle(x) if count(&n, $"{x}:") => {},
+			Shape.Rect(_, x), Shape.Circle(x) if x > 1 => fmt.Println("big", x),
+			Shape.Rect(x, 1) => fmt.Println("wide", x),
+			_ => {},
+		}
+	}
+	var fs []func() int
+	for i := range 3 {
+		match (i, i * 10) {
+			(0, k), (k, 10) => { fs = append(fs, () => { k++; return k }); continue },
+			(_, k) => fs = append(fs, () => k),
+		}
+	}
+	for _, f := range fs {
+		fmt.Print(f(), f(), " ")
+	}
+	fmt.Println()
+}
+-- want/stdout --
+2 4 7 0
+/users/a user a
+/people/b user b
+/n/5 ?
+/number/50 big 50
+/n/11 big 11
+/x ?
+anon 1 anon 2 y
+1 2 300 -1
+1 2 404 0
+-1 2 -1
+1 2 0
+2:1 big 2
+5:2 wide 5
+5:3 big 5
+1 2 2 3 20 20 

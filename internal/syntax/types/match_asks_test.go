@@ -98,7 +98,7 @@ func TestAskingPatterns(t *testing.T) {
 		{`i = match v { Person{} => 1, Person{First: "a"} => 2, _ => 7 }`, `1:30: duplicate pattern Person{First: "a"} in match expression; 1:15: 	previous pattern`},
 		{`i = match v { Person{First: "a"} => 1, *Person => 2, Order{ID: 1} => 3 }`, missing + `_`},
 		{`i = match v { Person{First: "a"}, Order{ID: 1}, int => 1, _ => 2 }`, ``},
-		{`i = match v { Person{First: f}, int => len(f), _ => 2 }`, `1:29: a pattern with variables must be the only one of its arm: f`},
+		{`i = match v { Person{First: f}, int => len(f), _ => 2 }`, `1:29: f is not in int: all the patterns of an arm have the same variables`},
 		{`i = match (v, c) { (Person{First: f}, true) => len(f), _ => 2 }`, ``},
 		{`i = match as { [Person{First: f}, int, ...] => len(f), _ => 2 }`, ``},
 		{`i = match per { Person{Extra: Person{First: f}} => len(f), Person{Extra: $"a{x}"} => len(x), _ => 2 }`, ``},
