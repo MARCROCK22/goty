@@ -152,7 +152,7 @@ func (m *matcher) typeOf(p ast.Expr) code {
 	c := m.l.expr(t)
 	if _, isBad := t.(*ast.BadExpr); isBad { // gopls would offer methods, and not types, after "v.("
 		c = slices.Concat(gen("(", m.l.offset(t.Pos())), c, gen(")", m.l.offset(t.End())))
-	} else if missing := element(t); missing != nil {
+	} else if missing := element(t); missing != nil && m.l.rest(t) == nil { // otherwise, expr has written it
 		c = append(c, m.l.rest(missing)...)
 	}
 	return c
