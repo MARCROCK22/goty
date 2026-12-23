@@ -1,0 +1,47 @@
+<!-- The notes of the next version. Whoever publishes it completes them and gives the file its name. -->
+
+## What is fixed
+
+In the editor, all the names of a file have their information and their definition now, and renaming one
+changes all the places where it is. It was not so with these:
+
+- A variant where a variable has the name that Go gives it, as `LevelWarn` for `Level.Warn`:
+
+  ```go
+  LevelWarn := 2
+  fmt.Println(LevelWarn, Level.Warn)
+  ```
+
+- An alias of an enum with a type parameter that nothing says: `P` in `o is P.None`, with
+  `type P[T, U any] = Option[T]`.
+- The label of a `goto` to a loop that also has a `break` or a `continue` with that label, if something
+  in the header of the loop goes before it in Go, as the call in `for i := start()?; i < n; i++`.
+- The last pattern of a `match` if the ones before it leave nothing else, as `false` or `off` in
+  `match b { true => 1, false => 2 }` and `match b { on => 1, off => 2 }`.
+- `true`, `false`, `nil` and the functions of the language, such as `len`, in the default values of
+  parameters and fields: `func Dial(host string, retry bool = true)`.
+- The type parameters in the methods of an enum with data, as the `T` of
+  `func (o Option[T]) Or(other T) T`, and in its messages if it is one of errors, had no definition.
+- The data of a variant of an enum of errors, in the expressions of its message, had the information of a
+  variable of the Go code at their beginning: `n` in `Many(n int) = strconv.Itoa(n)`.
+- A variable whose type has a name that another variable hides had `gotyTmpType1_main` as its type, and now
+  it has the real one:
+
+  ```go
+  func open(url string) {
+  	u := if url != "" { parse(url) } else { nil } // *url.URL
+  ```
+
+And one is of the language, and not only of the editor:
+
+- The variables of a pattern are not in the pattern itself, so a value that is there with the name of one of
+  them is the one that is outside. With a constant, as here, it was an error. With the variable of an error,
+  as in `(e *fs.PathError, (e))`, goty did not say when the first `e` was not used:
+
+  ```go
+  const n = 7
+  match pair {
+  	Pair.Nums(n int, (n)) => $"{n} and seven"
+  	_                     => "other"
+  }
+  ```

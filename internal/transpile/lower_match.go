@@ -720,6 +720,7 @@ func (m *matcher) useTypes(arms ...*matchArm) {
 			if l.mode == Editor {
 				l.eachEnum(p, a.patterns[i], use)
 				l.missingTypes(p)
+				l.useLocals(p)
 			}
 			for _, t := range l.patternTypes(p) {
 				if l.mode == Editor || l.onlyThere(t) {

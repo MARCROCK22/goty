@@ -98,6 +98,7 @@ func (check *Checker) isExpr(x *operand, e *ast.IsExpr) {
 		}
 	} else {
 		vals = m.pattern(e.Pattern, subject)
+		m.declareVars()
 		if check.errors > errors {
 			m.useVar(e.Pattern)
 			vals = nil // the error says what is wrong

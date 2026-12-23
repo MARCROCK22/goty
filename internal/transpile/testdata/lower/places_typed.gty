@@ -1,0 +1,194 @@
+// Package p has names that the code has to call something else, or does without. In the
+// translation for the editor, each one still needs a place.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	str "strings"
+	"time"
+)
+
+type num interface{ ~int | ~float64 }
+
+enum Shape {
+	Circle(r float64)
+	Flags(a, b bool)
+	Empty
+}
+
+enum Level int { Low, High }
+
+enum Option[T num] { Some(value T), None }
+
+enum Fail[T any, _ comparable] error {
+	NotFound(id int) = $"{id} not found ({match id { 0 => true, _ => false }})"
+	Bad(value T, list []T, err error) = fmt.Sprint(value, []T{value}, len(list)) + err.Error()
+	Both(a, b bool) = match (a, b) { (true, _) => "a", (false, true) => "b", (false, false) => "none" }
+}
+
+type Two[T num, U fmt.Stringer] = Option[T] // nothing says U
+type Three[T num, U interface{ fmt.Stringer; ~[]T }, V comparable] = Option[T]
+type S = Shape
+type L = Level
+
+const yes, n = true, 7
+
+var e = errors.New("e")
+
+func start(n int) (int, error) { return n, nil }
+
+// bools has patterns that the code does without: they are what is left.
+func bools(b, c bool) string {
+	const on, off = 1 == 1, 1 == 2
+	type kind = bool
+	x := match b { on => 1, off => 2 }
+	y := match (b, c) { (on, on) => 1, (on, off) => 2, (off, on) => 3, (off, off) => 4 }
+	z := match b { kind(true) => 1, kind(false) => 2 }
+	t := match b { yes => 1, !yes => 2 }
+	u := match [2]bool{b, c} { [on, _] => 1, [off, _] => 2 }
+	match b {
+		on => { fmt.Println("on") }
+		off => { fmt.Println("off") }
+	}
+	return fmt.Sprint(x, y, z, t, u)
+}
+
+// hidden has variables with the names of the variants in Go.
+func hidden(s Shape, l Level, o Option[int]) string {
+	ShapeCircle, ShapeEmpty, LevelLow, LevelHigh, OptionSome, OptionNone := 1, 2, 3, 4, 5, 6
+	fmt.Println(ShapeCircle, ShapeEmpty, LevelLow, LevelHigh, OptionSome, OptionNone)
+	if s is Shape.Circle(r) && r > 1 { return "circle" }
+	if s is Shape.Empty || s is S.Circle(_) { return "empty" }
+	if l in ([]Level{Level.Low, L.High}) { return "in" }
+	if o is Option.Some(v) && v > 2 { return "some" }
+	x := match o { Option.Some(v) if v > 1 => 1, Option.None => 2, Option.Some(_) => 3 }
+	y := match l { Level.Low => Shape.Circle(1), Level.High => Shape.Empty }
+	z := match (l, s) { (Level.Low, Shape.Circle(r)) => r, (Level.High, Shape.Empty) => 2, _ => 1 }
+	f := (l Level) => match l { L.Low => Option[int].Some(1), L.High => Option[int].None }
+	return fmt.Sprint(x, y, z, []Shape{S.Circle(2), Shape.Empty}, f(l), l == Level.High)
+}
+
+// parameters has type parameters with those names.
+func parameters[ShapeCircle any, LevelLow any](s Shape, l Level, a ShapeCircle, b LevelLow) int {
+	if s is Shape.Circle(_) { return 1 }
+	return match l { Level.Low => 1, Level.High => 2 }
+}
+
+// aliases has enums with a type parameter that nothing says.
+func aliases(o Option[int]) int {
+	if o is Two.None || o is Three.Some(_) { return 1 }
+	return match o { Two.Some(v) if v > 1 => v, Two.Some(_) => 1, Three.None => 0 }
+}
+
+// Or has the type parameter in its receiver.
+func (o Option[T]) Or(other T) T {
+	return match o { Option.Some(v T) => v, Option.None => other }
+}
+
+// Kind has default values without names of the package.
+func (s Shape) Kind(on bool = true, next *Shape = nil, size int = len("abc"), text string = string('a') + "b", most int = max(1, 2), wait time.Duration = time.Second, b *str.Builder = nil) string {
+	const yes, no = true, false
+	return match s {
+		Shape.Flags(yes, no) => "yes no",
+		Shape.Flags(_, yes) => "yes",
+		Shape.Flags(yes, _) => "no",
+		Shape.Flags(no, no) => "neither",
+		Shape.Circle(1) => "one",
+		Shape.Circle(_), Shape.Empty => if on { "on" } else { "off" },
+	}
+}
+
+type conf struct {
+	On   bool  = !false
+	Off  bool
+	Size int   = min(3, len("ab"))
+	Next *conf = (nil)
+	Any  any   = nil
+}
+
+// parts has local constants and types in patterns, and hides true.
+func parts(c conf, err error, v any) string {
+	type local struct{ B bool }
+	type other = local
+	true := false
+	const on, off = 1 == 1, 1 == 2
+	k := match c { conf{On: on, Off: (off)} => 1, conf{On: (off)} => 2, conf{On: (on), Off: (on)} => 3 }
+	l := match v { (x local) if x.B => 1, (_ other) => 2, (_ *local) => 3, (_ []local) => 4, _ => 5 }
+	if v is local || v is *other { return "local" }
+	if v is map[string]local { return "map" }
+	fs := match err { (e *fs.PathError) => e.Path, os.ErrClosed => "closed", errors.ErrUnsupported => "no", _ => "" }
+	return fmt.Sprint(true, k, l, fs, c is conf{Size: 2})
+}
+
+// messages has variables with the names of packages and of variants of errors.
+func messages(err error) string {
+	os, errors, FailNotFound, FailBad := 1, 2, 3, 4
+	fmt.Println(os, errors, FailNotFound, FailBad)
+	r := match err { Fail[int, int].NotFound(id) => $"{id}", Fail[int, int].Both(_, b) => $"{b}", _ => "" }
+	if err is Fail[int, int].NotFound(3) { return "3" }
+	if err is Fail[int, int].Bad(_, _, e *fs.PathError) { return e.Path }
+	return r
+}
+
+// again has names in the patterns that are not the variables of those patterns.
+func again(a, b error, s Shape, list []int, c bool) string {
+	const on = true
+	x := match (a, b) { (e *fs.PathError, (e)) => e.Path, (e, _) if e != nil => e.Error(), _ => "" }
+	y := match list { [n int, (n), ...rest] => $"{n} then {rest}", [(n)] => "one", _ => "?" }
+	z := match s { Shape.Flags(on bool, on) => $"{on}", _ => "?" }
+	if s is Shape.Flags(on bool, (on)) && on != c { return "is" }
+	return x + y + z
+}
+
+// labels has goto statements to loops that move code before them.
+func labels(n int) error {
+	goto a
+a:
+	for i := start(n)?; i < 3; i++ {
+		if i == 2 { continue a }
+		if i == 1 { break a }
+		if i == 3 { goto a }
+	}
+	goto b
+b:
+	switch start(n)? {
+	case 1:
+		break b
+	case 2:
+		goto b
+	}
+	goto d
+d:
+	switch y := (start(n)?); (any(y)).(type) {
+	case int:
+		if n > 1 { break d }
+	case string:
+		goto d
+	}
+	return nil
+}
+
+func regions(list []string) error {
+	goto next
+next:
+	for i := start(1)?; i < 3; i++ {
+		use f := os.Open(list[i])?
+		if f.Name() == "" { continue next }
+		if f.Name() == "a" { return errors.New("a") }
+		fmt.Println(f.Name())
+	}
+	if len(list) == 1 { goto next }
+	return nil
+}
+
+// types has a variable whose type has a name that another one hides.
+func types(b bool) string {
+	Level := 1
+	conf := if b { hide() } else { nil }
+	return fmt.Sprint(Level, conf)
+}
+
+func hide() *conf { return nil }

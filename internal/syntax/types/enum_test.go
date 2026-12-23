@@ -588,6 +588,12 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match sh { Shape.Circle(r), Shape.Empty => int(r); _ => 2 }`, `1:29: a pattern with variables must be the only one of its arm: r`},
 		{`i = match i { 1, n => n }`, `1:18: a pattern with variables must be the only one of its arm: n`},
 		{`i = match sh { Shape.Rect(w, w) => int(w); _ => 2 }`, `1:30: w redeclared in this block; 1:27: 	other declaration of w`},
+		// The variables are not in the pattern.
+		{`const w = 1.0; i = match sh { Shape.Rect(w float64, w) => int(w); _ => 2 }`, ``},
+		{`const w = 1.0; i = match sh { Shape.Rect(w float64, w) => 1; _ => 2 }`, `1:42: declared and not used: w`},
+		{`const w = 1.0; i = match sh { Shape.Rect(w float64, (w)) if w > 2 => 1; _ => 2 }`, ``},
+		{`const w = 1.0; if sh is Shape.Rect(w float64, w) && w > 2 { i = int(w) }`, ``},
+		{`i = match sh { Shape.Rect(w float64, (w)) => int(w); _ => 2 }`, `1:39: undefined: w`},
 		{`i = match sh { Shape.Circle(r) => 1; _ => 2 }`, `1:29: declared and not used: r`},
 		{`i = match i { n => 1 }`, `1:15: declared and not used: n`},
 		{`i = match i { "a" => 1; _ => 2 }`, `1:15: cannot convert "a" (untyped string constant) to type int`},

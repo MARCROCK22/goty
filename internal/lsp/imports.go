@@ -56,7 +56,7 @@ func headerOf(out, text []byte) func() fileHeader {
 // dot after it.
 var addedPackage = regexp.MustCompile(`\b` + transpile.EditorPrefix + `Pkg\d+\b\.?`)
 
-// sourceNames returns text, which gopls wrote about the translation, with the
+// sourceNames returns text, code that gopls wrote for the translation, with the
 // names that packages have in the source.
 func (t *translation) sourceNames(text string) string {
 	if t == nil || !strings.Contains(text, transpile.EditorPrefix+"Pkg") {

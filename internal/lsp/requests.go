@@ -138,13 +138,14 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		}
 	}
 	if q.tr != nil {
+		w := &mapper{enc: enc, find: q.find, completion: m.Method == "textDocument/completion"}
 		if m.Method == "textDocument/signatureHelp" {
 			if n := p.argNameAt(m, q.all); n != nil { // its argument is in gopls's text
 				params["position"] = map[string]any{"line": n.value.Line, "character": n.value.Character}
 			}
 		}
 		if pos, ok := positionIn(object(params["position"])); ok {
-			if _, exact := q.tr.toOut(textRange{pos, pos}, enc); !exact {
+			if _, exact := w.textRange(textRange{pos, pos}, q.tr); !exact {
 				return nil, addCompletions(nil, q.completions), false
 			}
 			inText, inValue := q.tr.inString(pos, enc)
@@ -154,7 +155,7 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 		}
 		region, hasRegion := rangeIn(object(params["range"]))
 		if hasRegion {
-			_, q.exact = q.tr.toOut(region, enc)
+			_, q.exact = w.textRange(region, q.tr)
 			q.region = &region
 		}
 		list, _ := params["positions"].([]any)
@@ -168,7 +169,6 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 				params["newName"] = q.tr.renamed(n, name)
 			}
 		}
-		w := &mapper{enc: enc, find: q.find}
 		w.object(params, q.tr)
 		if hasRegion && (m.Method == "textDocument/inlayHint" || m.Method == "textDocument/semanticTokens/range") {
 			params["range"] = q.tr.cover(region, enc)

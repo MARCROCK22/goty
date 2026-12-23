@@ -52,6 +52,24 @@ type matcher struct {
 	seen    []*values // of the patterns without a guard
 	guarded []*values // of those with one
 	all     token.Pos // of the pattern that all the values have
+
+	vars []patternVar // those of the arm, until declareVars
+}
+
+// A patternVar is a variable that a pattern declares, called id.
+type patternVar struct {
+	id  *ast.Ident
+	obj *Var
+}
+
+// declareVars declares the variables of the patterns of the arm, which are after all of them:
+// a name in a pattern is never one of those, as the second e in (e *T, (e)).
+func (m *matcher) declareVars() {
+	end := m.arm.Patterns[len(m.arm.Patterns)-1].End()
+	for _, v := range m.vars {
+		m.check.declare(m.check.scope, v.id, v.obj, end)
+	}
+	m.vars = nil
 }
 
 // A subject is what a pattern is compared with: the value of the match
@@ -188,6 +206,7 @@ func (m *matcher) patterns() {
 	if m.arm.Guard != nil {
 		m.seen = seen // the next arms can have them too
 	}
+	m.declareVars()
 }
 
 // cover records that the arm has vals, those of the pattern p, if no other one
@@ -761,13 +780,13 @@ func (m *matcher) nameAlone(id *ast.Ident, x *subject, typ Type, valid bool) *va
 // that has an error, so that what uses it, as a value or as a type, has no other.
 func (m *matcher) wrongVariable(id *ast.Ident) {
 	check := m.check
-	if check.scope.Lookup(id.Name) != nil {
+	if slices.ContainsFunc(m.vars, func(v patternVar) bool { return v.id.Name == id.Name }) {
 		return // it is twice in the pattern
 	}
 	v := newVar(LocalVar, id.Pos(), check.pkg, id.Name, Typ[Invalid])
 	v.isType = true
 	check.usedVars[v] = true
-	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+	m.vars = append(m.vars, patternVar{id, v})
 }
 
 // isPredeclaredType reports whether id is the name of a type of the language, as int, if
@@ -811,7 +830,7 @@ func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *val
 	if !valid {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
-	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+	m.vars = append(m.vars, patternVar{id, v})
 	return vals
 }
 
@@ -877,7 +896,7 @@ func (m *matcher) typedVar(id *ast.Ident, T Type, valid bool) {
 	if !valid {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
-	check.declare(check.scope, id, v, m.arm.Patterns[len(m.arm.Patterns)-1].End())
+	m.vars = append(m.vars, patternVar{id, v})
 }
 
 // errorType checks the pattern p for x, an error: the variable id, which can be "_",
