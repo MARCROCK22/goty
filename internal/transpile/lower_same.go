@@ -65,17 +65,36 @@ func (m *matcher) shares(a *matchArm) bool {
 // others can seem one: true, or the start of the name of a value that somebody is writing, as in
 // io.EOF, ErrB. That one is a pattern by itself, and the others do not have it.
 func (m *matcher) sharedNames(a *matchArm) []*ast.Ident {
-	names := m.l.patternVars(a.Arm)
+	names := make([][]*ast.Ident, len(a.Patterns))
+	for i, p := range a.Patterns {
+		names[i] = m.namesIn(p)
+	}
 	inAll := func(name string) bool {
-		return !slices.ContainsFunc(a.Patterns, func(p ast.Expr) bool {
-			return !slices.ContainsFunc(m.l.patternNames(p), func(id *ast.Ident) bool { return id.Name == name })
+		return !slices.ContainsFunc(names, func(list []*ast.Ident) bool {
+			return !slices.ContainsFunc(list, func(id *ast.Ident) bool { return id.Name == name })
 		})
 	}
-	return slices.DeleteFunc(names, func(id *ast.Ident) bool {
-		obj := m.l.types.Info.ObjectOf(id)
-		_, isVar := obj.(*types.Var)
-		return !isVar || slices.Contains(a.Patterns, ast.Expr(id)) && !inAll(id.Name)
+	return slices.DeleteFunc(slices.Concat(names...), func(id *ast.Ident) bool {
+		return slices.Contains(a.Patterns, ast.Expr(id)) && !inAll(id.Name)
 	})
+}
+
+// namesIn returns the names of the variables in p, a pattern. The code of one with an error is that of
+// the source, as in Nope(x), with its names in it.
+func (m *matcher) namesIn(p ast.Expr) (list []*ast.Ident) {
+	_, isTuple := p.(*ast.TupleExpr)
+	if m.l.types.Info.Patterns[p] == nil && !isTuple && !isParts(p) && !isText(p) {
+		return nil
+	}
+	if id := ast.PatternName(p); id != nil {
+		if _, ok := m.l.types.Info.ObjectOf(id).(*types.Var); ok && !m.l.isConstant(p) {
+			list = append(list, id)
+		}
+	}
+	for _, part := range ast.PatternParts(p) {
+		list = append(list, m.namesIn(part)...)
+	}
+	return list
 }
 
 // sharesSome reports whether some arm has several patterns with variables.

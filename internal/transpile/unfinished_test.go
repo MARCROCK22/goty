@@ -513,6 +513,9 @@ func TestInvalidShared(t *testing.T) {
 					t.Errorf("%s: no translation: %v", code, err)
 					continue
 				}
+				if parsed := transpile.Parse(token.NewFileSet(), "x.gty", []byte(src)); parsed.Err == nil {
+					t.Run(code, func(t *testing.T) { checkMap(t, []byte(src), res, false, false) })
+				}
 				if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
 					t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))
 				}

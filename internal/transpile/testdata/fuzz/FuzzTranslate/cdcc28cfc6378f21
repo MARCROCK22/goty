@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nfunc A(){match 0{B(a),0=>0}} ")
