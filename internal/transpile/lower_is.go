@@ -146,8 +146,8 @@ func chainOf(stack []ast.Node) (c chain) {
 	return c
 }
 
-// lengthTexts returns the conditions on lengths that say that x has the pattern p, if it is
-// for the parts of a value, without blanks.
+// lengthTexts returns the conditions on lengths and pointers that say that x has the pattern p, if
+// it is for the parts of a value, without blanks.
 func (l *lowerer) lengthTexts(x, p ast.Expr) []string {
 	if !isParts(p) || l.types.Info.Patterns[p] == nil {
 		return nil
@@ -157,7 +157,7 @@ func (l *lowerer) lengthTexts(x, p ast.Expr) []string {
 	m.v = m.x
 	var list []string
 	for _, t := range r.tests {
-		if !t.list {
+		if !t.list && !t.notNil {
 			break // it can need a statement, and the next ones what that declares
 		}
 		list = append(list, m.lengthText(t))
@@ -165,10 +165,10 @@ func (l *lowerer) lengthTexts(x, p ast.Expr) []string {
 	return list
 }
 
-// lengthText returns the condition on the length that t needs, without blanks.
+// lengthText returns the condition on the length or the pointer that t needs, without blanks.
 func (m *matcher) lengthText(t test) string {
 	var b strings.Builder
-	for _, p := range m.lengthTest(t, m.at(t.at, t.Pos()), false) {
+	for _, p := range m.testCode(t, false, false) {
 		b.WriteString(p.text)
 	}
 	return withoutBlanks(b.String())
@@ -176,18 +176,20 @@ func (m *matcher) lengthText(t test) string {
 
 func withoutBlanks(s string) string { return strings.Join(strings.Fields(s), "") }
 
-// newLengths returns tests, those of e, without the ones for a length that something before
-// it in its chain has said already, as in
+// newLengths returns tests, those of e, without the ones for a length or a pointer that something
+// before it in its chain has said already, as in
 //
 //	s is [1, ...] && s is [..., 2]
+//	p != nil && p is User{Age: 30}
 //
 //	len(s) >= 1 && s[0] == 1 && s[len(s)-1] == 2
+//	p != nil && p.Age == 30
 //
 // If it could be another one by then, or nothing else is left, it is written in another way:
 // go vet, which runs before the tests, does not want the same condition twice.
 func (l *lowerer) newLengths(e *ast.IsExpr, tests []test) []test {
 	c := l.chains[e]
-	if l.mode != Build && l.mode != Plain || !slices.ContainsFunc(tests, func(t test) bool { return t.list }) || c.arm == nil && len(c.before)+len(c.after) == 0 {
+	if l.mode != Build && l.mode != Plain || !slices.ContainsFunc(tests, func(t test) bool { return t.list || t.notNil }) || c.arm == nil && len(c.before)+len(c.after) == 0 {
 		return tests
 	}
 	said, again := make(map[string]bool), make(map[string]bool) // the second ones cannot go away
@@ -227,7 +229,7 @@ func (l *lowerer) newLengths(e *ast.IsExpr, tests []test) []test {
 	m.v = m.x
 	var left []test
 	for _, t := range tests {
-		if t.list {
+		if t.list || t.notNil {
 			text := m.lengthText(t)
 			t.other = again[text]
 			if said[text] && !t.other {
@@ -504,8 +506,13 @@ func (l *lowerer) isOne(steps []step) bool {
 	levels := 0
 	var visit func(p ast.Expr)
 	visit = func(p ast.Expr) {
-		t := l.newTest(p, l.types.Info.Patterns[p], nil)
+		known := l.types.Info.Patterns[p]
+		t := l.newTest(p, known, nil)
 		if isText(p) {
+			if t.needsIf() && asks(known) {
+				levels++
+				t = l.newTest(p, unasked(known), nil)
+			}
 			for _, s := range t.text {
 				if s.needsIf() {
 					levels++
@@ -542,7 +549,7 @@ func (r *row) beginsWithIf() bool {
 // apart reports whether the value of e, whose pattern is for its parts, needs a variable:
 // its code can be more than once in that of the pattern.
 func (l *lowerer) apart(e *ast.IsExpr) bool {
-	if !isParts(e.Pattern) {
+	if !l.readsParts(e.Pattern) {
 		return false
 	}
 	_, isIdent := ast.Unparen(e.X).(*ast.Ident)
@@ -613,9 +620,9 @@ func (l *lowerer) hold(steps []step, then func()) {
 	l.comments(e.X.End(), e.Is)
 	l.comments(e.Is+token.Pos(len("is")), e.Pattern.Pos())
 	switch {
-	case isText(e.Pattern):
+	case isText(e.Pattern) && !asks(l.types.Info.Patterns[e.Pattern]):
 		m.x = x
-	case !isParts(e.Pattern):
+	case !l.readsParts(e.Pattern):
 		m.x = m.asserted(x)
 	case isName(x) || !l.apart(e):
 		m.v = x
@@ -861,7 +868,7 @@ func (l *lowerer) assignsOk(e ast.Expr, start func(), end string) bool {
 			return false
 		}
 		m, r := l.isMatcher(e)
-		if len(r.tests) != 1 || !r.tests[0].isVariant() && !r.tests[0].isType() || l.isNested(r.tests[0].Expr, r.tests[0].known) {
+		if len(r.tests) != 1 || !r.tests[0].isVariant() && !r.tests[0].isType() || asks(r.tests[0].known) || l.isNested(r.tests[0].Expr, r.tests[0].known) {
 			return false
 		}
 		t := r.tests[0]

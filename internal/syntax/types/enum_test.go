@@ -580,7 +580,7 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match oi { Option[string].Some(x) => x; _ => 2 }`, `1:16: Option[string].Some is not a variant of Option[int], the type of oi`},
 		{`i = match any(i) { Level.Debug => 1; Level.Info, nil => 3; _ => 2 }`, ``},
 		{`i = match any(i) { Level.Nope => 1; _ => 2 }`, `1:26: enum Level has no variant Nope`},
-		{`i = match any(i) { Shape.Empty => 1; _ => 2 }`, `1:20: Shape.Empty is not a variant of any, the type of any(i)`},
+		{`i = match any(i) { Shape.Empty => 1; Shape.Empty => 2; _ => 3 }`, `1:38: duplicate pattern Shape.Empty in match expression; 1:20: 	previous pattern`},
 		{`i = match i { Shape.Circle(r) => r; _ => 2 }`, `1:15: Shape.Circle is not a variant of int, the type of i`},
 		{`i = match sh { Shape.Rect(w) => 1; _ => 2 }`, `1:28: Shape.Rect has 2 data, not 1: Shape.Rect(w, h)`},
 		{`i = match sh { Shape.Empty() => 1; _ => 2 }`, `1:27: Shape.Empty has no data: write it without ()`},

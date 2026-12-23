@@ -543,8 +543,9 @@ func ee(id, v int) Ee {
 
 // an is a call that leaves a trace, and returns a value of one of several types.
 func an(id, v int) any {
-	return match t(id, v) & 7 {
-		0 => nil, 1 => v, 2 => "s", 3 => &E{id}, 4 => Ve{v}, 5 => L(v & 3), 6 => v & 1 == 0, _ => Sh.Ci(v),
+	return match t(id, v) & 15 {
+		0 => nil, 1 => v, 2 => "s", 3 => &E{id}, 4 => Ve{v}, 5 => L(v & 3), 6 => v & 1 == 0, 7 => Sh.Ci(v), 8 => rc(id, v), 9 => nd(id, v), 10 => tx(id, v),
+		11 => Op.So(v & 3), 12 => Ve{v & 3}, 13 => rc(id, v >> 1), 14 => tn(id, v), _ => sh(id, v),
 	}
 }
 
@@ -703,7 +704,7 @@ func nest(id, v int) N {
 		2 => N.Nx(Op.So(sh(id, n >> 1))),
 		3 => N.Nx(if n & 1 == 0 { Op.No } else { nil }),
 		4 => N.Bo(n & 1 == 0, n & 3),
-		5 => N.An(match n & 3 { 0 => 1, 1 => "a", 2 => L.B, _ => nil }),
+		5 => N.An(match n >> 3 & 7 { 0 => 1, 1 => "a", 2 => L.B, 3 => Sh.Ci(n & 3), 4 => Ve{n & 3}, 5 => "a1", 6 => nd(id, v), _ => nil }),
 		6 => N.Ze,
 		_ => nil,
 	}
@@ -1121,7 +1122,18 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
 	parens := false
-	switch g.IntN(13) {
+	switch g.IntN(15) {
+	case 13: // what a pointer points to
+		subject = pick[string](g, 3, func() string { return g.node(d - 1) }, 1, "d", 1, "d.next")
+		pattern = []string{"Nd{}", "Nd{v: %}", "Nd{next: nil}", "Nd{next: Nd{v: %}}", "Nd{v: %, next: Nd{}}", "Nd{ok: true, w: %}", "Nd{next: Nd{next: nil, tags: @}}", "Nd{v: _}"}[g.IntN(8)]
+	case 14: // what has a type
+		if g.IntN(4) == 0 {
+			subject, pattern = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"Ve{n: %}", "Ve{}", "Ve{n: 1}", "Ee.Wr(_, Ve{n: %})", "Ee.Tw(_, Ve{n: %})"}[g.IntN(5)]
+			break
+		}
+		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
+		pattern = []string{"Rc{A: %}", "Rc{A: 1}", "Rc{}", "Rc{S: Sh.Ci(%), Er: @ *E}", "Rc{Li: [%, ...], Ok: true}", "Rc{Er: Ve{n: %}}", "Sh.Ci(%)", "Sh.Ci(1)", "Sh.Ci", "Sh.Em", "Sh.Re(%, 1)",
+			"Op[int].So(%)", "Op[int].So(2)", `$"{% int}"`, `$"{@}"`, `$"a{@}"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, "Ve{n: %}", "Ve{}", "Nd{v: %}"}[g.IntN(21)]
 	case 10:
 		subject = pick[string](g, 3, "tx", 1, "tn") + fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{`$"{% int}"`, `$"{@}:{@}"`, `$"{@}:{% int}"`, `$"a{@}"`, `$"<{@}>"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@ int8}:{@ Tx}"`,
@@ -1277,7 +1289,17 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(19) {
+	switch g.IntN(23) {
+	case 19, 20:
+		subject, inOrder, open = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1)), true, true
+		patterns = g.some("Rc{A: 1}", "nil", "Rc{A: %, Ok: true}", "Sh.Ci(1)", "Rc{S: Sh.Ci(%)}", "Rc{}", `$"{% int}"`, "(% int)", "Op[int].So(1)", `$"a{@}"`, "Sh.Ci(%)", `"s"`, "Ve{n: 1}", "Sh.Em", `$"{@}:{@}"`,
+			"Ve{n: %}", "(@ Sh)", "Op[int].So(%)", `$"{@}"`, "(@ *Nd)", "(@ error)")
+	case 21:
+		subject, inOrder, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), true, true
+		patterns = g.some("Ve{n: 1}", "ErA", "(@ *E)", "Ee.Tw(_, Ve{n: %})", []string{"(@ Ve)", "Ve{n: %}"}[g.IntN(2)], "nil", "Ee.Wr(%, Ve{})", "Ee.Mi(@, %)", "(@ Ee)")
+	case 22:
+		subject, inOrder = pick[string](g, 3, func() string { return g.node(d - 1) }, 1, "d"), true
+		patterns = g.some("Nd{v: 1}", "Nd{next: nil, v: %}", "Nd{next: Nd{v: %, w: 2}}", "!nil", "Nd{ok: true}", "Nd{next: Nd{next: Nd{}}}", "Nd{v: 2, opt: nil}", "!Nd{v: %}")
 	case 16, 17:
 		subject, inOrder, open = pick[string](g, 3, "tx", 1, "tn")+fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1)), true, true
 		patterns = g.some(`""`, `$"1"`, `$"{% int}"`, `$"<{@}:{% int}>"`, `$"<{@}>"`, `$"a:{% int}"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@}:{@}:{% int}"`, `$"{% int}:{@}"`, `$"{@}:{% int}"`,
@@ -1361,7 +1383,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			case 4:
 				subjects, values, open = append(subjects, fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))), []string{[]string{"ErA", "Ee.Cl", "Ee.Mi(@, %)"}[g.IntN(3)], "@ *E", "nil"}, true
 			case 5:
-				subjects, values, open = append(subjects, fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))), []string{"% int", "@ string", "nil"}, true
+				subjects, values, open = append(subjects, fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))), []string{"% int", []string{"@ string", "Rc{A: %}", "Sh.Ci(%)", `$"a{@}"`, "Ve{n: %}"}[g.IntN(5)], "nil"}, true
 			}
 			var next []string
 			for _, p := range patterns {
@@ -1543,7 +1565,8 @@ func (g *generator) nested() []string {
 		pick[[]string](g,
 			1, func() []string { return some("N.Bo(true, 1)", "N.Bo(@, 2)", "!N.Bo(false, %)", "!N.Bo(true, %)") },
 			1, func() []string { return some("N.Bo(true, %)", "N.Bo(@, 1 + 2)", "!N.Bo(@, %)") }),
-		some("N.An(1)", "N.An(\"a\")", "N.An(L.B)", "N.An(nil)", "N.An(true)", "N.An(% int)", "N.An(@ string)", "N.An(@ L)", "!N.An(@)"),
+		some("N.An(1)", "N.An(\"a\")", "N.An(Sh.Ci(1))", "N.An(L.B)", "N.An(nil)", `N.An($"a{% int}")`, "N.An(Ve{n: 1})", "N.An(true)", "N.An(% int)", "N.An(@ string)", "N.An(Sh.Ci(%))", "N.An(@ L)",
+			"N.An(Ve{n: %})", "N.An(Nd{v: %})", "!N.An(@)"),
 		{"N.Ze"},
 	}
 	if !slices.Contains(groups[1], "N.Nx(Op[Sh].No)") {

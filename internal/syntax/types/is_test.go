@@ -78,7 +78,7 @@ func TestIsErrors(t *testing.T) {
 		// What can be there.
 		{`c = i is Level.Debug`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
 		{`c = i is 1`, `1:5: i (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
-		{`c = a is Shape.Circle(x)`, `1:10: Shape.Circle is not a variant of any, the type of a`},
+		{`c = a is Shape.Circle(x)`, `1:23: declared and not used: x`},
 		{`c = nil is Level.Debug`, `1:5: use of untyped nil in is`},
 		{`c = l is Nope`, `1:10: enum Level has no variant Nope`},
 		{`c = sh is Nope(x)`, `1:11: enum Shape has no variant Nope`},

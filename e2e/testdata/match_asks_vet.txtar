@@ -1,0 +1,50 @@
+# go vet, which runs before the tests, has nothing to say about the code of the patterns that
+# ask for a type: a nil that two of them ask about, or a copy of a struct with a lock.
+goty test -vet=all ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- asks_test.gty --
+package asks
+
+import (
+	"sync"
+	"testing"
+)
+
+type Node struct {
+	V    int
+	Next *Node
+	Data any
+}
+
+type Locked struct {
+	mu sync.Mutex
+	N  int
+}
+
+enum Shape { Circle(r int), Empty }
+
+func twice(p *Node) bool { return p is Node{V: 1} && p is Node{Next: nil} }
+func before(p *Node) bool { return p != nil && p is Node{V: 1} }
+func after(p *Node) bool { return p is Node{V: 1} && p != nil }
+func guard(p *Node) int { return match p { Node{V: 1} if p is Node{Next: nil} => 1, _ => 0 } }
+func deep(p *Node) bool { return p is Node{Next: Node{V: 1}} && p.Next != nil && p.Next is Node{Next: nil} }
+func empty(p *Node) bool { return p is Node{} && p is Node{V: 1} || !(p is Node{}) }
+func again(v any) bool { return v is Node{V: 1} && v is Node{Next: nil} && v is Node{} }
+func locked(p *Locked) int { return if p is Locked{N: n} { n } else { 0 } }
+func inside(v any) bool { return v is Node{Data: Shape.Circle(1)} || v is Node{Data: $"a{_}"} || v is Shape.Empty }
+func several(p *Node, v any) int { return match (p, v) { (Node{V: 1}, Node{V: n}) if p is Node{Next: nil} => n, (nil, _) => 1, _ => 2 } }
+
+func TestAsks(t *testing.T) {
+	n := &Node{V: 1}
+	for i, ok := range []bool{twice(n), before(n), after(n), guard(n) == 1, deep(&Node{Next: n}), empty(nil), again(*n), locked(&Locked{N: 2}) == 2,
+		inside(Node{Data: Shape.Circle(1)}), inside(Node{Data: "ab"}), !inside(1), several(n, *n) == 1, several(nil, 1) == 1} {
+		if !ok {
+			t.Error(i)
+		}
+	}
+}
+-- match/stdout --
+^ok  	example\.com/m

@@ -99,7 +99,6 @@ func f(t T, o Option[T], s []int) {
 ^structs/structs\.gty:21:14: M is a method of T, and not a field$
 ^structs/structs\.gty:22:14: Note is in Meta, which is a pointer and can be nil$
 ^structs/structs\.gty:23:28: the field B is in In, which has a pattern too$
-^structs/structs\.gty:24:12: p is a pointer, which can be nil, and this is a pattern for what it points to: use \*p$
 ^structs/structs\.gty:25:12: this is a pattern for shop\.Order, but t has type T$
 ^structs/structs\.gty:26:23: cannot refer to unexported field hidden in struct literal of type shop\.Order$
 ^lists/lists\.gty:6:20: the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a\[:\]$

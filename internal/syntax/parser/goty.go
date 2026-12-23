@@ -340,8 +340,10 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	if p.exprLev < 0 {
 		isStruct, noBlock = p.look().structInHeader(p.beforeSemi)
 	}
+	// A "*" before a struct is an error, which the type checker says how to write.
+	isPointer := p.tok == token.MUL && (isStruct || p.exprLev >= 0 && p.look().variant(true) != notTyped)
 	switch variant := p.look(); {
-	case p.look().typeAfterIs():
+	case p.look().typeAfterIs() && !isPointer:
 		around := p.afterIs
 		p.afterIs = true
 		e.Pattern = p.parseType()
@@ -350,7 +352,7 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		e.Pattern = p.parseListPattern()
 	case p.isString():
 		e.Pattern = p.parseTextPattern()
-	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
+	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB && !isPointer:
 		p.errorExpected(p.pos, "variant of an enum or type after is")
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
 	case isStruct:
@@ -1143,10 +1145,20 @@ func (p *parser) parseRest(closing token.Token) ast.Expr {
 }
 
 // parseVariantPattern parses the name of a variant and its data, or that of a struct and
-// its fields.
+// its fields. That one can have a "*" before it, for the type checker to say that it has none.
 func (p *parser) parseVariantPattern() ast.Expr {
 	defer decNestLev(incNestLev(p))
 
+	if p.tok == token.MUL {
+		star := p.pos
+		p.next()
+		x := p.parseVariantPattern()
+		if s, ok := x.(*ast.CompositeLit); ok {
+			s.Type = &ast.StarExpr{Star: star, X: s.Type}
+			return s
+		}
+		return &ast.StarExpr{Star: star, X: x}
+	}
 	fun := ast.Expr(p.parseIdent())
 	name := fun.(*ast.Ident)
 	for p.tok == token.PERIOD || p.tok == token.LBRACK {
@@ -1214,7 +1226,7 @@ func (p *parser) parsePatternList(closing token.Token, parse func()) (end token.
 	}
 	if p.isArrow() || !isClosed && p.tok != closing {
 		p.errorExpected(p.pos, "'"+closing.String()+"'")
-		if lineEnds {
+		if lineEnds || p.tok == token.SEMICOLON && p.lit == "\n" {
 			return p.pos - 1 // the pattern does not have the line break
 		}
 		return p.pos
@@ -1290,6 +1302,7 @@ func (p *parser) hasPatternVars(first bool) bool {
 // current one, and reports whether there are variables with types in its data. It can be
 // a struct too, if structs is set: its braces are not those of a statement.
 func (l *lookahead) variant(structs bool) patternVars {
+	isPointer := l.stars()
 	if l.tok != token.IDENT {
 		return notTyped
 	}
@@ -1313,7 +1326,7 @@ func (l *lookahead) variant(structs bool) patternVars {
 		}
 		return typed
 	}
-	if l.tok != token.LPAREN {
+	if l.tok != token.LPAREN || isPointer {
 		return notTyped
 	}
 	if after := *l; !after.group() { // somebody is writing it
@@ -1326,12 +1339,22 @@ func (l *lookahead) variant(structs bool) patternVars {
 	return l.data(token.IsExported(name))
 }
 
+// stars goes to the token after each "*", and reports whether there is one.
+func (l *lookahead) stars() bool {
+	found := l.tok == token.MUL
+	for l.tok == token.MUL {
+		l.next()
+	}
+	return found
+}
+
 // structInHeader reports whether the pattern that begins at the current token, in the
 // header of a statement, is a struct, and its braces are not those of the block: they have
 // no arms, and after them there is something that cannot follow a block, as others or an
 // operator. A ";" can, unless the header has to have one there, which is what beforeSemi
 // tells. noBlock reports whether somebody is writing it, and there is no block yet.
 func (l *lookahead) structInHeader(beforeSemi bool) (is, noBlock bool) {
+	l.stars()
 	if l.tok != token.IDENT {
 		return false, false
 	}

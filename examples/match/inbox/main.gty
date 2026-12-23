@@ -1,0 +1,87 @@
+// Inbox has a match on messages of any type: a pattern for a struct, a variant or a text asks
+// whether the message is one, and looks at what is in it. And one on a pointer, which can be nil.
+package main
+
+import "fmt"
+
+type User struct {
+	Name    string
+	Admin   bool
+	Invited *User // who invited this one, or nil
+}
+
+type Join struct {
+	User *User
+	Room string
+}
+
+type Say struct {
+	From *User
+	Text string
+}
+
+enum Timer { Tick(seconds int); Stop }
+
+func receive(message any) string {
+	return match message {
+		Join{User: nil} => "nobody came in",
+		Join{User: User{Name: name string}, Room: room string}              => $"{name} is in {room}",
+		Say{From: User{Admin: true}, Text: $"/kick {name}"}                 => $"{name} is out",
+		Say{Text: $"/{command}"}                                            => $"only an admin can {command}",
+		Say{From: User{Name: name string}, Text: text string} if text != "" => $"{name}: {text}",
+		Timer.Tick(seconds int) if seconds%60 == 0                          => $"{seconds / 60} minutes",
+		Timer.Stop       => "the end",
+		$"ping {id int}" => $"pong {id}",
+		_                => fmt.Sprintf("nothing to do with a %T", message),
+	}
+}
+
+// host says who invited u.
+func host(u *User) string {
+	return match u {
+		nil                                    => "there is nobody",
+		User{Invited: User{Name: name string}} => name,
+		User{Name: name string}                => $"{name} came alone",
+	}
+}
+
+func main() {
+	ada := &User{Name: "Ada", Admin: true}
+	bob := &User{Name: "Bob", Invited: ada}
+	for _, message := range []any{
+		Join{ada, "go"}, Join{Room: "go"}, Say{bob, "hello"}, Say{bob, "/kick Ada"}, Say{ada, "/kick Bob"},
+		Say{ada, ""}, Timer.Tick(90), Timer.Tick(120), "ping 7", "ping", 7, Timer.Stop,
+	} {
+		fmt.Println(receive(message))
+	}
+
+	for _, u := range []*User{ada, bob, nil} {
+		fmt.Println(host(u))
+	}
+
+	// The patterns are the same after is. A nil pointer has none of them.
+	if bob is User{Invited: User{Admin: true, Name: name string}} {
+		fmt.Println("an admin,", name, "invited Bob")
+	}
+	var last any = Say{ada, "bye"}
+	fmt.Println(last is Say{From: User{Name: "Ada"}}, last is Say{From: nil}, last is Join{Room: "go"})
+}
+
+// Output:
+// Ada is in go
+// nobody came in
+// Bob: hello
+// only an admin can kick Ada
+// Bob is out
+// nothing to do with a main.Say
+// nothing to do with a main.TimerTick
+// 2 minutes
+// pong 7
+// nothing to do with a string
+// nothing to do with a int
+// the end
+// Ada came alone
+// Ada
+// there is nobody
+// an admin, Ada invited Bob
+// true false false

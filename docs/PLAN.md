@@ -1500,3 +1500,9 @@ that they take is an error until now, so no code changes its meaning.
   it is one of the language, so that a type that somebody declares does not change what the arms of its package
   do; the user chose it. The error of the variable that nobody uses says how to write the type. gopls does not
   complete the name of a new variable, so goty-lsp offers the types there itself.
+- 2026-12-22: the patterns of structs, variants and texts for a value of an interface, and those of structs for a
+  pointer. In the type checker they are the pattern of the type with something that it asks before,
+  `Pattern.Asks`: a type, a type for `errors.As`, or that the pointer is not nil. So what tells whether a match
+  is exhaustive takes them as a variant with one datum, and a match on a pointer has two of them, `nil` and
+  the rest. A `*` before the struct, `v is *User{Age: 30}`, is an error that says what to write: whether it
+  should ask for the pointer is a question for the user.

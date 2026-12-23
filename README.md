@@ -228,6 +228,18 @@ goty's own syntax, so far:
 	}
   ```
 
+  So do a struct, a variant and a text, which look at what is in it too. And a pointer to a struct
+  has its patterns, if it is not nil:
+
+  ```go
+	reply := match message {
+		Join{User: User{Name: name}} => $"{name} is here", // User is a *User
+		Timer.Tick(seconds)          => $"{seconds} seconds",
+		$"ping {id int}"             => $"pong {id}",
+		_                            => "",
+	}
+  ```
+
 - **Enums of errors**, each variant with its message. `{err:w}` is an error that it has
   inside, for `errors.Is` and `errors.As`, and a `match` on any error finds the variants with
   their data:
@@ -284,6 +296,7 @@ goty's own syntax, so far:
 	ready := state is State.Done || state is State.Failed
 	text := v is string || v is []byte
 	if err is *fs.PathError { ... } // errors.As
+	if v is User{Age: 30, Name: name} { ... } // v is an any, or a *User
   ```
 
 - **Composite literals in the header** of an `if`, a `for`, a `switch` or a `match`, without

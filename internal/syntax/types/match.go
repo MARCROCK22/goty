@@ -29,6 +29,7 @@ const (
 	ListPattern                            // patterns in brackets for the elements of a slice or an array
 	StructPattern                          // patterns for the fields of a struct
 	TextPattern                            // a string with variables that take parts of a text
+	PointerPattern                         // only for Pattern.Asks: the value is not nil
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
@@ -38,6 +39,12 @@ type Pattern struct {
 	Struct  Type     // the type of the variant for a VariantPattern or an ErrorVariantPattern, and of the value for a StructPattern
 	Elem    Type     // the type of the elements for a ListPattern
 	Len     int      // for a ListPattern, how many elements an array has, or -1 for a slice
+
+	// What a pattern that says its type asks of a value of another one, before what it asks of
+	// the one of its type: TypePattern for an interface, which has to have that type; ErrorTypePattern for
+	// an error, in which errors.As looks for it; PointerPattern for a pointer, which cannot be nil; or
+	// AnyPattern, which is nothing. It is for a VariantPattern, a StructPattern or a TextPattern.
+	Asks PatternKind
 }
 
 // A matcher checks the arms of a match expression.
@@ -296,8 +303,8 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 			if _, isConst := v.obj.(*Const); isConst && x.valid && x.enum == nil && IsInterface(x.typ()) {
 				break // a value as any other, for what can be of any type
 			}
-			if x.isError() {
-				return m.errorVariant(p, p, v, nil, x)
+			if x.asksTypes() {
+				return m.askVariant(p, p, v, nil, x)
 			}
 			if !m.qualified(p, x) {
 				return nil
@@ -375,8 +382,8 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				return m.variantPattern(p, fun.Sel, v, p, x)
 			}
 			if v := check.variantOf(fun); v != nil {
-				if x.isError() && v.enum.HasData() {
-					return m.errorVariant(p, fun, v, p, x)
+				if x.asksTypes() && v.enum.HasData() {
+					return m.askVariant(p, fun, v, p, x)
 				}
 				if m.qualified(fun, x) {
 					return m.variantPattern(p, fun.Sel, v, p, x)
@@ -636,21 +643,30 @@ func (m *matcher) variantPattern(p ast.Expr, name *ast.Ident, v *Variant, call *
 	return vals
 }
 
-// errorVariant checks the pattern p for x, an error: the variant v, called sel, of an enum with
-// data whose values are errors, which errors.As looks for in x. Its data are the arguments of
-// call, if it is not nil.
-func (m *matcher) errorVariant(p ast.Expr, sel *ast.SelectorExpr, v *Variant, call *ast.CallExpr, x *subject) *values {
+// askVariant checks the pattern p for x, an error or another interface: the variant v, called sel, of an
+// enum with data, which errors.As looks for in an error, and which another value has to be. Its data are the
+// arguments of call, if it is not nil.
+func (m *matcher) askVariant(p ast.Expr, sel *ast.SelectorExpr, v *Variant, call *ast.CallExpr, x *subject) *values {
 	check := m.check
 	var t operand
 	check.exprOrType(&t, sel.X, true)
 	valid := t.isValid() && isValid(t.typ())
+	isError := x.isError()
+	var cause string
 	switch {
 	case !valid:
 	case isGeneric(t.typ()):
-		check.errorf(sel.X, CannotInferTypeArgs, "%s needs its type arguments, which an error does not say: %s", ast.Expr(sel), check.withTypeArgs(v))
+		who := "an error"
+		if !isError {
+			who = ExprString(x.expr)
+		}
+		check.errorf(sel.X, CannotInferTypeArgs, "%s needs its type arguments, which %s does not say: %s", ast.Expr(sel), who, check.withTypeArgs(v))
 		valid = false
-	case !Implements(t.typ(), universeError.Underlying().(*Interface)):
+	case isError && !Implements(t.typ(), universeError.Underlying().(*Interface)):
 		check.errorf(sel, InvalidPattern, "%s is not an error, so errors.As cannot look for it in %s: the enum needs a method Error, or the type error", ast.Expr(sel), x.expr)
+		valid = false
+	case !isError && !check.hasAllMethods(t.typ(), x.typ(), true, Identical, &cause):
+		check.errorf(sel, ImpossibleAssert, "%s cannot be %s: %s does not implement %s %s", x.expr, ast.Expr(sel), t.typ(), x.typ(), cause)
 		valid = false
 	}
 	if !valid {
@@ -660,12 +676,15 @@ func (m *matcher) errorVariant(p ast.Expr, sel *ast.SelectorExpr, v *Variant, ca
 		return nil
 	}
 	vals := m.variantPattern(p, sel.Sel, v, call, check.subject(operand{mode_: value, expr: x.expr, typ_: t.typ()}))
-	typ := check.variantType(v, t.typ())
+	known := &Pattern{Kind: VariantPattern, Variant: v, Struct: check.variantType(v, t.typ()), Asks: TypePattern}
+	if isError {
+		known.Kind, known.Asks = ErrorVariantPattern, AnyPattern
+	}
 	if check.Patterns[p] != nil {
-		check.recordPattern(p, &Pattern{Kind: ErrorVariantPattern, Variant: v, Struct: typ})
+		check.recordPattern(p, known)
 	}
 	if vals != nil {
-		vals.kind, vals.typ = ErrorVariantPattern, typ
+		vals.kind, vals.typ = known.Kind, known.Struct
 	}
 	return vals
 }
@@ -876,23 +895,53 @@ func (m *matcher) asksType(x *subject, T Type) bool {
 }
 
 // typed checks the pattern p for x, an interface: the variable id, which can be "_", of
-// another type T, which takes the values of x of that type. id is nil if p is only the type.
+// another type T, which takes the values of x of that type, or which errors.As looks for in an
+// error. id is nil if p is only the type.
 func (m *matcher) typed(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
-	if x.isError() {
-		return m.errorType(p, id, T, x)
-	}
-	check := m.check
-	var cause string
-	valid := check.assertableTo(x.typ(), T, &cause)
-	if !valid {
-		check.errorf(p, ImpossibleAssert, "%s cannot have type %s, which does not implement %s %s", x.expr, T, x.typ(), cause)
-	}
+	kind, valid := m.asks(p, T, x)
 	m.typedVar(id, T, valid)
 	if !valid {
 		return nil
 	}
-	check.recordPattern(p, &Pattern{Kind: TypePattern})
-	return &values{expr: p, kind: TypePattern, typ: T}
+	m.check.recordPattern(p, &Pattern{Kind: kind})
+	return &values{expr: p, kind: kind, typ: T}
+}
+
+// asks checks that x, an interface, can have a value of type T, which the pattern p asks, or that
+// errors.As can look for one in it, if it is an error. It returns what the pattern asks, and
+// reports whether there is no error.
+func (m *matcher) asks(p ast.Expr, T Type, x *subject) (PatternKind, bool) {
+	check := m.check
+	if !x.isError() {
+		var cause string
+		valid := check.assertableTo(x.typ(), T, &cause)
+		if !valid {
+			check.errorf(p, ImpossibleAssert, "%s cannot have type %s, which does not implement %s %s", x.expr, T, x.typ(), cause)
+		}
+		return TypePattern, valid
+	}
+	// A type parameter can be any type, so it has to implement error.
+	isError := universeError.Underlying().(*Interface)
+	valid := Implements(T, isError) || IsInterface(T) && !isTypeParam(T)
+	switch {
+	case valid:
+	case isTypeParam(T):
+		check.errorf(p, InvalidPattern, "%s does not implement error, so errors.As cannot look for it in %s: it could be another type than an interface", T, x.expr)
+	case isStructPattern(p) && Implements(NewPointer(T), isError):
+		check.errorf(p, InvalidPattern, "%s is not an error, so errors.As cannot look for it in %s, but *%s is: use a variable, as in (e *%s)", T, x.expr, T, T)
+	default:
+		check.errorf(p, InvalidPattern, "%s is not an interface and does not implement error, so errors.As cannot look for it in %s", T, x.expr)
+	}
+	return ErrorTypePattern, valid
+}
+
+// asking returns the values of the pattern p that asks something of a value before what the
+// pattern of its type, whose values are vals, asks of it: see Pattern.Asks. T is that type.
+func asking(asks PatternKind, p ast.Expr, T Type, vals *values) *values {
+	if vals == nil || asks == AnyPattern {
+		return vals
+	}
+	return &values{expr: p, kind: asks, typ: T, data: []*values{vals}}
 }
 
 // typedVar declares id, the variable of type T of a pattern that takes the values of that
@@ -915,27 +964,6 @@ func (m *matcher) typedVar(id *ast.Ident, T Type, valid bool) {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
 	m.vars = append(m.vars, patternVar{id, v})
-}
-
-// errorType checks the pattern p for x, an error: the variable id, which can be "_",
-// of type T, which errors.As looks for in x.
-func (m *matcher) errorType(p ast.Expr, id *ast.Ident, T Type, x *subject) *values {
-	check := m.check
-	// A type parameter can be any type, so it has to implement error.
-	implements := Implements(T, universeError.Underlying().(*Interface))
-	valid := implements || IsInterface(T) && !isTypeParam(T)
-	switch {
-	case !valid && isTypeParam(T):
-		check.errorf(p, InvalidPattern, "%s does not implement error, so errors.As cannot look for it in %s: it could be another type than an interface", T, x.expr)
-	case !valid:
-		check.errorf(p, InvalidPattern, "%s is not an interface and does not implement error, so errors.As cannot look for it in %s", T, x.expr)
-	}
-	m.typedVar(id, T, valid)
-	if !valid {
-		return nil
-	}
-	check.recordPattern(p, &Pattern{Kind: ErrorTypePattern})
-	return &values{expr: p, kind: ErrorTypePattern, typ: T}
 }
 
 // errorValue checks the pattern p, whose value is v, for x, an error: a variable or a
@@ -1056,13 +1084,14 @@ type values struct {
 	// For a ValuePattern, and an ErrorPattern with a constant.
 	isNil bool
 	val   any  // the constant, as the key of a map; nil if it cannot be one
-	typ   Type // also of the variable of an ErrorTypePattern or a TypePattern, of the variant of an ErrorVariantPattern, and of a struct
-	// For an ErrorPattern, the variable, if it is one. For a StructPattern, the name of its
-	// type, or nil if there is no pattern for it but for promoted fields that it has.
+	typ   Type // also of the variable of an ErrorTypePattern or a TypePattern, of the variant of an ErrorVariantPattern or of a value that is not of an enum, and of a struct
+	// For an ErrorPattern, the variable, if it is one. For a StructPattern, and what asks something before
+	// it, the name of its type, or nil if there is no pattern for it but for promoted fields that it has.
 	obj Object
 	// For a VariantPattern, or an ErrorVariantPattern, what each one of its data can be, or
 	// nil if they can be anything. Also what each field of a StructPattern can be, and the elements
-	// that a ListPattern has.
+	// that a ListPattern has. And what the value of the type of an ErrorTypePattern or a TypePattern can
+	// be, or what a pointer that is not nil points to, for a PointerPattern: see asking.
 	data []*values
 	// For a ListPattern, how many of its elements are before the "...", or -1 if there
 	// is none; and how many an array has, or -1 for a slice.
@@ -1107,7 +1136,7 @@ func (v *values) same(w *values) bool {
 	case v.kind != w.kind:
 		return false
 	case v.kind == VariantPattern:
-		return v.variant == w.variant
+		return v.variant == w.variant && (v.typ == nil || w.typ == nil || Identical(v.typ, w.typ))
 	case v.kind == ValuePattern:
 		return v.isNil && w.isNil || v.val != nil && v.val == w.val && Identical(v.typ, w.typ)
 	case v.kind == ErrorPattern:
@@ -1126,7 +1155,7 @@ func (v *values) have(w *values) bool {
 		return true
 	}
 	if v.kind == TypePattern && w.kind == ValuePattern && !w.isNil {
-		return Identical(v.typ, w.typ) // a constant of that type
+		return Identical(v.typ, w.typ) && (v.data == nil || v.data[0].have(w)) // a constant of that type
 	}
 	if v.kind == ErrorTypePattern && w.kind == ErrorVariantPattern {
 		// What errors.As finds for the second one, it finds for the first one too. It is
@@ -1214,10 +1243,18 @@ func (v *values) pattern(full bool, name func(*TypeName) string) string {
 	case v.kind == StructPattern:
 		return name(v.obj.(*TypeName)) + "{" + strings.Join(v.fieldTexts(full, name), ", ") + "}"
 	case v.kind == ValuePattern && v.variant == nil:
+		if v.expr == nil && v.isNil {
+			return "nil"
+		}
 		if v.expr == nil { // a boolean
 			return constant.MakeBool(v.val.(bool)).String()
 		}
 		return ExprString(v.expr)
+	case v.obj != nil && (v.kind == ErrorTypePattern || v.kind == TypePattern || v.kind == PointerPattern): // of a struct
+		if d := v.data[0]; !d.any() {
+			return d.pattern(full, name)
+		}
+		return name(v.obj.(*TypeName)) + "{}"
 	case v.kind == ErrorPattern || v.kind == ErrorTypePattern || v.kind == TypePattern || v.kind == TextPattern:
 		return ExprString(v.expr)
 	}
@@ -1423,6 +1460,8 @@ func (s *search) fields(v *values, typ Type) []Type {
 		vars = s.check.variantFields(v.variant, typ)
 	case StructPattern:
 		vars = typ.Underlying().(*Struct).fields
+	case PointerPattern:
+		return []Type{typ.Underlying().(*Pointer).base}
 	case ListPattern:
 		var elem Type
 		switch u, _ := commonUnder(typ, nil); u := u.(type) {
@@ -1442,14 +1481,16 @@ func (s *search) fields(v *values, typ Type) []Type {
 
 // options returns all the values of the type typ, with any data, or nil if that
 // is not possible: if it is not an enum or a boolean, or it is one of flags, whose
-// values can have several. Those of a slice, an array or a struct are the ones that some
-// of the rows, whose first values are of that type, tell from each other.
+// values can have several. Those of a slice, an array, a struct or a pointer are the ones that
+// some of the rows, whose first values are of that type, tell from each other.
 func (s *search) options(typ Type, rows [][]*values) []*values {
 	var fields *values
 	for _, row := range rows {
 		switch v := row[0]; v.kind {
 		case ListPattern:
 			return lists(rows)
+		case PointerPattern:
+			return []*values{{kind: ValuePattern, isNil: true}, {kind: PointerPattern, obj: v.obj, data: []*values{anyValue}}}
 		case StructPattern:
 			if fields == nil {
 				fields = &values{kind: StructPattern, typ: typ}

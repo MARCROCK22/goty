@@ -43,6 +43,8 @@ func TestParseIs(t *testing.T) {
 		{src: `v is interface{ M() } || v is struct{ a int } || v is interface{} || v is struct{}`},
 		{src: `func() { if v is *T { }; if v is []T { }; if v is [2]T { }; if v is map[K]V { }; if v is chan T { }; if v is func() { }; if v is func() int { } }`},
 		{src: `func() { if v is interface{ M() } { }; if v is struct{ a int } && c { }; for v is *T && c { }; switch v is List[int] { }; switch { case v is []T, v is func(): } }`},
+		{src: `func() { if v is *T{A: 1} { }; if v is *a.T{} && c { }; for v is **T[int]{A: x} && c { }; v := v is *T{A: 1}; switch { case v is *T{}: } }`}, // the type checker says that they are wrong
+		{src: `match v { *T{A: x} => 1; *T => 2; (*T{A: x}, *T) => 3; *T{} if v is *T => 4; [*T{A: x}, *p] => 5; O.A(*T{}) => 6; T{A: *T{B: *p}} => 7; *p.x => 8 }`},
 		{src: `if v is *T { 1 } else if v is []T { 2 } else if v is struct{} { 3 } else if v is int { 4 } else { 5 }`},
 		{src: `match v { _ if v is []T => 1; _ if v is func() => 2; _ if v is *T => 3; _ => 4 }`},
 		{src: `f(v => v is *T, v => !(v is []T), v => v is func())`},
@@ -164,6 +166,7 @@ func TestFormatIs(t *testing.T) {
 		{"x := v is chan  int || v is <- chan int || v is chan <- int || v is [ 3 ]a . T", "x := v is chan int || v is <-chan int || v is chan<- int || v is [3]a.T"},
 		{"x := v is struct{a int} || v is interface { M( ) } || v is interface{ }", "x := v is struct{ a int } || v is interface{ M() } || v is interface{}"},
 		{"if (v is *T) {\n}", "if v is *T {\n}"},
+		{"if (v is  * T{A:x}) {\n}", "if v is *T{A: x} {\n}"},
 		{"if (v is struct{ a int }) {\n}", "if v is struct{ a int } {\n}"},
 		{"if (v is func()) {\n}", "if v is func() {\n}"},
 		{"if v is []T && ok {\n}", ""},

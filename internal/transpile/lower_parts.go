@@ -81,7 +81,7 @@ func (m *matcher) partCode(p *place, pos token.Pos, whole func() code) code {
 		return slices.Concat(gen(l.builtin("len", pos)+"(", at), whole().repeat(), gen(")-"+strconv.Itoa(n), at))
 	}
 	c := whole()
-	if m.pointer != nil && p.in.in == nil {
+	if m.pointer != nil && p.in.in == nil && !p.in.asked {
 		if p.part.kind == fieldPart {
 			return append(m.again(m.pointer, pos), gen("."+p.part.field, at)...)
 		}
@@ -124,6 +124,10 @@ func (l *lowerer) pointerOf(e ast.Expr) code {
 	p, ok := ast.Unparen(star.X).(*ast.Ident)
 	if !ok || isTypeParam(l.types.Info.TypeOf(p)) {
 		return nil
+	}
+	switch t := l.types.Info.TypeOf(star); t.Underlying().(type) {
+	case *types.Pointer, *types.Interface:
+		return nil // its pattern asks something of it before it reads the parts of another value
 	}
 	return l.expr(p).repeat()
 }
@@ -192,17 +196,29 @@ func isType(e ast.Expr) bool {
 }
 
 // hasParts reports whether some pattern of the arms is for the parts of the value, also for those
-// of a text.
+// of a text, or it is a variant that a value which is not of an enum can be.
 func (m *matcher) hasParts() bool {
 	return slices.ContainsFunc(m.arms, func(a *matchArm) bool {
-		return slices.ContainsFunc(a.Patterns, func(p ast.Expr) bool { return isParts(p) || isText(p) })
+		for i, p := range a.Patterns {
+			if known := a.patterns[i]; isParts(p) || isText(p) || known != nil && known.Kind == types.VariantPattern && known.Asks != types.AnyPattern {
+				return true
+			}
+		}
+		return false
 	})
+}
+
+// readsParts reports whether p is a pattern for the parts of the value that it is for, and not for
+// those of that value once it has the type of the pattern.
+func (l *lowerer) readsParts(p ast.Expr) bool {
+	known := l.types.Info.Patterns[p]
+	return isParts(p) && !isTypePattern(known) && !isErrorPattern(known)
 }
 
 // hasAll reports whether p has all the values that can be where it is.
 func (l *lowerer) hasAll(p ast.Expr) bool {
 	known := l.types.Info.Patterns[p]
-	if known == nil {
+	if known == nil || known.Asks != types.AnyPattern {
 		return false
 	}
 	switch known.Kind {
@@ -281,10 +297,11 @@ func (r *row) addParts(l *lowerer, p ast.Expr, known *types.Pattern, at *place) 
 }
 
 // ready reports whether the value at at can be read, if the tests of the row that are left
-// are not done yet: the length of a slice is tested before its elements are read.
+// are not done yet: the length of a slice is tested before its elements are read, and that a
+// pointer is not nil, before the fields of what it points to.
 func (r *row) ready(at *place) bool {
 	for p := at; p.in != nil; p = p.in {
-		if p.part.kind != fieldPart && slices.ContainsFunc(r.tests, func(t test) bool { return t.list && t.at == p.in }) {
+		if slices.ContainsFunc(r.tests, func(t test) bool { return t.at == p.in && (t.list && p.part.kind != fieldPart || t.notNil) }) {
 			return false
 		}
 	}
@@ -294,7 +311,7 @@ func (r *row) ready(at *place) bool {
 // needsIf reports whether the test needs an if statement for its variable: that of a
 // variant, of errors.As or of a type, or what the next step of the one of a text gives.
 func (t test) needsIf() bool {
-	return t.isVariant() || t.isNamedAs() || t.isType() || t.as || t.isText() && t.text[0].needsIf()
+	return t.isVariant() || t.isNamedAs() || t.asksError() || t.isType() || t.as || t.isText() && t.text[0].needsIf()
 }
 
 // lengthTest returns the code for the condition that a slice, whose code is v, has the
@@ -349,16 +366,18 @@ func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)
 func (l *lowerer) useParts(p ast.Expr) {
 	l.partTypes(p, func(p *ast.CompositeLit, args string) {
 		if l.mode != Editor {
-			if l.onlyThere(p.Type) {
+			if l.readsParts(p) && l.onlyThere(p.Type) {
 				l.gen("var _ ", p.Type.Pos())
 				l.copy(p.Type.Pos(), p.Type.End())
 				l.gen(args+"; ", p.Type.End())
 			}
 			return
 		}
-		l.gen("var _ ", p.Type.Pos())
-		l.copy(p.Type.Pos(), p.Type.End())
-		l.gen(args+"; ", p.Type.End())
+		if l.readsParts(p) { // otherwise, the test of the type has it
+			l.gen("var _ ", p.Type.Pos())
+			l.copy(p.Type.Pos(), p.Type.End())
+			l.gen(args+"; ", p.Type.End())
+		}
 		for _, elt := range p.Elts {
 			kv, _ := elt.(*ast.KeyValueExpr)
 			if kv == nil {
@@ -379,7 +398,9 @@ func (l *lowerer) useParts(p ast.Expr) {
 
 // usesParts reports whether useParts has something to write for p.
 func (l *lowerer) usesParts(p ast.Expr) (uses bool) {
-	l.partTypes(p, func(p *ast.CompositeLit, _ string) { uses = uses || l.mode == Editor || l.onlyThere(p.Type) })
+	l.partTypes(p, func(p *ast.CompositeLit, _ string) {
+		uses = uses || l.mode == Editor || l.readsParts(p) && l.onlyThere(p.Type)
+	})
 	return uses
 }
 

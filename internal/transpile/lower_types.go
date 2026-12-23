@@ -31,12 +31,72 @@ import (
 //
 //	if n, ok := v.(int); ok && n > 2 {
 
-// isTypePattern reports whether known is a pattern that takes the values of a type.
+// isTypePattern reports whether known is a pattern that takes the values of a type, or some of them.
 func isTypePattern(known *types.Pattern) bool {
-	return known != nil && known.Kind == types.TypePattern
+	return known != nil && (known.Kind == types.TypePattern || known.Asks == types.TypePattern)
 }
 
 func (t test) isType() bool { return isTypePattern(t.known) }
+
+// asks reports whether known is the pattern of a struct or a text that asks something of the value
+// before: that it has its type, as in v is User{Age: 30}, or that a pointer is not nil. A variant, whose
+// test asks that already, is not one.
+func asks(known *types.Pattern) bool {
+	return known != nil && known.Asks != types.AnyPattern && known.Kind != types.VariantPattern
+}
+
+// asksError reports whether the test is that of a struct that errors.As looks for.
+func (t test) asksError() bool { return t.known != nil && t.known.Asks == types.ErrorTypePattern }
+
+// addAsked adds to the row the pattern p, one of those of asks, for the value at at. The test of
+// a pointer is before those of what it points to, which has its fields in the same place; the one of a
+// type gives another value, for which the others are added then: see ofType.
+func (r *row) addAsked(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
+	if known.Asks != types.PointerPattern {
+		r.tests = append(r.tests, l.newTest(p, known, at))
+		return
+	}
+	r.tests = append(r.tests, test{Expr: p, known: known, at: at, notNil: true})
+	r.add(l, p, unasked(known), at)
+}
+
+// unasked returns known, one of the patterns of asks, for the value that has what it asks.
+func unasked(known *types.Pattern) *types.Pattern {
+	inner := *known
+	inner.Asks = types.AnyPattern
+	return &inner
+}
+
+// ofType returns what is left of r once the value of its test i, the pattern of a struct or a
+// text, has the type that it asks; and the variable that has it with that type, or nil if nothing reads it.
+func (m *matcher) ofType(r *row, i int) (next *row, name code) {
+	l := m.l
+	t := r.tests[i]
+	at := &place{typ: t.known.Struct, asked: true}
+	if isText(t.Expr) {
+		at.typ = types.Typ[types.String]
+	}
+	next = &row{arm: r.arm, wrong: r.wrong, vars: slices.Clone(r.vars), tests: slices.Clone(r.tests[:i])}
+	n := len(next.vars) + len(next.tests)
+	next.add(l, t.Expr, unasked(t.known), at)
+	if len(next.vars)+len(next.tests) > n {
+		name = gen(l.newName(), l.offset(t.Pos()))
+		at.elem = name.repeat()
+	}
+	next.tests = append(next.tests, r.tests[i+1:]...)
+	return next, name
+}
+
+// pointerTest returns the code for the condition that a pointer, whose code is v, is not nil, or
+// that it is if not is set.
+func (m *matcher) pointerTest(t test, v code, not bool) code {
+	at := m.l.offset(t.Pos())
+	null := m.l.builtin("nil", t.Pos())
+	if t.other {
+		return slices.Concat(gen(null+equals(!not), at), v)
+	}
+	return slices.Concat(v, gen(equals(!not)+null, at))
+}
 
 // isNamedType reports whether known, the pattern p, takes the values of a type with a
 // variable.
@@ -86,7 +146,8 @@ func (l *lowerer) isNil(p ast.Expr) bool {
 func (m *matcher) typeCases() bool {
 	for _, a := range m.arms {
 		for i, p := range a.patterns {
-			if p == nil || !isTypePattern(p) && p.Kind != types.AnyPattern && p.Kind != types.VarPattern && !m.l.isNil(a.Patterns[i]) {
+			isType := isTypePattern(p) && !asks(p) && !m.l.isNested(a.Patterns[i], p)
+			if p == nil || !isType && p.Kind != types.AnyPattern && p.Kind != types.VarPattern && !m.l.isNil(a.Patterns[i]) {
 				return false
 			}
 		}
@@ -188,7 +249,12 @@ func (m *matcher) typeIf(r *row, i int) *row {
 	v := asVar(t.Expr)
 	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Delete(slices.Clone(r.tests), i, i+1)}
 	name := gen("_", l.offset(v.Pos()))
-	if v.Name.Name != "_" {
+	if asks(t.known) {
+		var target code
+		if next, target = m.ofType(r, i); target != nil {
+			name = target
+		}
+	} else if v.Name.Name != "_" {
 		target, direct := m.asTarget(v, next.tests)
 		if !direct {
 			next.vars = append(next.vars, patternVar{id: v.Name, at: &place{elem: target}})
@@ -201,7 +267,11 @@ func (m *matcher) typeIf(r *row, i int) *row {
 	l.gen(", "+ok+" := ", t.Pos())
 	l.add(m.at(t.at, t.Pos()))
 	l.gen(".(", t.Pos())
-	l.add(m.typeOf(t.Expr))
+	if isText(t.Expr) {
+		l.gen(l.builtin("string", t.Pos()), t.Pos())
+	} else {
+		l.add(m.typeOf(t.Expr))
+	}
 	l.gen("); "+ok, t.End())
 	return next
 }

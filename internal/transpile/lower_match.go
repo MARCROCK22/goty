@@ -112,7 +112,8 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		m.tupleMatch()
 		return
 	}
-	if m.hasParts() {
+	byType := l.mode != reference && !guards && m.testsTypes() && m.typeCases()
+	if !byType && m.hasParts() {
 		m.tupleMatch()
 		return
 	}
@@ -145,7 +146,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		} else {
 			m.sequence()
 		}
-	case m.testsTypes() && !guards && m.typeCases():
+	case byType:
 		for _, a := range m.arms {
 			groups = append(groups, []*matchArm{a})
 		}
@@ -855,7 +856,7 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 				removed[t] = true
 			}
 			for _, p := range patterns {
-				l.partTypes(p, func(p *ast.CompositeLit, _ string) { removed[p.Type] = true })
+				l.partTypes(p, func(p *ast.CompositeLit, _ string) { removed[p.Type] = l.readsParts(p) })
 			}
 		}
 		ast.Inspect(l.AST, func(n ast.Node) bool {

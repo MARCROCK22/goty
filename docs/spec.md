@@ -2728,8 +2728,10 @@ func describe(o Order) string {
 - A field can be one of a struct that is embedded in it, as in a selector: `Order{Note: "x"}`
   for the `Note` of its `Meta`. If a pointer to a struct is what is embedded, it can be `nil`,
   so its fields cannot be there.
-- A pointer to a struct, or to an array, does not take the patterns of what it points to,
-  because it can be `nil`. Use `*p` as the value where it cannot.
+- A pointer to a struct has the patterns of the struct, without a `*`: `User{Age: 30}` for a
+  `*User` is one that is not `nil` and points to a `User` with that age, and `User{}`, any that is
+  not `nil`. So does a field: `User{Boss: User{Name: name}}`. A match on a pointer needs an arm for
+  `nil` too. A pointer to an array, to a slice or to another pointer has none, so `*p` is the value.
 - To know whether a match is exhaustive, goty looks at the lengths and at what each element and
   each field can be. `[]`, `[x]` and `[x, y, ...]` are together all the slices, and after
   `Order{Items: []}` and `Order{Paid: true}`, `Order{Paid: false, Items: [_, ...]}` is
@@ -2739,7 +2741,8 @@ func describe(o Order) string {
   `[[a, ...], ...] if clear(list)`, the inner slice can be another one.
 - In the data of a variant, in the patterns for several values and in those of other elements and
   fields, the patterns are the same: `Tree.Node([left, right])`.
-- A value of an interface has no elements nor fields. Ask for its type first, with a variable
+- For a value of an interface, the pattern of a struct [asks for its type](#a-value-of-an-interface)
+  too. That of a slice does not say which one it is. Ask for it first, with a variable
   and a match on it: `(list []any) => match list { ... }`.
 - `(x T)` in brackets is not needed, as in the data of a variant: `[first, ...rest []string]`.
   A type is for the variables just before it that have none, but not for those that are before
@@ -2773,6 +2776,8 @@ is in its place.
 - The value of the match is a string, of any type whose underlying type is `string`. The pattern
   can be wherever one for a string can: in an arm, in the data of a variant, `Event.Key($"ctrl+{key}")`,
   as an element or a field, `["get", $"{id int}"]`, as one of several values, and after [`is`](#is).
+  If the value is of an [interface](#a-value-of-an-interface), such as `any`, the pattern asks whether
+  it is a `string` too.
 - The pattern is for the whole text. `{name}` is a variable of type `string`, and `{id int}` one of
   another type. `{_}` and `{_ int}` take the text without a name for it. The name is always that
   of a new variable, also if there is a constant with it.
@@ -2839,6 +2844,9 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
   `errors.As` finds, and the others are not looked at. So `StoreError.NotFound("user", _)` does
   not have an error with `StoreError.NotFound("order", 1)` that has one of a user in it. One
   without data is looked for with `errors.Is`.
+- A struct with its fields is looked for with `errors.As` too, if it implements `error`:
+  `LimitError{Max: max}` has the fields of the first `LimitError` that it finds. If the pointer is
+  what implements it, as for `*fs.PathError`, use a variable: `(e *fs.PathError) if e.Op == "open"`.
 - An error does not say what type arguments the enum of a variant has, so they are necessary:
   `Failed[int].Bad(v)`.
 - `nil` is still compared with `==`.
@@ -2881,12 +2889,30 @@ type `T`, as a type switch does, and `x` is the value with that type. `T` alone 
   interface. If it cannot have it, as `int` for a `fmt.Stringer`, that is an error. A type
   parameter is asked for as any other type.
 - With the type of the value, `(x any)` for an `any`, it is a variable for any value, as `x`.
+- A pattern that says its type asks for it, and then looks at what the value has:
+  `User{Age: 30, Name: name}` is a `User` with that age, `Shape.Circle(r)` that variant, and
+  `$"/users/{id int}"` a `string` with that text:
+
+  ```go
+  func title(v any) string {
+  	return match v {
+  		User{Age: 30, Name: name} => name,
+  		Shape.Circle(r)           => $"a circle of {r}",
+  		$"/users/{id int}"        => $"user {id}",
+  		_                         => "something else",
+  	}
+  }
+  ```
+
+  The value has to have that very type, as in Go: a `*User` in an `any` is not a `User{...}`. To look
+  into it, use a variable: `(p *User) if p is User{Age: 30}`. The type arguments are necessary:
+  `Option[int].Some(n)`, `Page[User]{Next: ""}`.
 - A constant and `nil` are compared with `==`, as in a `case` of a `switch` on the value: `1`
   is the `int` 1, and not an `int64` 1. So is a variant of an enum without data.
 - A value of an interface can always have another type, so a match on one needs an arm for
   any other value: `_`, or a variable.
 - A pattern is an error if one before it without a guard asks for the same type, or for the
-  type of a constant: `1` after `int`, `Level.Info` after `Level`. An interface before
+  type of a constant: `1` after `int`, `Level.Info` after `Level`, `User{Age: 30}` after `User`. An interface before
   a type that has its methods, as `(s fmt.Stringer)` before `(c celsius)`, is not one, as in a
   type switch, but no value gets to the second.
 - In the data of a variant, and in a match on several values, the patterns are the same,
@@ -3214,6 +3240,28 @@ one after the other, as for patterns in others: `if n, tmp1 := v.(int); tmp1 {`.
 several types, as `string, []byte`, is a small type switch that says whether the value
 has one of them.
 
+A pattern that says its type is that assertion, and then what the pattern asks. That of what a
+pointer points to asks whether it is `nil` first:
+
+```go
+if v is User{Age: 30, Name: name} {
+	fmt.Println(name)
+}
+if p is User{Boss: User{Name: name}} {
+	fmt.Println(name)
+}
+```
+```go
+if tmp1, ok := v.(User); ok && tmp1.Age == 30 {
+	name := tmp1.Name
+	fmt.Println(name)
+}
+if p != nil && p.Boss != nil {
+	name := p.Boss.Name
+	fmt.Println(name)
+}
+```
+
 ### Errors
 
 Besides those of Go for what is in it:
@@ -3261,9 +3309,12 @@ Besides those of Go for what is in it:
 | `N is a method of T, and not a field` | |
 | `N is in Meta, which is a pointer and can be nil` | `Meta` is embedded in the struct. |
 | `the field Note is in Meta, which has a pattern too` | `Order{Meta: m, Note: n}` |
-| `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | |
+| `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | `[a, b]` for a pointer to an array or a slice. |
+| `a pattern with fields has no *, also for a pointer: User{Name: name}` | `p is *User{Name: name}` |
+| `a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *User), and then p is User{Name: name}` | `v is *User{Name: name}`, where `v` is an `any` |
+| `Page needs its type arguments, which v does not say` | `Page{Next: ""}` for an `any` |
 | `this is a pattern for a string, but x has type T` | `$"a{x}"` for a value of another type. |
-| `this is a pattern for a string, but v has type any: to know whether it has type string, use a variable, as in (s string)` | |
+| `this is a pattern for a string, but err has type error: its text is that of err.Error()` | |
 | `there is no text between two values of the pattern, so nothing says where the first one ends: $"{a}{b}"` | |
 | `f() is not a variable, and a value in a pattern is one that takes a part of the text, as in {id} or {id int}` | `$"/users/{f()}"` |
 | `a value in a pattern has no format: its type says how it is read, as in {n int}` | `$"{n:d}"` |
@@ -3279,6 +3330,7 @@ Besides those of Go for what is in it:
 | `E.V is not an error, so errors.As cannot look for it in err: the enum needs a method Error, or the type error` | |
 | `E.V needs its type arguments, which an error does not say: E[int].V` | |
 | `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
+| `fs.PathError is not an error, so errors.As cannot look for it in err, but *fs.PathError is: use a variable, as in (e *fs.PathError)` | `err is fs.PathError{Op: "open"}` |
 | `T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface` | `T` is a type parameter. |
 | `x cannot have the type of y: errors.As looks for *fs.PathError only in y; say a type for x` | `(x, y *fs.PathError)`, in a match on several errors. |
 | `s cannot have type int, which does not implement fmt.Stringer (missing method String)` | The value is of an interface that a value of that type cannot be. |
@@ -3301,7 +3353,7 @@ is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, with their
 enum, also in the data of another one, in an element or a field, and in the place of each one of
-several values; `Order{}`, where a struct is; in its braces, the fields that are not there; and for a
+several values; `Order{}`, where a struct or a pointer to one is; in its braces, the fields that are not there; and for a
 value of an interface, the types that it can have. The code action "Write (_ user)" is for the name of
 a type that is that of a variable.
 If a variant is alone, the code action "Write the enum before its variants" fixes all those of the
@@ -3332,6 +3384,9 @@ if v is string || v is []byte {
 if err is *fs.PathError {
 	return "cannot open the file"
 }
+if v is User{Age: 30, Name: name} { // v is an any
+	return name
+}
 ```
 
 `x is Shape.Circle` is true if `x`, whose type is an enum, is that variant, and
@@ -3341,14 +3396,16 @@ the code that only runs if it is true.
 If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.EOF)`,
 `x is (e *fs.PathError)` is true if `errors.As` finds an error of that type in `x`, which is
 the variable `e`, and `x is StoreError.NotFound(_, id)`, if it finds that variant. If it is a value of [another interface](#a-value-of-an-interface), such as
-`any`, `x is (n int)` is true if it has type `int`, which `n` is.
+`any`, `x is (n int)` is true if it has type `int`, which `n` is, and `x is User{Age: 30}`,
+`x is Shape.Circle(r)` and `x is $"/users/{id}"`, if it has the type of the pattern and what it asks.
 
 A type alone only asks: `x is int` is `x is (_ int)`, and `err is *fs.PathError` is
 `err is (_ *fs.PathError)`. `x` still has its type after it.
 
 If `x` is a
 [slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
-`x is Order{ID: 1, Items: [_, ...]}` look at its elements and its fields. If it is a string,
+`x is Order{ID: 1, Items: [_, ...]}` look at its elements and its fields. So does the last one if `x` is
+a `*Order`, and it is false if it is `nil`. If it is a string,
 `x is $"{name}: {value}"` takes the [text](#texts) apart.
 
 ### Syntax
@@ -3363,8 +3420,8 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   `err is *fs.PathError`, or a variable with its type in parentheses, `err is (e *fs.PathError)`,
   or a variant of an [enum of errors](#enums-of-errors), `err is StoreError.NotFound(_, id)`.
   There, `(e *T)` is always that, and not a product. For a value of another interface, there is
-  a type, `v is int`, or a variable with its type, `v is (n int)`; to compare with a constant or
-  a variant, use `==`.
+  a type, `v is int`, a variable with its type, `v is (n int)`, or a pattern that says its type,
+  `v is User{Age: 30}`; to compare with a constant, use `==`.
 - `Type` is any type of Go, without parentheses: `v is []any`, `v is map[string]int`,
   `v is func(int) error`, `v is Option[int]`, `v is interface{ Close() error }`. What a name is,
   such as `io.EOF` or `fs.File`, says whether it is a variable or a type.
@@ -3394,7 +3451,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
 ### Type and value
 
 - The left operand is of an enum, which has data or not, an error, a value of another interface,
-  a slice, an array, a struct or a string. It is evaluated once, before everything that is after the `is`.
+  a slice, an array, a struct, a pointer to one or a string. It is evaluated once, before everything that is after the `is`.
 - The right one is a variant, what `errors.Is` or `errors.As` looks for in an error, another
   type, alone or with a variable, or a pattern for some elements or fields, or for a text, that not
   all the values have. To compare with anything else, such as `nil`, a constant or a variable, there is `==`.
@@ -3501,8 +3558,9 @@ for {
 - For a value of another interface, `v is int` is a type assertion: `_, tmp1 := v.(int)`,
   or `if _, ok := v.(int); ok {`. With a variable, `v is (n int)`, it is
   `if n, ok := v.(int); ok {`.
+  So it is for a pattern that says its type: `if tmp1, ok := v.(User); ok && tmp1.Age == 30 {`.
 - For a slice, an array or a struct, it is a condition on its elements and its fields, and the
-  variables are declared where it holds:
+  variables are declared where it holds. For a pointer, `p != nil` goes before it:
 
 ```go
 if args is ["add", name, ...tags] && len(tags) < 3 {
@@ -3545,7 +3603,7 @@ Besides those of Go for what is in it, and those of the
 | `expected variant of an enum or type after is, found ...` | |
 | `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
-| `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |
+| `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}`, `p is a pointer to a struct: ...` | |
 | `[...] takes any value, so there is nothing to ask` | Also `Order{}`, `Order{ID: id}` and `$"{x}"`. |
 | `$"abc" has no variables: to compare with it, use ==` | |
 | `a variant of E must come after is: to compare with nil, use ==` | |
