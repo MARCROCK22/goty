@@ -442,13 +442,24 @@ func isAt(src *transpile.Source, at token.Pos) (is *ast.IsExpr) {
 	ast.Inspect(src.AST, func(n ast.Node) bool {
 		switch e := n.(type) {
 		case *ast.IsExpr:
-			if e.Is+token.Pos(len("is")) < at && at <= e.Pattern.End() {
+			if inPattern(src, e, at) {
 				is = e
 			}
 		}
 		return true
 	})
 	return is
+}
+
+// inPattern reports whether at is in the pattern of e, or where it goes: if there is none yet, also
+// in the lines after that of the "is".
+func inPattern(src *transpile.Source, e *ast.IsExpr, at token.Pos) bool {
+	after := e.Is + token.Pos(len("is"))
+	if at <= after || at <= e.Pattern.End() {
+		return at > after
+	}
+	none, ok := e.Pattern.(*ast.BadExpr)
+	return ok && none.From == none.To && len(bytes.TrimSpace(src.Src[src.File.Offset(after):src.File.Offset(at)])) == 0
 }
 
 // A patternPlace is where a pattern can be, in a match expression or after "is": for a

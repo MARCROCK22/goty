@@ -179,7 +179,7 @@ func (t *translation) missingValue(off int) (out int, ok bool) {
 		case *ast.Attributes:
 			ok = ok || slices.ContainsFunc(n.List, func(a *ast.Attribute) bool { return a.Colon+1 == at || slices.Contains(a.Commas, at-1) })
 		case *ast.IsExpr:
-			if p, isBad := n.Pattern.(*ast.BadExpr); isBad && p.Pos() == p.End() && n.Is+token.Pos(len("is")) < at && at <= p.Pos() {
+			if p, isBad := n.Pattern.(*ast.BadExpr); isBad && p.Pos() == p.End() && inPattern(t.file, n, at) {
 				ok, off = true, t.file.File.Offset(p.Pos()) // there can be more blanks before what comes next
 			}
 		}

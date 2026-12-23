@@ -21,7 +21,6 @@ enum Shape { Circle(r float64), Empty }
 
 func f(s Shape) bool {
 	return s is
-		Circle
 }
 -- c/c.gty --
 package c
