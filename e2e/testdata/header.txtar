@@ -1,0 +1,119 @@
+# goty run: composite literals in the headers of statements and expressions without parentheses,
+# lines that end in is or in, and arguments without a name after others that have one.
+goty run -race ./cmd
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- geo/geo.go --
+package geo
+
+// A Point is from a file of Go.
+type Point struct{ X, Y int }
+
+// Sum adds what it has.
+func (p Point) Sum() int { return p.X + p.Y }
+
+// Each calls f for each point.
+func Each(times int, f func(int), more ...Point) {
+	for i := range times {
+		f(i + len(more))
+	}
+}
+-- cmd/main.gty --
+package main
+
+import (
+	"fmt"
+
+	"example.com/m/geo"
+)
+
+type List []int
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+type Options struct {
+	Name string
+	Port int = 80
+	Next *Options
+}
+
+enum Shape { Circle(at geo.Point, r int), Empty }
+
+func say(what string, x int) int { fmt.Print(what, " "); return x }
+
+func parse(x int) (int, error) { return x, if x < 0 { fmt.Errorf("less than 0") } else { nil } }
+
+func headers(p geo.Point) error {
+	if p == geo.Point{1, 2} { fmt.Println("if") }
+	if (geo.Point{1, 2}) == p && p != geo.Point{X: 1} || p == geo.Point{} { fmt.Println("operators") }
+	if q := &geo.Point{3, 4}; q.X == 3 { fmt.Println("init", q.Y) }
+	if geo.Point{say("a", 1), say("b", 2)} == geo.Point{say("c", 1), parse(say("d", 2))?} { fmt.Println("order") }
+	if geo.Point{1, 2}.Sum() == List{1, 2, 3}[2] { fmt.Println("parts") }
+	if v := any(Pair[int, string]{1, "a"}); v == Pair[int, string]{1, "a"} { fmt.Println("generic") }
+	if Options{Name: "x"} == Options{Name: "x", Port: 80} && Options{}.Next?.Port ?? 1 == 1 { fmt.Println("defaults") }
+	if geo.Point{1, 2} in []geo.Point{p} && geo.Point{5, 6} is geo.Point{X: 5, Y: y} && y > 5 { fmt.Println("in and is", y) }
+	for i, x := range List{
+		7, // seven
+		8,
+	} {
+		fmt.Println(i, x)
+	}
+	for q := geo.Point{0, 1}; q != geo.Point{2, 1}; q = geo.Point{q.X + 1, 1} { fmt.Print(q, " ") }
+	fmt.Println()
+	switch geo.Point{1, 2} {
+	case p:
+		fmt.Println("switch")
+	}
+	n := match geo.Point{1, 2} { geo.Point{X: 1, Y: y} => y, _ => 0 }
+	fmt.Println(n, match List{n, 4} { [a, b] => a * b, _ => 0 }, if p == geo.Point{1, 2} { "yes" } else { "no" })
+	fmt.Println(go for _, x := range List{1, 2, 3} { x * x }, go(2) for i := range List{4, 5} { i }[1])
+	return nil
+}
+
+func lines(v any, s Shape, ages map[string]int) bool {
+	if v is
+		geo.Point {
+		fmt.Println("a point")
+	}
+	return s is // the shape
+		Shape.Circle(geo.Point{X: x}, r) && "ana" in
+		// who
+		ages && x < r
+}
+
+func arguments() {
+	geo.Each(times: 2, i => { fmt.Print(i, " ") })
+	geo.Each(times: 2, f: i => { fmt.Print(i, " ") }, geo.Point{}, geo.Point{})
+	geo.Each(1, f: i => { fmt.Print(i, " ") }, []geo.Point{{}, {}, {}, {}}...)
+	fmt.Println(Shape.Circle(at: geo.Point{1, 2}, 3))
+}
+
+func main() {
+	fmt.Println(headers(geo.Point{1, 2}))
+	fmt.Println(lines(geo.Point{}, Shape.Circle(geo.Point{X: 1}, r: 2), map[string]int{"ana": 30}))
+	arguments()
+}
+-- want/stdout --
+if
+operators
+init 4
+a b c d order
+parts
+generic
+defaults
+in and is 6
+0 7
+1 8
+{0 1} {1 1} 
+switch
+2 8 yes
+[1 4 9] 1
+<nil>
+a point
+true
+0 1 2 3 4 {{1 2} 3}

@@ -726,6 +726,40 @@ users := go for _, id := range ids { api.User(ctx, id) }?
 48. [x] **`??=`** (issue #128, PR #130).
 49. [x] **Texts of several lines without their indentation** (issue #129, PR #132).
 
+## Phase 8
+
+After v0.9.1. The user asked which other rules of the syntax were not necessary, as the parentheses of a
+struct after `is` were not, and chose these from the list, with an example of each one before and after. All
+that they take is an error until now, so no code changes its meaning.
+
+### Rules that are not necessary
+
+- **Composite literals in the header of a statement** need no parentheses: `if p == Point{1, 2} {`. What
+  comes after the `}` says whose the braces are, as for a struct after `is`.
+- **A line can end in `is` and in `in`**, as in `==`.
+- **An argument without a name can come after one that has it** if this one is in the place of its
+  parameter: `retry(times: 3, () => { ... })`. A parameter with a default value before one without it was
+  not accepted: the last ones are the ones that can be missing.
+- **`?` after a value of type `error`**, and not only after a call: `err?`, `errs[0]? "reading"`.
+- **A short statement in an arm of a `match`** without braces: `Level.Warn => n++`.
+- **A type alone in a pattern of a `match`**, as after `is`: `int =>`, `*User =>`.
+- **Patterns that say their type, for the value of an interface or a pointer**: `v is User{Age: 30}` with an
+  `any`.
+- **Several patterns in an arm with the same variables**: `Shape.Circle(r), Shape.Square(r) => r * 2`.
+
+### `@[sql]`
+
+- The enum has the methods `Value` and `Scan`, so it can be the type of a column. The name of a variant in
+  the database is that of its `@[sql: "..."]`, that of its `@[json: "..."]`, or its own.
+- A text that is no variant is an error, when it is written and when it is read. A null is one too: there is
+  `sql.Null[T]`, or a pointer, for it.
+- It is not for flags nor for enums with data.
+
+### Milestones of phase 8
+
+50. [ ] **Rules of the syntax that are not necessary** (issue #138).
+51. [ ] **Enums as texts in a database, `@[sql]`** (issue #139).
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1445,3 +1479,11 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   block. `goty fmt` removes those parentheses. While somebody writes the header and there is no block yet,
   the parser takes the braces for those of the struct if what is in them would be an error in a block, only
   a name or a label that no statement has, and the editor offers the fields there.
+- 2026-12-23: phase 8, with what the user chose from a list of rules that are not necessary (issue #138), and
+  `@[sql]` (issue #139), which came from trying goty with sqlc. The first three rules. A composite literal in a
+  header is known by what comes after its `}`, as a struct after `is`; in a `go for` only another `{` says
+  it, since its block can be followed by an operator. `goty fmt` leaves the parentheses that a literal has,
+  because the file can be Go. Whether an argument without a name can come after others is now for the type
+  checker, which knows the places of the parameters. The random programs of `TestSemantics` found a literal
+  that lost its parentheses when its operands go before the statement, and one with a string whose values
+  had a `;`.

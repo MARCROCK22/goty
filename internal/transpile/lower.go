@@ -110,6 +110,7 @@ type lowerer struct {
 	ins          [][]ast.Node      // the nodes around the conditions with "in", and them
 	named        [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
 	bare         map[ast.Expr]bool // those that get their type from where they are
+	inParens     map[ast.Expr]bool // the literals in the header of a statement without parentheses, which Go needs, or their addresses
 	hiding       []string          // the names of the variables that the statement being written declares
 	imports      []addedImport
 	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
@@ -201,6 +202,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		unlabeled: make(map[string]bool),
 		usePlaces: make(map[*ast.UseStmt]usePlace),
 		bare:      make(map[ast.Expr]bool),
+		inParens:  make(map[ast.Expr]bool),
 		isOperand: make(map[*ast.BasicLit]bool),
 		stdNames:  make(map[string]string),
 
@@ -424,7 +426,7 @@ func (l *lowerer) ref(name string, e ast.Expr) code {
 func (l *lowerer) define(e ast.Expr, c code) code {
 	name := l.newName()
 	l.gen(name+" := ", e.Pos())
-	l.add(c)
+	l.add(l.outOfHeader(e, c))
 	l.gen("; ", e.End())
 	return l.ref(name, e)
 }
@@ -498,6 +500,14 @@ func (l *lowerer) inspect() {
 			}
 		case *ast.CompositeLit:
 			l.inspectLiteral(n)
+			if n.InHeader {
+				l.changeAll(stack)
+				var lit ast.Expr = n
+				if and, ok := stack[len(stack)-2].(*ast.UnaryExpr); ok && and.Op == token.AND {
+					lit = and // (&T{}) reads better than &(T{})
+				}
+				l.inParens[lit] = true
+			}
 		case *ast.AssertStmt:
 			l.inspectAssert(stack)
 		case *ast.AssignStmt:

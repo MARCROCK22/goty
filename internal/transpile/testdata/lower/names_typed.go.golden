@@ -78,6 +78,25 @@ func inOrder() {
 	fmt.Println(strings.Repeat("a", 2), strings.Repeat("a", 2))
 }
 
+func inPlace(conns []*Conn) {
+	Dial("a", 1, 5*time.Second, true)
+	Dial("a", 1, 5*time.Second, false)
+	Dial("a", 1, 2, false)
+	draw(1, 2, 1)
+	draw(1, 2, 3, "a", "b")
+	draw(1, 2, 3, "a", "b")
+	draw(
+		1, // one
+		2,
+		3,
+		// the rest
+		[]string{"a"}...,
+	)
+	sort(conns, func(a, b *Conn) bool { return a == b }, false)
+	_ = ShapeLine{From: 1, To: 2, Label: "a"}
+	_ = ShapeRect{W: 1, H: 2}
+}
+
 func reordered() {
 	Dial("a", 1, 5*time.Second, true)
 	Dial("a"+"b", 80, 1, true)

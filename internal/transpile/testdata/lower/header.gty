@@ -1,0 +1,60 @@
+// Package header has composite literals in the headers of statements, without parentheses.
+package header
+
+import "net/url"
+
+type Point struct{ X, Y int }
+
+type List []int
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+func (p Point) sum() int { return p.X + p.Y }
+
+func ifs(p Point, q *Point, v any) {
+	if p == Point{1, 2} {
+		p.sum()
+	} else if (Point{3, 4}) == p && p != Point{X: 1} { // the parentheses stay
+		p.sum()
+	}
+	if v == Pair[int, string]{1, "a"} || v == url.URL{} || q == &Point{1, 2} {
+		p.sum()
+	}
+	if q := &Point{1, 2}; q.X == 1 {
+		p.sum()
+	}
+	if r := Point{1, 2}; r == p {
+		p.sum()
+	}
+	if Point{1, 2}.sum() == List{1, 2}[1] {
+		p.sum()
+	}
+	if p == Point{ // the one
+		X: 1,
+		Y: Point{1, 2}.sum(),
+	} {
+		p.sum()
+	}
+	if f := func() bool { return p == Point{1, 2} }; f() {
+		p.sum()
+	}
+}
+
+func loops(p Point) {
+	for i, x := range List{1, 2} {
+		p.X += i * x
+	}
+	for range List{1, 2} { p.sum() }
+	for p := Point{1, 2}; p != Point{3, 4}; p = Point{5, 6} {
+		p.sum()
+	}
+	for p != Point{3, 4} { p.X++ }
+	switch Point{1, 2} {
+	case p, Point{3, 4}:
+	}
+	switch q := Point{1, 2}; q {
+	}
+}

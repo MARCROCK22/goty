@@ -17,6 +17,44 @@ Until now it was an error, as with a composite literal in Go. Those that have th
 right, and `goty fmt` removes them. The editor offers the fields in the braces, also before the block is
 there.
 
+## Composite literals in the header of a statement
+
+A composite literal needs no parentheses in the header of an `if`, a `for`, a `switch` or a `match` either. In
+Go it is an error:
+
+```go
+if p == Point{1, 2} {
+	fmt.Println("here")
+}
+for _, name := range Names{"ana", "bo"} {
+	fmt.Println(name)
+}
+```
+
+The braces are those of the literal if what comes after them cannot follow a block. The parentheses can
+stay, and `goty fmt` leaves them, since they are Go.
+
+## A line can end in `is` and in `in`
+
+As in `==` and `&&`:
+
+```go
+if order.Status is
+	Status.Paid(total) && total > 100 {
+```
+
+## An argument without a name after one with a name
+
+It can be there if those with a name are in the places of their parameters, which is what a function at the
+end needs:
+
+```go
+retry(times: 3, () => save(file))
+Connect(host: "localhost", 8080)
+```
+
+After one that is out of its place, all of them still need a name. The completions of the editor know it.
+
 ## What is fixed
 
 In the editor, all the names of a file have their information and their definition now, and renaming one

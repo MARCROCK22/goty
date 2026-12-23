@@ -46,7 +46,7 @@ func (e *Email) Forward(to string, note string = "", keepBody bool = true) *Emai
 }
 
 func main() {
-	// The arguments without a name go first, in order.
+	// The arguments without a name go in the places of their parameters.
 	fmt.Println(Compose("ana@example.com", "Hello"))
 	fmt.Println(Compose("ana@example.com", "Meeting", priority: Priority.High))
 

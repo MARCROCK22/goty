@@ -80,6 +80,7 @@ type parser struct {
 	afterIs  bool              // goty: in a type alone after "is"
 	inField  bool              // goty: in the default value of a field
 
+	header     header    // goty: the one that the parser is in, if exprLev < 0
 	beforeSemi bool      // goty: in a header that has to have a ";" after the expression
 	headerEnd  token.Pos // goty: the end of a header that somebody is writing, without a block
 
@@ -1927,14 +1928,15 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 			// type; accept it but complain if we have a complit
 			t := ast.Unparen(x)
 			// determine if '{' belongs to a composite literal or a block statement
+			isLit, noBlock := p.literalInHeader(x) // goty:
 			switch t.(type) {
 			case *ast.BadExpr, *ast.Ident, *ast.SelectorExpr:
-				if p.exprLev < 0 {
+				if p.exprLev < 0 && !isLit { // goty: isLit
 					return x
 				}
 				// x is possibly a composite literal type
 			case *ast.IndexExpr, *ast.IndexListExpr:
-				if p.exprLev < 0 {
+				if p.exprLev < 0 && !isLit { // goty: isLit
 					return x
 				}
 				// x is possibly a composite literal type
@@ -1950,6 +1952,13 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) (res ast.Expr) {
 			endChains(chains, x) // goty: x is a type, and an error
 			chains = nil         // goty:
 			x = p.parseLiteralValue(x)
+			if isLit { // goty:
+				p.goty = true
+				x.(*ast.CompositeLit).InHeader = true
+				if noBlock {
+					p.headerEnd = p.pos
+				}
+			}
 		case token.ILLEGAL: // goty:
 			if !p.isQuestion() {
 				return x
@@ -2145,6 +2154,7 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 		if mode == rangeOk && p.tok == token.RANGE && (tok == token.DEFINE || tok == token.ASSIGN) {
 			pos := p.pos
 			p.next()
+			p.beforeSemi = false // goty:
 			y = []ast.Expr{&ast.UnaryExpr{OpPos: pos, Op: token.RANGE, X: p.parseRhs()}}
 			isRange = true
 		} else {
@@ -2311,6 +2321,7 @@ func (p *parser) parseIfHeader() (init ast.Stmt, cond ast.Expr) {
 
 	prevLev := p.exprLev
 	p.exprLev = -1
+	defer p.enter(stmtHeader)() // goty:
 
 	if p.tok != token.SEMICOLON {
 		// accept potential variable declaration but complain
@@ -2450,6 +2461,7 @@ func (p *parser) parseSwitchStmt() ast.Stmt {
 	if p.tok != token.LBRACE {
 		prevLev := p.exprLev
 		p.exprLev = -1
+		leave := p.enter(stmtHeader) // goty:
 		if p.tok != token.SEMICOLON {
 			s2, _ = p.parseSimpleStmt(basic)
 		}
@@ -2474,6 +2486,7 @@ func (p *parser) parseSwitchStmt() ast.Stmt {
 			}
 		}
 		p.exprLev = prevLev
+		leave() // goty:
 	}
 
 	typeSwitch := p.isTypeSwitchGuard(s2)
@@ -2575,6 +2588,7 @@ func (p *parser) parseForStmt() ast.Stmt {
 	if p.tok != token.LBRACE {
 		prevLev := p.exprLev
 		p.exprLev = -1
+		leave := p.enter(stmtHeader) // goty:
 		if p.tok != token.SEMICOLON {
 			if p.tok == token.RANGE {
 				// "for range x" (nil lhs in assignment)
@@ -2600,6 +2614,7 @@ func (p *parser) parseForStmt() ast.Stmt {
 			}
 		}
 		p.exprLev = prevLev
+		leave() // goty:
 	}
 
 	body := p.parseBlockStmt()

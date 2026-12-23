@@ -209,7 +209,7 @@ func TestParseMatch(t *testing.T) {
 		{src: `match *p { 1 => a; _ => b }`},
 		{src: `match <-ch { 1 => a; _ => b }`},
 		{src: `match -f(T{1}, x) { 1 => a; _ => b }`},
-		{src: `match &T{1} { nil => a; _ => b }`, err: "2:11: expected '=>', found '}'"},
+		{src: `match &T{1} { nil => a; _ => b }`},
 		{src: `match [2]int{1, 2}[0] { 1 => a; _ => b }`},
 		{src: `match (a).b * 2 { 1 => a; _ => b }`},
 		{src: `match map[string]int{"a": 1}["a"] { 1 => a; _ => b }`},

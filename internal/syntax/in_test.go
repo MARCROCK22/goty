@@ -61,7 +61,12 @@ func TestParseIn(t *testing.T) {
 		{src: `x in`, err: "2:5: expected map, slice or array after in, found newline"},
 		{src: `(x in )`, err: "2:7: expected map, slice or array after in, found ')'"},
 		{src: `x in == 1`, err: "2:6: expected map, slice or array after in, found '=='"},
-		{src: "x in\n[]int{1}", err: "2:5: expected map, slice or array after in, found newline"},
+		{src: "x in\n[]int{1}"},
+		{src: "x in // why\n\n// what\nm && y in\nf(1)"},
+		{src: "x in\nmatch y { 1 => a, _ => b }"},
+		{src: "func() { x := y in\nreturn }", err: "2:19: expected map, slice or array after in, found newline"},
+		{src: "func() { x := y in\nis }", err: "2:19: expected map, slice or array after in, found newline"},
+		{src: "x in\n[1, 2]", err: "3:1: a list after in is not Go: write a slice, as in x in []int{1, 2}"},
 		{src: `func() { if x in { } }`, err: "2:18: expected map, slice or array after in, found '{'"},
 
 		// A list is not a value in Go.

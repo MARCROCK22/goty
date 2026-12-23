@@ -26,10 +26,10 @@ func TestParseArgName(t *testing.T) {
 		{"Shape.Rect(h: 1, w: 2)", []string{"h=1", "w=2"}, ""},
 		{"f(a: if c { 1 } else { 2 }, b: x ?? y)", []string{"a=if c { 1 } else { 2 }", "b=x ?? y"}, ""},
 		{"f(a: struct{ x int }{x: 1})", []string{"a=struct{ x int }{x: 1}"}, ""},
+		{"f(a: 1, 2)", []string{"a=1", "2"}, ""},
+		{"f(1, b: 2, 3, d: 4, e...)", []string{"1", "b=2", "3", "d=4", "e"}, ""},
 		{"$\"{f(a: 1)} {f(b: 2):d}\"", []string{"a=1", "b=2"}, ""},
 
-		{"f(a: 1, 2)", nil, "9: an argument without a name cannot come after one with a name"},
-		{"f(a: 1, 2, 3)", nil, "9: an argument without a name cannot come after one with a name"},
 		{"f(a: b...)", nil, "7: an argument with ... cannot have a name"},
 		{"f(a.b: 1)", nil, "3: what comes before the : of an argument must be the name of a parameter"},
 		{"f(a: 1, 2: 1)", nil, "9: what comes before the : of an argument must be the name of a parameter"},

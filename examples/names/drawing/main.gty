@@ -16,11 +16,11 @@ type Point struct{ X, Y int }
 func (s Shape) Describe() string {
 	return match s {
 		// In a pattern, the data go in the order of the declaration.
-		Shape.Rect(x, y, width, height int)                  => $"a {width}x{height} rectangle at {x},{y}",
-		Shape.Line(fromX, fromY, toX, toY int)               => $"a line from {fromX},{fromY} to {toX},{toY}",
-		Shape.Text(at Point, text string) if at == (Point{}) => $"{text:q} in the corner",
-		Shape.Text(at Point, text string)                    => $"{text:q} at {at.X},{at.Y}",
-		Shape.Nothing                                        => "nothing",
+		Shape.Rect(x, y, width, height int)                => $"a {width}x{height} rectangle at {x},{y}",
+		Shape.Line(fromX, fromY, toX, toY int)             => $"a line from {fromX},{fromY} to {toX},{toY}",
+		Shape.Text(at Point, text string) if at == Point{} => $"{text:q} in the corner",
+		Shape.Text(at Point, text string)                  => $"{text:q} at {at.X},{at.Y}",
+		Shape.Nothing                                      => "nothing",
 	}
 }
 
@@ -48,9 +48,21 @@ func main() {
 	pen := &Pen{}
 	fmt.Println("with names:")
 	fmt.Println(area(height: pen.next("height"), width: pen.next("width")))
+
+	// One without a name can come after others that are in the places of their parameters.
+	repeat(times: 2, () => { pen.next("a point") })
+	if at := Point{pen.last, 0}; at != Point{} {
+		fmt.Println(Shape.Text(at: at, "the end").Describe())
+	}
 }
 
 func area(width, height int) string { return $"{width} wide, {height} high" }
+
+func repeat(times int, f func()) {
+	for range times {
+		f()
+	}
+}
 
 // Output:
 // a 30x20 rectangle at 1,2
@@ -61,3 +73,6 @@ func area(width, height int) string { return $"{width} wide, {height} high" }
 //    height is 10
 //    width is 20
 // 20 wide, 10 high
+//    a point is 30
+//    a point is 40
+// "the end" at 40,0

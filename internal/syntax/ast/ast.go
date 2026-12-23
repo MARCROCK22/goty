@@ -343,6 +343,7 @@ type (
 		Elts       []Expr    // list of composite elements; or nil
 		Rbrace     token.Pos // position of "}"
 		Incomplete bool      // true if (source) expressions are missing in the Elts list
+		InHeader   bool      // goty: in the header of a statement, without the parentheses that Go needs
 	}
 
 	// A ParenExpr node represents a parenthesized expression.

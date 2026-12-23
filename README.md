@@ -128,6 +128,7 @@ goty's own syntax, so far:
 	Connect("localhost", wait: time.Minute) // port 80
 	strings.Replace(text, old: "a", new: "b", n: 1)
 	Shape.Rect(w: 1, h: 2)
+	retry(times: 3, () => save(file))
   ```
 
 - **Required fields** and **default values of fields**, for the literals of a struct:
@@ -279,6 +280,14 @@ goty's own syntax, so far:
 	ready := state is State.Done || state is State.Failed
 	text := v is string || v is []byte
 	if err is *fs.PathError { ... } // errors.As
+  ```
+
+- **Composite literals in the header** of an `if`, a `for`, a `switch` or a `match`, without
+  parentheses around them:
+
+  ```go
+	if p == Point{1, 2} { ... }
+	for _, name := range Names{"ana", "bo"} { ... }
   ```
 
 - **`in`**, to ask whether a value is a key of a map, or an element of a slice or an array:

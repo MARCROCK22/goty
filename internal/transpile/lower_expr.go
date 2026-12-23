@@ -115,7 +115,7 @@ func (l *lowerer) expr(e ast.Expr) code {
 	case *ast.ArrayType, *ast.StructType, *ast.FuncType, *ast.InterfaceType, *ast.MapType, *ast.ChanType:
 		return l.source(e.Pos(), e.End()) // see inTypes
 	}
-	return l.operands(e.Pos(), e.End(), operandsOf(e))
+	return l.literalInParens(e, l.operands(e.Pos(), e.End(), operandsOf(e)))
 }
 
 // rest returns what e lacks in an Editor translation: all of it, or the quotes at
@@ -314,7 +314,16 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		c = append(c, l.evaluate(x)...)
 		pos = x.End()
 	}
-	return append(c, l.source(pos, e.End())...)
+	return l.literalInParens(e, append(c, l.source(pos, e.End())...))
+}
+
+// literalInParens returns c, the code for e, with the parentheses that Go needs if e is a
+// composite literal in the header of a statement, or its address.
+func (l *lowerer) literalInParens(e ast.Expr, c code) code {
+	if !l.inParens[e] {
+		return c
+	}
+	return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
 }
 
 // ordered reports whether there is something in e that has a place in the order
@@ -854,6 +863,9 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 			ast.Inspect(n.X, visit)
 			return false
 		case *ast.CompositeLit:
+			if n.InHeader { // its code has them
+				return false
+			}
 			switch n.Type.(type) {
 			case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
 				found = true
@@ -869,6 +881,15 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 		return c
 	}
 	return slices.Concat(gen("(", l.offset(e.Pos())), c, gen(")", l.offset(e.End())))
+}
+
+// outOfHeader returns c, the code for e, for a place that is not the header of a statement: a
+// composite literal needs no parentheses there.
+func (l *lowerer) outOfHeader(e ast.Expr, c code) code {
+	if l.inParens[e] && len(c) > 2 && c[0].text == "(" && c[len(c)-1].text == ")" {
+		return c[1 : len(c)-1]
+	}
+	return c
 }
 
 // endsInType reports whether e, a value, ends in a type literal, as ([]T) or x == -struct{}.
