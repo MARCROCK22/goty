@@ -26,9 +26,9 @@ func run(code []byte) error {
 				pc++
 				stack = append(stack, int(code[pc]))
 			},
-			(Op.Add, [...rest []int, a, b int]) => { stack = append(rest, a+b) },
-			(Op.Mul, [...rest []int, a, b int]) => { stack = append(rest, a*b) },
-			(Op.Dup, [..., top int])            => { stack = append(stack, top) },
+			(Op.Add, [...rest []int, a, b int]) => stack = append(rest, a+b),
+			(Op.Mul, [...rest []int, a, b int]) => stack = append(rest, a*b),
+			(Op.Dup, [..., top int])            => stack = append(stack, top),
 			(Op.Print, [...rest []int, top int]) => {
 				fmt.Println(top)
 				stack = rest

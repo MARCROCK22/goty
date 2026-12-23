@@ -1,0 +1,49 @@
+# A statement in an arm gives no value, and only one that begins with an expression can be without
+# braces.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- values/values.gty --
+package values
+
+func f(n int) int {
+	size := match n {
+		0 => n++,
+		_ => 2,
+	}
+	match n { 0 => size = "a", _ => n.x = 1 }
+	return match n {
+		1 => size = 2
+		_ => {
+			size++
+			return size
+		}
+	}
+}
+-- syntax/syntax.gty --
+package syntax
+
+func f(n int) int {
+	match n {
+		0 => return 1
+		1 => x := 2
+		2 => use f := open()
+		_ => n--
+	}
+	var g func(int) = n => n++
+	return n
+}
+-- want/stderr --
+# example.com/m/values
+values/values.gty:5:8: a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }
+values/values.gty:8:24: cannot use "a" (untyped string constant) as int value in assignment
+values/values.gty:8:36: n.x undefined (type int has no field or method x)
+values/values.gty:10:8: a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }
+# example.com/m/syntax
+syntax/syntax.gty:5:8: syntax error: a statement in an arm of match must be in {}
+syntax/syntax.gty:6:8: syntax error: a statement in an arm of match must be in {}
+syntax/syntax.gty:7:8: syntax error: a statement in an arm of match must be in {}
+syntax/syntax.gty:10:25: syntax error: a statement in a lambda must be in {}

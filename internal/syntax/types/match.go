@@ -1479,6 +1479,12 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 	var values []*operand
 	valid := true
 	check.match(e, func(arm *ast.Arm) {
+		if s := arm.Stmt(); s != nil {
+			check.stmt(0, s)
+			check.error(s, InvalidMatchArm, "a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }")
+			valid = false
+			return
+		}
 		if arm.Body != nil {
 			list, ok := check.armBlock(T, arm.Body)
 			values = append(values, list...)

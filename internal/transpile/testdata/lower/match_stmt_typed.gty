@@ -1,0 +1,72 @@
+package lower
+
+import (
+	"errors"
+	"strconv"
+)
+
+enum Level { Debug; Info; Warn; Error(code int) }
+
+type Stats struct {
+	warnings, last int
+	names          []string
+	codes          map[int]int
+	first          *int
+}
+
+func read(id int) (int, error) { return id, errors.New("none") }
+
+func (s *Stats) add(l Level) {
+	match l {
+		Level.Warn                          => s.warnings++, // one more
+		Level.Error(code int) if code > 100 => s.last = code,
+		// The others.
+		Level.Error(code) => s.codes[code] += 1,
+		Level.Info =>
+			s.names = append(s.names, "info"),
+		_ => /* nothing */ s.first ??= new(1),
+	}
+	match l { Level.Warn => s.last--, _ => s.last <<= 1 }
+	match s.last {
+		0, 1       => s.names = nil,
+		n if n > 5 => s.names[0] = $"{n} is big",
+		_          => { s.last++ },
+	}
+}
+
+// hoisted has expressions that need statements before them.
+func hoisted(l Level, n int, v any, c chan int, m map[string]int) (x int, err error) {
+	match l {
+		Level.Debug => x = read(n)? "debug",
+		Level.Info  => x = if n > 0 { read(n)? } else { 2 },
+		Level.Warn  => m["a"] ??= read(n)?,
+		_           => m[strconv.Itoa(read(n)?)]++,
+	}
+	match v {
+		(s string)     => x = len(s),
+		(k int)        => c <- match k { 0 => 1, _ => { x++; return k } },
+		(e error)      => err = e,
+		_ if v == true => x = -1,
+		_              => x = m["b"] ?? 3,
+	}
+	match (l, n) {
+		(Level.Error(code), 1) => x = code,
+		(_, 2)                 => x = 2,
+		_                      => c <- <-c,
+	}
+	return x, err
+}
+
+func inside(l Level, n int, each func(func(int))) {
+	each(k => match k { 0 => n++, _ => n = k })
+	var f func() = () => match l { Level.Warn => n++, _ => n-- }
+	defer f()
+	for i := range 3 {
+		match i { 1 => n += i, _ => {} }
+	}
+	if n > 1 {
+		match n { 2 => n = 1, _ => panic("no") }
+	} else if n == 0 {
+		match n { _ => n = 1 }
+	}
+}

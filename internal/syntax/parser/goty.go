@@ -934,7 +934,9 @@ func (p *parser) parseTuple() *ast.TupleExpr {
 // parseArm parses an arm of a match expression, and what separates it from the
 // next one:
 //
-//	Arm = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block )
+//	Arm = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block | Statement )
+//
+// The statement begins with an expression: n++, total += x, last = x, c <- x.
 func (p *parser) parseArm() *ast.Arm {
 	if p.trace {
 		defer un(trace(p, "Arm"))
@@ -981,7 +983,7 @@ func (p *parser) parseArm() *ast.Arm {
 	p.next()
 
 	var took bool
-	if a.X, a.Body, took = p.parseResult("an arm of match"); took {
+	if a.X, a.Body, took = p.parseResult("an arm of match", true); took {
 		return a
 	}
 	if p.tok == token.SEMICOLON || p.tok == token.COMMA {
@@ -1759,9 +1761,10 @@ func (l *lookahead) results() bool {
 }
 
 // parseResult parses what is after the arrow of what, an arm of match or a
-// lambda: an expression or a block. A statement without braces is an error. The
-// statement can take the semicolon after it, which took reports.
-func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took bool) {
+// lambda: an expression or a block. A statement without braces is an error, but for
+// one that begins with an expression, as n++, if short is true: it is in a block without
+// them. The statement can take the semicolon after it, which took reports.
+func (p *parser) parseResult(what string, short bool) (x ast.Expr, body *ast.BlockStmt, took bool) {
 	isStmt := false
 	switch p.tok {
 	case token.LBRACE:
@@ -1781,7 +1784,9 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 	}
 	x = p.parseExpr()
 	if s := p.parseRestOfStmt(x); s != nil {
-		p.error(x.Pos(), "a statement in "+what+" must be in {}")
+		if a, ok := s.(*ast.AssignStmt); !short || ok && a.Tok == token.DEFINE { // nothing would use the variable
+			p.error(x.Pos(), "a statement in "+what+" must be in {}")
+		}
 		return nil, &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{s}}, false
 	}
 	return x, nil, false
@@ -2150,7 +2155,7 @@ func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 		p.exprLev++
 		defer func() { p.exprLev-- }()
 	}
-	x.X, x.Body, _ = p.parseResult("a lambda")
+	x.X, x.Body, _ = p.parseResult("a lambda", false)
 	return x
 }
 

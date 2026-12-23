@@ -1493,3 +1493,6 @@ that they take is an error until now, so no code changes its meaning.
   after the context, as people write it, unless the context runs something and a function literal can change
   the variable. The random programs found that the reference they are compared with evaluated some
   arguments of a deferred call when it ran, and not at the `defer`.
+- 2026-12-23: an arm of `match` can have a statement that begins with an expression without braces, `n++`
+  or `total += x`. In the tree it is a block without them, `Arm.Stmt`, so all that knows about blocks knows
+  about it. Lambdas do not have it, as the user chose: `n => total += n` looks as if it gave a value.

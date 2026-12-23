@@ -287,7 +287,16 @@ type Arm struct {
 	Guard    Expr       // or nil
 	Arrow    token.Pos  // position of "=>"; or token.NoPos if it is missing
 	X        Expr       // the value; or nil if it is a block
-	Body     *BlockStmt // the block; or nil
+	Body     *BlockStmt // the block, or one without braces with only a statement: see Stmt; or nil
+}
+
+// Stmt returns the statement of an arm that has one without braces, as n++, or nil. It is in
+// Body too, whose position is that of the statement.
+func (a *Arm) Stmt() Stmt {
+	if a.Body == nil || a.Body.Rbrace.IsValid() || len(a.Body.List) != 1 || a.Body.List[0].Pos() != a.Body.Lbrace {
+		return nil
+	}
+	return a.Body.List[0]
 }
 
 // A PatternVar node represents a variable of a pattern with its type:
