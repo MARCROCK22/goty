@@ -183,7 +183,7 @@ func TestUnfinished(t *testing.T) {
 		"func g(n int) (int, error)\n\nfunc f(n int, xs []int) error {\n\tgo for _, n := range nope { f(n, nil) }\n\tlast(n)\n\treturn nil\n}",
 		"func g(n int) (int, error)\n\nfunc f(n int, xs []int) error {\n\tgo for n := 0; n < 1; n++ { f(n) }\n\tlast(n)\n\treturn nil\n}",
 		"func g(n int) (int, error)\n\nfunc f(n int, xs []int) error {\n\tgo for _, n := range xs { go for _, m := range xs { m. } }\n\tlast(n)\n\treturn nil\n}",
-		"func f(n int) {\n\tx := n in\n\tlast(n)\n}",
+		"func f(n int) {\n\tx := n in\n\tif x {\n\t\tlast(n)\n\t}\n}", // a call can be the operand
 		"func f(n int) {\n\tx := n in [\n\tlast(n)\n}",
 		"func f(n int) {\n\tx := n in [1, \n\tlast(n)\n}",
 		"func f(n int) {\n\tx := n in []\n\tlast(x)\n}",
@@ -196,7 +196,8 @@ func TestUnfinished(t *testing.T) {
 		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert n == 1, \"a\n\tlast(n)\n}",
 		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert n\n\tlast(n)\n}",
 		"import \"testing\"\n\nfunc f(t *testing.T, n int) {\n\tassert $\"a\" == \"a\", n\n\tlast(n)\n}",
-		"import \"testing\"\n\n" + enums + "func f(t *testing.T, l Level) {\n\tassert l is\n\tlast(l)\n}",
+		"import \"testing\"\n\n" + enums + "func f(t *testing.T, l Level) {\n\tassert l is\n\tfor {\n\t\tlast(l)\n\t}\n}",
+		"import \"testing\"\n\n" + enums + "func f(t *testing.T, l Level) {\n\tassert l is\n\tl = Level.Info\n\tlast(l)\n}",
 	} {
 		checkAfter(t, src, "")
 		if strings.Contains(src, `"""`) { // its last quotes, if it has none, are not the first ones of another text
