@@ -428,6 +428,10 @@ func f0(id, v int) error {
 	return nil
 }
 
+// ec is a channel with an error, and ef a field with one.
+func ec(id, v int) chan error { c := make(chan error, 1); c <- f0(id, v); return c }
+func ef(id, v int) *struct{ err error } { return &struct{ err error }{f0(id, v)} }
+
 func f1(id, v int) (int, error) { return v + 1, f0(id, v) }
 
 func f2(id, v int) (int, int, error) { return v + 1, v + 2, f0(id, v) }
@@ -2820,6 +2824,39 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			p("%s, %s := f2(%d, %s)? %s", v, w, g.call(), g.int(2), g.context(1))
 			p("_, _ = %s, %s", v, w)
 			g.ints = append(g.ints, v, w)
+			return ""
+		},
+		g.ifTry(3), func() string { // an error that is a value
+			context := func() string {
+				if g.IntN(2) == 0 {
+					return ""
+				}
+				return " " + g.context(1)
+			}
+			if g.IntN(2) == 0 {
+				id := g.call()
+				p("%s?%s", pick[string](g,
+					2, func() string { return fmt.Sprintf("(<-ec(%d, %s))", id, g.int(1)) },
+					1, func() string { return fmt.Sprintf("ef(%d, %s).err", id, g.int(1)) },
+					1, func() string { return fmt.Sprintf("[]error{f0(%d, %s)}[0]", id, g.int(1)) },
+					1, func() string { return fmt.Sprintf("(if %s { f0(%d, %s) } else { nil })", g.bool(1), id, g.int(1)) },
+					1, func() string { return fmt.Sprintf("(f0(%d, %s) ?? nil)", id, g.int(1)) },
+				), context())
+				return ""
+			}
+			v := g.newVar("w")
+			p("%s := f0(%d, %s)", v, g.call(), g.int(1))
+			switch g.IntN(4) {
+			case 0: // the context can change it
+				g.try = false // the function returns a string
+				text := g.string(1)
+				g.try = true
+				p("%s? func() string { %s = nil; return %s }()", v, v, text)
+			case 1:
+				p("%s? e => func(x error) error { %s = &E{%d}; return fmt.Errorf(\"%%v %%w\", x, e) }(%s)", v, v, g.call(), v)
+			default:
+				p("%s?%s", v, context())
+			}
 			return ""
 		},
 		g.ifTry(1), func() string { p("%s, %s = f2(%d, %s)?", g.lvalue(1), g.lvalue(1), g.call(), g.int(2)); return "" },

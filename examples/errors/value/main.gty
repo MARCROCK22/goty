@@ -1,0 +1,80 @@
+// Value has a ? after errors that are values, and not only after calls: one that the function
+// looks at first, one that comes from a channel, and one that a field keeps.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// first returns the first line of r. The end is not an error if there was something before it.
+func first(r io.RuneReader) (string, error) {
+	var line strings.Builder
+	for {
+		c, _, err := r.ReadRune()
+		if err == io.EOF && line.Len() > 0 || c == '\n' {
+			return line.String(), nil
+		}
+		err? "the first line"
+		line.WriteRune(c)
+	}
+}
+
+// serve waits for the first of its services that ends.
+func serve(services ...func() error) error {
+	ended := make(chan error, len(services))
+	for _, service := range services {
+		go func() { ended <- service() }()
+	}
+	for range services {
+		(<-ended)? err => fmt.Errorf("one of %d services: %w", len(services), err)
+	}
+	return nil
+}
+
+// A Report keeps the first error, so that who writes in it looks only once.
+type Report struct {
+	text strings.Builder
+	err  error
+}
+
+func (r *Report) Line(name string, n int) {
+	if n < 0 && r.err == nil {
+		r.err = errors.New($"{name} is negative")
+	}
+	fmt.Fprintf(&r.text, "%s=%d ", name, n)
+}
+
+func (r *Report) String() string { return r.text.String() }
+
+func report(width, height int) (string, error) {
+	var r Report
+	r.Line("width", width)
+	r.Line("height", height)
+	r.err?
+	return r.String(), nil
+}
+
+func main() {
+	for _, text := range []string{"one\ntwo", "one", ""} {
+		fmt.Println(first(strings.NewReader(text)))
+	}
+
+	fine := () error => nil
+	fmt.Println(serve(fine, fine))
+	fmt.Println(serve(fine, () error => errors.New("no disk"), fine))
+
+	fmt.Println(report(3, 4))
+	fmt.Println(report(3, -4))
+}
+
+// Output:
+// one <nil>
+// one <nil>
+//  the first line: EOF
+// <nil>
+// one of 3 services: no disk
+// width=3 height=4  <nil>
+//  height is negative

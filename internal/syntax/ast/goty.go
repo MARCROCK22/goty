@@ -30,7 +30,7 @@ type Branch struct {
 }
 
 // A TryExpr node represents a call whose error, if any, is returned by the
-// function around it:
+// function around it, or a value of type error that it returns if it is not nil:
 //
 //	X? Context
 //
@@ -38,7 +38,7 @@ type Branch struct {
 // Chain is what is not evaluated then: the selector and what follows it in the
 // operand. The types tell them apart.
 type TryExpr struct {
-	X        Expr      // the call, or the value that can be nil
+	X        Expr      // the call, the error, or the value that can be nil
 	Question token.Pos // position of "?"
 	Context  Expr      // what to say before the error; or nil
 	Chain    Expr      // the operand around, which begins with the TryExpr, if a selector follows it; or nil

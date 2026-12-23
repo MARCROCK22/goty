@@ -102,6 +102,14 @@ func (l *lowerer) isReordered(call *ast.CallExpr) bool {
 func (l *lowerer) markNamed() {
 	for _, stack := range l.named {
 		call := stack[len(stack)-1].(*ast.CallExpr)
+		if len(stack) > 1 {
+			switch s := stack[len(stack)-2].(type) {
+			case *ast.DeferStmt:
+				l.suspended[call] = s.Call == call
+			case *ast.GoStmt:
+				l.suspended[call] = s.Call == call
+			}
+		}
 		l.markAs(stack, l.mode != Editor && l.mode != reference && l.early(call) > 0)
 	}
 }
@@ -213,22 +221,34 @@ func (l *lowerer) callClosure(call *ast.CallExpr) code {
 			// does the call.
 			l.gen("func() func() "+results+"{ ", call.Pos())
 			values := make([]code, 0, 1+len(call.Args))
-			_, end := l.placeOfQuery(call)
-			for i, e := range l.operandsOf(call) {
+			start, end := l.placeOfQuery(call)
+			store := func(i int, e ast.Expr, c code) code {
+				name := l.newName()
+				l.gen("var "+name+" ", e.Pos())
+				if i > 0 {
+					l.add(l.typeOf(e))
+				}
+				l.gen(" = ", e.Pos())
+				l.add(c)
+				l.gen("; ", e.End())
+				return l.ref(name, e)
+			}
+			operands := l.operandsOf(call)
+			for i, e := range operands {
 				c := l.expr(e)
 				if l.ordered(e) {
-					name := l.newName()
-					l.gen("var "+name+" ", e.Pos())
-					if i > 0 {
-						l.add(l.typeOf(e))
-					}
-					l.gen(" = ", e.Pos())
-					l.add(c)
-					l.gen("; ", e.End())
-					c = l.ref(name, e)
+					c = store(i, e, c)
 				}
 				if values = append(values, c); i == end-1 {
 					l.keepQuery(call, values)
+				}
+			}
+			for i, e := range operands { // what the others have can change before the call
+				if start <= i && i < end && !l.queries[call].Values[i-start].IsArg() {
+					continue // it is in the text already
+				}
+				if tv := l.types.Info.Types[e]; l.suspended[call] && i > 0 && !l.ordered(e) && tv.IsValue() && tv.Value == nil && !tv.IsNil() {
+					values[i] = store(i, e, values[i])
 				}
 			}
 			l.gen("return func() "+results+"{ "+giveBack, call.Pos())

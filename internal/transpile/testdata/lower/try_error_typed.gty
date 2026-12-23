@@ -1,0 +1,108 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+)
+
+type sticky struct {
+	err  error
+	next *sticky
+}
+
+func (s *sticky) Err() error { return s.err }
+
+func get() (int, error)                  { return 1, nil }
+func run() error                         { return nil }
+func wrap(e error) error                 { return e }
+func wrapper(s string) func(error) error { return e => fmt.Errorf("%s: %w", s, e) }
+
+var global error
+
+// A variable is read again if nothing can change it before the return.
+func variables(cause error, path string) (int, string, error) {
+	cause?
+	(cause)? "in parentheses" // why
+	cause? "reading " + path
+	cause? $"reading {path}"
+	cause? $"reading {errors.New(path)}"
+	cause? wrap
+	cause? e => &pathError{path, e}
+	cause? cause => &pathError{path, cause}
+	cause? _ => errors.New("other")
+	cause? func(e error) error { return e }
+	n, err := get()
+	if n > 1 {
+		err? "more than one"
+	}
+	err? /* a comment */ `raw`
+	global?
+	global? "global"
+	return n, path, nil
+}
+
+// One that a function literal changes is not, if the context runs something.
+func changed() (n int, err error) {
+	defer func() { err = nil }()
+	err?
+	err? "a"
+	err? wrapper("a")
+	err? fmt.Sprint("a")
+	return 1, run()
+}
+
+// The rest of the values.
+func values(c <-chan error, list []error, m map[string]error, s *sticky, v any) error {
+	(<-c)?
+	(<-c)? "from the channel"
+	( /* first */ <-c)?
+	list[0]?
+	list[len(m)]? "in the list"
+	m["a"]?
+	s.err?
+	s.next.err? e => &pathError{"next", e}
+	s?.Err()?
+	v.(error)?
+	error(s.Err())?
+	(*&global)?
+	(if v == nil { global } else { s.err })?
+	(match v { 1 => global, _ => nil })? "match"
+	(s?.err ?? global)?
+	(go (run(), run()))? // a call for all
+	return nil
+}
+
+// Where a statement can be.
+func places(c chan error, err error) error {
+	if err?; c != nil {
+		err?
+	} else {
+		(<-c)?
+	}
+	for i := 0; i < 3; i++ {
+		(<-c)?
+	}
+	switch err?; {
+	case c == nil:
+		err?
+	}
+	match c {
+		nil => err?,
+		_   => { (<-c)? "arm" },
+	}
+	f := (e error) error => { e?; return nil }
+	errdefer run()
+	select {
+	case e := <-c:
+		e?
+	default:
+	}
+	return f(err)
+}
+
+type pathError struct {
+	path string
+	err  error
+}
+
+func (e *pathError) Error() string { return e.path }

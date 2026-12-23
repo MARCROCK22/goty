@@ -740,7 +740,8 @@ that they take is an error until now, so no code changes its meaning.
 - **An argument without a name can come after one that has it** if this one is in the place of its
   parameter: `retry(times: 3, () => { ... })`. A parameter with a default value before one without it was
   not accepted: the last ones are the ones that can be missing.
-- **`?` after a value of type `error`**, and not only after a call: `err?`, `errs[0]? "reading"`.
+- **`?` after a value of type `error`**, and not only after a call: `err?`, `errs[0]? "reading"`,
+  `(<-errs)?`. It has no value. `err?.Error()` is still for an `err` that can be nil.
 - **A short statement in an arm of a `match`** without braces: `Level.Warn => n++`.
 - **A type alone in a pattern of a `match`**, as after `is`: `int =>`, `*User =>`.
 - **Patterns that say their type, for the value of an interface or a pointer**: `v is User{Age: 30}` with an
@@ -1487,3 +1488,8 @@ that they take is an error until now, so no code changes its meaning.
   checker, which knows the places of the parameters. The random programs of `TestSemantics` found a literal
   that lost its parentheses when its operands go before the statement, and one with a string whose values
   had a `;`.
+- 2026-12-23: a `?` after a value of type `error`. The parser takes it after any operand, and the type checker
+  says what is wrong, so `c ? a : b` has an error of its own now. The translation reads the variable again
+  after the context, as people write it, unless the context runs something and a function literal can change
+  the variable. The random programs found that the reference they are compared with evaluated some
+  arguments of a deferred call when it ran, and not at the `defer`.

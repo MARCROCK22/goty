@@ -37,6 +37,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in the body of a `go for`, for one of its elements.
+- [value](errors/value/main.gty): after an error in a variable, from a channel or in a field.
 - [wrap](errors/wrap/main.gty): a function after the `?`, which gives the error to return, and a
   `match` on the error that finds it.
 

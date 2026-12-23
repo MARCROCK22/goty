@@ -38,7 +38,7 @@ func TestParseCoalesceAssign(t *testing.T) {
 		{src: `??= a`, err: "2:10: expected statement, found '??='"},
 		{src: `a ??== b`, err: "2:15: expected operand, found '='"},
 		{src: `a ?? = b`, err: "2:15: expected operand, found '='"},
-		{src: `a ? ?= b`, err: "2:12: ? must come after a function call, or before a selector"},
+		{src: `a ? ?= b`, err: "2:14: a ? after another one needs parentheses: (f()?)?"},
 		{src: "a\n??= b", err: "3:1: expected statement, found '??='"},
 		{src: `use a ??= b`, err: "2:14: use declares a variable: use f := os.Open(path)?"},
 		{src: `for a ??= range b { }`, err: "2:20: expected operand, found 'range'"},

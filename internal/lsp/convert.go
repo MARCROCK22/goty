@@ -25,15 +25,17 @@ import (
 //
 //	x := f()? "context"
 //
-// It is offered only if the code goes on doing the same. For example, not if
-// the call gives a field of a variable its value, because the field keeps the
-// one that it has if there is an error.
+// and that of a check of an error that is already in a variable, or in a field, to err?.
+//
+// It is offered only if the code goes on doing the same. For example, the call stays in its
+// statement, with the "?" after the variable, if it gives a field of a variable its value,
+// because the field keeps the one that it has if there is an error.
 
-// An errorCheck is code that could be a call with a "?".
+// An errorCheck is code that could be a call, or another value, with a "?".
 type errorCheck struct {
 	list   []ast.Stmt      // the statements among which it is
-	assign *ast.AssignStmt // of the results of the call
-	call   ast.Expr        // the call, perhaps in parentheses
+	assign *ast.AssignStmt // of the results of the call; or nil if the error is not for this check alone
+	call   ast.Expr        // the call, perhaps in parentheses, or the error
 	check  *ast.IfStmt     // the assignment is its init statement, or the statement before
 	ret    *ast.ReturnStmt // of the error
 	stack  []ast.Node      // what there is around, from the file to the innermost
@@ -60,10 +62,14 @@ func findErrorCheck(file *ast.File, start, end token.Pos) *errorCheck {
 				c.assign, _ = c.list[i-1].(*ast.AssignStmt)
 				from = c.list[i-1].Pos()
 			}
-			if from <= start && end <= check.End() && c.assign != nil && c.complete() {
-				c.stack = append(slices.Clone(stack), n)
-				found = c
+			switch {
+			case from <= start && end <= check.End() && c.assign != nil && c.complete():
+			case check.Pos() <= start && end <= check.End() && check.Init == nil && c.completeValue():
+			default:
+				continue
 			}
+			c.stack = append(slices.Clone(stack), n)
+			found = c
 		}
 		return true
 	})
@@ -85,27 +91,79 @@ func stmtList(n ast.Node) []ast.Stmt {
 // complete looks at the statements of c, and reports whether they have the form
 // of an error check.
 func (c *errorCheck) complete() bool {
-	cond, ok := c.check.Cond.(*ast.BinaryExpr)
-	if !ok || cond.Op != token.NEQ || c.check.Else != nil || len(c.check.Body.List) != 1 || len(c.assign.Rhs) != 1 {
+	x := c.checked()
+	if x == nil || len(c.assign.Rhs) != 1 {
 		return false
 	}
 	c.call = c.assign.Rhs[0]
-	if _, ok := ast.Unparen(c.call).(*ast.CallExpr); !ok {
+	switch v := ast.Unparen(c.call).(type) {
+	case *ast.CallExpr:
+	case *ast.UnaryExpr:
+		if v.Op != token.ARROW || len(c.assign.Lhs) != 1 {
+			return false
+		}
+	case *ast.IndexExpr, *ast.TypeAssertExpr:
+		if len(c.assign.Lhs) != 1 {
+			return false
+		}
+	default:
 		return false
 	}
 	err, ok := c.err().(*ast.Ident)
-	if x, isIdent := cond.X.(*ast.Ident); !ok || !isIdent || x.Name != err.Name {
+	if x, isIdent := x.(*ast.Ident); !ok || !isIdent || x.Name != err.Name {
 		return false
 	}
-	if y, ok := cond.Y.(*ast.Ident); !ok || y.Name != "nil" {
-		return false
-	}
-	c.ret, ok = c.check.Body.List[0].(*ast.ReturnStmt)
-	return ok && len(c.ret.Results) > 0 && (c.assign.Tok == token.DEFINE || c.assign.Tok == token.ASSIGN) && !c.assign.Coalesce
+	return (c.assign.Tok == token.DEFINE || c.assign.Tok == token.ASSIGN) && !c.assign.Coalesce
 }
 
-// err returns what the assignment stores the error in.
-func (c *errorCheck) err() ast.Expr { return c.assign.Lhs[len(c.assign.Lhs)-1] }
+// completeValue is complete for an error that is in a variable or in a field, without the
+// statement that stores it there.
+func (c *errorCheck) completeValue() bool {
+	x := c.checked()
+	for e := x; ; {
+		switch v := e.(type) {
+		case *ast.Ident:
+			c.assign, c.call = nil, x
+			return true
+		case *ast.SelectorExpr:
+			e = v.X
+		default:
+			return false
+		}
+	}
+}
+
+// checked returns what the if statement of c compares with nil, if its block only returns
+// something, or nil.
+func (c *errorCheck) checked() ast.Expr {
+	cond, ok := c.check.Cond.(*ast.BinaryExpr)
+	if !ok || cond.Op != token.NEQ || c.check.Else != nil || len(c.check.Body.List) != 1 {
+		return nil
+	}
+	if y, ok := cond.Y.(*ast.Ident); !ok || y.Name != "nil" {
+		return nil
+	}
+	if c.ret, ok = c.check.Body.List[0].(*ast.ReturnStmt); !ok || len(c.ret.Results) == 0 {
+		return nil
+	}
+	return cond.X
+}
+
+// err returns what the assignment stores the error in, or the error.
+func (c *errorCheck) err() ast.Expr {
+	if c.assign == nil {
+		return c.call
+	}
+	return c.assign.Lhs[len(c.assign.Lhs)-1]
+}
+
+// others returns what the assignment stores the other results of the call in.
+func (c *errorCheck) others() []ast.Expr {
+	if c.assign == nil {
+		return nil
+	}
+	return c.assign.Lhs[:len(c.assign.Lhs)-1]
+}
 
 // An offsetEdit replaces the bytes from start to end.
 type offsetEdit struct {
@@ -116,6 +174,52 @@ type offsetEdit struct {
 // convert returns the edits that put a "?" in the place of the error check, or
 // nil if it would not be the same.
 func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+	if c.assign != nil {
+		if edits := c.convertCall(file, src, t); edits != nil || c.check.Init != nil {
+			return edits
+		}
+		if value := *c; value.completeValue() {
+			return value.convertValue(file, src, t)
+		}
+		return nil
+	}
+	return c.convertValue(file, src, t)
+}
+
+// convertValue is convert for an error that is in a variable or in a field.
+func (c *errorCheck) convertValue(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
+	info := t.Info
+	if !isErrorType(info.TypeOf(c.call)) || c.inValue(info) || !c.returnsZeros(info) {
+		return nil
+	}
+	source := func(n ast.Node) string { return string(src[file.Offset(n.Pos()):file.Offset(n.End())]) }
+	start, end := file.Offset(c.check.Pos()), file.Offset(c.check.End())
+	if hasComment(src[start:end]) {
+		return nil
+	}
+	x, context, wraps := source(c.call), "", false
+	if id, ok := c.call.(*ast.Ident); ok {
+		err, ok := info.ObjectOf(id).(*types.Var)
+		if !ok {
+			return nil
+		}
+		if context, ok = c.context(info, file, src, err); !ok {
+			if !uses(info, c.ret.Results[len(c.ret.Results)-1], err) {
+				return nil // it reads better as it is
+			}
+			if context, ok = c.wrapper(info, file, src, err); !ok {
+				return nil
+			}
+			wraps = true
+		}
+	} else if source(c.ret.Results[len(c.ret.Results)-1]) != x {
+		return nil
+	}
+	return c.withoutImport([]offsetEdit{{start, end, x + "?" + context}}, context, wraps, info, file, src)
+}
+
+// convertCall is convert for what the statement before stores in a variable.
+func (c *errorCheck) convertCall(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
 	info := t.Info
 	err, ok := info.ObjectOf(c.err().(*ast.Ident)).(*types.Var)
 	if !ok || !isErrorType(err.Type()) || err.Parent() == t.Pkg.Scope() || err.Parent() == types.Universe ||
@@ -150,7 +254,7 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 	}
 
 	left, tok, isNew := []string{}, token.ASSIGN, false
-	for _, v := range c.assign.Lhs[:len(c.assign.Lhs)-1] {
+	for _, v := range c.others() {
 		if !c.canKeep(info, v) {
 			return nil
 		}
@@ -171,10 +275,24 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 	default:
 		text = strings.Join(left, ", ") + " " + tok.String() + " "
 	}
-	edits := []offsetEdit{{start, callStart, text}, {callEnd, callEnd, "?" + context}, {rest, end, ""}}
-	if rest == callEnd {
-		edits = append(edits[:1], offsetEdit{rest, end, "?" + context})
+	try := "?" + context
+	if u, ok := c.call.(*ast.UnaryExpr); ok { // <-errs? is another thing
+		if text += "("; hasComment(src[off(u.Pos()):callEnd]) {
+			return nil
+		}
+		try = ")" + try
 	}
+	edits := []offsetEdit{{start, callStart, text}, {callEnd, callEnd, try}, {rest, end, ""}}
+	if rest == callEnd {
+		edits = append(edits[:1], offsetEdit{rest, end, try})
+	}
+	return c.withoutImport(edits, context, wraps, info, file, src)
+}
+
+// withoutImport returns edits, which put context in the place of what the return statement
+// does, and the one that removes the import of fmt if nothing else uses it. wraps tells
+// whether the context is a function, with all that there is in the statement.
+func (c *errorCheck) withoutImport(edits []offsetEdit, context string, wraps bool, info *types.Info, file *token.File, src []byte) []offsetEdit {
 	if call, ok := ast.Unparen(c.ret.Results[len(c.ret.Results)-1]).(*ast.CallExpr); ok && !wraps {
 		name := call.Fun.(*ast.SelectorExpr).X.(*ast.Ident)
 		drop, ok := unusedImport(c.stack[0].(*ast.File), name, info, file, src)
@@ -190,9 +308,13 @@ func isErrorType(t types.Type) bool {
 }
 
 // callReturnsError reports whether the last result of the call is an error, as
-// "?" wants it.
+// "?" wants it, or whether what is there instead is one.
 func (c *errorCheck) callReturnsError(info *types.Info) bool {
-	if fun, ok := info.Types[ast.Unparen(c.call).(*ast.CallExpr).Fun]; !ok || fun.IsType() {
+	call, ok := ast.Unparen(c.call).(*ast.CallExpr)
+	if !ok {
+		return isErrorType(info.TypeOf(c.call))
+	}
+	if fun, ok := info.Types[call.Fun]; !ok || fun.IsType() {
 		return false
 	}
 	switch t := info.TypeOf(c.call).(type) {
@@ -603,7 +725,7 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 		if uses(info, a, err) {
 			return "", false
 		}
-		for _, v := range c.assign.Lhs {
+		for _, v := range c.others() {
 			if id, ok := v.(*ast.Ident); ok && id.Name != "_" && uses(info, a, info.ObjectOf(id)) {
 				return "", false // it does not have the value of the call yet
 			}
@@ -645,7 +767,7 @@ func (c *errorCheck) context(info *types.Info, file *token.File, src []byte, err
 // cannot be there.
 func (c *errorCheck) wrapper(info *types.Info, file *token.File, src []byte, err *types.Var) (text string, ok bool) {
 	result := c.ret.Results[len(c.ret.Results)-1]
-	for _, v := range c.assign.Lhs[:len(c.assign.Lhs)-1] {
+	for _, v := range c.others() {
 		if id, ok := v.(*ast.Ident); ok && id.Name != "_" && uses(info, result, info.ObjectOf(id)) {
 			return "", false // it does not have the value of the call yet
 		}

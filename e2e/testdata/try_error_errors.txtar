@@ -1,0 +1,42 @@
+# What a "?" cannot come after.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+type MyError struct{}
+
+func (*MyError) Error() string { return "" }
+
+func f(n int, mine *MyError, errs chan error, list []error, err error) error {
+	n?
+	mine? "mine"
+	<-errs?
+	list?[0]
+	f?
+	x := err?
+	return err?
+}
+
+func g(err error) { err? }
+-- b/b.gty --
+package b
+
+func f(ok bool) int {
+	n := ok ? 1 : 2
+	return n
+}
+-- match/stderr --
+^a/a\.gty:8:2: cannot use \? on n \(variable of type int\): it is not a call, and its type is not error$
+^a/a\.gty:9:2: cannot use \? on mine \(variable of type \*MyError\): it is not a call, and its type is not error$
+^a/a\.gty:10:4: cannot use \? on errs \(variable of type chan error\): for the error that comes from it, write \(<-errs\)\?$
+^a/a\.gty:11:2: cannot use \? on list \(variable of type \[\]error\): it is not a call, and its type is not error$
+^a/a\.gty:12:2: cannot use \? on f \(value of type func\(.*\) error\): it is not a call, and its type is not error$
+^a/a\.gty:13:7: err\? \(no value\) used as value$
+^a/a\.gty:14:9: err\? \(no value\) used as value$
+^a/a\.gty:17:24: cannot use \? in a function whose last result is not error$
+^b/b\.gty:4:10: syntax error: there is no operator \?: in goty: write if c \{ a \} else \{ b \}$
