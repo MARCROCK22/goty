@@ -547,8 +547,12 @@ func (check *Checker) differentFuncs(info *openExpr) bool {
 
 // CommonUnder returns the underlying type that all the types of the type set of t have,
 // or nil if they have several or none. For a type that is not a type parameter, it is its
-// underlying type. The translation sees with it what the type checker does.
+// underlying type. It is nil for a nil t, the type of an expression that the type checker did
+// not reach. The translation sees with it what the type checker does.
 func CommonUnder(t Type) Type {
+	if t == nil {
+		return nil
+	}
 	u, _ := commonUnder(t, nil)
 	return u
 }
