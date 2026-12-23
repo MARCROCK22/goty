@@ -746,3 +746,60 @@ func (err Error) Code() string { return err.go116code.Name() }
 // Start and End return the limits of the code that the error is about.
 func (err Error) Start() token.Pos { return err.go116start }
 func (err Error) End() token.Pos   { return err.go116end }
+
+// hasStatements reports whether e, which has to be constant, has an expression of goty that is
+// not, whose code has statements: it can use what a type that is not complete yet has, as the body
+// of a function can. inUnsafe tells whether one is in the operand of unsafe.Sizeof, or one like it,
+// which does not run it and can be constant.
+func hasStatements(e ast.Expr) (runs, inUnsafe bool) {
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.IfExpr, *ast.MatchExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr, *ast.CoalesceExpr, *ast.IsExpr, *ast.InExpr, *ast.StringExpr:
+			runs = true
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.CallExpr:
+			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, sel.Sel.Name) {
+				for _, arg := range n.Args {
+					runs, in := hasStatements(arg)
+					inUnsafe = inUnsafe || runs || in
+				}
+				return false
+			}
+		}
+		return !runs
+	})
+	return runs, inUnsafe
+}
+
+// usesComplete reports whether the types that e names are complete, and the error if one is not.
+func (check *Checker) usesComplete(e ast.Expr) bool {
+	complete := true
+	ast.Inspect(e, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && complete {
+			if obj, ok := check.lookup(id.Name).(*TypeName); ok {
+				check.objDecl(obj)
+				complete = obj.typ == nil || !isValid(obj.typ) || check.isComplete(obj.typ)
+			}
+		}
+		return complete
+	})
+	return complete
+}
+
+// notConstant type-checks e, the length of an array that has statements, once the types are
+// complete, and reports that it is not constant.
+func (check *Checker) notConstant(e ast.Expr) {
+	env := check.environment
+	check.later(func() {
+		defer func(env environment) { check.environment = env }(check.environment)
+		check.environment = env
+		var x operand
+		check.expr(nil, &x, e)
+		if x.isValid() {
+			check.errorf(&x, InvalidArrayLen, "array length %s must be constant", &x)
+		} else if check.firstErr == nil { // it uses the type of this array, which is not valid
+			check.errorf(e, InvalidArrayLen, "array length %s must be constant", e)
+		}
+	}).describef(e, "array length %s", e)
+}

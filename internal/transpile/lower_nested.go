@@ -747,10 +747,21 @@ func equals(not bool) string {
 // writes for the declaration of its variables. A pattern of a variant, one that
 // errors.As looks for with a variable, also for a variant, and one that takes the values of a type need one
 // each, for their variables, and that of a text can need several; and what is in a slice or in a pointer comes
-// after the test of its length, or of whether it is nil.
+// after the test of its length, or of whether it is nil. After "is", a pattern with nothing to ask is an error,
+// but it has its if statement, for the code after that to be reachable in the editor.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
+	if len(r.tests) == 0 && m.and != nil {
+		pos := r.arm.Pos()
+		l.gen("if ", pos)
+		l.add(m.header)
+		m.header = nil
+		l.gen(l.builtin("true", pos), pos)
+		m.and()
+		l.gen(" { ", pos)
+		depth++
+	}
 	for ; len(r.tests) > 0; depth++ {
 		pos := r.tests[0].Pos()
 		and := "if "

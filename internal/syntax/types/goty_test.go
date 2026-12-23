@@ -622,3 +622,32 @@ func TestConstantOfInvalidType(t *testing.T) {
 		}
 	}
 }
+
+// TestCycleInLength checks that the length of an array can use the type that it is in, wrongly: what goty
+// adds has statements, and it is checked once the types are complete.
+func TestCycleInLength(t *testing.T) {
+	for _, test := range []struct{ code, want string }{
+		{`type T struct { a [if any(1) is *T{a: _} { 1 } else { 2 }]int }`, `1:20: array length if any(1) is *T{…} { 1 } else { 2 } (untyped int value) must be constant`},
+		{`type T struct { a [if any(1) is **T{a: _} { 1 } else { 2 }]int }`,
+			`1:33: a pattern with fields has one * at most: *T{a: a}; 1:20: array length if any(1) is **T{…} { 1 } else { 2 } (untyped int value) must be constant`},
+		{`type T struct { a [if any(1) is T { 1 } else { 2 }]int }`, `1:20: array length if any(1) is T { 1 } else { 2 } (untyped int value) must be constant`},
+		{`type T struct { a [if T{} in []T{} { 1 } else { 2 }]int }`, `1:20: array length if T{} in []T{} { 1 } else { 2 } (untyped int value) must be constant`},
+		{`type T struct { a [match (*T)(nil) { nil => 1, T{a: _} => 2 }]int }`, `1:20: array length match (*T)(nil) {…} (untyped int value) must be constant`},
+		{`type T struct { a [((*T)(nil)?.a ?? 1)]int }`, `1:20: array length ((*T)(nil)?.a ?? 1) must be constant`},
+		{`type T [go for range T { 1 }]int`, `1:22: T (type) is not an expression; 1:9: array length go for range T {…} (value of type []int) must be constant`},
+		{`type T = [if any(1) is T { 1 } else { 2 }]int`, `1:11: array length if any(1) is T { 1 } else { 2 } (untyped int value) must be constant`},
+		{`enum T { A(a [if any(1) is T.A(_) { 1 } else { 2 }]int) }`, `1:15: array length if any(1) is T.A(_) { 1 } else { 2 } (untyped int value) must be constant`},
+		{`type T struct { a [f(T{})?]int }; func f(t T) (int, error)`, `1:26: cannot use ? outside a function; 1:20: array length f(T{})? (value of type int) must be constant`},
+		{`func f() { const n = 1; type T struct { a [if n in []int{len(T{}.a)} { 1 } else { 2 }]int } }`, `1:44: array length if n in []int{…} { 1 } else { 2 } (untyped int value) must be constant`},
+		// These can be constant.
+		{`type T struct { a [unsafe.Sizeof(if any(1) is *int { 1 } else { 2 })]int }; const c = len(T{}.a); var _ [8]int = [c]int{}`, ``},
+		{`type T struct { a [unsafe.Sizeof(if any(1) is T { 1 } else { 2 })]int }`, `1:6: invalid recursive type: T refers to itself`},
+		{`type T struct { a [unsafe.Sizeof(if any(1) is U { 1 } else { 2 })]int }; type U = T`, `1:6: invalid recursive type: T refers to itself`},
+		{`type T [unsafe.Sizeof(go for range T { 1 })]int`, `1:6: invalid recursive type: T refers to itself`},
+	} {
+		_, errs := checkGotySrc(t, "package p\nimport \"unsafe\"\nvar _ unsafe.Pointer\n//line f:1:1\n"+test.code+"\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}

@@ -775,6 +775,9 @@ that they take is an error until now, so no code changes its meaning.
 50. [x] **Rules of the syntax that are not necessary** (issue #138).
 51. [x] **Enums as texts in a database, `@[sql]`** (issue #139).
 52. [x] **Fields that can be absent, `Email? *string`** (issue #140).
+53. [x] **A pointer to a struct in an interface, `v is *User{Age: 30}`**. It is only for a value of an interface,
+    where the type of the pattern is the one that the value has: for a `*User`, `User{Age: 30}` is enough, and the `*`
+    is still an error.
 
 ## Out of the plan
 
@@ -1520,7 +1523,7 @@ that they take is an error until now, so no code changes its meaning.
   `Pattern.Asks`: a type, a type for `errors.As`, or that the pointer is not nil. So what tells whether a match
   is exhaustive takes them as a variant with one datum, and a match on a pointer has two of them, `nil` and
   the rest. A `*` before the struct, `v is *User{Age: 30}`, is an error that says what to write: whether it
-  should ask for the pointer is a question for the user.
+  should ask for the pointer is a question for the user, who chose it later for the values of an interface.
 - 2026-12-22: several patterns in an arm with the same variables, the last of the rules of issue #138. In the
   type checker the name in the first pattern is the definition, and in the others a use, so gopls finds and
   renames them all. The variables have the values of the first pattern that has the value of the match, and the
@@ -1544,3 +1547,10 @@ that they take is an error until now, so no code changes its meaning.
   of `TestSemantics` have these fields too, and found that the reference they are compared with evaluated in another
   order the calls at the left of an assignment. The fuzz found a tag without a blank before it, which the translation
   copied for ever. The validator of gin panics with a type that it does not know, so the specification has what tells it.
+- 2026-12-23: `*User{...}` for a value of an interface, as `any` and `error`, which the user chose. In the type checker it
+  is the pattern of `*User`, a type or one for `errors.As`, whose datum is the one of a pointer that is not nil, with the
+  fields in it. So a match knows that `*User{}` and `*User` are not the same: the second one takes the nil pointer too.
+  Where a struct is an error because only its pointer has the methods, as `fs.PathError`, the message says the pattern
+  with the `*`. On the way: in the editor, a pattern that takes any value after `is`, an error, left the code after it
+  as unreachable and its variables without a type, and a pattern in one with an error, as `Cmd.Runn([name, ...])`, was
+  not Go or was there twice; the fuzz found the last ones, and a sweep of each pattern in each other checks them now.

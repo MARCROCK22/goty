@@ -1,0 +1,121 @@
+// *User{...} asks a value of an interface for a pointer that is not nil, and for what it points to.
+package p
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+type User struct {
+	Name  string
+	Age   int
+	Boss  *User
+	Tags  []string
+	Data  any
+	Err   error
+	Mail? *string
+	Shape
+}
+
+func (u *User) String() string { return u.Name }
+
+type Box[T any] struct{ V T }
+
+type Coded struct{ Code int }
+
+func (*Coded) Error() string { return "coded" }
+
+enum Shape { Circle(r float64); Empty }
+
+func say(args ...any) {}
+
+func next() any { return nil }
+
+func conditions(v any, s fmt.Stringer) {
+	if v is *User{Age: 30} {
+		say(1)
+	}
+	if v is *User{Name: name, Age: 1} && name != "" {
+		say(name)
+	} else {
+		say()
+	}
+	if v is *User{} || v is *User {
+		say()
+	} else if !(v is *User{Tags: ["a", ...]}) {
+		say()
+	}
+	if v is *User{Boss: User{Boss: nil, Name: boss}, Shape: Shape.Circle(r)} && r > 1 {
+		say(boss, r)
+	}
+	if v is *User{Data: *User{Data: Box[int]{V: n}}} {
+		say(n)
+	}
+	if s is *User{Mail: mail} && next() is *Box[string]{V: $"to {_}"} {
+		say(mail)
+	}
+	ok := v is *User{Age: 30}
+	say(ok, v is *bytes.Buffer{}, next() is *User{Age: 1})
+}
+
+func inErrors(err error) int {
+	if err is *fs.PathError{Op: "open", Err: fs.ErrNotExist} {
+		return 1
+	}
+	if err is *fs.PathError{Path: path} && path != "" {
+		return len(path)
+	}
+	if err is *Coded{} || !(err is *Coded{Code: 3}) {
+		return 2
+	}
+	return match err {
+		*Coded{Code: 404}                      => 404,
+		*Coded{Code: code} if code > 1         => code,
+		*fs.PathError{Err: *Coded{Code: code}} => code,
+		*Coded                                 => 5,
+		nil                                    => 6,
+		_                                      => 7,
+	}
+}
+
+func cases(v any) string {
+	return match v {
+		*User{}                   => "user",
+		*Box[int]{}, *Box[bool]{} => "box",
+		(p *User)                 => $"{p == nil}",
+		User                      => "value",
+		_                         => "other",
+	}
+}
+
+func inOrder(v any) string {
+	return match v {
+		*User{Age: 30} => "thirty",
+		*User{Name: name}, User{Name: name} if name != "" => name,
+		*User{Err: *Coded{Code: 1}}                       => "coded",
+		*User{Data: nil}                                  => "no data",
+		*User                                             => "user",
+		_                                                 => "other",
+	}
+}
+
+func several(a, b any, list []any) int {
+	if list is [*User{Age: age}, ...] {
+		return age
+	}
+	return match (a, b) {
+		(*User{Age: x}, *User{Age: y}) if x > y => x - y,
+		(*User{}, User{Age: y})                 => y,
+		(_, *User{Age: 1})                      => 1,
+		_                                       => 0,
+	}
+}
+
+func values(v *any) error {
+	if *v is *User{Err: err} && err != nil {
+		return err
+	}
+	return errors.New("none")
+}

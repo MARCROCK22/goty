@@ -229,10 +229,11 @@ goty's own syntax, so far:
 
   ```go
 	match err {
-		nil               => fmt.Println("done"),
-		fs.ErrNotExist    => create(name),
-		(e *fs.PathError) => fmt.Println("cannot", e.Op, e.Path),
-		_                 => log.Fatal(err),
+		nil                                   => fmt.Println("done"),
+		fs.ErrNotExist                        => create(name),
+		*fs.PathError{Op: "open", Path: path} => fmt.Println("cannot open", path),
+		(e *fs.PathError)                     => fmt.Println("cannot", e.Op, e.Path),
+		_                                     => log.Fatal(err),
 	}
   ```
 
@@ -333,6 +334,7 @@ goty's own syntax, so far:
 	text := v is string || v is []byte
 	if err is *fs.PathError { ... } // errors.As
 	if v is User{Age: 30, Name: name} { ... } // v is an any, or a *User
+	if v is *User{Name: name} { ... } // v is an any with a *User
   ```
 
 - **Composite literals in the header** of an `if`, a `for`, a `switch` or a `match`, without

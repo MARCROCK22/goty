@@ -142,9 +142,17 @@ func isParts(p ast.Expr) bool {
 	case *ast.ListPattern:
 		return true
 	case *ast.CompositeLit:
-		return isTypeName(p.Type)
+		return isTypeName(nameOfStruct(p))
 	}
 	return false
+}
+
+// nameOfStruct returns the type of p, the pattern of a struct, without the "*" of one for a pointer.
+func nameOfStruct(p *ast.CompositeLit) ast.Expr {
+	if star, ok := p.Type.(*ast.StarExpr); ok {
+		return star.X
+	}
+	return p.Type
 }
 
 // partsOf returns the patterns that p has right in it, but for those of a literal that is not
@@ -367,7 +375,7 @@ func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)
 		if known := l.types.Info.Patterns[p]; known != nil {
 			typ = known.Struct
 		}
-		if args, ok := l.enumArgs(lit.Type, typ); ok {
+		if args, ok := l.enumArgs(nameOfStruct(lit), typ); ok {
 			f(lit, args)
 		}
 	}
@@ -414,8 +422,9 @@ func (l *lowerer) useParts(p ast.Expr) {
 			if !ok || l.types.Info.Uses[key] == nil {
 				continue
 			}
+			name := nameOfStruct(p)
 			l.gen("_ = ", key.Pos())
-			l.add(l.source(p.Type.Pos(), p.Type.End()).repeat())
+			l.add(l.source(name.Pos(), name.End()).repeat())
 			l.gen(args+"{}.", key.Pos())
 			l.copy(key.Pos(), key.End())
 			l.gen("; ", key.End())

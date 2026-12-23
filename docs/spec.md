@@ -2773,7 +2773,7 @@ Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
 List      = "[" [ Element { "," Element } [ "," ] ] "]" .
 Element   = Data | "..." [ Name [ Type ] ] .
-Struct    = TypeName [ TypeArgs ] "{" [ Field { "," Field } [ "," ] ] "}" .
+Struct    = [ "*" ] TypeName [ TypeArgs ] "{" [ Field { "," Field } [ "," ] ] "}" .
 Field     = identifier ":" Data .
 Text      = "$" ( `"` { text | "{" Name [ Type ] "}" } `"` | "`" { text | "{" Name [ Type ] "}" } "`" ) .
 Data      = Pattern | Name Type .
@@ -2817,6 +2817,9 @@ Name      = identifier | "_" .
 | `nil` | `nil`, if the value can be it |
 | `io.EOF`, `ErrNotFound`, `(errClosed)`, if the value is an [error](#an-error-as-the-value) | an error that has that one in it, as `errors.Is` says |
 | `(e *fs.PathError)`, `(_ interface{ Timeout() bool })`, if the value is an error and the type is another one | an error that has one of that type in it, as `errors.As` says, which is the variable `e` |
+| `User{Age: 30}`, if the value is of [another interface](#a-value-of-an-interface) | a `User`, and not a `*User`, whose fields have those patterns |
+| `*User{Age: 30}`, if the value is of another interface | a `*User` that is not `nil` and points to a `User` whose fields have them |
+| `LimitError{Max: max}`, `*fs.PathError{Path: path}`, if the value is an [error](#an-error-as-the-value) | an error whose first one of that type, as `errors.As` finds it, has fields with those patterns |
 | `(n int)`, `(s fmt.Stringer)`, if the value is of [another interface](#a-value-of-an-interface) and the type is another one | a value of that type, as in a type switch, which is the variable `n` |
 | `int`, `*User`, `[]string`, `fmt.Stringer`, `*fs.PathError`: a type alone | the same as `(_ int)`, without a name for the value |
 
@@ -3012,7 +3015,7 @@ func describe(o Order) string {
 - In the data of a variant, in the patterns for several values and in those of other elements and
   fields, the patterns are the same: `Tree.Node([left, right])`.
 - For a value of an interface, the pattern of a struct [asks for its type](#a-value-of-an-interface)
-  too. That of a slice does not say which one it is. Ask for it first, with a variable
+  too, and with a `*`, `*User{Age: 30}`, for a pointer to it. That of a slice does not say which one it is. Ask for it first, with a variable
   and a match on it: `(list []any) => match list { ... }`.
 - `(x T)` in brackets is not needed, as in the data of a variant: `[first, ...rest []string]`.
   A type is for the variables just before it that have none, but not for those that are before
@@ -3088,11 +3091,12 @@ is in its place.
 
 ```go
 match err {
-	nil, io.EOF                         => {},
-	fs.ErrNotExist, (errMissing)        => create(name),
-	(e *fs.PathError) if e.Op == "open" => log.Println("cannot open", e.Path),
-	interface{ Timeout() bool }         => retry(),
-	_                                   => log.Fatal(err),
+	nil, io.EOF                           => {},
+	fs.ErrNotExist, (errMissing)          => create(name),
+	*fs.PathError{Op: "open", Path: path} => log.Println("cannot open", path),
+	(e *fs.PathError)                     => log.Println(e.Op, e.Path),
+	interface{ Timeout() bool }           => retry(),
+	_                                     => log.Fatal(err),
 }
 ```
 
@@ -3116,7 +3120,8 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
   without data is looked for with `errors.Is`.
 - A struct with its fields is looked for with `errors.As` too, if it implements `error`:
   `LimitError{Max: max}` has the fields of the first `LimitError` that it finds. If the pointer is
-  what implements it, as for `*fs.PathError`, use a variable: `(e *fs.PathError) if e.Op == "open"`.
+  what implements it, the pattern is that of the pointer: `*fs.PathError{Op: "open", Path: path}`. Only
+  that first error is looked at, as with a variable: `(e *fs.PathError) if e.Op == "open"`.
 - An error does not say what type arguments the enum of a variant has, so they are necessary:
   `Failed[int].Bad(v)`.
 - `nil` is still compared with `==`.
@@ -3174,9 +3179,25 @@ type `T`, as a type switch does, and `x` is the value with that type. `T` alone 
   }
   ```
 
-  The value has to have that very type, as in Go: a `*User` in an `any` is not a `User{...}`. To look
-  into it, use a variable: `(p *User) if p is User{Age: 30}`. The type arguments are necessary:
-  `Option[int].Some(n)`, `Page[User]{Next: ""}`.
+  The value has to have that very type, as in Go: a `*User` in an `any` is not a `User{...}`. The type
+  arguments are necessary: `Option[int].Some(n)`, `Page[User]{Next: ""}`.
+- With a `*` before the struct, the pattern asks for a pointer, and looks at what it points to:
+
+  ```go
+  func name(v any) string {
+  	return match v {
+  		*User{Boss: User{Name: boss}} => "somebody of " + boss,
+  		*User{Name: name}             => name,
+  		User{Name: name}              => name + ", a copy",
+  		*User                         => "a nil *User",
+  		_                             => "",
+  	}
+  }
+  ```
+
+  A pointer that is `nil` has no fields, so `*User{}` is any `*User` but that one, and `*User`, the type
+  alone, has it too. The `*` is only for a value of an interface, where the type of the pattern is the one
+  that the value has: for a `*User`, such as the field `Boss`, the pattern is [`User{Name: name}`](#slices-arrays-and-structs).
 - A constant and `nil` are compared with `==`, as in a `case` of a `switch` on the value: `1`
   is the `int` 1, and not an `int64` 1. So is a variant of an enum without data.
 - A value of an interface can always have another type, so a match on one needs an arm for
@@ -3574,6 +3595,9 @@ pointer points to asks whether it is `nil` first:
 if v is User{Age: 30, Name: name} {
 	fmt.Println(name)
 }
+if v is *User{Age: 30} {
+	fmt.Println("a pointer")
+}
 if p is User{Boss: User{Name: name}} {
 	fmt.Println(name)
 }
@@ -3582,6 +3606,9 @@ if p is User{Boss: User{Name: name}} {
 if tmp1, ok := v.(User); ok && tmp1.Age == 30 {
 	name := tmp1.Name
 	fmt.Println(name)
+}
+if tmp1, ok := v.(*User); ok && tmp1 != nil && tmp1.Age == 30 {
+	fmt.Println("a pointer")
 }
 if p != nil && p.Boss != nil {
 	name := p.Boss.Name
@@ -3640,8 +3667,9 @@ Besides those of Go for what is in it:
 | `N is in Meta, which is a pointer and can be nil` | `Meta` is embedded in the struct. |
 | `the field Note is in Meta, which has a pattern too` | `Order{Meta: m, Note: n}` |
 | `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | `[a, b]` for a pointer to an array or a slice. |
-| `a pattern with fields has no *, also for a pointer: User{Name: name}` | `p is *User{Name: name}` |
-| `a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *User), and then p is User{Name: name}` | `v is *User{Name: name}`, where `v` is an `any` |
+| `a pattern with fields has no *, also for a pointer: User{Name: name}` | `p is *User{Name: name}`, where `p` is a `*User` |
+| `a pattern with fields has one * at most: *User{Name: name}` | `v is **User{Name: name}`, where `v` is an `any` |
+| `s cannot have type User, which does not implement fmt.Stringer, but *User does: *User{Name: name}` | `s is User{Name: name}`, where `s` is a `fmt.Stringer` |
 | `Page needs its type arguments, which v does not say` | `Page{Next: ""}` for an `any` |
 | `this is a pattern for a string, but x has type T` | `$"a{x}"` for a value of another type. |
 | `this is a pattern for a string, but err has type error: its text is that of err.Error()` | |
@@ -3660,7 +3688,7 @@ Besides those of Go for what is in it:
 | `E.V is not an error, so errors.As cannot look for it in err: the enum needs a method Error, or the type error` | |
 | `E.V needs its type arguments, which an error does not say: E[int].V` | |
 | `T is not an interface and does not implement error, so errors.As cannot look for it in err` | As `fs.PathError`, whose method has a pointer receiver. |
-| `fs.PathError is not an error, so errors.As cannot look for it in err, but *fs.PathError is: use a variable, as in (e *fs.PathError)` | `err is fs.PathError{Op: "open"}` |
+| `fs.PathError is not an error, so errors.As cannot look for it in err, but *fs.PathError is: *fs.PathError{Op: "open"}` | `err is fs.PathError{Op: "open"}` |
 | `T does not implement error, so errors.As cannot look for it in err: it could be another type than an interface` | `T` is a type parameter. |
 | `x cannot have the type of y: errors.As looks for *fs.PathError only in y; say a type for x` | `(x, y *fs.PathError)`, in a match on several errors. |
 | `s cannot have type int, which does not implement fmt.Stringer (missing method String)` | The value is of an interface that a value of that type cannot be. |
@@ -3728,6 +3756,7 @@ If `x` is an [error](#an-error-as-the-value), `x is io.EOF` is `errors.Is(x, io.
 the variable `e`, and `x is StoreError.NotFound(_, id)`, if it finds that variant. If it is a value of [another interface](#a-value-of-an-interface), such as
 `any`, `x is (n int)` is true if it has type `int`, which `n` is, and `x is User{Age: 30}`,
 `x is Shape.Circle(r)` and `x is $"/users/{id}"`, if it has the type of the pattern and what it asks.
+`x is *User{Age: 30}` asks for a pointer to one, also in an error: `err is *fs.PathError{Op: "open"}`.
 
 A type alone only asks: `x is int` is `x is (_ int)`, and `err is *fs.PathError` is
 `err is (_ *fs.PathError)`. `x` still has its type after it.
@@ -3751,7 +3780,7 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   or a variant of an [enum of errors](#enums-of-errors), `err is StoreError.NotFound(_, id)`.
   There, `(e *T)` is always that, and not a product. For a value of another interface, there is
   a type, `v is int`, a variable with its type, `v is (n int)`, or a pattern that says its type,
-  `v is User{Age: 30}`; to compare with a constant, use `==`.
+  `v is User{Age: 30}` or `v is *User{Age: 30}`; to compare with a constant, use `==`.
 - `Type` is any type of Go, without parentheses: `v is []any`, `v is map[string]int`,
   `v is func(int) error`, `v is Option[int]`, `v is interface{ Close() error }`. What a name is,
   such as `io.EOF` or `fs.File`, says whether it is a variable or a type.

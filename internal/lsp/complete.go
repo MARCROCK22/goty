@@ -576,6 +576,7 @@ type part struct {
 	variant *types.Variant // or nil
 	field   string         // or ""
 	of      types.Type     // the struct of the field
+	pointer bool           // the pattern of the struct is for a pointer to it: *User{}
 	inList  bool
 	index   int
 }
@@ -731,9 +732,12 @@ func (place *patternPlace) findBraces(src *transpile.Source, info *transpile.Typ
 
 // structOf returns the struct whose fields can be in a pattern with braces after name, for a
 // value of type t: that of the value, or what it points to. An interface can have any, so it is
-// the one that name says. It returns nil if there is none.
+// the one that name says, or a pointer to it: *User{}. It returns nil if there is none.
 func structOf(name ast.Expr, t types.Type, info *transpile.Types) types.Type {
 	if t = pointed(t); t != nil && types.IsInterface(t) {
+		if star, ok := name.(*ast.StarExpr); ok {
+			name = star.X
+		}
 		t = info.Info.TypeOf(name)
 	}
 	if t == nil {
@@ -743,6 +747,11 @@ func structOf(name ast.Expr, t types.Type, info *transpile.Types) types.Type {
 		return nil
 	}
 	return t
+}
+
+func isStar(e ast.Expr) bool {
+	_, ok := e.(*ast.StarExpr)
+	return ok
 }
 
 // pointed returns what a value of type t points to, or t if it is not a pointer.
@@ -833,7 +842,7 @@ func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transp
 			if !ok {
 				return false
 			}
-			place.in = append(place.in, part{field: key.Name, of: place.typ})
+			place.in = append(place.in, part{field: key.Name, of: place.typ, pointer: isStar(p.Type)})
 			place.typ = field.ValueType()
 			if at < kv.Value.Pos() {
 				return true
@@ -871,7 +880,11 @@ func (at part) partOf(p ast.Expr, info *transpile.Types) ast.Expr {
 			list = p.Args
 		}
 	case *ast.CompositeLit:
-		if t := info.Info.TypeOf(p.Type); at.field == "" || t == nil || !types.Identical(t, at.of) {
+		name := p.Type
+		if star, ok := name.(*ast.StarExpr); ok {
+			name = star.X
+		}
+		if t := info.Info.TypeOf(name); at.field == "" || t == nil || !types.Identical(t, at.of) || isStar(p.Type) != at.pointer {
 			return nil
 		}
 		list = ast.PatternParts(p)

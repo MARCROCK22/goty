@@ -127,11 +127,22 @@ if err is LimitError{Max: max} { // the first one that errors.As finds
 }
 ```
 
-Until now it needed a variable with the type first, and another `match` or `is` for what is in it. As in Go, an `any`
-with a `*User` is not a `User{...}`.
+Until now it needed a variable with the type first, and another `match` or `is` for what is in it.
+
+As in Go, an `any` with a `*User` is not a `User{...}`. It is a `*User{...}`, a pattern for a pointer that is not nil and for
+what it points to, which many errors need:
+
+```go
+match err {
+	nil                                   => {},
+	*fs.PathError{Op: "open", Path: path} => log.Println("cannot open", path),
+	*json.SyntaxError{Offset: at}         => log.Println("not JSON at the byte", at),
+	_                                     => { return err },
+}
+```
 
 And the pattern of a struct can be for a pointer to one, `p is User{Age: 30}` with a `*User`, also in the fields of
-another. It is false if the pointer is nil, and a `match` on it asks for an arm for `nil`:
+another. It has no `*`, since the type of `p` says it already. It is false if the pointer is nil, and a `match` on it asks for an arm for `nil`:
 
 ```go
 host := match user {
@@ -258,7 +269,10 @@ It was not so with these:
   	u := if url != "" { parse(url) } else { nil } // *url.URL
   ```
 
-And one is of the language, and not only of the editor:
+- The variables of a condition that takes any value, an error, as `p is P{A: a}` for a `P`. And the code after it is no longer
+  unreachable for the editor.
+
+And these are of the language, and not only of the editor:
 
 - The variables of a pattern are not in the pattern itself, so a value that is there with the name of one of
   them is the one that is outside. With a constant, as here, it was an error. With the variable of an error,
@@ -271,3 +285,6 @@ And one is of the language, and not only of the editor:
   	_                     => "other"
   }
   ```
+
+- A type whose array has a length with the syntax of goty that uses the type itself is an error, and goty failed with a
+  panic: `type T [go for range T { 1 }]int`.

@@ -38,7 +38,11 @@ type Person struct {
 }
 func (Person) Name() string { return "" }
 
+type Slow struct{ Secs int }
+func (*Slow) Name() string { return "" }
+
 type Alias = Person
+type PAlias = *Person
 type Ref *Person
 
 enum Bit { On }
@@ -108,9 +112,41 @@ func TestAskingPatterns(t *testing.T) {
 		{`c = e is Coded{}`, ``},
 		{`i = match e { Coded{Code: code} => code, *MyErr => 2, _ => 3 }`, ``},
 		{`i = match e { Coded{Code: code} => code, Coded{} => 2, Coded => 3, _ => 3 }`, `1:42: duplicate pattern Coded{} in match expression; 1:15: 	previous pattern; 1:56: duplicate pattern Coded in match expression; 1:15: 	previous pattern`},
-		{`if e is MyErr{Code: code} { i = code }`, `1:9: MyErr is not an error, so errors.As cannot look for it in e, but *MyErr is: use a variable, as in (e *MyErr)`},
+		{`if e is MyErr{Code: code} { i = code }`, `1:9: MyErr is not an error, so errors.As cannot look for it in e, but *MyErr is: *MyErr{Code: code}`},
 		{`if e is Order{ID: id} { i = id }`, `1:9: Order is not an interface and does not implement error, so errors.As cannot look for it in e`},
 		{`if e is Fail.Missing(name) { s = name }`, ``},
+
+		// A pointer in an interface.
+		{`c = v is *Person{First: "Ada"}`, ``},
+		{`c = v is *Person{} || v is *Person`, ``},
+		{`if v is *Alias{First: name, Boss: Person{Boss: nil}, Extra: *Order{ID: id}} { s = name; i = id }`, ``},
+		{`c = v is *box[int]{v: 1} || v is *box[string]{v: "a"}`, ``},
+		{`if n is *Person{First: name} { s = name } else if n is *Slow{Secs: x} { i = x }`, ``},
+		{`if n is Slow{Secs: x} { i = x }`, `1:9: n cannot have type Slow, which does not implement Named, but *Slow does: *Slow{Secs: x}`},
+		{`if n is *Order{ID: id} { i = id }`, `1:9: n cannot have type *Order, which does not implement Named (missing method Name)`},
+		{`if v is *box{v: x} { i = x }`, `1:10: box needs its type arguments, which v does not say`},
+		{`if v is *Person{Nope: 1} {}`, `1:17: unknown field Nope in struct literal of type Person`},
+		{`if v is *Person{First: x int} { i = x }`, `1:26: x has type string, not int`},
+		{`if v is *Person{First} { }`, `1:17: the pattern for a struct needs the name of each field, as in *Person{First: first}`},
+		{`if v is *Nope{First: x} { s = x }`, `1:10: undefined: Nope`},
+		{`if v is *IDs{A: x} { s = x }`, `1:9: IDs is not a struct: a pattern for a slice or an array has no type, as in [a, b]`},
+		{`if v is *PAlias{First: x} { s = x }`, `1:9: PAlias is not a struct, so it has no pattern with fields`},
+		{`c = v is **Person{First: "a"}`, `1:10: a pattern with fields has one * at most: *Person{First: first}`},
+		{`c = v is *Shape.Circle{R: 1}`, `1:10: Shape.Circle is a variant of an enum, whose data are in parentheses: Shape.Circle(r)`},
+		{`i = match v { *Person{First: f} => len(f), Person{First: "a"} => 2, *Person => 3, Person => 4, nil => 5, _ => 7 }`, ``},
+		{`i = match v { *Person{First: f}, Person{First: f} => len(f), _ => 7 }`, ``},
+		{`i = match v { *Person{} => 1, *Person{First: "a"} => 2, *Person => 3, (q *Person) => len(q.First), _ => 7 }`,
+			`1:31: duplicate pattern *Person{First: "a"} in match expression; 1:15: 	previous pattern; 1:71: duplicate pattern (q *Person) in match expression; 1:57: 	previous pattern`},
+		{`i = match v { *Person => 1, *Person{} => 2, _ => 7 }`, `1:29: duplicate pattern *Person{} in match expression; 1:15: 	previous pattern`},
+		{`i = match v { *Person{First: "a"} => 1, *Person{Boss: *Person{}} => 2, _ => 7 }`, `1:55: a pattern with fields has no *, also for a pointer: Person{First: first}`},
+		{`i = match v { *Person{} => 1, *Person => 2, Person => 3 }`, missing + `_`},
+		{`i = match (v, c) { (*Person{First: f}, true) => len(f), (*Person{}, _) => 1, _ => 2 }`, ``},
+		{`i = match as { [*Person{First: f}, *Order{ID: 1}, ...] => len(f), _ => 2 }`, ``},
+		{`if e is *Coded{Code: 1} && c { }`, ``},
+		{`if e is *MyErr{Code: code} { i = code }`, ``},
+		{`if e is *Order{ID: id} { i = id }`, `1:9: *Order is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`i = match e { *MyErr{Code: 404} => 1, *MyErr{Code: code} if code > 499 => code, *MyErr{} => 2, *MyErr => 3, nil => 4, _ => 5 }`, ``},
+		{`i = match e { *MyErr{Code: code} => code, *MyErr{Code: 1} => 1, _ => 5 }`, `1:43: duplicate pattern *MyErr{Code: 1} in match expression; 1:15: 	previous pattern`},
 
 		// A pointer.
 		{`c = p is Person{First: "Ada"} && ref is Person{} && ps[0] is Person{First: "a"}`, ``},
@@ -175,9 +211,9 @@ func TestAskingPatterns(t *testing.T) {
 		{`i = match v { $"{x}" => len(x), string => 1, _ => 3 }`, `1:33: duplicate pattern string in match expression; 1:15: 	previous pattern`},
 		{`i = match v { string => 1, $"a{x}" => len(x), _ => 3 }`, `1:28: duplicate pattern $"a{x}" in match expression; 1:15: 	previous pattern`},
 		{`if n is $"a{x}" { s = x }`, `1:9: n cannot have type string, which does not implement Named (missing method Name)`},
-		{`c = v is *Person{First: "a"}`, `1:10: a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *Person), and then p is Person{First: first}`},
-		{`if e is *Coded{Code: 1} && c { }`, `1:9: a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *Coded), and then p is Coded{Code: code}`},
+		{`if i is *Person{First: "a"} { }`, `1:9: this is a pattern for *Person, but i has type int`},
 		{`if p is *Person{First: "a"} { }`, `1:9: a pattern with fields has no *, also for a pointer: Person{First: first}`},
+		{`if per is *Person{First: "a"} { }`, `1:11: a pattern with fields has no *, also for a pointer: Person{First: first}`},
 		{`c = p is **Nope{First: "a"}`, `1:12: undefined: Nope`},
 		{`if e is $"a{x}" { s = x }`, `1:9: this is a pattern for a string, but e has type error: its text is that of e.Error()`},
 		{`c = v is $"abc"`, `1:10: another type than any must come after is, as in T or (x T): to compare with $"abc", use ==`},
@@ -197,6 +233,9 @@ func TestAsks(t *testing.T) {
 		{`c = v is Person{First: "a"}`, "struct", "type", "Person"},
 		{`c = v is Person{}`, "type", "", "Person"},
 		{`c = e is Coded{Code: 1}`, "struct", "error type", "Coded"},
+		{`c = v is *Person{First: "a"}`, "struct", "type *", "Person"},
+		{`c = v is *Person{}`, "struct", "type *", "Person"},
+		{`c = e is *MyErr{}`, "struct", "error type *", "MyErr"},
 		{`c = e is Coded{}`, "error type", "", "Coded"},
 		{`c = p is Person{First: "a"}`, "struct", "pointer", "Person"},
 		{`c = p is Person{}`, "struct", "pointer", "Person"},
@@ -225,7 +264,13 @@ func TestAsks(t *testing.T) {
 		if known != nil && known.Struct != nil {
 			typ = types.TypeString(known.Struct, types.RelativeTo(info.pkg))
 		}
-		if known == nil || kinds[known.Kind] != test.kind || kinds[known.Asks] != test.asks || typ != test.typ {
+		asks := ""
+		if known != nil {
+			if asks = kinds[known.Asks]; known.Pointer {
+				asks += " *"
+			}
+		}
+		if known == nil || kinds[known.Kind] != test.kind || asks != test.asks || typ != test.typ {
 			t.Errorf("%s: %+v", test.code, known)
 		}
 	}

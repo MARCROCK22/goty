@@ -60,10 +60,14 @@ func (r *row) addAsked(l *lowerer, p ast.Expr, known *types.Pattern, at *place) 
 	r.add(l, p, unasked(known), at)
 }
 
-// unasked returns known, one of the patterns of asks, for the value that has what it asks.
+// unasked returns known, one of the patterns of asks, for the value that has what it asks. That of a
+// pointer to a struct, as in v is *User{Age: 30}, still asks that it is not nil once it has its type.
 func unasked(known *types.Pattern) *types.Pattern {
 	inner := *known
 	inner.Asks = types.AnyPattern
+	if known.Pointer {
+		inner.Asks, inner.Pointer = types.PointerPattern, false
+	}
 	return &inner
 }
 
