@@ -36,7 +36,7 @@ func f(p Small) int {
 -- want/stderr --
 # example.com/m
 ./m.gty:4:10: the attribute json of a variant needs another one before the enum: @[json]
-./m.gty:5:10: unknown attribute flag: a variant can have json
+./m.gty:5:10: unknown attribute flag: a variant can have json, sql
 ./m.gty:8:9: the attribute json is there twice
 ./m.gty:10:16: the name of a variant in JSON must be a literal of a string, not name
 ./m.gty:12:16: variants Guest and Other have the same name in JSON, "guest"

@@ -247,7 +247,7 @@ func (r Role) MarshalText() ([]byte, error) {
 	case RoleOther:
 		return []byte("Other"), nil
 	}
-	return nil, text.Errorf("%d is not a Role", r)
+	return nil, text.Errorf("%d is not a value of Role", r)
 }
 
 func (r *Role) UnmarshalText(text_ []byte) error {
@@ -288,7 +288,7 @@ func (c Code) MarshalText() ([]byte, error) {
 	case CodeNotFound:
 		return []byte("not found"), nil
 	}
-	return nil, text.Errorf("%d is not a Code", c)
+	return nil, text.Errorf("%d is not a value of Code", c)
 }
 
 func (c *Code) UnmarshalText(text_ []byte) error {
@@ -417,7 +417,7 @@ func (c Commented) MarshalText() ([]byte, error) {
 	case CommentedE:
 		return []byte("E"), nil
 	}
-	return nil, text.Errorf("%d is not a Commented", c)
+	return nil, text.Errorf("%d is not a value of Commented", c)
 }
 
 func (c *Commented) UnmarshalText(text_ []byte) error {

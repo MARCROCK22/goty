@@ -44,10 +44,15 @@ var attributes = []attribute{
 	{"required", onField, "The composite literals of the struct must have a value for this field. It is an error in the files of goty; nothing else looks at it, such as `new`, `json.Unmarshal` or the code in .go files."},
 	{"flag", onEnum, "Each variant without a value is a bit, so a value can have several: `Read | Write`. The method `Has` tells if a value has some, and `String` gives the names of all: `Read|Write`."},
 	{"json", onEnum, "In JSON, the values are the names of the variants, and not numbers: the enum has the methods `MarshalText` and `UnmarshalText`. Another name for a variant is an attribute after it: `Admin @[json: \"admin\"]`."},
+	{"sql", onEnum, "In a database, the values are the names of the variants, and not numbers: the enum has the methods `Value` and `Scan`, which `database/sql` and others look for. A name is that of an attribute after the variant, `Admin @[sql: \"admin\"]`, or else the one that it has in JSON. For a column that can be null, there is `sql.Null[Role]`."},
 	{"implements", onEnum, implementsDoc},
 	{"implements", onType, implementsDoc},
 	{"json", onVariant, "The name of the variant in JSON, if the enum has the attribute `json`: `Admin @[json: \"admin\"]`."},
+	{"sql", onVariant, "The name of the variant in a database, if the enum has the attribute `sql`: `Admin @[sql: \"admin\"]`. Without it, the name is the one in JSON."},
 }
+
+// neverTogether has the attributes that an enum cannot have at the same time.
+var neverTogether = map[string]string{"flag": "sql", "sql": "flag"}
 
 // attributeHover returns the answer to a hover request about the name of an attribute,
 // or nil if it is about something else.
@@ -119,8 +124,9 @@ func (p *proxy) attributeCompletions(m message) []any {
 	if list.place == onNothing || list.place == inImplements {
 		return nil
 	}
-	name := "name"   // for the one in JSON
-	hasData := false // whether it is of an enum with data
+	name := "name"     // for the one in JSON or in a database
+	hasData := false   // whether it is of an enum with data
+	var named []string // the attributes of the enum of the variant that give names to its variants
 	for _, decl := range src.AST.Decls {
 		enum, ok := decl.(*ast.EnumDecl)
 		if !ok {
@@ -132,6 +138,11 @@ func (p *proxy) attributeCompletions(m message) []any {
 				here = true
 				r, n := utf8.DecodeRuneInString(v.Name.Name)
 				name = string(unicode.ToLower(r)) + v.Name.Name[n:]
+				for _, attr := range []string{"json", "sql"} {
+					if enum.Attrs.Get(attr) != nil {
+						named = append(named, attr)
+					}
+				}
 			}
 		}
 		hasData = hasData || here && enum.HasData()
@@ -142,7 +153,9 @@ func (p *proxy) attributeCompletions(m message) []any {
 	for i, a := range attributes {
 		types := a.name == "implements"
 		if a.place != list.place && !(list.place == onDecl && a.place == onEnum) || // a type has nothing else
-			slices.Contains(list.names, a.name) || types && !list.last || hasData && !types {
+			slices.Contains(list.names, a.name) || types && !list.last || hasData && !types ||
+			a.place != onVariant && slices.Contains(list.names, neverTogether[a.name]) ||
+			a.place == onVariant && named != nil && !slices.Contains(named, a.name) {
 			continue
 		}
 		item := map[string]any{

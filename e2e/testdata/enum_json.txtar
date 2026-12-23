@@ -94,7 +94,7 @@ func main() {
 {"name":"ana","role":"admin","perm":"read|exec","mode":"both","more":{"Other":2,"guest":1},"boss":"admin"} <nil>
 {"name":"bo","role":"Other","perm":""} <nil>
 ["none","Fast","Fast|Safe|Debug"] <nil>
- json: error calling MarshalText for type *role.Role: 7 is not a Role
+ json: error calling MarshalText for type *role.Role: 7 is not a value of Role
  json: error calling MarshalText for type *role.Perm: Perm has no flag 64
 {Name:ana Role:Admin Perm:Read|Exec Mode:Fast|Safe|Debug More:map[Guest:1] Boss:<nil>} <nil>
 {Name: Role:Other Perm:Perm(0) Mode:None More:map[] Boss:<nil>} <nil>

@@ -1,0 +1,41 @@
+// Enums that a database has as texts.
+package p
+
+import "strings"
+
+// Level is how much something matters.
+@[sql]
+enum Level {
+	Low // not much
+	High @[sql: "high"] // a lot
+}
+
+// Color has the same names in JSON and in a database, except for Green.
+@[json, sql]
+enum Color int8 {
+	Red    @[json: "red"]
+	Green  @[json: "green", sql: "g"]
+	Blue     @[sql: "b \"\\"]
+	Black
+}
+
+@[/* nothing */ sql]
+enum None { None @[sql: ""] }
+
+// The names of what the methods need are taken.
+@[sql]
+enum driver { Src, Text, Value @[sql: "%d"] }
+
+@[sql]
+enum src uint8 { A }
+
+func (src) String() string { return strings.ToUpper("src") }
+
+type fmt struct{ text string }
+
+func name(l Level, c Color) string {
+	return match (l, c) {
+		(Level.Low, Color.Red) => "low red"
+		_ => $"{l} {c}"
+	}
+}

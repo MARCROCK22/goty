@@ -186,6 +186,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 
 - [orders](sql/orders/main.gty): a search and a transaction, with values that are arguments of
   the query. [A driver](sql/orders/fake/fake.gty) that has no database prints what one gets.
+- [status](sql/status/main.gty): an enum that is a column of text, with its names in JSON.
 
 ## `assert` in tests
 

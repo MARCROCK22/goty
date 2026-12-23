@@ -29,6 +29,11 @@ import (
 //	func (p Perm) Has(flags Perm) bool { return p&flags == flags }
 //	func (p Perm) MarshalText() ([]byte, error) { ... }   // Read|Write
 //	func (p *Perm) UnmarshalText(text []byte) error { ... }
+//
+// And with @[sql], which cannot be with flag, for the text that a value is in a database:
+//
+//	func (l Level) Value() (driver.Value, error) { ... }
+//	func (l *Level) Scan(src any) error { ... }
 
 // flagValue returns the code for the value of v, the variant at i, of an enum whose
 // variants are flags: 1 << iota, unless others before it have values.
@@ -69,6 +74,8 @@ func (l *lowerer) givenMethods(d *ast.EnumDecl, enum *types.Enum) {
 		{"Has", w.has},
 		{"MarshalText", w.marshal},
 		{"UnmarshalText", w.unmarshal},
+		{"Value", w.value},
+		{"Scan", w.scan},
 	} {
 		if enum.Gives(m.name) {
 			l.nextDecl(d.End())
@@ -81,7 +88,7 @@ func (l *lowerer) givenMethods(d *ast.EnumDecl, enum *types.Enum) {
 // pkg returns the name of the package at path in the file, where a method uses it. It
 // has to be there before local.
 func (w *enumWriter) pkg(path string) string {
-	name := w.l.importName(path, path, token.NoPos)
+	name := w.l.importName(path, path[strings.LastIndexByte(path, '/')+1:], token.NoPos)
 	w.pkgs = append(w.pkgs, name)
 	return name
 }
@@ -218,13 +225,46 @@ func (w *enumWriter) marshal() {
 		return "return " + w.predeclared("nil") + ", " + fmtName + ".Errorf(" + strconv.Quote(what) + ", " + x + ")"
 	}
 	if !w.enum.IsFlag() {
-		w.method(false, signature, w.cases(w.enum.Variants(), (*types.Variant).JSON, done)+fail("%d is not a "+w.name, w.recv()))
+		w.method(false, signature, w.cases(w.enum.Variants(), (*types.Variant).JSON, done)+fail("%d is not a value of "+w.name, w.recv()))
 		return
 	}
 	list, rest := w.local("names"), w.local("rest")
 	w.method(false, signature, w.cases(w.several(), (*types.Variant).JSON, done)+
 		"if "+rest+" := "+w.rest()+"; "+rest+" != 0 { "+fail(w.name+" has no flag %d", rest)+" }; "+
 		w.collect(list, (*types.Variant).JSON)+strings.Replace(done, "%s", stringsName+".Join("+list+`, "|")`, 1))
+}
+
+// value writes the method that gives the text of a value, for a database.
+func (w *enumWriter) value() {
+	fmtName, driverName := w.pkg("fmt"), w.pkg("database/sql/driver")
+	null := w.predeclared("nil")
+	w.method(false, "Value() ("+driverName+".Value, "+w.predeclared("error")+")",
+		w.cases(w.enum.Variants(), (*types.Variant).SQL, "return %s, "+null)+
+			"return "+null+", "+fmtName+".Errorf("+strconv.Quote("%d is not a value of "+w.name)+", "+w.recv()+")")
+}
+
+// scan writes the method that reads a value from what a database has.
+func (w *enumWriter) scan() {
+	fmtName := w.pkg("fmt")
+	recv, src, text, str, null := w.recv(), w.local("src"), w.local("text"), w.predeclared("string"), w.predeclared("nil")
+	fail := func(what, x string) string {
+		if x != "" {
+			x = ", " + x
+		}
+		return "return " + fmtName + ".Errorf(" + strconv.Quote(what) + x + ")"
+	}
+	var b strings.Builder
+	b.WriteString("var " + text + " " + str + "; switch " + src + " := " + src + ".(type) { ")
+	b.WriteString("case " + str + ": " + text + " = " + src + "; ")
+	b.WriteString("case []" + w.predeclared("byte") + ": " + text + " = " + str + "(" + src + "); ")
+	b.WriteString("case " + null + ": " + fail("null is not a value of "+w.name, "") + "; ")
+	b.WriteString("default: " + fail("cannot read a value of "+w.name+" from type %T", src) + " }; ")
+	b.WriteString("switch " + text + " { ")
+	for _, v := range w.enum.Variants() {
+		b.WriteString("case " + strconv.Quote(v.SQL()) + ": *" + recv + " = " + v.Obj().Name() + "; ")
+	}
+	b.WriteString("default: " + fail("unknown "+w.name+" %q", text) + " }; return " + null)
+	w.method(true, "Scan("+src+" "+w.predeclared("any")+") "+w.predeclared("error"), b.String())
 }
 
 // unmarshal writes the method that reads the text of a value.

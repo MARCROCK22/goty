@@ -10,7 +10,7 @@ package m
 @[flag, json]
 enum Perm uint8 { Read, Write @[json: "w"] }
 
-@[json]
+@[json, sql]
 enum Role { Admin, Guest }
 
 func CanRead(p Perm) bool {
@@ -30,6 +30,7 @@ func Test(t *testing.T) {
 	if err := json.Unmarshal([]byte(`"w"`), &p); err != nil || CanRead(p) {
 		t.Error(p, err)
 	}
+	if v, err := Role.Guest.Value(); v != "Guest" || err != nil { t.Error(v, err) }
 	if text, err := json.Marshal(Role.Guest); string(text) != `"Guest"` || err != nil {
 		t.Error(text, err)
 	}

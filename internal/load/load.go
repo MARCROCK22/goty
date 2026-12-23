@@ -73,6 +73,8 @@ type Packages struct {
 	// packages of other modules that have enums, by the names of these.
 	published map[string]string
 
+	sqlExport func() (string, error) // findSQLExport, once
+
 	mu       sync.Mutex // guards the rest
 	imported map[string]*types.Package
 	parsed   map[string]*parsedFile      // the .go files, by path
@@ -174,6 +176,7 @@ func List(cfg Config, patterns []string, tests bool) (*Packages, error) {
 		return nil, err
 	}
 	ps := &Packages{cfg: cfg, patterns: patterns, byID: make(map[string]*Package), published: make(map[string]string), imported: make(map[string]*types.Package), parsed: make(map[string]*parsedFile), names: make(map[string]*types.FileNames)}
+	ps.sqlExport = sync.OnceValues(ps.findSQLExport)
 	var mainDirs []string
 	ignored := make(map[string][]string) // by directory: go list has them only in its package, and not in that of its tests
 	for _, l := range list {
@@ -863,13 +866,19 @@ func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
 		id = mapped
 	}
 	dep := ps.byID[id]
-	if dep == nil {
+	if dep == nil && path != sqlDriver {
 		return nil, fmt.Errorf("package %s is not among the dependencies of %s", id, p.ID)
 	}
-	if dep.source {
+	if dep != nil && dep.source {
 		return ps.declarations(dep).Pkg, nil
 	}
 	file := ps.exports[id]
+	if file == "" && path == sqlDriver {
+		var err error
+		if file, err = ps.sqlExport(); err != nil {
+			return nil, err
+		}
+	}
 	if file == "" {
 		return nil, fmt.Errorf("there is no export data for package %s", id)
 	}
@@ -881,6 +890,28 @@ func (ps *Packages) importFor(p *Package, path string) (*types.Package, error) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	return importer.Import(ps.cfg.Fset, ps.imported, id, f)
+}
+
+// sqlDriver is the package of what an enum with the attribute sql is in a database. Its files can lack the
+// import, which the translation has.
+const sqlDriver = "database/sql/driver"
+
+// findSQLExport returns the file with the export data of that package.
+func (ps *Packages) findSQLExport() (string, error) {
+	overlay := ps.cfg.Overlay
+	if _, err := os.Stat(overlay); err != nil {
+		overlay = "" // it was for the .gty files, and it is not there anymore
+	}
+	list, err := ps.cfg.goList([]string{"-export", "-json=ImportPath,Export"}, overlay, []string{sqlDriver})
+	if err != nil {
+		return "", err
+	}
+	for _, l := range list {
+		if l.ImportPath == sqlDriver {
+			return l.Export, nil
+		}
+	}
+	return "", nil
 }
 
 // goVersion returns the version of the language for a module whose go.mod file

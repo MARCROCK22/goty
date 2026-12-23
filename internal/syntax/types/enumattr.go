@@ -23,6 +23,12 @@ import (
 //
 //	func (p Perm) MarshalText() ([]byte, error)
 //	func (p *Perm) UnmarshalText(text []byte) error
+//
+// With @[sql], there are the ones that database/sql, and others, use for a column of text. A name is
+// that of the attribute of the variant, or else the one in JSON:
+//
+//	func (l Level) Value() (driver.Value, error)
+//	func (l *Level) Scan(src any) error
 
 // IsFlag reports whether the variants of the enum are bits, of which a value can have
 // several.
@@ -30,6 +36,9 @@ func (e *Enum) IsFlag() bool { return e.flag }
 
 // IsJSON reports whether the enum has names in JSON.
 func (e *Enum) IsJSON() bool { return e.json }
+
+// IsSQL reports whether the enum has names in a database.
+func (e *Enum) IsSQL() bool { return e.sql }
 
 // Gives reports whether the declaration of the enum, without data, gives it the method
 // with the given name.
@@ -47,10 +56,18 @@ func (e *Enum) Flags() []*Variant {
 }
 
 // JSON returns the name of the variant in JSON.
-func (v *Variant) JSON() string {
-	if a := v.decl.Attrs.Get("json"); a != nil {
-		if name, ok := stringLit(a.Value); ok {
-			return name
+func (v *Variant) JSON() string { return v.nameIn("json") }
+
+// SQL returns the name of the variant in a database.
+func (v *Variant) SQL() string { return v.nameIn("sql", "json") }
+
+// nameIn returns the name that the first one of the attributes that the variant has says, or its own.
+func (v *Variant) nameIn(attrs ...string) string {
+	for _, name := range attrs {
+		if a := v.decl.Attrs.Get(name); a != nil {
+			if name, ok := stringLit(a.Value); ok {
+				return name
+			}
 		}
 	}
 	return v.Name()
@@ -84,7 +101,7 @@ func stringLit(e ast.Expr) (string, bool) {
 
 // enumAttributes checks the attributes of an enum and of its variants.
 func (check *Checker) enumAttributes(enum *Enum) {
-	known := []string{"flag", "json"}
+	known := []string{"flag", "json", "sql"}
 	list := check.attributes(enum.decl.Attrs, "an enum", append(known, "implements")...)
 	unknown := list != nil && slices.ContainsFunc(list.List, func(a *ast.Attribute) bool {
 		return !slices.Contains(known, a.Name.Name) && a.Name.Name != "implements"
@@ -94,57 +111,84 @@ func (check *Checker) enumAttributes(enum *Enum) {
 		case a == nil:
 		case enum.HasData():
 			check.errorf(a, BadDecl, "an enum with data cannot have the attribute %s: in Go, it is an interface", name)
-		case a.Value != nil && name == "json":
-			check.errorf(a.Value, BadDecl, "the attribute json of an enum has no value: its variants can have one")
-		case a.Value != nil:
+		case a.Value != nil && name == "flag":
 			check.errorf(a.Value, BadDecl, "the attribute %s has no value", name)
+		case a.Value != nil:
+			check.errorf(a.Value, BadDecl, "the attribute %s of an enum has no value: its variants can have one", name)
+		case name == "sql" && enum.flag:
+			check.error(a, BadDecl, "an enum with the attribute flag cannot have the attribute sql: in a database, its values are better as numbers, which need no attribute")
 		}
 	}
+	for _, v := range enum.variants {
+		check.attributes(v.decl.Attrs, "a variant", "json", "sql")
+	}
+	check.variantNames(enum, "json", "JSON", enum.json, unknown, (*Variant).JSON)
+	check.variantNames(enum, "sql", "the database", enum.sql, unknown || list.Get("sql") != nil, (*Variant).SQL)
+}
+
+// variantNames checks the names that the variants of an enum have in a place, such as JSON: those that attr,
+// an attribute, gives them, and the others. on is whether the enum has that attribute, and unknown, whether there
+// is an error in those that it has.
+func (check *Checker) variantNames(enum *Enum, attr, place string, on, unknown bool, nameOf func(*Variant) string) {
 	names := make(map[string]*Variant)
 	for _, v := range enum.variants {
-		a := check.attributes(v.decl.Attrs, "a variant", "json").Get("json")
+		a := v.decl.Attrs.Get(attr)
 		if enum.HasData() {
 			if a != nil {
-				check.error(a, BadDecl, "a variant of an enum with data cannot have the attribute json: in Go, it is a struct")
+				check.errorf(a, BadDecl, "a variant of an enum with data cannot have the attribute %s: in Go, it is a struct", attr)
 			}
 			continue
 		}
 		switch {
 		case a == nil:
 		case a.Value == nil:
-			check.errorf(a, BadDecl, "the attribute json of a variant needs its name: @[json: %q]", lowerFirst(v.Name()))
+			check.errorf(a, BadDecl, "the attribute %s of a variant needs its name: @[%s: %q]", attr, attr, lowerFirst(v.Name()))
 			continue
-		case !enum.json && unknown:
-			continue // it can be json, not well written
-		case !enum.json:
-			check.errorf(a, BadDecl, "the attribute json of a variant needs another one before the enum: @[json]")
+		case !on && unknown:
+			continue // it can be this one, not well written
+		case !on:
+			check.errorf(a, BadDecl, "the attribute %s of a variant needs another one before the enum: @[%s]", attr, attr)
 			continue
 		default:
 			if _, ok := stringLit(a.Value); !ok {
-				check.errorf(a.Value, BadDecl, "the name of a variant in JSON must be a literal of a string, not %s", a.Value)
+				check.errorf(a.Value, BadDecl, "the name of a variant in %s must be a literal of a string, not %s", place, a.Value)
 				check.use(a.Value)
 				continue
 			}
 		}
-		if !enum.json {
+		if !on {
 			continue
 		}
-		name := v.JSON()
+		name := nameOf(v)
 		var at positioner = v.decl.Name
 		if a != nil {
 			at = a.Value
 		}
 		switch alt := names[name]; {
 		case alt != nil:
-			check.errorf(at, DuplicateDecl, "variants %s and %s have the same name in JSON, %q", alt.Name(), v.Name(), name)
+			check.errorf(at, DuplicateDecl, "variants %s and %s have the same name in %s, %q", alt.Name(), v.Name(), place, name)
 		case !utf8.ValidString(name):
-			check.errorf(at, BadDecl, "the name of a variant in JSON must be valid UTF-8: %q", name)
+			check.errorf(at, BadDecl, "the name of a variant in %s must be valid UTF-8: %q", place, name)
 		case enum.flag && strings.Contains(name, "|"):
-			check.errorf(at, BadDecl, "the name of a flag in JSON cannot have |, which is between the names of several: %q", name)
+			check.errorf(at, BadDecl, "the name of a flag in %s cannot have |, which is between the names of several: %q", place, name)
 		default:
 			names[name] = v
 		}
 	}
+}
+
+// driverValue returns the type of what a value is for a driver of database/sql. The file has no
+// need to import its package: the translation does.
+func (check *Checker) driverValue(at positioner) Type {
+	const path = "database/sql/driver"
+	pkg := check.importPackage(at, path, "")
+	if pkg == nil || pkg.fake {
+		return Typ[Invalid]
+	}
+	if obj, ok := pkg.scope.Lookup("Value").(*TypeName); ok {
+		return obj.Type()
+	}
+	return Typ[Invalid]
 }
 
 // enumMethods gives an enum without data the methods that it has without declaring
@@ -154,6 +198,10 @@ func (check *Checker) enumMethods(named *Named, enum *Enum) {
 	param := func(name string, typ Type) *Var { return newVar(ParamVar, pos, check.pkg, name, typ) }
 	result := func(typ Type) *Var { return newVar(ResultVar, pos, check.pkg, "", typ) }
 	bytes := NewSlice(universeByte)
+	var value Type
+	if enum.sql {
+		value = check.driverValue(enum.decl.Attrs.Get("sql"))
+	}
 	for _, m := range []struct {
 		name, attr      string // attr is the attribute that gives it, or ""
 		given           bool
@@ -164,6 +212,8 @@ func (check *Checker) enumMethods(named *Named, enum *Enum) {
 		{name: "Has", attr: "flag", given: enum.flag, params: NewTuple(param("flags", named)), results: NewTuple(result(Typ[Bool]))},
 		{name: "MarshalText", attr: "json", given: enum.json, results: NewTuple(result(bytes), result(universeError))},
 		{name: "UnmarshalText", attr: "json", given: enum.json, pointer: true, params: NewTuple(param("text", bytes)), results: NewTuple(result(universeError))},
+		{name: "Value", attr: "sql", given: enum.sql, results: NewTuple(result(value), result(universeError))},
+		{name: "Scan", attr: "sql", given: enum.sql, pointer: true, params: NewTuple(param("src", universeAny.Type())), results: NewTuple(result(universeError))},
 	} {
 		if !m.given {
 			continue

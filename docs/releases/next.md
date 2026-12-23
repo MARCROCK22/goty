@@ -163,6 +163,28 @@ match path {
 The variables have the data of the first pattern that has the value. The guard is one for the arm, and it is
 evaluated once. In the editor, renaming the variable changes it in all the patterns.
 
+## `@[sql]`: enums that are texts in a database
+
+An enum without data can be the type of a column of text, without its methods `Value` and `Scan` by hand:
+
+```go
+@[json, sql]
+enum Status {
+	Paid @[json: "paid"]
+	Sent @[json: "sent", sql: "on its way"]
+}
+
+db.Exec($"update orders set status = {Status.Sent:?} where id = {id:?}") // on its way
+```
+
+The name in the database is that of `@[sql: "..."]`, or else the one in JSON, or the one of the variant. A name
+that no variant has is an error, when it is written and when it is read, and so is a null: for that there are
+`sql.Null[Status]` and `*Status`. It works with `database/sql` and with pgx, and in the code of sqlc:
+[the README](https://github.com/MARCROCK22/goty#sqlc) says how to use goty with it.
+
+The error of `@[json]` for a value that no variant has says the same as this one now: `7 is not a value of
+Status`, and not `7 is not a Status`.
+
 ## What is fixed
 
 In the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after

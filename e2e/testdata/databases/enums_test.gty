@@ -1,0 +1,121 @@
+package databases
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Extra has other names in Go, which String gives and pgx could take.
+@[json, sql]
+enum Extra int {
+	Gift @[json: "gift"]
+	Fast @[json: "fast", sql: "in a hurry"]
+	None
+}
+
+type Row struct {
+	ID    int64
+	Extra Extra
+	Maybe *Extra
+	Null  sql.Null[Extra]
+}
+
+func (r Row) Equal(other Row) bool {
+	var same bool = match (r.Maybe, other.Maybe) { (nil, nil) => true, (a, b *Extra) if a != nil && b != nil => *a == *b, _ => false }
+	return r.ID == other.ID && r.Extra == other.Extra && same && r.Null == other.Null
+}
+
+// rows are what the tests write and read.
+func rows() []Row {
+	gift := Extra.Gift
+	return []Row{
+		{1, Extra.Gift, nil, sql.Null[Extra]{}},
+		{2, Extra.Fast, &gift, sql.Null[Extra]{V: Extra.None, Valid: true}},
+		{3, Extra.None, nil, sql.Null[Extra]{V: Extra.Gift, Valid: true}},
+	}
+}
+
+const table = "(id bigint, extra text not null, maybe text, other text)"
+
+// TestEnums writes and reads enums with database/sql, as columns of text.
+func TestEnums(t *testing.T) {
+	for _, driver := range []string{"sqlite", "pgx"} {
+		t.Run(driver, (t *testing.T) => {
+			db, err := sql.Open(driver, if driver == "pgx" { url } else { ":memory:" })
+			assert err == nil
+			defer db.Close()
+			db.SetMaxOpenConns(1) // a temporary table is of a connection
+			_, err = db.Exec($"create temporary table orders {table}")
+			assert err == nil
+			for _, r := range rows() {
+				_, err := db.Exec("insert into orders values ($1, $2, $3, $4)", r.ID, r.Extra, r.Maybe, r.Null)
+				assert err == nil
+			}
+			_, err = db.Exec("insert into orders values ($1, $2, $3, $4)", 9, Extra(7), nil, nil)
+			assert err != nil
+
+			var text string
+			assert db.QueryRow($"select extra from orders where extra = {Extra.Fast:$}").Scan(&text) == nil
+			assert text == "in a hurry"
+
+			for _, want := range rows() {
+				var got Row
+				assert db.QueryRow($"select * from orders where id = {want.ID:$}").Scan(&got.ID, &got.Extra, &got.Maybe, &got.Null) == nil
+				assert got.Equal(want), $"{got:+v}"
+			}
+			for _, query := range []string{"select 'fast'", "select null", "select 1"} {
+				e := Extra.None
+				assert db.QueryRow(query).Scan(&e) != nil, query
+				assert e is Extra.None
+			}
+		})
+	}
+}
+
+// TestPostgresEnums does it with pgx, which has its own way to look at the values, as texts and with an
+// enum of Postgres.
+func TestPostgresEnums(t *testing.T) {
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	assert err == nil
+	defer conn.Close(context.Background())
+	_, err = conn.Exec(ctx, "create type pg_temp.extra as enum ('gift', 'in a hurry', 'None')")
+	assert err == nil
+
+	for table, typ := range map[string]string{"texts": "text", "enums": "pg_temp.extra"} {
+		_, err := conn.Exec(ctx, $"create temporary table {table:s} (id bigint, extra {typ:s} not null, maybe {typ:s}, other {typ:s})")
+		assert err == nil
+		for _, r := range rows() {
+			_, err := conn.Exec(ctx, $"insert into {table:s} values ({r.ID:$}, {r.Extra:$}, {r.Maybe:$}, {r.Null:$})")
+			assert err == nil, typ
+		}
+		_, err = conn.Exec(ctx, $"insert into {table:s} values ({9:$}, {Extra(7):$}, null, null)")
+		assert err != nil
+
+		var text string
+		assert conn.QueryRow(ctx, $"select extra::text from {table:s} where extra = {Extra.Fast:$}").Scan(&text) == nil
+		assert text == "in a hurry"
+
+		all, err := conn.Query(ctx, $"select * from {table:s} order by id")
+		assert err == nil
+		got, err := pgx.CollectRows(all, pgx.RowToStructByPos[Row])
+		assert err == nil && slices.EqualFunc(got, rows(), Row.Equal), typ
+		e := Extra.None
+		assert conn.QueryRow(ctx, $"select null::{typ:s}").Scan(&e) != nil && e is Extra.None
+	}
+
+	// In Go too, pgx has to know the type for an array of them.
+	for _, name := range []string{"pg_temp.extra", "pg_temp._extra"} {
+		typ, err := conn.LoadType(ctx, name)
+		assert err == nil
+		conn.TypeMap().RegisterType(typ)
+	}
+	want := []Extra{Extra.Fast, Extra.Gift}
+	var got []Extra
+	assert conn.QueryRow(ctx, $"select {want:$}::pg_temp.extra[]").Scan(&got) == nil
+	assert slices.Equal(got, want), $"{got}"
+}

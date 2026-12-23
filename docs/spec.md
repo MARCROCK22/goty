@@ -1935,7 +1935,7 @@ constants of it:
 
 ### Attributes
 
-An enum without data can have two, in any order:
+An enum without data can have three, in any order: `flag`, `json` and `sql`.
 
 ```go
 // Role is what somebody does.
@@ -1980,9 +1980,36 @@ With `@[json]`, the values are their names in JSON, and not numbers:
 - With `@[flag]` too, the names of several flags have a `|` between them: `"Read|Write"`. Zero is
   `""`, unless a variant has that value.
 
+With `@[sql]`, the values are their names in a database, and not numbers:
+
+```go
+@[json, sql]
+enum Extra {
+	Gift @[json: "gift"]
+	Fast @[json: "fast", sql: "in a hurry"]
+}
+
+db.Exec("insert into orders values (?, ?)", id, Extra.Fast) // in a hurry
+var extra Extra
+db.QueryRow("select extra from orders where id = ?", id).Scan(&extra)
+```
+
+- The name is the one in the attribute `sql` of the variant, which is the literal of a string. Without
+  it, it is the one in its attribute `json`, and without that one, the name of the variant.
+- The type has the methods `Value() (driver.Value, error)` and `Scan(src any) error`, the latter with a
+  pointer as receiver. They are the interfaces `driver.Valuer` and `sql.Scanner`, which `database/sql`
+  and others, such as pgx, look for. The file does not need to import the package `database/sql/driver`.
+- A value that no variant has is an error when it is written, as is a name that no variant has when it
+  is read, and then the value stays as it was: `unknown Extra "big"`. `Scan` reads a `string` or a
+  `[]byte`, and any other type is an error.
+- A null is an error too. For a column that can have it, there are `sql.Null[Extra]` and `*Extra`.
+- An enum with `@[flag]` cannot have it: a number is better for several flags, and it needs no attribute.
+- `@[json]` does not say anything to a database. Without `@[sql]`, the value goes as the number that it is,
+  or as the text that `String` gives if the driver prefers it, which is what pgx does for a column of text.
+
 A package cannot declare the methods that the attributes give, but `String`.
 
-Any enum, also one with data, can have a third one after them, which gives it nothing:
+Any enum, also one with data, can have a fourth one after them, which gives it nothing:
 [`implements`](#interfaces-that-a-type-has-to-implement).
 
 ### Enums with data
@@ -2259,15 +2286,16 @@ Besides those of Go for what is in the declaration:
 | `E.V is not a type` | |
 | `cannot infer T: write the type of the enum, as in E[int].V` | |
 | `cannot name the type of this variant, T: ...; declare a type alias for it, or rename what hides it` | The translation needs a type with names that the file cannot write. |
-| `unknown attribute x: an enum can have flag, json, implements`, `unknown attribute x: a variant can have json` | |
-| `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json`, and one for its variants. |
+| `unknown attribute x: an enum can have flag, json, sql, implements`, `unknown attribute x: a variant can have json, sql` | |
+| `an enum with data cannot have the attribute flag: in Go, it is an interface` | Or `json` or `sql`, and one for its variants. |
+| `an enum with the attribute flag cannot have the attribute sql: in a database, its values are better as numbers, which need no attribute` | |
 | `the attribute flag has no value`, `the attribute json of an enum has no value: its variants can have one` | In `@[flag: 1]`. |
 | `the value of a variant must come before its attributes` | |
-| `the attribute json of a variant needs another one before the enum: @[json]` | |
-| `the attribute json of a variant needs its name: @[json: "v"]`, `the name of a variant in JSON must be a literal of a string, not x` | |
-| `variants V and W have the same name in JSON, "v"` | |
+| `the attribute json of a variant needs another one before the enum: @[json]` | Or `sql`. |
+| `the attribute json of a variant needs its name: @[json: "v"]`, `the name of a variant in JSON must be a literal of a string, not x` | For `sql`, it says `in the database`, also in the next ones. |
+| `variants V and W have the same name in JSON, "v"` | In a database, also if one of the names is that of the attribute `json`. |
 | `the name of a variant in JSON must be valid UTF-8: ...`, `the name of a flag in JSON cannot have \|, which is between the names of several: ...`, `the name of a flag in JSON cannot be empty, unless its value is zero` | |
-| `method E.Has already declared: the attribute flag of the enum gives it one` | Or those of `json`. |
+| `method E.Has already declared: the attribute flag of the enum gives it one` | Or those of `json` and `sql`. |
 | `the value of V has a bit that no flag is, ...`, `the value of V, a flag, cannot be negative` | |
 | `the flag V does not fit in T: it is the bit n` | |
 | `the declaration of an enum needs the predeclared int, but the package declares another int` | Or another name that its methods use, such as `string`, `append` or `error`. |
