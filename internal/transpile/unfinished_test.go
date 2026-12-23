@@ -333,6 +333,28 @@ func checkAfter(t *testing.T, src, between string) {
 	}
 }
 
+// TestUnfinishedEnd checks that a file that ends anywhere in the code has a translation for the
+// editor: the syntax tree puts what is not there, as a ")", after the end.
+func TestUnfinishedEnd(t *testing.T) {
+	const decls = "package p\n\nenum E { A, B(x int) }\n\ntype P struct { A int; V any; N? int }\n\nfunc g(a int, b int = 2) (int, error) { return a, nil }\n\nfunc h(f func(int) int) bool { return f(1) > 0 }\n\n" +
+		"func f(v any, e E, p *P, m map[int]int, s string, l []int) error {\n\t"
+	for _, code := range []string{
+		"if v is (n int) && !(1 in m /* it */) || !(2 in m) { last(n) }",
+		"for e is E.B(x) && !(p is P{A: 1, V: w}) { last(x) }",
+		"ok := !(s is $\"a{n int}\") && l is [a, ...b] || (g(b: 2 /* c */, a: 1)? > 0)",
+		"x := match e { E.B(x) if !(x in m) => p?.A ?? 1, E.A, E.B(_) => { return nil } }",
+		"last(h(n => if !(n in m) { n } else { p.N ?? 2 }), $\"{g(1, b: 3)?:03d}\")",
+	} {
+		src := decls + code + "\n}\n"
+		for end := len(decls); end <= len(src); end++ {
+			if res, _, err := translate("x.gty", []byte(src[:end]), transpile.Editor); res == nil {
+				t.Errorf("%s:\n%v", src[len(decls):end], err)
+				break
+			}
+		}
+	}
+}
+
 // TestTupleArmErrors checks that an arm of a match on several values whose patterns
 // have errors does not take every value in the translation for the editor, where the
 // arms after it would be unreachable code.
