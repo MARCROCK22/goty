@@ -186,9 +186,9 @@ next:
 
 // types has a variable whose type has a name that another one hides.
 func types(b bool) string {
-	Level := 1
-	conf := if b { hide() } else { nil }
-	return fmt.Sprint(Level, conf)
+	Level, conf := 1, 2
+	c := if b { hide() } else { nil }
+	return fmt.Sprint(Level, conf, c)
 }
 
 func hide() *conf { return nil }

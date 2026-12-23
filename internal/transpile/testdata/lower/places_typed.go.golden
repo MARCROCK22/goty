@@ -598,15 +598,14 @@ next1:
 
 // types has a variable whose type has a name that another one hides.
 func types(b bool) string {
-	Level := 1
-	var tmp2 *conf
+	Level, conf := 1, 2
+	var c tmpType7_places_typed
 	if b {
-		tmp2 = hide()
+		c = hide()
 	} else {
-		tmp2 = nil
+		c = nil
 	}
-	conf := tmp2
-	return fmt.Sprint(Level, conf)
+	return fmt.Sprint(Level, conf, c)
 }
 
 func hide() *conf { return nil }
@@ -622,3 +621,5 @@ type tmpType4_places_typed = OptionNone[int]
 type tmpType5_places_typed = FailNotFound[int, int]
 
 type tmpType6_places_typed = FailBad[int, int]
+
+type tmpType7_places_typed = *conf
