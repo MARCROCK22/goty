@@ -174,7 +174,7 @@ func (m *matcher) textPart(e ast.Expr) (Type, bool) {
 	case *ast.Ident:
 		_, isType := check.lookup(e.Name).(*TypeName)
 		if check.isPredeclaredType(e) || isType && token.IsExported(e.Name) {
-			m.needsName(e, new(subject))
+			m.needsName(e)
 			m.wrongVariable(e)
 			return Typ[Invalid], false
 		}

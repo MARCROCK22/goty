@@ -1650,7 +1650,7 @@ func (p *parser) parseOperand() ast.Expr {
 	// we have an error
 	pos := p.pos
 	p.errorExpected(pos, "operand")
-	if p.goty && endsOperand(p.tok) { // goty:
+	if p.goty && (endsOperand(p.tok) || p.isArrow()) { // goty:
 		return &ast.BadExpr{From: pos, To: pos}
 	}
 	p.advance(stmtStart)

@@ -227,44 +227,57 @@ func TestIsType(t *testing.T) {
 // TestTypeNamesInPatterns tests the names of types where the ones of variables can be.
 func TestTypeNamesInPatterns(t *testing.T) {
 	const decls = `type user struct{ name string }; type Strs []string; `
-	needs := func(pos, typ, advice string) string {
-		return pos + ": " + typ + " is a type, and a pattern for its values needs a variable or _ before it: " + advice
-	}
 	for _, test := range []struct{ code, want string }{
-		{`i = match a { int => 1; _ => 2 }`, needs("1:15", "int", "(_ int)")},
-		{`i = match s { int => 1; _ => 2 }`, needs("1:15", "int", "(_ int)")},
-		{`i = match a { int, string => 1; error if c => 2; any => 3 }`, needs("1:15", "int", "(_ int)") + "; " + needs("1:20", "string", "(_ string)") + "; " + needs("1:33", "error", "(_ error)") + "; " + needs("1:50", "any", "(_ any)")},
-		{`i = match e { error => 1; _ => 2 }`, needs("1:15", "error", "(_ error)")},
-		{`i = match sh { int => 1; _ => 2 }`, needs("1:16", "int", "(_ int)")},
-		{`i = match (a, i) { (int, _) => 1; _ => 2 }`, needs("1:21", "int", "_ int")},
-		{`i = match (a, i) { (int, n int) => n; _ => 2 }`, needs("1:21", "int", "_ int")},
-		{`i = match (e, e) { (error, y *MyErr) => len(y.Error()); _ => 2 }`, needs("1:21", "error", "_ error")},
-		{`i = match oi { Option.Some(int) => 1; _ => 2 }`, needs("1:28", "int", "_ int")},
-		{`c = oi is Option.Some(int)`, needs("1:23", "int", "_ int")},
-		{`c = []string{s} is [string, ...]`, needs("1:21", "string", "_ string")},
-		{`c = []string{s} is ["a", ...string]`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
-		{`c = user{} is user{name: string}`, needs("1:26", "string", "_ string")},
-		{`i = match a { *MyErr => 1; Shape => 2; Option[int] => 3; map[string]int => 4; func() => 5; _ => 6 }`, needs("1:15", "*MyErr", "(_ *MyErr)") + "; " + needs("1:28", "Shape", "(_ Shape)") + "; " + needs("1:40", "Option[int]", "(_ Option[int])") + "; " + needs("1:58", "map[string]int", "(_ map[string]int)") + "; " + needs("1:79", "func()", "(_ func())")},
-		{`i = match a { []int => 1; [2]*MyErr, [][]int => 2; _ => 3 }`, needs("1:15", "[]int", "(_ []int)") + "; " + needs("1:27", "[2]*MyErr", "(_ [2]*MyErr)") + "; " + needs("1:38", "[][]int", "(_ [][]int)")},
-		{`i = match a { (*MyErr) => 1; ((int)) => 2; **MyErr => 3; _ => 4 }`, needs("1:15", "*MyErr", "(_ *MyErr)") + "; " + needs("1:30", "int", "(_ int)") + "; " + needs("1:44", "**MyErr", "(_ **MyErr)")},
-		{`i = match a { *Nope => 1; _ => 2 }`, `1:16: undefined: Nope`},
+		{`i = match a { int => 1; _ => 2 }`, ``},
+		{`i = match a { int, string => 1; error if c => 2; any => 3 }`, ``},
+		{`i = match e { nil => 0; error => 1 }`, ``},
+		{`i = match e { *MyErr => 1; error => 2 }`, ``},
+		{`i = match (a, i) { (int, _) => 1; _ => 2 }`, ``},
+		{`i = match (a, i) { (int, n int) => n; _ => 2 }`, ``},
+		{`i = match (a, s) { (int, n string) => len(n); _ => 2 }`, ``},
+		{`i = match (e, e) { (error, y *MyErr) => len(y.Error()); _ => 2 }`, ``},
+		{`i = match oi { Option.Some(int) => 1; _ => 2 }`, ``},
+		{`c = oi is Option.Some(int)`, ``}, // as Option.Some
+		{`c = []string{s} is [string, ...]`, ``},
+		{`i = match a { *MyErr => 1; Shape => 2; Option[int] => 3; map[string]int => 4; func() => 5; _ => 6 }`, ``},
+		{`i = match a { chan int => 1; <-chan int, chan<- int => 2; struct{ A int } => 3; interface{ F() } => 4; func(int) (int, error) => 5; _ => 6 }`, ``},
+		{`i = match a { []int => 1; [2]*MyErr, [][]int => 2; **MyErr => 3; _ => 4 }`, ``},
+		{`i = match a { int if i > 1 => int(2) + i; string => len(string("a")); _ => 2 }`, ``}, // they are still the types
+		{`i = match (a, a) { (int, int) => len([]int{int(1)}); _ => 2 }`, ``},
+		{`i = match pair { Pair.Any(Strs) => 1; _ => 2 }`, ``},
 
-		// There is only one error for each, whatever the arm does with the name.
-		{`i = match a { int if int > 1 => int + int(2); string => len(string); _ => 2 }`, needs("1:15", "int", "(_ int)") + "; " + needs("1:47", "string", "(_ string)")},
-		{`i = match (a, a) { (int, int) => len([]int{int}); _ => 2 }`, needs("1:21", "int", "_ int") + "; " + needs("1:26", "int", "_ int")},
-		{`c = oi is Option.Some(int) && int > 1`, needs("1:23", "int", "_ int")},
+		// A value that is not of an interface has only one type.
+		{`i = match i { int => 1 }`, ``},
+		{`i = match 1 { int => 1 }`, ``},
+		{`i = match s { int => 1; _ => 2 }`, `1:15: s has type string, not int`},
+		{`i = match sh { int => 1; _ => 2 }`, `1:16: sh has type Shape, not int`},
+		{`i = match oi { Option.Some(string) => 1; _ => 2 }`, `1:28: value has type int, not string`},
+		{`i = match e { error => 1; _ => 2 }`, `1:27: no value gets to this arm of match; 1:15: 	this pattern has them all`},
+		{`c = user{} is user{name: string}`, `1:15: user{…} takes any value, so there is nothing to ask`},
+		{`i = match a { int => 1; (_ int) => 2; _ => 3 }`, `1:25: duplicate pattern (_ int) in match expression; 1:15: 	previous pattern`},
+		{`i = match a { int => 1 }`, `1:5: match is not exhaustive: missing _`},
+
+		{`i = match e { int => 1; _ => 2 }`, `1:15: int is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`var x interface{ M() }; i = match x { int => 1; _ => 2 }`, `1:39: x cannot have type int, which does not implement interface{M()} (missing method M)`},
+		{`i = match a { *Nope => 1; _ => 2 }`, `1:16: undefined: Nope`},
+		{`i = match a { Option => 1; _ => 2 }`, `1:15: cannot use generic type Option[T any] without instantiation`},
+		{`i = match a { (*MyErr) => 1; ((int)) => 2; _ => 4 }`, `1:15: a type in a pattern has no parentheses: *MyErr; 1:30: a type in a pattern has no parentheses: int`},
+		{`c = []string{s} is ["a", ...string]`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
 		{`i = match []string{s} { [...string] => len(string); _ => 1 }`, `1:26: string is a type, and what ... takes needs none: write ... alone, or with a name`},
 
 		// What a pointer has is not a type.
 		{`p := new(int); i = match i { *p => 1; _ => 2 }`, `1:30: *p is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == *p`},
 		{`p := new(string); i = match []string{s} { [*p] => 1; _ => 2 }`, `1:44: *p is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == *p`},
 		{`p := new(error); i = match e { *p => 1; _ => 2 }`, `1:32: *p is not nil, a constant or the name of a variable, which errors.Is can look for in e: to compare with it, use a guard, as in e if errors.Is(e, *p)`},
-		{`i = match pair { Pair.Any(Strs) => 1; _ => 2 }`, needs("1:27", "Strs", "_ Strs")},
 
 		// Names of other types, or that are not of a type here, are variables.
 		{`i = match a { user => len([]any{user}) }`, ``},
 		{`i = match i { len => len }`, ``},
-		{`type int string; i = match i { int => 1 }`, `1:32: declared and not used: int`},
+		{`type int string; i = match i { int => 1 }`, `1:32: declared and not used: int; for the type int, write (_ int)`},
+		{`i = match a { user => 1 }`, `1:15: declared and not used: user; for the type user, write (_ user)`},
+		{`i = match a { user => 1; _ => 2 }`, `1:26: no value gets to this arm of match; 1:15: 	this pattern has them all; 1:15: declared and not used: user; for the type user, write (_ user)`},
+		{`var o Option[any]; i = match o { Option.Some(user) => 1; _ => 2 }`, `1:46: declared and not used: user; for the type user, write _ user`},
+		{`i = match a { (user int) => 1; _ => 2 }`, `1:16: declared and not used: user`},
 		{`string := 1; i = match i { string => string }`, `1:1: declared and not used: string`},
 		{`i = match i { (int int) => int }`, ``},
 		{`c = oi is Option.Some(int int) && int > 1`, ``},

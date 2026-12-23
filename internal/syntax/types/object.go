@@ -310,7 +310,9 @@ type Var struct {
 	required bool          // has @[required]
 	value    *DefaultValue // in the literals without it; or nil
 
-	isType bool // goty: a wrong variable in place of a predeclared type; see wrongVariable
+	// goty: of a pattern
+	isType   bool   // a wrong variable in place of a predeclared type; see wrongVariable
+	typeForm string // if a type has its name, the pattern for the values of that type
 }
 
 // A VarKind discriminates the various kinds of variables.

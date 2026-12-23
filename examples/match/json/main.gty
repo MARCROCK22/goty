@@ -36,6 +36,17 @@ func Show(v any) string {
 	}
 }
 
+// Kind says what v is in JSON. A type without a variable is alone.
+func Kind(v any) string {
+	return match v {
+		nil                   => "nothing",
+		string, float64, bool => "a value",
+		[]any                 => "an array",
+		map[string]any        => "an object",
+		_                     => "not of JSON",
+	}
+}
+
 // Numbers returns the sum of the numbers in v, at any depth.
 func Numbers(v any) float64 {
 	sum := 0.0
@@ -71,6 +82,7 @@ func main() {
 		panic(err)
 	}
 	fmt.Println(Show(v))
+	fmt.Println("it is", Kind(v), "and an int is", Kind(1))
 	fmt.Println("the numbers add up to", Numbers(v))
 	fmt.Println("the name is", Name(v), "and in the list,", Name(v.(map[string]any)["langs"]))
 	fmt.Println(Show([]any{1, struct{}{}}))
@@ -78,6 +90,7 @@ func main() {
 
 // Output:
 // {admin: false, age: 36, boss: null, langs: ["en", "fr"], name: "Ada", score: 9.5}
+// it is an object and an int is not of JSON
 // the numbers add up to 45.5
 // the name is Ada and in the list, nobody
 // [a int, a struct {}]
