@@ -171,6 +171,7 @@ func (m *matcher) restPattern(p *ast.RestPattern, x *subject, array bool) bool {
 	} else if valid && check.isPredeclaredType(p.Name) {
 		check.errorf(p, InvalidPattern, "%s is a type, and what ... takes needs none: write ... alone, or with a name", p.Name.Name)
 		m.wrongVariable(p.Name)
+		check.recordPattern(p, &Pattern{Kind: AnyPattern}) // for the rest of the list
 		return false
 	}
 	m.variable(p, p.Name, typs[0], valid)

@@ -1480,7 +1480,7 @@ that they take is an error until now, so no code changes its meaning.
   block. `goty fmt` removes those parentheses. While somebody writes the header and there is no block yet,
   the parser takes the braces for those of the struct if what is in them would be an error in a block, only
   a name or a label that no statement has, and the editor offers the fields there.
-- 2026-12-23: phase 8, with what the user chose from a list of rules that are not necessary (issue #138), and
+- 2026-12-22: phase 8, with what the user chose from a list of rules that are not necessary (issue #138), and
   `@[sql]` (issue #139), which came from trying goty with sqlc. The first three rules. A composite literal in a
   header is known by what comes after its `}`, as a struct after `is`; in a `go for` only another `{` says
   it, since its block can be followed by an operator. `goty fmt` leaves the parentheses that a literal has,
@@ -1488,11 +1488,15 @@ that they take is an error until now, so no code changes its meaning.
   checker, which knows the places of the parameters. The random programs of `TestSemantics` found a literal
   that lost its parentheses when its operands go before the statement, and one with a string whose values
   had a `;`.
-- 2026-12-23: a `?` after a value of type `error`. The parser takes it after any operand, and the type checker
+- 2026-12-22: a `?` after a value of type `error`. The parser takes it after any operand, and the type checker
   says what is wrong, so `c ? a : b` has an error of its own now. The translation reads the variable again
   after the context, as people write it, unless the context runs something and a function literal can change
   the variable. The random programs found that the reference they are compared with evaluated some
   arguments of a deferred call when it ran, and not at the `defer`.
-- 2026-12-23: an arm of `match` can have a statement that begins with an expression without braces, `n++`
+- 2026-12-22: an arm of `match` can have a statement that begins with an expression without braces, `n++`
   or `total += x`. In the tree it is a block without them, `Arm.Stmt`, so all that knows about blocks knows
   about it. Lambdas do not have it, as the user chose: `n => total += n` looks as if it gave a value.
+- 2026-12-22: a type alone in the patterns of `match`, as after `is`. A name in lower case is a variable unless
+  it is one of the language, so that a type that somebody declares does not change what the arms of its package
+  do; the user chose it. The error of the variable that nobody uses says how to write the type. gopls does not
+  complete the name of a new variable, so goty-lsp offers the types there itself.

@@ -829,6 +829,10 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 			}
 		case *ast.ParenExpr:
 			visit(p.X, as, false)
+		default: // a type alone, which has all the values
+			if id, ok := p.(*ast.Ident); known != nil && known.Kind == types.AnyPattern && (!ok || id.Name != "_") {
+				list = append(list, p)
+			}
 		}
 		for _, d := range partsOf(p) {
 			visit(d, false, isText(p))

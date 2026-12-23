@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -14,7 +15,8 @@ import (
 
 // The variants of an enum, which gopls does not know, as completions: after the
 // name of the enum and a ".", after "is", and in the patterns of a match expression,
-// those without an arm. In the pattern of a struct, its fields too.
+// those without an arm. In the pattern of a struct, its fields too. And the types that can
+// be a pattern where the name is that of a variable: for gopls, it is a new one.
 
 // clientFeatures are what the editor can do with a completion, and what the
 // user wants.
@@ -80,6 +82,10 @@ func (p *proxy) patternCompletions(m message) []any {
 	enc := p.encoding()
 	cursor := textRange{positionOf(src.Src, start, enc), positionOf(src.Src, end, enc)}
 	rest := bytes.TrimLeftFunc(src.Src[end:], func(r rune) bool { return r < 0x80 && isNameByte(byte(r)) })
+	var typeNames []any
+	if pattern && enum == nil && !afterDot && isVariableAt(info, src.File.Pos(start)) {
+		typeNames = typeItems(place.typ, info, src.File.Pos(start), cursor)
+	}
 	if pattern && enum == nil && !afterDot && types.IsErrorType(place.typ) {
 		var items []any
 		for _, e := range errorEnums(src.AST, info) {
@@ -88,7 +94,10 @@ func (p *proxy) patternCompletions(m message) []any {
 				items = append(items, p.variantItems(e, info, before, len(items), covered, cursor, rest, pattern)...)
 			}
 		}
-		return items
+		return append(items, typeNames...)
+	}
+	if typeNames != nil {
+		return typeNames
 	}
 	if enum == nil && structName == "" || names.hidden || enum != nil && enum.Obj().Pkg() != info.Pkg && !enum.Obj().Exported() {
 		return nil
@@ -243,6 +252,94 @@ func errorEnums(file *ast.File, info *transpile.Types) []*types.Enum {
 		}
 	}
 	return enums
+}
+
+// isVariableAt reports whether the pattern that begins at at is the name of a variable.
+func isVariableAt(info *transpile.Types, at token.Pos) bool {
+	for p, known := range info.Info.Patterns {
+		if id, ok := p.(*ast.Ident); ok && id.Pos() == at && known.Kind == types.VarPattern {
+			return true
+		}
+	}
+	return false
+}
+
+// typeItems returns the completions for the types that a value of type typ, that of an
+// interface, can have, for the name at cursor, which begins at at. It has those with a name
+// there, and the packages of the imports, whose types come after a ".". gopls does not
+// complete a name in lower case, which is that of a variable until it is that of a type.
+func typeItems(typ types.Type, info *transpile.Types, at token.Pos, cursor textRange) []any {
+	if typ == nil || !types.IsInterface(typ) {
+		return nil
+	}
+	if _, ok := types.Unalias(typ).(*types.TypeParam); ok {
+		return nil
+	}
+	iface := typ.Underlying().(*types.Interface)
+	scope := info.Pkg.Scope().Innermost(at)
+	if scope == nil {
+		scope = info.Pkg.Scope()
+	}
+	var items []any
+	hidden := make(map[string]bool)
+	for ; scope != nil; scope = scope.Parent() {
+		for _, name := range scope.Names() {
+			obj := scope.Lookup(name)
+			// What is in a function is not there before its declaration.
+			if hidden[name] || isLocal(obj, info.Pkg) && obj.Pos() >= at {
+				continue
+			}
+			hidden[name] = true
+			item := map[string]any{
+				"label":            name,
+				"filterText":       name,
+				"sortText":         fmt.Sprintf(lastItems+"%05d", len(items)),
+				"insertTextFormat": 1,
+			}
+			switch obj := obj.(type) {
+			case *types.PkgName:
+				item["kind"] = 9 // a module
+				item["detail"] = strconv.Quote(obj.Imported().Path())
+			case *types.TypeName:
+				t := obj.Type()
+				if t == nil {
+					continue
+				}
+				switch u := t.Underlying().(type) {
+				case *types.Struct:
+					item["kind"] = 22
+				case *types.Interface:
+					if !u.IsMethodSet() || types.Implements(typ, u) {
+						continue // a constraint, or a type that all the values have
+					}
+					item["kind"] = 8
+				default:
+					item["kind"] = 7 // a class
+				}
+				named, _ := types.Unalias(t).(*types.Named)
+				if isGeneric := named != nil && named.TypeParams().Len() > 0 && named.TypeArgs().Len() == 0; isGeneric || types.IsInterface(t) || types.Implements(t, iface) {
+					break
+				}
+				if !types.Implements(types.NewPointer(t), iface) {
+					continue
+				}
+				item["label"] = "*" + name
+			default:
+				continue
+			}
+			item["textEdit"] = textEdit{Range: cursor, NewText: item["label"].(string)}
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+// isLocal reports whether obj is declared in a function.
+func isLocal(obj types.Object, pkg *types.Package) bool {
+	if _, ok := obj.(*types.PkgName); ok || obj.Parent() == nil {
+		return false
+	}
+	return obj.Parent() != types.Universe && obj.Parent() != pkg.Scope()
 }
 
 // variantItems returns the completions for the variants of enum that covered does not have,

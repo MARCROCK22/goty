@@ -2505,7 +2505,7 @@ Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" ( Expression | Values ) "{" Arm { Separator Arm } [ Separator ] "}" .
 Values    = "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block | Statement ) .
-Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Text | Patterns | Expression .
+Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Text | Patterns | Type | Expression .
 Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
 List      = "[" [ Element { "," Element } [ "," ] ] "]" .
@@ -2555,6 +2555,7 @@ Name      = identifier | "_" .
 | `io.EOF`, `ErrNotFound`, `(errClosed)`, if the value is an [error](#an-error-as-the-value) | an error that has that one in it, as `errors.Is` says |
 | `(e *fs.PathError)`, `(_ interface{ Timeout() bool })`, if the value is an error and the type is another one | an error that has one of that type in it, as `errors.As` says, which is the variable `e` |
 | `(n int)`, `(s fmt.Stringer)`, if the value is of [another interface](#a-value-of-an-interface) and the type is another one | a value of that type, as in a type switch, which is the variable `n` |
+| `int`, `*User`, `[]string`, `fmt.Stringer`, `*fs.PathError`: a type alone | the same as `(_ int)`, without a name for the value |
 
 - A variant always goes after its enum, as in any other place, also in the data of another:
   `Warn` alone is an error, also if a constant has that name, which needs parentheses to be
@@ -2568,12 +2569,11 @@ Name      = identifier | "_" .
   there is nothing with that name or it is not a constant.
 - The variables are there after the pattern, and not in it. The second `e` of
   `(e *fs.PathError, (e))` is the one that is outside, for which `errors.Is` looks.
-- A type alone is not a pattern: `(_ int)` has the values of type `int`, and so does `(n int)`,
-  with a name for them. In the data of a variant, an element or a field, that is `_ int`. The name
-  of a type of the language, such as `int` or `error`, is an error there, and not a variable with
-  that name, unless something else has it in scope. Another name that begins with a lower case
-  letter is a variable, also if it is that of a type, `user`. Only after [`is`](#is) a type can be
-  alone.
+- A type alone has no parentheses, also in the data of a variant, in an element and in a field:
+  `Option.Some(int)`, `[string, *User]`. A name that begins with a lower case letter is that of a type
+  only if it is one of the language, such as `int` or `error`, and nothing else has that name in
+  scope. Another one, `user`, is a variable: the pattern for the type with that name is `(_ user)`.
+  After [`is`](#is), where a name alone cannot be a variable, `user` is the type.
 - An arm with several patterns has the values of all of them, and no variables.
 - The types of the variables are optional. They are there for who reads the code, and
   they change nothing: the type must be the one that the variable has without it, and
@@ -2816,7 +2816,7 @@ match err {
 	nil, io.EOF                         => {},
 	fs.ErrNotExist, (errMissing)        => create(name),
 	(e *fs.PathError) if e.Op == "open" => log.Println("cannot open", e.Path),
-	(_ interface{ Timeout() bool })     => retry(),
+	interface{ Timeout() bool }         => retry(),
 	_                                   => log.Fatal(err),
 }
 ```
@@ -2832,7 +2832,8 @@ those that it has, which its methods `Unwrap() error` or `Unwrap() []error` retu
 - `(e T)`, with a type that is not that of the value, is looked for with `errors.As`, and `e`
   is the error of type `T` that it finds. `T` must be an interface, or implement `error`; a
   type parameter must implement `error`, since it could be another type than an interface.
-  With the type of the value, `(e error)`, it is a variable for any value, as `e`.
+  With the type of the value, `(e error)`, it is a variable for any value, as `e`. Without a
+  name for the error, `T` can be alone: `*fs.PathError`.
 - A variant of an [enum whose values are errors](#enums-of-errors) is looked for too, of any
   enum: `StoreError.NotFound(kind, id)` has the data of the first error with that variant that
   `errors.As` finds, and the others are not looked at. So `StoreError.NotFound("user", _)` does
@@ -2866,7 +2867,7 @@ text := match v {
 	(n int) if n < 0               => "a negative number",
 	(n int)                        => $"the number {n}",
 	(s string)                     => $"the text {s}",
-	(_ []any), (_ map[string]any)  => "a collection",
+	[]any, map[string]any          => "a collection",
 	(s fmt.Stringer)               => s.String(),
 	_                              => fmt.Sprintf("a %T", v),
 }
@@ -2874,7 +2875,7 @@ text := match v {
 
 If the type of the value is an interface that is neither an enum nor an error, such as `any`
 or `fmt.Stringer`, `(x T)` with a type that is not that of the value asks whether the value has
-type `T`, as a type switch does, and `x` is the value with that type.
+type `T`, as a type switch does, and `x` is the value with that type. `T` alone asks the same.
 
 - `T` is any type that the value can have: a type that implements the interface, or another
   interface. If it cannot have it, as `int` for a `fmt.Stringer`, that is an error. A type
@@ -2885,7 +2886,7 @@ type `T`, as a type switch does, and `x` is the value with that type.
 - A value of an interface can always have another type, so a match on one needs an arm for
   any other value: `_`, or a variable.
 - A pattern is an error if one before it without a guard asks for the same type, or for the
-  type of a constant: `1` after `(_ int)`, `Level.Info` after `(_ Level)`. An interface before
+  type of a constant: `1` after `int`, `Level.Info` after `Level`. An interface before
   a type that has its methods, as `(s fmt.Stringer)` before `(c celsius)`, is not one, as in a
   type switch, but no value gets to the second.
 - In the data of a variant, and in a match on several values, the patterns are the same,
@@ -3210,7 +3211,7 @@ default:
 Otherwise each arm declares its own: `c := tmp1`. With guards or constants, or in the data of a
 variant, each pattern of a type is an `if` statement with a type assertion, and the arms are
 one after the other, as for patterns in others: `if n, tmp1 := v.(int); tmp1 {`. An arm with
-several types, as `(_ string), (_ []byte)`, is a small type switch that says whether the value
+several types, as `string, []byte`, is a small type switch that says whether the value
 has one of them.
 
 ### Errors
@@ -3235,7 +3236,9 @@ Besides those of Go for what is in it:
 | `V has no name here: package p does not export e` | The arm with `_` is for it. |
 | `enum E has no variant V`, `F.V is not a variant of E, the type of x` | |
 | `E.V has 2 data, not 1: E.V(w, h)`, `E.V has no data: write it without ()` | |
-| `int is a type, and a pattern for its values needs a variable or _ before it: (_ int)` | `int =>`, `*User =>`, `Option.Some(string)` |
+| `a type in a pattern has no parentheses: int` | `(int) =>` |
+| `int is a type, and a pattern for its values needs a variable or _ before it: _ int` | In a text: `$"{int}"`. |
+| `declared and not used: user; for the type user, write (_ user)` | `user =>`, a variable, where a type has that name |
 | `a pattern with variables must be the only one of its arm: x` | |
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
 | `the match has 2 values, so a pattern for them is 2 in parentheses, or _` | |
@@ -3298,7 +3301,9 @@ is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, with their
 enum, also in the data of another one, in an element or a field, and in the place of each one of
-several values; `Order{}`, where a struct is; and in its braces, the fields that are not there.
+several values; `Order{}`, where a struct is; in its braces, the fields that are not there; and for a
+value of an interface, the types that it can have. The code action "Write (_ user)" is for the name of
+a type that is that of a variable.
 If a variant is alone, the code action "Write the enum before its variants" fixes all those of the
 file. The code action "Add the missing cases" adds an arm for each value that is missing, such
 as `Option.Some(Shape.Rect(_, _))`, `(Color.Green, _)` or `[_, ...]`: an empty block in a statement, or a
@@ -3572,7 +3577,6 @@ are among the local variables there.
 
 In the editor, completion offers the variants of the enum after `is`, and those of the data
 in their place, with variables for what they have. For a value of an interface, it offers types.
-The code action "Write (_ int)" is for the name of a type that is alone in another pattern.
 
 ## `in`
 
