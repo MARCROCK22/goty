@@ -2,7 +2,7 @@
 	"name": "goty",
 	"displayName": "Goty",
 	"description": "Go with goty's syntax: .gty and .goty files served by goty-lsp, a wrapper of gopls, and debugged with Delve.",
-	"version": "0.9.1",
+	"version": "0.10.0",
 	"publisher": "goty",
 	"license": "BSD-3-Clause",
 	"icon": "icons/goty.png",

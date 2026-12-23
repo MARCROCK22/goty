@@ -1554,3 +1554,6 @@ that they take is an error until now, so no code changes its meaning.
   with the `*`. On the way: in the editor, a pattern that takes any value after `is`, an error, left the code after it
   as unreachable and its variables without a type, and a pattern in one with an error, as `Cmd.Runn([name, ...])`, was
   not Go or was there twice; the fuzz found the last ones, and a sweep of each pattern in each other checks them now.
+- 2026-12-23: the user chose to publish v0.10.0, with phase 8 (milestones 50 to 53). The scenarios, the cases of the
+  translation and the examples of v0.9.1 went through the new version, to know what changes in code that exists: only the
+  text of an error of `@[json]`, and the parentheses that `goty fmt` removes.

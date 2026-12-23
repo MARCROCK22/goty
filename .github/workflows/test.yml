@@ -16,6 +16,7 @@ jobs:
   test:
     name: go test ./...
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -29,11 +30,13 @@ jobs:
       - run: go vet ./...
       - name: Install Delve
         run: go install github.com/go-delve/delve/cmd/dlv@v1.27.2
-      - name: go test -count=1 ./...
+      - name: go test -count=1 -timeout 30m ./...
         env:
           GOTY_REQUIRE_GOPLS: "1" # goty-lsp's tests with the real gopls: install it
           GOTY_REQUIRE_DLV: "1"
-        run: PATH=$PATH:$(go env GOPATH)/bin go test -count=1 ./...
+        # e2e and internal/lsp take 5 to more than 10 minutes, which is go
+        # test's own limit, depending on the machine.
+        run: PATH=$PATH:$(go env GOPATH)/bin go test -count=1 -timeout 30m ./...
 
   test-windows:
     name: go test ./... (Windows)
