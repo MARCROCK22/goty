@@ -74,10 +74,10 @@ func (env *environment) lookupScope(name string) (*Scope, Object) {
 
 // isHidden reports whether obj has no name here, because it is only in the translation, and
 // this is a file in goty.
-func (env *environment) isHidden(obj Object) bool {
-	if !obj.isOnlyGo() {
-		return false
-	}
+func (env *environment) isHidden(obj Object) bool { return obj.isOnlyGo() && env.inGoty() }
+
+// inGoty reports whether what is checked is in a file in goty.
+func (env *environment) inGoty() bool {
 	s := env.scope
 	for s != nil && !s.isGoty {
 		s = s.parent
@@ -181,6 +181,9 @@ type Checker struct {
 	errors        int                           // goty: how many were reported
 	variants      []*Variant                    // goty: those without a name in Go yet
 	names         *enumNames                    // goty: those of the enums in Go
+	optional      *Named                        // goty: the type in Go of the fields that can be absent, or nil
+	asked         map[*ast.SelectorExpr]string  // goty: see letAbsent
+	skipping      map[*ast.TryExpr]bool         // goty: those of a "?.", which are not for an error
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
 	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
 	keepVars      bool                          // goty: the scopes that the next expression opens go on after it: see is.go

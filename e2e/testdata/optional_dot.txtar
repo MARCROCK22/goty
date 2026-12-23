@@ -1,0 +1,52 @@
+# Two packages with fields that can be absent cannot be together with a dot, since both have in Go the type of those fields.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- api/api.gty --
+package api
+
+type Patch struct { Name? string }
+-- none/none.gty --
+package none
+
+import . "example.com/m/api"
+
+func New() Patch { return Patch{Name: "Ann"} }
+-- other/other_test.go --
+package other
+
+type Field int
+-- other/other.gty --
+package other
+
+type Patch struct { Name? string }
+-- both/both.gty --
+package both
+
+import . "example.com/m/api"
+
+type own struct { Patch? Patch }
+-- second/second.gty --
+package second
+
+type Second struct { Name? string }
+-- twice/twice.gty --
+package twice
+
+import (
+	. "example.com/m/api"
+	. "example.com/m/second"
+)
+
+func New() (Patch, Second) { return Patch{Name: "Ann"}, Second{} }
+-- match/stderr --
+^# example\.com/m/other$
+^other/other\.gty:3:25: a field that can be absent has in Go a type called Field, so the package cannot have something else with that name: other_test\.go declares it$
+^# example\.com/m/both$
+^both/both\.gty:3:8: a field that can be absent has in Go a type called Field, and package api has something with that name too: import it with a name, and not with a dot$
+^	both/both\.gty:5:24: a field that can be absent$
+^# example\.com/m/twice$
+^twice/twice\.gty:5:2: packages api and second have fields that can be absent, for which both have in Go a type called Field: import one of them with a name, and not with a dot$

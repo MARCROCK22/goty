@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
@@ -38,6 +39,13 @@ type pending struct {
 	completions []any
 	// added are the names of the package that only the translations have.
 	added []string
+	// optionals is for the fields that can be absent, in a .gty file.
+	optionals *optionals
+	// inPresent tells that a request for code actions is about the value of one of them: see
+	// proxy.inPresent.
+	inPresent bool
+	// optionalsIn is mapper.optionals.
+	optionalsIn func(path string) *optionals
 	// interfaces tells that only an interface can be where the completions go.
 	interfaces bool
 	// completion is where the completions go, in a .gty file.
@@ -50,6 +58,8 @@ type pending struct {
 	// field is what a hover is about, if it can be a field or a struct with default
 	// values or attributes: see fields.go.
 	field *functionName
+	// optional is the field that can be absent that a request for the definition of its type is about.
+	optional *functionName
 	// place is where a name for an argument can go, for a completion.
 	place *argPlace
 	// symbol is what a request for references or a rename is about, if calls can
@@ -98,11 +108,15 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 	q.all = p.translations
 	enc := p.enc
 	p.mu.Unlock()
+	q.optionalsIn = p.optionalsIn(q.all, p.enums.enums)
 	if m.Method == "textDocument/hover" || m.Method == "textDocument/signatureHelp" {
 		q.function = p.functionAt(m, q.all)
 	}
 	if m.Method == "textDocument/hover" && q.hover == nil {
 		q.field = p.fieldAt(m, q.all)
+	}
+	if m.Method == "textDocument/typeDefinition" {
+		q.optional = p.optionalAt(m, q.all)
 	}
 	if m.Method == "textDocument/completion" {
 		q.completion = p.completionPlace(m, q.all)
@@ -128,6 +142,10 @@ func (p *proxy) mapRequest(m message, body []byte) (_ []byte, answer any, ok boo
 			uri, _ := doc["uri"].(string)
 			q.tr = q.find(uri)
 			q.inGoty = q.tr != nil || p.isGotyFile(pathFromURI(uri))
+			if q.inGoty {
+				q.optionals = p.optionals(m, pathFromURI(uri), q.all)
+				q.inPresent = q.optionals != nil && m.Method == "textDocument/codeAction" && p.inPresent(m)
+			}
 			if m.Method == "textDocument/completion" {
 				for path, tr := range q.all {
 					if filepath.Dir(path) == filepath.Dir(pathFromURI(uri)) {
@@ -245,7 +263,7 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		}
 		return respond(), nil
 	}
-	if q.tr == nil && !q.inGoty && q.added == nil && q.function == nil && q.field == nil && q.place == nil && q.symbol == nil && len(q.completions) == 0 && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
+	if q.tr == nil && !q.inGoty && q.added == nil && q.function == nil && q.field == nil && q.optional == nil && q.place == nil && q.symbol == nil && len(q.completions) == 0 && !bytes.Contains(m.Result, []byte(`.go"`)) && !bytes.Contains(m.Result, []byte(transpile.EditorPrefix)) {
 		return body, nil // nothing about a file of goty
 	}
 	data := []byte(m.Result)
@@ -260,6 +278,9 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 		response := map[string]any{"jsonrpc": "2.0", "id": m.ID}
 		if err == nil && q.method == "textDocument/rename" {
 			err = p.keywordRename(q.newName, result)
+		}
+		if q.optionals != nil && bytes.Contains(m.Result, []byte(types.OptionalName+"[")) {
+			result = q.optionals.source(result)
 		}
 		if err != nil {
 			response["error"] = map[string]any{"code": 0, "message": err.Error()}
@@ -283,6 +304,14 @@ func (p *proxy) mapResponse(m message, body []byte) (_ []byte, later func() []by
 			}
 			if decl, param := p.declAt(uri, at, q.all, enc); param != "" {
 				return respond(p.withArgNames(q.request, result, decl, param, q.all, enc))
+			}
+			return respond(result, nil)
+		}
+	}
+	if err == nil && q.optional != nil {
+		return nil, func() []byte {
+			if places := p.valueTypeOf(q, enc); places != nil {
+				result = places
 			}
 			return respond(result, nil)
 		}
@@ -322,7 +351,7 @@ func markCanceled(m message, body []byte) []byte {
 // mapResult returns the result of a request with the editor's positions, or an
 // error instead.
 func (q *pending) mapResult(result any, enc encoding) (any, error) {
-	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants()}
+	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants(), optionals: q.optionalsIn}
 	obj := object(result)
 	list, _ := result.([]any)
 	switch q.method {
@@ -391,6 +420,12 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 				q.interfaces && !canBeInterface(object(item)) {
 				continue
 			}
+			if q.optionals != nil && !q.optionals.keeps(object(item)) {
+				continue
+			}
+			if addsPackage(object(item)) || q.tr.inAddedPackage(old) {
+				continue
+			}
 			name, _, _ := strings.Cut(label, "(")
 			name = name[strings.LastIndexByte(name, '.')+1:] // s.isShape, to call a method of s
 			if q.inGoty && scanner.IsKeyword(name) {
@@ -436,6 +471,9 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 				continue // it is about the code that goty adds
 			}
 			title, _ := object(action)["title"].(string)
+			if q.inPresent && isAboutElements(title) {
+				continue
+			}
 			if q.tr != nil && q.region != nil && q.tr.isSprintfAction(title, kind, q.region.Start, enc) {
 				continue
 			}
@@ -474,7 +512,7 @@ func (q *pending) mapResult(result any, enc encoding) (any, error) {
 		return nil, fmt.Errorf("goty-lsp cannot use the name %s: in Go, a variant of an enum has the name of the enum and its own, which begins with an upper case letter", w.badName)
 	}
 	if w.given != "" {
-		return nil, fmt.Errorf("goty-lsp cannot rename %s: it is a method that the enum has without declaring it", w.given)
+		return nil, errors.New("goty-lsp cannot rename " + w.given)
 	}
 	if err := w.refusal(); err != nil {
 		return nil, err
@@ -548,7 +586,7 @@ func (w *mapper) packageSymbols(symbols any, files []any) {
 func (p *proxy) mapServerRequest(m message, body []byte) ([]byte, error) {
 	p.mu.Lock()
 	q := &pending{all: p.translations}
-	enc := p.enc
+	enc, declared := p.enc, p.declared
 	p.mu.Unlock()
 	if len(q.all) == 0 || m.Method != "workspace/applyEdit" && m.Method != "window/showDocument" {
 		return body, nil
@@ -559,7 +597,7 @@ func (p *proxy) mapServerRequest(m message, body []byte) ([]byte, error) {
 	if !ok || params == nil {
 		return body, nil
 	}
-	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants()}
+	w := &mapper{enc: enc, find: q.find, toText: true, variants: q.variants(), optionals: p.optionalsIn(q.all, declared)}
 	w.object(params, nil)
 	if refusal := w.refusal(); refusal != nil {
 		if err := p.client.writeJSON(notification("window/showMessage", map[string]any{"type": 1, "message": refusal.Error()})); err != nil {

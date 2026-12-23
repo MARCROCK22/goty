@@ -364,6 +364,10 @@ type Info struct {
 	// struct to the values that these have by default, in the order of the struct.
 	Fields map[*ast.CompositeLit][]*DefaultValue
 
+	// goty: Optionals has the fields that can be absent where the code gives them a value, or
+	// asks for it. The type of the expression is that of the value.
+	Optionals map[*ast.SelectorExpr]bool
+
 	// goty: Required maps the composite literals without some of the required fields
 	// to these, if they can have them all with their names.
 	Required map[*ast.CompositeLit][]*Var

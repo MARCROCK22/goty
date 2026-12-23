@@ -19,6 +19,31 @@ import (
 // inspectField looks for what Go does not have in f, a field of the struct type before
 // it in stack, whose last node is f.
 func (l *lowerer) inspectField(stack []ast.Node, f *ast.Field) {
+	if f.Optional.IsValid() {
+		l.needTypes()
+		l.defaults.edits = append(l.defaults.edits, l.optionalEdit(f))
+		end := f.Type.End()
+		closing := func() code { return l.optionalEnd(f) }
+		var lost string
+		if f.Default != nil { // an error
+			end = f.Default.Value.End()
+		}
+		if f.Tag != nil {
+			end = f.Tag.End()
+		}
+		if f.Attrs != nil {
+			end = f.Attrs.End()
+			lost = l.lostComments(f.Attrs.Pos(), end)
+		}
+		if end == f.Type.End() {
+			l.defaults.ends = append(l.defaults.ends, listEnd{end, closing})
+			return
+		}
+		l.defaults.edits = append(l.defaults.edits, edit{span: span{f.Type.End(), end}, code: func() code {
+			return append(closing(), gen(lost, l.offset(end))...)
+		}})
+		return
+	}
 	if f.Default == nil && f.Attrs == nil {
 		return
 	}

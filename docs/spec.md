@@ -1341,6 +1341,7 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
     is: `strconv.Atoi(text) ?? 0` is 0 for a number that is too big, and not the biggest
     one. If it can be nil, also if it is nil without an error. With a `?` for the error
     before, as in `f()? ?? x`, it is what the call returns without it;
+  - a [field that can be absent](#fields-that-can-be-absent), which is missing if it is;
   - any other value that can be nil, which is missing if it is.
 
   Zero values are not missing: `user?.Name ?? "nobody"` is `""` if there is a user without a
@@ -1358,7 +1359,8 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
 - The result of a `??` is not a variable either, and never a constant.
 - The left of a `??=` is what can be at the left of an assignment, so it has no `?.`, and can be
   missing as for a `??`: a value that can be nil, if it is, or the index of a map, if the map
-  does not have the key, or if it has a nil. If it can never be missing, it is an error.
+  does not have the key, or if it has a nil, or a field that can be absent, if it is. If it can never
+  be missing, it is an error.
 - The right of a `??=` is evaluated only if the left is missing, and can be assigned to it. The
   left keeps its type: with a `*int`, `port ?? 8080` is an `int`, but `port ??= 8080` is an error,
   which says to write `new(8080)`. The right can be nil, and then so is the left.
@@ -1853,6 +1855,239 @@ shows its default values and attributes, and `@[` completes the names of the att
 action "Add the required fields" adds to a literal those that it does not have, with their zero
 values, for the error that says that they are missing. "Fill T", of gopls, adds all the fields, also
 those with a default value.
+
+## Fields that can be absent
+
+```go
+type UserPatch struct {
+	Name?  string  `json:"name"`  // can be absent, but not null
+	Email? *string `json:"email"` // can be absent, null, or a text
+}
+
+func (u *User) apply(p UserPatch) {
+	if p is UserPatch{Name: name} { // only if it is there
+		u.Name = name
+	}
+	if p is UserPatch{Email: email} { // only if it is there, and it can be nil
+		u.Email = email
+	}
+}
+```
+
+A `?` after the name of a field says that a value of the struct can have it or not, which is not the
+same as having it with a zero value or with `nil`. In a JSON such as the body of a `PATCH`, one without
+the email leaves it as it is, and one with `"email": null` removes it.
+
+### Syntax
+
+```ebnf
+FieldDecl = /* those of above */ | identifier "?" Type [ Tag ] .
+```
+
+- The `?` is for one field with its own type: `a?, b? int` is an error, and so is one in an embedded
+  field, or after the type.
+- It can be in any struct type, as [default values](#required-fields-and-default-values-of-fields), and
+  in a field that is not exported.
+
+`goty fmt` writes the `?` next to the name, and the types in their column.
+
+### Type and value
+
+- The `?` says nothing about nil: that is for the type of the field. `Name? string` can be absent, and
+  `Email? *string` can be absent, and nil if it is there.
+- What gives the field a value makes it present: a literal that has it, with its name or without
+  any, and an assignment, also with `nil`: `UserPatch{Email: nil}`, `p.Email = nil`. The value is one
+  of the type that is written, `p.Name = "Ann"`. In all else that makes a struct the field is absent:
+  a literal without it, `var p UserPatch`, `new(UserPatch)`.
+- Only what asks whether the field is there can read it. `p.Name` is an error in any other place, and
+  so are `&p.Name`, `p.Age++`, `p.Tags[0] = "a"` and `p.Home.City = "Vigo"`, which read it before. These
+  can:
+  - a pattern of the struct in [`is`](#is) or in [`match`](#slices-arrays-and-structs);
+  - the left of a `??`, `p.Name ?? "nobody"`, which is missing if the field is absent, and that of a
+    `??=`, `p.Age ??= 18`. If the type of the field can be nil, it is an error: for a `??`, nil is
+    missing too, so `p.Email ?? u.Email` would lose the null.
+- A pattern with the field takes the struct only if the field is there: `UserPatch{Email: nil}` if it is
+  nil, `UserPatch{Email: email}` with any value, and `UserPatch{Email: _}` to only ask. So a `match`
+  with patterns for all its values still needs an arm for when it is absent, and the error says it:
+
+  ```go
+  func (p UserPatch) says() string {
+  	return match p {
+  		UserPatch{Email: nil}   => "without email",
+  		UserPatch{Email: email} => *email,
+  		_                       => "the same email", // missing UserPatch{} (where Email is absent)
+  	}
+  }
+  ```
+
+- Nothing makes a field absent again, other than a new struct. A copy of the struct has the fields that
+  it has. A field alone is not copied with its absence, `q.Email = p.Email`: ask for it.
+- It cannot be `@[required]`, nor have a default value: with any of them, it would never be absent. It
+  cannot be called `_`.
+- The fields of an embedded struct can be absent too, and are those of the struct around it, as any
+  other.
+- Two values of the struct can be compared if the types of its fields can. A field that is absent is not
+  equal to one with a zero value.
+- `encoding/json` knows these fields, if the program uses it:
+
+  | JSON | `Email? *string` | Written again |
+  |---|---|---|
+  | `{}` | absent | `{}` |
+  | `{"email": null}` | nil | `{"email":null}` |
+  | `{"email": "a@x"}` | `a@x` | `{"email":"a@x"}` |
+
+  A null for a type that cannot be nil, `{"name": null}`, is an error of the type
+  `*json.UnmarshalTypeError`, and not a zero value: `json: cannot unmarshal null into Go struct field
+  UserPatch.name of type string`. From Go 1.27 on, that of the library has only the type. It is so also if
+  the type has an `UnmarshalJSON` that takes a null: write `*T` for one that can be null.
+
+  What is there is always written, also an empty text: with these fields, the option `omitempty` of
+  the tag does nothing. (With `encoding/json/v2`, it leaves out a null and an empty text that are there.)
+
+  As for any type with an `UnmarshalJSON`, `encoding/json` does not tell it the options of a `Decoder` or an
+  `Encoder`. So `DisallowUnknownFields` says nothing of the fields of a struct that is in one of these
+  fields, `UseNumber` does not change the numbers in one, and `SetEscapeHTML(false)`, its texts.
+- Any other library that uses reflection sees [what the field is in Go](#translation-11), a struct with
+  `Set` and `Value`: those for YAML, forms, databases, or validators.
+
+### Translation
+
+The field has a type that goty adds to the package, once, at the end of one of its files:
+
+```go
+type UserPatch struct {
+	Name?  string  `json:"name"`
+	Email? *string `json:"email"`
+	Age?   int
+}
+
+p := UserPatch{Name: "Ann"}
+p.Email = nil
+name := p.Name ?? "nobody"
+p.Age ??= 18
+if p is UserPatch{Email: email} {
+	u.Email = email
+}
+```
+```go
+type UserPatch struct {
+	Name  Field[string]  `json:"name,omitzero"`
+	Email Field[*string] `json:"email,omitzero"`
+	Age   Field[int]     `json:",omitzero"`
+}
+
+p := UserPatch{Name: Field[string]{Set: true, Value: "Ann"}}
+p.Email = Field[*string]{Set: true, Value: nil}
+var name string
+if p.Name.Set {
+	name = p.Name.Value
+} else {
+	name = "nobody"
+}
+if !p.Age.Set {
+	p.Age = Field[int]{Set: true, Value: 18}
+}
+if p.Email.Set {
+	email := p.Email.Value
+	u.Email = email
+}
+
+// A Field is a field that can be absent: Set says whether it is there.
+type Field[T any] struct {
+	Set   bool
+	Value T
+}
+
+func (f *Field[T]) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		switch t := reflect.TypeFor[T](); t.Kind() {
+		case reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		default:
+			return &json.UnmarshalTypeError{Value: "null", Type: t}
+		}
+	}
+	if err := json.Unmarshal(data, &f.Value); err != nil {
+		return err
+	}
+	f.Set = true
+	return nil
+}
+
+func (f Field[T]) MarshalJSON() ([]byte, error) { return json.Marshal(&f.Value) }
+
+func (f Field[T]) IsZero() bool { return !f.Set }
+```
+
+- The files in Go of the package, and those of others, use `p.Name.Set` and `p.Name.Value`, and
+  `Field[string]{Set: true, Value: "Ann"}` to give it a value. In a `.gty` file, the name `Field` does not
+  exist, and the package cannot declare something else with it, nor import with a dot another package that
+  has these fields too.
+- The tag of an exported field gets the option `omitzero`, or a tag with it if there is none, unless
+  the one for JSON is `"-"`. `encoding/json` has it since Go 1.24, so an older version in the go.mod
+  file is an error.
+- The option `string` of the tag, `json:"age,string"`, is an error if it would do something: for
+  `encoding/json`, the field is a struct. It is so also for a type parameter that can be a number or a text.
+- Each package has its own type, since goty has no library. So `struct{ City? string }`, without a name,
+  is not the same type in two packages.
+- An assignment with several values, `p.Name, err = read()`, makes the field present also if `err` is not
+  nil: it is an assignment like any other.
+- In [`goty export`](#goty-export), the file with the type has to be one that is in all the builds that
+  have some of these fields. If there is none, because each one has constraints of its own, it is an error.
+  `goty export a.gty` also writes the file of the package that has the type, or that had it, if it is another one.
+
+What a library of reflection has to know can be in a file in Go. This one tells the validator of gin, for
+`Name? string` with `binding:"omitempty,min=2"`, which panics without it:
+
+```go
+func init() {
+	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
+		v.RegisterCustomTypeFunc(value[string], Field[string]{}) // and the other types
+	}
+}
+
+func value[T any](field reflect.Value) any {
+	if f := field.Interface().(Field[T]); f.Set {
+		return f.Value
+	}
+	return nil
+}
+```
+
+### Errors
+
+| Error | When |
+|---|---|
+| `p.Name can be absent: ask for it with p is UserPatch{Name: name}, or say what to use without it: p.Name ?? v` | To read it without asking. Without the second part if its type can be nil. |
+| `the left of ?? can be absent, or present and nil, which would be the same for it: ask for it with ...` | Also `of ??=`. |
+| `match is not exhaustive: missing UserPatch{} (where Email is absent)` | With several values that have such a field, it says of which one: `(where p.Email and q.Email are absent)`. |
+| `a field that can be absent cannot be required` | |
+| `a field that can be absent cannot have a default value: with it, the field would never be absent` | |
+| `a field called _ cannot be absent, since no pattern can ask for it` | |
+| `a ? is for one field, which needs its own type` | In `a, b? int`. |
+| `an embedded field cannot have a ?: only one with a name can be absent` | In `*User?`. |
+| `expected the type of User after the ?: an embedded field cannot be absent` | In `User?`. |
+| `the ? of a field must come after its name: Email? T` | In `Email *string?`. |
+| `a field can only have one ?, after its name` | |
+| `a field that can be absent requires go1.24 or later` | |
+| `encoding/json does not see the option string in a field that can be absent, and would write a value without quotes` | |
+| `a field that can be absent has in Go a type called Field, so the package cannot have something else with that name` | In any of its files. If it is one that the build leaves out, the error ends with `: a_test.go declares it`. |
+| `a field that can be absent has in Go a type called Field, and package p has something with that name too: import it with a name, and not with a dot` | |
+| `packages p and q have fields that can be absent, for which both have in Go a type called Field: import one of them with a name, and not with a dot` | |
+| `cannot use x (...) as T value in ...: the type of a field that can be absent is not the same in two packages` | With structs without a name. |
+| `cannot name the type of the field Name, which can be absent, T: ...` | In an assignment or a literal, if its type has a name that the place cannot write. |
+| `a field that can be absent needs the predeclared string, but the package declares another string` | And the others that the type has: `any`, `bool`, `byte`, `error`, `nil`, `true`. |
+| `in Go, only one file of the package can have the type of the fields that can be absent, but this one would have it in some builds, as linux/amd64, and a.gty in others: ...` | In `goty export`. |
+
+### Coverage
+
+The code of the type is not in the profile. The right of a `??` or a `??=` is a block, as with any other.
+
+### Debugger and editor
+
+In a debugger, the field is a struct with `Set` and `Value`. In the editor, a field has the type that is
+written, with its `?`, when hovering over it or over the struct, in the completions and in the list of
+symbols, and those of a `.go` file have the one in Go. The completions in the braces of a pattern have the
+fields, and `p.Name.` has none. The definition of the type of a field is that of its values. A rename changes the field in the files of both languages.
 
 ## Enums
 
@@ -2760,6 +2995,9 @@ func describe(o Order) string {
 - A field can be one of a struct that is embedded in it, as in a selector: `Order{Note: "x"}`
   for the `Note` of its `Meta`. If a pointer to a struct is what is embedded, it can be `nil`,
   so its fields cannot be there.
+- With a [field that can be absent](#fields-that-can-be-absent), the pattern takes only the structs that
+  have it: `Patch{Email: nil}` is one whose email is there and is nil. So the match needs an arm for
+  those without it too.
 - A pointer to a struct has the patterns of the struct, without a `*`: `User{Age: 30}` for a
   `*User` is one that is not `nil` and points to a `User` with that age, and `User{}`, any that is
   not `nil`. So does a field: `User{Boss: User{Name: name}}`. A match on a pointer needs an arm for
@@ -3688,7 +3926,7 @@ if name, value, ok := strings.Cut(header, ": "); ok && strings.EqualFold(name, "
 ### Errors
 
 Besides those of Go for what is in it, and those of the
-[patterns of `match`](#errors-12):
+[patterns of `match`](#errors-13):
 
 | Error | When |
 |---|---|
@@ -4900,7 +5138,8 @@ the editor. In the same way, for go a function with [default values of
 parameters](#default-values-of-parameters) needs all its arguments, and for goty it does
 not; and a literal of a struct with [required fields or default
 values](#required-fields-and-default-values-of-fields) has for go only the fields that it
-says, and can leave out any.
+says, and can leave out any. A [field that can be absent](#fields-that-can-be-absent) is for go a
+struct with `Set` and `Value`.
 
 This needs both files in the module, the `.gty` file and the `.go` file that
 `goty export` wrote from it, which is what `git tag` publishes if both are in the

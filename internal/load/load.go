@@ -761,9 +761,11 @@ func (ps *Packages) check(p *Package, light bool, parse func(path string) (*ast.
 		}
 	}
 	files = slices.DeleteFunc(files, func(f *ast.File) bool { return f == nil })
+	isTest := func(file string) bool { return tests[file] }
+	res.Optional = transpile.OptionalFile(files, func(f *ast.File) bool { return isTest(ps.cfg.Fset.PositionFor(f.Package, false).Filename) })
 
 	conf := types.Config{
-		IsTest:           func(file string) bool { return tests[file] },
+		IsTest:           isTest,
 		Others:           others,
 		Published:        func() []*types.FileNames { return ps.publishedNames(p) },
 		GoVersion:        goVersion(p.goVersion),
@@ -840,6 +842,7 @@ func (ps *Packages) namesIn(path string) *types.FileNames {
 		file = new(ast.File)
 	}
 	names = types.NamesOf(file)
+	names.File = filepath.Base(path)
 	ps.mu.Lock()
 	ps.names[path] = names
 	ps.mu.Unlock()

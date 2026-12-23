@@ -1,0 +1,39 @@
+# The "?" of a field is next to its name, and the types are in a column. The variable of a pattern gets the type of the
+# value.
+goty fmt .
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a.gty --
+package main
+
+type Patch struct{
+	Name ?string `json:"name"` // its name
+	EmailAddress ? *string `json:"email"`
+	ID int
+	one?struct{ City  ? string; N int }
+}
+
+func main() { p:=Patch{ Name:"a" }; if p is Patch{ Name : name } { println(name) } }
+-- want/stdout --
+a.gty
+-- after/a.gty --
+package main
+
+type Patch struct {
+	Name?         string  `json:"name"` // its name
+	EmailAddress? *string `json:"email"`
+	ID            int
+	one?          struct {
+		City? string
+		N     int
+	}
+}
+
+func main() {
+	p := Patch{Name: "a"}
+	if p is Patch{Name: name string} {
+		println(name)
+	}
+}

@@ -1,0 +1,28 @@
+# encoding/json has the option omitzero since Go 1.24. A file can have a later version than its module.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.23
+-- a/a.gty --
+package a
+
+type A struct { N? int }
+-- a/b.gty --
+//go:build go1.24
+
+package a
+
+type B struct { N? int }
+-- c/c.gty --
+//go:build go1.24
+
+package c
+
+type C struct { N? int }
+
+func New() C { return C{N: 1} }
+-- want/stderr --
+# example.com/m/a
+vet: a/a.gty:3:18: a field that can be absent requires go1.24 or later

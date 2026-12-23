@@ -430,8 +430,8 @@ type mapper struct {
 	// badName is a new name in the edits of a rename that cannot be the one of
 	// something that has another name in the source.
 	badName string
-	// given is the method in the edits of a rename that only the translation of an enum
-	// declares, if any.
+	// given is the name in the edits of a rename that only the translation declares, if any, and
+	// why: see translation.given.
 	given string
 	// enum is the enum that gets another name in the edits of a rename, if any.
 	// goNames is set for the edits of its variants.
@@ -442,6 +442,9 @@ type mapper struct {
 	completion bool
 	// variants returns the names that only Go has for the file of tr. It can be nil.
 	variants func(tr *translation) goNames
+	// optionals returns what the file at path needs for the fields that can be absent, which can be
+	// nil. It can be nil too.
+	optionals func(path string) *optionals
 	// inexact is set when an edit changes something that the translation added.
 	// Nobody can apply it.
 	inexact bool
@@ -577,13 +580,14 @@ func (w *mapper) object(m map[string]any, tr *translation) bool {
 			if changes, ok := v.(map[string]any); ok {
 				for uri, edits := range changes {
 					list, _ := edits.([]any)
-					changes[uri] = w.documentEdits(list, w.find(uri))
+					changes[uri] = w.documentEdits(list, w.find(uri), uri)
 				}
 				continue
 			}
 		case "edits":
 			if list, ok := v.([]any); ok && m["textDocument"] != nil {
-				m[k] = w.documentEdits(list, tr)
+				uri, _ := object(m["textDocument"])["uri"].(string)
+				m[k] = w.documentEdits(list, tr, uri)
 				continue
 			}
 		}
@@ -637,6 +641,10 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 			w.enum = tr.renamedEnum(a, b, text)
 		}
 		text = tr.sourceNames(text)
+		if o := w.optionalsOf(tr); o != nil && !w.names {
+			text = o.code(text)
+			w.inexact = w.inexact || o.names(text) && !o.names(string(old))
+		}
 		if w.variants != nil && !w.names {
 			var ok bool
 			hides := func(name string) bool {
@@ -650,8 +658,8 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 		m["newText"] = text
 		switch {
 		case w.names && !exact && len(old) > 0:
-			if tr.isGiven(r, w.enc) {
-				w.given = string(old)
+			if why := tr.given(r, w.enc); why != "" {
+				w.given = string(old) + ": " + why
 			}
 			return false // the translation will have the new name
 		case !exact, !w.canEdit(old, same, start, text, tr):
@@ -666,10 +674,18 @@ func (w *mapper) edit(m map[string]any, tr *translation) bool {
 	return true
 }
 
+// optionalsOf returns optionals for the file of tr.
+func (w *mapper) optionalsOf(tr *translation) *optionals {
+	if w.optionals == nil {
+		return nil
+	}
+	return w.optionals(tr.path)
+}
+
 // canEdit reports whether an edit that replaces old, which is at start in the
 // translation, with text can replace same in the source.
 func (w *mapper) canEdit(old, same []byte, start int, text string, tr *translation) bool {
-	if !bytes.Equal(old, same) || addedName.MatchString(tr.sourceNames(text)) {
+	if !bytes.Equal(old, same) && w.optionalsOf(tr).code(string(old)) != string(same) || addedName.MatchString(tr.sourceNames(text)) {
 		return false
 	}
 	// What goes next to added code can be a statement, in a place where goty has

@@ -20,6 +20,10 @@ type gotyTmpType4_año = int
 		{"func(a, b gotyTmpType1_x) gotyTmpType4_año", "func(a, b *url.URL) int"},
 		{"var u gotyTmpType2_x[T]", "var u OptionNone[T]"},
 		{"var u []gotyTmpType3_x[K, V]", "var u []map[K]pair[V, int]"},
+		{"var u gotyTmpType2_x[*T], v int", "var u OptionNone[*T], v int"},
+		{"var u gotyTmpType2_x[struct{A gotyTmpType2_x[gotyTmpType1_x] \"b:\\\"],\\\"\"}]", "var u OptionNone[struct{A OptionNone[*url.URL] \"b:\\\"],\\\"\"}]"},
+		{"var u gotyTmpType3_x[map[K]V, func(a, b int)]", "var u map[map[K]V]pair[func(a, b int), int]"},
+		{"var u gotyTmpType2_x[T", "var u OptionNone[T][T"},
 		{"var u gotyTmpType9_x", "var u gotyTmpType9_x"},
 		{"var u int", "var u int"},
 	} {

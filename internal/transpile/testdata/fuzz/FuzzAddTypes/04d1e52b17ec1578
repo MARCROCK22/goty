@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nenum S{A(A A),E}\nenum L{A,B}\nfunc f(s S,l L,ok bool){0%match(s,l,ok){(0,0,0)=>{0},(A00,A00,0),(0,A00,A00)=>0,(0,0,A000)=>(0)}}")

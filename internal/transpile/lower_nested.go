@@ -132,9 +132,10 @@ type test struct {
 	n    int
 	more bool
 
-	notNil bool // it is that of a pointer that has the pattern of what it points to
+	notNil  bool // it is that of a pointer that has the pattern of what it points to
+	present bool // it is that of a field that can be absent, which has to be there
 
-	other bool // the condition on the length or the pointer is there already, and has to be another one
+	other bool // the condition of one of those is there already, and has to be another one
 
 	text []*textStep // if it is that of a pattern for a text, what is left of it
 
@@ -275,10 +276,12 @@ func (m *matcher) decide(rows []*row, all bool) *decision {
 	return &decision{arms: rows}
 }
 
-// testsList reports whether the row tests the length of a slice, or whether a pointer is nil.
-func (r *row) testsList() bool {
-	return slices.ContainsFunc(r.tests, func(t test) bool { return t.list || t.notNil })
-}
+// testsList reports whether the row has a test of isFirst.
+func (r *row) testsList() bool { return slices.ContainsFunc(r.tests, test.isFirst) }
+
+// isFirst reports whether the test is one that comes before those of what is in the value: that of the length
+// of a slice, of whether a pointer is nil, or of whether a field is there.
+func (t test) isFirst() bool { return t.list || t.notNil || t.present }
 
 // canMiss reports whether there can be values that the type checker does not know of
 // where the row has a test: an enum can have some that are no variant. What needs an if
@@ -319,8 +322,8 @@ func (m *matcher) decideSwitch(rows []*row, all bool) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
-		if isErrorPattern(t.known) || t.isType() || t.list || t.notNil || t.isText() {
-			return nil // a case would compare the errors, the interfaces, the slices, the pointers or the texts
+		if isErrorPattern(t.known) || t.isType() || t.isFirst() || t.isText() {
+			return nil // a case would compare the errors, the interfaces, the slices, the pointers, the fields or the texts
 		}
 		k := key{value: "nil"}
 		if t.isVariant() {
@@ -708,6 +711,8 @@ func (m *matcher) testCode(t test, not, untyped bool) code {
 		return m.lengthTest(t, v, not)
 	case t.notNil:
 		return m.pointerTest(t, v, not)
+	case t.present:
+		return m.presentTest(t, v, not, untyped)
 	case t.isText():
 		return m.textCondition(t, not, untyped)
 	case isErrorPattern(t.known):
@@ -721,7 +726,7 @@ func (m *matcher) testCode(t test, not, untyped bool) code {
 		return slices.Concat(v, gen(equals(not)+"(", at), c, gen("{})", l.offset(t.End())))
 	}
 	if types.Identical(t.at.typ, types.Typ[types.Bool]) && l.mode != Editor && !untyped {
-		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil {
+		if tv := l.types.Info.Types[t.Expr]; tv.Value != nil && tv.Value.Kind() == constant.Bool { // not an error
 			return bang(constant.BoolVal(tv.Value) == not, v)
 		}
 	}

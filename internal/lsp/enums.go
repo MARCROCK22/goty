@@ -121,6 +121,9 @@ func (e *enumNames) update() (affected []*document, lookups []*lookup) {
 		e.enums = transpile.Enums(slices.AppendSeq(names, maps.Values(e.goFiles)))
 	}
 	e.functions = functionsIn(e.enums)
+	e.p.mu.Lock()
+	e.p.declared = e.enums
+	e.p.mu.Unlock()
 	if maps.Equal(old, e.enums) && maps.Equal(oldMissing, e.missing) {
 		return nil, lookups
 	}
@@ -320,7 +323,8 @@ func (e *enumNames) scan() {
 
 // declared returns the range of what declares the name at r in gopls's text: that of the
 // enum, also in gopls's text, if it is a method that only the translation of the enum has,
-// such as Has. Otherwise it returns r.
+// such as Has, or that of the first field that can be absent, if it is in the type that these fields
+// have in Go. Otherwise it returns r.
 func (t *translation) declared(r textRange, enc encoding) textRange {
 	if _, exact := t.toText(r, enc); exact {
 		return r
@@ -333,10 +337,18 @@ func (t *translation) declared(r textRange, enc encoding) textRange {
 	offset := func(pos token.Pos) int { return fset.PositionFor(pos, false).Offset }
 	at, recv := t.out.offset(r.Start, enc), ""
 	for _, decl := range file.Decls {
+		if decl, ok := decl.(*goast.GenDecl); ok && t.isAddedField(decl) && offset(decl.Pos()) <= at && at < offset(decl.End()) {
+			return t.firstOptional(r, enc)
+		}
+	}
+	for _, decl := range file.Decls {
 		if decl, ok := decl.(*goast.FuncDecl); ok && decl.Recv != nil && offset(decl.Name.Pos()) == at {
 			typ := decl.Recv.List[0].Type
 			if star, ok := typ.(*goast.StarExpr); ok {
 				typ = star.X
+			}
+			if index, ok := typ.(*goast.IndexExpr); ok && t.isAddedField(index) {
+				return t.firstOptional(r, enc)
 			}
 			if id, ok := typ.(*goast.Ident); ok {
 				recv = id.Name
@@ -357,16 +369,22 @@ func (t *translation) declared(r textRange, enc encoding) textRange {
 	return r
 }
 
-// isGiven reports whether the name at r in gopls's text is that of a method that only the
-// translation of an enum declares, for the enum.
-func (t *translation) isGiven(r textRange, enc encoding) bool {
+// given returns why nobody can rename what has the name at r in gopls's text, if only the translation declares it: a method
+// of an enum, or something in the type of the fields that can be absent. Otherwise it returns "".
+func (t *translation) given(r textRange, enc encoding) string {
 	decl := t.declared(r, enc)
 	if decl == r || t.file == nil || t.file.AST == nil {
-		return false
+		return ""
+	}
+	if t.file.AST.Optional.IsValid() && decl == t.firstOptional(r, enc) {
+		return "it is in the type that the fields that can be absent have in Go"
 	}
 	name, _ := t.out.slice(decl, enc)
-	return slices.ContainsFunc(t.file.AST.Decls, func(d ast.Decl) bool {
+	if slices.ContainsFunc(t.file.AST.Decls, func(d ast.Decl) bool {
 		enum, ok := d.(*ast.EnumDecl) // the variants of one with data have the methods of the source
 		return ok && enum.Name.Name == string(name) && !enum.HasData()
-	})
+	}) {
+		return "it is a method that the enum has without declaring it"
+	}
+	return ""
 }

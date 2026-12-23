@@ -264,6 +264,7 @@ loop:
 
 // cycleError reports a declaration cycle starting with the object at cycle[start].
 func (check *Checker) cycleError(cycle []Object, start int) {
+	cycle, start = check.withoutOptional(cycle, start) // goty:
 	// name returns the (possibly qualified) object name.
 	// This is needed because with generic types, cycles
 	// may refer to imported types. See go.dev/issue/50788.

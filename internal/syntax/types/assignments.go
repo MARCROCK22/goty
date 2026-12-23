@@ -243,6 +243,7 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	}
 
 	var x operand
+	check.letAbsent(lhs, true) // goty:
 	check.expr(nil, &x, lhs)
 
 	if v != nil {

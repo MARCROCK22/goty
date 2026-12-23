@@ -605,7 +605,7 @@ func (l *lowerer) typeTexts(list []types.Type, pos token.Pos) []string {
 // the function around the code.
 func (l *lowerer) mentionsResults(name string) bool {
 	if l.fn.sig != nil {
-		return hasWord(types.TypeString(l.fn.sig.Results(), nil), name)
+		return hasWord(types.GoTypeString(l.fn.sig.Results(), nil), name)
 	}
 	return l.fn.typ != nil && l.fn.typ.Results != nil &&
 		slices.ContainsFunc(l.fn.typ.Results.List, func(f *ast.Field) bool { return mentions(f.Type, name) })

@@ -1,0 +1,92 @@
+# The type of the fields that can be absent is in a file with tests if only they have some, and an
+# external package of tests has its own. A file without goty's syntax gives them a value too.
+goty test -v ./...
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a.gty --
+package a
+
+type A struct { N int }
+-- a/a_test.gty --
+package a
+
+import "testing"
+
+type patch struct { N? int }
+
+func Test(t *testing.T) {
+	p := patch{N: 0}
+	assert p is patch{N: 0}
+	assert patch{}.N ?? 3 == 3
+	n, err := 0, error(nil)
+	p.N, err = func() (int, error) { return 4, nil }()
+	assert err == nil && p is patch{N: m} && m > n
+}
+-- a/x_test.gty --
+package a_test
+
+import "testing"
+
+type patch struct { S? string }
+
+func TestX(t *testing.T) { assert patch{S: "a"}.S ?? "b" == "a" }
+-- b/b.gty --
+package b
+
+type Patch struct { Name? string }
+-- b/give.gty --
+package b
+
+func New(name string) *Patch {
+	p := &Patch{}
+	if name != "" {
+		p.Name = name
+	}
+	return p
+}
+-- b/lit.gty --
+package b
+
+var Ann = Patch{Name: "Ann"}
+-- b/b_test.gty --
+package b
+
+import "testing"
+
+type local struct { X? int }
+
+func Test(t *testing.T) {
+	assert *New("Ann") == Ann
+	assert *New("") == Patch{}
+	assert local{X: 1} is local{X: 1}
+}
+-- c/c.gty --
+package c
+
+import "example.com/m/b"
+
+func Names(list []b.Patch) {
+	for i := range list {
+		list[i].Name = "c"
+	}
+}
+-- c/c_test.go --
+package c
+
+import (
+	"testing"
+
+	"example.com/m/b"
+)
+
+func Test(t *testing.T) {
+	list := []b.Patch{b.Ann, {}}
+	Names(list)
+	if !list[1].Name.Set || list[1].Name.Value != "c" {
+		t.Error(list)
+	}
+}
+-- match/stdout --
+(?s)^=== RUN   Test\n--- PASS: Test \(.*=== RUN   TestX\n--- PASS: TestX.*ok  \texample.com/m/a\t.*ok  \texample.com/m/b\t.*ok  \texample.com/m/c\t[^\n]*\n$

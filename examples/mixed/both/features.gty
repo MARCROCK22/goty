@@ -49,6 +49,18 @@ func Find[T any](list []T, ok func(T) bool) Option[int] {
 	return Option[int].None
 }
 
+// Change has a field that can be absent. For a .go file, it is a struct with Set and Value.
+type Change struct {
+	Level? Level
+}
+
+func (c Change) String() string {
+	return match c {
+		Change{Level: level Level} => $"to {level}",
+		_                          => "the same",
+	}
+}
+
 func Port(text string) (int, error) {
 	return strconv.Atoi(text)? $"port {text:q}", nil
 }

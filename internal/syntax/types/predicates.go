@@ -179,7 +179,7 @@ func comparableType(T Type, dynamic bool, seen map[Type]bool) *typeError {
 	case *Struct:
 		for _, f := range t.fields {
 			if comparableType(f.typ, dynamic, seen) != nil {
-				return typeErrorf("struct containing %s cannot be compared", f.typ)
+				return typeErrorf("struct containing %s cannot be compared", f.ValueType()) // goty: was f.typ
 			}
 		}
 

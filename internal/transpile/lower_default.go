@@ -59,6 +59,8 @@ type edit struct {
 	lost     string // see lostComments
 	// data is what takes its place, if it is the name of some data in a message.
 	data *dataUse
+	// code returns what takes its place, if it is something else.
+	code func() code
 }
 
 // inspectDefaults looks for default values in f, a parameter of the function
@@ -187,7 +189,7 @@ func (l *lowerer) nameDefaults(values []*types.DefaultValue) {
 
 func (l *lowerer) sortDefaults() {
 	slices.SortFunc(l.defaults.edits, func(x, y edit) int { return cmp.Compare(x.from, y.from) })
-	slices.SortFunc(l.defaults.ends, func(x, y listEnd) int { return cmp.Compare(x.pos, y.pos) })
+	slices.SortStableFunc(l.defaults.ends, func(x, y listEnd) int { return cmp.Compare(x.pos, y.pos) })
 }
 
 // hasDefaults reports whether the file declares or uses default values, or has
@@ -198,6 +200,9 @@ func (l *lowerer) hasDefaults() bool { return l.defaults.edits != nil || l.defau
 func (l *lowerer) edited(e edit) code {
 	if e.data != nil {
 		return l.dataCode(e.data)
+	}
+	if e.code != nil {
+		return e.code()
 	}
 	end := l.rest(e.missing)
 	for _, c := range e.comments {

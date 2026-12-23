@@ -37,6 +37,10 @@ func (check *Checker) nilSafe(x *operand, e *ast.TryExpr) {
 		return
 	}
 	x.mode_ = value // the rest has a copy of it
+	if check.skipping == nil {
+		check.skipping = make(map[*ast.TryExpr]bool)
+	}
+	check.skipping[e] = true
 	if check.chains == nil {
 		check.chains = make(map[ast.Expr]bool)
 	}
@@ -60,6 +64,7 @@ func (check *Checker) endChain(x *operand) {
 // assigned to it. Otherwise, it has the one of what a points to, if b can be
 // assigned to that, or the type of b.
 func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
+	check.letAbsent(e.X, true)
 	check.rawExpr(nil, x, e.X, nil, false)
 	inMap := x.mode() == mapindex
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
@@ -165,6 +170,7 @@ func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
 		return
 	}
 	var x operand
+	check.letAbsent(lhs, true)
 	check.rawExpr(nil, &x, lhs, nil, false) // it is a use too, as in +=
 	inMap := x.mode() == mapindex
 	check.exclude(&x, 1<<novalue|1<<builtin|1<<typexpr)
@@ -208,6 +214,8 @@ func (check *Checker) canBeMissing(x *operand, e ast.Expr, inMap bool, op string
 	}
 	_, propagated := left.(*ast.TryExpr)
 	switch {
+	case check.isOptional(left):
+		return check.onlyAbsent(x, left, op)
 	case x.isNil():
 		check.errorf(x, UntypedNilUse, "the left of %s is nil", op)
 		check.nilOpenExpr(x)

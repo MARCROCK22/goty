@@ -207,6 +207,8 @@ type Field struct {
 
 	Default *Default    // goty: the value of a parameter for the calls without it, or of a field for the literals; or nil
 	Attrs   *Attributes // goty: those of a field, after its tag; or nil
+
+	Optional token.Pos // goty: position of the "?" after the name of a field that can be absent, if any
 }
 
 func (f *Field) Pos() token.Pos {
@@ -231,6 +233,9 @@ func (f *Field) End() token.Pos {
 	}
 	if f.Type != nil {
 		return f.Type.End()
+	}
+	if f.Optional.IsValid() { // goty:
+		return f.Optional + 1
 	}
 	if len(f.Names) > 0 {
 		return f.Names[len(f.Names)-1].End()
@@ -1102,6 +1107,7 @@ type File struct {
 	Comments           []*CommentGroup // comments in the file, in lexical order
 	GoVersion          string          // minimum Go version required by //go:build or // +build directives
 	Goty               bool            // goty: the file uses goty's own syntax, even if with errors
+	Optional           token.Pos       // goty: position of the first "?" of a field that can be absent, if any
 }
 
 // Pos returns the position of the package declaration.

@@ -289,8 +289,7 @@ func statements(a bool, f func() int, ch chan int, x any) {
 		}
 		arr[tmp8] = tmp7
 	}
-	var tmp10 int
-	for _, tmp10 = range arr {
+	for _, tmp10 := range arr {
 		var tmp11 int
 		if a {
 			tmp11 = 1

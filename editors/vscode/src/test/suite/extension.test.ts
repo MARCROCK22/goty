@@ -265,6 +265,14 @@ suite('goty', () => {
 			['return s is $"""\nDear {', 'name', 'variable.parameter.go'],
 			['return s is $"""\nDear {name ', 'string', 'storage.type.string.go'],
 			['return s is $"""\nDear {name string}, {_}\n""" && name ', 'in', 'keyword.operator.in.gty'],
+			['type patch struct {\n', 'name', 'variable.other.property.go'],
+			['type patch struct {\nname', '?', 'keyword.operator.try.gty'],
+			['type patch struct {\nname? ', 'string', 'storage.type.string.go'],
+			['`json:"name"`\nemail', '?', 'keyword.operator.try.gty'],
+			['`json:"name"`\nemail? ', '*', 'keyword.operator.address.go'],
+			['email? *string\n', 'tags', 'variable.other.property.go'],
+			['email? *string\ntags? map[string]', 'user', 'entity.name.type.go'],
+			['return p.name ', '??', 'keyword.operator.coalesce.gty'],
 		]) {
 			assert.strictEqual(scope(after, word), want, `${word} after ${after}`);
 		}

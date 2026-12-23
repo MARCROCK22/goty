@@ -8,9 +8,9 @@ import (
 )
 
 type Contact struct {
-	Name  string
-	Phone *string
-	Best  string // the name of a friend
+	Name   string
+	Phone? string // not everybody has one
+	Best   string // the name of a friend
 }
 
 type Book map[string]*Contact
@@ -24,7 +24,7 @@ func (b Book) Find(name string) (*Contact, error) {
 }
 
 // Phone returns the phone of somebody. The first ? is for the error, and the second one,
-// in ?., for the nil.
+// in ?., for the nil. The ?? is for both that nil and a contact without a phone.
 func (b Book) Phone(name string) (string, error) {
 	return b.Find(name)??.Phone ?? "no phone", nil
 }
@@ -42,9 +42,8 @@ func (b Book) Name(name string) string {
 }
 
 func main() {
-	phone := "555-1234"
 	book := Book{
-		"ana": {Name: "Ana", Phone: &phone, Best: "bob"},
+		"ana": {Name: "Ana", Phone: "555-1234", Best: "bob"},
 		"bob": {Name: "Bob", Best: "ana"},
 		"eva": {Name: "Eva"},
 	}

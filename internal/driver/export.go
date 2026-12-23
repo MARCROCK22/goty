@@ -23,7 +23,6 @@ import (
 
 	"github.com/MARCROCK22/goty/internal/gotyfile"
 	"github.com/MARCROCK22/goty/internal/load"
-	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	"github.com/MARCROCK22/goty/internal/syntax/scanner"
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
@@ -232,7 +231,10 @@ type exporter struct {
 	files   map[string]*translated // by .go name
 	targets []string               // the .go names of the files to export
 	known   []gobuild.Context      // see platforms
-	failed  bool                   // it has printed errors
+	// optional are the files, by .go name, that have the type of the fields that can be
+	// absent.
+	optional map[string]bool
+	failed   bool // it has printed errors
 }
 
 // open reads the .gty files of the main modules and those called fileArgs, and writes the
@@ -284,6 +286,10 @@ func (e *exporter) export(names []string) ([]*exportedFile, error) {
 				name = filepath.Join(e.workDir, name)
 			}
 			e.targets = append(e.targets, goName(filepath.Clean(name)))
+		}
+		var err error
+		if e.targets, err = e.withOptional(e.targets); err != nil {
+			return nil, err
 		}
 	} else {
 		pkgs, failed, err := listPackages(e.goBin, e.workDir, e.ov.path, e.flags.list, names, e.env, e.stderr)
@@ -351,6 +357,11 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 			return nil, errs[i]
 		}
 	}
+	var withOptional map[string]load.Error
+	var err error
+	if e.optional, withOptional, err = e.optionalFiles(typedPaths); err != nil {
+		return nil, err
+	}
 	withTypes, err := e.translateWithTypes(typedPaths)
 	if err != nil {
 		return nil, fmt.Errorf("goty cannot find the types in the packages: %w", err)
@@ -363,6 +374,9 @@ func (e *exporter) translate(paths []string) (map[string][]byte, error) {
 		r := results[i]
 		if needTypes[i] {
 			r = withTypes[path]
+			if err, ok := withOptional[path]; ok && r.Errors == nil {
+				r.Errors = []load.Error{err}
+			}
 		}
 		switch {
 		case r.CgoFails:
@@ -570,7 +584,7 @@ func (e *exporter) typer(b build, named []string) *typer {
 	}
 	return &typer{
 		goBin: e.goBin, workDir: e.workDir, inv: inv, env: env, set: e.set, stderr: e.stderr,
-		overlay: e.ov.path, files: e.files, fset: e.fset, export: true,
+		overlay: e.ov.path, files: e.files, fset: e.fset, export: true, optional: e.optional,
 	}
 }
 
@@ -647,7 +661,7 @@ const knownPlatforms = `
 // the user's as it can be. platforms are those of the method with that name.
 func (e *exporter) buildWith(path string, platforms []gobuild.Context) (build, bool) {
 	f := e.files[path]
-	usesC := bytes.Contains(f.text, []byte(`"C"`)) && slices.ContainsFunc(f.parse().AST.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == `"C"` })
+	usesC := e.usesC(path)
 	for _, tags := range subsets(constraintTags(f.text)) {
 		for i, ctxt := range platforms {
 			ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), tags...)
@@ -695,11 +709,14 @@ func constraintTags(text []byte) []string {
 	return tags
 }
 
+// maxSubsets is the number of tags for which subsets returns all of them.
+const maxSubsets = 6
+
 // subsets returns the sets with some of the tags, those with fewer ones first. If
 // there are many tags, it only returns the ones with all and one.
 func subsets(tags []string) [][]string {
 	list := [][]string{nil}
-	if len(tags) > 6 {
+	if len(tags) > maxSubsets {
 		for _, tag := range tags {
 			list = append(list, []string{tag})
 		}

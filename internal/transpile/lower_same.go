@@ -134,7 +134,7 @@ func (m *matcher) hidesInPatterns(a *matchArm, s *sameVars, v *sameVar) bool {
 	l := m.l
 	name := v.id.Name
 	obj := l.types.Info.ObjectOf(v.id)
-	inType := func(t types.Type) bool { return t != nil && hasWord(types.TypeString(t, nil), name) }
+	inType := func(t types.Type) bool { return t != nil && hasWord(types.GoTypeString(t, nil), name) }
 	hides := l.codeNeeds(name) || slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, name) }) ||
 		slices.ContainsFunc(s.vars, func(w *sameVar) bool { return inType(w.typ) })
 	for _, p := range a.Patterns {

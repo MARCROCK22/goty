@@ -104,6 +104,13 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [client](fields/client/main.gty): the structs of
   [another package](fields/client/api/api.gty), also those that only it can make.
 
+## Fields that can be absent
+
+- [patch](fields/patch/main.gty): the body of a request that changes only what it has, where a
+  null is not the same as nothing.
+- [settings](nil/settings/main.gty) and [contacts](nil/contacts/main.gty), of the section on nil,
+  have some too.
+
 ## Interfaces that a type has to implement
 
 - [cache](implements/cache/main.gty): two generic stores, one in front of the other.

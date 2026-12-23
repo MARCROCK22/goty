@@ -223,9 +223,12 @@ func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 		field := new(subject)
 		fld, index := m.field(T, fields, kv, visited)
 		if fld != nil {
-			field = m.partOf(name+"."+fld.name, fld.typ, kv.Value)
+			field = m.partOf(name+"."+fld.name, fld.ValueType(), kv.Value)
 		}
 		d := m.patternsFor([]ast.Expr{kv.Value}, []*subject{field})[0]
+		if fld != nil && fld.IsOptional() && d != nil {
+			d = &values{expr: kv.Value, kind: PresentPattern, data: []*values{d}}
+		}
 		if fld == nil || d == nil {
 			valid = false
 			continue
@@ -444,7 +447,7 @@ func (v *values) fieldTexts(full bool, name func(*TypeName) string) []string {
 	var list []string
 	for i, f := range v.typ.Underlying().(*Struct).fields {
 		switch d := v.data[i]; {
-		case d.any():
+		case d.any(), d.kind == AbsentPattern: // see values.absent
 		case d.kind == StructPattern && d.obj == nil:
 			list = append(list, d.fieldTexts(full, name)...) // they are promoted
 		default:

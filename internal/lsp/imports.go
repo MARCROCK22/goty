@@ -317,9 +317,49 @@ func (w *mapper) completionImports(item map[string]any, missing []transpile.Impo
 	return own, true
 }
 
-// documentEdits maps the edits of a document, which change the translation to
+// addsPackage reports whether item, a completion for the source, is a package that it does not import, where nothing
+// is written. gopls does not offer them there, but for it, those that the translation needs are imported.
+func addsPackage(item map[string]any) bool {
+	edits, _ := item["additionalTextEdits"].([]any)
+	if fmt.Sprint(item["kind"]) != "9" || len(edits) == 0 {
+		return false
+	}
+	edit := object(item["textEdit"])
+	r, ok := rangeIn(object(edit["range"]))
+	if !ok {
+		r, ok = rangeIn(object(edit["insert"]))
+	}
+	return ok && r.Start == r.End
+}
+
+// inAddedPackage reports whether label, that of a completion of gopls, is something in a package that the source does
+// not import, with the name of the package before: gopls offers it because the translation imports it.
+func (t *translation) inAddedPackage(label string) bool {
+	pkg, _, ok := strings.Cut(label, ".")
+	if t == nil || !ok {
+		return false
+	}
+	h := t.header()
+	return slices.ContainsFunc(h.out, func(imp transpile.Import) bool {
+		_, isThere := h.inSource(imp.Path)
+		return !isThere && cmp.Or(imp.Name, packageName(imp.Path)) == pkg
+	})
+}
+
+// documentEdits maps the edits of the document at uri, which change the translation to
 // what gopls wants.
-func (w *mapper) documentEdits(list []any, tr *translation) any {
+func (w *mapper) documentEdits(list []any, tr *translation, uri string) any {
+	if w.optionals != nil && w.toText && !w.names {
+		if o := w.optionals(pathFromURI(uri)); o != nil {
+			for _, e := range list {
+				if text, ok := object(e)["newText"].(string); ok {
+					text = o.code(text)
+					object(e)["newText"] = text
+					w.inexact = w.inexact || tr == nil && o.names(text)
+				}
+			}
+		}
+	}
 	mapped := func(list []any) []any {
 		out, _ := w.value(list, tr)
 		return out.([]any)

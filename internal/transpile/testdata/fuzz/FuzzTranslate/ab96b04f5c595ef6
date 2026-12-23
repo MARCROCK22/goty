@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package p\ntype T struct{A?int`on\"; b? *T; C? struct { D? \x89]")

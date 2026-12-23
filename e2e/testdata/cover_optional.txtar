@@ -1,0 +1,48 @@
+# The type of the fields that can be absent is not in the coverage profile.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- m.gty --
+package m
+
+type Patch struct {
+	Name?  string  `json:"name"`
+	Email? *string `json:"email"`
+}
+
+func (p Patch) To(name string) string {
+	if p is Patch{Email: email} {
+		return *email
+	}
+	p.Email = nil
+	return p.Name ?? name
+}
+
+func (p *Patch) Ask(ask func() (string, error)) (err error) {
+	p.Name, err = ask()
+	return err
+}
+-- m_test.gty --
+package m
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func Test(t *testing.T) {
+	var p Patch
+	assert json.Unmarshal([]byte(`{"name": "Ann"}`), &p) == nil && p.To("nobody") == "Ann"
+	assert json.Unmarshal([]byte(`{"name": null}`), &p) != nil
+}
+-- match/stdout --
+^ok\s+example\.com/m\s+\S+\s+coverage: .*% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:9.2,9.30 1 1
+example.com/m/m.gty:10.3,11.1 1 0
+example.com/m/m.gty:12.2,13.19 2 1
+example.com/m/m.gty:13.19,13.23 1 0
+example.com/m/m.gty:17.2,19.1 2 0

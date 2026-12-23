@@ -140,6 +140,19 @@ func TestSubsets(t *testing.T) {
 	}
 }
 
+// TestTagSets checks the sets of tags for files with constraints: if the tags are many, the ones of two files.
+func TestTagSets(t *testing.T) {
+	if got, want := fmt.Sprint(tagSets([][]string{{"b", "a", "b"}, nil, {"a"}})), "[[] [a] [b] [a b]]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	sets := tagSets([][]string{{"a", "b"}, {"c", "d"}, {"e", "f", "g"}})
+	for _, set := range []string{"[]", "[a]", "[a b c d e f g]", "[a b c d]", "[b d]", "[a c d]", "[b e g]"} {
+		if n := len(slices.DeleteFunc(slices.Clone(sets), func(s []string) bool { return fmt.Sprint(s) != set })); n != 1 {
+			t.Errorf("%s is there %d times", set, n)
+		}
+	}
+}
+
 // TestBuildWith checks in which build goty export looks for the types in a file
 // that go leaves out.
 func TestBuildWith(t *testing.T) {

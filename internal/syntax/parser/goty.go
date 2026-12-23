@@ -1969,6 +1969,54 @@ func (p *parser) parseDefault(allowed, typed bool) *ast.Default {
 	return d
 }
 
+// parseOptional parses the "?" after the name of a field that can be absent, if it is there,
+// and returns its position:
+//
+//	FieldDecl = /* those of Go */ | identifier "?" Type [ Tag ]
+func (p *parser) parseOptional() token.Pos {
+	if !p.isQuestion() {
+		return token.NoPos
+	}
+	p.goty = true
+	pos := p.pos
+	if !p.optional.IsValid() {
+		p.optional = pos
+	}
+	p.next()
+	return pos
+}
+
+// endsField reports whether the current token comes after the type of a field, and not before it.
+func (p *parser) endsField() bool {
+	return p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.STRING || p.tok == token.ASSIGN || p.isAttributes()
+}
+
+// missingOptionalType reports that a field called name with a "?" has no type.
+func (p *parser) missingOptionalType(name *ast.Ident) ast.Expr {
+	p.error(p.pos, "expected the type of "+name.Name+" after the ?: an embedded field cannot be absent")
+	return &ast.BadExpr{From: p.pos, To: p.pos}
+}
+
+// checkOptional reports a "?" that is not between the name of a field and its type: that at
+// optional, if any, for several names, or the current token.
+func (p *parser) checkOptional(names []*ast.Ident, optional token.Pos) {
+	if optional.IsValid() && len(names) > 1 {
+		p.error(optional, "a ? is for one field, which needs its own type")
+	}
+	if !p.isQuestion() {
+		return
+	}
+	switch {
+	case names == nil:
+		p.error(p.pos, "an embedded field cannot have a ?: only one with a name can be absent")
+	case optional.IsValid():
+		p.error(p.pos, "a field can only have one ?, after its name")
+	default:
+		p.error(p.pos, "the ? of a field must come after its name: "+names[0].Name+"? T")
+	}
+	p.next()
+}
+
 // parseFieldDefault parses the default value of a field with the given names:
 //
 //	FieldDecl = /* those of Go */ | identifier Type "=" Expression [ Tag ] [ Attributes ]

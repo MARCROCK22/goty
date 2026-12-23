@@ -28,7 +28,7 @@ type stdImporter struct {
 }
 
 var stdExports = sync.OnceValues(func() (map[string]string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "cmp", "context", "database/sql", "errors", "fmt", "io", "net/http", "net/url", "os", "slices", "strconv", "strings", "testing", "time")
+	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Export", "cmp", "context", "database/sql", "encoding/json", "errors", "fmt", "io", "net/http", "net/url", "os", "slices", "strconv", "strings", "testing", "time")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -70,7 +70,7 @@ func typecheck(src *transpile.Source, fset *token.FileSet) (*transpile.Types, er
 		Error:    func(err error) { errs = append(errs, err) },
 	}
 	pkg, _ := conf.Check("example.com/p", fset, []*ast.File{src.AST}, info)
-	return &transpile.Types{Pkg: pkg, Info: info}, errors.Join(errs...)
+	return &transpile.Types{Pkg: pkg, Info: info, Optional: src.AST}, errors.Join(errs...)
 }
 
 // translate translates a package of one file, with types if it needs them.

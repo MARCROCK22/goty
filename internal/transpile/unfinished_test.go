@@ -19,6 +19,7 @@ import (
 // from gopls what comes next, in the translation for the editor.
 func TestUnfinished(t *testing.T) {
 	const enums = "enum Level { Debug, Info }\n\n"
+	const patch = "type P struct {\n\tA? int\n\tB? int\n}\n\n"
 	for _, src := range []string{
 		// Enums.
 		"enum E {}",
@@ -41,6 +42,25 @@ func TestUnfinished(t *testing.T) {
 		"enum E error {\n\tA(r int) = \"a\"\n\tB( = \"b\"\n}",
 		"enum E error {\n\tA(r int) = \"a",
 		"enum E error",
+
+		// Fields that can be absent.
+		"type P struct {\n\tA?\n\tB int\n}",
+		"type P struct {\n\tA? \n}",
+		"type P struct {\n\tA? []\n\tB? int `json:\"b\"`\n}",
+		"type P struct {\n\tA? struct {\n\t\tB?\n\t}\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A =\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A = // it\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A, p.B = 1,\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A, p.B =\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A ??=\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\t_ = p.A ??\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p.A = ; p.B > 1 {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tq := P{A: p.}\n\tlast(q)\n}",
+		patch + "func f(p P) {\n\tq := P{A}\n\tlast(q)\n}",
+		patch + "func f(p P) {\n\tif p is P{A: } {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p is P{A: a, } { last(a) }\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p is P{A} {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tx := match p {\n\t\tP{A: } => 1\n\t\tP{A: a} =>\n\t\t_ => 3\n\t}\n\tlast(x)\n}",
 
 		// Statements, which go before another one.
 		"func f(n int) {\n\tx := if n > 0 { } else { 1 }\n\tlast(x)\n}",
