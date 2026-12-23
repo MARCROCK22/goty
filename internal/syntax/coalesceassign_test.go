@@ -46,7 +46,6 @@ func TestParseCoalesceAssign(t *testing.T) {
 		{src: `if a ??= b { }`, err: "2:13: expected boolean expression, found assignment"},
 		{src: `select { case a ??= <-b: }`, err: "2:26: expected ':', found '??='"},
 		{src: `_ = x => a ??= b`, err: "2:19: a statement in a lambda must be in {}"},
-		{src: `_ = match a { b => c ??= d }`, err: "2:29: a statement in an arm of match must be in {}"},
 	} {
 		src := "func() { " + tt.src + " }"
 		file := checkParse(t, src, tt.err, true)

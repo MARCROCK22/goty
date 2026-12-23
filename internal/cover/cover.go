@@ -427,6 +427,16 @@ func (f *File) Visit(node ast.Node) ast.Visitor {
 	case *ast.Arm:
 		if n.X != nil {
 			f.addCounters(n.Arrow+2, n.X.Pos(), n.X.End(), []ast.Stmt{&ast.ExprStmt{X: n.X}}, false)
+		} else if s := n.Stmt(); s != nil { // its block has no braces
+			f.addCounters(n.Arrow+2, s.Pos(), s.End(), []ast.Stmt{s}, false)
+			for _, p := range n.Patterns {
+				ast.Walk(f, p)
+			}
+			if n.Guard != nil {
+				ast.Walk(f, n.Guard)
+			}
+			ast.Walk(f, s)
+			return nil
 		}
 
 	// goty: what a "?" does with an error is a block with one statement, that

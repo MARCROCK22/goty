@@ -174,7 +174,9 @@ goty's own syntax, so far:
 	}
   ```
 
-  It can look at several values at once too, with a pattern for each one:
+  An arm can be a statement too, such as `Event.Tick => ticks++` or `_ => { return nil }`.
+
+  It can look at several values at once, with a pattern for each one:
 
   ```go
 	next := match (state, event) {

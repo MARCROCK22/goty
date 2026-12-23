@@ -1,0 +1,110 @@
+# An arm of a match can have a statement that begins with an expression without braces, as n++ or
+# x = y. The profile has it as a block. go vet, which runs before the tests, finds nothing wrong.
+goty test -v -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"errors"
+	"strconv"
+)
+
+enum Level { Info, Warn, Error(code int) }
+
+type Stats struct {
+	warnings, last int
+	names          []string
+	first          *int
+	codes          map[int]int
+}
+
+func (s *Stats) Add(l Level, out chan<- string) {
+	match l {
+		Level.Warn => s.warnings++,
+		Level.Error(code int) if code > 100 => s.last = code,
+		Level.Error(code) => s.codes[code] += 1,
+		_ => out <- "info",
+	}
+}
+
+func parse(text string) (int, error) {
+	return strconv.Atoi(text)? "parsing", nil
+}
+
+// sum stops at the first text that is not a number, but for "skip".
+func sum(texts []string) (total int, err error) {
+	for _, text := range texts {
+		match text {
+			"skip" => total--
+			"none" => err = errors.New("none")
+			_ => total += parse(text)?
+		}
+	}
+	return total, err
+}
+-- m_test.gty --
+package m
+
+import (
+	"fmt"
+	"testing"
+)
+
+func Example() {
+	out := make(chan string, 2)
+	s := Stats{codes: map[int]int{}}
+	for i, l := range []Level{Level.Warn, Level.Info, Level.Error(3), Level.Error(101), Level.Warn, Level.Error(3)} {
+		s.Add(l, out)
+		match i { 0, 1 => s.names = append(s.names, $"{l}"), 3 => s.first ??= new(i), _ => {} }
+	}
+	fmt.Println(s.warnings, s.last, s.codes, s.names, *s.first, <-out)
+
+	fmt.Println(sum([]string{"1", "2", "skip"}))
+	fmt.Println(sum([]string{"1", "none", "2"}))
+	fmt.Println(sum([]string{"1", "x", "2"}))
+
+	// In a lambda, the match is a statement if nothing takes its value.
+	n := 0
+	var count func(bool) = up => match up { true => n++, false => n-- }
+	for _, up := range []bool{true, true, false, true} {
+		count(up)
+	}
+	fmt.Println(n)
+
+	// Output:
+	// 2 101 map[3:2] [{} {}] 3 info
+	// 2 <nil>
+	// 3 none
+	// 0 parsing: strconv.Atoi: parsing "x": invalid syntax
+	// 2
+}
+
+func TestSum(t *testing.T) {
+	total, err := sum([]string{"1", "2"})
+	assert err == nil
+	assert total == 3
+}
+-- match/stdout --
+^--- PASS: TestSum 
+^--- PASS: Example 
+^coverage: 100\.0% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:18.2,18.10 1 1
+example.com/m/m.gty:19.17,19.29 1 1
+example.com/m/m.gty:20.42,20.55 1 1
+example.com/m/m.gty:21.24,21.42 1 1
+example.com/m/m.gty:22.8,22.21 1 1
+example.com/m/m.gty:27.2,27.27 1 1
+example.com/m/m.gty:27.27,27.38 1 1
+example.com/m/m.gty:32.2,32.29 1 1
+example.com/m/m.gty:33.3,33.14 1 1
+example.com/m/m.gty:34.14,34.21 1 1
+example.com/m/m.gty:35.14,35.38 1 1
+example.com/m/m.gty:36.9,36.29 1 1
+example.com/m/m.gty:36.29,36.30 1 1
+example.com/m/m.gty:39.2,39.19 1 1

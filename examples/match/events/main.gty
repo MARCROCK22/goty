@@ -21,12 +21,10 @@ type Editor struct {
 func (e *Editor) Run(events []Event) {
 	for i, event := range events {
 		match event {
-			Event.Key("backspace", _) if e.text != "" => {
-				e.text = e.text[:len(e.text)-1]
-			},
+			Event.Key("backspace", _) if e.text != "" => e.text = e.text[:len(e.text)-1],
 			Event.Key("backspace", _)                     => fmt.Println("beep"),
-			Event.Key(name string, true)                  => { e.text += name + "!" },
-			Event.Key(name string, _)                     => { e.text += name },
+			Event.Key(name string, true)                  => e.text += name + "!",
+			Event.Key(name string, _)                     => e.text += name,
 			Event.Click(x, y int) if x >= e.w || y >= e.h => fmt.Println("a click outside:", x, y),
 			Event.Click => {}, // whatever its data are
 			Event.Resize(w, h int) => {

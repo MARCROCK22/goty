@@ -480,6 +480,9 @@ func (p *printer) isOneLine(a *ast.Arm) bool {
 	if line != p.lineFor(a.Arrow) && p.hasLongComment(a.Pos(), a.Arrow) {
 		return false
 	}
+	if s := a.Stmt(); s != nil {
+		return p.lineFor(s.Pos()) == p.lineFor(a.Arrow) && p.fits(s)
+	}
 	if a.Body != nil {
 		return p.headSize(a)+len(" =>")+p.bodySize(a.Body, 100) <= 100
 	}
@@ -498,6 +501,16 @@ func (p *printer) arm(a *ast.Arm, sep whiteSpace) {
 	p.print(sep)
 	p.setPos(a.Arrow)
 	p.print(arrow{})
+	if s := a.Stmt(); s != nil {
+		p.print(blank)
+		line := p.lineFor(s.Pos())
+		isBelow := p.lineFor(a.Arrow) < line && p.linebreak(line, 0, indent, true) > 0
+		p.stmt(s, false)
+		if isBelow {
+			p.print(unindent)
+		}
+		return
+	}
 	if a.Body != nil {
 		p.funcBody(p.headSize(a)+len(" =>"), blank, a.Body)
 		return

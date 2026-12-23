@@ -391,9 +391,10 @@ func (p *parser) joinLine(begins func(*lookahead) bool) {
 
 // isStmt reports whether the line that begins at the current token is an assignment or, if arm is
 // true, an arm of a match expression. It is not true for the condition of one, whose arrow comes
-// after it. An arrow after a comma can be that of a lambda, the next argument. level is that of
-// the values of strings before the line.
+// after it, and then what the arm does. An arrow after a comma can be that of a lambda, the next
+// argument. level is that of the values of strings before the line.
 func (l *lookahead) isStmt(level int, arm bool) bool {
+	isGuard := !arm
 	for depth := 0; l.tok != token.EOF; l.next() {
 		if l.s.ValueLevel() != level { // in a value of a string
 			continue
@@ -408,7 +409,7 @@ func (l *lookahead) isStmt(level int, arm bool) bool {
 			continue
 		}
 		switch {
-		case depth < 0 || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
+		case depth < 0 || isGuard && l.isArrow() || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
 			return false
 		case l.tok == token.COMMA:
 			arm = false
@@ -933,7 +934,9 @@ func (p *parser) parseTuple() *ast.TupleExpr {
 // parseArm parses an arm of a match expression, and what separates it from the
 // next one:
 //
-//	Arm = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block )
+//	Arm = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block | Statement )
+//
+// The statement begins with an expression: n++, total += x, last = x, c <- x.
 func (p *parser) parseArm() *ast.Arm {
 	if p.trace {
 		defer un(trace(p, "Arm"))
@@ -980,7 +983,7 @@ func (p *parser) parseArm() *ast.Arm {
 	p.next()
 
 	var took bool
-	if a.X, a.Body, took = p.parseResult("an arm of match"); took {
+	if a.X, a.Body, took = p.parseResult("an arm of match", true); took {
 		return a
 	}
 	if p.tok == token.SEMICOLON || p.tok == token.COMMA {
@@ -1758,9 +1761,10 @@ func (l *lookahead) results() bool {
 }
 
 // parseResult parses what is after the arrow of what, an arm of match or a
-// lambda: an expression or a block. A statement without braces is an error. The
-// statement can take the semicolon after it, which took reports.
-func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took bool) {
+// lambda: an expression or a block. A statement without braces is an error, but for
+// one that begins with an expression, as n++, if short is true: it is in a block without
+// them. The statement can take the semicolon after it, which took reports.
+func (p *parser) parseResult(what string, short bool) (x ast.Expr, body *ast.BlockStmt, took bool) {
 	isStmt := false
 	switch p.tok {
 	case token.LBRACE:
@@ -1780,7 +1784,9 @@ func (p *parser) parseResult(what string) (x ast.Expr, body *ast.BlockStmt, took
 	}
 	x = p.parseExpr()
 	if s := p.parseRestOfStmt(x); s != nil {
-		p.error(x.Pos(), "a statement in "+what+" must be in {}")
+		if a, ok := s.(*ast.AssignStmt); !short || ok && a.Tok == token.DEFINE { // nothing would use the variable
+			p.error(x.Pos(), "a statement in "+what+" must be in {}")
+		}
 		return nil, &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{s}}, false
 	}
 	return x, nil, false
@@ -2149,7 +2155,7 @@ func (p *parser) parseLambda(params *ast.FieldList) *ast.LambdaExpr {
 		p.exprLev++
 		defer func() { p.exprLev-- }()
 	}
-	x.X, x.Body, _ = p.parseResult("a lambda")
+	x.X, x.Body, _ = p.parseResult("a lambda", false)
 	return x
 }
 

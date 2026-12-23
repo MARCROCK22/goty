@@ -2504,7 +2504,7 @@ take [a text](#texts) apart, compare [several values](#several-values) at the sa
 Operand   = /* those of Go */ | MatchExpr .
 MatchExpr = "match" ( Expression | Values ) "{" Arm { Separator Arm } [ Separator ] "}" .
 Values    = "(" Expression "," Expression { "," Expression } [ "," ] ")" .
-Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block ) .
+Arm       = Pattern { "," Pattern } [ "if" Expression ] "=>" ( Expression | Block | Statement ) .
 Pattern   = "_" | Name | "(" Name Type ")" | Variant [ "(" Data { "," Data } [ "," ] ")" ] | List | Struct | Text | Patterns | Expression .
 Patterns  = "(" Data "," Data { "," Data } [ "," ] ")" .
 Variant   = TypeName [ TypeArgs ] "." identifier .
@@ -2527,6 +2527,9 @@ Name      = identifier | "_" .
 - `goty fmt` removes the parentheses of the whole value, `match (*p) {`, and those of a whole
   guard, `_ if (n > 2) =>`, as it does with the condition of an `if`.
 - It is an operand, like an if expression. As a statement it can be alone.
+- The `Statement` of an arm is one that begins with an expression: `n++`, `total += x`, `last = x`,
+  `m[k] ??= v`, `ch <- x`. Any other one needs braces, such as `return`, `n := 1`, or `a, b = b, a`, whose
+  comma would end the arm.
 - `goty fmt` leaves a match on one line if it is on one line and its arms fit in it,
   with `,` between the arms. Otherwise each arm begins a line and ends in `,`, and the `=>` of
   consecutive lines are aligned, as the values of a composite literal.
@@ -2629,8 +2632,9 @@ Then the message has the whole value: `Option[Shape](p.OptionSome[p.Shape]{Value
   [if expression](#type-and-value), with arms in the place of branches, and with the
   values of all the `return` statements of a block as the values of its arm. An arm
   can be a call of `panic`, which has no value.
-- As a statement, an arm is an expression that can be a statement, such as a call,
-  or a block in braces, which can have any statement. `return`, `continue` and
+- As a statement, an arm is an expression that can be a statement, such as a call; a statement
+  without braces, such as `n++` or `total += x`; or a block in braces, which can have any statement.
+  `return`, `continue` and
   labels work as in a `switch`; a `break` without a label is for the statement around
   the match if it is a loop, and not for the match, which cannot have a label for one.
 
@@ -3219,7 +3223,8 @@ Besides those of Go for what is in it:
 | `match is not exhaustive: missing _, since a value of Perm can have several flags` | In an enum with `@[flag]`. |
 | `match has too many combinations of patterns to know whether it is exhaustive: add an arm for any other value, _` | |
 | `expected '=>', found ...` | |
-| `a statement in an arm of match must be in {}` | |
+| `a statement in an arm of match must be in {}` | `1 => return x`, `1 => n := 2`. Those that begin with an expression need no braces: `1 => n++`. |
+| `a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }` | `x := match n { 1 => n++, _ => 2 }` |
 | `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, or blocks that return nothing. |
 | `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
 | `missing return` | The block of an arm whose match has a value can get to its end. |

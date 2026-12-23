@@ -59,7 +59,7 @@ func Check(ctx context.Context, site *Site) ([]string, error) {
 		paths = nil
 		for _, r := range results { // in the order of paths, whichever came before
 			match r {
-				Result.Wrong(problem string) => { problems = append(problems, problem) },
+				Result.Wrong(problem string) => problems = append(problems, problem),
 				Result.Good(links []string) => {
 					for _, link := range links {
 						if !(link in seen) {

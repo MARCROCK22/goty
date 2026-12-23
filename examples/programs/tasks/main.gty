@@ -69,9 +69,8 @@ type List struct{ tasks []Task }
 
 func (l *List) Run(line string) error {
 	match parse(line)? {
-		Command.Add(title string, priority Priority) => {
-			l.tasks = append(l.tasks, Task{len(l.tasks) + 1, title, priority, State.Pending})
-		},
+		Command.Add(title string, priority Priority) =>
+			l.tasks = append(l.tasks, Task{len(l.tasks) + 1, title, priority, State.Pending}),
 		Command.Move(id int, to State) => {
 			i := slices.IndexFunc(l.tasks, (t Task) bool => t.ID == id)
 			if i < 0 {

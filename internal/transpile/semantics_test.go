@@ -106,6 +106,10 @@ func withCounters(src string, res *transpile.Result) string {
 					return true
 				}
 			}
+			if src[f.File.Offset(n.Lbrace)] != '{' { // the statement of an arm
+				add(n.Lbrace)
+				return true
+			}
 			add(n.Lbrace + 1)
 			list(n.List)
 		case *ast.IfStmt:
@@ -1414,6 +1418,18 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			b.WriteString("{\n" + strings.Join(vars, "") + g.valueBlock(func() string { return f(max(d-1, 0)) }) + "}")
 		case len(vars) == 0 && g.IntN(2) == 0:
 			fmt.Fprintf(&b, "say(%s)", g.int(d-1))
+		case g.IntN(3) == 0: // a statement without braces
+			b.WriteString(pick[string](g,
+				2, func() string { return g.lvalue(d-1) + pick[string](g, 1, "++", 1, "--") },
+				3, func() string {
+					return fmt.Sprintf("%s %s %s", g.lvalue(d-1), pick[string](g, 2, "=", 1, "+=", 1, "-=", 1, "*="), g.int(d-1))
+				},
+				1, func() string { return fmt.Sprintf("xs = append(xs, %s)", g.int(d-1)) },
+				1, func() string { return fmt.Sprintf("d = %s ?? %s", g.node(d-1), g.node(d-1)) },
+				1, func() string { return g.coalesceAssign(d - 1) },
+				1, func() string { return fmt.Sprintf("c(%d, %s) <- %s", g.call(), g.int(d-1), g.int(d-1)) },
+				g.ifTry(1), func() string { return fmt.Sprintf("%s = f1(%d, %s)?", g.lvalue(d-1), g.call(), g.int(d-1)) },
+			))
 		default:
 			b.WriteString("{\n")
 			if len(vars) > 0 {

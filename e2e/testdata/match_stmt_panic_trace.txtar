@@ -1,0 +1,30 @@
+# The trace of a panic has the line of the statement of the arm.
+goty run .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+func add(m map[string]int, n int) {
+	match n {
+		0 => n++
+		1 => m["a"] = 1
+		_ =>
+			m["b"]++
+	}
+}
+
+func main() {
+	add(nil, 0)
+	defer add(nil, 1)
+	add(nil, 2)
+}
+-- match/stderr --
+^panic: assignment to entry in nil map$
+^main\.add\(\.\.\.\)$
+^\t\$WORK/main\.gty:6$
+^\t\$WORK/main\.gty:8$
+^\t\$WORK/main\.gty:15 

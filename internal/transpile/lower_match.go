@@ -970,6 +970,9 @@ func (m *matcher) arm(a *matchArm) {
 			l.arm = a.block
 		}
 		l.comments(a.arrow+2, a.Body.Pos())
+		if s := a.Stmt(); s != nil && !l.changes[s] { // otherwise, stmt writes the mark
+			l.markAt(s.Pos())
+		}
 		if l.lacks(a.Body.Lbrace, '{') {
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
 			return
