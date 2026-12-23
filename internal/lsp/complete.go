@@ -44,6 +44,8 @@ func (p *proxy) patternCompletions(m message) []any {
 	pattern, covered := false, map[*types.Variant]bool(nil)
 	if is := isAt(src, src.File.Pos(start)); is != nil {
 		pattern = place.findIs(is, src, info, src.File.Pos(start))
+	} else if start == end && place.findBraces(src, info, at) {
+		pattern = true
 	} else if e, arm := matchAt(src.AST, at); e != nil && place.find(e, arm, src, info, start) {
 		pattern, covered = true, place.covered(e, info, src.File.Pos(start))
 	}
@@ -598,6 +600,30 @@ func (place *patternPlace) findIs(e *ast.IsExpr, src *transpile.Source, info *tr
 	case *ast.CallExpr, *ast.CompositeLit, *ast.ListPattern:
 		return place.enter(e.Pattern, src, info, at)
 	}
+	return true
+}
+
+// findBraces is find for the braces of a struct after "is" in the header of a statement, with
+// nothing in them, if at is there: without others after them, they are the block. goty fmt
+// writes a space before that one.
+func (place *patternPlace) findBraces(src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	i := src.File.Offset(at)
+	open := len(bytes.TrimRight(src.Src[:i], " \t")) - 1
+	if open < 0 || src.Src[open] != '{' || !bytes.HasPrefix(bytes.TrimLeft(src.Src[i:], " \t"), []byte("}")) {
+		return false
+	}
+	is := isAt(src, src.File.Pos(open))
+	if is == nil || is.Pattern.End() != src.File.Pos(open) {
+		return false
+	}
+	typ := info.Info.TypeOf(is.X)
+	if typ == nil {
+		return false
+	}
+	if _, ok := typ.Underlying().(*types.Struct); !ok {
+		return false
+	}
+	place.fieldsOf = typ
 	return true
 }
 

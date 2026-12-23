@@ -3277,7 +3277,7 @@ A type alone only asks: `x is int` is `x is (_ int)`, and `err is *fs.PathError`
 
 If `x` is a
 [slice, an array or a struct](#slices-arrays-and-structs), `x is ["add", name]` and
-`(x is Order{ID: 1, Items: [_, ...]})` look at its elements and its fields. If it is a string,
+`x is Order{ID: 1, Items: [_, ...]}` look at its elements and its fields. If it is a string,
 `x is $"{name}: {value}"` takes the [text](#texts) apart.
 
 ### Syntax
@@ -3312,12 +3312,13 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
 - The variant, or the type, begins on the line of `is`.
 - After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? is Option.Some(user)`.
-- In the header of an `if`, a `for` or a `switch`, a struct after `is` needs parentheses around
-  the condition, as a composite literal does in Go: `if (o is Order{Paid: true}) && n > 1 {`. A
-  slice does not, nor what is in other parentheses or brackets: `if args is ["add", name] {`,
-  `if x is Option.Some(Order{ID: id}) {`.
+- In the header of an `if`, a `for`, a `switch` or a `match`, a struct after `is` needs no
+  parentheses: `if o is Order{Paid: true} && n > 1 {`. Its braces are those of the block only if
+  nothing that goes on with the header comes after them, such as another `{`, an operator, or the
+  `;` of `for i := 0; list[i] is Order{Paid: true}; i++ {`. A composite literal that is a value,
+  as in `if o == (Order{}) {`, needs them as in Go.
 - `goty fmt` removes the parentheses of a whole condition, as in `if (x is Shape.Circle) {`, as
-  it does in Go, but for those that a struct needs.
+  it does in Go.
 
 ### Type and value
 
@@ -3474,7 +3475,6 @@ Besides those of Go for what is in it, and those of the
 | `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
 | `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |
-| `a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})` | In the header of a statement. |
 | `[...] takes any value, so there is nothing to ask` | Also `Order{}`, `Order{ID: id}` and `$"{x}"`. |
 | `$"abc" has no variables: to compare with it, use ==` | |
 | `a variant of E must come after is: to compare with nil, use ==` | |

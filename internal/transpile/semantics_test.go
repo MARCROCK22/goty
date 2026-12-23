@@ -1122,7 +1122,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		subject = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{`Ee.Mi($"a{@}", %)`, `Ee.Wr(%, Ee.Mi($"{@}", %))`, `Ee.Mi($"{_ int}", _)`}[g.IntN(3)]
 	case 9: // read through a pointer
-		parens = true
+		parens = g.IntN(2) == 0
 		if g.IntN(3) == 0 {
 			subject, pattern = "*gx", []string{"[]", "[%, ...]", "[1, %]", "[1, ..., 3]"}[g.IntN(4)]
 			break
@@ -1135,7 +1135,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		}
 		pattern = []string{"[]", "[%]", "[1, %]", "[%, ...]", "[..., %]", "[%, ..., 3]", "[_, 1, ...]", "[..., 3, _]", "[_, _]"}[g.IntN(9)]
 	case 8: // the braces could be those of the statement
-		parens = true
+		parens = g.IntN(3) == 0
 		subject = fmt.Sprintf("rc(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Rc{A: 1}", "Rc{A: %, Ok: true}", "Rc{S: Sh.Ci(%), Li: [_, ...]}", "Rc{Er: @ *E, Li: [..., %]}", "Rc{Rq: Rq{L: L.A, Li: []}}",
 			"Rc{Li: [%, %]}", "Rc{Er: Ee.Mi(@, %)}", "Rc{S: Sh.Em, A: %}", "Rc{Ok: false}", "Rc{S: Sh.Re(%, _), Er: nil}"}[g.IntN(10)]

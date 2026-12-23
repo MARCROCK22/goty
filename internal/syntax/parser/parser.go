@@ -80,6 +80,9 @@ type parser struct {
 	afterIs  bool              // goty: in a type alone after "is"
 	inField  bool              // goty: in the default value of a field
 
+	beforeSemi bool      // goty: in a header that has to have a ";" after the expression
+	headerEnd  token.Pos // goty: the end of a header that somebody is writing, without a block
+
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
 	nestLev int
@@ -1545,6 +1548,10 @@ func (p *parser) parseBlockStmt() *ast.BlockStmt {
 		defer un(trace(p, "BlockStmt"))
 	}
 
+	if p.pos == p.headerEnd { // goty: what follows is not in the block
+		p.errorExpected(p.pos, "'{'")
+		return &ast.BlockStmt{Lbrace: p.pos}
+	}
 	lbrace := p.expect(token.LBRACE)
 	list := p.parseStmtList()
 	rbrace := p.expect2(token.RBRACE)
@@ -2106,6 +2113,8 @@ const (
 	basic = iota
 	labelOk
 	rangeOk
+	forCond // goty: basic, for the condition of a for with three parts
+	forPost // goty: basic, for what comes after it
 )
 
 // parseSimpleStmt returns true as 2nd result if it parsed the assignment
@@ -2117,7 +2126,10 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 		defer un(trace(p, "SimpleStmt"))
 	}
 
+	defer func(semi bool) { p.beforeSemi = semi }(p.beforeSemi) // goty:
+	p.beforeSemi = mode == forCond                              // goty:
 	x := p.parseList(false)
+	p.beforeSemi = mode != forPost // goty: no header ends in what can follow, as an assignment
 
 	switch p.tok {
 	case
@@ -2314,7 +2326,7 @@ func (p *parser) parseIfHeader() (init ast.Stmt, cond ast.Expr) {
 		pos token.Pos
 		lit string // ";" or "\n"; valid if pos.IsValid()
 	}
-	if p.tok != token.LBRACE {
+	if p.tok != token.LBRACE && p.pos != p.headerEnd { // goty: headerEnd
 		if p.tok == token.SEMICOLON {
 			semi.pos = p.pos
 			semi.lit = p.lit
@@ -2575,16 +2587,16 @@ func (p *parser) parseForStmt() ast.Stmt {
 				s2, isRange = p.parseSimpleStmt(rangeOk)
 			}
 		}
-		if !isRange && p.tok == token.SEMICOLON {
+		if !isRange && p.tok == token.SEMICOLON && p.pos != p.headerEnd { // goty: headerEnd
 			p.next()
 			s1 = s2
 			s2 = nil
 			if p.tok != token.SEMICOLON {
-				s2, _ = p.parseSimpleStmt(basic)
+				s2, _ = p.parseSimpleStmt(forCond) // goty: basic in Go
 			}
 			p.expectSemi()
 			if p.tok != token.LBRACE {
-				s3, _ = p.parseSimpleStmt(basic)
+				s3, _ = p.parseSimpleStmt(forPost) // goty: basic in Go
 			}
 		}
 		p.exprLev = prevLev

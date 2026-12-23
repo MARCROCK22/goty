@@ -169,19 +169,47 @@ func asks(args []string, o Order, f func() []string) bool {
 		fmt.Println(name)
 	} else if f() is [x] {
 		fmt.Println(x)
-	} else if (o is Order{ID: 2, Items: [_, _]}) {
+	} else if o is Order{ID: 2, Items: [_, _]} {
 		return !(args is [..., "x"])
 	}
 	for f() is ["again", ...] {
 		fmt.Println("again")
 	}
-	if (o is Order{Err: e *NotFound}) {
+	if o is Order{Err: e *NotFound} {
 		fmt.Println(e.Name)
 	}
 	if f() is [first, ...] && first != "" || len(args) == 2 {
 		return f() is ["a", "b"]
 	}
 	return f() is ["a", ..., "b"] || o is Order{Items: [], ID: 3}
+}
+
+// headers has them in all the headers, where their braces are not those of the block.
+func headers(list []Order, o Order) (n int) {
+	for i := 0; list[i] is Order{ID: 1}; i++ {
+		n++
+	}
+	for list[n] is Order{
+		ID:       2, // the second one
+		Customer: Customer{VIP: vip},
+	} && !vip {
+		n++
+	}
+	if ok := o is Order{Customer: Customer{VIP: true}}; ok {
+		n++
+	}
+	switch o is Order{ID: 3, Items: []} {
+	case true:
+		n++
+	}
+	if o is Order{ID: 4, Extra: nil} == true && n > 1 || o is Order{ID: 5} {
+		n++
+	}
+	n += if o is Order{ID: id, Err: nil} { id } else { match o is Order{ID: 6} { true => 1, false => 2 } }
+	for ok := true; ok; ok = o is Order{ID: 7} {
+		n++
+	}
+	return n
 }
 
 // link has the only uses of an import in patterns.
