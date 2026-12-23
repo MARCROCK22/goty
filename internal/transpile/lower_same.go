@@ -83,8 +83,7 @@ func (m *matcher) sharedNames(a *matchArm) []*ast.Ident {
 // the source, as in Nope(x), with its names in it. So is that of a pattern for several values in a
 // match on one.
 func (m *matcher) namesIn(p ast.Expr) (list []*ast.Ident) {
-	_, several := p.(*ast.TupleExpr)
-	if m.l.types.Info.Patterns[p] == nil && !(several && m.tuple != nil) && !isParts(p) && !isText(p) {
+	if m.l.types.Info.Patterns[p] == nil && !isParts(p) && !isText(p) {
 		return nil
 	}
 	if id := ast.PatternName(p); id != nil {

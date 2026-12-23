@@ -455,7 +455,7 @@ func (m *matcher) hasPatterns(p ast.Expr) (has bool) {
 				}
 				from = arg.End()
 			}
-		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern:
+		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern, *ast.RestPattern:
 			has = true
 		case *ast.StringExpr:
 			has = has || isText(n)
@@ -776,6 +776,9 @@ func (m *matcher) useVariants(arms ...*matchArm) {
 // eachEnum calls f with the enum before each variant in the pattern p, and the type
 // arguments that it needs and the pattern does not have.
 func (l *lowerer) eachEnum(p ast.Expr, known *types.Pattern, f func(enum ast.Expr, args string)) {
+	if l.isExpr(p) {
+		return
+	}
 	if _, ok := p.(*ast.CallExpr); !ok {
 		for _, d := range partsOf(p) {
 			l.eachEnum(d, l.types.Info.Patterns[d], f)
@@ -837,8 +840,9 @@ func isGeneric(t types.Type) bool {
 // looks for, a type switch or assertion, or what reads a text, which the code has.
 func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
-	var visit func(p ast.Expr, as, inText bool)
-	visit = func(p ast.Expr, as, inText bool) {
+	var visit func(p ast.Expr, as, inText, inExpr bool)
+	visit = func(p ast.Expr, as, inText, inExpr bool) {
+		inExpr = inExpr || l.isExpr(p)
 		known := l.needTypes().Patterns[p]
 		as = as || known != nil && (known.Kind == types.ErrorTypePattern || known.Kind == types.TypePattern)
 		switch p := p.(type) {
@@ -851,18 +855,18 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 				list = append(list, p.Type)
 			}
 		case *ast.ParenExpr:
-			visit(p.X, as, false)
+			visit(p.X, as, false, inExpr)
 		default: // a type alone, which has all the values
-			if id, ok := p.(*ast.Ident); known != nil && known.Kind == types.AnyPattern && (!ok || id.Name != "_") {
+			if id, ok := p.(*ast.Ident); known != nil && known.Kind == types.AnyPattern && (!ok || id.Name != "_") && !inExpr {
 				list = append(list, p)
 			}
 		}
 		for _, d := range partsOf(p) {
-			visit(d, false, isText(p))
+			visit(d, false, isText(p), inExpr)
 		}
 	}
 	for _, p := range patterns {
-		visit(p, false, false)
+		visit(p, false, false, false)
 	}
 	return list
 }

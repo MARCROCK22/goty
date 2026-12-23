@@ -529,7 +529,7 @@ func TestInvalidShared(t *testing.T) {
 	for subject, arms := range map[string][]string{
 		"e": {
 			"E.B(x), E.A => x", "E.A, E.B(x) => x", "E.B(x), E.C(y, _) => x", "E.B(x), E.C(x, y) => x", "E.B(x), E.C(_, x) => x", "E.B(x), E.C(x, _) => x",
-			"E.B(x), => x", "E.B(x), E. => x", "E.B(x), E.C( => x", "E.B(x), E.C(x => x", "E.B(x), E.C(x, => x", "E.B(x), x => x", "x, E.B(x) => x", "x, y => x", "x, x => x",
+			"E.Nope([]), E.Nope([x, ...]) => x", "E.Nope([1, ...x]), E.B(x) => x", "E.B([..., x]) => x", "E.Nope(P{V: [_, ...], A: x}) => x", "E.Nope(P{V: E.B(int)}), E.A => 1", "(P{A: 1}, E.A), (P{V: E.B(_), A: 2}, (_ P)) => 1", "E.B(x), => x", "E.B(x), E. => x", "E.B(x), E.C( => x", "E.B(x), E.C(x => x", "E.B(x), E.C(x, => x", "E.B(x), x => x", "x, E.B(x) => x", "x, y => x", "x, x => x",
 			"E.B(x), E.Nope(x) => x", "Nope.B(x), E.B(x) => x", "Nope.B(x), Nope.C(x) => x", "E.B(x, x), E.C(x) => x", "E.B(x), E.C(x, _)", "E.B(x), E.C(x, _) if", "E.B(x), E.C(x, _) if x",
 			"E.B(x), E.C(x, _) if x => ", "E.B(x), E.C(x, _) if x > 1 => x", "E.B(x), E.C(x, _) if n is 1 => { x }", "E.B(x int), E.C(x string, _) => x", "E.B(x int), E.C(_ x, _) => x", "(E.B(x)), (E.C(x, _)) => x",
 			"E.B(x), E.B(1) => x", "E.B(x), E.B(x) => x", "E.B(x), _ => x", "_, E.B(x) => x", "E.B(x), nil => x", "E.C(x, x), E.B(x) => x", "E.B(x),\nE.C(x, _) => x",
@@ -565,6 +565,40 @@ func TestInvalidShared(t *testing.T) {
 				}
 				if parsed := transpile.Parse(token.NewFileSet(), "x.gty", []byte(src)); parsed.Err == nil {
 					t.Run(code, func(t *testing.T) { checkMap(t, []byte(src), res, false, false) })
+				}
+				if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
+					t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))
+				}
+			}
+		}
+	}
+}
+
+// TestInvalidNested checks the translation for the editor of each pattern in each other, where most are
+// errors: it is Go, and has nothing of the source twice.
+func TestInvalidNested(t *testing.T) {
+	const decls = "package p\n\nenum E { A, B(x int), C(x int, y string) }\n\ntype P struct {\n\tA int\n\tV any\n\tN? int\n\tQ *P\n}\n\n"
+	outer := []string{
+		"E.Nope(%s)", "E.B(%s)", "E.C(1, 2, %s)", "Nope(%s)", "P{V: %s}", "P{Nope: %s}", "P{N: %s}", "P{Q: %s}", "Nope{A: %s}", "[%s]", "[..., %s]", "(%s, y)", "(%s)", "[]int{%s}", "E.Nope(P{V: %s})", "(P{V: %s}, 1)",
+	}
+	inner := []string{
+		"x", "(x int)", "int", "*P", "1", "E.A", "E.B(x)", "E.B(int)", "E.Nope(x)", "(x, y)", "P{A: x}", "P{V: E.B(x)}", "P{Q: P{A: x}}", "P{x}", "[x, ...]", "[..., x]", "[1, ...x]", "[]", "$\"a{x}\"", "nope{A: x}", "p?.A",
+	}
+	for _, code := range []string{"match e { %s if n > 0 => { n++ }, _ => {} }", "return match v { E.A, %s => 1, _ => 0 }", "return match (e, v) { (%s, 1) => 1, %s => 2, _ => 0 }", "if v is %s { return 1 }"} {
+		for _, o := range outer {
+			for _, i := range inner {
+				code := strings.ReplaceAll(code, "%s", strings.ReplaceAll(o, "%s", i))
+				src := decls + "func f(v any, e E, p *P, n int) int {\n\t" + code + "\n\treturn 0\n}\n"
+				if transpile.Parse(token.NewFileSet(), "x.gty", []byte(src)).Err != nil {
+					continue
+				}
+				res, _, err := translate("x.gty", []byte(src), transpile.Editor)
+				if res == nil {
+					t.Errorf("%s: no translation: %v", code, err)
+					continue
+				}
+				if !t.Run(code, func(t *testing.T) { checkMap(t, []byte(src), res, false, false) }) {
+					continue
 				}
 				if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
 					t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))

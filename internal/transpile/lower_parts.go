@@ -356,8 +356,12 @@ func (m *matcher) lengthTest(t test, v code, not bool) code {
 }
 
 // partTypes calls f with the type of each pattern for a struct in p, and the type
-// arguments that it needs and the pattern does not have.
+// arguments that it needs and the pattern does not have. A pattern with an error has them in
+// its code already.
 func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)) {
+	if l.isExpr(p) {
+		return
+	}
 	if lit, ok := p.(*ast.CompositeLit); ok && isParts(p) {
 		var typ types.Type
 		if known := l.types.Info.Patterns[p]; known != nil {
@@ -370,6 +374,17 @@ func (l *lowerer) partTypes(p ast.Expr, f func(p *ast.CompositeLit, args string)
 	for _, d := range partsOf(p) {
 		l.partTypes(d, f)
 	}
+}
+
+// isExpr reports whether the code of p, a pattern with an error, is that of an expression, with
+// everything in it but the types of its variables: a variant that the enum does not have, as in
+// E.Nope(P{A: x}), or patterns for several values where there is one.
+func (l *lowerer) isExpr(p ast.Expr) bool {
+	switch p.(type) {
+	case *ast.CallExpr, *ast.TupleExpr:
+		return l.types.Info.Patterns[p] == nil
+	}
+	return false
 }
 
 // useParts writes a use of the types of the patterns for a struct in p, and in an Editor
