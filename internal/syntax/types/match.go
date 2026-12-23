@@ -290,8 +290,7 @@ func (m *matcher) cover(p ast.Expr, vals *values) {
 func (m *matcher) tuplePattern(p ast.Expr) *values {
 	check := m.check
 	t, ok := p.(*ast.TupleExpr)
-	switch {
-	case !ok:
+	if !ok {
 		if id, ok := p.(*ast.Ident); ok && id.Name == "_" {
 			return m.variable(p, id, nil, true)
 		}
@@ -300,14 +299,15 @@ func (m *matcher) tuplePattern(p ast.Expr) *values {
 		}
 		m.pattern(p, new(subject)) // for its variables
 		return nil
-	case len(t.Elts) != len(m.tuple):
+	}
+	check.recordPattern(p, &Pattern{Kind: TuplePattern}) // also with errors, as a variant
+	if len(t.Elts) != len(m.tuple) {
 		if len(m.tuple) >= 2 {
 			check.errorf(t, WrongArgCount, "%s has %d patterns, but the match has %d values", ast.Expr(t), len(t.Elts), len(m.tuple))
 		}
 		m.data(t.Elts, nil, nil)
 		return nil
 	}
-	check.recordPattern(p, &Pattern{Kind: TuplePattern}) // also with errors, as a variant
 	data := m.patternsFor(t.Elts, m.tuple)
 	if slices.Contains(data, nil) {
 		return nil

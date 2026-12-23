@@ -226,8 +226,10 @@ fields, and the completions do not offer a package that only the Go code imports
 `@[json]`.
 
 Also in the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after
-that line. And all the names of a file have their information and their definition now, and renaming one
-changes all the places where it is. It was not so with these:
+that line. One that ends in `if v is (n int) && !(1 in m`, while somebody writes it, has its information too, and so
+has one with a pattern for a variant that is not there, as `Cmd.Runn([name, ...])` or `Cmd.Runn(Args{Dir: dir})`. And all
+the names of a file have their information and their definition now, and renaming one changes all the places where it is.
+It was not so with these:
 
 - A variant where a variable has the name that Go gives it, as `LevelWarn` for `Level.Warn`:
 

@@ -394,7 +394,8 @@ func (l *lowerer) allComments(from, to token.Pos) []comment {
 // comma: those of what is before, and those of what is after. lines tells whether there
 // are line breaks. comma tells whether the comma is before from.
 func (l *lowerer) commentsIn(from, to token.Pos, comma bool) (before, after []comment, lines bool) {
-	first := 0 // the number of those before the comma
+	first := 0                    // the number of those before the comma
+	to = l.File.Pos(l.offset(to)) // that of a ")" that is not there can be after the end of the file
 	for pos := from; pos < to; {
 		text := string(l.Src[l.offset(pos):l.offset(to)])
 		n := 1
