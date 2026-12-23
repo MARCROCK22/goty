@@ -473,11 +473,16 @@ func (p *printer) headSize(a *ast.Arm) int {
 // the format joins, as in p.T[
 // int].V => 1.
 func (p *printer) isOneLine(a *ast.Arm) bool {
-	line := p.lineFor(a.Pos())
-	if p.headSize(a) > 100 || slices.ContainsFunc(patternsOf(a), func(x ast.Expr) bool { return p.lineFor(x.Pos()) != line }) {
+	if p.headSize(a) > 100 {
 		return false
 	}
-	if line != p.lineFor(a.Arrow) && p.hasLongComment(a.Pos(), a.Arrow) {
+	patterns := patternsOf(a)
+	for i, x := range patterns {
+		if i > 0 && p.lineFor(patterns[i-1].End()) < p.lineFor(x.Pos()) {
+			return false
+		}
+	}
+	if p.lineFor(a.Pos()) != p.lineFor(a.Arrow) && p.hasLongComment(a.Pos(), a.Arrow) {
 		return false
 	}
 	if s := a.Stmt(); s != nil {
