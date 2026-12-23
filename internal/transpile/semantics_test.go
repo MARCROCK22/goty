@@ -1418,7 +1418,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			b.WriteString("{\n" + strings.Join(vars, "") + g.valueBlock(func() string { return f(max(d-1, 0)) }) + "}")
 		case len(vars) == 0 && g.IntN(2) == 0:
 			fmt.Fprintf(&b, "say(%s)", g.int(d-1))
-		case g.IntN(3) == 0: // a statement without braces
+		case len(vars) > 0 && g.IntN(3) == 0: // a statement without braces, which uses them
+			fmt.Fprintf(&b, "%s %s len(fmt.Sprint(%s))", g.lvalue(d-1), pick[string](g, 1, "=", 1, "+="), strings.Join(vars, ", "))
+		case len(vars) == 0 && g.IntN(3) == 0:
 			b.WriteString(pick[string](g,
 				2, func() string { return g.lvalue(d-1) + pick[string](g, 1, "++", 1, "--") },
 				3, func() string {
