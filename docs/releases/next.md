@@ -55,6 +55,23 @@ Connect(host: "localhost", 8080)
 
 After one that is out of its place, all of them still need a name. The completions of the editor know it.
 
+## `?` after an error that is not of a call
+
+It can be in a variable or in a field, or come from a channel:
+
+```go
+n, err := r.Read(buf)
+if err == io.EOF {
+	return total, nil
+}
+err? "reading"
+
+(<-errs)? // the first one that ends
+```
+
+Its type has to be `error`. The action "Convert error check to ?" of the editor offers it for an `if err !=
+nil` that has no call before it.
+
 ## What is fixed
 
 In the editor, all the names of a file have their information and their definition now, and renaming one

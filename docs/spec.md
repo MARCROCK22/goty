@@ -346,6 +346,9 @@ at once. With a context, `f()? "context"`, it returns
 error of the call. With a function, `f()? err => &ConfigError{Path: path, Err: err}`,
 it returns what the function gives for the error.
 
+What is before the `?` can also be an error that no call returns there: one in a variable, `err?`, in a
+field, `r.err? "writing"`, or that comes from a channel, `(<-errs)?`.
+
 ### Syntax
 
 ```ebnf
@@ -353,8 +356,9 @@ PrimaryExpr = /* those of Go */ | PrimaryExpr "?" [ Context ] .
 Context     = Expression .
 ```
 
-- What is before the `?` is a function or method call, in parentheses or not. A
-  conversion is not a call, nor is a `?` without one: `err?` is an error.
+- What is before the `?` is a function or method call, in parentheses or not, or another
+  operand whose value is an error: `err?`, `errs[0]?`, `v.(error)?`. An operation needs
+  parentheses: `<-errs?` is `<-(errs?)`.
 - The context begins with a name, a literal, a [string with
   values](#strings-with-values-inside), `func`, `if`, `match` or the parameters of a
   [lambda](#lambdas), as in `f()? (err error) error => wrap(err)`, and takes all the
@@ -366,7 +370,10 @@ Context     = Expression .
   `(open()? "opening").Name()`. Other parentheses go on with the expression too, even
   around a lambda: `f()? (x)` and `f()? (e => wrap(e))` call what `f` returns.
 - After a call whose last result is not an `error`, `?.` is the operator for [values that
-  can be nil](#--and--values-that-can-be-missing).
+  can be nil](#--and--values-that-can-be-missing), and also after what is not a call:
+  `err?.Error()` calls the method if there is an error, and returns nothing from the function.
+- A `?` after another one needs parentheses, `(f()?)?`, because `??` is an operator. There is no `c ? a : b`:
+  [`if` is an expression](#if-expressions).
 - The `func` of a context is that of a function literal: a conversion to a function
   type, `f()? func() string(g)()`, is an error.
 - A line break after a `?` ends the statement, as after a `)`.
@@ -378,6 +385,8 @@ Context     = Expression .
 - The last result of the call must be of type `error`, and so must be that of the
   function, or function literal, that the `?` is in; it returns from that one. A
   type that implements `error`, such as `*MyError`, is not enough.
+- What is not a call must be of type `error` too, and `err?` has no value: it is a statement, or the
+  arm of a `match` that has none. A conversion is a value: `error(e)?`.
 - The value of `f()?` has the other results of `f`: none, one or several. It can be
   anywhere a call with those results can: alone as a statement (even if it has
   results, which nothing uses, as with `f()`), in an expression, on the right
@@ -429,6 +438,22 @@ if err != nil {
 total += tmp1 * 2
 ```
 
+The error of a variable needs no other one, unless something can change it before the function returns
+it: a variable of the package, or one that a function literal uses, if the context calls something.
+
+```go
+err?
+(<-errs)? "waiting"
+```
+```go
+if err != nil {
+	return nil, err
+}
+if err := <-errs; err != nil {
+	return nil, fmt.Errorf("waiting: %w", err)
+}
+```
+
 With a function, the `return` calls it with the error. A lambda whose body is an
 expression is not called: its expression is there, after `e := err` if its parameter
 has another name than the variable of the error and the expression uses it:
@@ -454,7 +479,7 @@ the name of something that the `return` writes, such as the type of a result.
 
 How many results the call has, and the zero values of those of the function,
 take types, so goty type-checks every package with a `?`. If the file uses the
-name `err` in the declaration in another way, the variables are called `err1`,
+name `err` in the declaration in another way, other than for a field or a method, the variables are called `err1`,
 `err2`... goty adds the import of `fmt` if it is missing. The `%` of a literal
 context are escaped.
 
@@ -464,12 +489,15 @@ Besides those of Go for the call and the context:
 
 | Error | When |
 |---|---|
-| `? must come after a function call, or before a selector` | |
+| `a ? after another one needs parentheses: (f()?)?` | |
+| `there is no operator ?: in goty: write if c { a } else { b }` | |
 | `the context of ? cannot begin with a function type` | |
 | `cannot use ? outside a function` | In the variable of a package. |
 | `cannot use ? in a function whose last result is not error` | |
 | `cannot use ? on a call whose last result is not error: ...` | |
-| `cannot use ? on a conversion: ...` | |
+| `cannot use ? on a conversion: ...` | It is not to `error`. |
+| `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | |
+| `cannot use ? on errs (variable of type chan error): for the error that comes from it, write (<-errs)?` | |
 | `cannot use ... as string value in the context of ?` | It is not a function either. |
 | `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
 | `cannot use f (value of type func(errs ...error) error) as the context of ?: its parameter, for the error, cannot be variadic` | |
@@ -477,7 +505,7 @@ Besides those of Go for the call and the context:
 | `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | |
 | `cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?` | A lambda whose types cannot be those. |
 | `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function, or the right operand of a `??`, is `nil`. |
-| `f()? (no value) used as value` | `f` returns nothing but the error. |
+| `f()? (no value) used as value` | `f` returns nothing but the error, or it is an error and not a call: `err?`. |
 | `cannot use ? here: cannot name the type of a result of the function, T: ...; declare it with another name` | The zero value needs a type with names that the file cannot write, because a local declaration hides them. |
 
 ### Coverage
@@ -506,7 +534,9 @@ another expression, the context is a lambda that gives it:
 ``data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}``, with `_` as
 the parameter if the expression does not use `err`. The code action is there only when
 the function would do the same: the other results are zero values, the expression does
-not use the other results of the call, and nothing uses `err` later.
+not use the other results of the call, and nothing uses `err` later. Otherwise only the check
+becomes a `?`, as for an error that comes from somewhere else: `data, err := os.ReadFile(path)` stays,
+and `err?` goes after it.
 
 ## `errdefer`: undo after an error
 

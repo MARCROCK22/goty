@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\nvar A = 0??0??0 % 0 != 0??0 && 0??0 % 0 , 0??0\nvar A = (0??0)%0?[0?,A](00) %A{A0000}\ntype A0[0]A\nconst A0=A0000000\nenum A{A0,A0(A0[0000]A) }")

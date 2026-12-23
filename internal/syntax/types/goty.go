@@ -428,8 +428,8 @@ func (check *Checker) kindOfBranch(v *operand) string {
 }
 
 // tryExpr type-checks a call with a "?". Its value has the results of the call
-// without the last one, the error. Before a selector, it can be instead any value
-// that can be nil: see nilSafe.
+// without the last one, the error. It can be instead a value of type error, and then
+// there is nothing left. Before a selector, it can be any value that can be nil: see nilSafe.
 func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 	if e.Chain == nil {
 		check.canReturnError(atPos(e.Question), "?")
@@ -447,10 +447,13 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		check.canReturnError(atPos(e.Question), "?")
 	}
 	if x.isValid() {
-		if calls, ok := ast.Unparen(e.X).(*ast.GoExpr); ok {
+		switch calls := ast.Unparen(e.X).(type) {
+		case *ast.GoExpr:
 			check.tryAll(x, calls)
-		} else {
+		case *ast.CallExpr, *ast.GoForExpr:
 			check.tryResults(x, kind)
+		default:
+			check.tryError(x)
 		}
 	}
 
@@ -604,9 +607,30 @@ func (check *Checker) errdefer(s *ast.DeferStmt) {
 	check.suspendedCall("errdefer", s.Call)
 }
 
+// tryError checks that x, which is not a call but has a "?", is a value of type error.
+func (check *Checker) tryError(x *operand) {
+	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
+	check.singleValue(x)
+	check.settle(x)
+	switch {
+	case !x.isValid():
+	case !isValid(x.typ()):
+		x.invalidate() // an error was reported, or will be
+	case isError(x.typ()):
+		x.mode_ = novalue
+	default:
+		if c, ok := CommonUnder(x.typ()).(*Chan); ok && isError(c.elem) {
+			check.errorf(x, InvalidCall, "cannot use ? on %s: for the error that comes from it, write (<-%s)?", x, x.expr)
+		} else {
+			check.errorf(x, InvalidCall, "cannot use ? on %s: it is not a call, and its type is not error", x)
+		}
+		x.invalidate()
+	}
+}
+
 // tryResults takes the last result, the error, out of x, the value of a call.
 func (check *Checker) tryResults(x *operand, kind exprKind) {
-	if kind == conversion {
+	if kind == conversion && !isError(x.typ()) {
 		check.errorf(x, InvalidCall, "cannot use ? on a conversion: %s", x)
 		x.invalidate()
 		return

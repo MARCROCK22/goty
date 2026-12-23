@@ -137,13 +137,67 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		l.add(l.notTry(e))
 		return
 	}
-	c := l.inHeader(e.X, l.expr(e.X))
+	x := l.errorOf(e)
+	c := l.expr(x)
+	name := ""
+	if isName(c) && token.IsIdentifier(c[0].text) { // the value of an expression of goty
+		name = c[0].text
+	} else if l.readsAgain(e) {
+		name = ast.Unparen(x).(*ast.Ident).Name
+	}
+	if name != "" {
+		l.gen("if ", e.Pos())
+		l.add(c)
+		l.gen(" != "+l.builtin("nil", e.Question)+" { ", e.X.End())
+		l.returnError(e, name)
+		l.gen(" }", e.End())
+		return
+	}
+	c = l.inHeader(x, c)
 	err := l.errorName()
 	l.gen("if "+strings.Repeat("_, ", len(results))+err+" := ", e.Pos())
 	l.add(c)
 	l.gen("; "+err+" != "+l.builtin("nil", e.Question)+" { ", e.X.End())
 	l.returnError(e, err)
 	l.gen(" }", e.End())
+}
+
+// errorOf returns what is before the "?" of e, without the parentheses that an operation needs
+// there, (<-errs)?, if there is nothing else in them.
+func (l *lowerer) errorOf(e *ast.TryExpr) ast.Expr {
+	p, ok := e.X.(*ast.ParenExpr)
+	if !ok || p.X.Pos() != p.Lparen+1 || p.X.End() != p.Rparen {
+		return e.X
+	}
+	return p.X
+}
+
+// readsAgain reports whether e is for a variable with an error that has the same one when the
+// function returns it, after its context: if it is not nil, the code returns the variable.
+func (l *lowerer) readsAgain(e *ast.TryExpr) bool {
+	if !l.isLocal(e.X) {
+		return false
+	}
+	switch x := ast.Unparen(e.Context).(type) {
+	case nil, *ast.BasicLit, *ast.Ident, *ast.FuncLit:
+		return true
+	case *ast.StringExpr:
+		if !slices.ContainsFunc(x.Values, func(v *ast.StringValue) bool {
+			_, isBasic := l.types.Info.TypeOf(v.X).(*types.Basic) // the others can have methods
+			return !isBasic || l.ordered(v.X)
+		}) {
+			return true
+		}
+	case *ast.LambdaExpr:
+		if x.X == nil {
+			return true // it gets the error as an argument
+		}
+	default:
+		if !l.ordered(e.Context) {
+			return true
+		}
+	}
+	return l.isPrivate(e.X)
 }
 
 // assignTry writes the code for s, which assigns the results of e, if the
@@ -207,8 +261,8 @@ func (l *lowerer) notTry(e *ast.TryExpr) code {
 	return l.expr(e.X)
 }
 
-// mentionsErr reports whether the name err is in n, other than as a parameter of a
-// lambda in the context of a "?", and its uses. Inside the lambda, the parameter hides
+// mentionsErr reports whether the name err is in n, other than as that of a field or a method,
+// or as a parameter of a lambda in the context of a "?", and its uses. Inside the lambda, the parameter hides
 // the variable of the error, and the calls with a "?" in a context have other names
 // for theirs: see returnError. So the variable can be err, and the lambda can use it
 // for its parameter, as in the code that people write.
@@ -236,10 +290,21 @@ func (l *lowerer) mentionsErr(n ast.Node) bool {
 	found := false
 	ast.Inspect(n, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
-		found = found || ok && id.Name == "err" && (l.types == nil || !params[l.types.Info.ObjectOf(id)])
+		found = found || ok && id.Name == "err" && (l.types == nil || !isMember(l.types.Info.ObjectOf(id)) && !params[l.types.Info.ObjectOf(id)])
 		return !found
 	})
 	return found
+}
+
+// isMember reports whether obj is a field or a method, whose name comes after a value.
+func isMember(obj types.Object) bool {
+	switch obj := obj.(type) {
+	case *types.Var:
+		return obj.IsField()
+	case *types.Func:
+		return obj.Signature().Recv() != nil
+	}
+	return false
 }
 
 // errorName returns the name for a variable that holds an error. It is always

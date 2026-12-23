@@ -42,9 +42,8 @@ func c(x *T) {
 -- want/stderr --
 # example.com/m
 ./bad.gty:4:8: syntax error: ?. must come before a name, not before a type assertion
-./bad.gty:8:8: syntax error: ? must come after a function call, or before a selector
 ./bad.gty:13:1: syntax error: expected operand, found '}'
-./bad.gty:16:9: syntax error: ? must come after a function call, or before a selector
+./bad.gty:16:9: syntax error: there is no operator ?: in goty: write if c { a } else { b }
 ./bad.gty:22:2: syntax error: expected selector or type assertion, found 'if'
 ./bad.gty:25:10: syntax error: expected selector or type assertion, found '['
 ./bad.gty:28:31: syntax error: expected operand, found '}'

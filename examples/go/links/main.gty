@@ -52,9 +52,7 @@ func Check(ctx context.Context, site *Site) ([]string, error) {
 			if err is SiteError { // the others go on
 				return Result.Wrong(err.Error())
 			}
-			if err != nil { // and with this one, no other begins
-				return err
-			}
+			err? // and with this one, no other begins
 			return Result.Good(links)
 		}? $"after {len(seen)} pages"
 

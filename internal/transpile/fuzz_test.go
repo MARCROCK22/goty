@@ -95,6 +95,8 @@ func addSeeds(f *testing.F) {
 		"package p\nfunc f() (T[int], error) { defer f()?; f()? if true { \"a\" } else { g()? }; f()?.a[f()?]()?; x? ; g(f()?...)?; return }\nfunc g() (string, int, error)\n",
 		"package p\nfunc f(c chan int) error { select { case x := <-g()?: case g()? <- 1: }; L: x, y := g()? 1; goto L; _ = func() { f()? }; return nil }\nfunc g() (chan int, error)\n",
 		"package p\nfunc f(c chan int, b bool) { L: switch x := <-c; (if b { x } else { 2 }) { case if b { 1 } else { 2 }: break L; default: select { case c <- if b { 1 } else { 2 }: } } }\n",
+		"package p\nfunc f(e error, c chan error, m map[int]error, s *struct { e error }) (n int, _ error) { e?; e? \"a\"; (<-c)? e => e; m[1]? $\"{n}\"; s.e?; s?.e?; (e ?? m[2])?; defer func() { e = nil }(); e? f(e); if e?; n > 0 { return n, e? }; x := e?; n?; <-c?; x?[1]; (f()?)?; return }\n",
+		"package p\nvar x = f[0?, A](1)\nfunc f[T, U any](n int) int { f[if true { 1 } else { 2 }, [x ?? 1]int](n)?; return f[int, T in []int{1}](n) }\n",
 		"package p\nfunc f() (int, int, error) { f()?(); x := f()? + 1; f()?.x, y = (f()?), []int{f()?}; g(f()?, 1); return (f()?), nil }\n",
 		"package p\nfunc f(w func(error) error, c bool) (int, error) { g()? err => err; g()? w; g()? (e error) error => { return e }; x := g()? if c { w } else { _ => nil }; g()? (e) => h(e)? err => err; return x, nil }\nfunc g() (int, error)\nfunc h(error) (error, error)\n",
 		"package p\nfunc f() error { g()? (; g()? (x int) =>; g()? err => ; g()? () => nil; g()? (a, b) => a; g()? nil; return g()? err\n => err }\nfunc g() error\n",

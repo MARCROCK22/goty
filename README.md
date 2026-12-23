@@ -48,7 +48,8 @@ goty's own syntax, so far:
 - **`?` to return errors**: `data := os.ReadFile(path)?` returns the error from
   the function, if there is one, `parse(data)? "parsing " + path` puts a
   context before it, and `check(cfg)? err => &ConfigError{path, err}` returns the error
-  that a function gives for it.
+  that a function gives for it. It can come after an error in a variable or from a channel
+  too: `err?`, `(<-errs)? "waiting"`.
 
 - **`errdefer`**, a `defer` that only happens if the function returns an error:
 

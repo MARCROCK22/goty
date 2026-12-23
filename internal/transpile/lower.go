@@ -107,11 +107,12 @@ type lowerer struct {
 	defaults  defaults
 	// implementing are the types and enums with the attribute implements in a declaration.
 	implementing map[ast.Decl][]implementing
-	ins          [][]ast.Node      // the nodes around the conditions with "in", and them
-	named        [][]ast.Node      // the nodes around the calls that have their arguments in another order, and them
-	bare         map[ast.Expr]bool // those that get their type from where they are
-	inParens     map[ast.Expr]bool // the literals in the header of a statement without parentheses, which Go needs, or their addresses
-	hiding       []string          // the names of the variables that the statement being written declares
+	ins          [][]ast.Node           // the nodes around the conditions with "in", and them
+	named        [][]ast.Node           // the nodes around the calls that have their arguments in another order, and them
+	suspended    map[*ast.CallExpr]bool // those of them that are of a defer or go statement
+	bare         map[ast.Expr]bool      // those that get their type from where they are
+	inParens     map[ast.Expr]bool      // the literals in the header of a statement without parentheses, which Go needs, or their addresses
+	hiding       []string               // the names of the variables that the statement being written declares
 	imports      []addedImport
 	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages     map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
@@ -201,6 +202,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		blocks:    make(map[*ast.BlockStmt]bool),
 		unlabeled: make(map[string]bool),
 		usePlaces: make(map[*ast.UseStmt]usePlace),
+		suspended: make(map[*ast.CallExpr]bool),
 		bare:      make(map[ast.Expr]bool),
 		inParens:  make(map[ast.Expr]bool),
 		isOperand: make(map[*ast.BasicLit]bool),
@@ -872,6 +874,10 @@ func (l *lowerer) markAs(stack []ast.Node, hoists bool) {
 			}
 		case *ast.TypeAssertExpr:
 			if child == n.Type {
+				inType()
+			}
+		case *ast.IndexListExpr: // several between brackets are types
+			if child != n.X {
 				inType()
 			}
 		case *ast.ValueSpec:

@@ -77,14 +77,11 @@ func TestParseNil(t *testing.T) {
 		{src: `"??" + '?'`, want: `"??" + '?'`},
 
 		// Line 1 is before the expression.
-		{src: `x??.a`, err: "2:2: ? must come after a function call, or before a selector"},
-		{src: `x?.5`, err: "2:2: ? must come after a function call, or before a selector"},
-		{src: `x?[1]`, err: "2:2: ? must come after a function call, or before a selector"},
-		{src: `x?(1)`, err: "2:2: ? must come after a function call, or before a selector"},
+		{src: `x??.a`, want: `TRY(TRY(x)).a`, chains: []string{`x??.a`, ``}},
 		{src: `x?.(T)`, err: "2:2: ?. must come before a name, not before a type assertion"},
 		{src: `func() { switch x?.(type) { } }`, err: "2:18: ?. must come before a name, not before a type assertion"},
 		{src: `x?.`, err: "2:5: expected selector or type assertion, found 'EOF'"},
-		{src: "x?\n.a", err: "2:2: ? must come after a function call, or before a selector"},
+		{src: "x?\n.a", err: "3:1: expected declaration, found '.'"},
 		{src: `?? a`, err: "2:1: expected operand, found '??'"},
 		{src: `a ??`, err: "2:6: expected operand, found 'EOF'"},
 		{src: "a\n?? b", err: "3:1: expected declaration, found '??'"},

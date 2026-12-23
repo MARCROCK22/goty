@@ -391,9 +391,10 @@ func (p *parser) joinLine(begins func(*lookahead) bool) {
 
 // isStmt reports whether the line that begins at the current token is an assignment or, if arm is
 // true, an arm of a match expression. It is not true for the condition of one, whose arrow comes
-// after it. An arrow after a comma can be that of a lambda, the next argument. level is that of
-// the values of strings before the line.
+// after it, and then what the arm does. An arrow after a comma can be that of a lambda, the next
+// argument. level is that of the values of strings before the line.
 func (l *lookahead) isStmt(level int, arm bool) bool {
+	isGuard := !arm
 	for depth := 0; l.tok != token.EOF; l.next() {
 		if l.s.ValueLevel() != level { // in a value of a string
 			continue
@@ -408,7 +409,7 @@ func (l *lookahead) isStmt(level int, arm bool) bool {
 			continue
 		}
 		switch {
-		case depth < 0 || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
+		case depth < 0 || isGuard && l.isArrow() || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
 			return false
 		case l.tok == token.COMMA:
 			arm = false
@@ -571,11 +572,11 @@ func (p *parser) checkAssertion(t *ast.TryExpr) {
 	}
 }
 
-// parseTry parses what follows x, a call:
+// parseTry parses what follows x, a call or a value that is an error:
 //
 //	"?" [ Expression ]
 //
-// Before a selector, x can be any operand.
+// Before a selector, x can be any operand. The type checker tells them apart.
 //
 // The expression is the context. It begins with a name, a literal, "func", "if",
 // "match" or the parameters of a lambda, so that anything else after the "?" goes on
@@ -592,18 +593,22 @@ func (p *parser) parseTry(x ast.Expr) *ast.TryExpr {
 
 	t := &ast.TryExpr{X: x, Question: p.pos}
 	p.next()
+	if _, isTry := x.(*ast.TryExpr); isTry && p.tok != token.PERIOD { // ?? is another thing
+		p.error(t.Question, "a ? after another one needs parentheses: (f()?)?")
+	}
+	isCall := false
 	switch ast.Unparen(x).(type) {
 	case *ast.CallExpr, *ast.GoExpr, *ast.GoForExpr, *ast.BadExpr:
-	default:
-		if p.tok != token.PERIOD {
-			p.error(t.Question, "? must come after a function call, or before a selector")
-		}
+		isCall = true
 	}
 	if p.tok.IsLiteral() || p.tok == token.FUNC || p.tok == token.GO || p.tok == token.IF || p.isString() || p.isKeyword("match") ||
 		p.tok == token.LPAREN && p.startsLambda() {
 		t.Context = p.parseExpr()
 		if beginsWithFuncType(t.Context) {
 			p.error(t.Context.Pos(), "the context of ? cannot begin with a function type")
+		}
+		if p.tok == token.COLON && !isCall { // a case can have a call before the ":", but an error with a "?" has no value
+			p.error(t.Question, "there is no operator ?: in goty: write if c { a } else { b }")
 		}
 	}
 	return t

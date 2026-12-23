@@ -1,4 +1,4 @@
-# A "?" goes after a call.
+# A "?" has a place.
 goty build .
 exit 1
 -- go.mod --
@@ -9,9 +9,9 @@ go 1.27
 package bad
 
 func f(x error) error {
-	x?
+	x? ?
 	return nil
 }
 -- want/stderr --
 # example.com/m
-./bad.gty:4:3: syntax error: ? must come after a function call, or before a selector
+./bad.gty:4:5: syntax error: a ? after another one needs parentheses: (f()?)?

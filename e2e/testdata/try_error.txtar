@@ -1,0 +1,110 @@
+# A "?" after a value that is an error returns it from the function, if it is not nil. The
+# variable is read before the context, and a step of the profile says that it was there.
+goty test -v -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Writer struct {
+	Text string
+	err  error
+}
+
+func (w *Writer) Add(s string) {
+	if s == "" {
+		w.err = errors.New("empty")
+	}
+	w.Text += s
+}
+
+func Join(list ...string) (string, error) {
+	var w Writer
+	for _, s := range list {
+		w.Add(s)
+	}
+	w.err?
+	return w.Text, nil
+}
+
+func Wait(c chan error, n int) error {
+	for i := range n {
+		(<-c)? $"{i} of {n}"
+	}
+	return nil
+}
+
+func Late(fail bool) (n int, err error) {
+	defer func() { n++ }()
+	if fail {
+		err = errors.New("first")
+	}
+	err? func() string { err = errors.New("second"); return "late" }()
+	return 5, nil
+}
+
+func Wrapped(err error) error {
+	err? e => fmt.Errorf("wrapped: %w", e)
+	return errors.New("nothing to wrap")
+}
+-- m_test.gty --
+package m
+
+import (
+	"fmt"
+	"testing"
+)
+
+func Test(t *testing.T) {
+	fmt.Println(Join("a", "b"))
+	fmt.Println(Join("a", ""))
+	c := make(chan error, 3)
+	c <- nil
+	c <- fmt.Errorf("broken")
+	fmt.Println(Wait(c, 2))
+	fmt.Println(Late(false))
+	fmt.Println(Late(true))
+	fmt.Println(Wrapped(nil))
+	fmt.Println(Wrapped(fmt.Errorf("x")))
+}
+-- match/stdout --
+^ab <nil>$
+^ empty$
+^1 of 2: broken$
+^6 <nil>$
+^1 late: first$
+^nothing to wrap$
+^wrapped: x$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:14.2,14.13 1 1
+example.com/m/m.gty:15.3,16.1 1 1
+example.com/m/m.gty:17.2,17.13 1 1
+example.com/m/m.gty:21.2,22.25 2 1
+example.com/m/m.gty:23.3,24.1 1 1
+example.com/m/m.gty:25.2,25.7 1 1
+example.com/m/m.gty:25.7,25.8 1 1
+example.com/m/m.gty:26.2,26.20 1 1
+example.com/m/m.gty:30.2,30.19 1 1
+example.com/m/m.gty:31.3,31.8 1 1
+example.com/m/m.gty:31.8,31.23 1 1
+example.com/m/m.gty:33.2,33.12 1 0
+example.com/m/m.gty:37.2,37.15 1 1
+example.com/m/m.gty:37.17,37.22 1 1
+example.com/m/m.gty:38.2,38.10 1 1
+example.com/m/m.gty:39.3,40.1 1 1
+example.com/m/m.gty:41.2,41.5 1 1
+example.com/m/m.gty:41.5,41.21 1 1
+example.com/m/m.gty:41.23,41.66 2 1
+example.com/m/m.gty:42.2,42.15 1 1
+example.com/m/m.gty:46.2,46.5 1 1
+example.com/m/m.gty:46.5,46.11 1 1
+example.com/m/m.gty:46.12,46.40 1 1
+example.com/m/m.gty:47.2,47.38 1 1

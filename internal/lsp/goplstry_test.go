@@ -125,9 +125,9 @@ func bad2(path string) error {
 		t.Errorf("completion of an argument: %q", items)
 	}
 	s.wait("lib.gty", "lib.gty:10:da: undefined: da")
-	s.edit("lib.gty", "check(da)?\n", "x := Load(data)\n\tx?\n")
-	s.wait("lib.gty", "lib.gty:11:: ? must come after a function call, or before a selector")
-	s.edit("lib.gty", "x := Load(data)\n\tx?\n", "x := Load(data)?\n\tx.Name = \"\"\n")
+	s.edit("lib.gty", "check(da)?\n", "x := len(data)\n\tx?\n")
+	s.wait("lib.gty", "lib.gty:11:x: cannot use ? on x (variable of type int): it is not a call, and its type is not error")
+	s.edit("lib.gty", "x := len(data)\n\tx?\n", "x := Load(data)?\n\tx.Name = \"\"\n")
 	s.wait("lib.gty")
 	s.waitHover("lib.gty", "x| := Load", "var x *Conf")
 

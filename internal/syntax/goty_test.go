@@ -122,14 +122,25 @@ func TestParseTry(t *testing.T) {
 		{src: `f()? a.wrap`, want: `TRY(f(), a.wrap)`},
 		{src: `f()?(x) + 1`, want: `TRY(f())(x) + 1`},
 
+		// A value that is an error. The type checker looks at its type.
+		{src: `x?`, want: `TRY(x)`},
+		{src: `x.y? "a"`, want: `TRY(x.y, "a")`},
+		{src: `m[k]? e => e`, want: `TRY(m[k], e => e)`},
+		{src: `(<-c)?`, want: `TRY((<-c))`},
+		{src: `<-c?`, want: `<-TRY(c)`},
+		{src: `x.(error)? "a" + b`, want: `TRY(x.(error), "a"+b)`},
+		{src: `(a ?? b)?`, want: `TRY((OR(a, b)))`},
+		{src: `func() { x?; if x? { }; x? "a" }`, want: `func() { TRY(x) if TRY(x) { } TRY(x, "a") }`},
+		{src: `(f()?)?`, want: `TRY((TRY(f())))`},
+		{src: `x?[1]`, want: `TRY(x)[1]`},
+		{src: `x?(1)`, want: `TRY(x)(1)`},
+
 		// Line 1 is before the expression.
-		{src: `x?`, err: "2:2: ? must come after a function call"},
-		{src: `x.y? "a"`, err: "2:4: ? must come after a function call"},
 		{src: `f()??`, err: "2:7: expected operand, found 'EOF'"},
-		{src: `m[k]?`, err: "2:5: ? must come after a function call"},
-		{src: `(<-c)?`, err: "2:6: ? must come after a function call"},
 		{src: `?`, err: "2:1: expected operand, found '?'"},
-		{src: `c ? 1 : 2`, err: "2:3: ? must come after a function call"},
+		{src: `c ? 1 : 2`, err: "2:3: there is no operator ?: in goty: write if c { a } else { b }"},
+		{src: `(a > b) ? a : b`, err: "2:9: there is no operator ?: in goty: write if c { a } else { b }"},
+		{src: `f()? ?`, err: "2:6: a ? after another one needs parentheses: (f()?)?"},
 		{src: `f() ? 1 : 2`, err: "2:9: expected ';', found ':'"},
 		{src: `f()? func() A()`, err: "2:6: the context of ? cannot begin with a function type"},
 		{src: `f()? func() string(g)() + "a"`, err: "2:6: the context of ? cannot begin with a function type"},
@@ -643,6 +654,10 @@ func TestFormatTry(t *testing.T) {
 		{"x := T{\n\ta:   f()?,\n\tbcd: f()? \"a\", // why\n\te:   1,        // one\n}", ""},
 		{"x := f()?   err=>wrap( err )", "x := f()? err => wrap(err)"},
 		{"x := f()? (err error) error => err", ""},
+		{"err  ?", "err?"},
+		{"( <-c ) ?\"a\"", "(<-c)? \"a\""},
+		{"m[ k ]?  err=>wrap( err )", "m[k]? err => wrap(err)"},
+		{"if c {\n\ts.err?   // why\n\terr? \"a\" // because\n}", ""},
 		{"f()? err => {\nlog(err); return err }", "f()? err => {\n\tlog(err)\n\treturn err\n}"},
 	} {
 		checkFormatted(t, tt.src, tt.want)
