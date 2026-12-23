@@ -412,6 +412,9 @@ func (x *operand) assignableTo(check *Checker, T Type, cause *string) (bool, Cod
 
 	// optimization: if we don't have type parameters, we're done
 	if Vp == nil && Tp == nil {
+		if check != nil && cause != nil && *cause == "" { // goty:
+			*cause = check.otherOptional(V, T)
+		}
 		return false, IncompatibleAssign
 	}
 

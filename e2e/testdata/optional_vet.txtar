@@ -1,0 +1,49 @@
+# What vet says about the values of fields that can be absent is where they are in the source, and it says nothing
+# about the code that goty adds.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- bad/bad.gty --
+package bad
+
+import "fmt"
+
+type Patch struct {
+	Name?  string `json:"name"`
+	Other? string `json:"other"`
+}
+
+func Set(p *Patch) {
+	p.Name = fmt.Sprintf("%d", "a")
+	*p = Patch{Name: "a", Other: fmt.Sprintf("%d", "b")}
+	fmt.Printf("%d\n", p.Name ?? "c")
+}
+-- good/good.gty --
+package good
+
+import (
+	"encoding/json"
+	"sync"
+)
+
+type Patch struct {
+	Name?  string `json:"name"`
+	Email? *string
+	mu     sync.Mutex
+	small? []int
+}
+
+func (p *Patch) Read(data []byte) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	json.Unmarshal(data, p)?
+	if *p is Patch{small: [first, ...]} { println(first) }
+	return p.Name ?? "nobody", nil
+}
+-- want/stderr --
+bad/bad.gty:11:24: fmt.Sprintf format %d has arg "a" of wrong type string
+bad/bad.gty:12:44: fmt.Sprintf format %d has arg "b" of wrong type string
+bad/bad.gty:13:14: fmt.Printf format %d has arg tmp1 of wrong type string

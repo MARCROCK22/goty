@@ -1,0 +1,112 @@
+package p
+
+import (
+	"io"
+	"io/fs"
+)
+
+type Patch struct {
+	Name? string
+	Age?  int "json:\"age\" form:\"a\""
+}
+
+type Outer struct {
+	*Patch
+	In? Patch
+}
+
+type Box[T any] struct{ V? T }
+
+func box[T any](v T) Box[T] { return Box[T]{V: v} }
+
+func list[T any](v ...T) []T { return v }
+
+// hidden has a type without a name where it gives a value.
+func hidden() bool {
+	type local struct{ n int }
+	b, v := box(local{1}), local{2}
+	{
+		type local string
+		b.V = v
+		b.V ??= v
+		if b.V = v; b is Box{V: x} && x == v {
+			return true
+		}
+		for _, b.V = range list(v) {
+		}
+	}
+	return false
+}
+
+// taken has other things with the names that the translation uses.
+func taken[Field any](v Field) (n int) {
+	type T struct{ A? Field; b? int"x:\"y\"" }
+	true, int := T{A: v}, 1
+	true.A, true.b = v, int
+	if true is T{A: _, b: b} {
+		return b
+	}
+	return true.b ?? int
+}
+
+func headers(o *Outer, next func() (int, error), c chan int) (err error) {
+	if o.Age = 1; o is Outer{In: Patch{Age: 1}} {
+		return nil
+	}
+	if o.Age, err = next(); err != nil {
+		return err
+	}
+	switch o.In = (Patch{Age: 2}); {
+	}
+	for o.Name = "a"; o is Outer{In: Patch{Name: "a"}}; o.Name = "b" {
+	}
+	for o.Patch.Name, o.Age = "a", 1; ; o.Name, o.Age = "b", 2 {
+		break
+	}
+	select {
+	case o.Age = <-c:
+		println("received")
+	case o.Patch.Age = <-c:
+	default:
+	}
+	var ok bool
+	select {
+	case o.Age, ok = <-c:
+		println(ok)
+	}
+	defer func() { o.Name = "end" }()
+	return nil
+}
+
+enum Shape { Circle(r int); Empty }
+
+type Asked struct {
+	Shape? Shape
+	Any?   any
+	Err?   error
+}
+
+func asked(a Asked) int {
+	if a is Asked{Shape: Shape.Empty} || a is Asked{Any: string} {
+		return 1
+	}
+	if a is Asked{Err: e *fs.PathError} && e.Op == "open" {
+		return 2
+	}
+	return match a {
+		Asked{Shape: Shape.Circle(r)}     => r,
+		Asked{Any: n int}                 => n,
+		Asked{Any: Patch{Age: age}}       => age,
+		Asked{Err: io.EOF, Shape: nil}    => 3,
+		_                                 => 4,
+	}
+}
+
+func order(list []Patch, at func(int) int, two func() (string, int)) {
+	list[at(1)].Name, list[at(2)].Age = two()
+	list[at(1)].Name, list[at(2)].Age = "a", at(3)
+	list[at(1)].Age = if at(2) > 1 { at(3) } else { 4 }
+	list[at(1)].Age ??= at(2)
+	i := 0
+	i, list[i].Age = 1, 2
+}

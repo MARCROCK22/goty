@@ -112,6 +112,8 @@ func (p *proxy) coalesceHover(m message) any {
 		left = value
 	} else if index, ok := x.(*ast.IndexExpr); ok && info.Info.TypeOf(index.X) != nil && types.IsMap(info.Info.TypeOf(index.X)) {
 		reasons = append(reasons, "the map does not have the key")
+	} else if isOptional(x, info) {
+		reasons = append(reasons, "the field is absent")
 	}
 	if assign != nil && reasons == nil && !types.HasNil(left) {
 		return nil // an error

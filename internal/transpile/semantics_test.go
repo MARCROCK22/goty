@@ -65,9 +65,11 @@ func TestSemantics(t *testing.T) {
 				}
 				write(name+"/p.go", string(res.Go))
 				write(name+"/catch.go", semanticsCatch)
+				write(name+"/fields.go", semanticsFields)
 				if mode != transpile.Plain {
 					write("covered"+name+"/p.go", withCounters(src, res))
 					write("covered"+name+"/catch.go", semanticsCatch)
+					write("covered"+name+"/fields.go", semanticsFields)
 					write("covered"+name+"/count.go", semanticsCount)
 				}
 			}
@@ -543,9 +545,9 @@ func ee(id, v int) Ee {
 
 // an is a call that leaves a trace, and returns a value of one of several types.
 func an(id, v int) any {
-	return match t(id, v) & 15 {
+	return match t(id, v) % 18 {
 		0 => nil, 1 => v, 2 => "s", 3 => &E{id}, 4 => Ve{v}, 5 => L(v & 3), 6 => v & 1 == 0, 7 => Sh.Ci(v), 8 => rc(id, v), 9 => nd(id, v), 10 => tx(id, v),
-		11 => Op.So(v & 3), 12 => Ve{v & 3}, 13 => rc(id, v >> 1), 14 => tn(id, v), _ => sh(id, v),
+		11 => Op.So(v & 3), 12 => Ve{v & 3}, 13 => rc(id, v >> 1), 14 => tn(id, v), 15 => pa(id, v), 16 => *pa(id, v), _ => sh(id, v),
 	}
 }
 
@@ -766,6 +768,54 @@ func both(id, v int) (int, bool, error) { return v, v & 1 == 0, f0(id, v) }
 
 func optErr(id, v int) (*int, error) { return opt(id + 1, v), f0(id, v) }
 
+// Pa and Pq have fields that can be absent. The method String of Pa is in Go: see semanticsFields.
+type Pa struct {
+	A? int
+	P? *Nd
+	Q? Pq
+	X  int
+	S? Sh
+	V? any
+	R? error
+}
+
+type Pq struct {
+	B? int
+	L? []int
+}
+
+func (z *Pa) copy() *Pa { w := *z; return &w }
+
+// pa and pz are calls that leave a trace, and pz returns a nil sometimes.
+func pa(id, v int) *Pa {
+	n := t(id, v) + id
+	z := &Pa{X: n & 3}
+	if n & 4 == 0 {
+		z.A = v & 3
+	}
+	if n & 8 == 0 {
+		z.P = if n & 1 == 0 { nil } else { &Nd{v: v, w: id} }
+	}
+	match n >> 4 & 3 {
+		0 => z.Q = Pq{B: n & 1},
+		1 => z.Q = Pq{L: if n & 1 == 0 { nil } else { []int{v, 1} }},
+		2 => z.Q = Pq{v & 1, []int{}},
+		_ => {}
+	}
+	if n & 1 == 0 {
+		z.S = match n >> 1 & 3 { 0 => Sh.Ci(v & 3), 1 => Sh.Re(1, v), 2 => Sh.Em, _ => nil }
+	}
+	if n & 2 == 0 {
+		z.V = match n >> 2 & 7 { 0 => v & 3, 1 => "a1", 2 => Sh.Ci(v & 3), 3 => &Nd{v: v}, 4 => Ve{v & 3}, 5 => "1", 6 => nil, _ => Ee.Mi("a", 1) }
+	}
+	if n & 3 != 0 {
+		z.R = match n >> 2 & 7 { 0 => nil, 1 => ErA, 2 => fmt.Errorf("w: %w", &E{v & 3}), 3 => Ve{v & 3}, 4 => Ee.Mi("a", v & 3), 5 => Ee.Wr(v & 3, ErB), 6 => &E{id}, _ => Ee.Cl }
+	}
+	return z
+}
+
+func pz(id, v int) *Pa { return if v & 3 == 0 { nil } else { pa(id, v) } }
+
 `
 
 // semanticsCount has the counters, for the translations with them.
@@ -793,6 +843,19 @@ func init() {
 		do()
 		Counts = before
 	}
+}
+`
+
+// semanticsFields says what the fields that can be absent have, in Go.
+const semanticsFields = `package p
+
+import "fmt"
+
+func (z *Pa) String() string {
+	if z == nil {
+		return "no Pa"
+	}
+	return fmt.Sprint("Pa{", z.A, z.P.Set, z.P.Value, z.Q, z.X, z.S, z.V, z.R, "}")
 }
 `
 
@@ -1054,12 +1117,12 @@ func (g *generator) program(n int) string {
 		g.try = true
 		results := []string{"int, error", "res int, err error", "_ int, err error", "res int, _ error"}[g.IntN(4)]
 		fmt.Fprintf(&b, "func F%d(n int, p bool, tt *Test) (%s) {\n", i, results)
-		b.WriteString("\tx, y, q, xs, m, s, d := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n)\n")
+		b.WriteString("\tx, y, q, xs, m, s, d, z := 1, 2, !p, []int{1, 2, 3, 4}, map[int]int{1: 2}, S{f: 1}, nd(0, n), pa(0, n)\n")
 		if i%3 == 0 {
 			b.WriteString("\tLim, Lb := q, y\n\t_, _ = Lim, Lb\n")
 		}
 		g.block(&b, 1+g.IntN(6), "\t")
-		b.WriteString("\tsay(x, y, q, xs, m, s, d)\n")
+		b.WriteString("\tsay(x, y, q, xs, m, s, d, z)\n")
 		fmt.Fprintf(&b, "\treturn %s, %s\n}\n\n", g.int(3), g.error(2))
 	}
 	return b.String()
@@ -1122,7 +1185,17 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string) {
 	subject, pattern := "", ""
 	parens := false
-	switch g.IntN(15) {
+	switch g.IntN(17) {
+	case 15, 16: // the fields that can be absent
+		subject = g.patch(d - 1)
+		if g.IntN(4) == 0 {
+			subject = fmt.Sprintf("pz(%d, %s)", g.call(), g.int(d-1))
+		}
+		pattern = []string{"Pa{A: %}", "Pa{A: 1}", "Pa{A: _}", "Pa{P: nil}", "Pa{P: @}", "Pa{P: Nd{v: %}, A: %}", "Pa{Q: Pq{B: %}}", "Pa{Q: Pq{L: [%, ...]}, X: %}", "Pa{A: %, Q: Pq{L: @, B: 1}}", "Pa{}"}[g.IntN(10)]
+		if g.IntN(2) == 0 { // what asks for a type
+			pattern = []string{"Pa{S: Sh.Ci(%)}", "Pa{S: Sh.Em}", "Pa{S: Sh.Ci, X: %}", "Pa{S: nil}", "Pa{S: @}", "Pa{S: Sh.Re(1, %), P: @}", "Pa{V: % int}", "Pa{V: string}", "Pa{V: Sh.Ci(%)}", `Pa{V: $"a{% int}"}`,
+				"Pa{V: Nd{v: %}}", "Pa{V: @ *Nd}", "Pa{V: nil}", "Pa{V: @ error}", "Pa{R: @ *E}", "Pa{R: ErA}", "Pa{R: *E}", "Pa{R: Ee.Mi(@, %)}", "Pa{R: Ve{n: %}}", "Pa{R: Ee.Wr(_, ErB), S: @}", "Pa{R: nil, A: %}"}[g.IntN(21)]
+		}
 	case 13: // what a pointer points to
 		subject = pick[string](g, 3, func() string { return g.node(d - 1) }, 1, "d", 1, "d.next")
 		pattern = []string{"Nd{}", "Nd{v: %}", "Nd{next: nil}", "Nd{next: Nd{v: %}}", "Nd{v: %, next: Nd{}}", "Nd{ok: true, w: %}", "Nd{next: Nd{next: nil, tags: @}}", "Nd{v: _}"}[g.IntN(8)]
@@ -1133,7 +1206,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		}
 		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Rc{A: %}", "Rc{A: 1}", "Rc{}", "Rc{S: Sh.Ci(%), Er: @ *E}", "Rc{Li: [%, ...], Ok: true}", "Rc{Er: Ve{n: %}}", "Sh.Ci(%)", "Sh.Ci(1)", "Sh.Ci", "Sh.Em", "Sh.Re(%, 1)",
-			"Op[int].So(%)", "Op[int].So(2)", `$"{% int}"`, `$"{@}"`, `$"a{@}"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, "Ve{n: %}", "Ve{}", "Nd{v: %}"}[g.IntN(21)]
+			"Op[int].So(%)", "Op[int].So(2)", `$"{% int}"`, `$"{@}"`, `$"a{@}"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, "Ve{n: %}", "Ve{}", "Nd{v: %}", "Pa{A: %}", "Pa{P: nil}"}[g.IntN(23)]
 	case 10:
 		subject = pick[string](g, 3, "tx", 1, "tn") + fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{`$"{% int}"`, `$"{@}:{@}"`, `$"{@}:{% int}"`, `$"a{@}"`, `$"<{@}>"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@ int8}:{@ Tx}"`,
@@ -1289,11 +1362,18 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
-	switch g.IntN(23) {
+	switch g.IntN(25) {
+	case 23, 24: // the fields that can be absent
+		subject, inOrder = g.patch(d-1), true
+		patterns = g.some("Pa{A: 1}", "Pa{P: nil, A: %}", "Pa{Q: Pq{L: @, B: 1}}", "Pa{Q: Pq{B: %}}", "Pa{P: Nd{v: %}}", "Pa{Q: Pq{L: []}}", "!nil", "Pa{P: @}", "Pa{A: %}", "Pa{Q: _}", "!Pa{X: %}")
+		if g.IntN(2) == 0 { // what asks for a type
+			patterns = g.some("Pa{S: Sh.Ci(1)}", "Pa{V: % int}", "Pa{S: Sh.Ci(%), A: 1}", "Pa{R: @ *E}", `Pa{V: $"a{% int}"}`, "Pa{S: Sh.Em, V: nil}", "Pa{R: Ee.Mi(@, %)}", "Pa{V: string}", "Pa{R: ErA}", "!nil", "Pa{V: Nd{v: %}}", "Pa{S: Sh.Ci(%)}",
+				"Pa{S: Sh.Re(1, %)}", "Pa{R: Ve{n: %}}", "Pa{V: Sh.Ci(%)}", "Pa{S: nil}", "Pa{R: nil, A: %}", "Pa{V: @ error}", "Pa{S: @}", "!Pa{X: %}")
+		}
 	case 19, 20:
 		subject, inOrder, open = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1)), true, true
 		patterns = g.some("Rc{A: 1}", "nil", "Rc{A: %, Ok: true}", "Sh.Ci(1)", "Rc{S: Sh.Ci(%)}", "Rc{}", `$"{% int}"`, "(% int)", "Op[int].So(1)", `$"a{@}"`, "Sh.Ci(%)", `"s"`, "Ve{n: 1}", "Sh.Em", `$"{@}:{@}"`,
-			"Ve{n: %}", "(@ Sh)", "Op[int].So(%)", `$"{@}"`, "(@ *Nd)", "(@ error)")
+			"Ve{n: %}", "Pa{A: 1}", "(@ Sh)", "Op[int].So(%)", "Pa{P: @, A: %}", `$"{@}"`, "(@ *Nd)", "(@ error)")
 	case 21:
 		subject, inOrder, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), true, true
 		patterns = g.some("Ve{n: 1}", "ErA", "(@ *E)", "Ee.Tw(_, Ve{n: %})", []string{"(@ Ve)", "Ve{n: %}"}[g.IntN(2)], "nil", "Ee.Wr(%, Ve{})", "Ee.Mi(@, %)", "(@ Ee)")
@@ -1481,7 +1561,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 				1, func() string { return fmt.Sprintf("d = %s ?? %s", g.node(d-1), g.node(d-1)) },
 				1, func() string { return g.coalesceAssign(d - 1) },
 				1, func() string { return fmt.Sprintf("c(%d, %s) <- %s", g.call(), g.int(d-1), g.int(d-1)) },
-				g.ifTry(1), func() string { return fmt.Sprintf("%s = f1(%d, %s)?", g.lvalue(d-1), g.call(), g.int(d-1)) },
+				g.ifTry(1), func() string { return fmt.Sprintf("%s = f1(%d, %s)?", g.target(d-1), g.call(), g.int(d-1)) },
 			))
 		default:
 			b.WriteString("{\n")
@@ -1492,11 +1572,11 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			saved := g.inner
 			g.inner = true
 			if copies {
-				b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
+				b.WriteString("\t\tx, y, q, xs, m, s, d, z := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d, z.copy()\n")
 			}
 			g.block(&b, g.IntN(3), "\t\t")
 			if copies {
-				b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
+				b.WriteString("\t\tsay(x, y, q, xs, m, s, d, z)\n")
 			}
 			g.inner = saved
 			g.depth--
@@ -1635,9 +1715,9 @@ func (g *generator) valueBlock(f func() string) string {
 	var b strings.Builder
 	if g.IntN(2) == 0 {
 		// The other operands of the expression must not change: see funcLit.
-		b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
+		b.WriteString("\t\tx, y, q, xs, m, s, d, z := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d, z.copy()\n")
 		g.body(&b, 1+g.IntN(2), "\t\t")
-		b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
+		b.WriteString("\t\tsay(x, y, q, xs, m, s, d, z)\n")
 	}
 	switch g.IntN(4) {
 	case 0:
@@ -1867,6 +1947,72 @@ func (g *generator) node(d int) string {
 	)
 }
 
+// patch returns a pointer to a struct with fields that can be absent, which is not nil.
+func (g *generator) patch(d int) string {
+	return pick[string](g,
+		3, "z",
+		3, func() string { return fmt.Sprintf("pa(%d, %s)", g.call(), g.int(d-1)) },
+		2, func() string { return "(&" + g.patchLit(d) + ")" },
+	)
+}
+
+// patchLit returns a literal of a struct with fields that can be absent.
+func (g *generator) patchLit(d int) string {
+	list := func() string {
+		return pick[string](g, 1, "nil", 1, "xs", 1, func() string { return fmt.Sprintf("li(%d, %s)", g.call(), g.int(d-1)) })
+	}
+	return "Pa" + pick[string](g,
+		1, "{}",
+		2, func() string { return "{A: " + g.int(d-1) + "}" },
+		1, func() string { return "{P: " + g.node(d-1) + ", A: " + g.int(d-1) + "}" },
+		1, func() string { return "{P: nil, X: " + g.int(d-1) + "}" },
+		1, func() string { return "{Q: Pq{L: " + list() + ", B: " + g.int(d-1) + "}}" },
+		1, func() string {
+			return fmt.Sprintf("{%s, %s, Pq{%s, %s}, %s, sh(%d, %s), %s, er(%d, 1)}", g.int(d-1), g.node(d-1), g.int(d-1), list(), g.int(d-1), g.call(), g.int(d-1), g.int(d-1), g.call())
+		},
+		1, func() string {
+			return fmt.Sprintf("{S: sh(%d, %s), R: er(%d, %s)}", g.call(), g.int(d-1), g.call(), g.int(d-1))
+		},
+		1, func() string { return fmt.Sprintf("{V: an(%d, %s)}", g.call(), g.int(d-1)) },
+	)
+}
+
+// target returns something that takes an integer with =, and with no other operator.
+func (g *generator) target(d int) string {
+	return pick[string](g,
+		8, func() string { return g.lvalue(d) },
+		2, "z.A",
+		1, func() string { return g.patch(d) + ".A" },
+	)
+}
+
+// give returns an assignment to fields that can be absent.
+func (g *generator) give(d int) string {
+	return pick[string](g,
+		2, func() string { return fmt.Sprintf("z.A = %s", g.int(d)) },
+		1, func() string { return fmt.Sprintf("%s.A = %s", g.patch(d), g.int(d)) },
+		1, func() string { return fmt.Sprintf("z.P = %s", g.node(d)) },
+		1, func() string { return fmt.Sprintf("z.P, z.A = %s, %s", g.node(d), g.int(d)) },
+		1, func() string { return fmt.Sprintf("%s.P, %s = %s, %s", g.patch(d), g.target(d), g.node(d), g.int(d)) },
+		1, func() string { return fmt.Sprintf("z.Q = Pq{B: %s}", g.int(d)) },
+		1, func() string { return fmt.Sprintf("z.S = sh(%d, %s)", g.call(), g.int(d)) },
+		1, func() string {
+			return fmt.Sprintf("z.R, z.V = er(%d, %s), an(%d, %s)", g.call(), g.int(d), g.call(), g.int(d))
+		},
+		1, func() string { return fmt.Sprintf("%s, z.X = pair(%s, %s)", g.target(d), g.int(d), g.int(d)) },
+		1, func() string { return fmt.Sprintf("*z = %s", g.patchLit(d)) },
+		1, func() string {
+			return fmt.Sprintf("[]*Pa{z, pa(%d, 1), z, z}[%s&3].A, %s = pair(%s, %s)", g.call(), g.int(d), g.target(d), g.int(d), g.int(d))
+		},
+		1, func() string { return fmt.Sprintf("z, z.A = %s, %s", g.patch(d), g.int(d)) },
+		1, func() string { return fmt.Sprintf("z.A, z = %s, %s", g.int(d), g.patch(d)) },
+		g.ifTry(1), func() string { return fmt.Sprintf("z.P = fd(%d, %s)?", g.call(), g.int(d)) },
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("%s.A, z.X = f2(%d, %s)? %s", g.patch(d), g.call(), g.int(d), g.context(d))
+		},
+	)
+}
+
 // chain returns an operand with some "?.", the last one before one of the
 // selectors, in which each "%" is an int.
 func (g *generator) chain(d int, selectors ...string) string {
@@ -1915,6 +2061,9 @@ func (g *generator) missing(d int) string {
 	return pick[string](g,
 		3, func() string { return g.chain(d, "v", "add(%)", "tags[%]", "opt", "opt") },
 		1, func() string { return fmt.Sprintf("m[%s]", g.int(d-1)) },
+		2, func() string { return g.patch(d) + ".A" },
+		1, func() string { return fmt.Sprintf("pz(%d, %s)?.A", g.call(), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("(%s.Q ?? Pq{B: %s}).B", g.patch(d), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("opt(%d, %s)", g.call(), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("opt(%d, %s) ?? %s", g.call(), g.int(d-1), g.missing(d-1)) },
 		3, func() string {
@@ -1939,6 +2088,9 @@ func (g *generator) coalesceAssign(d int) string {
 	}
 	return pick[string](g,
 		2, func() string { return fmt.Sprintf("d ??= %s", g.node(d)) },
+		2, func() string { return fmt.Sprintf("%s.A ??= %s", g.patch(d-1), g.int(d)) },
+		1, func() string { return fmt.Sprintf("%s.A ??= %s ?? %s", g.patch(d-1), g.missing(d-1), g.int(d-1)) },
+		1, func() string { return fmt.Sprintf("z.Q ??= Pq{B: %s}", g.int(d)) },
 		4, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.int(d)) },
 		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.ifExpr(d, g.int)) },
 		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.matchExpr(d, g.int)) },
@@ -2145,9 +2297,9 @@ func (g *generator) funcLit(d int, header string) string {
 	b.WriteString(header + " {\n")
 	// Go does not say whether a variable is read before or after the calls in
 	// the same expression, so they must not change it.
-	b.WriteString("\t\tx, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d\n")
+	b.WriteString("\t\tx, y, q, xs, m, s, d, z := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d, z.copy()\n")
 	g.body(&b, 1, "\t\t")
-	b.WriteString("\t\tsay(x, y, q, xs, m, s, d)\n")
+	b.WriteString("\t\tsay(x, y, q, xs, m, s, d, z)\n")
 	fmt.Fprintf(&b, "\t\treturn %s\n\t}", g.int(d-1))
 	g.ints, g.loop, g.label, g.value = g.ints[:saved], savedLoop, savedLabel, savedValue
 	return b.String()
@@ -2459,7 +2611,7 @@ func (g *generator) errdefer(p func(format string, args ...any)) {
 			g.body(&b, 1+g.IntN(2), "\t\t")
 			g.depth--
 			g.ints, g.try, g.loop, g.label = g.ints[:saved], true, savedLoop, savedLabel
-			p("errdefer func() {\n%s\t\tsay(x, y, q, xs, m, s, d)\n\t}()", b.String())
+			p("errdefer func() {\n%s\t\tsay(x, y, q, xs, m, s, d, z)\n\t}()", b.String())
 			return ""
 		},
 		1, func() string {
@@ -2610,7 +2762,7 @@ func (g *generator) goCalls(p func(format string, args ...any)) {
 		case op == "=" && r != 'i' || g.IntN(8) == 0:
 			names[i] = "_"
 		case op == "=":
-			names[i] = g.lvalue(1)
+			names[i] = g.target(1)
 		default:
 			names[i] = g.newVar("v")
 			uses += ", " + names[i]
@@ -2725,7 +2877,7 @@ func (g *generator) goFor(d int, apart bool) (code, results string) {
 		g.try = fails && hasValue
 		var b strings.Builder
 		p := func(format string, args ...any) { fmt.Fprintf(&b, "\t\t"+format+"\n", args...) }
-		p("x, y, q, xs, m, s, d := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d")
+		p("x, y, q, xs, m, s, d, z := x, y, q, []int{x, y, 3, 4}, map[int]int{1: y}, s, d, z.copy()")
 		if fails {
 			p("f0(%d, %s)?%s", g.call(), g.int(1), context())
 		}
@@ -2775,7 +2927,7 @@ func (g *generator) goFor(d int, apart bool) (code, results string) {
 				g.ints = g.ints[:ints]
 			}
 		}
-		p("say(x, y, q, xs, m, s, d)")
+		p("say(x, y, q, xs, m, s, d, z)")
 		if hasValue {
 			p("return %s", value()) // so that there is one
 		} else if g.IntN(2) == 0 {
@@ -2882,17 +3034,18 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		g.inner = saved
 	}
 	simple := []any{
-		4, func() string { p("%s = %s", g.lvalue(2), g.int(3)); return "" },
+		4, func() string { p("%s = %s", g.target(2), g.int(3)); return "" },
 		2, func() string {
 			p("%s %s= %s", g.lvalue(1), []string{"+", "-", "<<"}[g.IntN(3)], "(7&"+g.int(2)+")")
 			return ""
 		},
 		2, func() string { p("%s += %s", g.lvalue(1), g.ifExpr(2, g.int)); return "" },
-		2, func() string { p("%s = %s", g.lvalue(1), g.matchExpr(2, g.int)); return "" },
-		2, func() string { p("%s, %s = %s, %s", g.lvalue(1), g.lvalue(1), g.int(2), g.int(2)); return "" },
+		2, func() string { p("%s = %s", g.target(1), g.matchExpr(2, g.int)); return "" },
+		2, func() string { p("%s, %s = %s, %s", g.target(1), g.target(1), g.int(2), g.int(2)); return "" },
 		1, func() string { p("x, y = pair(%s, %s)", g.int(2), g.int(2)); return "" },
 		1, func() string { p("%s++", g.lvalue(2)); return "" },
 		1, func() string { p("q = %s", g.bool(3)); return "" },
+		4, func() string { p("%s", g.give(2)); return "" },
 		3, func() string {
 			v := g.newVar("v")
 			p("%s := %s", v, pick[string](g, 1, func() string { return g.int(3) }, 2, func() string { return g.ifExpr(3, g.int) }, 2, func() string { return g.matchExpr(3, g.int) }))
@@ -2957,8 +3110,8 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			}
 			return ""
 		},
-		g.ifTry(1), func() string { p("%s, %s = f2(%d, %s)?", g.lvalue(1), g.lvalue(1), g.call(), g.int(2)); return "" },
-		g.ifTry(1), func() string { p("%s = f1(%d, %s)?", g.lvalue(1), g.call(), g.int(2)); return "" },
+		g.ifTry(1), func() string { p("%s, %s = f2(%d, %s)?", g.target(1), g.target(1), g.call(), g.int(2)); return "" },
+		g.ifTry(1), func() string { p("%s = f1(%d, %s)?", g.target(1), g.call(), g.int(2)); return "" },
 		g.ifTry(1), func() string {
 			v := g.newVar("v")
 			p("x, %s := f2(%d, x)? fmt.Sprint(x)", v, g.call())
@@ -2970,7 +3123,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 	simple = append(simple,
 		2, func() string { p("%s", g.chain(2, "do(%)", "do(%, %)", "two(%)")); return "" },
 		g.ifDefer(1), func() string { p("defer %s", g.chain(2, "do(%)", "add(%)")); return "" },
-		1, func() string { p("%s, %s = %s", g.lvalue(1), g.lvalue(1), g.chain(2, "two(%)")); return "" },
+		1, func() string { p("%s, %s = %s", g.target(1), g.target(1), g.chain(2, "two(%)")); return "" },
 		1, func() string { p("d = %s ?? %s", g.node(2), g.node(1)); return "" },
 		4, func() string { p("%s", g.coalesceAssign(2)); return "" },
 		1, func() string { p("d = %s", g.chain(1, "next", "self(%)")); return "" },
@@ -3097,6 +3250,23 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			return ""
 		},
 		1, func() string { loop(fmt.Sprintf("xs[%s&3] = range 3", g.int(2)), ""); return "" },
+		1, func() string { loop(fmt.Sprintf("%s.A = range 3", g.patch(2)), ""); return "" },
+		1, func() string {
+			loop(fmt.Sprintf("%s, %s = range li(%d, %s)", g.target(1), g.target(1), g.call(), g.int(1)), "")
+			return ""
+		},
+		1, func() string {
+			p("if %s; %s {", g.give(2), g.bool(2))
+			nested()
+			p("}")
+			return ""
+		},
+		1, func() string {
+			i := g.newVar("i")
+			p("%s := 0", i)
+			loop(fmt.Sprintf("%s; %s < 3 && %s; %s", pick[string](g, 1, "", 1, func() string { return g.give(1) }), i, g.boolUnary(1), g.give(2)), "\t"+i+"++\n"+indent)
+			return ""
+		},
 		1, func() string {
 			p("if %s; %s {", g.coalesceAssign(2), g.bool(2))
 			nested()
@@ -3163,7 +3333,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			// Only one case is ready.
 			p("select {")
 			p("case (chan int)(nil) <- %s:", g.int(2))
-			p("case %s = <-c(%d, %s):", g.lvalue(2), g.call(), g.int(2))
+			p("case %s = <-c(%d, %s):", g.target(2), g.call(), g.int(2))
 			nested()
 			p("case <-(chan int)(nil):")
 			p("}")
@@ -3173,7 +3343,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			l, i := g.newVar("G"), g.newVar("i")
 			p("%s := 0", i)
 			p("%s:", l)
-			p("%s = %s", g.lvalue(1), g.ifExpr(2, g.int))
+			p("%s = %s", g.target(1), g.ifExpr(2, g.int))
 			p("if %s++; %s < 3 && %s { goto %s }", i, i, g.boolUnary(1), l)
 			return ""
 		},

@@ -309,6 +309,8 @@ type Var struct {
 	// goty: of a field
 	required bool          // has @[required]
 	value    *DefaultValue // in the literals without it; or nil
+	optional bool          // it can be absent
+	tag      string        // if so, the one that it has in the source: see OmitZero
 
 	// goty: of a pattern
 	isType   bool   // a wrong variable in place of a predeclared type; see wrongVariable
@@ -557,6 +559,7 @@ func writeObject(buf *bytes.Buffer, obj Object, qf Qualifier) {
 		}
 
 	case *Var:
+		typ = obj.ValueType() // goty:
 		if obj.IsField() {
 			buf.WriteString("field")
 		} else {
@@ -594,6 +597,9 @@ func writeObject(buf *bytes.Buffer, obj Object, qf Qualifier) {
 		buf.WriteString(packagePrefix(obj.Pkg(), qf))
 	}
 	buf.WriteString(obj.Name())
+	if v, ok := obj.(*Var); ok && v.IsOptional() { // goty:
+		buf.WriteByte('?')
+	}
 
 	if typ == nil {
 		return

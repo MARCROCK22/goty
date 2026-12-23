@@ -23,6 +23,8 @@ enum Color { Red, Green_ }
 
 enum Opt[T any] { Some(v T), None }
 
+type Patch struct { Name? string; Age int; Tags? []string }
+
 type (
 	L = lv.Level
 	O[T any] = (shapes.Option[T])
@@ -52,8 +54,9 @@ func (N) Send(s string, n int = 1) { dial("a", 1, 2); (dial)("b", 1, 2, 3); (N.D
 		Aliases: []Alias{{"L", "lv", "Level"}, {"O", "shapes", "Option"}, {"S", "shapes", "Shape"}},
 		Uses:    []string{"Kind", "L", "N", "Opt", "S", "l"},
 		Imports: []string{"m/levels", "m/shapes", "m/third"},
-		Funcs:   []string{"dial/3", "dial/4", "Send/1", AttributesCall},
-		Calls:   []string{"Circle/1", "Do/0", "Do/1", "Println/5", "Some/1", "Y/0", "dial/3", "dial/4", "f/1", "g/0", "x/1"},
+		Funcs:   []string{"?Name", "?Tags", "dial/3", "dial/4", "Send/1", FieldsCall, AttributesCall},
+		Calls: []string{"?Big", "?Circle", "?Do", "?Kind", "?Level", "?LevelWarn__", "?Name", "?Opt", "?Option", "?Println", "?Shape", "?Some", "?Stringer", "?Warn", "?X", "?Y", "?name",
+			"Circle/1", "Do/0", "Do/1", "Println/5", "Some/1", "Y/0", "dial/3", "dial/4", "f/1", "g/0", "x/1"},
 
 		Variants: []string{"ColorRed", "ColorGreen", "isOpt", "OptSome", "OptNone"},
 		MayBe:    []string{"LevelWarn"},
@@ -80,6 +83,7 @@ func TestFieldNames(t *testing.T) {
 		{"type T struct { A int }", false, false},
 		{"type T struct { A int = 1 }", true, false},
 		{"type T struct { A int @[required] }", true, false},
+		{"type T struct { A? int }", true, false},
 		{"type T []struct { A struct { B int = 1 } }", true, false},
 		{"func f(a int = 1) {}", false, false},
 		{"func f() { type T struct { A int = 1 } }", true, false},

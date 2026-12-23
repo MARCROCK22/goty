@@ -134,7 +134,7 @@ var B = []server.Base{{}, {ID: 1}, {Kind: "a"}}
 		{"server/server.gty", "{ Ba|se @", "```goty\nfield Base Base @[required] //"},
 		{"server/server.gty", "*Ot|her }", "```go\nfield Other *Other //"},
 		{"server/server.gty", "{ N| int", "```goty\nfield N int = 1"},
-		{"server/server.gty", "Inn|er", "```go\nfield Inner struct{N int}"},
+		{"server/server.gty", "Inn|er", "```goty\nfield Inner struct {\n\tN int = 1\n}"},
 		{"server/server.gty", "Host string @[req|uired]", "```goty\n@[required]\n```\n\nThe composite literals of the struct must have a value"},
 		{"plain.gty", "Ser|ver{{", "```goty\n" + server},
 		{"plain.gty", "Po|rt: 1", "field Port int = DefaultPort"},

@@ -917,7 +917,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr, wantType bool) {
 		} else {
 			x.mode_ = value
 		}
-		x.typ_ = obj.typ
+		if obj.IsOptional() && !check.askOptional(e, x.typ(), obj) { // goty:
+			goto Error
+		}
+		x.typ_ = check.typeToGive(obj) // goty:
 
 	case *Func:
 		check.objDecl(obj) // ensure fully set-up signature
@@ -1094,6 +1097,7 @@ func (check *Checker) use1(e ast.Expr, lhs bool) bool {
 		}
 	default:
 		open := len(check.openExprList)
+		check.letAbsent(e, lhs) // goty:
 		check.rawExpr(nil, &x, e, nil, true)
 		check.finishLambdas(open, true) // goty: nothing will give them a type
 	}

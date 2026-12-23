@@ -107,12 +107,15 @@ type lowerer struct {
 	defaults  defaults
 	// implementing are the types and enums with the attribute implements in a declaration.
 	implementing map[ast.Decl][]implementing
-	ins          [][]ast.Node           // the nodes around the conditions with "in", and them
-	named        [][]ast.Node           // the nodes around the calls that have their arguments in another order, and them
-	suspended    map[*ast.CallExpr]bool // those of them that are of a defer or go statement
-	bare         map[ast.Expr]bool      // those that get their type from where they are
-	inParens     map[ast.Expr]bool      // the literals in the header of a statement without parentheses, which Go needs, or their addresses
-	hiding       []string               // the names of the variables that the statement being written declares
+	ins          [][]ast.Node             // the nodes around the conditions with "in", and them
+	named        [][]ast.Node             // the nodes around the calls that have their arguments in another order, and them
+	suspended    map[*ast.CallExpr]bool   // those of them that are of a defer or go statement
+	givens       []given                  // the assignments to fields that can be absent
+	inParts      map[*ast.AssignStmt]bool // those of them that set the value and that it is there one after the other
+	inHeaders    map[*ast.AssignStmt]bool // those of them in the header of a statement
+	bare         map[ast.Expr]bool        // those that get their type from where they are
+	inParens     map[ast.Expr]bool        // the literals in the header of a statement without parentheses, which Go needs, or their addresses
+	hiding       []string                 // the names of the variables that the statement being written declares
 	imports      []addedImport
 	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages     map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
@@ -205,6 +208,8 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		suspended: make(map[*ast.CallExpr]bool),
 		bare:      make(map[ast.Expr]bool),
 		inParens:  make(map[ast.Expr]bool),
+		inParts:   make(map[*ast.AssignStmt]bool),
+		inHeaders: make(map[*ast.AssignStmt]bool),
 		isOperand: make(map[*ast.BasicLit]bool),
 		stdNames:  make(map[string]string),
 
@@ -272,6 +277,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 	end := l.File.Pos(l.File.Size())
 	l.copy(pos, end)
 	l.addPlaces()
+	optional := l.capture(l.optionalType)
 
 	pieces = *l.out
 	var c code
@@ -286,6 +292,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 	for _, a := range l.aliases {
 		pieces = append(pieces, gen("\n"+a+"\n", l.offset(end))...)
 	}
+	pieces = append(pieces, optional...)
 	return l.withoutUnused(pieces), l, nil
 }
 
@@ -501,6 +508,7 @@ func (l *lowerer) inspect() {
 				l.inspectDefaults(stack, n)
 			}
 		case *ast.CompositeLit:
+			l.inspectPresent(stack, n)
 			l.inspectLiteral(n)
 			if n.InHeader {
 				l.changeAll(stack)
@@ -517,9 +525,12 @@ func (l *lowerer) inspect() {
 			if n.Coalesce {
 				l.needTypes()
 				l.mark(stack)
+			} else {
+				l.inspectGiven(stack, n)
 			}
 		case *ast.RangeStmt:
 			declareExprs(n.Tok, n.Key, n.Value)
+			l.inspectRange(stack, n)
 		case *ast.GoForExpr:
 			declareExprs(n.Tok, n.Key, n.Value)
 			l.needTypes()
@@ -666,6 +677,7 @@ func (l *lowerer) inspect() {
 	})
 	l.markNamed()
 	l.markIns()
+	l.markGivens()
 	for _, d := range errorEnums {
 		l.inspectMessages(d)
 	}

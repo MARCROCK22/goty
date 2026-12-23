@@ -828,12 +828,13 @@ func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transp
 			if !ok {
 				return false
 			}
-			field, _, _ := types.LookupFieldOrMethod(place.typ, false, info.Pkg, key.Name)
-			if _, ok := field.(*types.Var); !ok {
+			obj, _, _ := types.LookupFieldOrMethod(place.typ, false, info.Pkg, key.Name)
+			field, ok := obj.(*types.Var)
+			if !ok {
 				return false
 			}
 			place.in = append(place.in, part{field: key.Name, of: place.typ})
-			place.typ = field.Type()
+			place.typ = field.ValueType()
 			if at < kv.Value.Pos() {
 				return true
 			}
@@ -964,10 +965,14 @@ func (p *proxy) fieldItems(place *patternPlace, src *transpile.Source, info *tra
 				if obj, _, _ := types.LookupFieldOrMethod(place.fieldsOf, false, info.Pkg, f.Name()); obj != f || place.has[f.Name()] || f.Name() == "_" {
 					continue
 				}
+				detail := types.TypeString(f.ValueType(), (*types.Package).Name)
+				if f.IsOptional() {
+					detail = optionalPrefix + detail
+				}
 				items = append(items, map[string]any{
 					"label":            f.Name(),
 					"kind":             5, // a field
-					"detail":           types.TypeString(f.Type(), (*types.Package).Name),
+					"detail":           detail,
 					"sortText":         fmt.Sprintf(firstItems+"%05d", len(items)),
 					"insertTextFormat": 1,
 					"textEdit":         textEdit{Range: cursor, NewText: f.Name() + colon},

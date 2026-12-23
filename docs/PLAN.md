@@ -756,10 +756,25 @@ that they take is an error until now, so no code changes its meaning.
   `sql.Null[T]`, or a pointer, for it.
 - It is not for flags nor for enums with data.
 
+### Fields that can be absent
+
+- `Email? *string`: a value of the struct can have the field or not, apart from being nil. It is for a JSON
+  such as the body of a `PATCH`, where one without the field is not the same as one with a null.
+- To read it, the code has to ask: a pattern of `is` or `match` with the field takes only the structs that have
+  it, and `match` counts the one where it is absent. `??` and `??=` can have it on the left if its type cannot
+  be nil. Anything else is an error.
+- A literal that has it and an assignment make it present, also with nil. Nothing makes it absent again until
+  somebody needs that.
+- In Go it is a `Field[T]`, with `Set` and `Value`, a type that goty adds once to each package, and the tag of
+  the field has `omitzero`. A null for a type that cannot be nil is an error.
+- It was chosen over an attribute in the struct with methods such as `HasEmail()`, and over the same type by
+  hand, where nothing makes one look at `Set` before `Value`.
+
 ### Milestones of phase 8
 
 50. [x] **Rules of the syntax that are not necessary** (issue #138).
 51. [x] **Enums as texts in a database, `@[sql]`** (issue #139).
+52. [x] **Fields that can be absent, `Email? *string`** (issue #140).
 
 ## Out of the plan
 
@@ -1518,3 +1533,14 @@ that they take is an error until now, so no code changes its meaning.
   export data when the program does not have it. pgx takes `Value` before `String` for a column of text, and
   the tests with SQLite and Postgres of CI check it with `database/sql` and with pgx. The messages of the
   errors of `@[json]` say `7 is not a value of Role`, and not `7 is not a Role`, which was wrong for an `Extra`.
+- 2026-12-23: fields that can be absent, `Email? *string` (issue #140), which the user asked for after a question
+  about a `PATCH`. In the type checker the field has its type in Go, an instance of a generic type that the
+  package gets, `Field[T]`, so that the `.go` files, the sizes and gopls see what there is; `Var.ValueType` is the
+  one that is written, and what gives the field a value or asks for it goes by that. The type is in one of
+  the files of each build. For `goty export`, whose files are for all of them, it is in one that is in all the builds
+  that have such fields. A null in the JSON is a `*json.UnmarshalTypeError`, since `encoding/json` adds the name of the
+  field to an error of that type: up to Go 1.26, and in Go 1.27 no longer. The option `string` of a tag is an error,
+  because for `encoding/json` the field is a struct and it would lose the quotes without saying it. The random programs
+  of `TestSemantics` have these fields too, and found that the reference they are compared with evaluated in another
+  order the calls at the left of an assignment. The fuzz found a tag without a blank before it, which the translation
+  copied for ever. The validator of gin panics with a type that it does not know, so the specification has what tells it.

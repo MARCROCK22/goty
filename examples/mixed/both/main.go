@@ -39,6 +39,12 @@ func main() {
 		fmt.Println("found at", some.Value)
 	}
 
+	// A field that can be absent has its value in a struct, with whether it is there.
+	change := Change{}
+	fmt.Println(change, change.Level.Set)
+	change.Level = Field[Level]{Set: true, Value: LevelLow}
+	fmt.Println(change, change.Level.Value == LevelLow)
+
 	// The errors that ? returns are like any other.
 	_, err := Port("x80")
 	fmt.Println(err, errors.Unwrap(err) != nil)
@@ -53,5 +59,7 @@ func main() {
 // a rectangle 2 by 3
 // main.ShapeEmpty with an area of 0.00
 // found at 1
+// the same false
+// to Low true
 // port "x80": strconv.Atoi: parsing "x80": invalid syntax true
 // - - -

@@ -20,12 +20,15 @@ func (obj *Var) IsRequired() bool { return obj.Origin().required }
 // Default returns the default value of obj, a field, or nil.
 func (obj *Var) Default() *DefaultValue { return obj.Origin().value }
 
-// marks returns a text that is another one for a field that is required, or has another
-// default value.
+// marks returns a text that is another one for a field that is required, can be absent, or has
+// another default value.
 func (obj *Var) marks() string {
 	text := ""
 	if obj.IsRequired() {
 		text = "@"
+	}
+	if obj.IsOptional() {
+		text += "?"
 	}
 	if d := obj.Default(); d != nil {
 		text += "=" + strconv.Itoa(int(d.pos))
@@ -38,6 +41,10 @@ func (check *Checker) markFields(f *ast.Field, fields []*Var) {
 	required := check.attributes(f.Attrs, "a field", "required").Get("required")
 	if required != nil && required.Value != nil {
 		check.errorf(required.Value, BadDecl, "the attribute required has no value")
+	}
+	if f.Optional.IsValid() {
+		check.markOptional(f, fields, required)
+		return
 	}
 	if len(fields) == 0 || required == nil && f.Default == nil {
 		return

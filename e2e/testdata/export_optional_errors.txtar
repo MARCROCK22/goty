@@ -1,0 +1,43 @@
+# There is no file that can have the type of the fields that can be absent if the ones that have such a field
+# are together only in some builds.
+goty export ./...
+env GOOS=linux
+env GOARCH=amd64
+env CGO_ENABLED=0
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a_linux.gty --
+package a
+
+type Linux struct { Pid? int }
+-- a/b.gty --
+//go:build linux || windows
+
+package a
+
+type Both struct { N int; Name? string }
+-- b/a.gty --
+//go:build fast
+
+package b
+
+type Fast struct { N? int }
+-- b/b.gty --
+//go:build !slow
+
+package b
+
+type Other struct { M? int }
+-- c/c.gty --
+package c
+
+type C struct { N? int }
+-- want/stdout --
+a/a_linux.go
+a/b.go
+c/c.go
+-- want/stderr --
+b/b.gty:5:22: in Go, only one file of the package can have the type of the fields that can be absent, but this one would have it in some builds, as linux/amd64, and a.gty in others: declare a struct with one of them in a file without build constraints

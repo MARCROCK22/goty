@@ -53,6 +53,16 @@ func TypeString(typ Type, qf Qualifier) string {
 	return buf.String()
 }
 
+// goty: GoTypeString is TypeString for the code in Go: it has the type and the tag that the fields that
+// can be absent have there.
+func GoTypeString(typ Type, qf Qualifier) string {
+	var buf bytes.Buffer
+	w := newTypeWriter(&buf, qf)
+	w.inGo = true
+	w.typ(typ)
+	return buf.String()
+}
+
 // WriteType writes the string representation of typ to buf.
 // The [Qualifier] controls the printing of
 // package-level objects, and may be nil.
@@ -76,15 +86,16 @@ type typeWriter struct {
 	paramNames   bool           // if set, write function parameter names, otherwise, write types only
 	tpSubscripts bool           // if set, write type parameter indices as subscripts
 	pkgInfo      bool           // package-annotate first unexported-type field to avoid confusing type description
+	inGo         bool           // goty: see GoTypeString; also when type hashing
 }
 
 func newTypeWriter(buf *bytes.Buffer, qf Qualifier) *typeWriter {
-	return &typeWriter{buf, make(map[Type]bool), qf, nil, nil, true, false, false}
+	return &typeWriter{buf, make(map[Type]bool), qf, nil, nil, true, false, false, false}
 }
 
 func newTypeHasher(buf *bytes.Buffer, ctxt *Context) *typeWriter {
 	assert(ctxt != nil)
-	return &typeWriter{buf, make(map[Type]bool), nil, ctxt, nil, false, false, false}
+	return &typeWriter{buf, make(map[Type]bool), nil, ctxt, nil, false, false, false, true}
 }
 
 func (w *typeWriter) byte(b byte) {
@@ -166,9 +177,16 @@ func (w *typeWriter) typ(typ Type) {
 			// the aliased type (see go.dev/issue/44410).
 			if !f.embedded {
 				w.string(f.name)
+				if !w.inGo && f.IsOptional() { // goty:
+					w.byte('?')
+				}
 				w.byte(' ')
 			}
-			w.typ(f.typ)
+			if !w.inGo { // goty:
+				w.typ(f.ValueType())
+			} else {
+				w.typ(f.typ)
+			}
 			if pkgAnnotate {
 				w.string(" /* package ")
 				w.string(f.pkg.Path())
@@ -177,7 +195,11 @@ func (w *typeWriter) typ(typ Type) {
 			if w.ctxt != nil { // goty: instances with the same fields, but not the same marks, are others
 				w.string(f.marks())
 			}
-			if tag := t.Tag(i); tag != "" {
+			tag := t.Tag(i)
+			if !w.inGo && f.IsOptional() { // goty:
+				tag = f.Origin().tag
+			}
+			if tag != "" {
 				w.byte(' ')
 				// TODO(gri) If tag contains blanks, replacing them with '#'
 				//           in Context.TypeHash may produce another tag

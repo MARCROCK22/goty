@@ -113,6 +113,9 @@ func (check *Checker) structType(styp *Struct, e *ast.StructType) {
 	for _, f := range list.List {
 		typ = check.varType(f.Type)
 		tag = check.tag(f.Tag)
+		if f.Optional.IsValid() { // goty:
+			typ, tag = check.optionalField(f, typ, tag)
+		}
 		before := len(fields) // goty:
 		if len(f.Names) > 0 {
 			// named fields

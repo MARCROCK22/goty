@@ -1,0 +1,74 @@
+package p
+
+type User struct {
+	Name  string
+	Email *string
+}
+
+type UserPatch struct {
+	Name?  string  `json:"name"`  // can be absent, but not null
+	Email? *string `json:"email"` // can be absent, null, or a text
+	Tags?  []string
+	note?  string
+}
+
+func (u *User) Apply(p UserPatch) {
+	if p is UserPatch{Name: name} { // only if it came
+		u.Name = name
+	}
+	if p is UserPatch{Email: email} { // only if it came, and it can be nil
+		u.Email = email
+	}
+}
+
+func describe(p UserPatch) string {
+	return match p {
+		UserPatch{Email: nil}   => "null",
+		UserPatch{Email: email} => *email,
+		_                       => "absent",
+	}
+}
+
+func literals(text string, f func() string) []UserPatch {
+	p := UserPatch{Name: text, Email: nil}
+	q := &UserPatch{
+		Name:  f(), // the name
+		Email: &text,
+	}
+	return []UserPatch{p, *q, {}, {Tags: []string{"a", "b"}}, {"a", &text, nil, "b"}, {Name: if text == "" { "empty" } else { text }}}
+}
+
+func assign(p *UserPatch, list []UserPatch, f func() (string, error)) error {
+	p.Name = "Ann"
+	p.Email, p.Tags = nil, nil
+	list[0].Name = "Bob"
+	p.Name = f()?
+	var err error
+	p.Name, err = f()
+	list[len(list)-1].note, err = f()
+	for _, p.Name = range []string{list[0].note ?? "abc"} {
+	}
+	return err
+}
+
+func coalesce(p UserPatch, next func() *UserPatch) string {
+	p.Name ??= "Ann"
+	next().Name ??= "Bob"
+	name := p.Name ?? "nobody"
+	other := next()?.Name ?? "none"
+	if p is UserPatch{Name: "Ann", note: _} && name != other {
+		return next().Name ?? p.note ?? name
+	}
+	return name
+}
+
+func arms(p UserPatch) int {
+	return match p {
+		UserPatch{Name: "Ann"}         => 1,
+		UserPatch{Name: n} if n > "x"  => len(n),
+		UserPatch{Name: _, Email: nil} => 2,
+		UserPatch{Tags: [first, ...]}  => len(first),
+		UserPatch{Tags: _}             => 3,
+		_                              => 4,
+	}
+}

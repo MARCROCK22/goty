@@ -40,6 +40,10 @@ func f(x struct{ n int }) {
 	use := x.n
 	x.use = 1
 }
+-- use/use.gty --
+package use
+
+func F() {}
 -- match/stderr --
 ^a/a\.gty:3:5: syntax error: in is a keyword of goty, so it cannot be a name$
 ^a/a\.gty:5:6: syntax error: is is a keyword of goty, so it cannot be a name$
@@ -49,3 +53,4 @@ func f(x struct{ n int }) {
 ^c/c\.gty:3:9: syntax error: match is a keyword of goty, so it cannot be a name$
 ^d/d\.gty:4:2: syntax error: use is a keyword of goty, so it cannot be a name$
 ^d/d\.gty:5:4: syntax error: use is a keyword of goty, so it cannot be a name$
+^use/use\.gty:1:9: syntax error: use is a keyword of goty, so it cannot be a name$

@@ -1,0 +1,83 @@
+// Patch changes only what the body of a request has: a field that is not there leaves things as they are, and a
+// null is for what can be without a value.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type User struct {
+	Name  string   `json:"name"`
+	Email *string  `json:"email"`
+	Tags  []string `json:"tags"`
+}
+
+// A UserPatch is the body of PATCH /users/:id.
+type UserPatch struct {
+	Name?  string   `json:"name"`
+	Email? *string  `json:"email"`
+	Tags?  []string `json:"tags"`
+}
+
+func (u *User) apply(p UserPatch) {
+	if p is UserPatch{Name: name string} {
+		u.Name = name
+	}
+	if p is UserPatch{Email: email *string} { // it can be nil
+		u.Email = email
+	}
+	if p is UserPatch{Tags: tags []string} {
+		u.Tags = tags
+	}
+}
+
+// says tells what the patch does with the email.
+func (p UserPatch) says() string {
+	return match p {
+		UserPatch{Email: nil}           => "without email from now on",
+		UserPatch{Email: email *string} => $"the email is {*email}",
+		_                               => "the same email",
+	}
+}
+
+func patch(u *User, body string) error {
+	var p UserPatch
+	json.Unmarshal([]byte(body), &p)?
+	u.apply(p)
+	fmt.Println(string(json.Marshal(u)?), p.says())
+	return nil
+}
+
+func main() {
+	email := "ann@example.com"
+	user := User{Name: "Ann", Email: &email, Tags: []string{"new"}}
+	for _, body := range []string{
+		`{"name": "Ana"}`,
+		`{"email": null, "tags": []}`,
+		`{"email": "ana@example.com"}`,
+		`{}`,
+		`{"name": null}`,
+	} {
+		if err := patch(&user, body); err != nil {
+			fmt.Println("no:", body)
+		}
+	}
+
+	// What is absent is not in the JSON either.
+	change := UserPatch{Name: "Bo", Email: nil}
+	fmt.Println(string(json.Marshal(change) ?? nil))
+	change.Tags = nil
+	fmt.Println(string(json.Marshal(change) ?? nil))
+	fmt.Println(UserPatch{}.Name ?? "nobody", change.Name ?? "nobody")
+}
+
+// Output:
+// {"name":"Ana","email":"ann@example.com","tags":["new"]} the same email
+// {"name":"Ana","email":null,"tags":[]} without email from now on
+// {"name":"Ana","email":"ana@example.com","tags":[]} the email is ana@example.com
+// {"name":"Ana","email":"ana@example.com","tags":[]} the same email
+// no: {"name": null}
+// {"name":"Bo","email":null}
+// {"name":"Bo","email":null,"tags":null}
+// nobody Bo

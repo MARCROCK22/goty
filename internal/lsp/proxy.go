@@ -204,6 +204,8 @@ type proxy struct {
 	// translations has those of the documents with syntax of goty, by virtual
 	// .go path. The map does not change: there is another one for each change.
 	translations map[string]*translation
+	// declared is enumNames.enums.
+	declared map[string]bool
 
 	toServer, toClient renamer
 	hasDocs            atomic.Bool // there are documents: names to rename

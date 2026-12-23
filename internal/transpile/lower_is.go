@@ -157,7 +157,7 @@ func (l *lowerer) lengthTexts(x, p ast.Expr) []string {
 	m.v = m.x
 	var list []string
 	for _, t := range r.tests {
-		if !t.list && !t.notNil {
+		if !t.isFirst() {
 			break // it can need a statement, and the next ones what that declares
 		}
 		list = append(list, m.lengthText(t))
@@ -189,7 +189,7 @@ func withoutBlanks(s string) string { return strings.Join(strings.Fields(s), "")
 // go vet, which runs before the tests, does not want the same condition twice.
 func (l *lowerer) newLengths(e *ast.IsExpr, tests []test) []test {
 	c := l.chains[e]
-	if l.mode != Build && l.mode != Plain || !slices.ContainsFunc(tests, func(t test) bool { return t.list || t.notNil }) || c.arm == nil && len(c.before)+len(c.after) == 0 {
+	if l.mode != Build && l.mode != Plain || !slices.ContainsFunc(tests, test.isFirst) || c.arm == nil && len(c.before)+len(c.after) == 0 {
 		return tests
 	}
 	said, again := make(map[string]bool), make(map[string]bool) // the second ones cannot go away
@@ -229,7 +229,7 @@ func (l *lowerer) newLengths(e *ast.IsExpr, tests []test) []test {
 	m.v = m.x
 	var left []test
 	for _, t := range tests {
-		if t.list || t.notNil {
+		if t.isFirst() {
 			text := m.lengthText(t)
 			t.other = again[text]
 			if said[text] && !t.other {

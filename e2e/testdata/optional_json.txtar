@@ -1,0 +1,154 @@
+# Fields that can be absent, in JSON: absent, null and with a value are three things. The type that
+# they have in Go is once in each package, also for its files in Go.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- main.gty --
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"example.com/m/api"
+)
+
+type User struct {
+	Name  string
+	Email *string
+}
+
+func (u *User) Apply(p api.UserPatch) {
+	if p is api.UserPatch{Name: name} {
+		u.Name = name
+	}
+	if p is api.UserPatch{Email: email} {
+		u.Email = email
+	}
+}
+
+func describe(p api.UserPatch) string {
+	return match p {
+		api.UserPatch{Email: nil}   => "null",
+		api.UserPatch{Email: email} => *email,
+		_                           => "absent",
+	}
+}
+
+func patch(text string) error {
+	var p api.UserPatch
+	json.Unmarshal([]byte(text), &p)?
+	email := "old"
+	u := User{"Bob", &email}
+	u.Apply(p)
+	again := json.Marshal(p)?
+	fmt.Println(describe(p), u.Name, u.Email ?? "none", string(again))
+	return nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("failed:", err)
+	}
+}
+
+func run() error {
+	for _, text := range []string{`{"name":"Ann"}`, `{"email":null}`, `{"email":"a@x"}`, `{}`} {
+		patch(text)?
+	}
+	err := patch(`{"name":null}`)
+	fmt.Println(err is (e *json.UnmarshalTypeError) && e.Value == "null" && e.Type.String() == "string")
+	fmt.Println(patch(`{"name":1}`) != nil)
+
+	show()?
+	own()?
+	fmt.Println(api.Read(api.UserPatch{Tags: nil, Name: "Eve"}))
+	return nil
+}
+-- show.gty --
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+type Address struct { City? string; Zip? *int `json:"zip" xml:"z"` }
+
+type All struct {
+	Address? Address         `json:"address"`
+	When?    time.Time       `json:"when,omitempty"`
+	Raw?     json.RawMessage `json:"raw"`
+	Any?     any
+	Map?     map[string]int  `json:",string"`
+	Secret?  string          `json:"-"`
+	hidden?  int
+	List     []Address
+}
+
+func show() error {
+	zip := 8
+	all := All{Address: Address{Zip: &zip}, List: []Address{{City: ""}, {}}, Secret: "s", hidden: 1, Any: nil}
+	all.Raw = json.RawMessage(`{"a":1}`)
+	fmt.Println(string(json.Marshal(all)?))
+	var back All
+	json.Unmarshal([]byte(`{"address":{"City":"Rome","zip":null},"raw":null,"Any":[1],"Map":null,"when":"2026-12-23T00:00:00Z"}`), &back)?
+	fmt.Println(back is All{Address: Address{City: "Rome", Zip: nil}, Any: x, Map: nil, When: w} && fmt.Sprint(x, w.Year()) == "[1] 2026")
+	fmt.Println(json.Unmarshal([]byte(`{"when":null}`), &back) != nil, json.Unmarshal([]byte(`{"address":null}`), &back) != nil)
+	return nil
+}
+-- own.gty --
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+)
+
+// A Password has methods that need a pointer.
+type Password struct { Text string }
+
+func (*Password) MarshalJSON() ([]byte, error) { return []byte(`"***"`), nil }
+
+type Account struct {
+	Password? Password
+	Total?    big.Int
+	Points?   *big.Float
+	Old?      *Password
+}
+
+func own() error {
+	a := Account{Password: Password{"secret"}, Total: *big.NewInt(5), Points: big.NewFloat(1.5), Old: nil}
+	fmt.Println(string(json.Marshal(a)?), string(json.Marshal(&a)?))
+	return nil
+}
+-- api/api.gty --
+package api
+
+// A UserPatch is what a PATCH of a user changes.
+type UserPatch struct {
+	Name?  string  `json:"name"`
+	Email? *string `json:"email"`
+	Tags?  []string
+}
+-- api/read.go --
+package api
+
+// Read is in a file in Go, which sees the type that the fields have there.
+func Read(p UserPatch) (Field[string], bool, bool) { return p.Name, p.Email.Set, p.Tags.Set }
+-- want/stdout --
+absent Ann old {"name":"Ann"}
+null Bob none {"email":null}
+a@x Bob a@x {"email":"a@x"}
+absent Bob old {}
+true
+true
+{"address":{"zip":8},"raw":{"a":1},"Any":null,"List":[{"City":""},{}]}
+true
+true true
+{"Password":"***","Total":5,"Points":"1.5","Old":null} {"Password":"***","Total":5,"Points":"1.5","Old":null}
+{true Eve} false true

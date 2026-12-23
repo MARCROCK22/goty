@@ -119,7 +119,8 @@ type typer struct {
 	overlay        string                 // an overlay JSON file with the contents of the .gty files as they are
 	files          map[string]*translated // by .go name
 	fset           *token.FileSet
-	export         bool // the translations are those of goty export, with its errors for the files that fail
+	export         bool            // the translations are those of goty export, with its errors for the files that fail
+	optional       map[string]bool // see exporter.optional, for them
 }
 
 // translate returns the translations of the files with the .go names paths.
@@ -225,7 +226,7 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 		// the variables of the translation.
 		r := typed{Errors: info.Errors}
 		if len(r.Errors) == 0 {
-			r.Result, err = t.translation(src, &info.Types)
+			r.Result, err = t.translation(src, &info.Types, path)
 			var list scanner.ErrorList
 			switch {
 			case err == nil:
@@ -255,12 +256,16 @@ func (t *typer) load(patterns []string, tests bool, paths []string, results map[
 	return nil
 }
 
-// translation returns the translation of src for the command.
-func (t *typer) translation(src *transpile.Source, types *transpile.Types) (*transpile.Result, error) {
+// translation returns the translation of src, the file with the .go name path, for the command.
+func (t *typer) translation(src *transpile.Source, types *transpile.Types, path string) (*transpile.Result, error) {
 	if !t.export {
 		return src.Translate(transpile.Build, types)
 	}
-	text, err := src.Export(types)
+	all := *types
+	if all.Optional = nil; t.optional[path] {
+		all.Optional = src.AST // whatever the package has in this build
+	}
+	text, err := src.Export(&all)
 	if err != nil {
 		return nil, err
 	}

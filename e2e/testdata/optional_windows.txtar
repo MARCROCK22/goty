@@ -1,0 +1,27 @@
+# Each build has the type of the fields that can be absent in one of the files that it has.
+goty vet ./...
+env GOOS=windows
+env GOARCH=amd64
+env CGO_ENABLED=0
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a_linux.gty --
+package m
+
+type Patch struct { Name? string }
+-- b.gty --
+//go:build !linux && !windows
+
+package m
+
+type Patch struct { Name? string; Other bool }
+-- c_windows.gty --
+package m
+
+type Patch struct { Name? string; Handle? uintptr }
+-- m.gty --
+package m
+
+func Name(p Patch) string { return p.Name ?? "" }

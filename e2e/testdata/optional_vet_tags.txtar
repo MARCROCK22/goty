@@ -1,0 +1,18 @@
+# What vet says about the tags of fields that can be absent.
+goty vet ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- tags/tags.gty --
+package tags
+
+type Patch struct {
+	Name?  string `json:"name"`
+	Other? string `json:"name"`
+	Third? string `json: "third"`
+}
+-- want/stderr --
+tags/tags.gty:5:2: struct field Other repeats json tag "name" also at tags.gty:4
+tags/tags.gty:6:2: struct field tag `json:",omitzero" json: "third"` not compatible with reflect.StructTag.Get: bad syntax for struct tag value

@@ -164,10 +164,15 @@ func endsInEscape(text string) bool {
 // are evaluated one after the other, with their code in their place. It writes
 // the statements that must run before.
 func (l *lowerer) operands(from, to token.Pos, list []ast.Expr) code {
+	return l.operandsWith(from, to, list, func(_ int, c code) code { return c })
+}
+
+// operandsWith is operands with what change returns for the code of each expression.
+func (l *lowerer) operandsWith(from, to token.Pos, list []ast.Expr, change func(i int, c code) code) code {
 	var c code
 	for i, v := range l.values(list) {
 		c = append(c, l.source(from, list[i].Pos())...)
-		c = append(c, v...)
+		c = append(c, change(i, v)...)
 		from = list[i].End()
 	}
 	return append(c, l.source(from, to)...)
@@ -270,12 +275,19 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		}
 		return l.variant(e, data)
 	}
+	inOrder := func(x ast.Expr) code { // x has statements before, but for a call of a function in a reference translation
+		c := l.expr(x)
+		if l.mode == reference && !isName(c) {
+			return l.defineTyped(x, l.typeOf(x), c)
+		}
+		return c
+	}
 	if x := ast.Unparen(e); l.chainOf(x) != nil {
-		return l.expr(x)
+		return inOrder(x)
 	}
 	switch x := ast.Unparen(e).(type) {
 	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
-		return l.expr(x)
+		return inOrder(x)
 	case *ast.CallExpr:
 		if l.isCall(x) {
 			return l.define(x, l.expr(x))
@@ -289,7 +301,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 	case *ast.IsExpr:
 		switch {
 		case !l.isComparison(x):
-			return l.expr(x)
+			return inOrder(x)
 		case isParts(x.Pattern): // something else can change them
 			return l.define(x, l.expr(x))
 		case x == e:
@@ -304,7 +316,7 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		}
 	case *ast.BinaryExpr:
 		if l.binds(x) {
-			return l.expr(x)
+			return inOrder(x)
 		}
 		if isLogical(x) && l.ordered(x.Y) {
 			if l.hoists[x.Y] {

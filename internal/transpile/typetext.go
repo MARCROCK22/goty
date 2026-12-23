@@ -27,6 +27,10 @@ type Types struct {
 	// not say: in its tests, or in another platform. The translation is the same there. It
 	// can be nil.
 	IsTaken func(name string) bool
+
+	// Optional is the file whose translation has the type of the fields that can be absent,
+	// if the package has some. See OptionalFile.
+	Optional *ast.File
 }
 
 // NewInfo returns an Info with the maps that translations use.
@@ -55,6 +59,7 @@ func NewInfo() *types.Info {
 		Closings:     make(map[*ast.UseStmt]*types.Closing),
 		Converted:    make(map[*ast.Ident]bool),
 		GoFors:       make(map[*ast.GoForExpr]*types.GoFor),
+		Optionals:    make(map[*ast.SelectorExpr]bool),
 
 		Implementations: make(map[ast.Expr]types.Type),
 	}
@@ -243,7 +248,11 @@ func (n *typeNamer) visit(t types.Type) {
 		n.long = n.long || t.NumFields() > 1
 		for f := range t.Fields() {
 			n.member(f)
-			n.visit(f.Type())
+			if n.source {
+				n.visit(f.ValueType())
+			} else {
+				n.visit(f.Type())
+			}
 		}
 	case *types.Interface:
 		n.long = n.long || t.NumExplicitMethods()+t.NumEmbeddeds() > 1
@@ -294,7 +303,11 @@ func (n *typeNamer) member(obj types.Object) {
 
 // text returns the type in the code.
 func (n *typeNamer) text(t types.Type) string {
-	text := types.TypeString(t, n.qualifier)
+	write := types.GoTypeString
+	if n.source {
+		write = types.TypeString
+	}
+	text := write(t, n.qualifier)
 	if !strings.Contains(text, cTypePrefix) {
 		return text
 	}

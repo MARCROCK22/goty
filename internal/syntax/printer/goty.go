@@ -193,6 +193,14 @@ func (p *printer) paramDefault(d *ast.Default) {
 	p.expr0(d.Value, depthInParams)
 }
 
+// optional prints the "?" of a field that can be absent.
+func (p *printer) optional(f *ast.Field) {
+	if f.Optional.IsValid() {
+		p.setPos(f.Optional)
+		p.print("?")
+	}
+}
+
 // fieldEnd prints what a field of a struct has after its type: its default value, its
 // tag and its attributes.
 func (p *printer) fieldEnd(f *ast.Field) {

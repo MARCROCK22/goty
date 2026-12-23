@@ -145,6 +145,26 @@ goty's own syntax, so far:
 	Server{Port: 80}          // an error: Host is missing
   ```
 
+- **Fields that can be absent**, with a `?`, which is not the same as being nil. It tells apart a JSON
+  without the field from one with a null, as the body of a `PATCH` needs, and the field cannot be read
+  without asking for it:
+
+  ```go
+	type UserPatch struct {
+		Name?  string  `json:"name"`  // can be absent, but not null
+		Email? *string `json:"email"` // can be absent, null, or a text
+	}
+
+	if patch is UserPatch{Email: email} { // only if it is there, and it can be nil
+		user.Email = email
+	}
+	name := patch.Name ?? "nobody"
+	patch.Email = nil // it is there now
+  ```
+
+  `encoding/json` knows them. For any other library that uses reflection, such as a validator, each one is a
+  struct: [the specification](docs/spec.md#fields-that-can-be-absent) says how to tell the one of gin.
+
 - **Enums**, with data or without, and **`match`**, which checks that no variant is
   missing:
 
@@ -424,7 +444,7 @@ The types can come from the place where the code is, as in
 `x := match ...`, and
 then `goty fmt` writes them.
 
-There are [83 small programs](examples/README.md) that show each feature, in
+There are [91 small programs](examples/README.md) that show each feature, in
 [`examples/`](examples): clone the repository and run them, for instance with
 `goty run ./match/derivative` in that directory.
 
@@ -452,8 +472,8 @@ The code with goty's syntax becomes ordinary Go, with `//line` directives where
 code moves, so that positions stay right. When a translation depends on the
 types of the package (as in `x := if ...`, whose variable needs a type, with any
 `?`, which returns zero values, and with `errdefer`, `use`, `go (...)`, `go for`, `?.`, `??`, `??=`, enums, `match`, `is`, `in`,
-`assert`, lambdas, calls of functions with default values and literals of structs that have
-them), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
+`assert`, lambdas, calls of functions with default values, literals of structs that have
+them and fields that can be absent), goty type-checks the package with a fork of `go/types`, for which go compiles what the package
 imports, and keeps the translation in its cache until something in the package or its
 imports changes. Other files are translated on their own. The cache, which also remembers
 which files have no goty syntax so as not to parse them again, is in `goty/translations`
@@ -517,6 +537,7 @@ A `.go` file is Go: the syntax of goty is an error in it. But it can use everyth
 | `enum Shape { Circle(r float64), Empty }` | An interface, `Shape`, with the structs `ShapeCircle{R: 2}` and `ShapeEmpty{}`, for a `switch s := s.(type)`. There is no `Shape.Circle(2)`, and no `match` |
 | `enum E error { Missing(id int) = $"no {id}" }` | An interface with the method of `error`, and `EMissing{Id: 1}`, for `errors.Is` and `errors.As` |
 | `enum Option[T any] { Some(value T), None }` | `OptionSome[int]{Value: 1}` and `OptionNone[int]{}` |
+| `type Patch struct { Name? string }` | `Name` is a struct with `Set` and `Value`: `p.Name.Set`. To give it a value, `Field[string]{Set: true, Value: "Ann"}` |
 | A function that returns errors with `?` | An error like any other, for `errors.Is` and `errors.As` |
 
 The names of the variants in Go, such as `LevelLow`, do not exist in a `.gty` file. If the
@@ -641,7 +662,8 @@ looks at which ones gopls adds and removes, and edits the source itself.
 
 A variant of an enum has another name in Go: `Level.Warn` is `LevelWarn` in a `.go`
 file. goty-lsp relates them, so that definitions, references and new names go
-from one to the other. It adds to what gopls offers the completion of variants, of the
+from one to the other. In the same way, a field that can be absent has the type that you wrote, and not
+its struct in Go. It adds to what gopls offers the completion of variants, of the
 words of goty where they can be, such as `errdefer`, `match` or `in`, and of the names
 of the data of a variant, the declaration of an enum in goty when you hover over it,
 and code actions: "Convert error check to ?",

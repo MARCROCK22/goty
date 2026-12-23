@@ -86,9 +86,8 @@ func (l *lowerer) chain(e ast.Expr, points []*ast.TryExpr, body func()) {
 
 // guard writes the beginning of the if statement for t, a "?." of chain.
 func (l *lowerer) guard(t *ast.TryExpr, chain ast.Expr) {
-	c := l.notNil(t.X, t.Question, l.readsFirst(t, chain))
+	l.points[t] = l.notNil(t.X, t.Question, l.readsFirst(t, chain))
 	l.comments(t.X.End(), t.Question)
-	l.points[t] = c
 }
 
 // notNil writes the beginning of an if statement for when e is not nil, up to its
@@ -96,6 +95,13 @@ func (l *lowerer) guard(t *ast.TryExpr, chain ast.Expr) {
 // can be read again instead of keeping its value. at is the position of the
 // operator.
 func (l *lowerer) notNil(e ast.Expr, at token.Pos, again bool) code {
+	c := l.ifNotNil(e, at, again)
+	l.gen(" { ", at)
+	return c
+}
+
+// ifNotNil is notNil without the brace.
+func (l *lowerer) ifNotNil(e ast.Expr, at token.Pos, again bool) code {
 	c := l.expr(e)
 	l.gen("if ", e.Pos())
 	if !isName(c) && !(again && l.isLocal(e)) {
@@ -106,7 +112,7 @@ func (l *lowerer) notNil(e ast.Expr, at token.Pos, again bool) code {
 		c = l.ref(name, e)
 	}
 	l.add(c)
-	l.gen(" != "+l.builtin("nil", at)+" { ", at)
+	l.gen(" != "+l.builtin("nil", at), at)
 	return c.repeat()
 }
 
@@ -496,6 +502,8 @@ func (l *lowerer) coalesce(e *ast.CoalesceExpr, to sink) {
 	switch {
 	case value != nil:
 		use(l.fallible(e, x, points, value, last))
+	case l.optionalOf(x) != nil && points == nil:
+		use(l.isPresent(e.X, e.OpPos))
 	case left == nil || points == nil && !inMap && !types.HasNil(left):
 		l.fail(e)
 		name := l.newName() // in an Editor translation
@@ -607,12 +615,15 @@ func (l *lowerer) fallible(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExp
 // It returns the code for the value in the if statement.
 func (l *lowerer) foundChain(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExpr, inMap bool) code {
 	last := points[len(points)-1]
-	if !inMap && l.mode != reference {
+	field := l.optionalOf(x)
+	if !inMap && l.mode != reference && (field == nil || isPathAfter(last, x)) {
 		l.opened[x] = true
 		defer delete(l.opened, x)
 		if len(points) == 1 {
-			l.guard(last, x)
-			return l.expr(x)
+			l.points[last] = l.ifNotNil(last.X, last.Question, l.readsFirst(last, x))
+			c := l.foundValue(e, x)
+			l.comments(last.X.End(), last.Question)
+			return c
 		}
 		// The value before the last "?." is nil if the others skip it.
 		if text, _ := l.typeText(l.types.Info.TypeOf(last.X), x.Pos(), "", ""); text != "" {
@@ -628,14 +639,21 @@ func (l *lowerer) foundChain(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryE
 			l.points[last] = c.repeat()
 			l.gen("; if ", last.X.End())
 			l.add(c)
-			l.gen(" != "+l.builtin("nil", e.OpPos)+" { ", e.OpPos)
-			return l.expr(x)
+			l.gen(" != "+l.builtin("nil", e.OpPos), e.OpPos)
+			return l.foundValue(e, x)
 		}
 		delete(l.opened, x)
 	}
 	name, found := l.newName(), l.newName()
 	l.gen("var "+name+" "+l.chainType(l.types.Info.TypeOf(x), x)+"; var "+found+" "+l.builtin("bool", x.Pos())+"; ", x.Pos())
 	l.chain(x, points, func() {
+		if field != nil {
+			c := l.isPresent(x, x.End())
+			l.gen(name+", "+found+" = ", x.End())
+			l.add(c)
+			l.gen(", "+l.builtin("true", x.End())+" }", x.End())
+			return
+		}
 		l.setChain(name+", "+found, x)
 		if !inMap {
 			l.gen(", "+l.builtin("true", x.End()), x.End())
@@ -818,7 +836,8 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 		}})
 		return
 	}
-	canBeMissing := inMap || types.HasNil(typ)
+	field := l.optionalOf(lhs)
+	canBeMissing := inMap || types.HasNil(typ) || field != nil
 	if !canBeMissing {
 		l.fail(s)
 	}
@@ -835,6 +854,11 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	switch {
 	case !canBeMissing: // an Editor translation
 		l.gen("0 == 0 { ", s.Pos())
+	case field != nil:
+		l.gen("!", s.Pos())
+		l.add(l.inHeader(lhs, place))
+		l.gen(".Set { ", s.TokPos)
+		place = place.repeat()
 	case types.HasNil(typ):
 		l.add(l.inHeader(lhs, place))
 		l.gen(" == "+l.builtin("nil", s.TokPos)+" { ", s.TokPos)
@@ -850,9 +874,11 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	l.comments(lhs.End(), s.TokPos)
 	to := sink{
 		typ:    typ,
-		zeroed: !inMap && isChanged == nil,
+		zeroed: !inMap && field == nil && isChanged == nil,
 		use: func(v ast.Expr, c code) {
-			if head, c := l.notItself(lhs, v, place, c); head != nil {
+			if field != nil {
+				l.giveField(lhs, place, v, c)
+			} else if head, c := l.notItself(lhs, v, place, c); head != nil {
 				l.add(head)
 				l.add(c)
 			} else {
@@ -963,11 +989,15 @@ func (l *lowerer) callsUnseen(e ast.Expr) bool {
 	return found
 }
 
-// coalesceInHeader returns the code for s, a ??= b in the header of a statement, which is
-// before it.
-func (l *lowerer) coalesceInHeader(s *ast.AssignStmt) code {
+// assignInHeader returns the code for s, a ??= b or one of those of inParts, in the header of a
+// statement, which is before it.
+func (l *lowerer) assignInHeader(s *ast.AssignStmt) code {
+	write := l.assignParts
+	if s.Coalesce {
+		write = l.coalesceAssign
+	}
 	if l.mode != reference {
-		l.coalesceAssign(s)
+		write(s)
 		l.gen("; ", s.End())
 		return nil
 	}
@@ -975,7 +1005,7 @@ func (l *lowerer) coalesceInHeader(s *ast.AssignStmt) code {
 		savedFn, savedClosures := l.fn, l.closures
 		l.fn, l.closures = &function{results: 1}, false
 		l.gen("func() { ", s.Pos())
-		l.coalesceAssign(s)
+		write(s)
 		l.gen(" }()", s.End())
 		l.fn, l.closures = savedFn, savedClosures
 	})

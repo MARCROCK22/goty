@@ -71,6 +71,7 @@ type parser struct {
 	src      []byte            // goty:
 	text     string            // goty: src, if there are strings with values in it
 	goty     bool              // goty: the source uses goty's syntax
+	optional token.Pos         // goty: see ast.File
 	newLine  bool              // goty: the token before is the semicolon of a line break
 	armLev   int               // goty: see inPattern
 	valueLev int               // goty: see isString
@@ -707,10 +708,12 @@ func (p *parser) parseFieldDecl() *ast.Field {
 
 	var names []*ast.Ident
 	var typ ast.Expr
+	var optional token.Pos // goty:
 	switch p.tok {
 	case token.IDENT:
 		name := p.parseIdent()
-		if p.tok == token.PERIOD || p.tok == token.STRING || p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.ASSIGN || p.isAttributes() { // goty: the last two
+		// goty: optional, and the last two
+		if optional = p.parseOptional(); !optional.IsValid() && (p.tok == token.PERIOD || p.tok == token.STRING || p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.ASSIGN || p.isAttributes()) {
 			// embedded type
 			typ = name
 			if p.tok == token.PERIOD {
@@ -722,14 +725,17 @@ func (p *parser) parseFieldDecl() *ast.Field {
 			for p.tok == token.COMMA {
 				p.next()
 				names = append(names, p.parseIdent())
+				optional = max(optional, p.parseOptional()) // goty:
 			}
 			// Careful dance: We don't know if we have an embedded instantiated
 			// type T[P1, P2, ...] or a field T of array type []E or [P]E.
-			if len(names) == 1 && p.tok == token.LBRACK {
+			if len(names) == 1 && p.tok == token.LBRACK && !optional.IsValid() { // goty: optional
 				name, typ = p.parseArrayFieldOrTypeInstance(name)
 				if name == nil {
 					names = nil
 				}
+			} else if optional.IsValid() && len(names) == 1 && p.endsField() { // goty:
+				typ = p.missingOptionalType(name)
 			} else {
 				// T P
 				typ = p.parseType()
@@ -778,11 +784,12 @@ func (p *parser) parseFieldDecl() *ast.Field {
 	}
 
 	// goty:
+	p.checkOptional(names, optional)
 	var def *ast.Default
 	if p.tok == token.ASSIGN {
 		def = p.parseFieldDefault(names)
 		if p.tok != token.SEMICOLON && p.tok != token.RBRACE && p.lineFor(p.pos) > p.lineFor(def.Value.End()) { // it is not finished
-			return &ast.Field{Doc: doc, Names: names, Type: typ, Default: def}
+			return &ast.Field{Doc: doc, Names: names, Type: typ, Default: def, Optional: optional}
 		}
 	}
 
@@ -802,7 +809,7 @@ func (p *parser) parseFieldDecl() *ast.Field {
 
 	comment := p.expectSemi()
 
-	field := &ast.Field{Doc: doc, Names: names, Type: typ, Tag: tag, Comment: comment, Default: def, Attrs: attrs}
+	field := &ast.Field{Doc: doc, Names: names, Type: typ, Tag: tag, Comment: comment, Default: def, Attrs: attrs, Optional: optional}
 	return field
 }
 
@@ -3148,6 +3155,10 @@ func (p *parser) parseFile() *ast.File {
 	pos := p.expect(token.PACKAGE)
 	// Go spec: The package clause is not a declaration;
 	// the package name does not appear in any scope.
+	expected := 0 // goty: the errors for which the rest is parsed, that of a name that is a keyword
+	if p.isBadName() {
+		expected = 1
+	}
 	ident := p.parseIdent()
 	if ident.Name == "_" && p.mode&DeclarationErrors != 0 {
 		p.error(p.pos, "invalid package name _")
@@ -3156,7 +3167,7 @@ func (p *parser) parseFile() *ast.File {
 
 	// Don't bother parsing the rest if we had errors parsing the package clause.
 	// Likely not a Go source file at all.
-	if p.errors.Len() != 0 {
+	if p.errors.Len() != expected { // goty: was 0
 		return nil
 	}
 
@@ -3191,7 +3202,8 @@ func (p *parser) parseFile() *ast.File {
 		Imports:   p.imports,
 		Comments:  p.comments,
 		GoVersion: p.goVersion,
-		Goty:      p.goty, // goty:
+		Goty:      p.goty,     // goty:
+		Optional:  p.optional, // goty:
 	}
 	var declErr func(token.Pos, string)
 	if p.mode&DeclarationErrors != 0 {

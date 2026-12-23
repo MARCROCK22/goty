@@ -80,10 +80,11 @@ func (m *matcher) sharedNames(a *matchArm) []*ast.Ident {
 }
 
 // namesIn returns the names of the variables in p, a pattern. The code of one with an error is that of
-// the source, as in Nope(x), with its names in it.
+// the source, as in Nope(x), with its names in it. So is that of a pattern for several values in a
+// match on one.
 func (m *matcher) namesIn(p ast.Expr) (list []*ast.Ident) {
-	_, isTuple := p.(*ast.TupleExpr)
-	if m.l.types.Info.Patterns[p] == nil && !isTuple && !isParts(p) && !isText(p) {
+	_, several := p.(*ast.TupleExpr)
+	if m.l.types.Info.Patterns[p] == nil && !(several && m.tuple != nil) && !isParts(p) && !isText(p) {
 		return nil
 	}
 	if id := ast.PatternName(p); id != nil {
@@ -134,7 +135,7 @@ func (m *matcher) hidesInPatterns(a *matchArm, s *sameVars, v *sameVar) bool {
 	l := m.l
 	name := v.id.Name
 	obj := l.types.Info.ObjectOf(v.id)
-	inType := func(t types.Type) bool { return t != nil && hasWord(types.TypeString(t, nil), name) }
+	inType := func(t types.Type) bool { return t != nil && hasWord(types.GoTypeString(t, nil), name) }
 	hides := l.codeNeeds(name) || slices.ContainsFunc(m.reads(), func(c code) bool { return l.textMentions(c, name) }) ||
 		slices.ContainsFunc(s.vars, func(w *sameVar) bool { return inType(w.typ) })
 	for _, p := range a.Patterns {

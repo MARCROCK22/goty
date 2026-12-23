@@ -212,8 +212,8 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	var list []ast.Expr
 	switch s := s.(type) {
 	case *ast.AssignStmt:
-		if s.Coalesce { // in the header of a statement
-			return l.coalesceInHeader(s)
+		if s.Coalesce || l.inParts[s] { // in the header of a statement
+			return l.assignInHeader(s)
 		}
 		list = append(append(list, s.Lhs...), s.Rhs...)
 	case *ast.DeferStmt:
@@ -262,7 +262,7 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 	case *ast.SendStmt:
 		list = append(list, s.Chan, s.Value)
 	}
-	return l.operands(s.Pos(), s.End(), list)
+	return l.givenOperands(s, list)
 }
 
 // distribute writes the code for s, a statement that evaluates its operands,
@@ -321,15 +321,24 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 	if isReturn {
 		pos = list[0].Pos()
 	}
-	for _, x := range list[:last] {
+	for i, x := range list[:last] {
 		head = append(head, l.source(pos, x.Pos())...)
-		head = append(head, l.evaluate(x)...)
+		head = append(head, l.operandTo(s, i, x, l.evaluate(x))...)
 		pos = x.End()
 	}
 	head = append(head, l.source(pos, list[last].Pos())...)
-	tail := l.source(list[last].End(), s.End())
+	var tail code
+	pos = list[last].End()
+	for i, x := range list[last+1:] {
+		tail = append(tail, l.source(pos, x.Pos())...)
+		tail = append(tail, l.operandTo(s, last+1+i, x, l.source(x.Pos(), x.End()))...)
+		pos = x.End()
+	}
+	tail = append(tail, l.source(pos, s.End())...)
 	to.use = func(v ast.Expr, c code) {
-		if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && (l.same(a.Lhs[0], v) || strings.TrimRight(l.text(head), " \t=") == l.text(c)) {
+		if l.givenField(s, last) != nil {
+			c = l.operandTo(s, last, v, c)
+		} else if a, ok := s.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(list) == 2 && (l.same(a.Lhs[0], v) || strings.TrimRight(l.text(head), " \t=") == l.text(c)) {
 			// x = if c { x } else { y }. go vet would not like x = x. See notItself.
 			if _, ok := a.Lhs[0].(*ast.Ident); ok {
 				l.gen("_ = ", v.Pos())
@@ -568,6 +577,15 @@ func isShort(e ast.Expr) bool {
 }
 
 func (l *lowerer) assign(s *ast.AssignStmt) {
+	if l.inParts[s] {
+		l.assignParts(s)
+		return
+	}
+	l.assignAll(s)
+}
+
+// assignAll writes the code for s, as one statement if nothing moves out of it.
+func (l *lowerer) assignAll(s *ast.AssignStmt) {
 	if len(s.Rhs) == 1 && l.hoists[s.Rhs[0]] {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
 			return
@@ -605,7 +623,7 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 			}
 		}
 	}
-	l.add(l.simpleStmt(s))
+	l.add(l.givenOperands(s, append(s.Lhs[:len(s.Lhs):len(s.Lhs)], s.Rhs...)))
 }
 
 // dropsBranches reports whether s assigns to the blank identifier an expression
@@ -1072,7 +1090,13 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 	//
 	//	for a[f()], b = range x { ... }
 	//
-	//	var t1 T1; var t2 T2; for t1, t2 = range x { a[f()], b = t1, t2; ... }
+	//	for t1, t2 := range x { a[f()], b = t1, t2; ... }
+	//
+	// With a constant, the first variable says the type of what the loop counts: see the
+	// declaration of t1 in
+	//
+	//	var t1 int8; for t1 = range 10 { a[f()] = t1; ... }
+	isConst := l.needTypes().Types[s.X].Value != nil
 	vars := []ast.Expr{s.Key}
 	if s.Value != nil {
 		vars = append(vars, s.Value)
@@ -1082,7 +1106,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 		name := l.newName()
 		if id, ok := v.(*ast.Ident); ok && id.Name == "_" {
 			name = "_"
-		} else {
+		} else if isConst {
 			typ := l.typeOf(v)
 			l.gen("var "+name+" ", v.Pos())
 			l.add(typ)
@@ -1094,7 +1118,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 		names += name
 	}
 	l.keyword(s.For, token.FOR)
-	l.gen(" "+names+" = range ", s.For)
+	if isConst {
+		l.gen(" "+names+" = range ", s.For)
+	} else {
+		l.gen(" "+names+" := range ", s.For)
+	}
 	l.add(x)
 	l.copy(s.X.End(), s.Body.Lbrace+1)
 	open, end := " ", "; "
@@ -1107,9 +1135,8 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt) {
 	} else if len(vars) == 2 && names[len(names)-1:] == "_" {
 		vars, names = vars[:1], names[:len(names)-3]
 	}
-	c := l.operands(vars[0].Pos(), vars[len(vars)-1].End(), vars)
-	l.add(c)
-	l.gen(" = "+names+end, s.TokPos)
+	l.giveNames(vars, names, s.TokPos)
+	l.gen(end, s.TokPos)
 	l.markAt(s.Body.Lbrace + 1)
 	l.blockEnd(s.Body)
 }
@@ -1373,7 +1400,7 @@ func (l *lowerer) selectStmt(s *ast.SelectStmt) {
 		before := func() {}
 		if codes[i] != nil {
 			a, ok := c.Comm.(*ast.AssignStmt)
-			if ok && l.hoists[a] && a.Tok == token.ASSIGN && l.anyHoists(a.Lhs) {
+			if ok && a.Tok == token.ASSIGN && (l.hoists[a] && l.anyHoists(a.Lhs) || slices.ContainsFunc(a.Lhs, func(e ast.Expr) bool { return l.optionalOf(e) != nil })) {
 				// case a[f()] = <-ch: becomes case t := <-ch: a[f()] = t
 				l.copy(pos, a.Pos())
 				names := ""
@@ -1391,9 +1418,8 @@ func (l *lowerer) selectStmt(s *ast.SelectStmt) {
 						open, end = " { ", " };"
 					}
 					l.gen(open, a.Pos())
-					left := l.operands(a.Pos(), a.Lhs[len(a.Lhs)-1].End(), a.Lhs)
-					l.add(left)
-					l.gen(" = "+names+end, a.TokPos)
+					l.giveNames(a.Lhs, names, a.TokPos)
+					l.gen(end, a.TokPos)
 					l.markAt(c.Colon + 1)
 				}
 			} else if ok {

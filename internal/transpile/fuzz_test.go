@@ -72,6 +72,9 @@ func FuzzTranslate(f *testing.F) {
 // addSeeds adds code with goty's syntax.
 func addSeeds(f *testing.F) {
 	for _, s := range []string{
+		"package p\nimport \"io/fs\"\nenum S { C(r int); E }\nenum X error { B(n int) = $\"{n}\" }\ntype T struct { S? S; V? any; R? error; X? X }\nfunc f(p T, q *T) int { if p is T{S: S.C(r)} || q is T{V: string, S: S.E} { return 1 }; if p is T{R: e *fs.PathError} && e != nil { return 2 }; return match p { T{S: S.C(r)} => r, T{V: n int} => n, T{V: T{S: S.E}} => 3, T{V: $\"a{n int}\"} => n, T{R: fs.ErrExist, X: X.B(n)} => n, T{X: nil} => 4, _ => 5 } }\n",
+		"package p\ntype T struct { A? int `json:\"a,omitempty\"`; b? *T; C? struct { D? []T; E int }; F? any `x`; G? func() }\nfunc f(p T, q *T, xs []T, g func() (*T, error)) (n int) { p.A = 1; q.b, n = nil, p.A ?? 2; xs[g()?.b ?? q == nil].A ??= n; p.b, _ = g(); p.C = struct { D? []T; E int }{D: xs}; for q.A = range 3 {}; for p.A, n = range xs[0].C ?? {} {}; select { case p.F = <-c: case q.A, ok = <-d: }; if p is T{A: a, b: nil} && a > 0 { return a }; return match *q { T{A: 1} => 1, T{A: x} if x > 2 => x, T{C: _} => 3, T{b: T{A: y}} => y, _ => xs[0].A ?? q?.A ?? 4 } }\n",
+		"package p\ntype Field int\ntype T struct { A?, B int; C? int = 1; _? int; D? int @[required]; E?; F? *F }\nfunc f[Field any](p T, x struct { a? Field }) { _ = p.A; p.A++; _ = &p.A; p.A, p.B += 1; x.a = Field(nil); type T struct { A? T }; T{A: }.A = ; _ = T{1, 2}; any := 1; x.a ??= any }\n",
 		"package p\nfunc f(x int, ok bool, xs []int) error { errdefer g(nope(nope)); ok = x in []int{g(nope), len(nope)} && nil in []any{g, xs} && 1 in []any{any(x), x}; _ = h()? in if ok { xs } else { nil }; return nil }\nfunc g(int) int\nfunc h() (int, error)\n",
 		"package p\nvar T = 0\nvar a = 0 in map[T]T\n",
 		"package p\nenum E { _(x int) }\nfunc (E) M() {}\n",

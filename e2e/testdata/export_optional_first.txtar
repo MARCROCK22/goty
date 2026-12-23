@@ -1,0 +1,23 @@
+# The file that has the type of the fields that can be absent is exported with another one that needs it, if it was not.
+goty export -check lib/b.gty lib/c.gty
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- lib/a.gty --
+package lib
+
+type A struct { N? int }
+-- lib/b.gty --
+package lib
+
+type B struct { N? int }
+-- lib/c.gty --
+package lib
+
+type C struct { N int }
+-- want/stdout --
+lib/a.go is missing
+lib/b.go is missing
+lib/c.go is missing

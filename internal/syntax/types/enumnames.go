@@ -17,6 +17,7 @@ import (
 
 // FileNames are the names in a file that those of the enums in Go depend on.
 type FileNames struct {
+	File    string                     // the name of the file, for the errors
 	decls   map[string]bool            // what it declares in its package, but for variants, and its imports
 	enums   map[string]*enumSource     // by name
 	methods map[string]map[string]bool // those of each type

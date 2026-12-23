@@ -38,7 +38,8 @@ type Names struct {
 	// Funcs has the calls with fewer arguments than parameters that the functions
 	// and methods of the file can have, each one as their name and the number of
 	// arguments: connect/1. Calls has those that are in the file. Both can have
-	// FieldsCall too, and the first one AttributesCall.
+	// FieldsCall too, and the first one AttributesCall. They also have the fields that
+	// can be absent, and what can be one of them after a ".": ?Email.
 	Funcs, Calls []string
 
 	// Imports are the paths of the packages that Uses, MayBe and Aliases may name
@@ -46,9 +47,9 @@ type Names struct {
 	Imports []string
 }
 
-// FieldsCall is in Names.Funcs if the file declares a field that is required, or has a
-// default value, and in Names.Calls if it has a composite literal where such a field can
-// be missing. There is no name in it because the literal can be of another type with
+// FieldsCall is in Names.Funcs if the file declares a field that is required, has a
+// default value or can be absent, and in Names.Calls if it has a composite literal of a
+// struct that can have such a field. There is no name in it because the literal can be of another type with
 // the same fields, declared in a .go file: one that has the struct embedded, or a slice
 // of it, whose elements need no type.
 const FieldsCall = "{}"
@@ -117,11 +118,19 @@ func (f *Source) Names() *Names {
 			}
 		case *ast.StructType:
 			marked = marked || hasMarks(node)
+			for _, f := range node.Fields.List {
+				if f.Optional.IsValid() {
+					for _, name := range f.Names {
+						n.Funcs = append(n.Funcs, optionalMark+name.Name)
+					}
+				}
+			}
 		case *ast.CompositeLit:
 			if node.Type != nil && canHaveMarks(node.Type, []*ast.CompositeLit{node}) {
 				calls[FieldsCall] = true
 			}
 		case *ast.SelectorExpr:
+			calls[optionalMark+node.Sel.Name] = true
 			if pkg, name := typeName(node.X); pkg != "" || !imports[name] {
 				uses[name] = true
 				pkgs[pkg] = true
@@ -160,14 +169,18 @@ func isCompound(name string) bool {
 	return strings.ContainsFunc(name[size:], unicode.IsUpper)
 }
 
-// hasMarks reports whether a field of s is required or has a default value.
+// optionalMark is before the names of the fields that can be absent in Names.Funcs and
+// Names.Calls.
+const optionalMark = "?"
+
+// hasMarks reports whether a field of s is required, has a default value or can be absent.
 func hasMarks(s *ast.StructType) bool {
-	return slices.ContainsFunc(s.Fields.List, func(f *ast.Field) bool { return f.Attrs != nil || f.Default != nil })
+	return slices.ContainsFunc(s.Fields.List, func(f *ast.Field) bool { return f.Attrs != nil || f.Default != nil || f.Optional.IsValid() })
 }
 
 // canHaveMarks reports whether lits, composite literals of type typ, or those of their
-// elements that do not say their type, can be of structs with fields that are required
-// or have default values. Any name can be one of them: even int can be another type.
+// elements that do not say their type, can be of structs with fields that are required,
+// have default values or can be absent. Any name can be one of them: even int can be another type.
 func canHaveMarks(typ ast.Expr, lits []*ast.CompositeLit) bool {
 	if len(lits) == 0 {
 		return false

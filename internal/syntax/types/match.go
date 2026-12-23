@@ -30,6 +30,8 @@ const (
 	StructPattern                          // patterns for the fields of a struct
 	TextPattern                            // a string with variables that take parts of a text
 	PointerPattern                         // only for Pattern.Asks: the value is not nil
+	PresentPattern                         // only for the values of a field that can be absent: it is there
+	AbsentPattern                          // and it is not
 )
 
 // A Pattern is what the checker knows of a pattern of a match expression.
@@ -1145,7 +1147,8 @@ type values struct {
 	// For a VariantPattern, or an ErrorVariantPattern, what each one of its data can be, or
 	// nil if they can be anything. Also what each field of a StructPattern can be, and the elements
 	// that a ListPattern has. And what the value of the type of an ErrorTypePattern or a TypePattern can
-	// be, or what a pointer that is not nil points to, for a PointerPattern: see asking.
+	// be, or what a pointer that is not nil points to, for a PointerPattern: see asking. And the value of
+	// a field, for a PresentPattern.
 	data []*values
 	// For a ListPattern, how many of its elements are before the "...", or -1 if there
 	// is none; and how many an array has, or -1 for a slice.
@@ -1294,6 +1297,8 @@ func (v *values) pattern(full bool, name func(*TypeName) string) string {
 			data = slices.Insert(data, v.rest, "...")
 		}
 		return "[" + strings.Join(data, ", ") + "]"
+	case v.kind == PresentPattern:
+		return v.data[0].pattern(full, name)
 	case v.kind == StructPattern:
 		return name(v.obj.(*TypeName)) + "{" + strings.Join(v.fieldTexts(full, name), ", ") + "}"
 	case v.kind == ValuePattern && v.variant == nil:
@@ -1370,16 +1375,24 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 	}
 	var missing []string
 	var patterns []MissingPattern
+	seen := make(map[string]bool)
 	for _, row := range found {
 		v := row[0]
 		if m.tuple != nil {
 			v = &values{kind: TuplePattern, data: row}
 		}
-		p := MissingPattern{check.nameable(v)}
-		if slices.ContainsFunc(patterns, func(q MissingPattern) bool { return q.values.pattern(true, nil) == p.values.pattern(true, nil) }) {
-			continue // the same variants, which have no name here
+		p := check.nameable(v)
+		var tuple []ast.Expr
+		for _, x := range m.tuple {
+			tuple = append(tuple, x.expr)
 		}
-		name := check.sprintf("%s", p.values)
+		absent := absentText(p.absent(tuple))
+		if text := p.pattern(true, nil) + absent; seen[text] {
+			continue // the same variants, which have no name here
+		} else {
+			seen[text] = true
+		}
+		name := check.sprintf("%s", p) + absent
 		for _, g := range m.guarded {
 			if (m.x.enum != nil || m.tuple != nil || v.data != nil || v.kind == ListPattern) && !g.any() && g.have(v) {
 				name += " (without a guard)"
@@ -1387,7 +1400,7 @@ func (m *matcher) exhaustive(e *ast.MatchExpr) {
 			}
 		}
 		missing = append(missing, name)
-		patterns = append(patterns, p)
+		patterns = addMissing(patterns, p)
 	}
 	if s.more {
 		missing = append(missing, "...")
@@ -1516,6 +1529,8 @@ func (s *search) fields(v *values, typ Type) []Type {
 		vars = typ.Underlying().(*Struct).fields
 	case PointerPattern:
 		return []Type{typ.Underlying().(*Pointer).base}
+	case PresentPattern:
+		return []Type{optionalValue(typ)}
 	case ListPattern:
 		var elem Type
 		switch u, _ := commonUnder(typ, nil); u := u.(type) {
@@ -1543,6 +1558,8 @@ func (s *search) options(typ Type, rows [][]*values) []*values {
 		switch v := row[0]; v.kind {
 		case ListPattern:
 			return lists(rows)
+		case PresentPattern:
+			return []*values{{kind: AbsentPattern}, {kind: PresentPattern, data: []*values{anyValue}}}
 		case PointerPattern:
 			return []*values{{kind: ValuePattern, isNil: true}, {kind: PointerPattern, obj: v.obj, data: []*values{anyValue}}}
 		case StructPattern:

@@ -1,0 +1,66 @@
+# What a field that can be absent cannot do, in several packages.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- read/read.gty --
+package read
+
+type Patch struct {
+	Name? string `json:"name"`
+	Age?  int    `json:"age,string"`
+	Home? struct{ City? string }
+}
+
+func Name(p Patch) string { return p.Name }
+
+func Both(p *Patch) (*string, bool) { return &p.Name, *p == Patch{Age: "1"} }
+
+func Of(name string) Patch { return Patch{Name: p => p} }
+
+func Deep(p Patch) {
+	p.Home.City = "Vigo"
+	p.Age++
+	p.Name ??= 1
+	if p is Patch{Name: nil} { return }
+}
+-- taken/field.go --
+package taken
+
+type Field struct{}
+-- taken/taken.gty --
+package taken
+
+type Patch struct { Name? string }
+-- two/two.gty --
+package two
+
+import "example.com/m/api"
+
+func Two(p struct{ City? string }) { api.In(p) }
+
+func Same(p api.Home) { api.In(p) }
+-- api/api.gty --
+package api
+
+type Home = struct{ City? string }
+
+func In(home Home) {}
+-- match/stderr --
+^# example\.com/m/read$
+^read/read\.gty:5:15: encoding/json does not see the option string in a field that can be absent, and would write a value without quotes$
+^read/read\.gty:9:38: p\.Name can be absent: ask for it with p is Patch\{Name: name\}, or say what to use without it: p\.Name \?\? v$
+^read/read\.gty:11:49: p\.Name can be absent: ask for it with p is Patch\{Name: name\}, or say what to use without it: p\.Name \?\? v$
+^read/read\.gty:11:72: cannot use "1" \(untyped string constant\) as int value in struct literal$
+^read/read\.gty:13:49: cannot use p => p, a function, as string value$
+^read/read\.gty:16:4: p\.Home can be absent: ask for it with p is Patch\{Home: home\}, or say what to use without it: p\.Home \?\? v$
+^read/read\.gty:17:4: p\.Age can be absent: ask for it with p is Patch\{Age: age\}, or say what to use without it: p\.Age \?\? v$
+^read/read\.gty:18:13: cannot use 1 \(untyped int constant\) as string value in assignment$
+^read/read\.gty:19:22: cannot convert nil to type string$
+^# example\.com/m/taken$
+^taken/taken\.gty:3:25: a field that can be absent has in Go a type called Field, so the package cannot have something else with that name$
+^	taken/field\.go:3:6: other declaration of Field$
+^# example\.com/m/two$
+^two/two\.gty:5:45: cannot use p \(variable of type struct\{City\? string\}\) as api\.Home value in argument to api\.In: the type of a field that can be absent is not the same in two packages$

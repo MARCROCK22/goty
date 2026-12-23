@@ -340,6 +340,11 @@ func (check *Checker) collectObjects() {
 							// concurrently. See go.dev/issue/32154.)
 							if alt := fileScope.Lookup(name); alt != nil {
 								err := check.newError(DuplicateDecl)
+								if first := check.dotImportMap[dotImportKey{fileScope, name}]; first != nil && isOptionalType(resolve(name, alt)) && isOptionalType(resolve(name, obj)) { // goty:
+									err.addf(d.spec.Name, "packages %s and %s have fields that can be absent, for which both have in Go a type called %s: import one of them with a name, and not with a dot", first.imported.name, imp.name, name)
+									err.report()
+									continue
+								}
 								err.addf(d.spec.Name, "%s redeclared in this block", alt.Name())
 								err.addAltDecl(alt)
 								err.report()
@@ -466,6 +471,7 @@ func (check *Checker) collectObjects() {
 		})
 	}
 
+	check.declareOptional() // goty:
 	check.declareVariants() // goty:
 
 	// verify that objects in package and file scopes have different names

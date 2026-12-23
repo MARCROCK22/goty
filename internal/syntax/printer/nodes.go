@@ -522,6 +522,7 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct, isIncomplete bool) 
 					}
 					p.expr(x)
 				}
+				p.optional(f) // goty:
 				if len(f.Names) > 0 {
 					p.print(blank)
 				}
@@ -568,6 +569,7 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct, isIncomplete bool) 
 			if len(f.Names) > 0 {
 				// named fields
 				p.identList(f.Names, false)
+				p.optional(f) // goty:
 				p.print(sep)
 				p.expr(f.Type)
 				extraTabs = 1

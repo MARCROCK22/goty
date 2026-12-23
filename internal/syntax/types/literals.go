@@ -201,8 +201,8 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 					continue
 				}
 				check.recordUse(key, fld)
-				given = append(given, index) // goty:
-				etyp := fld.typ
+				given = append(given, index)  // goty:
+				etyp := check.typeToGive(fld) // goty:
 				check.assignment(x, etyp, "struct literal")
 				if alt, n := visited.insert(index, fld); n != 0 {
 					if fld == alt {
@@ -233,7 +233,7 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 					check.errorf(x, UnexportedLitField, "implicit assignment to unexported field %s in struct literal of type %s", fld.name, base)
 					continue
 				}
-				etyp := fld.typ
+				etyp := check.typeToGive(fld) // goty:
 				check.assignment(x, etyp, "struct literal")
 			}
 			if len(e.Elts) < len(fields) {

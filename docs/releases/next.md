@@ -185,9 +185,47 @@ that no variant has is an error, when it is written and when it is read, and so 
 The error of `@[json]` for a value that no variant has says the same as this one now: `7 is not a value of
 Status`, and not `7 is not a Status`.
 
+## Fields that can be absent
+
+A `?` after the name of a field says that a value of the struct can have it or not, which is not the same as
+having it with nil. In a `PATCH`, a JSON without the email leaves it as it is, and one with `"email": null`
+removes it:
+
+```go
+type UserPatch struct {
+	Name?  string  `json:"name"`  // can be absent, but not null
+	Email? *string `json:"email"` // can be absent, null, or a text
+}
+
+func (u *User) apply(p UserPatch) {
+	if p is UserPatch{Name: name} { // only if it is there
+		u.Name = name
+	}
+	if p is UserPatch{Email: email} { // only if it is there, and it can be nil
+		u.Email = email
+	}
+}
+```
+
+- To read `p.Name` without asking is an error. A pattern with the field takes only the structs that have it, and
+  a `match` asks for an arm for the ones that do not. `p.Name ?? "nobody"` and `p.Name ??= "nobody"` work too, if the
+  type of the field cannot be nil.
+- A literal with the field and an assignment make it present, also with nil: `UserPatch{Email: nil}`,
+  `p.Email = nil`.
+- `encoding/json` does not write a field that is absent. A null for a type that cannot be nil, such as that of
+  `Name`, is an error when it is read, and not an empty text.
+- In Go, the field is a struct with `Set` and `Value`: that is what `.go` files use, and what any library with
+  reflection sees. [The specification](https://github.com/MARCROCK22/goty/blob/main/docs/spec.md#fields-that-can-be-absent)
+  has what the validator of gin needs to know it.
+- It needs Go 1.24 or later in the go.mod file.
+
 ## What is fixed
 
-In the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after
+In the editor, the information of a field whose type is a struct has the default values and the attributes of its
+fields, and the completions do not offer a package that only the Go code imports, as `json` for an enum with
+`@[json]`.
+
+Also in the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after
 that line. And all the names of a file have their information and their definition now, and renaming one
 changes all the places where it is. It was not so with these:
 

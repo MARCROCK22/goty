@@ -288,7 +288,7 @@
 					"name": "keyword.operator.coalesce.gty"
 				},
 				{
-					"comment": "The operator that returns the error of a call, and the one before a . that looks for a nil",
+					"comment": "The operator that returns the error of a call, the one before a . that looks for a nil, and what is after the name of a field that can be absent",
 					"match": "\\?",
 					"name": "keyword.operator.try.gty"
 				}

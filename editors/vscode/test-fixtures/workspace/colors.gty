@@ -223,3 +223,11 @@ func letter(to user, names []string) string {
 func isLetter(s string) bool { return s is $"""
 	Dear {name string}, {_}
 	""" && name in usage }
+
+type patch struct {
+	name?  string `json:"name"`
+	email? *string
+	tags?  map[string]user // none
+}
+
+func (p patch) text() string { return p.name ?? "nobody" }

@@ -1,0 +1,26 @@
+# The tests outside of a package with fields that can be absent cannot have their own if they import it with a dot.
+goty vet ./api
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- api/api.gty --
+package api
+
+type Patch struct { Name? string }
+-- api/api_test.gty --
+package api_test
+
+import (
+	"testing"
+
+	. "example.com/m/api"
+)
+
+type own struct { Patch? Patch }
+
+func Test(t *testing.T) { assert !(own{Patch: Patch{}} is own{Patch: Patch{Name: _}}) }
+-- want/stderr --
+api/api_test.gty:6:2: a field that can be absent has in Go a type called Field, and package api has something with that name too: import it with a name, and not with a dot
+	api/api_test.gty:9:24: a field that can be absent

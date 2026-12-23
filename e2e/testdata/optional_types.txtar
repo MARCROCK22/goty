@@ -1,0 +1,94 @@
+# The patterns that ask for the type of the value of a field that can be absent: a variant, a type or an error.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+enum Shape { Circle(r int); Rect(w, h int); Empty }
+
+enum Failure error { Missing(id int) = $"no {id}" }
+
+type User struct { Name string }
+
+type Event struct {
+	Shape? Shape
+	Any?   any
+	Err?   error
+	List?  []any
+}
+
+func shape(e Event) string {
+	return match e {
+		Event{Shape: Shape.Circle(r)} if r > 5 => "a big circle",
+		Event{Shape: Shape.Circle(r)}          => $"a circle of {r}",
+		Event{Shape: Shape.Empty}              => "nothing",
+		Event{Shape: Shape.Rect(w, _)}         => $"a rectangle of {w}",
+		Event{Shape: nil}                      => "nil",
+		_                                      => "absent",
+	}
+}
+
+func value(e Event) string {
+	return match e {
+		Event{Any: n int}               => $"int {n}",
+		Event{Any: string}              => "a text",
+		Event{Any: User{Name: name}}    => $"user {name}",
+		Event{Any: Shape.Rect(w, h)}    => $"{w}x{h}",
+		Event{Any: nil}                 => "nil",
+		Event{List: [string, x int, ...]} => $"list {x}",
+		Event{Any: _}                   => "other",
+		_                               => "absent",
+	}
+}
+
+func failure(e Event) string {
+	if e is Event{Err: p *fs.PathError} {
+		return p.Path
+	}
+	if e is Event{Err: Failure.Missing(id)} {
+		return $"missing {id}"
+	}
+	return if e is Event{Err: fs.ErrExist} { "exists" } else if e is Event{Err: nil} { "nil" } else { "absent or other" }
+}
+
+func main() {
+	for _, e := range []Event{{Shape: Shape.Circle(8)}, {Shape: Shape.Circle(2)}, {Shape: Shape.Empty}, {Shape: Shape.Rect(1, 2)}, {Shape: nil}, {}} {
+		fmt.Println(shape(e))
+	}
+	for _, e := range []Event{{Any: 1}, {Any: "a"}, {Any: User{"Ann"}}, {Any: Shape.Rect(1, 2)}, {Any: nil}, {List: []any{"a", 2}}, {Any: 1.5}, {}} {
+		fmt.Println(value(e))
+	}
+	for _, e := range []Event{{Err: fmt.Errorf("x: %w", &fs.PathError{Path: "/a"})}, {Err: Failure.Missing(3)}, {Err: fs.ErrExist}, {Err: nil}, {Err: errors.New("x")}, {}} {
+		fmt.Println(failure(e))
+	}
+}
+-- want/stdout --
+a big circle
+a circle of 2
+nothing
+a rectangle of 1
+nil
+absent
+int 1
+a text
+user Ann
+1x2
+nil
+list 2
+other
+absent
+/a
+missing 3
+exists
+nil
+absent or other
+absent or other

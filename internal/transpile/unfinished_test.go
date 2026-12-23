@@ -19,6 +19,7 @@ import (
 // from gopls what comes next, in the translation for the editor.
 func TestUnfinished(t *testing.T) {
 	const enums = "enum Level { Debug, Info }\n\n"
+	const patch = "type P struct {\n\tA? int\n\tB? int\n}\n\n"
 	for _, src := range []string{
 		// Enums.
 		"enum E {}",
@@ -41,6 +42,25 @@ func TestUnfinished(t *testing.T) {
 		"enum E error {\n\tA(r int) = \"a\"\n\tB( = \"b\"\n}",
 		"enum E error {\n\tA(r int) = \"a",
 		"enum E error",
+
+		// Fields that can be absent.
+		"type P struct {\n\tA?\n\tB int\n}",
+		"type P struct {\n\tA? \n}",
+		"type P struct {\n\tA? []\n\tB? int `json:\"b\"`\n}",
+		"type P struct {\n\tA? struct {\n\t\tB?\n\t}\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A =\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A = // it\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A, p.B = 1,\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A, p.B =\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\tp.A ??=\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\t{\n\t\t_ = p.A ??\n\t}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p.A = ; p.B > 1 {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tq := P{A: p.}\n\tlast(q)\n}",
+		patch + "func f(p P) {\n\tq := P{A}\n\tlast(q)\n}",
+		patch + "func f(p P) {\n\tif p is P{A: } {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p is P{A: a, } { last(a) }\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tif p is P{A} {}\n\tlast(p)\n}",
+		patch + "func f(p P) {\n\tx := match p {\n\t\tP{A: } => 1\n\t\tP{A: a} =>\n\t\t_ => 3\n\t}\n\tlast(x)\n}",
 
 		// Statements, which go before another one.
 		"func f(n int) {\n\tx := if n > 0 { } else { 1 }\n\tlast(x)\n}",
@@ -495,9 +515,17 @@ func TestInvalidShared(t *testing.T) {
 		"v": {
 			"E.B(x), P{A: x} => x", "P{A: x}, (x int) => x", "(x int), (x string) => x", "(x int), int => x", "P{A: x}, P{B: x} => x", "P{A: x}, P{ => x", "P{A: }, P{A: x} => x", "(x Nope), P{A: x} => x", "(x Nope), (x Nope) => x",
 			"$\"a{x}\", (x string) => x", "$\"a{x}\", $\"b{x int}\" => x", "$\"a{x\", $\"b{x}\" => x", "$\"a{x}\", x => x",
+			"(int, x), (nope) => 0", "(x, y), (y, x) => x", "(x, y), (x int) => x", "(x int), (int, x) => x", "(x int, _), (x, y) => x", "((x, y)), (x) => x", "P{V: (x, y)}, P{V: x} => x", "P{V: (x, y)}, P{A: x, V: y} => x",
+			"[x, y], (x int) => x", "[x, (x, y)], [x, y] => x", "[...x], (1, x) => x", "nope{x}, (x int) => x", "nope{A: (x, y)}, P{A: x, V: y} => x", "Nope((x, y)), (x int) => x", "E.B((x, y)), E.C(x, y) => x",
+		},
+		"n": {
+			"[x, y], [y, x] => x", "[x, ...y], (x int) => x", "P{A: x}, (x int) => x", "$\"a{x}\", $\"b{x}\" => x", "$\"a{x}\", (x int) => x", "(x, 1), (1, x) => x", "E.B(x), (x int) => x", "[x, [y, x]], P{A: y, V: x} => x",
+			"P{V: [x]}, P{A: [x]} => x", "P{A: P{A: x}}, P{A: x} => x", "P{A: $\"{x}\"}, P{A: x} => x", "P{V: E.B(x)}, P{A: E.B(x)} => x",
 		},
 		"(e, n)": {
 			"(E.B(x), _), (_, x) => x", "(E.B(x), y), (_, x) => x", "(E.B(x), 1), (E.A, x), => x", "(E.B(x), 1), (E.C(x => x", "(E.B(x), 1), E.B(x) => x", "(E.B(x), _), _ => x", "(E.B(x)), (E.C(_, x), 1) => x",
+			"((x, y), 1), (E.B(x), y) => x", "((x, y), 1), ((x, y), 2) => x", "(E.B(x), (y, 1)), (E.B(x), y) => x", "(E.B(x), n, y), (E.B(x), y) => x", "(x, y, 1), (y, x, 2) => x", "([x], y), (E.B(x), y) => x", "(P{A: x}, y), (E.B(x), y) => x",
+			"($\"{x}\", y), (E.B(x), $\"{y}\") => x", "(E.B((x, y)), _), (E.C(x, y), _) => x", "[x, y], (E.B(x), y) => x", "P{A: x, V: y}, (E.B(x), y) => x",
 		},
 		"err": {"F{A: x}, F{B: x} => x", "(x F), (x P) => x", "F{A: x}, E.B(x) => x", "F{A: x}, nil => x"},
 	} {

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MARCROCK22/goty/internal/transpile"
@@ -16,8 +17,8 @@ import (
 // the end of the file: see transpile.EditorPrefix. gopls gives a variable of that type the
 // other name.
 
-// addedType matches the name of one of those types, with its type arguments, which are names.
-var addedType = regexp.MustCompile(`\b` + transpile.EditorPrefix + `Type\d+_[\pL\pN_]*(?:\[[\pL\pN_, ]+\])?`)
+// addedType matches the name of one of those types.
+var addedType = regexp.MustCompile(`\b` + transpile.EditorPrefix + `Type\d+_[\pL\pN_]*`)
 
 // A typeName is what the translation declares a type to be.
 type typeName struct {
@@ -60,26 +61,64 @@ func (t *translation) sourceText(text string) string {
 	if t == nil || !strings.Contains(text, transpile.EditorPrefix) {
 		return text
 	}
-	return t.sourceNames(addedType.ReplaceAllStringFunc(text, func(s string) string {
-		name, args, _ := strings.Cut(strings.TrimSuffix(s, "]"), "[")
+	return t.sourceNames(t.sourceTypes(text))
+}
+
+// sourceTypes returns text with what the types that only the translation declares are.
+func (t *translation) sourceTypes(text string) string {
+	var b strings.Builder
+	for {
+		at := addedType.FindStringIndex(text)
+		if at == nil {
+			b.WriteString(text)
+			return b.String()
+		}
+		name, rest := text[at[0]:at[1]], text[at[1]:]
+		b.WriteString(text[:at[0]])
+		text = rest
 		typ, ok := t.typeNames()[name]
 		if !ok {
-			return s
+			b.WriteString(name)
+			continue
 		}
-		if list := strings.Split(args, ", "); len(list) == len(typ.params) {
-			return anyName.ReplaceAllStringFunc(typ.text, func(name string) string {
-				for i, p := range typ.params {
-					if name == p {
-						return list[i]
-					}
-				}
-				return name
-			})
-		} else if args != "" && typ.params == nil {
-			return typ.text + "[" + args + "]"
+		var args []string
+		if typ.params != nil {
+			args, rest = typeArguments(rest)
 		}
-		return typ.text
-	}))
+		if args == nil || len(args) != len(typ.params) {
+			b.WriteString(typ.text)
+			continue
+		}
+		text = rest
+		b.WriteString(anyName.ReplaceAllStringFunc(typ.text, func(name string) string {
+			if i := slices.Index(typ.params, name); i >= 0 {
+				return t.sourceTypes(args[i])
+			}
+			return name
+		}))
+	}
+}
+
+// typeArguments returns the type arguments that text begins with, or nil, and what is after them.
+func typeArguments(text string) (args []string, rest string) {
+	inside, rest, ok := bracketed(text)
+	if !ok || text[0] != '[' {
+		return nil, text
+	}
+	for inside != "" {
+		end := len(inside)
+		for i := 0; i < len(inside); i++ {
+			if inside[i] == ',' {
+				end = i
+				break
+			} else if _, after, ok := bracketed(inside[i:]); ok {
+				i = len(inside) - len(after) - 1
+			}
+		}
+		args = append(args, strings.TrimSpace(inside[:end]))
+		inside = inside[min(end+1, len(inside)):]
+	}
+	return args, rest
 }
 
 var anyName = regexp.MustCompile(`[\pL\pN_]+`)

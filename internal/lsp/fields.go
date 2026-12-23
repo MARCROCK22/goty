@@ -14,8 +14,8 @@ import (
 	"github.com/MARCROCK22/goty/internal/transpile"
 )
 
-// Default values and attributes of fields in what gopls says about a field or a struct, and the
-// attributes of types.
+// Default values and attributes of fields in what gopls says about a field or a struct, those that
+// can be absent, and the attributes of types.
 // As for those of parameters, goty-lsp asks it where they are declared: see defaults.go.
 
 // fieldAt returns the name that a hover request is about, if there are fields with
@@ -72,17 +72,20 @@ func (p *proxy) addFields(result any, q *pending, enc encoding) {
 	}
 	switch decl := decl.(type) {
 	case *ast.Field:
-		if !isField || decl.Default == nil && decl.Attrs == nil {
+		if !isField {
 			return
 		}
 		const prefix, suffix = "type T struct {\n\t", "\n}"
-		code = strings.TrimPrefix(code, field)
-		code = withFields(prefix+code+suffix, nil, func(t goast.Expr, add func(*goast.Field, *ast.Field)) {
+		old := prefix + strings.TrimPrefix(code, field) + suffix
+		code = withFields(old, nil, func(t goast.Expr, add func(*goast.Field, *ast.Field)) {
 			if t, ok := t.(*goast.StructType); ok && len(t.Fields.List) == 1 {
-				add(t.Fields.List[0], decl)
+				sameField(t.Fields.List[0], decl, add)
 			}
 		}, src)
-		code = field + strings.TrimSuffix(strings.TrimPrefix(code, prefix), suffix)
+		if code == old {
+			return
+		}
+		code = field + strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(code, prefix), suffix), "\n\t", "\n")
 	case *ast.TypeSpec:
 		if isField {
 			return
@@ -123,11 +126,11 @@ func withFields(code string, attrs *ast.Attributes, pairs func(t goast.Expr, add
 	if !ok {
 		return code
 	}
-	type insertion struct {
-		at   int
-		text string
+	type edit struct {
+		from, to int
+		text     string
 	}
-	var list []insertion
+	var list []edit
 	source := func(n ast.Node) string {
 		s := string(src.Src[src.File.Offset(n.Pos()):src.File.Offset(n.End())])
 		if strings.Contains(s, "\n") {
@@ -135,30 +138,52 @@ func withFields(code string, attrs *ast.Attributes, pairs func(t goast.Expr, add
 		}
 		return s
 	}
-	at := func(pos token.Pos) int { return fset.Position(pos).Offset }
+	add := func(from, to token.Pos, text string) {
+		list = append(list, edit{fset.Position(from).Offset, fset.Position(to).Offset, text})
+	}
 	if attrs != nil {
-		list = append(list, insertion{at(decl.Pos()), source(attrs) + "\n"})
+		add(decl.Pos(), decl.Pos(), source(attrs)+"\n")
 	}
 	pairs(spec.Type, func(f *goast.Field, from *ast.Field) {
+		if value := optionalType(f, from); value != nil {
+			add(f.Names[0].End(), value.Pos(), "? ")
+			add(value.End(), f.Type.End(), "")
+			if f.Tag != nil {
+				tag := ""
+				if from.Tag != nil {
+					tag = from.Tag.Value
+				}
+				add(f.Tag.Pos(), f.Tag.End(), tag)
+			}
+		}
 		if from.Default != nil {
-			list = append(list, insertion{at(f.Type.End()), " = " + source(from.Default.Value)})
+			add(f.Type.End(), f.Type.End(), " = "+source(from.Default.Value))
 		}
 		if from.Attrs != nil {
-			list = append(list, insertion{at(f.End()), " " + source(from.Attrs)})
+			add(f.End(), f.End(), " "+source(from.Attrs))
 		}
 	})
 	if list == nil {
 		return code
 	}
 	code = header + code
-	slices.SortStableFunc(list, func(a, b insertion) int { return a.at - b.at })
-	for _, i := range slices.Backward(list) {
-		code = code[:i.at] + i.text + code[i.at:]
+	slices.SortStableFunc(list, func(a, b edit) int { return a.from - b.from })
+	for _, e := range slices.Backward(list) {
+		code = code[:e.from] + e.text + code[e.to:]
 	}
 	if formatted, err := format.Source([]byte(code)); err == nil {
 		code = string(formatted)
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(code, header), "\n")
+}
+
+// optionalType returns the type of the value of f, in Go, if from is the same field in goty and can be
+// absent, or nil.
+func optionalType(f *goast.Field, from *ast.Field) goast.Expr {
+	if index, ok := f.Type.(*goast.IndexExpr); ok && from.Optional.IsValid() && len(f.Names) == 1 {
+		return index.Index
+	}
+	return nil
 }
 
 // sameFields calls add for the fields of the structs in t and from, which are the same
@@ -205,10 +230,19 @@ func sameFields(t goast.Expr, from ast.Expr, add func(*goast.Field, *ast.Field))
 			if name == nil || named[name.Name] == nil {
 				continue
 			}
-			add(f, named[name.Name])
-			sameFields(f.Type, named[name.Name].Type, add)
+			sameField(f, named[name.Name], add)
 		}
 	}
+}
+
+// sameField calls add for f and from, which are the same field, and for those of the structs in their types.
+func sameField(f *goast.Field, from *ast.Field, add func(*goast.Field, *ast.Field)) {
+	add(f, from)
+	typ := f.Type
+	if value := optionalType(f, from); value != nil {
+		typ = value
+	}
+	sameFields(typ, from.Type, add)
 }
 
 // fieldNames returns the names of the fields that f declares.

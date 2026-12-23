@@ -1,14 +1,15 @@
 // Settings joins the settings of a file, of the environment and those by default: each
-// ?? looks in the next place. A key with an empty value is in the map, so it counts.
+// ?? looks in the next place. A key with an empty value is in the map, so it counts, and so does a field with a
+// false or a zero, if it is there: the ones with a "?" can be absent.
 package main
 
 import "fmt"
 
 type Config struct {
-	Host  *string
-	Port  *int
-	Debug *bool
-	Limit map[string]int
+	Host?  string
+	Port?  int
+	Debug? bool
+	Limit  map[string]int
 }
 
 type Settings struct {
@@ -34,19 +35,18 @@ func port(scheme string) int {
 }
 
 func main() {
-	host, number, yes := "example.com", 9000, true
-	file := &Config{Host: &host, Port: &number, Debug: &yes, Limit: map[string]int{"files": 0}}
+	file := &Config{Host: "example.com", Port: 9000, Debug: true, Limit: map[string]int{"files": 0}}
 
 	fmt.Printf("%+v\n", load(nil, nil))
 	fmt.Printf("%+v\n", load(file, nil))
 	fmt.Printf("%+v\n", load(file, map[string]string{"HOST": ""}))
-	fmt.Printf("%+v\n", load(&Config{Host: &host}, map[string]string{"SCHEME": "ftp"}))
+	fmt.Printf("%+v\n", load(&Config{Host: "example.com"}, map[string]string{"SCHEME": "ftp"}))
 
 	// A ?? has more precedence than a comparison, and less than a sum.
 	if file?.Port ?? 0 > 1024 {
 		fmt.Println("anybody can open it")
 	}
-	fmt.Println(file?.Limit["users"] ?? number+1)
+	fmt.Println(file?.Limit["users"] ?? 9000+1)
 }
 
 // Output:

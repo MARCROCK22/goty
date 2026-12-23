@@ -1058,6 +1058,9 @@ func (p *parser) parseParenPattern() ast.Expr {
 		}
 		p.error(lparen, "a variant in a pattern cannot be in parentheses")
 	}
+	if len(vars) > 1 { // ((x, y)), which has its error
+		return &ast.TupleExpr{Lparen: lparen, Elts: vars, Rparen: rparen}
+	}
 	return &ast.BadExpr{From: lparen, To: rparen}
 }
 
@@ -1508,7 +1511,9 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 		v := l.variable(products)
 		if v == notTyped {
 			*l = start
-			if v = l.parens(); v != typed {
+			if l.severalDatums() {
+				v = typed
+			} else if v = l.parens(); v != typed {
 				*l = start
 				if v = l.list(); v != typed {
 					*l = start
@@ -1544,6 +1549,17 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 	}
 	l.next()
 	return vars
+}
+
+// severalDatums reports whether there is a pattern for several values at the current token,
+// which is an error in another, and goes to the token after it. No expression is like that.
+func (l *lookahead) severalDatums() bool {
+	after, inner := *l, *l
+	if l.tok != token.LPAREN || !inner.tuple() || !after.group() || after.isArrow() || !after.endsDatum() {
+		return false // the arrow is that of a lambda: f((a, b) => a)
+	}
+	*l = after
+	return true
 }
 
 // tuple reports whether the parentheses that the current token opens have several
@@ -1967,6 +1983,54 @@ func (p *parser) parseDefault(allowed, typed bool) *ast.Default {
 	d.Value = p.parseExpr()
 	p.exprLev--
 	return d
+}
+
+// parseOptional parses the "?" after the name of a field that can be absent, if it is there,
+// and returns its position:
+//
+//	FieldDecl = /* those of Go */ | identifier "?" Type [ Tag ]
+func (p *parser) parseOptional() token.Pos {
+	if !p.isQuestion() {
+		return token.NoPos
+	}
+	p.goty = true
+	pos := p.pos
+	if !p.optional.IsValid() {
+		p.optional = pos
+	}
+	p.next()
+	return pos
+}
+
+// endsField reports whether the current token comes after the type of a field, and not before it.
+func (p *parser) endsField() bool {
+	return p.tok == token.SEMICOLON || p.tok == token.RBRACE || p.tok == token.STRING || p.tok == token.ASSIGN || p.isAttributes()
+}
+
+// missingOptionalType reports that a field called name with a "?" has no type.
+func (p *parser) missingOptionalType(name *ast.Ident) ast.Expr {
+	p.error(p.pos, "expected the type of "+name.Name+" after the ?: an embedded field cannot be absent")
+	return &ast.BadExpr{From: p.pos, To: p.pos}
+}
+
+// checkOptional reports a "?" that is not between the name of a field and its type: that at
+// optional, if any, for several names, or the current token.
+func (p *parser) checkOptional(names []*ast.Ident, optional token.Pos) {
+	if optional.IsValid() && len(names) > 1 {
+		p.error(optional, "a ? is for one field, which needs its own type")
+	}
+	if !p.isQuestion() {
+		return
+	}
+	switch {
+	case names == nil:
+		p.error(p.pos, "an embedded field cannot have a ?: only one with a name can be absent")
+	case optional.IsValid():
+		p.error(p.pos, "a field can only have one ?, after its name")
+	default:
+		p.error(p.pos, "the ? of a field must come after its name: "+names[0].Name+"? T")
+	}
+	p.next()
 }
 
 // parseFieldDefault parses the default value of a field with the given names:

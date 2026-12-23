@@ -230,7 +230,11 @@ func (l *lowerer) hasAll(p ast.Expr) bool {
 		}
 	case types.TextPattern:
 		return l.anyText(p.(*ast.StringExpr))
-	case types.TuplePattern, types.StructPattern:
+	case types.StructPattern:
+		if l.asksPresent(p) {
+			return false
+		}
+	case types.TuplePattern:
 	default:
 		return false
 	}
@@ -258,12 +262,17 @@ func (r *row) addParts(l *lowerer, p ast.Expr, known *types.Pattern, at *place) 
 				continue
 			}
 			var typ types.Type
-			if f, ok := info.Uses[key].(*types.Var); ok {
+			f, ok := info.Uses[key].(*types.Var)
+			if ok {
 				typ = f.Type()
 			}
 			field := at.child(part{kind: fieldPart, field: key.Name}, typ)
 			if field.key == nil {
 				field.key = key
+			}
+			if ok && f.IsOptional() {
+				r.tests = append(r.tests, test{Expr: kv.Value, known: &types.Pattern{Kind: types.PresentPattern}, at: field, present: true})
+				field = field.child(part{kind: fieldPart, field: "Value"}, f.ValueType())
 			}
 			r.add(l, kv.Value, info.Patterns[kv.Value], field)
 		}
@@ -297,11 +306,14 @@ func (r *row) addParts(l *lowerer, p ast.Expr, known *types.Pattern, at *place) 
 }
 
 // ready reports whether the value at at can be read, if the tests of the row that are left
-// are not done yet: the length of a slice is tested before its elements are read, and that a
-// pointer is not nil, before the fields of what it points to.
+// are not done yet: the length of a slice is tested before its elements are read, that a
+// pointer is not nil, before the fields of what it points to, and that a field is there, before
+// its value.
 func (r *row) ready(at *place) bool {
 	for p := at; p.in != nil; p = p.in {
-		if slices.ContainsFunc(r.tests, func(t test) bool { return t.at == p.in && (t.list && p.part.kind != fieldPart || t.notNil) }) {
+		if slices.ContainsFunc(r.tests, func(t test) bool {
+			return t.at == p.in && (t.list && p.part.kind != fieldPart || t.notNil || t.present)
+		}) {
 			return false
 		}
 	}
