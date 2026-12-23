@@ -515,9 +515,17 @@ func TestInvalidShared(t *testing.T) {
 		"v": {
 			"E.B(x), P{A: x} => x", "P{A: x}, (x int) => x", "(x int), (x string) => x", "(x int), int => x", "P{A: x}, P{B: x} => x", "P{A: x}, P{ => x", "P{A: }, P{A: x} => x", "(x Nope), P{A: x} => x", "(x Nope), (x Nope) => x",
 			"$\"a{x}\", (x string) => x", "$\"a{x}\", $\"b{x int}\" => x", "$\"a{x\", $\"b{x}\" => x", "$\"a{x}\", x => x",
+			"(int, x), (nope) => 0", "(x, y), (y, x) => x", "(x, y), (x int) => x", "(x int), (int, x) => x", "(x int, _), (x, y) => x", "((x, y)), (x) => x", "P{V: (x, y)}, P{V: x} => x", "P{V: (x, y)}, P{A: x, V: y} => x",
+			"[x, y], (x int) => x", "[x, (x, y)], [x, y] => x", "[...x], (1, x) => x", "nope{x}, (x int) => x", "nope{A: (x, y)}, P{A: x, V: y} => x", "Nope((x, y)), (x int) => x", "E.B((x, y)), E.C(x, y) => x",
+		},
+		"n": {
+			"[x, y], [y, x] => x", "[x, ...y], (x int) => x", "P{A: x}, (x int) => x", "$\"a{x}\", $\"b{x}\" => x", "$\"a{x}\", (x int) => x", "(x, 1), (1, x) => x", "E.B(x), (x int) => x", "[x, [y, x]], P{A: y, V: x} => x",
+			"P{V: [x]}, P{A: [x]} => x", "P{A: P{A: x}}, P{A: x} => x", "P{A: $\"{x}\"}, P{A: x} => x", "P{V: E.B(x)}, P{A: E.B(x)} => x",
 		},
 		"(e, n)": {
 			"(E.B(x), _), (_, x) => x", "(E.B(x), y), (_, x) => x", "(E.B(x), 1), (E.A, x), => x", "(E.B(x), 1), (E.C(x => x", "(E.B(x), 1), E.B(x) => x", "(E.B(x), _), _ => x", "(E.B(x)), (E.C(_, x), 1) => x",
+			"((x, y), 1), (E.B(x), y) => x", "((x, y), 1), ((x, y), 2) => x", "(E.B(x), (y, 1)), (E.B(x), y) => x", "(E.B(x), n, y), (E.B(x), y) => x", "(x, y, 1), (y, x, 2) => x", "([x], y), (E.B(x), y) => x", "(P{A: x}, y), (E.B(x), y) => x",
+			"($\"{x}\", y), (E.B(x), $\"{y}\") => x", "(E.B((x, y)), _), (E.C(x, y), _) => x", "[x, y], (E.B(x), y) => x", "P{A: x, V: y}, (E.B(x), y) => x",
 		},
 		"err": {"F{A: x}, F{B: x} => x", "(x F), (x P) => x", "F{A: x}, E.B(x) => x", "F{A: x}, nil => x"},
 	} {

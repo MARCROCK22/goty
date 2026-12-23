@@ -1058,6 +1058,9 @@ func (p *parser) parseParenPattern() ast.Expr {
 		}
 		p.error(lparen, "a variant in a pattern cannot be in parentheses")
 	}
+	if len(vars) > 1 { // ((x, y)), which has its error
+		return &ast.TupleExpr{Lparen: lparen, Elts: vars, Rparen: rparen}
+	}
 	return &ast.BadExpr{From: lparen, To: rparen}
 }
 
@@ -1508,7 +1511,9 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 		v := l.variable(products)
 		if v == notTyped {
 			*l = start
-			if v = l.parens(); v != typed {
+			if l.severalDatums() {
+				v = typed
+			} else if v = l.parens(); v != typed {
 				*l = start
 				if v = l.list(); v != typed {
 					*l = start
@@ -1544,6 +1549,17 @@ func (l *lookahead) data(products bool) (vars patternVars) {
 	}
 	l.next()
 	return vars
+}
+
+// severalDatums reports whether there is a pattern for several values at the current token,
+// which is an error in another, and goes to the token after it. No expression is like that.
+func (l *lookahead) severalDatums() bool {
+	after, inner := *l, *l
+	if l.tok != token.LPAREN || !inner.tuple() || !after.group() || after.isArrow() || !after.endsDatum() {
+		return false // the arrow is that of a lambda: f((a, b) => a)
+	}
+	*l = after
+	return true
 }
 
 // tuple reports whether the parentheses that the current token opens have several

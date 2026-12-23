@@ -389,7 +389,7 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		end := sel.Pos() + token.Pos(len(dot))
 		return append(l.source(sel.Pos(), end), gen("_", l.offset(end))...)
 	}
-	if !hasPatterns(p) {
+	if !m.hasPatterns(p) {
 		return l.expr(p)
 	}
 	switch p := p.(type) {
@@ -429,23 +429,32 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		// Without what is after the variable, which can be a comma: (n int,).
 		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), gen(")", l.offset(p.End())))
 	case *ast.CallExpr:
-		c := l.expr(p.Fun)
-		from := p.Fun.End()
+		c := slices.Concat(l.expr(p.Fun), l.source(p.Fun.End(), p.Lparen+1))
 		for _, arg := range p.Args {
-			c = slices.Concat(c, l.source(from, arg.Pos()), m.withoutTypes(arg))
-			from = arg.End()
+			c = append(c, m.withoutTypes(arg)...)
+			c = append(c, gen(", ", l.offset(arg.End()))...)
 		}
-		return append(c, l.source(from, p.End())...)
+		return append(c, gen(")", l.offset(p.End()))...)
 	}
 	return l.expr(p) // hasPatterns has no others
 }
 
 // hasPatterns reports whether there is something in the pattern p that no expression has:
 // a variable with its type, patterns for several values where p is for one, which is an
-// error, or a pattern for a slice or a text.
-func hasPatterns(p ast.Expr) (has bool) {
+// error, or a pattern for a slice or a text. Data in parentheses of their own, as in
+// E.B((x, y)), are one too: the parser takes the parentheses off.
+func (m *matcher) hasPatterns(p ast.Expr) (has bool) {
+	l := m.l
 	ast.Inspect(p, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.CallExpr:
+			from := n.Lparen + 1
+			for _, arg := range n.Args {
+				if from < arg.Pos() { // in a file with errors, they can be in each other
+					has = has || bytes.ContainsRune(l.Src[l.offset(from):l.offset(arg.Pos())], '(')
+				}
+				from = arg.End()
+			}
 		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern:
 			has = true
 		case *ast.StringExpr:
