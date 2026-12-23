@@ -40,7 +40,7 @@ func Show(v any) string {
 func Numbers(v any) float64 {
 	sum := 0.0
 	match v {
-		(n float64) => { sum = n },
+		(n float64) => sum = n,
 		(list []any) => {
 			for _, x := range list {
 				sum += Numbers(x)

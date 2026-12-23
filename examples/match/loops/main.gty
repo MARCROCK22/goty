@@ -21,7 +21,7 @@ func read(lines []Line) ([]string, error) {
 			Line.Fatal(reason string) => {
 				return nil, fmt.Errorf("line not valid: %s", reason) // out of the function
 			},
-			Line.Text(s string) => { texts = append(texts, s) },
+			Line.Text(s string) => texts = append(texts, s),
 		}
 		fmt.Println("read line", i+1) // not after a comment, nor at the end
 	}

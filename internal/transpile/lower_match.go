@@ -970,6 +970,14 @@ func (m *matcher) arm(a *matchArm) {
 			l.arm = a.block
 		}
 		l.comments(a.arrow+2, a.Body.Pos())
+		if s := a.Stmt(); s != nil && !l.changes[s] { // otherwise, stmt writes the mark
+			l.markAt(s.Pos())
+			if right := rightOf(s); right != nil && l.mode == Editor { // it can lack something
+				l.copy(s.Pos(), right.Pos())
+				l.add(l.expr(right))
+				return
+			}
+		}
 		if l.lacks(a.Body.Lbrace, '{') {
 			l.stmts(a.Body.List, a.Body.Lbrace, a.Body.End())
 			return
@@ -998,6 +1006,17 @@ func (m *matcher) arm(a *matchArm) {
 		l.markAt(a.X.Pos())
 		l.store(a.X, m.to)
 	}
+}
+
+// rightOf returns what s, the statement of an arm, assigns or sends, or nil.
+func rightOf(s ast.Stmt) ast.Expr {
+	switch s := s.(type) {
+	case *ast.AssignStmt:
+		return s.Rhs[0]
+	case *ast.SendStmt:
+		return s.Value
+	}
+	return nil
 }
 
 // armStmt returns the expression of an arm as a statement.

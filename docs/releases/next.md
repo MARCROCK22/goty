@@ -72,6 +72,20 @@ err? "reading"
 Its type has to be `error`. The action "Convert error check to ?" of the editor offers it for an `if err !=
 nil` that has no call before it.
 
+## Arms of `match` with a statement, without braces
+
+One that begins with an expression needs no braces, as a call:
+
+```go
+match level {
+	Level.Warn        => warnings++,
+	Level.Error(code) => codes = append(codes, code),
+	_                 => {},
+}
+```
+
+`return`, `break` and `x := 1` still need them. In a lambda, `n => total += n` is still an error.
+
 ## What is fixed
 
 In the editor, all the names of a file have their information and their definition now, and renaming one
