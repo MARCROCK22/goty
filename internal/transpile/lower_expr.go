@@ -118,8 +118,8 @@ func (l *lowerer) expr(e ast.Expr) code {
 	return l.literalInParens(e, l.operands(e.Pos(), e.End(), operandsOf(e)))
 }
 
-// rest returns what e lacks in an Editor translation: all of it, or the quotes at
-// the end of a string. Without it, gopls would not understand the code that comes
+// rest returns what e lacks in an Editor translation: all of it, the operand after its
+// operator, or the quotes at the end of a string. Without it, gopls would not understand the code that comes
 // next.
 func (l *lowerer) rest(e ast.Expr) code {
 	if l.mode != Editor {
@@ -131,6 +131,12 @@ func (l *lowerer) rest(e ast.Expr) code {
 			at := l.offset(e.Pos())
 			return append(mark(at), gen(" nil", at)...)
 		}
+	case *ast.BinaryExpr:
+		return l.rest(e.Y)
+	case *ast.StarExpr:
+		return l.rest(e.X)
+	case *ast.UnaryExpr:
+		return l.rest(e.X)
 	case *ast.BasicLit:
 		if e.Kind != token.STRING && e.Kind != token.CHAR {
 			break
