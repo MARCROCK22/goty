@@ -115,6 +115,8 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `match x { T{a: 1, ...} => 1 }`, err: "2:19: " + fields},
 		{src: `match x { T{a: ...} => 1 }`, err: "2:16: " + fields},
 		{src: `match x { ... => 1 }`, err: "2:11: expected operand, found '...'"},
+		{src: `match x { T[int][1:]{} => 1 }`, err: "2:11: expected type of a struct"},
+		{src: `func() { if x is T[1:2]{a: 1} { } }`, err: "2:18: expected type of a struct"},
 		{src: `match x { []int{1} => 1 }`, err: "2:16: expected '=>', found '{'"},
 		{src: "match x {\n[\n1\n] => 1\n}", err: "4:2: missing ',' before newline in pattern"},
 

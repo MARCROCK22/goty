@@ -1093,6 +1093,9 @@ func (p *parser) parseVariantPattern() ast.Expr {
 		fun = &ast.SelectorExpr{X: fun, Sel: name}
 	}
 	if p.tok == token.LBRACE && p.exprLev >= 0 {
+		if _, ok := fun.(*ast.SliceExpr); ok { // no type, as T[1:]{}
+			p.errorExpected(fun.Pos(), "type of a struct")
+		}
 		return p.parseStructPattern(fun)
 	}
 	if p.tok != token.LPAREN {
