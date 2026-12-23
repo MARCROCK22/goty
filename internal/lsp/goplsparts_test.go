@@ -158,6 +158,18 @@ func TestGoplsPartsPatterns(t *testing.T) {
 	edit("\t\t_ => 0\n", "\t\t[_, ...r] => 1\n\t\t_ => 0\n", "\t\t[_, ...r|]")
 	edit("if args is", "if list is [] {\n\t}\n\tif args is", "if list is [|] {", "Status.Paid: Status.Paid(${1:total})", "Status.Shipped: Status.Shipped(${1:code})", "Status.Pending: Status.Pending")
 	edit("if args is", "if (Order{} is Order{Customer: Customer{V}}) {\n\t}\n\tif args is", "Customer{V|}}) {", "Name: Name: ", "VIP: VIP: ")
+
+	// In a header, with the block and without it.
+	const is = "if args is"
+	last := []string{"Meta: Meta: ", "ID: ID: ", "Customer: Customer: ", "Items: Items: ", "Note: Note: ", "At: At: "}
+	edit(is, "o := Order{}\n\tif o is Order{} {\n\t}\n\t"+is, "if o is Order{|}", all...)
+	edit(is, "o := Order{}\n\tif o is Order{I} {\n\t}\n\t"+is, "if o is Order{I|}", all...)
+	edit(is, "o := Order{}\n\tif o is Order{Status: Status.Pending, } && len(args) > 1 {\n\t}\n\t"+is, "Pending, |}", last...)
+	edit(is, "o := Order{}\n\tif o is Order{}\n\t"+is, "if o is Order{|}", all...)
+	edit(is, "o := Order{}\n\tif o is Order{I}\n\t"+is, "if o is Order{I|}", all...)
+	edit(is, "o := Order{}\n\tfor o is Order{Status: Status.Pending, }\n\t"+is, "Pending, |}", last...)
+	edit(is, "o := Order{}\n\tif o is Order{Status: S}\n\t"+is, "Status: S|}", "Status.Paid: Status.Paid(${1:total})", "Status.Shipped: Status.Shipped(${1:code})", "Status.Pending: Status.Pending")
+	edit(is, "o := Order{}\n\tif o is Order {}\n\t"+is, "if o is Order {|}")
 	s.wait(name)
 
 	// Errors, once each.

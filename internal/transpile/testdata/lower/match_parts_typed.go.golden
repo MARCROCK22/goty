@@ -406,6 +406,48 @@ func asks(args []string, o Order, f func() []string) bool {
 	return tmp9 || len(o.Items) == 0 && o.ID == 3
 }
 
+// headers has them in all the headers, where their braces are not those of the block.
+func headers(list []Order, o Order) (n int) {
+	for i := 0; list[i].ID == 1; i++ {
+		n++
+	}
+	for {
+		if tmp1 := list[n]; tmp1.ID == 2 {
+			vip := tmp1.Customer.VIP
+			if !vip {
+				n++
+				continue
+			}
+		}
+		break
+	}
+	if ok := o.Customer.VIP; ok {
+		n++
+	}
+	switch o.ID == 3 && len(o.Items) == 0 {
+	case true:
+		n++
+	}
+	if (o.ID == 4 && o.Extra == nil) == true && n > 1 || o.ID == 5 {
+		n++
+	}
+	if o.Err == nil {
+		id := o.ID
+		n += id
+	} else {
+		switch o.ID == 6 {
+		case true:
+			n += 1
+		default:
+			n += 2
+		}
+	}
+	for ok := true; ok; ok = o.ID == 7 {
+		n++
+	}
+	return n
+}
+
 // link has the only uses of an import in patterns.
 func link(r *http.Request) (string, bool) {
 	var tmp1 bool

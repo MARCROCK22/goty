@@ -549,8 +549,8 @@ match (method, strings.Split(path, "/")) {
   error.
 - In a struct, `Order{Status: Status.Paid(total)}`, the fields that are not there can have any
   value. A pointer to a struct does not take the pattern of the struct, since it can be `nil`.
-- `is` has them too. In the header of an `if`, a struct needs parentheses, as a composite literal
-  does in Go.
+- `is` has them too, also in the header of an `if`: `if o is Order{Paid: true} {`. (Until v0.9.1, a
+  struct needed parentheses there, as a composite literal does in Go.)
 
 ### Enums of errors
 
@@ -1439,3 +1439,9 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   same pattern, which the code does not. `TestPlaces` now looks at all the names, and `TestGoplsNames` is a
   short version of the audit. What is left is of gopls, also for Go: the definition of a function without a
   body, and renaming a method in a constraint of an alias.
+- 2026-12-22: a struct after `is` needs no parentheses in the header of a statement, as the user asked for
+  when they were in the way: `if v is User{Name: "Marcos"} {`. What comes after the `}` says whose the
+  braces are, and no code of Go changes its meaning, since nothing that goes on with a header can follow a
+  block. `goty fmt` removes those parentheses. While somebody writes the header and there is no block yet,
+  the parser takes the braces for those of the struct if what is in them would be an error in a block, only
+  a name or a label that no statement has, and the editor offers the fields there.

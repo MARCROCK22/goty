@@ -1,5 +1,22 @@
 <!-- The notes of the next version. Whoever publishes it completes them and gives the file its name. -->
 
+## No parentheses for a struct after `is`
+
+A struct after `is` needs no parentheses in the header of an `if`, a `for`, a `switch` or a `match`:
+
+```go
+if v is User{Name: "Marcos", Age: 30} {
+	fmt.Println("it is Marcos")
+}
+for i := 0; list[i] is User{Age: 30}; i++ {
+	fmt.Println(list[i].Name)
+}
+```
+
+Until now it was an error, as with a composite literal in Go. Those that have the parentheses are still
+right, and `goty fmt` removes them. The editor offers the fields in the braces, also before the block is
+there.
+
 ## What is fixed
 
 In the editor, all the names of a file have their information and their definition now, and renaming one

@@ -70,7 +70,7 @@ func parts(e Event, h Header, args []string) string {
 	if args is [$"--{flag}={value}", ...rest] && len(rest) > 1 {
 		return flag + value
 	}
-	if (h is Header{Name: $"X-{name}", Value: value}) {
+	if h is Header{Name: $"X-{name}", Value: value} {
 		return name + value
 	}
 	return match e {

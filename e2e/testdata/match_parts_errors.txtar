@@ -75,7 +75,7 @@ func f(t T, p *T, o shop.Order) {
 package syntax
 
 func f(t T, o Option[T], s []int) {
-	if t is T{A: 1} {
+	if t is T[1:]{A: 1} {
 	}
 	match t { T{A: 1, ...} => {}, _ => {} }
 	match o { Option.Some(...) => {}, _ => {} }
@@ -88,7 +88,7 @@ func f(t T, o Option[T], s []int) {
 ^missing/missing\.gty:11:2: match is not exhaustive: missing T\{A: false, B: \[_, \.\.\.\]\}$
 ^missing/missing\.gty:12:2: match is not exhaustive: missing \[false, false\]$
 ^missing/missing\.gty:13:2: match is not exhaustive: missing \(\[_, \.\.\.\], T\{A: true\}\)$
-^syntax/syntax\.gty:4:10: syntax error: a struct after is needs parentheses around the condition here, as a composite literal does: \(x is T\{\.\.\.\}\)$
+^syntax/syntax\.gty:4:10: syntax error: expected type of a struct$
 ^syntax/syntax\.gty:6:20: syntax error: a pattern of a struct needs no \.\.\.: the fields that are not in it can have any value$
 ^syntax/syntax\.gty:7:24: syntax error: in a pattern, \.\.\. is only for the elements of a slice, in brackets$
 ^syntax/syntax\.gty:8:12: syntax error: a pattern cannot be in parentheses$

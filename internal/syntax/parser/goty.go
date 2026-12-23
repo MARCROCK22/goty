@@ -323,8 +323,8 @@ const isPrec = 3
 // its name, since a product cannot be what follows "is". A type that is only a name, maybe
 // with type arguments, is as an expression here: only its declaration says what it is.
 //
-// In the header of a statement, the braces of a struct could be those of its block, so the
-// whole condition needs parentheses, as a composite literal there.
+// In the header of a statement, the braces of a struct could be those of its block: see
+// structInHeader.
 func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	if p.trace {
 		defer un(trace(p, "Is"))
@@ -333,6 +333,10 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	e := &ast.IsExpr{X: x, Is: p.pos}
 	p.next()
 	p.isBadName()
+	isStruct, noBlock := false, false
+	if p.exprLev < 0 {
+		isStruct, noBlock = p.look().structInHeader(p.beforeSemi)
+	}
 	switch variant := p.look(); {
 	case p.look().typeAfterIs():
 		around := p.afterIs
@@ -346,11 +350,13 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 	case p.tok != token.IDENT && !p.tok.IsLiteral() && p.tok != token.LPAREN && p.tok != token.SUB:
 		p.errorExpected(p.pos, "variant of an enum or type after is")
 		e.Pattern = &ast.BadExpr{From: p.pos, To: p.pos}
-	case p.exprLev < 0 && p.look().structInHeader():
-		p.error(p.pos, "a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})")
+	case isStruct:
 		defer func(lev int) { p.exprLev = lev }(p.exprLev)
 		p.exprLev = 0
 		e.Pattern = p.parseVariantPattern()
+		if noBlock {
+			p.headerEnd = p.pos
+		}
 	case variant.variant(p.exprLev >= 0) != notTyped:
 		e.Pattern = p.parseVariantPattern()
 	case p.tok == token.LPAREN && !p.look().tuple() && p.look().parens() != notTyped:
@@ -1087,6 +1093,9 @@ func (p *parser) parseVariantPattern() ast.Expr {
 		fun = &ast.SelectorExpr{X: fun, Sel: name}
 	}
 	if p.tok == token.LBRACE && p.exprLev >= 0 {
+		if _, ok := fun.(*ast.SliceExpr); ok { // no type, as T[1:]{}
+			p.errorExpected(fun.Pos(), "type of a struct")
+		}
 		return p.parseStructPattern(fun)
 	}
 	if p.tok != token.LPAREN {
@@ -1252,31 +1261,68 @@ func (l *lookahead) variant(structs bool) patternVars {
 }
 
 // structInHeader reports whether the pattern that begins at the current token, in the
-// header of a statement, is a struct: after its braces, there are others or an operator.
-func (l *lookahead) structInHeader() bool {
+// header of a statement, is a struct, and its braces are not those of the block: they have
+// no arms, and after them there is something that cannot follow a block, as others or an
+// operator. A ";" can, unless the header has to have one there, which is what beforeSemi
+// tells. noBlock reports whether somebody is writing it, and there is no block yet.
+func (l *lookahead) structInHeader(beforeSemi bool) (is, noBlock bool) {
 	if l.tok != token.IDENT {
-		return false
+		return false, false
 	}
 	for l.next(); l.tok == token.PERIOD || l.tok == token.LBRACK; {
 		if l.tok == token.LBRACK {
 			if !l.group() {
-				return false
+				return false, false
 			}
 			continue
 		}
 		if l.next(); l.tok != token.IDENT {
-			return false
+			return false, false
 		}
 		l.next()
 	}
-	first := *l
-	if first.next(); first.tok == token.IDENT { // not the arms of a match
-		first.next()
+	inside := *l
+	if l.tok != token.LBRACE || !l.patterns() {
+		return false, false
 	}
-	if l.tok != token.LBRACE || first.tok != token.RBRACE && first.tok != token.COLON || !l.group() {
+	switch {
+	case l.tok == token.SEMICOLON && l.lit == ";":
+		return beforeSemi, false
+	case l.tok == token.SEMICOLON || l.tok == token.RBRACE || l.tok == token.EOF:
+		noBlock = inside.unusedName(l.pos)
+		return noBlock, noBlock
+	}
+	return l.tok == token.LBRACE || l.tok == token.COMMA || l.tok.Precedence() > token.LowestPrec, false
+}
+
+// unusedName reports whether the current token, a "{" that ends before end, is right after
+// what is before it, as goty fmt does not write a block, and begins with what would be an error
+// in one: only a name, or a label that no statement has.
+func (l *lookahead) unusedName(end token.Pos) bool {
+	if before := l.p.src[l.p.file.Offset(l.pos)-1]; before == ' ' || before == '\t' || before == '/' {
 		return false
 	}
-	return l.tok == token.LBRACE || l.tok == token.LAND || l.tok == token.LOR
+	l.next()
+	name := l.lit
+	if l.tok != token.IDENT {
+		return false
+	}
+	if l.next(); l.tok != token.COLON {
+		return l.tok == token.RBRACE || l.tok == token.SEMICOLON && l.lit == "\n" && l.closes()
+	}
+	for l.pos < end && l.tok != token.EOF {
+		jumps := l.tok == token.BREAK || l.tok == token.CONTINUE || l.tok == token.GOTO
+		if l.next(); jumps && l.tok == token.IDENT && l.lit == name {
+			return false
+		}
+	}
+	return true
+}
+
+// closes reports whether the token after the current one is a "}".
+func (l *lookahead) closes() bool {
+	l.next()
+	return l.tok == token.RBRACE
 }
 
 // list goes to the token after the pattern for a slice that begins at the current one, and

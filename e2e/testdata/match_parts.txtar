@@ -105,7 +105,7 @@ func add(line string) string {
 	if strings.Fields(line) is ["add", name, ...tags] && len(tags) < 3 {
 		return $"{name} {tags}"
 	}
-	if (last is shop.Order{ID: 7, Items: [_, ...]}) {
+	if last is shop.Order{ID: 7, Items: [_, ...]} {
 		return "the last one"
 	}
 	return "?"

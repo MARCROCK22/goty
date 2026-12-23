@@ -1312,7 +1312,8 @@ func stripParensOf(x ast.Expr, isTypeName func(ast.Expr) bool) ast.Expr {
 		// parentheses must not be stripped if there are any
 		// unparenthesized composite literals starting with
 		// a type name
-		ast.Inspect(px.X, func(node ast.Node) bool {
+		var inspect func(node ast.Node) bool // goty: with a name
+		inspect = func(node ast.Node) bool {
 			switch x := node.(type) {
 			case *ast.ParenExpr:
 				// parentheses protect enclosed composite literals
@@ -1325,15 +1326,16 @@ func stripParensOf(x ast.Expr, isTypeName func(ast.Expr) bool) ast.Expr {
 			case *ast.IfExpr, *ast.LambdaExpr, *ast.MatchExpr, *ast.GoForExpr: // goty: their braces would be hard to tell from the statement's
 				strip = false
 				return false
-			case *ast.IsExpr: // goty: also with type arguments, since the parser needs them
-				if _, ok := x.Pattern.(*ast.CompositeLit); ok {
-					strip = false
+			case *ast.IsExpr: // goty: the parser knows the braces of a pattern for a struct
+				if isStructPattern(x.Pattern) {
+					ast.Inspect(x.X, inspect)
 					return false
 				}
 			}
 			// in all other cases, keep inspecting
 			return true
-		})
+		}
+		ast.Inspect(px.X, inspect)
 		if strip {
 			return stripParensOf(px.X, isTypeName)
 		}

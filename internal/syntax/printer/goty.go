@@ -842,3 +842,9 @@ func isTypeOrInstance(x ast.Expr) bool {
 	}
 	return isTypeName(x)
 }
+
+// isStructPattern reports whether x, a pattern after "is", is one for a struct.
+func isStructPattern(x ast.Expr) bool {
+	lit, ok := x.(*ast.CompositeLit)
+	return ok && isTypeOrInstance(lit.Type)
+}

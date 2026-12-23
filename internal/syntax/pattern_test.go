@@ -15,7 +15,6 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		inAnother = "a pattern in another cannot be in parentheses"
 		dots      = "in a pattern, ... is only for the elements of a slice, in brackets"
 		fields    = "a pattern of a struct needs no ...: the fields that are not in it can have any value"
-		header    = "a struct after is needs parentheses around the condition here, as a composite literal does: (x is T{...})"
 	)
 	for _, tt := range []struct {
 		src  string // an expression
@@ -64,6 +63,39 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `func() { if x is a.B { c: for { } } }`, want: `a.B`},
 		{src: `match x is a.B { true => 1, _ => 2 } + 1`, want: `a.B`},
 
+		// In a header, its braces are not those of the block.
+		{src: `func() { if x is T{a: 1} { } }`, want: `T{a: 1}`},
+		{src: `func() { if x is T{} { } }`, want: `T{}`},
+		{src: "func() { if x is T{\n// a\na: 1,\nb: U{c: d int},\n} {\n} }", want: `T{a: 1, b: U{c: var(d int)}}`},
+		{src: `func() { for a && x is b.T[int]{} && c { } }`, want: `b.T[int]{}`},
+		{src: `func() { for x is T{a: 1} || c { } }`, want: `T{a: 1}`},
+		{src: `func() { for i := 0; x is T{a: 1}; i++ { } }`, want: `T{a: 1}`},
+		{src: `func() { for ; x is T{}; { } }`, want: `T{}`},
+		{src: `func() { for ; ; ok = x is T{a: 1} { } }`, want: `T{a: 1}`},
+		{src: `func() { switch x is T{a: 1} { } }`, want: `T{a: 1}`},
+		{src: `func() { if x is T{a: 1} == b { } }`, want: `T{a: 1}`},
+		{src: `func() { if ok := x is T{a: 1}; ok { } }`, want: `T{a: 1}`},
+		{src: `func() { if ok, n = x is T{}, 1; ok { } }`, want: `T{}`},
+		{src: `func() { switch ok := x is T{a: 1}; { } }`, want: `T{a: 1}`},
+		{src: `func() { for ok := x is T{a: 1}; ok; { } }`, want: `T{a: 1}`},
+		{src: `func() { if c <- x is T{a: 1}; ok { } }`, want: `T{a: 1}`},
+		{src: `if x is T{a: 1} { 1 } else { 2 }`, want: `T{a: 1}`},
+		{src: `match x is T{a: 1} { true => 1, _ => 2 }`, want: `T{a: 1}`},
+
+		// And here they are.
+		{src: `func() { if x is T { }; f() }`, want: `T`},
+		{src: `func() { if x is T { c: for { } } else { } }`, want: `T`},
+		{src: `func() { for x is T { c: for { } }; f() }`, want: `T`},
+		{src: `func() { for ; ; ok = x is T { }; f() }`, want: `T`},
+		{src: `func() { for ok := func() bool { if x is T { }; return a }(); ok; { } }`, want: `T`},
+		{src: `func() { if x is T { }; for y is U{a: 1} { } }`, want: `T`},
+		{src: `func() { if match x is T { true => a, _ => b } { } }`, want: `T`},
+		{src: `func() { if x is T { a: b(); for { continue a } } }`, want: `T`},
+		{src: `func() { if x is T{ a: b(); for { break a } } }`, want: `T`},
+		{src: `func() { if x is T{ a() } }`, want: `T`},
+		{src: `func() { if x is T{} }`, want: `T`},
+		{src: "func() {\nif x is T {\na\n}\nb()\n}", want: `T`},
+
 		// Errors.
 		{src: `match x { ([a]) => 1 }`, err: "2:11: " + parens},
 		{src: `match x { (T{a: 1}) => 1 }`, err: "2:11: " + parens},
@@ -83,10 +115,15 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `match x { T{a: 1, ...} => 1 }`, err: "2:19: " + fields},
 		{src: `match x { T{a: ...} => 1 }`, err: "2:16: " + fields},
 		{src: `match x { ... => 1 }`, err: "2:11: expected operand, found '...'"},
+		{src: `match x { T[int][1:]{} => 1 }`, err: "2:11: expected type of a struct"},
+		{src: `func() { if x is T[1:2]{a: 1} { } }`, err: "2:18: expected type of a struct"},
 		{src: `match x { []int{1} => 1 }`, err: "2:16: expected '=>', found '{'"},
-		{src: `func() { if x is T{a: 1} { } }`, err: "2:18: " + header},
-		{src: `func() { for a && x is b.T[int]{} && c { } }`, err: "2:24: " + header},
 		{src: "match x {\n[\n1\n] => 1\n}", err: "4:2: missing ',' before newline in pattern"},
+
+		// Without its block, somebody is writing it.
+		{src: "func() {\nif x is T{a}\nb()\n}", err: "3:13: expected '{', found newline"},
+		{src: "func() {\nfor x is T{\na: 1,\n}\nb()\n}", err: "5:2: expected '{', found newline"},
+		{src: "func() { if x is T{a: } }", err: "2:23: expected pattern, found '}'"},
 	} {
 		file := checkParse(t, tt.src, tt.err, true)
 		if file == nil {
@@ -235,9 +272,20 @@ func TestFormatListAndStructPatterns(t *testing.T) {
 		{"match (x, y) { ([a],T{ }) => 1 }", "match (x, y) { ([a], T{}) => 1 }"},
 		{"if x is [ a,... ]&&a>1 {\n}", "if x is [a, ...] && a > 1 {\n}"},
 		{"if (x is [a]) {\n}", "if x is [a] {\n}"},
-		{"if (x is T{a:1}) {\n}", "if (x is T{a: 1}) {\n}"},
-		{"if (x is T[int]{a: 1} && c) {\n}", ""},
-		{"for ((x is a.T{})) {\n}", "for (x is a.T{}) {\n}"},
+		{"if (x is T{a:1}) {\n}", "if x is T{a: 1} {\n}"},
+		{"if (x is T[int]{a: 1} && c) {\n}", "if x is T[int]{a: 1} && c {\n}"},
+		{"for ((x is a.T{})) {\n}", "for x is a.T{} {\n}"},
+		{"for i := 0; (x is T{a: 1}); i++ {\n}", "for i := 0; x is T{a: 1}; i++ {\n}"},
+		{"switch (x is T{ a:1 }) {\n}", "switch x is T{a: 1} {\n}"},
+		{"y := if (x is T{a: 1}) { 1 } else { 2 }", "y := if x is T{a: 1} { 1 } else { 2 }"},
+		{"y := match (x is T{a: 1}) { true => 1, _ => 2 }", "y := match x is T{a: 1} { true => 1, _ => 2 }"},
+		{"y := match x { a if (x is T{a: 1}) => 1 }", "y := match x { a if x is T{a: 1} => 1 }"},
+		{"if x is T{\n// a\na:1,\n} {\n}", "if x is T{\n\t// a\n\ta: 1,\n} {\n}"},
+		{"if x is T{a: U{1}}==b {\n}", "if x is T{a: U{1}} == b {\n}"},
+		// These need them.
+		{"if (T{1} is U{a: 1}) {\n}", ""},
+		{"if (x is T{a: 1} && y == U{1}) {\n}", ""},
+		{"if (x is T{a: 1}.b) {\n}", ""},
 		{"y := x is T{a: 1}", ""},
 		// The strings stay as they are.
 		{"x := match s { $\"{a}/{ b  int }\"=>1,[$\"{a}\",... ]=>2,Some( $\"{a}\" )=>3 }",
