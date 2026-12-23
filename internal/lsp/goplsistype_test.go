@@ -237,6 +237,8 @@ func big(s Shape, o Opt, list []any) int {
 func main() {
 	fmt.Println(kind(1, nil), big(&Circle{2}, Opt.None, nil))
 }
+
+type disc struct{}
 `
 
 // TestGoplsMatchType checks what an editor gets for a type alone in the patterns of a match, and in
@@ -314,6 +316,19 @@ func TestGoplsMatchType(t *testing.T) {
 	s.edit(name, "Circle if", "*Nope if")
 	s.wait(name, "x.gty:28:Nope: undefined: Nope")
 	s.edit(name, "*Nope if", "*Circle if")
+
+	// The name of a type in lower case is a variable.
+	s.edit(name, "{ Circle =>", "{ disc =>")
+	const unused = "declared and not used: disc; for the type disc, write (_ disc)"
+	diag := map[string]any{"range": textRange{s.at(name, "{ |disc =>"), s.at(name, "{ disc| =>")}, "code": "UnusedVar", "source": "compiler", "message": unused}
+	list := s.actions(name, "{ |disc =>", "{ |disc =>", diag)
+	if list["Write (_ disc)"] == nil {
+		t.Fatalf("no action for the name of a type: %q", list)
+	}
+	s.apply(list["Write (_ disc)"])
+	if !strings.Contains(s.texts[name], "{ (_ disc) => \"circle\"") {
+		t.Errorf("with the action:\n%s", s.texts[name])
+	}
 	s.wait(name)
 	s.stop(served)
 }

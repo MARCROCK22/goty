@@ -1,0 +1,87 @@
+// Package p has types alone in the patterns of match expressions, each one as (_ T).
+package p
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+)
+
+type User struct{ Name string }
+
+enum Option[T any] {
+	Some(value T)
+	None
+}
+
+// The cases of a type switch.
+func kind(v any) string {
+	return match v {
+		nil => "nil"
+		int, int64 => "integer"
+		*User, User => "user"
+		[]int => "ints"
+		func(int) error => "func"
+		fmt.Stringer => "stringer"
+		_ => "other"
+	}
+}
+
+// Some have a variable.
+func size(v any) int {
+	return match v {
+		(s string) => len(s)
+		int => 8
+		(b []byte) => len(b)
+		_ => 0
+	}
+}
+
+// Guards and constants: if statements.
+func guards(v any, strict bool) string {
+	return match v {
+		int if strict => "int"
+		"a", "b" => "letter"
+		string, []byte => "text"
+		_ => "other"
+	}
+}
+
+// Errors: errors.As.
+func why(err error) string {
+	return match err {
+		nil => "nothing"
+		*fs.PathError => "path"
+		interface{ Timeout() bool } => "timeout"
+		_ => "other"
+	}
+}
+
+// In the data of a variant, in an element, and with several values.
+func parts(o Option[any], list []any, r io.Reader) string {
+	a := match o {
+		Option.Some(int) => "int"
+		Option.Some(*User) => "user"
+		Option.Some(_) => "some"
+		Option.None => "none"
+	}
+	b := match list {
+		[string, int] => "pair"
+		[*User, ...] => "users"
+		_ => "list"
+	}
+	c := match (o, r) {
+		(Option.Some(string), io.Writer) => "both"
+		(_, *io.PipeReader) => "pipe"
+		_ => "none"
+	}
+	return a + b + c
+}
+
+// The type of the value: any value of it.
+func same(n int) string {
+	return match n {
+		1 => "one"
+		int => "number"
+	}
+}

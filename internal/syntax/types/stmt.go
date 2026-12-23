@@ -69,6 +69,10 @@ func (check *Checker) usage(scope *Scope) {
 		return cmpPos(a.pos, b.pos)
 	})
 	for _, v := range unused {
+		if v.typeForm != "" { // goty:
+			check.softErrorf(v, UnusedVar, "declared and not used: %s; for the type %s, write %s", v.name, v.name, v.typeForm)
+			continue
+		}
 		check.softErrorf(v, UnusedVar, "declared and not used: %s", v.name)
 	}
 

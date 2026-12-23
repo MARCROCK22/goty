@@ -1198,10 +1198,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		}
 		pattern = strings.Replace(pattern, "%", v, 1)
 	}
-	if typ, ok := strings.CutPrefix(pattern, "(_ "); ok && g.IntN(2) == 0 { // a type alone
-		pattern = strings.TrimSuffix(typ, ")")
-	}
-	if cond = subject + " is" + g.space() + pattern; parens {
+	if cond = subject + " is" + g.space() + g.alone(pattern); parens {
 		cond = "(" + cond + ")"
 	}
 	if subject == "*d" { // Go does not tell when a nil one panics, if there are calls after it
@@ -1210,6 +1207,26 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		}
 	}
 	return cond, ints, others
+}
+
+// blankTypes finds the types with a _ in a pattern that can be alone, and not those of a text:
+// in the parentheses of the pattern, or in those of the data of another.
+var blankTypes = regexp.MustCompile(`(?:^|, )(\(_ (\*?\w+)\))|(?:[(,\[] ?|: )(_ (\*?\w+))[,)}\]]`)
+
+// alone returns pattern with some of the types that have a _ without it: _ *E is *E.
+func (g *generator) alone(pattern string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range blankTypes.FindAllStringSubmatchIndex(pattern, -1) {
+		if m[2] < 0 {
+			m = m[4:]
+		}
+		if g.IntN(2) == 0 {
+			b.WriteString(pattern[last:m[2]] + pattern[m[4]:m[5]])
+			last = m[3]
+		}
+	}
+	return b.String() + pattern[last:]
 }
 
 // space returns a blank, or the end of a line that goes on in the next one.
@@ -1390,7 +1407,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			pattern = strings.Replace(pattern, "%", v, 1)
 		}
 		g.ints = append(g.ints, vars...)
-		b.WriteString(pattern)
+		b.WriteString(g.alone(pattern))
 		if guarded {
 			b.WriteString(" if ")
 			for _, v := range vars {

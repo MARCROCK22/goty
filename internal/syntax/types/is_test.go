@@ -273,7 +273,11 @@ func TestTypeNamesInPatterns(t *testing.T) {
 		// Names of other types, or that are not of a type here, are variables.
 		{`i = match a { user => len([]any{user}) }`, ``},
 		{`i = match i { len => len }`, ``},
-		{`type int string; i = match i { int => 1 }`, `1:32: declared and not used: int`},
+		{`type int string; i = match i { int => 1 }`, `1:32: declared and not used: int; for the type int, write (_ int)`},
+		{`i = match a { user => 1 }`, `1:15: declared and not used: user; for the type user, write (_ user)`},
+		{`i = match a { user => 1; _ => 2 }`, `1:26: no value gets to this arm of match; 1:15: 	this pattern has them all; 1:15: declared and not used: user; for the type user, write (_ user)`},
+		{`var o Option[any]; i = match o { Option.Some(user) => 1; _ => 2 }`, `1:46: declared and not used: user; for the type user, write _ user`},
+		{`i = match a { (user int) => 1; _ => 2 }`, `1:16: declared and not used: user`},
 		{`string := 1; i = match i { string => string }`, `1:1: declared and not used: string`},
 		{`i = match i { (int int) => int }`, ``},
 		{`c = oi is Option.Some(int int) && int > 1`, ``},

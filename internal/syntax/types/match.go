@@ -843,6 +843,11 @@ func (m *matcher) variable(p ast.Expr, id *ast.Ident, typ Type, valid bool) *val
 	if !valid {
 		check.usedVars[v] = true // avoid follow-on errors
 	}
+	if _, ok := check.lookup(id.Name).(*TypeName); ok && p == id {
+		if v.typeForm = "_ " + id.Name; slices.Contains(m.arm.Patterns, p) {
+			v.typeForm = "(" + v.typeForm + ")"
+		}
+	}
 	m.vars = append(m.vars, patternVar{id, v})
 	return vals
 }

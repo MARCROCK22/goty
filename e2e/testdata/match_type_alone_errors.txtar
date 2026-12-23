@@ -1,5 +1,5 @@
-# A type is not alone in a pattern that is not what is right after is.
-goty build ./...
+# What is still wrong in a type alone in a pattern of match.
+goty build -gcflags=-e .
 exit 1
 -- go.mod --
 module example.com/m
@@ -8,20 +8,49 @@ go 1.27
 -- kind.gty --
 package kind
 
+import "io"
+
 type User struct{ Name string }
 
-func kind(v any, u User) int {
-	_ = u is User{Name: string}
-	return match v {
-		int => 1
-		*User => 2
-		string, (_ bool) => 3
-		_ => 4
-	}
+type user struct{ Name string }
+
+enum Opt { Some(v any), None }
+
+func kind(v any, r io.Reader, n int, o Opt, u User) {
+	_ = u is User{Name: int}
+	match v { (int) => {}, (*User) => {}, _ => {} }
+	match v { int => {}, 1 => {}, (n int) => println(n), _ => {} }
+	match v { user => {} }
+	match v { any => {}, _ => {} }
+	match v { string, n => {} }
+	match v { Nope => {}, *Nope => {}, _ => {} }
+	match r { User => {}, *io.PipeReader => {}, _ => {} }
+	match n { string => {}, _ => {} }
+	match (n, v) { (User, _) => {}, (int, bool) => {}, _ => {} }
+	match o { Opt.Some(int, bool) => {}, _ => {} }
+	match v { $"{int}" => {}, _ => {} }
+	match v { int => {} }
 }
 -- want/stderr --
 # example.com/m
-./kind.gty:6:22: string is a type, and a pattern for its values needs a variable or _ before it: _ string
-./kind.gty:8:3: int is a type, and a pattern for its values needs a variable or _ before it: (_ int)
-./kind.gty:9:3: *User is a type, and a pattern for its values needs a variable or _ before it: (_ *User)
-./kind.gty:10:3: string is a type, and a pattern for its values needs a variable or _ before it: (_ string)
+./kind.gty:12:22: u.Name has type string, not int
+./kind.gty:13:12: a type in a pattern has no parentheses: int
+./kind.gty:13:25: a type in a pattern has no parentheses: *User
+./kind.gty:14:23: duplicate pattern 1 in match expression
+	./kind.gty:14:12: previous pattern
+./kind.gty:14:32: duplicate pattern (n int) in match expression
+	./kind.gty:14:12: previous pattern
+./kind.gty:15:12: declared and not used: user
+./kind.gty:16:23: no value gets to this arm of match
+	./kind.gty:16:12: this pattern has them all
+./kind.gty:17:20: a pattern with variables must be the only one of its arm: n
+./kind.gty:17:20: declared and not used: n
+./kind.gty:18:12: undefined: Nope
+./kind.gty:18:25: undefined: Nope
+./kind.gty:19:12: r cannot have type User, which does not implement io.Reader (missing method Read)
+./kind.gty:20:12: n has type int, not string
+./kind.gty:21:18: n has type int, not User
+./kind.gty:22:30: Opt.Some has 1 data, not 2: Opt.Some(v)
+./kind.gty:23:12: this is a pattern for a string, but v has type any: to know whether it has type string, use a variable, as in (s string)
+./kind.gty:23:15: int is a type, and a pattern for its values needs a variable or _ before it: _ int
+./kind.gty:24:2: match is not exhaustive: missing _

@@ -247,10 +247,14 @@ func (p *proxy) ownActions(m message) {
 // typePattern returns the pattern that the message of diag says to write, if it is about a type
 // in one, or "".
 func typePattern(diag diagnostic) string {
-	if diag.Code != "InvalidPattern" {
-		return ""
+	var texts []string
+	switch diag.Code {
+	case "InvalidPattern":
+		texts = []string{"is a type, and a pattern for its values needs a variable or _ before it: ", "a type in a pattern has no parentheses: "}
+	case "UnusedVar":
+		texts = []string{", write "}
 	}
-	for _, text := range []string{"is a type, and a pattern for its values needs a variable or _ before it: ", "a type in a pattern has no parentheses: "} {
+	for _, text := range texts {
 		if _, advice, ok := strings.Cut(diag.Message, text); ok {
 			return advice
 		}
@@ -258,8 +262,8 @@ func typePattern(diag diagnostic) string {
 	return ""
 }
 
-// nameType returns the edits that make advice, _ T or T, of the type T, which is in src from
-// start to end and can be in parentheses, which go away.
+// nameType returns the edits that make advice, (_ T), _ T or T, of the type T, which is in src
+// from start to end and can be in parentheses, which go away.
 func nameType(src []byte, start, end int, advice string) []offsetEdit {
 	if start >= end || end > len(src) {
 		return nil
@@ -273,13 +277,16 @@ func nameType(src []byte, start, end int, advice string) []offsetEdit {
 			return nil
 		}
 	}
-	before := ""
-	if strings.HasPrefix(advice, "_ ") {
+	before, after := "", ""
+	switch {
+	case strings.HasPrefix(advice, "(_ "):
+		before, after = "(_ ", ")"
+	case strings.HasPrefix(advice, "_ "):
 		before = "_ "
 	}
 	edits := []offsetEdit{{start, from, before}}
-	if to < end {
-		edits = append(edits, offsetEdit{to, end, ""})
+	if to < end || after != "" {
+		edits = append(edits, offsetEdit{to, end, after})
 	}
 	return edits
 }
