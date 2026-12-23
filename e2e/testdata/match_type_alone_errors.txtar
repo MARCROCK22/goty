@@ -40,7 +40,7 @@ func kind(v any, r io.Reader, n int, o Opt, u User) {
 	./kind.gty:14:12: previous pattern
 ./kind.gty:14:32: duplicate pattern (n int) in match expression
 	./kind.gty:14:12: previous pattern
-./kind.gty:15:12: declared and not used: user
+./kind.gty:15:12: declared and not used: user; for the type user, write (_ user)
 ./kind.gty:16:23: no value gets to this arm of match
 	./kind.gty:16:12: this pattern has them all
 ./kind.gty:17:20: a pattern with variables must be the only one of its arm: n
