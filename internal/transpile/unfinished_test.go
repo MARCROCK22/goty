@@ -574,15 +574,37 @@ func TestInvalidShared(t *testing.T) {
 	}
 }
 
+// TestNothingToAsk checks the translation for the editor of a condition whose pattern has every value,
+// an error: its variables have their type, and the code after it can be reached.
+func TestNothingToAsk(t *testing.T) {
+	const decls = "package p\n\ntype P struct {\n\tA int\n\tL []int\n}\n\nfunc g() P { return P{} }\n\nfunc f(p P, l []int, ok bool) int {\n\t"
+	for code, want := range map[string]string{
+		"if p is P{A: a} && ok { return a }":                 "if true { var _ P; _ = P{}.A; a := p.A; if  ok {  return a  } }",
+		"if g() is P{A: a} { return a }":                     "if gotyTmp1 := g(); true { var _ P; _ = P{}.A; a := gotyTmp1.A;  return a  }",
+		"if l is [...x] { return len(x) } else { return 2 }": "if true { x := l;  return len(x)  } else { return 2 }",
+		"return if p is P{A: a} { a } else { 1 }":            "if true { var _ P; _ = P{}.A; a := p.A; return a  } else { return 1 }",
+		"if !(p is P{}) { return 1 }":                        "if true { var _ P; gotyTmp1 = true }; if !gotyTmp1 { return 1 }",
+	} {
+		src := decls + code + "\n\treturn 0\n}\n"
+		res, _, err := translate("x.gty", []byte(src), transpile.Editor)
+		if err == nil || !strings.Contains(err.Error(), "takes any value, so there is nothing to ask") {
+			t.Errorf("%s: %v", code, err)
+		}
+		if !strings.Contains(string(res.Go), want) {
+			t.Errorf("%s: no %q in\n%s", code, want, res.Go)
+		}
+	}
+}
+
 // TestInvalidNested checks the translation for the editor of each pattern in each other, where most are
 // errors: it is Go, and has nothing of the source twice.
 func TestInvalidNested(t *testing.T) {
 	const decls = "package p\n\nenum E { A, B(x int), C(x int, y string) }\n\ntype P struct {\n\tA int\n\tV any\n\tN? int\n\tQ *P\n}\n\n"
 	outer := []string{
-		"E.Nope(%s)", "E.B(%s)", "E.C(1, 2, %s)", "Nope(%s)", "P{V: %s}", "P{Nope: %s}", "P{N: %s}", "P{Q: %s}", "Nope{A: %s}", "[%s]", "[..., %s]", "(%s, y)", "(%s)", "[]int{%s}", "E.Nope(P{V: %s})", "(P{V: %s}, 1)",
+		"E.Nope(%s)", "E.B(%s)", "E.C(1, 2, %s)", "Nope(%s)", "P{V: %s}", "P{Nope: %s}", "P{N: %s}", "P{Q: %s}", "Nope{A: %s}", "*P{V: %s}", "**P{A: %s}", "*Nope{A: %s}", "[%s]", "[..., %s]", "(%s, y)", "(%s)", "[]int{%s}", "E.Nope(P{V: %s})", "(P{V: %s}, 1)",
 	}
 	inner := []string{
-		"x", "(x int)", "int", "*P", "1", "E.A", "E.B(x)", "E.B(int)", "E.Nope(x)", "(x, y)", "P{A: x}", "P{V: E.B(x)}", "P{Q: P{A: x}}", "P{x}", "[x, ...]", "[..., x]", "[1, ...x]", "[]", "$\"a{x}\"", "nope{A: x}", "p?.A",
+		"x", "(x int)", "int", "*P", "1", "E.A", "E.B(x)", "E.B(int)", "E.Nope(x)", "(x, y)", "P{A: x}", "P{V: E.B(x)}", "P{Q: P{A: x}}", "P{x}", "*P{A: x}", "*P{V: E.B(x)}", "*P{}", "*nope{x}", "[x, ...]", "[..., x]", "[1, ...x]", "[]", "$\"a{x}\"", "nope{A: x}", "p?.A",
 	}
 	for _, code := range []string{"match e { %s if n > 0 => { n++ }, _ => {} }", "return match v { E.A, %s => 1, _ => 0 }", "return match (e, v) { (%s, 1) => 1, %s => 2, _ => 0 }", "if v is %s { return 1 }"} {
 		for _, o := range outer {

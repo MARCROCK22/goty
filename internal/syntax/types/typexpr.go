@@ -480,6 +480,15 @@ func (check *Checker) arrayLength(e ast.Expr) int64 {
 		}
 	}
 
+	// goty: the syntax of goty runs something, as a function does
+	switch runs, inUnsafe := hasStatements(e); {
+	case runs:
+		check.notConstant(e)
+		return -1
+	case inUnsafe && !check.usesComplete(e):
+		return -1
+	}
+
 	var x operand
 	check.expr(nil, &x, e)
 	if x.mode() != constant_ {

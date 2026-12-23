@@ -886,6 +886,6 @@ func isStructPattern(x ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	_, isPointer := lit.Type.(*ast.StarExpr) // an error
+	_, isPointer := lit.Type.(*ast.StarExpr)
 	return isPointer || isTypeOrInstance(lit.Type)
 }

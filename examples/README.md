@@ -39,7 +39,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [goroutines](errors/goroutines/main.gty): in the body of a `go for`, for one of its elements.
 - [value](errors/value/main.gty): after an error in a variable, from a channel or in a field.
 - [wrap](errors/wrap/main.gty): a function after the `?`, which gives the error to return, and a
-  `match` on the error that finds it.
+  `match` on the error that finds it, and the text that `strconv` could not read.
 
 ## `errdefer` to undo after an error
 
@@ -152,8 +152,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [routes](match/routes/main.gty): the parts of a path, in a slice, and the fields of an order.
 - [json](match/json/main.gty): a match on the type of what `encoding/json` decodes into an
   `any`, and `is` for an object with a name.
-- [inbox](match/inbox/main.gty): messages of any type, with patterns for structs, variants and
-  texts, and a match on a pointer that can be nil.
+- [inbox](match/inbox/main.gty): messages of any type, with patterns for structs, pointers to them,
+  variants and texts, and a match on a pointer that can be nil.
 
 ## `is`
 

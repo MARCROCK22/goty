@@ -265,8 +265,8 @@ func Run(i, n int) (s string) {
 	steps = 0
 	defer func() {
 		if r := recover(); r != nil {
-			// The panic of a match can have the path of the package.
-			say("panic", strings.ReplaceAll(fmt.Sprint(r), reflect.TypeFor[N]().PkgPath()+".", "p."))
+			// The panic of a match can have the path of the package, and addresses.
+			say("panic", strings.ReplaceAll(withoutAddresses(fmt.Sprint(r)), reflect.TypeFor[N]().PkgPath()+".", "p."))
 		}
 		s = fmt.Sprint(log...)
 	}()
@@ -290,6 +290,8 @@ func (*Test) Fatalf(format string, args ...any) {
 }
 
 var fatalf func(format string, args []any)
+
+var withoutAddresses func(string) string
 
 var uncounted = func(do func()) { do() }
 
@@ -846,10 +848,20 @@ func init() {
 }
 `
 
-// semanticsFields says what the fields that can be absent have, in Go.
+// semanticsFields has the parts of the random programs that are in Go: the text of the fields
+// that can be absent, and a panic without addresses.
 const semanticsFields = `package p
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
+
+func init() {
+	// That of what a field points to, as in Er:(*errors.errorString)(0x14a6800).
+	address := regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
+	withoutAddresses = func(s string) string { return address.ReplaceAllString(s, ")(0x)") }
+}
 
 func (z *Pa) String() string {
 	if z == nil {
@@ -1194,19 +1206,20 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 		pattern = []string{"Pa{A: %}", "Pa{A: 1}", "Pa{A: _}", "Pa{P: nil}", "Pa{P: @}", "Pa{P: Nd{v: %}, A: %}", "Pa{Q: Pq{B: %}}", "Pa{Q: Pq{L: [%, ...]}, X: %}", "Pa{A: %, Q: Pq{L: @, B: 1}}", "Pa{}"}[g.IntN(10)]
 		if g.IntN(2) == 0 { // what asks for a type
 			pattern = []string{"Pa{S: Sh.Ci(%)}", "Pa{S: Sh.Em}", "Pa{S: Sh.Ci, X: %}", "Pa{S: nil}", "Pa{S: @}", "Pa{S: Sh.Re(1, %), P: @}", "Pa{V: % int}", "Pa{V: string}", "Pa{V: Sh.Ci(%)}", `Pa{V: $"a{% int}"}`,
-				"Pa{V: Nd{v: %}}", "Pa{V: @ *Nd}", "Pa{V: nil}", "Pa{V: @ error}", "Pa{R: @ *E}", "Pa{R: ErA}", "Pa{R: *E}", "Pa{R: Ee.Mi(@, %)}", "Pa{R: Ve{n: %}}", "Pa{R: Ee.Wr(_, ErB), S: @}", "Pa{R: nil, A: %}"}[g.IntN(21)]
+				"Pa{V: Nd{v: %}}", "Pa{V: @ *Nd}", "Pa{V: nil}", "Pa{V: @ error}", "Pa{R: @ *E}", "Pa{R: ErA}", "Pa{R: *E}", "Pa{R: Ee.Mi(@, %)}", "Pa{R: Ve{n: %}}", "Pa{R: Ee.Wr(_, ErB), S: @}", "Pa{R: nil, A: %}", "Pa{V: *Nd{v: %}}", "Pa{R: *E{n: %}}"}[g.IntN(23)]
 		}
 	case 13: // what a pointer points to
 		subject = pick[string](g, 3, func() string { return g.node(d - 1) }, 1, "d", 1, "d.next")
 		pattern = []string{"Nd{}", "Nd{v: %}", "Nd{next: nil}", "Nd{next: Nd{v: %}}", "Nd{v: %, next: Nd{}}", "Nd{ok: true, w: %}", "Nd{next: Nd{next: nil, tags: @}}", "Nd{v: _}"}[g.IntN(8)]
 	case 14: // what has a type
 		if g.IntN(4) == 0 {
-			subject, pattern = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"Ve{n: %}", "Ve{}", "Ve{n: 1}", "Ee.Wr(_, Ve{n: %})", "Ee.Tw(_, Ve{n: %})"}[g.IntN(5)]
+			subject, pattern = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), []string{"Ve{n: %}", "Ve{}", "Ve{n: 1}", "Ee.Wr(_, Ve{n: %})", "Ee.Tw(_, Ve{n: %})", "*E{n: %}", "*E{}", "*E{n: 1}", "Ee.Wr(_, *E{n: %})", "*Ve{n: %}"}[g.IntN(10)]
 			break
 		}
 		subject = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{"Rc{A: %}", "Rc{A: 1}", "Rc{}", "Rc{S: Sh.Ci(%), Er: @ *E}", "Rc{Li: [%, ...], Ok: true}", "Rc{Er: Ve{n: %}}", "Sh.Ci(%)", "Sh.Ci(1)", "Sh.Ci", "Sh.Em", "Sh.Re(%, 1)",
-			"Op[int].So(%)", "Op[int].So(2)", `$"{% int}"`, `$"{@}"`, `$"a{@}"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, "Ve{n: %}", "Ve{}", "Nd{v: %}", "Pa{A: %}", "Pa{P: nil}"}[g.IntN(23)]
+			"Op[int].So(%)", "Op[int].So(2)", `$"{% int}"`, `$"{@}"`, `$"a{@}"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, "Ve{n: %}", "Ve{}", "Nd{v: %}", "Pa{A: %}", "Pa{P: nil}",
+			"*Nd{v: %}", "*Nd{}", "*Nd{next: Nd{v: %}, w: %}", "*Nd{next: nil}", "*E{n: %}", "*Rc{A: %}", "Rc{Er: *E{n: %}}"}[g.IntN(30)]
 	case 10:
 		subject = pick[string](g, 3, "tx", 1, "tn") + fmt.Sprintf("(%d, %s)", g.call(), g.int(d-1))
 		pattern = []string{`$"{% int}"`, `$"{@}:{@}"`, `$"{@}:{% int}"`, `$"a{@}"`, `$"<{@}>"`, `$"<{@}:{% int}>"`, `$"{@ Tm}"`, `$"{@ Tm}:{% int}"`, `$"{@ int8}:{@ Tx}"`,
@@ -1373,10 +1386,11 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	case 19, 20:
 		subject, inOrder, open = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1)), true, true
 		patterns = g.some("Rc{A: 1}", "nil", "Rc{A: %, Ok: true}", "Sh.Ci(1)", "Rc{S: Sh.Ci(%)}", "Rc{}", `$"{% int}"`, "(% int)", "Op[int].So(1)", `$"a{@}"`, "Sh.Ci(%)", `"s"`, "Ve{n: 1}", "Sh.Em", `$"{@}:{@}"`,
-			"Ve{n: %}", "Pa{A: 1}", "(@ Sh)", "Op[int].So(%)", "Pa{P: @, A: %}", `$"{@}"`, "(@ *Nd)", "(@ error)")
+			"Ve{n: %}", "Pa{A: 1}", "(@ Sh)", "Op[int].So(%)", "Pa{P: @, A: %}", `$"{@}"`, "*Nd{v: 1}", "*Nd{next: Nd{v: %}}",
+			"*Nd{}", "*Rc{A: %}", "*E{n: %}", []string{"(@ *Nd)", "*Nd"}[g.IntN(2)], "(@ error)")
 	case 21:
 		subject, inOrder, open = fmt.Sprintf("er(%d, %s)", g.call(), g.int(d-1)), true, true
-		patterns = g.some("Ve{n: 1}", "ErA", "(@ *E)", "Ee.Tw(_, Ve{n: %})", []string{"(@ Ve)", "Ve{n: %}"}[g.IntN(2)], "nil", "Ee.Wr(%, Ve{})", "Ee.Mi(@, %)", "(@ Ee)")
+		patterns = g.some("Ve{n: 1}", "ErA", "*E{n: 1}", "*E{n: %}", "(@ *E)", "Ee.Tw(_, Ve{n: %})", []string{"(@ Ve)", "Ve{n: %}"}[g.IntN(2)], "nil", "Ee.Wr(%, Ve{})", "Ee.Wr(%, *E{})", "Ee.Mi(@, %)", "(@ Ee)")
 	case 22:
 		subject, inOrder = pick[string](g, 3, func() string { return g.node(d - 1) }, 1, "d"), true
 		patterns = g.some("Nd{v: 1}", "Nd{next: nil, v: %}", "Nd{next: Nd{v: %, w: 2}}", "!nil", "Nd{ok: true}", "Nd{next: Nd{next: Nd{}}}", "Nd{v: 2, opt: nil}", "!Nd{v: %}")

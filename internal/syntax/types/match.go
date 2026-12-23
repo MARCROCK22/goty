@@ -47,6 +47,9 @@ type Pattern struct {
 	// an error, in which errors.As looks for it; PointerPattern for a pointer, which cannot be nil; or
 	// AnyPattern, which is nothing. It is for a VariantPattern, a StructPattern or a TextPattern.
 	Asks PatternKind
+	// Pointer is set for a StructPattern with a "*", as *User{Age: 30}: the type that it asks for is that of
+	// a pointer to the struct, which cannot be nil.
+	Pointer bool
 }
 
 // A matcher checks the arms of a match expression.
@@ -975,6 +978,10 @@ func (m *matcher) asks(p ast.Expr, T Type, x *subject) (PatternKind, bool) {
 	if !x.isError() {
 		var cause string
 		valid := check.assertableTo(x.typ(), T, &cause)
+		if !valid && isStructPattern(p) && !isStar(p.(*ast.CompositeLit).Type) && check.assertableTo(x.typ(), NewPointer(T), nil) {
+			check.errorf(p, ImpossibleAssert, "%s cannot have type %s, which does not implement %s, but *%s does: %s", x.expr, T, x.typ(), T, withStar(p))
+			return TypePattern, false
+		}
 		if !valid {
 			check.errorf(p, ImpossibleAssert, "%s cannot have type %s, which does not implement %s %s", x.expr, T, x.typ(), cause)
 		}
@@ -988,7 +995,7 @@ func (m *matcher) asks(p ast.Expr, T Type, x *subject) (PatternKind, bool) {
 	case isTypeParam(T):
 		check.errorf(p, InvalidPattern, "%s does not implement error, so errors.As cannot look for it in %s: it could be another type than an interface", T, x.expr)
 	case isStructPattern(p) && Implements(NewPointer(T), isError):
-		check.errorf(p, InvalidPattern, "%s is not an error, so errors.As cannot look for it in %s, but *%s is: use a variable, as in (e *%s)", T, x.expr, T, T)
+		check.errorf(p, InvalidPattern, "%s is not an error, so errors.As cannot look for it in %s, but *%s is: %s", T, x.expr, T, withStar(p))
 	default:
 		check.errorf(p, InvalidPattern, "%s is not an interface and does not implement error, so errors.As cannot look for it in %s", T, x.expr)
 	}
@@ -1310,7 +1317,11 @@ func (v *values) pattern(full bool, name func(*TypeName) string) string {
 		}
 		return ExprString(v.expr)
 	case v.obj != nil && (v.kind == ErrorTypePattern || v.kind == TypePattern || v.kind == PointerPattern): // of a struct
-		if d := v.data[0]; !d.any() {
+		d := v.data[0]
+		if d.kind == PointerPattern { // *User{Age: 30}
+			return "*" + d.pattern(full, name)
+		}
+		if !d.any() {
 			return d.pattern(full, name)
 		}
 		return name(v.obj.(*TypeName)) + "{}"

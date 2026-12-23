@@ -310,6 +310,8 @@ func (check *Checker) hasMethod(enum *Enum, name string) bool {
 // with data has none, even if its declaration has one by mistake.
 func (d *declInfo) rhs() ast.Expr {
 	switch {
+	case d == nil: // the type of the fields that can be absent, which goty declares
+		return nil
 	case d.tdecl != nil:
 		return d.tdecl.Type
 	case d.variant == nil && !d.enum.HasData():

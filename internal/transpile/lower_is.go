@@ -530,9 +530,6 @@ func (l *lowerer) isOne(steps []step) bool {
 	if e, ok := steps[0].is.(*ast.IsExpr); ok {
 		visit(e.Pattern)
 		_, r := l.isMatcher(e)
-		if len(r.tests) == 0 { // an error: with nothing to ask, there is no if statement
-			return false
-		}
 		if levels > 0 && !r.beginsWithIf() {
 			levels++ // the length of a slice is in one before
 		}
@@ -692,7 +689,7 @@ func (l *lowerer) takesMore(init ast.Stmt, cond ast.Expr, hasElse, hoists bool) 
 	switch is := steps[0].is.(type) {
 	case *ast.IsExpr:
 		_, r := l.isMatcher(is)
-		return l.hoists[is.X] || l.apart(is) && r.beginsWithIf() || len(r.tests) == 0 // an error: see isOne
+		return l.hoists[is.X] || l.apart(is) && r.beginsWithIf()
 	case *ast.InExpr:
 		return l.hoists[is.X] || l.hoists[is.Y] || l.isLeftEarly(is)
 	}

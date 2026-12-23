@@ -3,6 +3,7 @@ package types
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -20,8 +21,21 @@ func isStructPattern(p ast.Expr) bool {
 	if !ok || lit.Type == nil {
 		return false
 	}
-	_, isPointer := lit.Type.(*ast.StarExpr) // an error, which structType reports
-	return isPointer || isName(lit.Type)
+	return isStar(lit.Type) || isName(lit.Type)
+}
+
+// withStar returns the text of p, the pattern of a struct, for a pointer to it.
+func withStar(p ast.Expr) string {
+	lit := p.(*ast.CompositeLit)
+	var fields []string
+	for _, elt := range lit.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			fields = append(fields, ExprString(kv.Key)+": "+ExprString(kv.Value))
+			continue
+		}
+		fields = append(fields, ExprString(elt)) // an error
+	}
+	return "*" + ExprString(lit.Type) + "{" + strings.Join(fields, ", ") + "}"
 }
 
 // partOf returns the subject for a part of x of type typ, which the errors call name, and
@@ -186,6 +200,11 @@ func (m *matcher) restPattern(p *ast.RestPattern, x *subject, array bool) bool {
 func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 	check := m.check
 	T, obj, asks := m.structType(p, x)
+	typ := p.Type // without its "*"
+	star := T != nil && isStar(typ)
+	if star {
+		typ = typ.(*ast.StarExpr).X
+	}
 	if T != nil {
 		if _, ok := T.Underlying().(*Struct); !ok { // its type arguments have an error
 			T = nil
@@ -196,14 +215,14 @@ func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 	name := ""
 	var fields *Struct
 	if valid {
-		name = ExprString(p.Type)
+		name = ExprString(typ)
 		if x.valid && (asks == AnyPattern || asks == PointerPattern) { // or else it has no fields
 			name = ExprString(x.expr)
 		}
 		fields = T.Underlying().(*Struct)
 		vals.data = anyFields(fields)
 	}
-	known := &Pattern{Kind: StructPattern, Struct: T, Asks: asks}
+	known := &Pattern{Kind: StructPattern, Struct: T, Asks: asks, Pointer: star}
 	if valid && x.valid && asks != AnyPattern {
 		check.recordPattern(p, known) // also with errors in it, which has a type anyway
 	}
@@ -238,10 +257,15 @@ func (m *matcher) structPattern(p *ast.CompositeLit, x *subject) *values {
 	if !valid || unnamed || !x.valid {
 		return nil
 	}
-	if len(p.Elts) == 0 && (asks == TypePattern || asks == ErrorTypePattern) { // as the type alone
+	if len(p.Elts) == 0 && !star && (asks == TypePattern || asks == ErrorTypePattern) { // as the type alone
 		known.Kind, known.Asks = asks, AnyPattern
 	}
 	check.recordPattern(p, known)
+	if star {
+		vals = asking(PointerPattern, p, T, vals)
+		vals.obj = obj
+		T = NewPointer(T)
+	}
 	vals = asking(asks, p, T, vals)
 	vals.obj = obj
 	return vals
@@ -262,11 +286,15 @@ func fieldsUsage(s *Struct) string {
 // see Pattern.Asks.
 func (m *matcher) structType(p *ast.CompositeLit, x *subject) (typ Type, obj *TypeName, asks PatternKind) {
 	check := m.check
+	name := p.Type // without its "*"
+	if star, ok := name.(*ast.StarExpr); ok {
+		if name = star.X; !isName(name) || x.valid && !x.asksTypes() {
+			m.pointerType(star, x)
+			return nil, nil, 0
+		}
+	}
 	var v *Variant
-	switch typ := p.Type.(type) {
-	case *ast.StarExpr:
-		m.pointerType(p, typ, x)
-		return nil, nil, 0
+	switch typ := name.(type) {
 	case *ast.Ident:
 		if check.lookup(typ.Name) == nil {
 			v = x.variant(typ.Name)
@@ -284,12 +312,12 @@ func (m *matcher) structType(p *ast.CompositeLit, x *subject) (typ Type, obj *Ty
 	}
 
 	var t operand
-	check.exprOrType(&t, p.Type, true)
+	check.exprOrType(&t, name, true)
 	if !t.isValid() {
 		return nil, nil, 0
 	}
 	if t.mode() != typexpr {
-		check.errorf(p.Type, NotAType, "%s is not a type", p.Type)
+		check.errorf(name, NotAType, "%s is not a type", name)
 		return nil, nil, 0
 	}
 	T := t.typ()
@@ -325,7 +353,7 @@ func (m *matcher) structType(p *ast.CompositeLit, x *subject) (typ Type, obj *Ty
 		orig, _ := Unalias(T).(*Named)
 		if of, _ := Unalias(typ).(*Named); of != nil && orig != nil && of.Origin() == orig.Origin() {
 			if _, ok := T.(*Alias); ok {
-				check.errorf(p.Type, WrongTypeArgCount, "cannot use generic type %s without instantiation", T)
+				check.errorf(name, WrongTypeArgCount, "cannot use generic type %s without instantiation", T)
 				return nil, nil, 0
 			}
 			return typ, obj, asks // its type arguments are those of the value
@@ -335,10 +363,15 @@ func (m *matcher) structType(p *ast.CompositeLit, x *subject) (typ Type, obj *Ty
 	}
 	if x.asksTypes() {
 		if isGeneric(T) {
-			check.errorf(p.Type, CannotInferTypeArgs, "%s needs its type arguments, which %s does not say", p.Type, x.expr)
+			check.errorf(name, CannotInferTypeArgs, "%s needs its type arguments, which %s does not say", name, x.expr)
 			return nil, nil, 0
 		}
-		asks, valid := m.asks(p, T, x)
+		asked := T
+		if isStar(p.Type) {
+			asked = NewPointer(T)
+			check.recordTypeAndValue(p.Type, typexpr, asked, nil)
+		}
+		asks, valid := m.asks(p, asked, x)
 		if !valid {
 			return nil, nil, 0
 		}
@@ -348,9 +381,9 @@ func (m *matcher) structType(p *ast.CompositeLit, x *subject) (typ Type, obj *Ty
 	return nil, nil, 0
 }
 
-// pointerType reports the error of p, a pattern for x with the fields of a struct and a "*" before
-// its type, typ.
-func (m *matcher) pointerType(p *ast.CompositeLit, typ *ast.StarExpr, x *subject) {
+// pointerType reports the error of a pattern for x with the fields of a struct and a "*" before its type,
+// typ, where there can be none: x is a pointer or a struct, or the type is that of a pointer to another one.
+func (m *matcher) pointerType(typ *ast.StarExpr, x *subject) {
 	check := m.check
 	name := ast.Unparen(typ.X)
 	for {
@@ -366,11 +399,24 @@ func (m *matcher) pointerType(p *ast.CompositeLit, typ *ast.StarExpr, x *subject
 		return
 	}
 	usage := "Name: name"
+	if !isValid(t.typ()) || !check.isComplete(t.typ()) {
+		return
+	}
 	if s, ok := t.typ().Underlying().(*Struct); ok {
 		usage = fieldsUsage(s)
 	}
+	if x.valid && !x.asksTypes() {
+		of := x.typ()
+		if p, ok := of.Underlying().(*Pointer); ok {
+			of = p.base
+		}
+		if _, ok := of.Underlying().(*Struct); !ok {
+			check.errorf(typ, MismatchedTypes, "this is a pattern for %s, but %s has type %s", ast.Expr(typ), x.expr, x.typ())
+			return
+		}
+	}
 	if x.valid && x.asksTypes() {
-		check.errorf(typ, InvalidPattern, "a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *%s), and then p is %s{%s}", name, name, usage)
+		check.errorf(typ, InvalidPattern, "a pattern with fields has one * at most: *%s{%s}", name, usage)
 		return
 	}
 	check.errorf(typ, InvalidPattern, "a pattern with fields has no *, also for a pointer: %s{%s}", name, usage)

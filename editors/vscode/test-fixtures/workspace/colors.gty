@@ -138,6 +138,11 @@ func parts(list []figure, u user) string {
 
 func kinds(v any) bool { return v is *user || v is []*cache[string, account] || v is int && v is user }
 
+func pointed(v any) string {
+	if v is *user{name: first} && first != "" { return first }
+	return match v { *user{name: n} => n, *user => "nobody", _ => "" }
+}
+
 enum failure error {
 	Missing(kind string, id int) = $"no {kind} {id:03d}"
 	Broken(cause error)          = $"broken: {cause:w}" // it wraps

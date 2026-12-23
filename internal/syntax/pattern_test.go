@@ -52,6 +52,18 @@ func TestParseListAndStructPatterns(t *testing.T) {
 		{src: `match x { unsafe.Sizeof(T{a: 1}) => 1 }`, want: `unsafe.Sizeof(T{a: 1})`},
 		{src: "match x {\nT{\na: 1,\nb: 2,\n} => 1\n}", want: `T{a: 1, b: 2}`},
 
+		// Pointers to structs.
+		{src: `match x { *T{} => 1 }`, want: `*T{}`},
+		{src: `match x { *a.T[int]{a: b int}, *T => 1 }`, want: `*a.T[int]{a: var(b int)}`},
+		{src: `match x { T{a: *U{b: [c, ...]}, d: e *f} if g => 1 }`, want: `T{a: *U{b: list(c, rest)}, d: var(e *f)}`},
+		{src: `match x { Some(*T{a: 1}, b * c) => 1 }`, want: `Some(*T{a: 1}, var(b *c))`},
+		{src: `match (x, y) { (*T{a: 1}, [*T{b: c}]) => 1 }`, want: `tuple(*T{a: 1}, list(*T{b: c}))`},
+		{src: `x is *T{a: [b]} && b`, want: `*T{a: list(b)}`},
+		{src: `func() { if x is *T{a: 1} { } }`, want: `*T{a: 1}`},
+		{src: `func() { if x is *T{} { } }`, want: `*T{}`},
+		{src: `func() { if x is *a.T { a() } }`, want: `*a.T`},
+		{src: `func() { for !(x is *T{a: *U{}}) { } }`, want: `*T{a: *U{}}`},
+
 		// After is.
 		{src: `x is []`, want: `list()`},
 		{src: `x is [a, ...rest] && a > 1`, want: `list(a, rest(rest))`},
@@ -271,6 +283,10 @@ func TestFormatListAndStructPatterns(t *testing.T) {
 		{"x := match s {\n\t[\n\t\t1, // one\n\t\t...rest,\n\t] => 1,\n\tT{\n\t\ta:   1, // a\n\t\tbcd: 2,\n\t} => 2,\n}", ""},
 		{"match (x, y) { ([a],T{ }) => 1 }", "match (x, y) { ([a], T{}) => 1 }"},
 		{"if x is [ a,... ]&&a>1 {\n}", "if x is [a, ...] && a > 1 {\n}"},
+		{"x := match s { * T{ }=>1,*T{a:* b.U[int]{ c :1}, d:e  *f}=>2 }", "x := match s { *T{} => 1, *T{a: *b.U[int]{c: 1}, d: e *f} => 2 }"},
+		{"x := match s {\n*T{a:b}=>1\n*T=>2}", "x := match s {\n\t*T{a: b} => 1,\n\t*T       => 2,\n}"},
+		{"if (x is  * T{a:1}) && b {\n}", "if (x is *T{a: 1}) && b {\n}"},
+		{"if (x is *T{a: 1}) {\n}", "if x is *T{a: 1} {\n}"},
 		{"if (x is [a]) {\n}", "if x is [a] {\n}"},
 		{"if (x is T{a:1}) {\n}", "if x is T{a: 1} {\n}"},
 		{"if (x is T[int]{a: 1} && c) {\n}", "if x is T[int]{a: 1} && c {\n}"},

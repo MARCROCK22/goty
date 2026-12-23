@@ -1,0 +1,113 @@
+# *User{...} in a pattern asks an interface for a pointer to a struct that is not nil, and
+# looks into what it points to.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+type User struct {
+	Name string
+	Age  int
+	Boss *User
+	Any  any
+}
+
+func (u *User) String() string { return "user " + u.Name }
+
+type Box[T any] struct{ V T }
+
+type HTTPError struct {
+	Code int
+	Msg  string
+}
+
+func (e *HTTPError) Error() string { return e.Msg }
+
+func f(v any) string {
+	return match v {
+		*User{Age: 30, Name: name} => "thirty " + name
+		*User{Boss: User{Name: name}} => "boss " + name
+		*User{Any: *User{Name: name}} => "any " + name
+		*User{} => "a user"
+		User{Name: name} => "value " + name
+		*Box[int]{V: 1} => "one"
+		(b *Box[int]) => $"box {b != nil}"
+		*User => "nil user"
+		nil => "nil"
+		_ => "other"
+	}
+}
+
+func g(err error) string {
+	if err is *fs.PathError{Op: op, Err: fs.ErrNotExist} {
+		return "not there: " + op
+	}
+	return match err {
+		*HTTPError{Code: 404} => "missing"
+		*HTTPError{Code: code, Msg: msg} if code >= 500 => $"{code} {msg}"
+		*HTTPError{} => "http"
+		(_ *HTTPError) => "nil http"
+		nil => "ok"
+		_ => "other"
+	}
+}
+
+func h(s fmt.Stringer) bool { return s is *User{Name: "Ann"} }
+
+func both(v any) string {
+	return match v { User{Name: n}, *User{Name: n} => n, _ => "-" }
+}
+
+func pair(a, b any) int {
+	return match (a, b) {
+		(*User{Age: x}, *User{Age: y}) if x > y => x - y
+		(*User{}, User{Age: y}) => y
+		_ => 0
+	}
+}
+
+func main() {
+	ann := &User{Name: "Ann", Age: 30}
+	for _, v := range []any{ann, &User{Name: "Bob", Boss: ann}, &User{Name: "Cy", Any: ann}, &User{Name: "Di"}, *ann, &Box[int]{1}, &Box[int]{2}, (*Box[int])(nil), (*User)(nil), nil, 3} {
+		fmt.Println(f(v), both(v))
+	}
+	_, err := os.Open("/nope")
+	for _, e := range []error{err, &HTTPError{404, "x"}, fmt.Errorf("w: %w", &HTTPError{503, "down"}), &HTTPError{400, "y"}, (*HTTPError)(nil), nil, errors.New("z")} {
+		fmt.Println(g(e))
+	}
+	fmt.Println(h(ann), h(&User{}), pair(ann, &User{Age: 10}), pair(ann, *ann), pair(1, 2))
+	if x := any(ann); x is *User{Age: a} && a > 20 && !(x is *User{Name: "Bob"}) {
+		fmt.Println("yes", a)
+	}
+}
+-- want/stdout --
+thirty Ann Ann
+boss Ann Bob
+any Ann Cy
+a user Di
+value Ann Ann
+one -
+box true -
+box false -
+nil user -
+nil -
+other -
+not there: open
+missing
+503 down
+http
+nil http
+ok
+other
+true false 20 30 0
+yes 30

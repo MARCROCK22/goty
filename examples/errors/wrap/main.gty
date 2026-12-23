@@ -47,8 +47,9 @@ func main() {
 		n, err := r.port(file)
 		match err {
 			nil => fmt.Println(file, n),
-			ConfigError.Setting(_, _, ConfigError.Range(_, to int))   => fmt.Println(file, "is more than", to),
-			ConfigError.Setting(_, setting string, strconv.ErrSyntax) => fmt.Println(file, "has no number for the", setting),
+			ConfigError.Setting(_, _, ConfigError.Range(_, to int)) => fmt.Println(file, "is more than", to),
+			ConfigError.Setting(_, setting string, *strconv.NumError{Num: text string, Err: strconv.ErrSyntax}) =>
+				fmt.Println(file, "has", text, "for the", setting+", which is not a number"),
 			ConfigError.Missing => fmt.Println(file, "is missing"),
 			_                   => fmt.Println(file+":", err),
 		}
@@ -57,6 +58,6 @@ func main() {
 
 // Output:
 // web 8080
-// mail has no number for the port
+// mail has many for the port, which is not a number
 // cache is more than 65535
 // db is missing
