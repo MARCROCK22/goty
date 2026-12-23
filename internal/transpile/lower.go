@@ -876,6 +876,10 @@ func (l *lowerer) markAs(stack []ast.Node, hoists bool) {
 			if child == n.Type {
 				inType()
 			}
+		case *ast.IndexListExpr: // several between brackets are types
+			if child != n.X {
+				inType()
+			}
 		case *ast.ValueSpec:
 			if child == n.Type {
 				inType()
