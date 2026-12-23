@@ -848,10 +848,20 @@ func init() {
 }
 `
 
-// semanticsFields says what the fields that can be absent have, in Go.
+// semanticsFields has the parts of the random programs that are in Go: the text of the fields
+// that can be absent, and a panic without addresses.
 const semanticsFields = `package p
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
+
+func init() {
+	// That of what a field points to, as in Er:(*errors.errorString)(0x14a6800).
+	address := regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
+	withoutAddresses = func(s string) string { return address.ReplaceAllString(s, ")(0x)") }
+}
 
 func (z *Pa) String() string {
 	if z == nil {
@@ -870,16 +880,10 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 )
 
-func init() {
-	fatalf = fail
-	// That of what a field points to, as in Er:(*errors.errorString)(0x14a6800).
-	address := regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
-	withoutAddresses = func(s string) string { return address.ReplaceAllString(s, ")(0x)") }
-}
+func init() { fatalf = fail }
 
 // fail panics with the first line of the message: the reference does not have the values
 // that are in the others. If they are those of a comparison, they must make it false.
