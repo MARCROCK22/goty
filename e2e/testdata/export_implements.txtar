@@ -148,7 +148,7 @@ func (l Level) MarshalText() ([]byte, error) {
 	case LevelHigh:
 		return []byte("High"), nil
 	}
-	return nil, fmt.Errorf("%d is not a Level", l)
+	return nil, fmt.Errorf("%d is not a value of Level", l)
 }
 
 func (l *Level) UnmarshalText(text []byte) error {

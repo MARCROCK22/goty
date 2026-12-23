@@ -1,0 +1,163 @@
+# Enums that a database has as texts, in all that database/sql does with them. The package of the enums does not
+# import what the methods need.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shop/shop.gty --
+// Package shop has what a drink can have.
+package shop
+
+// Extra is something that a drink has.
+@[json, sql]
+enum Extra int {
+	Milk  @[json: "milk"]
+	Syrup @[json: "syrup", sql: "maple syrup"]
+	Ice   @[sql: ""]
+	Lemon
+}
+
+@[sql]
+enum Size uint8 { Small = 1, Large = 2 @[sql: "L"] }
+-- echo/echo.go --
+// Package echo has a driver whose rows are the arguments of the query.
+package echo
+
+import (
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"io"
+)
+
+func init() { sql.Register("echo", echo{}) }
+
+type echo struct{}
+
+func (echo) Open(string) (driver.Conn, error)           { return echo{}, nil }
+func (echo) Prepare(string) (driver.Stmt, error)        { return echo{}, nil }
+func (echo) Begin() (driver.Tx, error)                  { return nil, errors.New("no transactions") }
+func (echo) Close() error                               { return nil }
+func (echo) NumInput() int                              { return -1 }
+func (echo) Exec([]driver.Value) (driver.Result, error) { return driver.RowsAffected(1), nil }
+func (echo) Query(args []driver.Value) (driver.Rows, error) {
+	return &rows{args: args}, nil
+}
+
+type rows struct {
+	args []driver.Value
+	done bool
+}
+
+func (r *rows) Columns() []string { return make([]string, len(r.args)) }
+func (r *rows) Close() error      { return nil }
+func (r *rows) Next(dest []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	copy(dest, r.args)
+	r.done = true
+	return nil
+}
+-- main.gty --
+package main
+
+import (
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+
+	_ "example.com/m/echo"
+	"example.com/m/shop"
+)
+
+// State has its attribute with the others, and in the package that imports the driver.
+@[sql, implements: driver.Valuer, sql.Scanner, fmt.Stringer]
+enum State { On, Off @[sql: "off"] }
+
+type Drink struct {
+	Extra shop.Extra
+	Size  shop.Size
+	More  *shop.Extra
+	Last  sql.Null[shop.Extra]
+}
+
+func write(db *sql.DB, args ...any) {
+	_, err := db.Exec("insert", args...)
+	fmt.Println("write:", err)
+}
+
+func read[T any](db *sql.DB, start T, arg any) {
+	err := db.QueryRow("select", arg).Scan(&start)
+	fmt.Println("read:", start, err)
+}
+
+func drinks(db *sql.DB) error {
+	lemon := shop.Extra.Lemon
+	for _, d := range []Drink{
+		{shop.Extra.Milk, shop.Size.Small, nil, sql.Null[shop.Extra]{}},
+		{shop.Extra.Syrup, shop.Size.Large, &lemon, sql.Null[shop.Extra]{V: shop.Extra.Ice, Valid: true}},
+	} {
+		var texts [4]sql.NullString
+		db.QueryRow("select", d.Extra, d.Size, d.More, d.Last).Scan(&texts[0], &texts[1], &texts[2], &texts[3])?
+		fmt.Printf("%+v\n", texts)
+		got := Drink{Size: shop.Size.Large}
+		db.QueryRow("select", d.Extra, d.Size, d.More, d.Last).Scan(&got.Extra, &got.Size, &got.More, &got.Last)?
+		fmt.Println(got.Extra, got.Size, got.More, got.Last)
+	}
+	return nil
+}
+
+func run() error {
+	use db := sql.Open("echo", "")?
+	drinks(db)?
+
+	write(db, shop.Extra(7))
+	write(db, shop.Size(0), shop.Size.Small)
+	write(db, (*shop.Extra)(nil), State.On)
+	read(db, shop.Extra.Lemon, "maple syrup")
+	read(db, shop.Extra.Lemon, []byte("milk"))
+	read(db, shop.Extra.Lemon, "")
+	read(db, shop.Extra.Lemon, "Syrup")
+	read(db, shop.Extra.Lemon, "syrup")
+	read(db, shop.Extra.Lemon, nil)
+	read(db, shop.Extra.Lemon, 2)
+	read(db, State.On, "off")
+	read(db, State.Off, State.On)
+	read[any](db, nil, State.Off)
+
+	// The names in JSON are other ones.
+	text := json.Marshal([]shop.Extra{shop.Extra.Syrup, shop.Extra.Ice})?
+	fmt.Println(string(text))
+	valuers := []driver.Valuer{shop.Size.Large, State.Off}
+	for _, v := range valuers { fmt.Println(v.Value()) }
+	fmt.Println(new(State).Scan(true), shop.Size.Large.Value()?)
+	return nil
+}
+
+func main() { fmt.Println(run()) }
+-- want/stdout --
+[{String:milk Valid:true} {String:Small Valid:true} {String: Valid:false} {String: Valid:false}]
+Milk Small <nil> {Milk false}
+[{String:maple syrup Valid:true} {String:L Valid:true} {String:Lemon Valid:true} {String: Valid:true}]
+Syrup Large Lemon {Ice true}
+write: sql: converting argument $1 type: 7 is not a value of Extra
+write: sql: converting argument $1 type: 0 is not a value of Size
+write: <nil>
+read: Syrup <nil>
+read: Milk <nil>
+read: Ice <nil>
+read: Lemon sql: Scan error on column index 0, name "": unknown Extra "Syrup"
+read: Lemon sql: Scan error on column index 0, name "": unknown Extra "syrup"
+read: Lemon sql: Scan error on column index 0, name "": null is not a value of Extra
+read: Lemon sql: Scan error on column index 0, name "": cannot read a value of Extra from type int64
+read: Off <nil>
+read: On <nil>
+read: off <nil>
+["syrup","Ice"]
+L <nil>
+off <nil>
+cannot read a value of State from type bool L
+<nil>

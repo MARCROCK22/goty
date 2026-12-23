@@ -208,7 +208,7 @@ func TestGoplsImplements(t *testing.T) {
 		{"io.Writer] //", "Store] //", []string{unused, "x.gty:12:Store: cannot use generic type Store[K comparable, V any] without instantiation"}},
 		{"Store[K, V]]", "Store[V, V]]", []string{"x.gty:20:Store[V, V]: *Cache[K, V] does not implement Store[V, V] (wrong type for method Get)\n\t\thave Get(K) (V, bool)\n\t\twant Get(V) (V, bool)", "x.gty:20:V: V does not satisfy comparable"}},
 		{"Store[K, V]]", "Store[K, V], json]", []string{"x.gty:20:json: undefined: json: the attribute implements must be the last one, because all that is after it are interfaces"}},
-		{"json, implements", "json, impl", []string{"x.gty:28:impl: fmt.Stringer: unknown attribute impl: an enum can have flag, json, implements"}},
+		{"json, implements", "json, impl", []string{"x.gty:28:impl: fmt.Stringer: unknown attribute impl: an enum can have flag, json, sql, implements"}},
 		{"@[implements: Store[K, V]]", "@[implements]", []string{"x.gty:20:implements: the attribute implements needs interfaces: @[implements: io.Reader]"}},
 		{"type recorder", "type (\n\tother int\n)\n\ntype recorder", []string{"x.gty:12:: the attributes of a type in a group must come before it, inside the parentheses"}},
 	} {

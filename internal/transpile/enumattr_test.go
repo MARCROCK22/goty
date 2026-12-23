@@ -21,11 +21,13 @@ type randomEnum struct {
 	signed     bool
 	bits       int
 	flag, json bool
+	sql        bool
 	variants   []randomVariant
 }
 
 type randomVariant struct {
 	name, text string // text is its name in JSON
+	sql        string // its name in a database
 	value      int64
 }
 
@@ -34,9 +36,9 @@ func TestRandomEnums(t *testing.T) {
 	r := rand.New(rand.NewPCG(*seed, 27))
 	src, main, want := new(strings.Builder), new(strings.Builder), new(strings.Builder)
 	src.WriteString("package main\n\n")
-	main.WriteString("package main\n\nimport \"fmt\"\n\nfunc main() {\n")
+	main.WriteString("package main\n\nimport (\n\t\"database/sql/driver\"\n\t\"fmt\"\n)\n\nfunc main() {\n")
 	for i := range 60 {
-		e := newRandomEnum(r, fmt.Sprint([]string{"E", "e", "Ñ", "text", "names", "name", "flags", "rest"}[r.IntN(8)], i))
+		e := newRandomEnum(r, fmt.Sprint([]string{"E", "e", "Ñ", "text", "names", "name", "flags", "rest", "src", "driver"}[r.IntN(10)], i))
 		e.declare(r, src)
 		for _, v := range e.values(r) {
 			fmt.Fprintf(main, "\tfmt.Println(%s(%d).String())\n", e.name, v)
@@ -48,6 +50,17 @@ func TestRandomEnums(t *testing.T) {
 				if ok {
 					fmt.Fprintf(main, "\t{\n\t\tvar x %s\n\t\tfmt.Println(x.UnmarshalText([]byte(%q)), int64(x))\n\t}\n", e.name, text)
 					fmt.Fprintln(want, "<nil>", v)
+				}
+			}
+			if e.sql {
+				text, ok := e.sqlText(v)
+				fmt.Fprintf(main, "\tfmt.Println(value(%s(%d)))\n", e.name, v)
+				if !ok {
+					fmt.Fprintf(want, "<nil> %d is not a value of %s\n", v, e.name)
+				} else {
+					fmt.Fprintf(want, "%q <nil>\n", text)
+					fmt.Fprintf(main, "\t{\n\t\tvar x %s\n\t\tfmt.Println(x.Scan(%q), int64(x), x.Scan([]byte(%[2]q)), int64(x))\n\t}\n", e.name, text)
+					fmt.Fprintln(want, "<nil>", v, "<nil>", v)
 				}
 			}
 			if e.flag {
@@ -71,8 +84,13 @@ func TestRandomEnums(t *testing.T) {
 				fmt.Fprintf(want, "unknown %s %q\n", e.name, unknown)
 			}
 		}
+		if e.sql {
+			fmt.Fprintf(main, "\t{\n\t\tx := %s(3)\n\t\tfmt.Println(x.Scan(nil), x.Scan(\"nope\"), x.Scan([]byte(\"n\\\"\")), x.Scan(1.5), int64(x))\n\t}\n", e.name)
+			fmt.Fprintf(want, "null is not a value of %s unknown %[1]s \"nope\" unknown %[1]s \"n\\\"\" cannot read a value of %[1]s from type float64 3\n", e.name)
+		}
 	}
 	main.WriteString("}\n\nfunc write(v interface{ MarshalText() ([]byte, error) }) string {\n\ttext, err := v.MarshalText()\n\treturn fmt.Sprintf(\"%q %v\", text, err == nil)\n}\n")
+	main.WriteString("\nfunc value(v driver.Valuer) string {\n\tx, err := v.Value()\n\tif x == nil {\n\t\treturn fmt.Sprint(x, \" \", err)\n\t}\n\treturn fmt.Sprintf(\"%q %v\", x, err)\n}\n")
 
 	dir := t.TempDir()
 	for _, mode := range []transpile.Mode{transpile.Plain, transpile.Build} {
@@ -93,7 +111,7 @@ func TestRandomEnums(t *testing.T) {
 		}
 		got, want := strings.Split(string(out), "\n"), strings.Split(want.String(), "\n")
 		lines := strings.Split(main.String(), "\n")
-		lines = slices.DeleteFunc(lines[5:], func(line string) bool { return !strings.Contains(line, "Println") })
+		lines = slices.DeleteFunc(lines[8:], func(line string) bool { return !strings.Contains(line, "Println") })
 		for i := range max(len(got), len(want)) {
 			if i >= len(got) || i >= len(want) || got[i] != want[i] {
 				t.Fatalf("line %d is %q, want %q: %s\n%s", i, got[min(i, len(got)-1)], want[min(i, len(want)-1)], lines[min(i, len(lines)-1)], numbered(src.String()))
@@ -108,9 +126,7 @@ func newRandomEnum(r *rand.Rand, name string) *randomEnum {
 	e.typ = []string{"", "int", "int8", "uint8", "int64", "uint32", "int16"}[i]
 	e.signed = i != 3 && i != 5
 	e.bits = []int{63, 63, 7, 8, 63, 32, 15}[i]
-	if !e.flag && !e.json {
-		e.json = true
-	}
+	e.sql = !e.flag && (!e.json || r.IntN(2) == 0)
 	return e
 }
 
@@ -123,9 +139,15 @@ func (e *randomEnum) declare(r *rand.Rand, b *strings.Builder) {
 	if e.json {
 		attrs = append(attrs, "json")
 	}
+	if e.sql {
+		attrs = append(attrs, "sql")
+	}
 	r.Shuffle(len(attrs), func(i, j int) { attrs[i], attrs[j] = attrs[j], attrs[i] })
 	fmt.Fprintf(b, "@[%s]\nenum %s %s {\n", strings.Join(attrs, ", "), e.name, e.typ)
 	taken := make(map[int64]bool)
+	free := func(sql string) bool {
+		return !slices.ContainsFunc(e.variants, func(v randomVariant) bool { return v.sql == sql })
+	}
 	explicit := r.IntN(2) == 0
 	for i := range 1 + r.IntN(7) {
 		v := randomVariant{name: fmt.Sprint(string(rune('A'+r.IntN(26))), i), value: int64(i)}
@@ -160,20 +182,31 @@ func (e *randomEnum) declare(r *rand.Rand, b *strings.Builder) {
 			}
 		}
 		taken[v.value] = true
-		v.text = v.name
+		v.text, v.sql = v.name, v.name
+		attr := ""
 		if e.json && r.IntN(2) == 0 {
 			v.text = []string{"a", "ñ b", `"`, "%d", "\\", ""}[r.IntN(6)]
 			if slices.ContainsFunc(e.variants, func(w randomVariant) bool { return w.text == v.text }) || v.text == "" && e.flag && v.value != 0 {
 				v.text = v.name
 			} else {
-				text += fmt.Sprintf(" @[json: %q]", v.text)
+				attr = fmt.Sprintf("json: %q", v.text)
+				v.sql = v.text
 			}
+		}
+		if e.sql && (r.IntN(2) == 0 || !free(v.sql)) {
+			for v.sql = ""; !free(v.sql); {
+				v.sql += []string{"a", "ñ b", `"`, "%d", "\\", "B0"}[r.IntN(6)]
+			}
+			attr += fmt.Sprintf(", sql: %q", v.sql)
+		}
+		if attr != "" {
+			text += " @[" + strings.TrimPrefix(attr, ", ") + "]"
 		}
 		e.variants = append(e.variants, v)
 		fmt.Fprintf(b, "\t%s%s\n", v.name, text)
 	}
 	if e.variants == nil {
-		e.variants = []randomVariant{{"Z", "Z", 1}}
+		e.variants = []randomVariant{{"Z", "Z", "Z", 1}}
 		b.WriteString("\tZ = 1\n")
 	}
 	b.WriteString("}\n\n")
@@ -248,4 +281,13 @@ func (e *randomEnum) text(value int64) (string, bool) {
 		return "", false
 	}
 	return strings.Join(list, "|"), true
+}
+
+func (e *randomEnum) sqlText(value int64) (string, bool) {
+	for _, v := range e.variants {
+		if v.value == value {
+			return v.sql, true
+		}
+	}
+	return "", false
 }

@@ -42,7 +42,7 @@ type Enum struct {
 	gives    []string // the methods of an enum without data that the package does not declare
 	marker   string   // the method that only the variants have, if it has data
 
-	flag, json bool // it has these attributes, and no data
+	flag, json, sql bool // it has these attributes, and no data
 }
 
 // A Variant describes a variant of an enum.
@@ -207,6 +207,7 @@ func (check *Checker) collectEnum(d *ast.EnumDecl, file *Scope) {
 	if !d.HasData() {
 		enum.flag = d.Attrs.Get("flag") != nil
 		enum.json = d.Attrs.Get("json") != nil
+		enum.sql = d.Attrs.Get("sql") != nil && !enum.flag // with both, there is an error
 	}
 	obj.enum = enum
 	check.declarePkgObj(d.Name, obj, &declInfo{file: file, version: check.version, enum: enum})

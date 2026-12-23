@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
@@ -511,13 +512,31 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 	return checkedFile{f, info, pkg}, errs
 }
 
+// sqlDriver returns what an enum with the attribute sql needs of the package database/sql/driver.
+var sqlDriver = sync.OnceValue(func() *types.Package {
+	pkg := types.NewPackage("database/sql/driver", "driver")
+	value := types.NewTypeName(token.NoPos, pkg, "Value", nil)
+	types.NewNamed(value, types.NewInterfaceType(nil, nil), nil)
+	result := func(t types.Type) *types.Var { return types.NewVar(token.NoPos, pkg, "", t) }
+	sig := types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(result(value.Type()), result(types.Universe.Lookup("error").Type())), false)
+	valuer := types.NewTypeName(token.NoPos, pkg, "Valuer", nil)
+	types.NewNamed(valuer, types.NewInterfaceType([]*types.Func{types.NewFunc(token.NoPos, pkg, "Value", sig)}, nil).Complete(), nil)
+	pkg.Scope().Insert(value)
+	pkg.Scope().Insert(valuer)
+	pkg.MarkComplete()
+	return pkg
+})
+
 type unsafeImporter struct{}
 
 func (unsafeImporter) Import(path string) (*types.Package, error) {
-	if path != "unsafe" {
-		return nil, errors.New("no package")
+	switch path {
+	case "unsafe":
+		return types.Unsafe, nil
+	case "database/sql/driver":
+		return sqlDriver(), nil
 	}
-	return types.Unsafe, nil
+	return nil, errors.New("no package")
 }
 
 // nodeTypes returns the types of the expressions of type N in the file,

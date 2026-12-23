@@ -131,7 +131,7 @@ func (r Role) MarshalText() ([]byte, error) {
 	case RoleGuest:
 		return []byte("guest"), nil
 	}
-	return nil, fmt.Errorf("%d is not a Role", r)
+	return nil, fmt.Errorf("%d is not a value of Role", r)
 }
 
 func (r *Role) UnmarshalText(text []byte) error {

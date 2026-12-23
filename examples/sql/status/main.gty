@@ -1,0 +1,93 @@
+// Status has an enum that is a column of text in a database.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"github.com/MARCROCK22/goty/examples/sql/orders/fake"
+)
+
+// The names are the same in JSON and in the database, except for Sent.
+@[json, sql]
+enum Status int {
+	Pending @[json: "pending"]
+	Paid    @[json: "paid"]
+	Sent    @[json: "sent", sql: "on its way"]
+}
+
+type Order struct {
+	ID       int
+	Status   Status
+	Previous sql.Null[Status] // the column can be null
+}
+
+// advance takes an order to its next status.
+func advance(ctx context.Context, db *sql.DB, o Order) error {
+	if o.Status is Status.Sent {
+		return fmt.Errorf($"order {o.ID} is {o.Status} already")
+	}
+	var next Status = match o.Status { Status.Pending => Status.Paid, _ => Status.Sent }
+	db.ExecContext(ctx, $"update orders set status = {next:?}, previous = {o.Status:?} where id = {o.ID:?}")?
+	return nil
+}
+
+func list(ctx context.Context, db *sql.DB) ([]Order, error) {
+	use rows := db.QueryContext(ctx, $"select id, status, previous from orders where status <> {Status.Pending:?}")?
+	var list []Order
+	for rows.Next() {
+		var o Order
+		rows.Scan(&o.ID, &o.Status, &o.Previous)?
+		list = append(list, o)
+	}
+	return list, rows.Err()
+}
+
+func run(ctx context.Context) error {
+	db := fake.Open([]string{"id", "status", "previous"}, []any{int64(7), "paid", "pending"}, []any{int64(9), "on its way", nil})
+	defer db.Close()
+
+	orders := list(ctx, db)?
+	for _, o := range orders {
+		fmt.Println(o.ID, o.Status, if o.Previous.Valid { $"after {o.Previous.V}" } else { "from the start" })
+	}
+	fmt.Println(string(json.Marshal(orders[1].Status)?))
+	for _, o := range orders {
+		if err := advance(ctx, db, o); err != nil {
+			fmt.Println("error:", err)
+		}
+	}
+
+	// A text that is not a status does not go in, nor comes out.
+	_, err := db.Exec("insert into orders values (?)", Status(5))
+	fmt.Println("error:", err)
+	old := fake.Open([]string{"id", "status", "previous"}, []any{int64(1), "lost", nil})
+	defer old.Close()
+	_, err = list(ctx, old)
+	fmt.Println("error:", err)
+	return nil
+}
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		fmt.Println("error:", err)
+	}
+}
+
+// Output:
+// select id, status, previous from orders where status <> ?
+//   1: "pending"
+// 7 Paid after Pending
+// 9 Sent from the start
+// "sent"
+// update orders set status = ?, previous = ? where id = ?
+//   1: "on its way"
+//   2: "paid"
+//   3: 7
+// error: order 9 is Sent already
+// error: sql: converting argument $1 type: 5 is not a value of Status
+// select id, status, previous from orders where status <> ?
+//   1: "pending"
+// error: sql: Scan error on column index 1, name "status": unknown Status "lost"

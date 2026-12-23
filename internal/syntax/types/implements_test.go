@@ -87,7 +87,7 @@ func TestImplements(t *testing.T) {
 		{"@[json, implements: M]\ntype T int", "1:3: unknown attribute json: a type can have implements; 1:21: *T does not implement M (missing method M)"},
 		{"@[implements, implements: M]\ntype T int", "1:15: the attribute implements is there twice; 1:3: the attribute implements needs interfaces: @[implements: io.Reader]"},
 		{"type T struct{ a int @[implements: M] }", "1:24: unknown attribute implements: a field can have required"},
-		{"enum E { A @[implements: M] }", "1:14: unknown attribute implements: a variant can have json"},
+		{"enum E { A @[implements: M] }", "1:14: unknown attribute implements: a variant can have json, sql"},
 	} {
 		_, errs := checkGotyDecl(t, implementsPrelude+test.decl+"\n")
 		if got := strings.Join(errs, "; "); got != test.want {

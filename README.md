@@ -276,6 +276,20 @@ goty's own syntax, so far:
 	json.Unmarshal([]byte(`"read|fly"`), &p)  // an error: unknown Perm "fly"
   ```
 
+- Or **names in a database**, for a column of text. It is also what [sqlc](#sqlc) needs:
+
+  ```go
+	@[json, sql]
+	enum Status {
+		Paid @[json: "paid"]
+		Sent @[json: "sent", sql: "on its way"]
+	}
+
+	db.Exec($"update orders set status = {Status.Sent:?} where id = {id:?}") // on its way
+	var s Status
+	db.QueryRow($"select status from orders where id = {id:?}").Scan(&s)
+  ```
+
 - **`@[implements: ...]`**, the interfaces that a type has to implement:
 
   ```go
@@ -530,6 +544,29 @@ files. There are two ways:
   alone, and then go needs `GOWORK=off` in `dist` too. [The specification](docs/spec.md#a-copy-for-go--o) says which files it has.
 - `goty export` writes each `.go` file next to its `.gty` file. It is the one for a library
   that others import.
+
+### sqlc
+
+[sqlc](https://sqlc.dev) writes Go code for the queries of a database, and that code can be in a
+package with files of goty, or be used from others. The enums and the structs of goty can be the
+types of the columns, with its `overrides`:
+
+```yaml
+overrides:
+  - column: orders.status
+    go_type: {import: example.com/shop/kinds, package: kinds, type: Status}
+```
+
+- An enum with `@[sql]` is for a column of text, or of an enum of Postgres. One without it is for a
+  column with a number, and needs nothing.
+- For a column that can be null, `pointer: true` in the `go_type`, or a `sql.Null[Status]`.
+- For an array of an enum of Postgres, pgx has to know its type, as with any type of Go:
+  `conn.LoadType` and `conn.TypeMap().RegisterType`.
+- A type of the same package is only `{type: Status}`. Its file cannot be `models.gty`, `db.gty` or
+  another one with the name of a file of sqlc.
+- `//go:generate sqlc generate` goes in a `.go` file, since `go generate` does not read the others.
+- The [names of arguments](docs/spec.md#names-of-arguments) are there for the functions of sqlc too:
+  `q.GetUser(ctx, id: 7)`. Not if the name is a keyword of goty, as `match`: that one goes without it.
 
 ## goty fmt
 

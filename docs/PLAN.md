@@ -759,7 +759,7 @@ that they take is an error until now, so no code changes its meaning.
 ### Milestones of phase 8
 
 50. [x] **Rules of the syntax that are not necessary** (issue #138).
-51. [ ] **Enums as texts in a database, `@[sql]`** (issue #139).
+51. [x] **Enums as texts in a database, `@[sql]`** (issue #139).
 
 ## Out of the plan
 
@@ -1513,3 +1513,8 @@ that they take is an error until now, so no code changes its meaning.
   declared before the tests with their type (`lower_same.go`), so a type that the package cannot name is an
   error. `goty fmt` writes the types in all the patterns. The fuzz of the parser found that the arrow of an
   arm was not aligned the first time if the format joined its patterns on one line.
+- 2026-12-22: `@[sql]`, the methods `Value` and `Scan` for an enum. The type checker needs the package
+  `database/sql/driver`, which the file does not have to import: `internal/load` asks the go command for its
+  export data when the program does not have it. pgx takes `Value` before `String` for a column of text, and
+  the tests with SQLite and Postgres of CI check it with `database/sql` and with pgx. The messages of the
+  errors of `@[json]` say `7 is not a value of Role`, and not `7 is not a Role`, which was wrong for an `Extra`.

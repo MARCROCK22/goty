@@ -152,7 +152,7 @@ func (s Shape) MarshalText() ([]byte, error) {
 	case ShapeSquare:
 		return []byte("Square"), nil
 	}
-	return nil, fmt.Errorf("%d is not a Shape", s)
+	return nil, fmt.Errorf("%d is not a value of Shape", s)
 }
 
 func (s *Shape) UnmarshalText(text []byte) error {
@@ -359,7 +359,7 @@ func (b B8) MarshalText() ([]byte, error) {
 	case B8X:
 		return []byte("X"), nil
 	}
-	return nil, fmt.Errorf("%d is not a B8", b)
+	return nil, fmt.Errorf("%d is not a value of B8", b)
 }
 
 func (b *B8) UnmarshalText(text []byte) error {

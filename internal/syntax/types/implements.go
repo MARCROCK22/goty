@@ -130,7 +130,7 @@ func (check *Checker) useAttribute(a *ast.Attribute) {
 
 // implementedType returns the type of e, which is among those of an attribute implements.
 func (check *Checker) implementedType(e ast.Expr) Type {
-	if id, _ := e.(*ast.Ident); id != nil && (id.Name == "json" || id.Name == "flag") && check.lookup(id.Name) == nil {
+	if id, _ := e.(*ast.Ident); id != nil && (id.Name == "json" || id.Name == "sql" || id.Name == "flag") && check.lookup(id.Name) == nil {
 		check.errorf(id, UndeclaredName, "undefined: %s: the attribute implements must be the last one, because all that is after it are interfaces", id.Name)
 		return Typ[Invalid]
 	}

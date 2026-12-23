@@ -81,6 +81,8 @@ func addSeeds(f *testing.F) {
 		"package p\ntype A [if func() A { return 1 }; true { 1 } else { 2 }]int\ntype B struct { x [if func(B); true { 1 } else { 2 }]int }\nenum C([if func(C); true { 1 } else { 2 }]int)\n",
 		"package p\n@[flag, json]\nenum P uint8 { No = 0 @[json: \"-\"]; A; B @[json: `b`]; AB = P.A | P.B; C }\n@[json] enum R { X, Y @[json: \"y\"] }\nvar p = P.A.Has(P.B); func f(p P) int { return match p { P.A => 1, _ if p is P.AB => 2, _ => 3 } }\n",
 		"package p\n@[flag]\n@[json]\nenum P { @[a]; A @[; B = P.C @[json]; C = 1 << 70 @[json: 1] @[json: \"\"] }\n@[\nenum Q { D(x int) @[json: \"d\"] }\n@[flag, json] enum R { A, B }; func (R) Has() {}; func (r *R) String() string { return r. }\n",
+		"package p\n@[json, sql]\nenum driver uint8 { Src = 0 @[json: \"-\"]; Text @[json: `t`, sql: \"%\"] }\n@[sql] enum R { X, Y @[sql: \"y\"] }\ntype sql struct { R; E error }\nfunc f(r R) (any, error) { (&r).Scan(nil); return r.Value() }\n",
+		"package p\n@[sql: ]\nenum P { A @[sql: ]; B @[sql: 1, sql: \"\"]; C @[sql: \"A\"] }\n@[flag, sql] enum Q { A }\n@[sql] enum R { D(x int) @[sql: \"d\"] }\n@[sql] enum S { A }; func (S) Value() {}; func (s *S) Scan(x int) {}\n@[sql,",
 		"package p\ntype T struct { a int @[\nrequired,\n]; b int @[; c int = ; @[a]; d int @[a] @[b] }\n@[c]\nfunc f(a int @[b]) { @[c]; _ = T{ }; T{a: \n",
 		"package p\nfunc f(a int, b = 1) int { return f(1, b: 2) }\nfunc g(a = 1, b ...int, c = f(1), d int) (x int, y = 2; z\n",
 		"package p\nfunc f() { if ~(0); 0()? {}; switch ~a = 1; 0()? {} }\n",

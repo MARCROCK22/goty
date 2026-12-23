@@ -1,0 +1,20 @@
+# go vet has nothing to say about the code of the attribute sql, also if its names are taken, and with an old
+# version of Go.
+goty vet ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- m.gty --
+package m
+
+@[json, sql]
+enum Level { Low @[json: "%d"], High @[sql: "\"%s\""] }
+
+@[sql]
+enum driver { Value, Driver }
+
+@[sql]
+enum fmt { Src }
+
+var _, _ = driver.Value.Value()

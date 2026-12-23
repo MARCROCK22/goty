@@ -1,0 +1,58 @@
+# What is wrong about the attribute sql of enums, at its place.
+goty build -gcflags=-e ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+@[sql]
+enum Shape {
+	Circle(r float64) @[sql: "circle"]
+	Empty
+}
+
+@[flag, sql]
+enum Perm uint8 { Read @[sql: "r"], Write }
+
+@[sql: "level"]
+enum Level {
+	Low  @[sql]
+	Mid  @[sql: 1]
+	High @[sql: "Low"]
+	Top  @[sql: "\xff"]
+}
+
+@[json]
+enum Role { Admin @[json: "admin"], Guest @[sql: "guest"] }
+
+@[json, sql]
+enum Color { Red @[json: "red"], Green @[sql: "red"] }
+
+@[sql]
+enum State { On, Off }
+
+func (s State) Value() string { return "" }
+
+type T struct{ State }
+
+func (s State) scan() error {
+	var n interface{ Scan(any) error } = s
+	return n.Scan(s.Nope())
+}
+-- want/stderr --
+# example.com/m
+./m.gty:3:3: an enum with data cannot have the attribute sql: in Go, it is an interface
+./m.gty:5:22: a variant of an enum with data cannot have the attribute sql: in Go, it is a struct
+./m.gty:9:9: an enum with the attribute flag cannot have the attribute sql: in a database, its values are better as numbers, which need no attribute
+./m.gty:12:8: the attribute sql of an enum has no value: its variants can have one
+./m.gty:14:9: the attribute sql of a variant needs its name: @[sql: "low"]
+./m.gty:15:14: the name of a variant in the database must be a literal of a string, not 1
+./m.gty:17:14: the name of a variant in the database must be valid UTF-8: "\xff"
+./m.gty:21:45: the attribute sql of a variant needs another one before the enum: @[sql]
+./m.gty:24:47: variants Red and Green have the same name in the database, "red"
+./m.gty:29:16: method State.Value already declared: the attribute sql of the enum gives it one
+./m.gty:34:39: cannot use s (variable of int type State) as interface{Scan(any) error} value in variable declaration: State does not implement interface{Scan(any) error} (method Scan has pointer receiver)
+./m.gty:35:18: s.Nope undefined (type State has no field or method Nope)
