@@ -372,18 +372,47 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 
 // joinLine goes to the next line if the current token is the line break after "is" or "in", and
 // begins, which is for the token after it, says that the right operand is there: a line can
-// end in one of them, as in "==".
+// end in one of them, as in "==". One that assigns, or that is an arm of a match expression, is
+// not the operand, but what comes after something that somebody is writing.
 func (p *parser) joinLine(begins func(*lookahead) bool) {
 	if p.tok != token.SEMICOLON || p.lit != "\n" {
 		return
 	}
 	if l := p.look(); l.tok != token.EOF {
 		l.next()
-		if name := l.tok == token.IDENT && l.lit != "match" && scanner.IsKeyword(l.lit); !name && begins(l) {
+		line := *l
+		if name := l.tok == token.IDENT && l.lit != "match" && scanner.IsKeyword(l.lit); !name && begins(l) && !line.isStmt() {
 			p.next()
 			p.newLine = false
 		}
 	}
+}
+
+// isStmt reports whether the line that begins at the current token is an assignment, or an arm
+// of a match expression.
+func (l *lookahead) isStmt() bool {
+	level := l.s.ValueLevel()
+	for depth := 0; l.tok != token.EOF; l.next() {
+		if l.s.ValueLevel() != level { // in a value of a string
+			continue
+		}
+		switch l.tok {
+		case token.LPAREN, token.LBRACK:
+			depth++
+		case token.RPAREN, token.RBRACK:
+			depth--
+		}
+		if depth > 0 {
+			continue
+		}
+		switch {
+		case depth < 0 || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
+			return false
+		case l.tok == token.ASSIGN || l.tok == token.DEFINE || token.ADD_ASSIGN <= l.tok && l.tok <= token.AND_NOT_ASSIGN || l.tok == token.INC || l.tok == token.DEC || l.isArrow():
+			return true
+		}
+	}
+	return false
 }
 
 // typeAfterIs reports whether a type that is not only a name begins at the current token,
