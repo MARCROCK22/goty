@@ -2502,6 +2502,8 @@ Name      = identifier | "_" .
 - The data of a variant are patterns like any other, so a name in them follows the same
   rules: `Event.Key(quit)` compares with `quit` if it is a constant, and has a variable if
   there is nothing with that name or it is not a constant.
+- The variables are there after the pattern, and not in it. The second `e` of
+  `(e *fs.PathError, (e))` is the one that is outside, for which `errors.Is` looks.
 - A type alone is not a pattern: `(_ int)` has the values of type `int`, and so does `(n int)`,
   with a name for them. In the data of a variant, an element or a field, that is `_ int`. The name
   of a type of the language, such as `int` or `error`, is an error there, and not a variable with

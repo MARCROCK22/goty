@@ -166,6 +166,7 @@ func TestListPatterns(t *testing.T) {
 		{`i = match nope { [x, y int] => y, _ => 2 }`, `1:11: undefined: nope`},
 		{`i = match ss { [..., x, ...] => 1, _ => 2 }`, `1:25: a pattern for a slice can have ... only once; 1:22: declared and not used: x`},
 		{`i = match ss { [1] => 1, _ => 2 }`, `1:17: cannot convert 1 (untyped int constant) to type string`},
+		{`const x = "a"; i = match ss { [x string, x] => len(x), _ => 2 }`, ``},
 		{`i = match ss { [x, x] => len(x), _ => 2 }`, `1:20: x redeclared in this block; 1:17: 	other declaration of x`},
 		{`i = match ss { [x, ...x] => len(x), _ => 2 }`, `1:23: x redeclared in this block; 1:17: 	other declaration of x`},
 		{`i = match ss { [x, ...rest] => 1, _ => 2 }`, `1:17: declared and not used: x; 1:23: declared and not used: rest`},

@@ -474,6 +474,7 @@ func (l *lowerer) branchStmt(s *ast.BranchStmt) {
 			return
 		}
 	}
+	l.placeLabels(s)
 	switch {
 	case s.Label != nil && l.gotos[s] != "":
 		l.copy(s.Pos(), s.Label.Pos())

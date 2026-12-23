@@ -126,9 +126,17 @@ func (l *lowerer) dataCode(u *dataUse) code {
 }
 
 // messageMethods writes the methods that the messages of d give to the variants of enum,
-// whose type arguments are targs.
-func (l *lowerer) messageMethods(d *ast.EnumDecl, enum *types.Enum, targs string) {
+// whose type parameters are tparams.
+func (l *lowerer) messageMethods(d *ast.EnumDecl, enum *types.Enum, tparams []string) {
 	universeError := types.Universe.Lookup("error").Type()
+	var names []ast.Expr // of the type parameters
+	if d.TypeParams != nil {
+		for _, f := range d.TypeParams.List {
+			for _, id := range f.Names {
+				names = append(names, id)
+			}
+		}
+	}
 	for _, v := range d.Variants {
 		known := l.variantOf(enum, v)
 		if known == nil {
@@ -146,7 +154,12 @@ func (l *lowerer) messageMethods(d *ast.EnumDecl, enum *types.Enum, targs string
 		method := func(signature string, t types.Type, write func(fn *function)) {
 			l.temps = 0
 			l.nextDecl(pos)
-			l.gen("func ("+recv+known.Obj().Name()+targs+") "+signature+" { ", pos)
+			l.gen("func ("+recv+known.Obj().Name(), pos)
+			for i, name := range tparams {
+				l.gen(ifElse(i == 0, "[", ", "), pos)
+				l.typeParam(names, i, name, pos)
+			}
+			l.gen(ifElse(tparams != nil, "]", "")+") "+signature+" { ", pos)
 			result := types.NewVar(token.NoPos, l.types.Pkg, "", t)
 			fn := &function{sig: types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(result), false), results: 1}
 			l.inFunction(fn, nil, func() { write(fn) })

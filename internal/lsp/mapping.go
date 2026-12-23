@@ -45,6 +45,9 @@ type translation struct {
 	args     []namedArg // see argNames
 	argsOnce sync.Once
 
+	types     map[string]typeName // see typeNames
+	typesOnce sync.Once
+
 	added    []string          // the functions and methods that are only in out
 	variants map[string]string // see transpile.Result
 	path     string            // the .go name of the file
@@ -254,6 +257,24 @@ func (t *translation) toOut(r textRange, enc encoding) (textRange, bool) {
 	return textRange{Start: t.out.position(a, enc), End: t.out.position(b, enc)}, exact && ok1 && ok2
 }
 
+// nameToOut is toOut for the position of something that is there, and not of what somebody is
+// going to write: the start of a name is in that name, and not at the end of what is before it,
+// after which the translation can have something else, as in f(gotyTmp1.E) for f(e).
+func (t *translation) nameToOut(pos position, enc encoding) (textRange, bool) {
+	start, ok := shift(t.text.offset(pos, enc), t.head, t.tail, len(t.text.text), len(t.src))
+	if ok && start < len(t.src) && isNameByte(t.src[start]) && (start == 0 || !isNameByte(t.src[start-1])) {
+		at, _, exact := t.m.OutRange(start, start+1)
+		if n := t.nameAround(start, start+1); !exact && n != nil {
+			at, exact = n.out, true
+		}
+		if exact {
+			p := t.out.position(at, enc)
+			return textRange{p, p}, true
+		}
+	}
+	return t.toOut(textRange{pos, pos}, enc)
+}
+
 // atNameEnd reports whether off is the end of a name in text, or of the dot before
 // one that somebody is going to write.
 func atNameEnd(text []byte, off int) bool {
@@ -327,12 +348,12 @@ func shift(off, head, tail, from, to int) (int, bool) {
 	}
 }
 
-var addedName = regexp.MustCompile(`\b` + transpile.EditorPrefix + `(Type|Pkg)?\d+\b`)
+var addedName = regexp.MustCompile(`\b` + transpile.EditorPrefix + `(?:Type\d+_[\pL\pN_]*|(?:Pkg)?\d+\b)`)
 
 // describe returns msg, a message for the user, with the source in the place of
 // the variables that the translation adds.
 func (t *translation) describe(msg string) string {
-	msg = t.sourceNames(msg)
+	msg = t.sourceText(msg)
 	if !strings.Contains(msg, transpile.EditorPrefix) {
 		return msg
 	}
@@ -416,7 +437,8 @@ type mapper struct {
 	// goNames is set for the edits of its variants.
 	enum    *enumRename
 	goNames bool
-	// completion is set for the edits of a completion, which are at the cursor.
+	// completion is set for a request for a completion, which is about what comes next at
+	// the cursor, and for its edits, which are there.
 	completion bool
 	// variants returns the names that only Go has for the file of tr. It can be nil.
 	variants func(tr *translation) goNames
@@ -449,7 +471,7 @@ func (w *mapper) value(v any, tr *translation) (any, bool) {
 	switch v := v.(type) {
 	case string:
 		if w.toText {
-			return tr.sourceNames(v), true
+			return tr.sourceText(v), true
 		}
 	case []any:
 		return w.list(v, tr), true
@@ -471,9 +493,12 @@ func (w *mapper) textRange(r textRange, tr *translation) (map[string]any, bool) 
 	exact := true
 	if tr != nil {
 		w.mapped = true
-		if w.toText {
+		switch {
+		case w.toText:
 			r, exact = tr.toText(r, w.enc)
-		} else {
+		case r.Start == r.End && !w.completion:
+			r, exact = tr.nameToOut(r.Start, w.enc)
+		default:
 			r, exact = tr.toOut(r, w.enc)
 		}
 	}

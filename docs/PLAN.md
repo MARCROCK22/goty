@@ -1430,3 +1430,12 @@ users := go for _, id := range ids { api.User(ctx, id) }?
   variant of an arm whose variant another arm before it has, and a comparison with `nil` that a `?.` says
   already. The translation for the editor has them now, as it has to be with all that somebody writes, and
   `TestPlaces` looks for it.
+- 2026-12-22: all the names of a file have a place in the translation for the editor, as the user asked for
+  after v0.9.1. An audit asked gopls for the information, the definition and the renames of each one of the
+  27,000 names of the examples and the test files, and compared the answers with what the type checker of
+  goty says. Those without a place get one at the end of the file, in a declaration that uses them
+  (`places.go`), where no variable of a function hides them; a label gets it in a statement that never runs.
+  The audit also found that the type checker looked for the names in a pattern among the variables of that
+  same pattern, which the code does not. `TestPlaces` now looks at all the names, and `TestGoplsNames` is a
+  short version of the audit. What is left is of gopls, also for Go: the definition of a function without a
+  body, and renaming a method in a constraint of an alias.

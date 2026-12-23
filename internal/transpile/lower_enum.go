@@ -294,7 +294,7 @@ func (l *lowerer) dataEnum(d *ast.EnumDecl, enum *types.Enum) {
 		l.gen("func ("+l.nameOf(d, enum, v)+targs+") "+marker+"("+strings.Join(names, ", ")+") {}", d.End())
 	}
 	if d.IsError() && enum != nil {
-		l.messageMethods(d, enum, targs)
+		l.messageMethods(d, enum, names)
 	}
 }
 
@@ -456,12 +456,14 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 	l.added = append(l.added, m.Name())
 	if tparams != nil {
 		l.gen("[", d.Name.Pos())
+		names := typeArgsOf(d.Recv.List[0].Type)
 		i := 0
 		for t := range sig.RecvTypeParams().TypeParams() {
 			if i > 0 {
 				l.gen(", ", d.Name.Pos())
 			}
-			l.gen(tparams[i]+" "+l.signatureText(t.Constraint(), tparams, d.Name.Pos()), d.Name.Pos())
+			l.typeParam(names, i, tparams[i], d.Name.Pos())
+			l.gen(" "+l.signatureText(t.Constraint(), tparams, d.Name.Pos()), d.Name.Pos())
 			i++
 		}
 		l.gen("]", d.Name.Pos())
@@ -579,15 +581,8 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 // recvType writes the type of the receiver of a method of an enum, whose type
 // parameters are tparams.
 func (l *lowerer) recvType(t ast.Expr, tparams []string) {
-	var list []ast.Expr
-	switch x := ast.Unparen(t).(type) {
-	case *ast.IndexExpr:
-		list = []ast.Expr{x.Index}
-	case *ast.IndexListExpr:
-		list = x.Indices
-	}
 	pos := t.Pos()
-	for i, e := range list {
+	for i, e := range typeArgsOf(t) {
 		if id, ok := e.(*ast.Ident); ok && id.Name == "_" && i < len(tparams) {
 			l.copy(pos, e.Pos())
 			l.gen(tparams[i], e.Pos())
@@ -595,6 +590,30 @@ func (l *lowerer) recvType(t ast.Expr, tparams []string) {
 		}
 	}
 	l.copy(pos, t.End())
+}
+
+// typeArgsOf returns the type arguments in t, the type of a receiver.
+func typeArgsOf(t ast.Expr) []ast.Expr {
+	switch x := ast.Unparen(t).(type) {
+	case *ast.IndexExpr:
+		return []ast.Expr{x.Index}
+	case *ast.IndexListExpr:
+		return x.Indices
+	}
+	return nil
+}
+
+// typeParam writes name, the one of the type parameter i of a function that the source does
+// not have, or of its receiver. names are those in the source, which is where gopls says that a
+// type parameter is.
+func (l *lowerer) typeParam(names []ast.Expr, i int, name string, pos token.Pos) {
+	if i < len(names) && l.mode == Editor {
+		if id, ok := names[i].(*ast.Ident); ok && id.Name == name {
+			l.add(l.copied(id.Pos(), id.End()).repeat())
+			return
+		}
+	}
+	l.gen(name, pos)
 }
 
 // Variants in expressions.
@@ -682,20 +701,29 @@ func (l *lowerer) fieldOf(v *types.Variant, name string) string {
 // constant returns the code for v, a variant of an enum without data, called
 // name in e.
 func (l *lowerer) constant(v *types.Variant, name *ast.Ident, e ast.Expr) code {
-	obj := v.Obj().(*types.Const)
-	n := &typeNamer{l: l, pos: name.Pos()}
-	prefix := ""
-	if n.object(obj); !n.hidden && n.problem == "" {
-		if obj.Pkg() != l.types.Pkg {
-			if prefix = n.qualifier(obj.Pkg()); prefix != "" {
-				prefix += "."
-			}
-		}
-		prefix += v.Enum().Obj().Name()
-		return l.longer(prefix, name, strings.TrimPrefix(obj.Name(), v.Enum().Obj().Name()+v.Name()), e)
+	if c, ok := l.goName(v, name, e, name.Pos()); ok {
+		return c
 	}
 	typ := l.typeName(v.Enum().Obj().Type(), name.Pos(), "cannot name this variant")
-	return l.ref(typ+"("+obj.Val().ExactString()+")", e)
+	return l.ref(typ+"("+v.Obj().(*types.Const).Val().ExactString()+")", e) // see addPlaces
+}
+
+// goName returns the code at pos for the name that v, a variant of an enum called name in
+// e, has in Go. ok is false if that name means something else there.
+func (l *lowerer) goName(v *types.Variant, name *ast.Ident, e ast.Expr, pos token.Pos) (c code, ok bool) {
+	obj := v.Obj()
+	n := &typeNamer{l: l, pos: pos}
+	if n.object(obj); n.hidden || n.problem != "" {
+		return nil, false
+	}
+	prefix := ""
+	if obj.Pkg() != l.types.Pkg {
+		if prefix = n.qualifier(obj.Pkg()); prefix != "" {
+			prefix += "."
+		}
+	}
+	prefix += v.Enum().Obj().Name()
+	return l.longer(prefix, name, strings.TrimPrefix(obj.Name(), v.Enum().Obj().Name()+v.Name()), e), true
 }
 
 // structName returns the code for t, the type of v, a variant of an enum with
@@ -703,7 +731,7 @@ func (l *lowerer) constant(v *types.Variant, name *ast.Ident, e ast.Expr) code {
 func (l *lowerer) structName(v *types.Variant, t types.Type, name *ast.Ident, e ast.Expr) code {
 	text := l.typeName(t, name.Pos(), "cannot name the type of this variant")
 	i := strings.Index(text, v.Obj().Name())
-	if i < 0 || i > 0 && text[i-1] != '.' { // an alias
+	if i < 0 || i > 0 && text[i-1] != '.' { // an alias: see addPlaces
 		return l.ref(text, e)
 	}
 	i += len(v.Enum().Obj().Name())

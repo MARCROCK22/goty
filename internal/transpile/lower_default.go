@@ -131,10 +131,19 @@ func (l *lowerer) useDefault(d ast.Decl, f *ast.Field) {
 }
 
 // canHaveNames reports whether value, a default value, has names, or is going to: in
-// an Editor translation, it can be missing.
+// an Editor translation, it can be missing. There, those of predeclared functions count too,
+// which addPlaces cannot use alone.
 func (l *lowerer) canHaveNames(value ast.Expr) bool {
-	_, bad := value.(*ast.BadExpr)
-	return bad && l.mode == Editor || hasNames(value)
+	if l.mode == Editor {
+		_, bad := value.(*ast.BadExpr)
+		ast.Inspect(value, func(n ast.Node) bool {
+			_, isCall := n.(*ast.CallExpr)
+			bad = bad || isCall
+			return !bad
+		})
+		return bad || hasNames(value)
+	}
+	return hasNames(value)
 }
 
 // hasNames reports whether e uses names that are not predeclared.

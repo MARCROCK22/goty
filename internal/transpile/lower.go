@@ -97,6 +97,7 @@ type lowerer struct {
 	labels    map[ast.Stmt]string         // the names of the labels to add to statements
 	pending   map[token.Pos]code          // the labels to write before the keywords at those places
 	methods   map[*ast.FuncDecl]*types.EnumMethod
+	oldLabels map[*ast.BranchStmt][]*ast.Ident
 	blocks    map[*ast.BlockStmt]bool   // those of the arms that have a value: see armBlock
 	usePlaces map[*ast.UseStmt]usePlace // where the lists of statements with one are: see useBlock
 	unlabeled map[string]bool           // the labels of statements that become others without one: see withLabel
@@ -189,6 +190,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 		points:    make(map[*ast.TryExpr]code),
 		given:     make(map[ast.Expr]types.Type),
 		gotos:     make(map[*ast.BranchStmt]string),
+		oldLabels: make(map[*ast.BranchStmt][]*ast.Ident),
 		starts:    make(map[*ast.LabeledStmt]string),
 		breaks:    make(map[*ast.BranchStmt]string),
 		ends:      make(map[*ast.BranchStmt]bool),
@@ -265,6 +267,7 @@ func (f *Source) lower(mode Mode, t *Types) (pieces code, l *lowerer, err error)
 	}
 	end := l.File.Pos(l.File.Size())
 	l.copy(pos, end)
+	l.addPlaces()
 
 	pieces = *l.out
 	var c code
@@ -741,9 +744,11 @@ func (l *lowerer) innermostBody(stack []ast.Node) *ast.BlockStmt {
 }
 
 // renameGotos makes the goto statements to a label in the body of a function go
-// to another.
+// to another. The other statements still use the first one.
 func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 	var stack []ast.Node
+	var gotos []*ast.Ident
+	var others []*ast.BranchStmt
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case nil:
@@ -756,17 +761,38 @@ func (l *lowerer) renameGotos(body *ast.BlockStmt, label, name string) {
 				return false
 			}
 		case *ast.BranchStmt:
-			if n.Tok == token.GOTO && n.Label.Name == label {
+			switch {
+			case n.Label == nil || n.Label.Name != label:
+			case n.Tok == token.GOTO:
 				l.gotos[n] = name
+				gotos = append(gotos, n.Label)
 				l.changes[n] = true
-				for _, m := range stack {
-					l.changes[m] = true
-				}
+				l.changeAll(stack)
+			case l.mode == Editor && !l.canonical:
+				others = append(others, n)
+				l.changes[n] = true
+				l.changeAll(stack)
 			}
 		}
 		stack = append(stack, n)
 		return true
 	})
+	for _, s := range others {
+		l.oldLabels[s] = gotos
+	}
+}
+
+// placeLabels writes, before s, a statement with a label, the same one with that label as each
+// goto statement that has another name for it in the code has it. That gives them a place there:
+// see addPlaces. oldLabels has the labels for each s.
+//
+//	if 0 != 0 { continue both }; continue both
+func (l *lowerer) placeLabels(s *ast.BranchStmt) {
+	for _, label := range l.oldLabels[s] {
+		l.gen("if 0 != 0 { "+s.Tok.String()+" ", s.Pos())
+		l.add(l.source(label.Pos(), label.End()).repeat())
+		l.gen(" }; ", s.Pos())
+	}
 }
 
 // addElse records that other is the "else" of what has the condition cond.
