@@ -765,15 +765,33 @@ func (m *matcher) types(e ast.Expr, T Type, vars []ast.Expr, typs []Type) {
 	}
 }
 
-// nameAlone is variable for the pattern id, a name without its type, for x. If it is the name of a
-// predeclared type, it looks like the pattern for the values of that type, and it is an error.
+// nameAlone is variable for the pattern id, a name without its type, for x. That of a predeclared
+// type is the pattern for the values of that type.
 func (m *matcher) nameAlone(id *ast.Ident, x *subject, typ Type, valid bool) *values {
-	if x.valid && m.check.isPredeclaredType(id) {
-		m.needsName(id, x)
-		m.wrongVariable(id)
-		return nil
+	if m.check.isPredeclaredType(id) {
+		return m.onlyType(id, x)
 	}
 	return m.variable(id, id, typ, valid)
+}
+
+// onlyType checks the pattern p for x, a type alone. It is as (_ T).
+func (m *matcher) onlyType(p ast.Expr, x *subject) *values {
+	check := m.check
+	T := check.varType(ast.Unparen(p)) // also for the packages in it, which are not unused
+	switch {
+	case !x.valid || !isValid(T):
+		return nil
+	case p != ast.Unparen(p):
+		check.errorf(p, InvalidPattern, "a type in a pattern has no parentheses: %s", ast.Unparen(p))
+		return nil
+	case m.asksType(x, T):
+		return m.typed(p, nil, T, x)
+	case !Identical(T, x.varType()):
+		check.errorf(p, MismatchedTypes, "%s has type %s, not %s", x.expr, x.varType(), T)
+		return nil
+	}
+	check.recordPattern(p, &Pattern{Kind: AnyPattern})
+	return &values{expr: p, kind: AnyPattern}
 }
 
 // wrongVariable declares id, a name that cannot be that of a variable of the pattern, as one
@@ -801,14 +819,9 @@ func (check *Checker) isPredeclaredType(id *ast.Ident) bool {
 	return false
 }
 
-// needsName reports that p, a pattern for x, is a type without the name of a variable.
-func (m *matcher) needsName(p ast.Expr, x *subject) {
-	typ := ExprString(ast.Unparen(p))
-	advice := "_ " + typ
-	if x == m.x { // and not a part of it
-		advice = "(" + advice + ")"
-	}
-	m.check.errorf(p, InvalidPattern, "%s is a type, and a pattern for its values needs a variable or _ before it: %s", typ, advice)
+// needsName reports that p, in the pattern of a text, is a type without the name of a variable.
+func (m *matcher) needsName(p ast.Expr) {
+	m.check.errorf(p, InvalidPattern, "%s is a type, and a pattern for its values needs a variable or _ before it: _ %s", p, p)
 }
 
 // variable checks the pattern p, the variable id, which can be "_", with the
@@ -971,11 +984,8 @@ func (check *Checker) variableOf(p ast.Expr) *Var {
 // errors.Is looks for.
 func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
-	if T := ast.Unparen(p); x.valid && check.isType(T) {
-		if isValid(check.varType(T)) {
-			m.needsName(p, x)
-		}
-		return nil
+	if check.isType(ast.Unparen(p)) {
+		return m.onlyType(p, x)
 	}
 	var v operand
 	check.expr(nil, &v, p)

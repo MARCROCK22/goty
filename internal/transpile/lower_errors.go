@@ -59,7 +59,7 @@ func isErrorPattern(known *types.Pattern) bool {
 }
 
 // asVar returns the variable with its type of p, a pattern that errors.As looks for or that takes
-// the values of a type. A type alone, after "is", is as one with "_".
+// the values of a type. A type alone is as one with "_".
 func asVar(p ast.Expr) *ast.PatternVar {
 	switch p := p.(type) {
 	case *ast.PatternVar:
