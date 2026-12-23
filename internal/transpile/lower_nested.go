@@ -255,7 +255,7 @@ func (m *matcher) decide(rows []*row, all bool) *decision {
 	total := make(map[*matchArm]*row)
 	only := func() {
 		for _, r := range rows {
-			if total[r.arm] == nil && len(r.tests) == 0 {
+			if total[r.arm] == nil && len(r.tests) == 0 && !m.shares(r.arm) {
 				total[r.arm] = r
 			}
 		}
@@ -347,7 +347,7 @@ func (m *matcher) decideSwitch(rows []*row, all bool) *decision {
 		}
 		// The patterns of an arm can be in one case.
 		leaf := o.then.leaf()
-		if p := seen[groups[i][0].arm]; p != nil && leaf != nil && leaf == p.then.leaf() {
+		if p := seen[groups[i][0].arm]; p != nil && leaf != nil && leaf == p.then.leaf() && !m.shares(leaf) {
 			p.tests = append(p.tests, o.tests...)
 			continue
 		}
@@ -624,6 +624,10 @@ func (m *matcher) again(v code, pos token.Pos) code {
 func (m *matcher) armIf(rows []*row, last bool) {
 	l := m.l
 	a := rows[0].arm
+	if m.shares(a) {
+		m.sameIf(a, rows, last)
+		return
+	}
 	if len(rows) == 1 {
 		r := rows[0]
 		// Without tests, the variables would be next to those of the next arms, but for those in
@@ -816,6 +820,9 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 // declare returns the declaration of the variables of a pattern, or nil if there
 // are none.
 func (m *matcher) declare(vars []patternVar, arrow token.Pos) code {
+	if m.sharing != nil {
+		return m.assign(vars, arrow)
+	}
 	if len(vars) == 0 {
 		return nil
 	}

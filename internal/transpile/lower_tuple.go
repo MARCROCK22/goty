@@ -56,7 +56,9 @@ func (m *matcher) tupleMatch() {
 	covered := m.covered()
 	if n := len(m.arms); n > 0 && covered && !m.arms[n-1].all {
 		last := m.arms[n-1]
-		if r := rows[last][0]; slices.ContainsFunc(r.tests, test.needsIf) {
+		if m.shares(last) {
+			// Its tests say which pattern gives the variables their values.
+		} else if r := rows[last][0]; slices.ContainsFunc(r.tests, test.needsIf) {
 			covered = false // no value gets to it, but it needs its variables
 		} else {
 			rows[last] = []*row{{arm: last, vars: r.vars}} // nothing else gets to it
@@ -64,6 +66,7 @@ func (m *matcher) tupleMatch() {
 	}
 	used := make([]bool, len(elts))
 	for _, a := range m.arms {
+		conditions = conditions && !m.shares(a)
 		rs := rows[a]
 		for _, r := range rs {
 			for _, t := range r.tests {
@@ -159,7 +162,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 	var rows []*row
 	if m.tuple == nil {
 		rows = m.rows([]*matchArm{a}, m.places[0])
-		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 && !r.wrong }); i >= 0 {
+		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 && !r.wrong }); i >= 0 && !m.shares(a) {
 			return rows[i : i+1]
 		}
 	}
@@ -179,7 +182,7 @@ func (m *matcher) tupleRows(a *matchArm) []*row {
 		for k, elt := range t.Elts {
 			r.add(m.l, elt, m.l.types.Info.Patterns[elt], m.places[k])
 		}
-		if a.all && len(r.tests) == 0 {
+		if a.all && len(r.tests) == 0 && !m.shares(a) {
 			return []*row{r}
 		}
 		rows = append(rows, r)

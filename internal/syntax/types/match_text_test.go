@@ -220,7 +220,7 @@ func TestTextPatternErrors(t *testing.T) {
 		{`_ = match s { $"{x int}{_}" => x, _ => 1 }`, `1:24: there is no text between two values of the pattern, so nothing says where the first one ends: $"{x int}{_}"`},
 		{`_ = match s { $"{x} {x}" => x, _ => "" }`, `1:22: x redeclared in this block`},
 		{`_ = match s { $"{x}!" => "", _ => "" }`, `1:18: declared and not used: x`},
-		{`_ = match s { $"{x}!", "a" => x, _ => "" }`, `1:18: a pattern with variables must be the only one of its arm: x`},
+		{`_ = match s { $"{x}!", "a" => x, _ => "" }`, `1:18: x is not in "a": all the patterns of an arm have the same variables`},
 		{`_ = match s { $"{int}!" => 1, _ => 2 }`, `1:18: int is a type, and a pattern for its values needs a variable or _ before it: _ int`},
 		{`_ = match s { $"{Level}!" => 1, _ => 2 }`, `1:18: Level is a type, and a pattern for its values needs a variable or _ before it: _ Level`},
 		{`_ = match s { $"{u.Name}!" => 1, _ => 2 }`, `1:18: u.Name is not a variable, and a value in a pattern is one that takes a part of the text, as in {id} or {id int}`},

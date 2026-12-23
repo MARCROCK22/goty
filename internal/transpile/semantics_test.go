@@ -1408,7 +1408,19 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	arm := func(pattern string, guarded bool) {
 		saved := len(g.ints)
 		block := f == nil || g.depth < 2 && g.IntN(8) == 0
-		var vars, others []string // those that are integers, and the ones that are not
+		// Those that are integers, and the ones that are not.
+		var vars, others []string
+		for i := 0; strings.Contains(pattern, "#"); i++ { // see same
+			block = block || g.depth < 2
+			v := "_"
+			if guarded || block {
+				if v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y"); slices.Contains(vars, v) {
+					v = g.newVar("v")
+				}
+				vars = append(vars, v)
+			}
+			pattern = strings.ReplaceAll(pattern, fmt.Sprintf("#%d", i), v)
+		}
 		for strings.Contains(pattern, "@") {
 			v := "_"
 			if (guarded || block) && g.IntN(3) == 0 {
@@ -1509,22 +1521,21 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		if !inOrder {
 			i = g.IntN(len(left))
 		}
-		p := left[i]
+		list := left[i : i+1]
 		if g.IntN(3) == 0 {
-			arm(p, true)
+			for i+len(list) < len(left) && g.IntN(4) == 0 {
+				list = left[i : i+len(list)+1]
+			}
+			arm(g.same(list), true)
 			continue
 		}
+		list = slices.Clone(list)
 		left = slices.Delete(left, i, i+1)
-		several := false
-		for len(left) > 0 && g.IntN(4) == 0 { // another pattern in the same arm
-			p += ", " + left[0]
+		for len(left) > 0 && g.IntN(3) == 0 { // another pattern in the same arm
+			list = append(list, left[0])
 			left = left[1:]
-			several = true
 		}
-		if several {
-			p = strings.NewReplacer("%", "_", "@", "_").Replace(p)
-		}
-		arm(p, false)
+		arm(g.same(list), false)
 	}
 	if len(left) > 0 || isInt || isFlag || open {
 		if isInt && !tuple && g.IntN(2) == 0 {
@@ -1535,6 +1546,35 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	}
 	b.WriteString("}")
 	return b.String()
+}
+
+// same returns the patterns of an arm. If there are several, they have the same variables, which are #0, #1…
+func (g *generator) same(list []string) string {
+	if len(list) == 1 {
+		return list[0]
+	}
+	n := 9
+	for _, p := range list {
+		n = min(n, strings.Count(p, "%"))
+	}
+	if n > 0 && g.IntN(4) > 0 {
+		n = 1 + g.IntN(n)
+	} else {
+		n = 0
+	}
+	texts := make([]string, len(list))
+	for i, p := range list {
+		order := g.Perm(strings.Count(p, "%"))
+		for _, j := range order {
+			v := "_"
+			if j < n {
+				v = fmt.Sprintf("#%d", j)
+			}
+			p = strings.Replace(p, "%", v, 1)
+		}
+		texts[i] = strings.ReplaceAll(p, "@", "_")
+	}
+	return strings.Join(texts, ", ")
 }
 
 // some returns the patterns of list with a "!", and some of the others.

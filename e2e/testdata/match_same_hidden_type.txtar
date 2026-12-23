@@ -1,0 +1,30 @@
+# In Go, the variables that several patterns share are declared with their type, so the package has to be able to
+# name it.
+goty build ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lex/lex.gty --
+package lex
+
+type pos struct{ Line int }
+
+enum Token { Word(at pos, text string), Number(at pos), End }
+
+func Line(t Token) int { return match t { Token.Word(p, _), Token.Number(p) => p.Line, Token.End => 0 } }
+-- m.gty --
+package m
+
+import "example.com/m/lex"
+
+func line(t lex.Token) int {
+	return match t {
+		lex.Token.Word(p, _), lex.Token.Number(p) => p.Line,
+		_ => 0,
+	}
+}
+-- want/stderr --
+# example.com/m
+./m.gty:7:18: cannot name the type of p, example.com/m/lex.pos: pos is not exported by package example.com/m/lex; write an arm for each pattern

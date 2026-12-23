@@ -170,7 +170,7 @@ func TestListPatterns(t *testing.T) {
 		{`i = match ss { [x, x] => len(x), _ => 2 }`, `1:20: x redeclared in this block; 1:17: 	other declaration of x`},
 		{`i = match ss { [x, ...x] => len(x), _ => 2 }`, `1:23: x redeclared in this block; 1:17: 	other declaration of x`},
 		{`i = match ss { [x, ...rest] => 1, _ => 2 }`, `1:17: declared and not used: x; 1:23: declared and not used: rest`},
-		{`i = match ss { [x], [] => 1, _ => 2 }`, `1:17: a pattern with variables must be the only one of its arm: x; 1:17: declared and not used: x`},
+		{`i = match ss { [x], [] => 1, _ => 2 }`, `1:17: x is not in []: all the patterns of an arm have the same variables`},
 		{`i = match ss { [x int] => x, _ => 2 }`, `1:19: x has type string, not int`},
 		{`i = match ss { [x, ...rest, y int] => len(x) + y, _ => 2 }`, `1:31: y has type string, not int; 1:23: declared and not used: rest`},
 		{`i = match ss { [...rest []int] => rest[0], _ => 2 }`, `1:25: rest has type []string, not []int; 1:44: no value gets to this arm of match; 1:16: 	this pattern has them all`},

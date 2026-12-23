@@ -422,7 +422,7 @@ func (m *matcher) unmarshal(value code, step *textStep, t test, not bool) code {
 // code after it cannot need something else with its name.
 func (m *matcher) isDirect(part *textPart, r *row, i int) bool {
 	l := m.l
-	if part.v == nil || part.v.as.conv != nil {
+	if part.v == nil || part.v.as.conv != nil || m.sharing != nil {
 		return false
 	}
 	name := part.v.id.Name

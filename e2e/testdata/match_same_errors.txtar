@@ -1,0 +1,68 @@
+# What is wrong in an arm with several patterns that have variables, each error once.
+goty build -gcflags=-e .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- same.gty --
+package same
+
+enum Shape { Circle(r float64), Square(w float64), Rect(w, h float64), Tag(name string), Empty }
+
+type user struct{ Name string }
+
+func f(s Shape, v any, n int, t string) {
+	match s { Shape.Circle(r), Shape.Empty => println(r), _ => {} }
+	match s { Shape.Empty, Shape.Circle(r) => println(r), _ => {} }
+	match s { Shape.Circle(r), Shape.Square(w) => println(r), _ => {} }
+	match s { Shape.Circle(r), Shape.Rect(w, h) => println(r), _ => {} }
+	match s { Shape.Circle(x), Shape.Tag(x) => println(x), _ => {} }
+	match s { Shape.Circle(r), Shape.Square(r) => {}, _ => {} }
+	match s { Shape.Circle(r), Shape.Square(_) if r > 1 => {}, _ => {} }
+	match s { Shape.Rect(w, h), Shape.Rect(h, w) if w > h => {}, _ => {} }
+	match s { Shape.Rect(w, w), Shape.Circle(w) => println(w), _ => {} }
+	match s { Shape.Circle(r), Shape.Circle(1) => println(r), _ => {} }
+	match s { Shape.Circle(r), x => println(r, x) }
+	match v { user, int => {}, _ => {} }
+	match v { (x int), (x string) => println(x), _ => {} }
+	match (n, t) { (1, x), (x, _) => println(x), _ => {} }
+	match t { $"{x int}", $"{x}!" => println(x), _ => {} }
+	match n { a, b => println(a, b) }
+	match n { x, 1 => println(x) }
+}
+-- want/stderr --
+# example.com/m
+./same.gty:8:25: r is not in Shape.Empty: all the patterns of an arm have the same variables
+./same.gty:9:38: r is not in Shape.Empty: all the patterns of an arm have the same variables
+./same.gty:10:25: r is not in Shape.Square(w): all the patterns of an arm have the same variables
+./same.gty:10:42: w is not in Shape.Circle(r): all the patterns of an arm have the same variables
+./same.gty:11:25: r is not in Shape.Rect(w, h): all the patterns of an arm have the same variables
+./same.gty:11:40: w is not in Shape.Circle(r): all the patterns of an arm have the same variables
+./same.gty:11:43: h is not in Shape.Circle(r): all the patterns of an arm have the same variables
+./same.gty:12:39: x has type string in this pattern, and float64 in another one of its arm
+./same.gty:13:25: declared and not used: r
+./same.gty:14:25: r is not in Shape.Square(_): all the patterns of an arm have the same variables
+./same.gty:15:30: duplicate pattern Shape.Rect in match expression
+	./same.gty:15:12: previous pattern
+./same.gty:16:26: w redeclared in this block
+	./same.gty:16:23: other declaration of w
+./same.gty:17:25: r is not in Shape.Circle(1): all the patterns of an arm have the same variables
+./same.gty:17:29: duplicate pattern Shape.Circle(1) in match expression
+	./same.gty:17:12: previous pattern
+./same.gty:18:25: r is not in x: all the patterns of an arm have the same variables
+./same.gty:18:29: x is not in Shape.Circle(r): all the patterns of an arm have the same variables
+./same.gty:19:12: user is not in int: all the patterns of an arm have the same variables; for the type user, write (_ user)
+./same.gty:19:18: no value gets to this pattern: user, before it, has them all
+./same.gty:19:29: no value gets to this arm of match
+	./same.gty:19:12: this pattern has them all
+./same.gty:20:22: x has type string in this pattern, and int in another one of its arm
+./same.gty:21:26: x has type int in this pattern, and string in another one of its arm
+./same.gty:21:47: no value gets to this arm of match
+	./same.gty:21:25: this pattern has them all
+./same.gty:22:27: x has type string in this pattern, and int in another one of its arm
+./same.gty:23:12: a is not in b: all the patterns of an arm have the same variables
+./same.gty:23:15: no value gets to this pattern: a, before it, has them all
+./same.gty:23:15: b is not in a: all the patterns of an arm have the same variables
+./same.gty:24:12: x is not in 1: all the patterns of an arm have the same variables
+./same.gty:24:15: no value gets to this pattern: x, before it, has them all

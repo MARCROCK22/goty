@@ -480,3 +480,46 @@ func TestInvalidIs(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidShared checks that the editor gets Go for the arms whose patterns do not have the
+// same variables, or are not complete.
+func TestInvalidShared(t *testing.T) {
+	for subject, arms := range map[string][]string{
+		"e": {
+			"E.B(x), E.A => x", "E.A, E.B(x) => x", "E.B(x), E.C(y, _) => x", "E.B(x), E.C(x, y) => x", "E.B(x), E.C(_, x) => x", "E.B(x), E.C(x, _) => x",
+			"E.B(x), => x", "E.B(x), E. => x", "E.B(x), E.C( => x", "E.B(x), E.C(x => x", "E.B(x), E.C(x, => x", "E.B(x), x => x", "x, E.B(x) => x", "x, y => x", "x, x => x",
+			"E.B(x), E.Nope(x) => x", "Nope.B(x), E.B(x) => x", "Nope.B(x), Nope.C(x) => x", "E.B(x, x), E.C(x) => x", "E.B(x), E.C(x, _)", "E.B(x), E.C(x, _) if", "E.B(x), E.C(x, _) if x",
+			"E.B(x), E.C(x, _) if x => ", "E.B(x), E.C(x, _) if x > 1 => x", "E.B(x), E.C(x, _) if n is 1 => { x }", "E.B(x int), E.C(x string, _) => x", "E.B(x int), E.C(_ x, _) => x", "(E.B(x)), (E.C(x, _)) => x",
+			"E.B(x), E.B(1) => x", "E.B(x), E.B(x) => x", "E.B(x), _ => x", "_, E.B(x) => x", "E.B(x), nil => x", "E.C(x, x), E.B(x) => x", "E.B(x),\nE.C(x, _) => x",
+		},
+		"v": {
+			"E.B(x), P{A: x} => x", "P{A: x}, (x int) => x", "(x int), (x string) => x", "(x int), int => x", "P{A: x}, P{B: x} => x", "P{A: x}, P{ => x", "P{A: }, P{A: x} => x", "(x Nope), P{A: x} => x", "(x Nope), (x Nope) => x",
+			"$\"a{x}\", (x string) => x", "$\"a{x}\", $\"b{x int}\" => x", "$\"a{x\", $\"b{x}\" => x", "$\"a{x}\", x => x",
+		},
+		"(e, n)": {
+			"(E.B(x), _), (_, x) => x", "(E.B(x), y), (_, x) => x", "(E.B(x), 1), (E.A, x), => x", "(E.B(x), 1), (E.C(x => x", "(E.B(x), 1), E.B(x) => x", "(E.B(x), _), _ => x", "(E.B(x)), (E.C(_, x), 1) => x",
+		},
+		"err": {"F{A: x}, F{B: x} => x", "(x F), (x P) => x", "F{A: x}, E.B(x) => x", "F{A: x}, nil => x"},
+	} {
+		for _, arm := range arms {
+			for _, code := range []string{
+				"match %v { %s, _ => 0 }", "match %v {\n%s\n_ => 0 }", "n = match %v { %s, _ => 0 }", "return match %v { %s; _ if c => 1; _ => 0 }", "match %v { E.A => 0, %s }",
+				"match %v { E.B(1) if c => {}, %s, E.A => {} }", "x := match %v { %s, x => 0 }; n = x",
+			} {
+				code = strings.ReplaceAll(strings.ReplaceAll(code, "%v", subject), "%s", arm)
+				src := "package p\n\nenum E { A, B(x int), C(x int, y string) }\n\ntype P struct {\n\tA int\n\tV any\n}\n\ntype F struct{ A int }\n\nfunc (f F) Error() string { return \"f\" }\n\nfunc f(v any, e E, n int, err error, c bool) int {\n\t" + code + "\n}\n"
+				res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
+				if res == nil {
+					t.Errorf("%s: no translation: %v", code, err)
+					continue
+				}
+				if parsed := transpile.Parse(token.NewFileSet(), "x.gty", []byte(src)); parsed.Err == nil {
+					t.Run(code, func(t *testing.T) { checkMap(t, []byte(src), res, false, false) })
+				}
+				if _, err := parser.ParseFile(token.NewFileSet(), "p.go", res.Go, 0); err != nil {
+					t.Errorf("%s: %v\n%s", code, err, numbered(string(res.Go)))
+				}
+			}
+		}
+	}
+}

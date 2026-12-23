@@ -174,7 +174,9 @@ goty's own syntax, so far:
 	}
   ```
 
-  An arm can be a statement too, such as `Event.Tick => ticks++` or `_ => { return nil }`.
+  An arm can be a statement too, such as `Event.Tick => ticks++` or `_ => { return nil }`. And it can have
+  several patterns, also with variables if all of them have the same ones:
+  `Shape.Circle(r), Shape.Square(r) => 2 * r`.
 
   It can look at several values at once, with a pattern for each one:
 

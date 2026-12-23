@@ -27,16 +27,14 @@ func (e Expr) Derivative() Expr {
 // Simplify applies the rules until there is nothing to change.
 func (e Expr) Simplify() Expr {
 	var simpler Expr = match e {
-		Expr.Add(Expr.Num(a int), Expr.Num(b int)) => Expr.Num(a + b),
-		Expr.Add(Expr.Num(0), a Expr)              => a,
-		Expr.Add(a Expr, Expr.Num(0))              => a,
-		Expr.Add(a, b Expr) if a == b              => Expr.Mul(Expr.Num(2), a),
-		Expr.Add(a, b Expr)                        => Expr.Add(a.Simplify(), b.Simplify()),
+		Expr.Add(Expr.Num(a int), Expr.Num(b int))                   => Expr.Num(a + b),
+		Expr.Add(Expr.Num(0), a Expr), Expr.Add(a Expr, Expr.Num(0)) => a,
+		Expr.Add(a, b Expr) if a == b                                => Expr.Mul(Expr.Num(2), a),
+		Expr.Add(a, b Expr)                                          => Expr.Add(a.Simplify(), b.Simplify()),
 
 		Expr.Mul(Expr.Num(a int), Expr.Num(b int))                   => Expr.Num(a * b),
 		Expr.Mul(Expr.Num(0), _), Expr.Mul(_, Expr.Num(0))           => Expr.Num(0),
-		Expr.Mul(Expr.Num(1), a Expr)                                => a,
-		Expr.Mul(a Expr, Expr.Num(1))                                => a,
+		Expr.Mul(Expr.Num(1), a Expr), Expr.Mul(a Expr, Expr.Num(1)) => a,
 		Expr.Mul(Expr.Num(a int), Expr.Mul(Expr.Num(b int), c Expr)) => Expr.Mul(Expr.Num(a*b), c),
 		Expr.Mul(a Expr, Expr.Num(n int))                            => Expr.Mul(Expr.Num(n), a),
 		Expr.Mul(a, b Expr)                                          => Expr.Mul(a.Simplify(), b.Simplify()),
