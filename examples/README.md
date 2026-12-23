@@ -145,6 +145,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [routes](match/routes/main.gty): the parts of a path, in a slice, and the fields of an order.
 - [json](match/json/main.gty): a match on the type of what `encoding/json` decodes into an
   `any`, and `is` for an object with a name.
+- [inbox](match/inbox/main.gty): messages of any type, with patterns for structs, variants and
+  texts, and a match on a pointer that can be nil.
 
 ## `is`
 

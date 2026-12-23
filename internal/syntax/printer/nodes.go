@@ -1069,8 +1069,14 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 
 	case *ast.CompositeLit:
 		// composite literal elements that are composite literals themselves may have the type omitted
-		if x.Type != nil {
-			p.expr1(x.Type, token.HighestPrec, depth)
+		typ := x.Type
+		for star, ok := typ.(*ast.StarExpr); ok; star, ok = typ.(*ast.StarExpr) { // goty: only in a pattern with an error
+			p.setPos(star.Star)
+			p.print(token.MUL)
+			typ = star.X
+		}
+		if typ != nil {
+			p.expr1(typ, token.HighestPrec, depth)
 		}
 		p.level++
 		p.setPos(x.Lbrace)

@@ -200,21 +200,29 @@ func (m *matcher) typeAlone(p ast.Expr, x *subject) *values {
 // noPattern reports that x, the value of e, before "is", has no pattern of the kind that is
 // after it.
 func (check *Checker) noPattern(e ast.Expr, x *operand) {
+	name := func(t Type) string {
+		switch t := t.(type) {
+		case *Named:
+			return t.Origin().obj.name
+		case *Alias:
+			return t.obj.name
+		}
+		return "T" // it has no name
+	}
 	switch u, _ := commonUnder(x.typ(), nil); u := u.(type) {
 	case *Slice, *Array:
 		check.errorf(e, InvalidPattern, "%s is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]", e)
+		return
 	case *Struct:
-		name := "T" // it has no name
-		switch t := x.typ().(type) {
-		case *Named:
-			name = check.sprintf("%s", t.Origin().obj.name)
-		case *Alias:
-			name = check.sprintf("%s", t.obj.name)
+		check.errorf(e, InvalidPattern, "%s is a struct: after is, it needs a pattern with some of its fields, as in %s{%s}", e, name(x.typ()), fieldsUsage(u))
+		return
+	case *Pointer:
+		if s, ok := u.base.Underlying().(*Struct); ok {
+			check.errorf(e, InvalidPattern, "%s is a pointer to a struct: after is, it needs a pattern with some of its fields, as in %s{%s}", e, name(u.base), fieldsUsage(s))
+			return
 		}
-		check.errorf(e, InvalidPattern, "%s is a struct: after is, it needs a pattern with some of its fields, as in %s{%s}", e, name, fieldsUsage(u))
-	default:
-		check.errorf(e, InvalidPattern, "%s is not of an enum nor an interface, so it cannot be one of its variants nor have another type", x)
 	}
+	check.errorf(e, InvalidPattern, "%s is not of an enum nor an interface, so it cannot be one of its variants nor have another type", x)
 }
 
 // anyValue reports that p, what is after "is", is a variable with its type, which takes

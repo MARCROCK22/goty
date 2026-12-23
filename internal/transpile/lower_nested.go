@@ -110,6 +110,7 @@ type place struct {
 	of    *option    // or nil
 	field string
 	elem  code // the code to read one of the values of a match on several; or nil
+	asked bool // it is the value of an interface as one of the type that a pattern asks: see matcher.ofType
 
 	// For a part of the value that is in another place: see addParts.
 	in    *place
@@ -131,17 +132,20 @@ type test struct {
 	n    int
 	more bool
 
-	other bool // the condition on the length is there already, and has to be another one
+	notNil bool // it is that of a pointer that has the pattern of what it points to
+
+	other bool // the condition on the length or the pointer is there already, and has to be another one
 
 	text []*textStep // if it is that of a pattern for a text, what is left of it
 
 	as bool // it is a variant that errors.As looks for with a variable: see isVariantAs
 }
 
-// newTest returns the test of p, a pattern whose kind is known, for the value at at.
+// newTest returns the test of p, a pattern whose kind is known, for the value at at. If it asks
+// something before, it is that: see row.addAsked.
 func (l *lowerer) newTest(p ast.Expr, known *types.Pattern, at *place) test {
 	t := test{Expr: p, known: known, at: at, as: l.isVariantAs(p, known)}
-	if isText(p) {
+	if isText(p) && !asks(known) {
 		t.text = l.textSteps(p.(*ast.StringExpr))
 	}
 	return t
@@ -168,7 +172,9 @@ type patternVar struct {
 // add adds to the row the pattern p, for the value at at.
 func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	switch {
-	case isParts(p):
+	case asks(known):
+		r.addAsked(l, p, known, at)
+	case isParts(p) && !isTypePattern(known) && !isErrorPattern(known):
 		r.addParts(l, p, known, at)
 	case isText(p):
 		r.addText(l, p.(*ast.StringExpr), known, at)
@@ -269,9 +275,9 @@ func (m *matcher) decide(rows []*row, all bool) *decision {
 	return &decision{arms: rows}
 }
 
-// testsList reports whether the row tests the length of a slice.
+// testsList reports whether the row tests the length of a slice, or whether a pointer is nil.
 func (r *row) testsList() bool {
-	return slices.ContainsFunc(r.tests, func(t test) bool { return t.list })
+	return slices.ContainsFunc(r.tests, func(t test) bool { return t.list || t.notNil })
 }
 
 // canMiss reports whether there can be values that the type checker does not know of
@@ -313,8 +319,8 @@ func (m *matcher) decideSwitch(rows []*row, all bool) *decision {
 			return nil // the ones of rest have their chance before
 		}
 		t := r.tests[i]
-		if isErrorPattern(t.known) || t.isType() || t.list || t.isText() {
-			return nil // a case would compare the errors, the interfaces, the slices or the texts
+		if isErrorPattern(t.known) || t.isType() || t.list || t.notNil || t.isText() {
+			return nil // a case would compare the errors, the interfaces, the slices, the pointers or the texts
 		}
 		k := key{value: "nil"}
 		if t.isVariant() {
@@ -696,6 +702,8 @@ func (m *matcher) testCode(t test, not, untyped bool) code {
 	switch {
 	case t.list:
 		return m.lengthTest(t, v, not)
+	case t.notNil:
+		return m.pointerTest(t, v, not)
 	case t.isText():
 		return m.textCondition(t, not, untyped)
 	case isErrorPattern(t.known):
@@ -729,8 +737,8 @@ func equals(not bool) string {
 // inside writes if statements for the tests of the row, and in them what then
 // writes for the declaration of its variables. A pattern of a variant, one that
 // errors.As looks for with a variable, also for a variant, and one that takes the values of a type need one
-// each, for their variables, and that of a text can need several; and what is in a slice comes after the test
-// of its length.
+// each, for their variables, and that of a text can need several; and what is in a slice or in a pointer comes
+// after the test of its length, or of whether it is nil.
 func (m *matcher) inside(r *row, then func(vars code)) {
 	l := m.l
 	depth := 0
@@ -757,7 +765,7 @@ func (m *matcher) inside(r *row, then func(vars code)) {
 			m.typeCase(t.Expr, t.known)
 			l.gen("); "+ok, t.Pos())
 			and = " && "
-		} else if i := first(test.isNamedAs); i >= 0 {
+		} else if i := first(func(t test) bool { return t.isNamedAs() || t.asksError() }); i >= 0 {
 			r = m.asIf(r, i)
 			and = " && "
 		} else if i := first(func(t test) bool { return t.as }); i >= 0 {

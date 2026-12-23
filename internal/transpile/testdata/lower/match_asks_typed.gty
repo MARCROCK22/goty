@@ -1,0 +1,217 @@
+// Patterns that say their type, for a value of an interface or a pointer: a struct, a variant and a text.
+package p
+
+import (
+	"bytes"
+	"errors"
+	"net/url"
+	"time"
+)
+
+type User struct {
+	Name string
+	Age  int
+	Boss *User
+	Tags []string
+	Data any
+	Shape
+}
+
+type pair[A, B any] struct {
+	first  A
+	second B
+}
+
+enum Shape { Circle(r float64), Square(w float64), Empty }
+
+enum Option[T any] { Some(value T), None }
+
+type Coded struct {
+	Code  int
+	Cause error
+}
+
+func (Coded) Error() string { return "coded" }
+
+func say(args ...any) {}
+
+func next() *User { return nil }
+
+// A type assertion, and the conditions on its fields.
+func structs(v any, n interface{ Error() string }) {
+	if v is User{Age: 30} {
+		say(1)
+	}
+	if v is User{Age: 30, Name: name} && name != "" {
+		say(name)
+	} else {
+		say()
+	}
+	if v is User{} || v is User{Name: _} {
+		say()
+	}
+	if !(v is User{Tags: ["a", ...]}) {
+		say()
+	}
+	if v is User{Shape: Shape.Circle(r)} && r > 1 {
+		say(r)
+	}
+	if v is User{Data: User{Data: User{Name: name}}} {
+		say(name)
+	}
+	if v is pair[int, string]{first: 1, second: s} {
+		say(s)
+	}
+	if n is Coded{Code: 1} {
+		say(n)
+	}
+	ok := v is User{Age: 30}
+	say(ok, v is User{}, next() is User{Age: 1}, v is url.URL{Host: "a"})
+}
+
+// A pointer that is not nil. It is only asked once.
+func pointers(p *User, pp **User, users []*User, q *pair[int, int]) {
+	if p is User{Age: 30} {
+		say()
+	}
+	if p != nil && p is User{Name: "Ada"} {
+		say()
+	}
+	if p is User{Age: 30} && p is User{Name: name} {
+		say(name)
+	}
+	if p is User{} {
+		say()
+	} else if !(p is User{}) {
+		say()
+	}
+	if p is User{Boss: User{Boss: nil, Name: name}} {
+		say(name)
+	}
+	if next() is User{Name: name, Shape: Shape.Circle(r)} {
+		say(name, r)
+	}
+	if *pp is User{Name: "a"} || users[0] is User{Age: 1} {
+		say()
+	}
+	if q is pair{first: 1, second: n} {
+		say(n)
+	}
+	found := next() is User{Age: 1}
+	say(found, p is User{Age: 1}, next() is User{})
+}
+
+func variants(v any) {
+	if v is Shape.Circle(r) {
+		say(r)
+	}
+	if v is Shape.Circle || v is Shape.Empty || v is Option[int].Some(3) {
+		say()
+	}
+	if v is Option[Shape].Some(Shape.Square(w)) && w > 1 {
+		say(w)
+	} else if v is Option[int].None {
+		say()
+	}
+}
+
+func texts(v any, e *User) {
+	if v is $"/users/{id int}" {
+		say(id)
+	}
+	if v is $"{name}: {_ time.Duration}" && name != "" {
+		say(name)
+	}
+	if v is $"a{_}" {
+		say()
+	} else if e is User{Data: $"{x}"} {
+		say(x)
+	}
+}
+
+// errors.As, and the conditions on what it finds.
+func inErrors(err error) int {
+	if err is Coded{Code: 404} {
+		return 404
+	}
+	if err is Coded{Code: code, Cause: Coded{}} && code > 1 {
+		return code
+	}
+	if err is Coded{} || errors.Is(err, nil) {
+		return 1
+	}
+	return match err {
+		Coded{Code: 1} => 1,
+		Coded{Cause: Coded{Code: c}} => c,
+		*url.Error => 3,
+		Coded{Code: _}, nil => 4,
+		_ => 5,
+	}
+}
+
+// A type switch, where each pattern can be a case of it.
+func cases(v any) string {
+	return match v {
+		Shape.Circle(r) => $"circle {r}",
+		Shape.Square, Shape.Empty => "other shape",
+		User{}, bytes.Buffer{} => "struct",
+		(s string) => s,
+		nil => "nil",
+		_ => "other",
+	}
+}
+
+func inOrder(v any) string {
+	return match v {
+		User{Age: 30} => "thirty",
+		User{Name: name} if name != "" => name,
+		User => "user",
+		Shape.Circle(r) if r > 1 => "big",
+		Shape.Circle, Shape.Empty => "small",
+		$"/users/{id}" => id,
+		"a", $"b{_}" => "a or b",
+		(n int) => $"{n}",
+		_ => "other",
+	}
+}
+
+func pointer(p *User, n int) string {
+	x := match p {
+		nil => "nobody",
+		User{Boss: User{Name: name}} => name,
+		User{Boss: nil} => "no boss",
+	}
+	y := match (p, n) {
+		(User{Age: age}, 1) => $"{age}",
+		(nil, _) => "nil",
+		(User{}, _) => "user",
+	}
+	match next() {
+		User{Shape: Shape.Circle(r)} => say(r)
+		User{Age: 1} => say(1)
+		_ => {}
+	}
+	return x + y
+}
+
+func nested(list []any, o Option[*User], u User) int {
+	if list is [User{Name: name}, int, ...] {
+		return len(name)
+	}
+	return match o {
+		Option.Some(nil) => 0,
+		Option.Some(User{Age: age, Data: Option[int].Some(n)}) => age + n,
+		Option.Some(User{}) => 1,
+		Option.None => match u { User{Data: $"{n int}"} => n, User{Data: User{Age: n}} => n, _ => 2 },
+	}
+}
+
+// The value of a pointer is read once.
+func values(v *any, pp **User) int {
+	x := match *v { User{Name: "a"}, int => 1, User{Age: age} => age, _ => 2 }
+	y := match *pp { User{Age: age} => age, _ => 2 }
+	if *v is User{Age: age} && *pp is User{Name: "a"} {
+		return age
+	}
+	return x + y
+}

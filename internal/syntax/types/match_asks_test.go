@@ -1,0 +1,232 @@
+package types_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+)
+
+// These tests check the patterns that say their type, for a value of another one: of an interface or
+// of a pointer.
+
+const asksPrelude = partsPrelude + `
+type Named interface{ Name() string }
+
+enum Shape {
+	Circle(r float64)
+	Square(r float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T); None }
+
+enum Fail error {
+	Missing(name string) = $"no {name}"
+	Closed = "closed"
+}
+
+type Coded struct{ Code int; Cause error }
+func (Coded) Error() string { return "" }
+
+type Person struct {
+	First string
+	Boss  *Person
+	Extra any
+	Shape Shape
+}
+func (Person) Name() string { return "" }
+
+type Alias = Person
+type Ref *Person
+
+enum Bit { On }
+
+func (Bit) Name() string { return "" }
+
+type box[T any] struct{ v T }
+
+var (
+	n    Named
+	v    any
+	p    *Person
+	ref  Ref
+	pp   **Person
+	ps   []*Person
+	per  Person
+	op   Option[*Person]
+	pb   *box[int]
+	str  *string
+	sh   Shape
+	psh  *Shape
+)
+`
+
+func checkAsks(t *testing.T, tests []struct{ code, want string }) {
+	t.Helper()
+	for _, test := range tests {
+		_, errs := checkGotySrc(t, asksPrelude+"func _() {\n//line f:1:1\n"+test.code+"\n}\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
+func TestAskingPatterns(t *testing.T) {
+	const missing = "1:5: match is not exhaustive: missing "
+	checkAsks(t, []struct{ code, want string }{
+		// A struct.
+		{`c = v is Person{First: "Ada"}`, ``},
+		{`c = v is Person{}`, ``},
+		{`c = v is Person{First: _}`, ``},
+		{`if v is Alias{First: name, Shape: Shape.Circle(r)} && r > 1 { s = name }`, ``},
+		{`if v is Person{Boss: Person{First: name}} { s = name }`, ``},
+		{`c = v is box[int]{v: 1} || v is box[string]{v: "a"}`, ``},
+		{`if n is Person{First: name} { s = name }`, ``},
+		{`if n is Order{ID: id} { i = id }`, `1:9: n cannot have type Order, which does not implement Named (missing method Name)`},
+		{`if v is box{v: x} { i = x }`, `1:9: box needs its type arguments, which v does not say`},
+		{`if v is Person{First: 1} {}`, `1:23: cannot convert 1 (untyped int constant) to type string`},
+		{`if v is Person{Nope: 1} {}`, `1:16: unknown field Nope in struct literal of type Person`},
+		{`if v is Person{first: 1} {}`, `1:16: unknown field first in struct literal of type Person, but does have First`},
+		{`if v is Person{First: x int} { i = x }`, `1:25: x has type string, not int`},
+		{`if v is Nope{First: x} { s = x }`, `1:9: undefined: Nope`},
+		{`if v is IDs{A: x} { s = x }`, `1:9: IDs is not a struct: a pattern for a slice or an array has no type, as in [a, b]`},
+		{`i = match v { Person{First: ""} => 1, Person{First: "a", Extra: x int} => x, Person => 3, 1 => 4, nil => 5, int => 6, _ => 7 }`, ``},
+		{`i = match v { Person{First: f} => len(f), Person{First: "a"} => 2, Person => 3, Person{} => 4, _ => 7 }`,
+			`1:43: duplicate pattern Person{First: "a"} in match expression; 1:15: 	previous pattern; 1:68: duplicate pattern Person in match expression; 1:15: 	previous pattern; 1:81: duplicate pattern Person{} in match expression; 1:15: 	previous pattern`},
+		{`i = match v { Person{} => 1, Person{First: "a"} => 2, _ => 7 }`, `1:30: duplicate pattern Person{First: "a"} in match expression; 1:15: 	previous pattern`},
+		{`i = match v { Person{First: "a"} => 1, *Person => 2, Order{ID: 1} => 3 }`, missing + `_`},
+		{`i = match v { Person{First: "a"}, Order{ID: 1}, int => 1, _ => 2 }`, ``},
+		{`i = match v { Person{First: f}, int => len(f), _ => 2 }`, `1:29: a pattern with variables must be the only one of its arm: f`},
+		{`i = match (v, c) { (Person{First: f}, true) => len(f), _ => 2 }`, ``},
+		{`i = match as { [Person{First: f}, int, ...] => len(f), _ => 2 }`, ``},
+		{`i = match per { Person{Extra: Person{First: f}} => len(f), Person{Extra: $"a{x}"} => len(x), _ => 2 }`, ``},
+
+		// In an error.
+		{`if e is Coded{Code: 404} { i = 1 } else if e is Coded{Code: code, Cause: Coded{Code: other}} { i = code + other }`, ``},
+		{`c = e is Coded{}`, ``},
+		{`i = match e { Coded{Code: code} => code, *MyErr => 2, _ => 3 }`, ``},
+		{`i = match e { Coded{Code: code} => code, Coded{} => 2, Coded => 3, _ => 3 }`, `1:42: duplicate pattern Coded{} in match expression; 1:15: 	previous pattern; 1:56: duplicate pattern Coded in match expression; 1:15: 	previous pattern`},
+		{`if e is MyErr{Code: code} { i = code }`, `1:9: MyErr is not an error, so errors.As cannot look for it in e, but *MyErr is: use a variable, as in (e *MyErr)`},
+		{`if e is Order{ID: id} { i = id }`, `1:9: Order is not an interface and does not implement error, so errors.As cannot look for it in e`},
+		{`if e is Fail.Missing(name) { s = name }`, ``},
+
+		// A pointer.
+		{`c = p is Person{First: "Ada"} && ref is Person{} && ps[0] is Person{First: "a"}`, ``},
+		{`if p is Person{First: name, Boss: Person{First: boss}} { s = name + boss }`, ``},
+		{`if p is Person{First: x int} { i = x }`, `1:25: x has type string, not int`},
+		{`if p is Order{ID: id} { i = id }`, `1:9: this is a pattern for Order, but p has type *Person`},
+		{`if pp is Person{First: name} { s = name }`, `1:10: this is a pattern for Person, but pp has type **Person`},
+		{`if *pp is Person{First: name} { s = name }`, ``},
+		{`if pb is box{v: x} { i = x } else if pb is box[int]{v: x} { i = x }`, ``},
+		{`if pb is box[string]{v: x} { s = x }`, `1:10: this is a pattern for box[string], but pb has type *box[int]`},
+		{`c = p is Person`, `1:5: p is a pointer to a struct: after is, it needs a pattern with some of its fields, as in Person{First: first}`},
+		{`c = p is nil`, `1:5: p is a pointer to a struct: after is, it needs a pattern with some of its fields, as in Person{First: first}`},
+		{`c = str is "a"`, `1:5: str (variable of type *string) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`c = str is $"a{_}"`, `1:12: this is a pattern for a string, but str has type *string`},
+		{`c = psh is Shape.Circle(_)`, `1:5: psh (variable of type *Shape) is not of an enum nor an interface, so it cannot be one of its variants nor have another type`},
+		{`i = match p { nil => 1, Person{First: f} => len(f) }`, ``},
+		{`i = match p { Person{} => 1, nil => 2 }`, ``},
+		{`i = match p { Person{First: "a"} => 1, nil => 2 }`, missing + `Person{}`},
+		{`i = match p { Person{First: "a"} => 1, _ => 2 }`, ``},
+		{`i = match p { Person{First: "a"} => 1 }`, missing + `nil, Person{}`},
+		{`i = match p { Person{Shape: Shape.Circle(_)} => 1, nil => 2 }`, missing + `Person{Shape: Shape.Square}, Person{Shape: Shape.Empty}`},
+		{`i = match p { Person{Shape: Shape.Circle(_)} => 1, Person{Shape: Shape.Empty, First: "a"} => 2 }`, missing + `nil, Person{Shape: Shape.Square}, Person{Shape: Shape.Empty}`},
+		{`i = match p { Person{Boss: nil} => 1, nil => 2 }`, missing + `Person{}`},
+		{`i = match p { Person{Boss: Person{Boss: nil}} => 1, nil => 2, Person{Boss: nil} => 3 }`, missing + `Person{Boss: Person{}}`},
+		{`i = match p { Person{} => 1 }`, missing + `nil`},
+		{`i = match p { nil => 1 }`, missing + `_`},
+		{`i = match p { Person{} => 1, Person{First: "a"} => 2, nil, nil => 3 }`, `1:30: duplicate pattern Person{First: "a"} in match expression; 1:15: 	previous pattern; 1:60: duplicate pattern nil in match expression; 1:55: 	previous pattern`},
+		{`i = match p { Person{First: f} if f == "" => 1, nil => 2 }`, missing + `_`},
+		{`i = match op { Option.Some(Person{First: f}) => len(f), Option.None => 2 }`, missing + `Option.Some(nil)`},
+		{`i = match op { Option.Some(Person{First: f}) => len(f), Option.Some(nil) => 1, Option.None => 2 }`, ``},
+		{`i = match ps { [] => 0, [Person{}, ...] => 1, [nil, ...] => 2 }`, ``},
+		{`i = match (p, c) { (nil, _) => 0, (Person{}, true) => 1 }`, missing + `(Person{}, false)`},
+		{`i = match po { Order{ID: id} => id, _ => 4 }`, ``},
+		{`i = match o { Order{Next: Order{ID: id}} => id, _ => 4 }`, ``},
+		{`i = match p { Nope{A: a} => a, _ => 4 }`, `1:15: undefined: Nope`},
+
+		// A variant.
+		{`if v is Shape.Circle(r) { f := r; _ = f }`, ``},
+		{`c = v is Shape.Circle || v is Shape.Empty || v is Shape.Circle(1)`, ``},
+		{`i = match v { Shape.Circle(r) if r > 1 => 1, Shape.Circle => 2, Shape.Empty, Shape.Square => 3, Shape => 4, _ => 5 }`, ``},
+		{`i = match v { Shape.Circle => 2, Shape.Circle(1) => 3, _ => 5 }`, `1:34: duplicate pattern Shape.Circle(1) in match expression; 1:15: 	previous pattern`},
+		{`i = match v { Shape.Circle => 1, Shape.Square => 2, Shape.Empty => 3 }`, missing + `_`},
+		{`if v is Option[int].Some(x) { i = x }`, ``},
+		{`i = match v { Option[int].Some(x) => x, Option[string].Some(x) => len(x), Option[int].None => 1, _ => 2 }`, ``},
+		{`i = match v { Option[int].Some => 1, Option[int].Some(1) => 2, _ => 2 }`, `1:38: duplicate pattern Option.Some(1) in match expression; 1:15: 	previous pattern`},
+		{`if v is Option.Some(x) { i = x }`, `1:9: Option.Some needs its type arguments, which v does not say: Option[int].Some`},
+		{`if v is Shape.Circle(a, b) { _ = a + b }`, `1:26: Shape.Circle has 1 data, not 2: Shape.Circle(r)`},
+		{`if v is Shape.Empty() {}`, `1:20: Shape.Empty has no data: write it without ()`},
+		{`if v is (Shape.Circle(r)) { _ = r }`, `1:9: a variant in a pattern cannot be in parentheses`},
+		{`if v is Shape.Nope(r) { _ = r }`, `1:15: enum Shape has no variant Nope`},
+		{`if v is Circle(r) { _ = r }`, `1:9: undefined: Circle`},
+		{`if n is Shape.Circle(r) { _ = r }`, `1:9: n cannot be Shape.Circle: Shape does not implement Named (missing method Name)`},
+		{`c = v is Level.Low`, `1:10: another type than any must come after is, as in T or (x T): to compare with Level.Low, use ==`},
+		{`i = match n { Bit.On => 1, _ => 2 }`, ``},
+		{`i = match per { Person{Extra: Shape.Circle(r)} if r > 1 => 1, _ => 2 }`, ``},
+
+		// A text.
+		{`if v is $"/users/{id}" { s = id }`, ``},
+		{`if v is $"/users/{id int}/{name}" { s = name; i = id }`, ``},
+		{`i = match v { $"a{x}" => len(x), "b" => 1, string => 2, _ => 3 }`, ``},
+		{`i = match v { $"a{_}" => 0, "ab" => 1, $"a{_}c" => 2, _ => 3 }`, `1:29: duplicate pattern "ab" in match expression; 1:15: 	previous pattern; 1:40: duplicate pattern $"a{_}c" in match expression; 1:15: 	previous pattern`},
+		{`i = match v { $"{x}" => len(x), string => 1, _ => 3 }`, `1:33: duplicate pattern string in match expression; 1:15: 	previous pattern`},
+		{`i = match v { string => 1, $"a{x}" => len(x), _ => 3 }`, `1:28: duplicate pattern $"a{x}" in match expression; 1:15: 	previous pattern`},
+		{`if n is $"a{x}" { s = x }`, `1:9: n cannot have type string, which does not implement Named (missing method Name)`},
+		{`c = v is *Person{First: "a"}`, `1:10: a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *Person), and then p is Person{First: first}`},
+		{`if e is *Coded{Code: 1} && c { }`, `1:9: a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *Coded), and then p is Coded{Code: code}`},
+		{`if p is *Person{First: "a"} { }`, `1:9: a pattern with fields has no *, also for a pointer: Person{First: first}`},
+		{`c = p is **Nope{First: "a"}`, `1:12: undefined: Nope`},
+		{`if e is $"a{x}" { s = x }`, `1:9: this is a pattern for a string, but e has type error: its text is that of e.Error()`},
+		{`c = v is $"abc"`, `1:10: another type than any must come after is, as in T or (x T): to compare with $"abc", use ==`},
+	})
+	// A type parameter has no such patterns.
+	_, errs := checkGotySrc(t, asksPrelude+"func f[T any, P *Person](t T, p P) bool {\n//line f:1:1\nreturn t is Person{First: \"a\"} ||\np is Person{First: \"a\"} }\n")
+	if got, want := strings.Join(errs, "; "), "1:13: this is a pattern for Person, but t has type T; 2:6: this is a pattern for Person, but p has type P"; got != want {
+		t.Errorf("type parameters: %s, want %s", got, want)
+	}
+}
+
+// TestAsks checks what the checker says of these patterns.
+func TestAsks(t *testing.T) {
+	kinds := map[types.PatternKind]string{types.AnyPattern: "", types.TypePattern: "type", types.ErrorTypePattern: "error type", types.PointerPattern: "pointer",
+		types.VariantPattern: "variant", types.ErrorVariantPattern: "error variant", types.StructPattern: "struct", types.TextPattern: "text"}
+	for _, test := range []struct{ code, kind, asks, typ string }{
+		{`c = v is Person{First: "a"}`, "struct", "type", "Person"},
+		{`c = v is Person{}`, "type", "", "Person"},
+		{`c = e is Coded{Code: 1}`, "struct", "error type", "Coded"},
+		{`c = e is Coded{}`, "error type", "", "Coded"},
+		{`c = p is Person{First: "a"}`, "struct", "pointer", "Person"},
+		{`c = p is Person{}`, "struct", "pointer", "Person"},
+		{`c = pb is box{v: 1}`, "struct", "pointer", "box[int]"},
+		{`c = per is Person{First: "a"}`, "struct", "", "Person"},
+		{`c = v is Shape.Circle(1)`, "variant", "type", "ShapeCircle"},
+		{`c = v is Option[int].Some(1)`, "variant", "type", "OptionSome[int]"},
+		{`c = sh is Shape.Circle(1)`, "variant", "", "ShapeCircle"},
+		{`c = e is Fail.Missing("a")`, "error variant", "", "FailMissing"},
+		{`c = v is $"a{_}"`, "text", "type", ""},
+		{`c = s is $"a{_}"`, "text", "", ""},
+	} {
+		info, errs := checkGotySrc(t, asksPrelude+"func _() {\n"+test.code+"\n}\n")
+		if errs != nil {
+			t.Errorf("%s: %v", test.code, errs)
+			continue
+		}
+		var known *types.Pattern
+		ast.Inspect(info.file, func(n ast.Node) bool {
+			if e, ok := n.(*ast.IsExpr); ok {
+				known = info.info.Patterns[e.Pattern]
+			}
+			return true
+		})
+		typ := ""
+		if known != nil && known.Struct != nil {
+			typ = types.TypeString(known.Struct, types.RelativeTo(info.pkg))
+		}
+		if known == nil || kinds[known.Kind] != test.kind || kinds[known.Asks] != test.asks || typ != test.typ {
+			t.Errorf("%s: %+v", test.code, known)
+		}
+	}
+}

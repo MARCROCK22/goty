@@ -106,9 +106,47 @@ values too, and in a `match` on an error: `*fs.PathError => retry()`. The name o
 case is still that of a variable, as any other name: `user` needs `(_ user)`. The error for one that is not
 used says it, and the editor writes it. The editor completes the types in all these places.
 
+## Patterns that ask for their type
+
+The pattern of a struct, of a variant or of a text can be for a value of an interface, such as an `any` or an
+`error`. It asks whether the value has that type, and looks at what is in it:
+
+```go
+match message {
+	Join{Room: "go", User: user} => greet(user),
+	Timer.Tick(seconds)          => log.Println(seconds),
+	$"ping {id int}"             => reply(id),
+	_                            => {},
+}
+
+if v is User{Age: 30, Name: name} {
+	fmt.Println(name)
+}
+if err is LimitError{Max: max} { // the first one that errors.As finds
+	return max
+}
+```
+
+Until now it needed a variable with the type first, and another `match` or `is` for what is in it. As in Go, an `any`
+with a `*User` is not a `User{...}`.
+
+And the pattern of a struct can be for a pointer to one, `p is User{Age: 30}` with a `*User`, also in the fields of
+another. It is false if the pointer is nil, and a `match` on it asks for an arm for `nil`:
+
+```go
+host := match user {
+	nil                             => "there is nobody",
+	User{Invited: User{Name: name}} => name,
+	User{Name: name}                => $"{name} came alone",
+}
+```
+
+The editor completes the fields and the variants in all these places.
+
 ## What is fixed
 
-In the editor, all the names of a file have their information and their definition now, and renaming one
+In the editor, a file with `s is Shape.Circle(r`, without its last parenthesis, does not lose what there is after
+that line. And all the names of a file have their information and their definition now, and renaming one
 changes all the places where it is. It was not so with these:
 
 - A variant where a variable has the name that Go gives it, as `LevelWarn` for `Level.Warn`:

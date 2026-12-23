@@ -207,8 +207,7 @@ func TestTextPatternErrors(t *testing.T) {
 		// The value.
 		{`_ = match i { $"a{x}" => x, _ => "" }`, `1:15: this is a pattern for a string, but i has type int`},
 		{`_ = match bs { $"a{x}" => x, _ => "" }`, `1:16: this is a pattern for a string, but bs has type []byte`},
-		{`_ = match v { $"a{x}" => x, _ => "" }`, `1:15: this is a pattern for a string, but v has type any: to know whether it has type string, use a variable, as in (s string)`},
-		{`_ = match err { $"a{x}" => x, _ => "" }`, `1:17: this is a pattern for a string, but err has type error: to know whether it has type string, use a variable, as in (s string)`},
+		{`_ = match err { $"a{x}" => x, _ => "" }`, `1:17: this is a pattern for a string, but err has type error: its text is that of err.Error()`},
 		{`_ = match pl { $"a{x}" => x, _ => "" }`, `1:16: this is a pattern for a string, but pl has type Plain`},
 		{`_ = match l { $"a{x}" => x, _ => "" }`, `1:15: this is a pattern for a string, but l has type Line`},
 		{`_ = match t { $"a{x}" => x, _ => "" }`, `1:15: this is a pattern for a string, but t has type T`},

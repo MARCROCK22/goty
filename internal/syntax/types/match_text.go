@@ -122,7 +122,10 @@ func (m *matcher) textPattern(p *ast.StringExpr, x *subject) *values {
 	}
 
 	valid := x.valid
-	if valid && !m.isText(p, x) {
+	asks := AnyPattern
+	if valid && x.isInterface() {
+		asks, valid = m.asks(p, Typ[String], x)
+	} else if valid && !m.isText(p, x) {
 		valid = false
 	}
 	text := &textValues{texts: []string{p.TextBefore(0)}}
@@ -143,8 +146,8 @@ func (m *matcher) textPattern(p *ast.StringExpr, x *subject) *values {
 	if !valid {
 		return nil
 	}
-	check.recordPattern(p, &Pattern{Kind: TextPattern})
-	return &values{expr: p, kind: TextPattern, text: text}
+	check.recordPattern(p, &Pattern{Kind: TextPattern, Asks: asks})
+	return asking(asks, p, Typ[String], &values{expr: p, kind: TextPattern, text: text})
 }
 
 // isText reports whether x, which has the pattern p, is a text. If not, it reports the error.
@@ -156,8 +159,8 @@ func (m *matcher) isText(p *ast.StringExpr, x *subject) bool {
 		}
 	}
 	advice := ""
-	if x.asksTypes() {
-		advice = ": to know whether it has type string, use a variable, as in (s string)"
+	if x.isError() {
+		advice = ": its text is that of " + ExprString(x.expr) + ".Error()"
 	}
 	check.errorf(p, InvalidPattern, "this is a pattern for a string, but %s has type %s%s", x.expr, x.typ(), advice)
 	return false

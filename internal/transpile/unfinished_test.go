@@ -91,6 +91,38 @@ func TestUnfinished(t *testing.T) {
 		"func f(s []int) {\n\tx := s is [1, \t// the first\n\tlast(x)\n}",
 		"type P struct{ A int }\n\nfunc f(p P) {\n\tx := match p {\n\t\tP{A: 1, \n\t\tP{A: 2} => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
 		"type P struct{ A int }\n\nfunc f(p P) {\n\tx := match p {\n\t\tP{\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{} => 1\n\t\tP{A: } => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{A => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{A: 1, \n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{V: O. => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{V: O.A( => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tO.A(x, => 1\n\t\tO. => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\t$\"/a/{ => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\t$\"/a/{id => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{Next: P{A: a, => a\n\t\tP{Next: => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\tP{A: 1} if => 1\n\t\tP{}\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any) {\n\tx := match v {\n\t\t(P{A: a}, => 1\n\t\tP{A: a} => a\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\tP{} => 1\n\t\tP{A: } => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\tnil\n\t\tP{A => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\tP{Next: P{ => 1\n\t\t_ => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\tP{Next: P{A: a, => a\n\t\tnil => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\t!nil => 1\n\t\tP => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(p *P) {\n\tx := match p {\n\t\tP{A: 1, \n\t\tnil => 2\n\t}\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is O.A( {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P) {\n\tx := v is O.A(x\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P) {\n\tx := v is $\"/a/{id\n\tlast(x)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is P{A: 1} {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is P{A: 1, B} {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is P{A: } && p != nil {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is P{A: a} && {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif p is P{A: 1} {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif p is P{Next: P{A: }} {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif err is F{A: } {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif v is $\"/a/{id\" {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif (v is P{}) {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif (p is P{}) {\n\t}\n\tlast(p)\n}",
+		"type P struct {\n\tA int\n\tV any\n\tNext *P\n}\n\nenum O { A(x int), B }\n\nfunc f(v any, p *P, err error) {\n\tif p is P{V: O.} {\n\t}\n\tlast(p)\n}",
+		"enum O { A(x int), B }\n\nfunc f(o O) {\n\tx := o is O.A(x\n\tlast(x)\n}",
 		enums + "func f(l Level, s []int) {\n\tx := match (l, s) {\n\t\t(Level.Debug, => 1\n\t\t(_, [1, => 2\n\t\t(_, _) if => 2\n\t}\n\tlast(x)\n}",
 		"enum O { A(x int), B }\n\nfunc f(o O) {\n\tx := match o {\n\t\tO.A( => 1\n\t\tO.A(x => 1\n\t\tO.A(x, => 1\n\t}\n\tlast(x)\n}",
 		"enum O { A(x int), B }\n\nfunc f(o O) {\n\tif o is O.A( {\n\t}\n\tif o is O.A(x {\n\t}\n\tlast(o)\n}",
@@ -425,6 +457,10 @@ func TestInvalidIs(t *testing.T) {
 		"v is [...]", "v is [x]", "v is any", "v is (_ any)", "v is (int)", "v is _", "v is x", "v is Nope", "v is *Nope", "v is ", "v is []", "v is [3]", "v is *", "v is []*", "v is **", "v is chan", "v is map[string]", "v is *[]", "v is (_ )",
 		"n is int", "n is _", "n is x", "n is (_ int)", "n is *int", "s is [...]", "s is int", "s is [...x]", "p is P{}", "(p is P{})", "(p is P{A: x})", "p is int",
 		"err is _", "err is error", "err is int", "err is nope", "err is *nope", "err is ",
+		"v is P{}", "v is P{A: 1}", "v is P{A: }", "v is P{A: x}", "v is P{B: x}", "v is Nope{A: 1}", "v is Nope{A: x}", "v is E.B(1)", "v is E.B(x)", "v is E.B(x, 1)", "v is E.C(x)", "v is E.C",
+		"v is $\"a{x}\"", "v is $\"a{x int}\"", "v is $\"a{x Nope}\"", "v is $\"a{}\"", "v is \"a\"", "v is E{A: 1}", "v is P{V: P{A: x}}", "v is P{V: Nope{A: x}}", "v is P{V: $\"{x}{y}\"}",
+		"q is P", "q is *P", "q is P{}", "q is P{A: 1}", "q is P{A: }", "q is P{A: x}", "q is P{B: x}", "q is Nope{A: 1}", "q is Nope{A: x}", "q is P{V: E.B(x)}", "q is E.B(x)", "q is $\"a{x}\"", "q is nil",
+		"err is P{}", "err is P{A: x}", "err is F{}", "err is F{A: x}", "err is F{A: }", "err is F{B: x}", "err is *F{A: x}", "err is $\"a{x}\"", "err is E.B(x)", "err is Nope{A: x}",
 	} {
 		for _, code := range []string{
 			"if %s { n = 1 }", "if %s { n = 1 } else { n = 2 }", "if %s && c { n = 1 } else { n = 2 }", "if c && %s { n = 1 } else if %s { n = 2 } else { n = 3 }",
@@ -432,7 +468,7 @@ func TestInvalidIs(t *testing.T) {
 			"n = match n { 1 if %s => 1, _ => 2 }", "switch { case %s: n = 1; case c, %s: n = 2 }",
 		} {
 			code = strings.ReplaceAll(code, "%s", cond)
-			src := "package p\n\nenum E { A, B(x int) }\n\ntype P struct{ A int }\n\nfunc f(v any, e E, n int, s []int, p P, err error, c bool) {\n\t" + code + "\n}\n"
+			src := "package p\n\nenum E { A, B(x int) }\n\ntype P struct {\n\tA int\n\tV any\n}\n\ntype F struct{ A int }\n\nfunc (f F) Error() string { return \"f\" }\n\nfunc f(v any, e E, n int, s []int, p P, q *P, err error, c bool) {\n\t" + code + "\n}\n"
 			res, _, err := translate(filepath.Join(t.TempDir(), "x.gty"), []byte(src), transpile.Editor)
 			if res == nil {
 				t.Errorf("%s: no translation: %v", code, err)

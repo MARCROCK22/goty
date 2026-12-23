@@ -51,6 +51,5 @@ func kind(v any, r io.Reader, n int, o Opt, u User) {
 ./kind.gty:20:12: n has type int, not string
 ./kind.gty:21:18: n has type int, not User
 ./kind.gty:22:30: Opt.Some has 1 data, not 2: Opt.Some(v)
-./kind.gty:23:12: this is a pattern for a string, but v has type any: to know whether it has type string, use a variable, as in (s string)
 ./kind.gty:23:15: int is a type, and a pattern for its values needs a variable or _ before it: _ int
 ./kind.gty:24:2: match is not exhaustive: missing _

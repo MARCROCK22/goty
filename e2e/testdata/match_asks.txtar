@@ -1,0 +1,195 @@
+# A pattern for a struct, a variant or a text asks for its type too, if the value is an
+# interface or a pointer.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- shop/shop.gty --
+package shop
+
+enum Kind { Food, Tool }
+
+type Item struct {
+	Name   string
+	Price  int
+	Kind   Kind = Kind.Food
+	secret int
+}
+
+// Name looks into a value of any type.
+func Name(v any) string { return if v is Item{Name: name, secret: 0} { name } else { "" } }
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+
+	"example.com/m/shop"
+)
+
+type Person struct {
+	First string
+	Age   int
+	Boss  *Person
+	Extra any
+	Shape Shape
+}
+
+type Ref *Person
+
+enum Shape {
+	Circle(r float64)
+	Square(r float64)
+	Empty
+}
+
+enum Option[T any] { Some(value T); None }
+
+type Coded struct {
+	Code  int
+	Cause error
+}
+
+func (c Coded) Error() string { return $"code {c.Code}" }
+
+func kind(v any) string {
+	return match v {
+		Person{Age: 30, First: name} => $"thirty {name}",
+		Person{Boss: Person{First: boss}} => $"works for {boss}",
+		Person{} => "person",
+		Shape.Circle(r) if r > 1 => $"big circle {r}",
+		Shape.Circle, Shape.Empty => "circle or empty",
+		Option[int].Some(3) => "three",
+		$"/users/{id int}" => $"user {id + 1}",
+		$"a{x}" => $"a and {x}",
+		"b" => "b",
+		nil => "nil",
+		(n int) => $"int {n}",
+		_ => "other",
+	}
+}
+
+func simple(v any) string {
+	return match v {
+		Shape.Circle(r) => $"circle {r}",
+		Shape.Empty, Shape.Square => "empty or square",
+		(s string) => s,
+		Person{} => "person",
+		nil => "nil",
+		_ => "other",
+	}
+}
+
+func boss(p *Person) string {
+	return match p {
+		Person{Boss: Person{First: name}} => name,
+		Person{Boss: nil, First: name} => $"no boss of {name}",
+		nil => "nobody",
+	}
+}
+
+func code(err error) int {
+	if err is Coded{Code: 404} {
+		return 404
+	}
+	if err is Coded{Code: c, Cause: Coded{Code: d}} && d > 1 {
+		return c * 1000 + d
+	} else if err is Coded{} {
+		return 1
+	}
+	return 0
+}
+
+func next() *Person { return &Person{First: "Next", Age: 3} }
+
+func main() {
+	eva := &Person{First: "Eva", Age: 50}
+	for _, v := range []any{Person{First: "Ada", Age: 30}, Person{First: "Bob", Boss: eva}, Person{}, eva, Shape.Circle(2), Shape.Circle(1), Shape.Empty, Shape.Square(1),
+		Option[int].Some(3), Option[int].Some(4), "/users/41", "/users/x", "abc", "b", nil, 7, 1.5} {
+		fmt.Println(kind(v), "-", simple(v))
+	}
+	fmt.Println(boss(eva), boss(nil), boss(&Person{Boss: eva}))
+	fmt.Println(code(nil), code(errors.New("x")), code(Coded{Code: 404}), code(fmt.Errorf("a: %w", Coded{Code: 5, Cause: Coded{Code: 6}})), code(Coded{Code: 5}))
+
+	var v any = *eva
+	p := eva
+	pv := &v
+	pp := &p
+	var ref Ref = eva
+	if v is Person{Age: 50, First: name} && len(name) > 1 { fmt.Println("v", name) }
+	if !(v is Person{Age: 51}) { fmt.Println("not 51") }
+	ok := v is Person{Age: 50}
+	ok2 := p is Person{Age: 50}
+	fmt.Println(ok, ok2, v is Person{}, p is Person{}, *pv is Person{Age: 50}, *pp is Person{Age: 50}, ref is Person{Age: 50}, next() is Person{Age: 3}, next() is Person{Age: 3, First: "Next"})
+	if *pp is Person{First: name} { fmt.Println("pp", name) }
+	if *pv is Person{First: name} { fmt.Println("pv", name) } else { fmt.Println("no") }
+	if p != nil && p is Person{Age: 50} { fmt.Println("twice") }
+	if p is Person{Age: 50} && p is Person{First: "Eva"} { fmt.Println("both") }
+	if next() is Person{First: name, Age: age} && age == 3 { fmt.Println(name, age) } else { fmt.Println("never") }
+	if v is Shape.Circle(r) { fmt.Println(r) } else if v is $"{x}" { fmt.Println(x) } else { fmt.Println("neither") }
+	x := match *pp { Person{Age: 50, First: name} => name, _ => "no" }
+	y := match *pv { Person{Age: 50, First: name} => name, _ => "no" }
+	z := match (v, p) { (Person{Age: a}, Person{First: f}) => $"{a} {f}", _ => "no" }
+	fmt.Println(x, y, z)
+	fmt.Println(generic(Option[int].Some(1), 2), generic(Option[int].None, 2), generic(Option[int].None, "a"))
+	list := []any{1, "a", *eva}
+	fmt.Println(list is [int, string, Person{Age: 50}], list is [..., Person{First: name}] && name == "Eva")
+	fmt.Println(host("https://go.dev/dl"), host("http://go.dev"), shop.Name(shop.Item{Name: "tea", Price: 3}), describe(&shop.Item{Name: "tea", Price: 3}), describe(nil))
+}
+
+func host(text string) string {
+	u, err := url.Parse(text)
+	return if err == nil && u is url.URL{Scheme: "https", Host: h} { h } else { "not safe" }
+}
+
+func describe(i *shop.Item) string {
+	return match i {
+		shop.Item{Price: 0} => "free",
+		shop.Item{Price: price, Kind: shop.Kind.Food} => $"food for {price}",
+		_ => "none",
+	}
+}
+
+func generic[T any](v any, zero T) string {
+	return match v {
+		Option[T].Some(x) => $"some {x}",
+		Option[T].None => "none",
+		_ => "no option",
+	}
+}
+-- want/stdout --
+thirty Ada - person
+works for Eva - person
+person - person
+other - other
+big circle 2 - circle 2
+circle or empty - circle 1
+circle or empty - empty or square
+other - empty or square
+three - other
+other - other
+user 42 - /users/41
+other - /users/x
+a and bc - abc
+b - b
+nil - nil
+int 7 - other
+other - other
+no boss of Eva nobody Eva
+0 0 404 5006 1
+v Eva
+not 51
+true true true true true true true true true
+pp Eva
+pv Eva
+twice
+both
+Next 3
+neither
+Eva Eva 50 Eva
+some 1 none no option
+true true
+go.dev not safe tea food for 3 none

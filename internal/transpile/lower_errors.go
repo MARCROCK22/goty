@@ -55,11 +55,11 @@ import (
 
 // isErrorPattern reports whether known is a pattern that errors.Is or errors.As looks for.
 func isErrorPattern(known *types.Pattern) bool {
-	return known != nil && (known.Kind == types.ErrorPattern || known.Kind == types.ErrorTypePattern || known.Kind == types.ErrorVariantPattern)
+	return known != nil && (known.Kind == types.ErrorPattern || known.Kind == types.ErrorTypePattern || known.Kind == types.ErrorVariantPattern || known.Asks == types.ErrorTypePattern)
 }
 
 // asVar returns the variable with its type of p, a pattern that errors.As looks for or that takes
-// the values of a type. A type alone is as one with "_".
+// the values of a type. A type alone is as one with "_", and so is that of a struct with its fields.
 func asVar(p ast.Expr) *ast.PatternVar {
 	switch p := p.(type) {
 	case *ast.PatternVar:
@@ -68,6 +68,8 @@ func asVar(p ast.Expr) *ast.PatternVar {
 		if v, ok := p.X.(*ast.PatternVar); ok {
 			return v
 		}
+	case *ast.CompositeLit:
+		return &ast.PatternVar{Name: &ast.Ident{NamePos: p.Pos(), Name: "_"}, Type: p.Type}
 	}
 	return &ast.PatternVar{Name: &ast.Ident{NamePos: p.Pos(), Name: "_"}, Type: p}
 }
@@ -334,6 +336,19 @@ func (m *matcher) asIf(r *row, i int) *row {
 	l := m.l
 	t := r.tests[i]
 	v := asVar(t.Expr)
+	if t.asksError() {
+		next, target := m.ofType(r, i)
+		l.gen("if ", t.Pos())
+		if target != nil {
+			l.add(target)
+			l.gen(" := ", t.Pos())
+			l.add(m.zero(v))
+			l.gen("; ", t.Pos())
+			target = target.repeat()
+		}
+		l.add(m.errorTest(t.Expr, t.known, m.at(t.at, t.Pos()), target))
+		return next
+	}
 	next := &row{arm: r.arm, vars: slices.Clone(r.vars), tests: slices.Delete(slices.Clone(r.tests), i, i+1)}
 	target, direct := m.asTarget(v, next.tests)
 	if !direct {

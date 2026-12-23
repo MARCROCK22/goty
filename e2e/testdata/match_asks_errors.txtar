@@ -1,0 +1,90 @@
+# What is wrong in the patterns that ask for a type.
+goty build -gcflags=-e .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- asks.gty --
+package asks
+
+import (
+	"fmt"
+	"io/fs"
+	"net/http"
+)
+
+type User struct {
+	Name string
+	Boss *User
+}
+
+type Box[T any] struct{ V T }
+
+enum Shape { Circle(r int), Empty }
+
+func f(v any, p *User, err error, s fmt.Stringer, b *Box[int], n int, pp **User) {
+	_ = v is User{Nme: "a"}
+	_ = v is User{Name: 1}
+	_ = v is Box{V: 1}
+	_ = v is Shape.Circle("a")
+	_ = v is Shape.Circle(1, 2)
+	_ = v is http.Cookie{raw: "a"}
+	_ = v is *User{Name: "a"}
+	_ = p is *User{Name: "a"}
+	_ = p is User
+	_ = p is Shape.Circle(1)
+	_ = p is Box[int]{V: 1}
+	_ = pp is User{Name: "a"}
+	_ = s is User{Name: "a"}
+	_ = err is User{Name: "a"}
+	_ = err is fs.PathError{Path: "a"}
+	_ = err is $"{x}"
+	_ = n is User{Name: "a"}
+	_ = b is Box{V: "a"}
+	_ = p is User{Boss: *User{}}
+	match p { User{Name: "a"} => {}, nil => {} }
+	match p { User{Name: name} => println(name) }
+	match p { User{} => {}, User{Name: "a"} => {}, nil => {} }
+	match v { User{} => {}, (_ User) => {}, _ => {} }
+	match v { User{Name: _} => {}, User{Name: "a"} => {}, Shape.Circle => {}, Shape.Circle(1) => {}, _ => {} }
+	match v { User{Name: "a"} => {} }
+	match v { $"{x}" => println(x), (t string) => println(t), "a" => {}, _ => {} }
+}
+-- want/stderr --
+# example.com/m
+./asks.gty:19:16: unknown field Nme in struct literal of type User
+./asks.gty:20:22: cannot convert 1 (untyped int constant) to type string
+./asks.gty:21:11: Box needs its type arguments, which v does not say
+./asks.gty:22:24: cannot convert "a" (untyped string constant) to type int
+./asks.gty:23:28: Shape.Circle has 1 data, not 2: Shape.Circle(r)
+./asks.gty:24:23: unknown field raw in struct literal of type http.Cookie, but does have Raw
+./asks.gty:25:11: a pattern with fields has no *: to look into what the pointer has, use a variable for it, as in (p *User), and then p is User{Name: name}
+./asks.gty:26:11: a pattern with fields has no *, also for a pointer: User{Name: name}
+./asks.gty:27:6: p is a pointer to a struct: after is, it needs a pattern with some of its fields, as in User{Name: name}
+./asks.gty:28:6: p is a pointer to a struct: after is, it needs a pattern with some of its fields, as in User{Name: name}
+./asks.gty:29:11: this is a pattern for Box[int], but p has type *User
+./asks.gty:30:12: this is a pattern for User, but pp has type **User
+./asks.gty:31:11: s cannot have type User, which does not implement fmt.Stringer (missing method String)
+./asks.gty:32:13: User is not an interface and does not implement error, so errors.As cannot look for it in err
+./asks.gty:33:13: fs.PathError is not an error, so errors.As cannot look for it in err, but *fs.PathError is: use a variable, as in (e *fs.PathError)
+./asks.gty:34:13: this is a pattern for a string, but err has type error: its text is that of err.Error()
+./asks.gty:34:16: declared and not used: x
+./asks.gty:35:11: this is a pattern for User, but n has type int
+./asks.gty:36:18: cannot convert "a" (untyped string constant) to type int
+./asks.gty:37:22: a pattern with fields has no *, also for a pointer: User{Name: name}
+./asks.gty:38:2: match is not exhaustive: missing User{}
+./asks.gty:39:2: match is not exhaustive: missing nil
+./asks.gty:40:26: duplicate pattern User{Name: "a"} in match expression
+	./asks.gty:40:12: previous pattern
+./asks.gty:41:26: duplicate pattern (_ User) in match expression
+	./asks.gty:41:12: previous pattern
+./asks.gty:42:33: duplicate pattern User{Name: "a"} in match expression
+	./asks.gty:42:12: previous pattern
+./asks.gty:42:76: duplicate pattern Shape.Circle(1) in match expression
+	./asks.gty:42:56: previous pattern
+./asks.gty:43:2: match is not exhaustive: missing _
+./asks.gty:44:34: duplicate pattern (t string) in match expression
+	./asks.gty:44:12: previous pattern
+./asks.gty:44:60: duplicate pattern "a" in match expression
+	./asks.gty:44:12: previous pattern
