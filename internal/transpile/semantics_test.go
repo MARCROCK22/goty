@@ -253,11 +253,8 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 )
-
-var address = regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
 
 var log []any
 
@@ -268,10 +265,8 @@ func Run(i, n int) (s string) {
 	steps = 0
 	defer func() {
 		if r := recover(); r != nil {
-			// The panic of a match can have the path of the package, and the address of what a
-			// field points to, as in Er:(*errors.errorString)(0x14a6800).
-			text := strings.ReplaceAll(fmt.Sprint(r), reflect.TypeFor[N]().PkgPath()+".", "p.")
-			say("panic", address.ReplaceAllString(text, ")(0x)"))
+			// The panic of a match can have the path of the package, and addresses.
+			say("panic", strings.ReplaceAll(withoutAddresses(fmt.Sprint(r)), reflect.TypeFor[N]().PkgPath()+".", "p."))
 		}
 		s = fmt.Sprint(log...)
 	}()
@@ -295,6 +290,8 @@ func (*Test) Fatalf(format string, args ...any) {
 }
 
 var fatalf func(format string, args []any)
+
+var withoutAddresses func(string) string
 
 var uncounted = func(do func()) { do() }
 
@@ -873,10 +870,16 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 )
 
-func init() { fatalf = fail }
+func init() {
+	fatalf = fail
+	// That of what a field points to, as in Er:(*errors.errorString)(0x14a6800).
+	address := regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
+	withoutAddresses = func(s string) string { return address.ReplaceAllString(s, ")(0x)") }
+}
 
 // fail panics with the first line of the message: the reference does not have the values
 // that are in the others. If they are those of a comparison, they must make it false.
