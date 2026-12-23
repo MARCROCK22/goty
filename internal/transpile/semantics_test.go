@@ -253,8 +253,11 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 )
+
+var address = regexp.MustCompile("[)][(]0x[0-9a-f]+[)]")
 
 var log []any
 
@@ -265,8 +268,10 @@ func Run(i, n int) (s string) {
 	steps = 0
 	defer func() {
 		if r := recover(); r != nil {
-			// The panic of a match can have the path of the package.
-			say("panic", strings.ReplaceAll(fmt.Sprint(r), reflect.TypeFor[N]().PkgPath()+".", "p."))
+			// The panic of a match can have the path of the package, and the address of what a
+			// field points to, as in Er:(*errors.errorString)(0x14a6800).
+			text := strings.ReplaceAll(fmt.Sprint(r), reflect.TypeFor[N]().PkgPath()+".", "p.")
+			say("panic", address.ReplaceAllString(text, ")(0x)"))
 		}
 		s = fmt.Sprint(log...)
 	}()
