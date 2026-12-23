@@ -91,19 +91,25 @@ func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, arg
 	}
 
 	index := make([]int, len(params)) // of the argument for each one, plus 1
+	var rest []int                    // the arguments for the last parameter of a variadic function
+	places := argPlaces{check: check, of: call.Fun}
 	for i, arg := range call.Args {
 		name := call.ArgName(i)
 		at := i
 		if name != nil {
 			at = slices.IndexFunc(params, func(p *Var) bool { return p.name == name.Name.Name && p.name != "_" })
+			places.named(i, at, name)
+		} else if !places.unnamed(arg) {
+			ok = false
+			continue
 		}
 		switch {
 		case name == nil && at < len(params):
 			index[at] = i + 1
+		case name == nil && sig.variadic:
+			rest = append(rest, i)
 		case name == nil:
-			if !sig.variadic {
-				errorf(arg, "too many arguments in call to %s", call.Fun)
-			}
+			errorf(arg, "too many arguments in call to %s", call.Fun)
 		case at < 0 && sig.variadic && sig.params.vars[len(params)].name == name.Name.Name:
 			errorf(name, "%s of %s cannot have a name in a call: it can have any number of arguments", name.Name.Name, call.Fun)
 		case at < 0:
@@ -150,10 +156,48 @@ func (check *Checker) nameArgs(call *ast.CallExpr, fn *Func, sig *Signature, arg
 	if ok && missing != nil {
 		errorf(atPos(call.Rparen), "missing %s in call to %s", strings.Join(missing, ", "), call.Fun)
 	}
+	for _, i := range rest {
+		all = append(all, Argument{Index: i})
+		ordered = append(ordered, args[i])
+		if i < len(atargs) {
+			targs = append(targs, atargs[i])
+		}
+	}
 	if ok && check.Arguments != nil {
 		check.Arguments[call] = all
 	}
 	return ordered, targs, ok
+}
+
+// argPlaces looks at the arguments of a call, or the data of a variant, that have no name:
+// they can come after others that have one if those are in the places of their parameters.
+type argPlaces struct {
+	check *Checker
+	of    any // what the call calls
+	moved bool
+	name  *ast.ArgName // the first one that is in another place, or nil if it has no place
+	place int          // where it goes
+}
+
+// named notes that the argument i has a name, whose parameter is the one at place, or -1.
+func (p *argPlaces) named(i, place int, name *ast.ArgName) {
+	if i == place || p.moved {
+		return
+	}
+	p.moved, p.place = true, place
+	if place >= 0 {
+		p.name = name
+	}
+}
+
+// unnamed reports whether arg, which has no name, can be where it is. The first time that it
+// cannot, it reports an error.
+func (p *argPlaces) unnamed(arg ast.Expr) bool {
+	if p.name != nil {
+		p.check.errorf(arg, WrongArgCount, "an argument without a name cannot come after one that is out of its place: %s is the argument %d of %s", p.name.Name.Name, p.place+1, p.of)
+		p.name = nil
+	}
+	return !p.moved
 }
 
 // nameData returns the data that call has for v, a variant of an enum whose fields are
@@ -164,10 +208,18 @@ func (check *Checker) nameData(call *ast.CallExpr, v *Variant, fields []*Var) (d
 	}
 	ok = true
 	data = make([]ast.Expr, len(v.params))
+	places := argPlaces{check: check, of: v}
 	for i, arg := range call.Args {
 		at := i
-		if name := call.ArgName(i); name != nil {
-			if at = slices.Index(v.params, name.Name.Name); at < 0 {
+		if name := call.ArgName(i); name == nil {
+			if !places.unnamed(arg) {
+				ok = false
+				continue
+			}
+		} else {
+			at = slices.Index(v.params, name.Name.Name)
+			places.named(i, at, name)
+			if at < 0 {
 				check.errorf(name, WrongArgCount, "%s has no %s: %s", v, name.Name.Name, check.variantUsage(v))
 				ok = false
 				continue

@@ -369,9 +369,22 @@ func (p *printer) isExpr(x *ast.IsExpr, prec1, depth int) {
 	}
 	p.expr1(x.X, prec, depth+1)
 	p.print(blank)
-	p.setPos(x.Is)
-	p.print("is", blank)
-	p.expr1(keepProduct(x.Pattern), prec+1, depth+1)
+	p.keyword("is", x.Is, x.Pattern.Pos(), func() { p.expr1(keepProduct(x.Pattern), prec+1, depth+1) })
+}
+
+// keyword prints word, an operator that is at pos, and with operand what is after it, at next.
+// The line break between them stays, as in binaryExpr.
+func (p *printer) keyword(word string, pos, next token.Pos, operand func()) {
+	line, nextLine := p.pos.Line, p.lineFor(next)
+	p.setPos(pos)
+	p.print(word)
+	if line != nextLine && line > 0 && nextLine > 0 && p.linebreak(nextLine, 1, indent, true) > 0 {
+		operand()
+		p.print(unindent)
+		return
+	}
+	p.print(blank)
+	operand()
 }
 
 // A productPattern is the pattern ((a * b)), a product of constants: with only one pair of
@@ -417,9 +430,7 @@ func (p *printer) inExpr(x *ast.InExpr, prec1, depth int) {
 	}
 	p.expr1(x.X, prec, depth+1)
 	p.print(blank)
-	p.setPos(x.In)
-	p.print("in", blank)
-	p.expr1(x.Y, prec+1, depth+1)
+	p.keyword("in", x.In, x.Y.Pos(), func() { p.expr1(x.Y, prec+1, depth+1) })
 }
 
 // tupleExpr prints the values of a match expression on several, or the patterns
@@ -524,7 +535,7 @@ func (p *printer) goFor(x *ast.GoForExpr) {
 	}
 	p.setPos(x.Range)
 	p.print(token.RANGE, blank)
-	p.expr(stripParens(x.X))
+	p.expr(stripParensOf(x.X, isTypeOrInstance))
 	if x.Body.Body != nil {
 		p.funcBody(p.distanceFrom(x.Go, from), blank, x.Body.Body)
 		return

@@ -138,7 +138,7 @@ func (l *lowerer) inElements(e *ast.InExpr) code {
 	if t := info.TypeOf(e.X); elem != nil && t != nil && !types.Identical(types.Default(t), elem) && (l.untyped(e.X) == nil || info.Types[e.X].Value == nil) && !info.Types[e.X].IsNil() {
 		x = l.conversion(e.X, x, elem, "cannot name the type of what is in the right operand of this in", "use a loop")
 	}
-	c := slices.Concat(gen(l.stdPackage("slices", e.Pos())+".Contains(", l.offset(e.Pos())), y, gen(", ", l.offset(e.X.Pos())), x)
+	c := slices.Concat(gen(l.stdPackage("slices", e.Pos())+".Contains(", l.offset(e.Pos())), l.outOfHeader(e.Y, y), gen(", ", l.offset(e.X.Pos())), l.outOfHeader(e.X, x))
 	if l.mode == Plain {
 		c = slices.Concat(c, l.inlineComments(e.X.End(), e.In), l.inlineComments(e.In+token.Pos(len("in")), e.Y.Pos()))
 	}

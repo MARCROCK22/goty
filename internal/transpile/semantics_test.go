@@ -396,6 +396,9 @@ type Df struct {
 
 type Db struct { l L = Lb; r int @[required]; w, y int }
 
+// A Pt can be compared.
+type Pt struct{ a, b int }
+
 func (f Df) sum() int {
 	check(f.set&1 != 0 || f.x == 10, f.set&2 != 0 || f.s == "df", f.set&4 != 0 || f.l == 1, f.set&8 != 0 || f.p == nil)
 	return t(f.id, f.v) + 2*f.x + len(f.s) - int(f.l) + f.r
@@ -1190,7 +1193,7 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	if typ, ok := strings.CutPrefix(pattern, "(_ "); ok && g.IntN(2) == 0 { // a type alone
 		pattern = strings.TrimSuffix(typ, ")")
 	}
-	if cond = subject + " is " + pattern; parens {
+	if cond = subject + " is" + g.space() + pattern; parens {
 		cond = "(" + cond + ")"
 	}
 	if subject == "*d" { // Go does not tell when a nil one panics, if there are calls after it
@@ -1200,6 +1203,9 @@ func (g *generator) isExpr(d int, vars bool) (cond string, ints, others []string
 	}
 	return cond, ints, others
 }
+
+// space returns a blank, or the end of a line that goes on in the next one.
+func (g *generator) space() string { return pick[string](g, 7, " ", 1, "\n") }
 
 // holds returns a condition with is, and perhaps others around it, whose variables are
 // where it holds. Something uses them there: f if it is not nil, which writes the rest
@@ -1629,6 +1635,9 @@ func (g *generator) named(d int) string {
 		}
 		var all, named []string
 		set := 0
+		// Those that are in their places can have no name after others that have one.
+		inPlace := g.IntN(3) == 0
+		shuffled := !inPlace
 		for i, arg := range list {
 			arg, optional := strings.CutPrefix(arg, "?")
 			name, value, _ := strings.Cut(arg, " ")
@@ -1644,16 +1653,22 @@ func (g *generator) named(d int) string {
 				}
 				set |= 1 << bit
 			}
-			if i < first {
+			inPlace = inPlace && i == len(all)+len(named)
+			switch {
+			case i < first:
 				all = append(all, value)
-			} else {
+			case inPlace && g.IntN(2) == 0:
+				named = append(named, value)
+			default:
 				named = append(named, name+": "+value)
 			}
 		}
 		if set != 0 {
 			named = append(named, fmt.Sprintf("set: %d", set))
 		}
-		g.Shuffle(len(named), func(i, j int) { named[i], named[j] = named[j], named[i] })
+		if shuffled {
+			g.Shuffle(len(named), func(i, j int) { named[i], named[j] = named[j], named[i] })
+		}
 		return "(" + strings.Join(append(all, named...), []string{", ", ",\n"}[g.IntN(2)]) + []string{")", ",)", ",\n)"}[g.IntN(3)]
 	}
 	return pick[string](g,
@@ -1664,7 +1679,7 @@ func (g *generator) named(d int) string {
 			return fmt.Sprintf("ptr(%d).nm", g.call()) + args("a "+i(), "f "+f(), fmt.Sprintf("?l l(%d, %s)", g.call(), i()))
 		},
 		1, func() string {
-			return fmt.Sprintf("Sh.Re(%s, h: %s).Size()", i(), i())
+			return fmt.Sprintf("Sh.Re(%s%s, %s%s).Size()", pick[string](g, 1, "", 1, "w: "), i(), pick[string](g, 1, "", 1, "h: "), i())
 		},
 		2, func() string {
 			return fmt.Sprintf("Sh.Re(h: %s, w: %s).Size()", i(), i())
@@ -1727,7 +1742,8 @@ func (g *generator) fields(d int) string {
 	g.Shuffle(len(fields), func(i, j int) { fields[i], fields[j] = fields[j], fields[i] })
 	lit := "{" + strings.Join(fields, []string{", ", ",\n"}[g.IntN(2)]) + []string{"}", ",}", ",\n}"}[g.IntN(3)]
 	return pick[string](g,
-		3, func() string { return "(Df" + lit + ").sum()" },
+		2, func() string { return "(Df" + lit + ").sum()" },
+		3, func() string { return "Df" + lit + ".sum()" },
 		1, func() string { return "(&Df" + lit + ").sum()" },
 		1, func() string { return "([]Df{" + lit + "})[0].sum()" },
 		1, func() string { return "(map[int]*Df{1: " + lit + "})[1].sum()" },
@@ -2050,7 +2066,7 @@ func (g *generator) in(d int) string {
 	}
 	x := func() string { return g.int(d - 1) }
 	return pick[string](g,
-		6, func() string { return x() + " in " + slice("int", g.int) },
+		6, func() string { return x() + " in" + g.space() + slice("int", g.int) },
 		1, func() string { return g.text(1) + " in " + slice("string", g.text) },
 		1, func() string {
 			return fmt.Sprintf("l(%d, %s) in []L{L.B, l(%d, %s)}", g.call(), x(), g.call(), x())
@@ -2116,6 +2132,13 @@ func (g *generator) bool(d int) string {
 		3, func() string { return b() + " && " + b() },
 		3, func() string { return b() + " || " + b() },
 		1, func() string { return "!" + b() },
+		2, func() string {
+			return fmt.Sprintf("Pt{%s, %s} == Pt{%s, %s}", g.int(d-1), g.leaf(), g.int(d-1), g.leaf())
+		},
+		1, func() string { return fmt.Sprintf("nd(%d, %s) == &Nd{v: %s}", g.call(), g.leaf(), g.int(d-1)) },
+		1, func() string {
+			return fmt.Sprintf("Pt{%s, %s} in []Pt{{1, %s}, {%s, 2}}", g.int(d-1), g.leaf(), g.leaf(), g.leaf())
+		},
 		2, func() string { return g.int(d-1) + []string{" == ", " < ", " != "}[g.IntN(3)] + g.int(d-1) },
 		1, func() string { return b() + " == " + b() },
 		3, func() string { return g.chain(d, "ok") },

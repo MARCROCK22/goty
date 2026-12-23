@@ -157,9 +157,9 @@ Branch  = "{" Expression [ newline ] "}" .
   multiplies the value of the whole expression by 2, and
   `if c { f } else { g }(x)` calls the function it gives. `goty fmt` leaves
   the parentheses that help to read it.
-- As in an `if` statement, a composite literal such as `Point{}` needs
-  parentheses in the condition: `if p == (Point{}) { a } else { b }`. In the
-  branches it does not.
+- As in an `if` statement, a composite literal in the condition [needs no
+  parentheses](#composite-literals-in-the-header-of-a-statement):
+  `if p == Point{1, 2} { a } else { b }`.
 
 `goty fmt` leaves an if expression on one line if it is on one line, and
 otherwise gives each branch lines of its own. If something in it needs several, such
@@ -300,6 +300,34 @@ those of an `if` statement: a branch on a line of its own can have a breakpoint.
 The variables `tmp1`... appear among the local variables in the debugger. In
 the editor, hover, definitions, references, rename and completion work inside
 the condition and the branches.
+
+## Composite literals in the header of a statement
+
+```go
+if p == Point{1, 2} { ... }
+for _, name := range Names{"a", "b"} { ... }
+for p := Point{}; p != Point{3, 3}; p = p.next() { ... }
+switch Point{x, y} { ... }
+match User{Name: name} { ... }
+```
+
+A composite literal of a type with a name, such as `Point{1, 2}`, `geo.Point{}` or
+`Pair[int, string]{1, "a"}`, needs no parentheses in the header of a statement or an expression. In Go
+it does, because its braces could be those of the block. What comes after them says whose they are:
+
+- They are those of a literal if after the `}` there is another `{`, an operator, `is`, `in`, `??`, `?.`,
+  a `.`, a `[` or a comma, or the `;` that the header has to have there: that of the statement before the
+  condition, `if p := Point{1, 2}; p.X > 0 {`, and the one after the condition of a `for`. None of that can
+  come after a block.
+- Otherwise they are those of the block, as in Go: `if p == q { a }`.
+- In the header of a [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time), whose block can have an
+  operator after it, they are those of a literal only if another `{` comes next. So
+  `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses.
+- In that of a [`match`](#match), braces with arms, `x => y`, are those of the match.
+
+So no code of Go changes its meaning. `goty fmt` leaves the parentheses that a literal has, which are Go too.
+
+The translation adds the parentheses: `if p == (Point{1, 2}) {`.
 
 ## `?`: return the error
 
@@ -1025,7 +1053,8 @@ Body       = "{" Expression "}" | Block .
 - It is an operand, so it can be wherever Go takes a value, and a `?` for the whole goes after the
   `}`. It can also be a statement.
 - The `for` is in the line of the `go`. What is between the `for` and the `{` is as in a loop of
-  Go: a composite literal there needs parentheses.
+  Go. A composite literal there [needs parentheses](#composite-literals-in-the-header-of-a-statement)
+  only if it is not the whole list.
 - In Go, `go for` and `go (8) for` are errors, so no code changes its meaning.
 
 `goty fmt` writes it as the loop that it is, with the limit next to `go`. A body in one line stays
@@ -1542,12 +1571,14 @@ value](#default-values-of-parameters).
 
 ```ebnf
 Arguments = /* those of Go */ | "(" ArgumentList [ "," ] ")" .
-ArgumentList = Expression { "," Expression } { "," NamedArgument } | NamedArgument { "," NamedArgument } .
-NamedArgument = identifier ":" Expression .
+ArgumentList = Argument { "," Argument } .
+Argument = [ identifier ":" ] Expression .
 ```
 
-- The arguments without a name come first, in the order of the parameters. After one with a
-  name, all have one.
+- An argument without a name is for the parameter that is in its place, as in Go. It can come after
+  others that have one if those are in the places of their parameters too, as in
+  `Connect(host: "localhost", 8080)` and `retry(times: 3, () => { ... })`. After one that is out of its place,
+  all have a name.
 - An argument with a name is one value: not `list...`, nor the results of a call that has
   several.
 
@@ -1609,7 +1640,7 @@ A package with names of arguments is type-checked.
 
 | Error | When |
 |---|---|
-| `an argument without a name cannot come after one with a name` | |
+| `an argument without a name cannot come after one that is out of its place: port is the argument 2 of Connect` | `Connect(port: 8080, "localhost")` |
 | `what comes before the : of an argument must be the name of a parameter` | In `f(a.b: 1)`. |
 | `missing the value of the argument` | In `f(a: )`. |
 | `an argument with ... cannot have a name` | |
@@ -2460,9 +2491,9 @@ Name      = identifier | "_" .
   `match *p {`, `match -n {`, `match <-ch {`. In the header of an `if`, `for` or `switch`, a
   match expression does not need parentheses around it, but they make it easier to read, and
   `goty fmt` keeps them: `if (match *p { 0 => true, _ => false }) { ... }`.
-- A composite literal such as `Point{}` or `Pair[int]{}` needs parentheses in the value, as in
-  the header of a `switch` statement, and `goty fmt` keeps them there. (In the header of an `if`
-  or a `switch`, it removes those of `Pair[int]{}`, as gofmt does.)
+- A composite literal such as `Point{}` or `Pair[int]{}` [needs no
+  parentheses](#composite-literals-in-the-header-of-a-statement) in the value, and `goty fmt` keeps those
+  that it has. (In the header of an `if` or a `switch`, it removes those of `Pair[int]{}`, as gofmt does.)
 - `goty fmt` removes the parentheses of the whole value, `match (*p) {`, and those of a whole
   guard, `_ if (n > 2) =>`, as it does with the condition of an `if`.
 - It is an operand, like an if expression. As a statement it can be alone.
@@ -3309,14 +3340,14 @@ IsExpr = Expression "is" ( Variant [ "(" Data { "," Data } [ "," ] ")" ] | List 
   [`??`](#syntax-6) goes before a comparison.
 - `is` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P is int] struct{}`
   is an error, `is is a keyword of goty, so it cannot be a name`.
-- The variant, or the type, begins on the line of `is`.
+- A line can end in `is`, as in `==`: the variant, or the type, is in the next one then.
 - After the `?` of a call, `is` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? is Option.Some(user)`.
 - In the header of an `if`, a `for`, a `switch` or a `match`, a struct after `is` needs no
   parentheses: `if o is Order{Paid: true} && n > 1 {`. Its braces are those of the block only if
   nothing that goes on with the header comes after them, such as another `{`, an operator, or the
-  `;` of `for i := 0; list[i] is Order{Paid: true}; i++ {`. A composite literal that is a value,
-  as in `if o == (Order{}) {`, needs them as in Go.
+  `;` of `for i := 0; list[i] is Order{Paid: true}; i++ {`. It is so for [composite
+  literals](#composite-literals-in-the-header-of-a-statement) too.
 - `goty fmt` removes the parentheses of a whole condition, as in `if (x is Shape.Circle) {`, as
   it does in Go.
 
@@ -3471,7 +3502,7 @@ Besides those of Go for what is in it, and those of the
 
 | Error | When |
 |---|---|
-| `expected variant of an enum or type after is, found ...` | Also if there is a line break after `is`. |
+| `expected variant of an enum or type after is, found ...` | |
 | `x (variable of type int) is not of an enum nor an interface, so it cannot be one of its variants nor have another type` | A pointer to an enum is not one either: `*p is Shape.Circle`. |
 | `x is a slice or an array: after is, it needs a pattern in brackets, as in [x, ...]` | |
 | `x is a struct: after is, it needs a pattern with some of its fields, as in Order{ID: iD}` | |
@@ -3538,7 +3569,7 @@ InExpr = Expression "in" Expression .
   error: the slice is `x in []int{1, 2}`.
 - `in` is a [keyword](#keywords), so it cannot be a constraint either: `type T[P in []int] struct{}`
   is an error, `in is a keyword of goty, so it cannot be a name`.
-- What follows begins on the line of `in`.
+- A line can end in `in`, as in `==`.
 - After the `?` of a call, `in` is the operator, and not the [context](#syntax-1) of the `?`:
   `find(id)? in users`, `find(id)? in (users)`.
 
@@ -3599,7 +3630,7 @@ Besides those of Go for what is in it:
 
 | Error | When |
 |---|---|
-| `expected map, slice or array after in, found ...` | Also if there is a line break after `in`. |
+| `expected map, slice or array after in, found ...` | |
 | `a list after in is not Go: write a slice, as in x in []int{1, 2}` | `x in [1, 2]`, or `x in []`. |
 | `expected range clause (to loop over values, use for i, x := range)` | `for i, x in xs {`, as in other languages. |
 | `undefined: x (to loop over values, use for _, x := range)` | `for x in xs {`, where no `x` is declared. If there is one, it is a condition. |

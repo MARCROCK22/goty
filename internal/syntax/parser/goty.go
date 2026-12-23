@@ -332,6 +332,9 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 
 	e := &ast.IsExpr{X: x, Is: p.pos}
 	p.next()
+	p.joinLine(func(l *lookahead) bool {
+		return l.tok == token.LBRACK || beginsString(l.tok, l.lit) || l.tok.IsLiteral() && l.lit != "match" || l.tok == token.LPAREN || l.tok == token.SUB || l.typeAfterIs()
+	})
 	p.isBadName()
 	isStruct, noBlock := false, false
 	if p.exprLev < 0 {
@@ -365,6 +368,55 @@ func (p *parser) parseIs(x ast.Expr) *ast.IsExpr {
 		e.Pattern = p.parseBinaryExpr(nil, isPrec+1)
 	}
 	return e
+}
+
+// joinLine goes to the next line if the current token is the line break after "is" or "in", and
+// begins, which is for the token after it, says that the right operand is there: a line can
+// end in one of them, as in "==". One that assigns, or that is an arm of a match expression, is
+// not the operand, but what comes after something that somebody is writing.
+func (p *parser) joinLine(begins func(*lookahead) bool) {
+	if p.tok != token.SEMICOLON || p.lit != "\n" {
+		return
+	}
+	if l := p.look(); l.tok != token.EOF {
+		level := l.s.ValueLevel()
+		l.next()
+		line := *l
+		if name := l.tok == token.IDENT && l.lit != "match" && scanner.IsKeyword(l.lit); !name && begins(l) && !line.isStmt(level, !p.inPattern()) {
+			p.next()
+			p.newLine = false
+		}
+	}
+}
+
+// isStmt reports whether the line that begins at the current token is an assignment or, if arm is
+// true, an arm of a match expression. It is not true for the condition of one, whose arrow comes
+// after it. An arrow after a comma can be that of a lambda, the next argument. level is that of
+// the values of strings before the line.
+func (l *lookahead) isStmt(level int, arm bool) bool {
+	for depth := 0; l.tok != token.EOF; l.next() {
+		if l.s.ValueLevel() != level { // in a value of a string
+			continue
+		}
+		switch l.tok {
+		case token.LPAREN, token.LBRACK:
+			depth++
+		case token.RPAREN, token.RBRACK:
+			depth--
+		}
+		if depth > 0 {
+			continue
+		}
+		switch {
+		case depth < 0 || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
+			return false
+		case l.tok == token.COMMA:
+			arm = false
+		case l.tok == token.ASSIGN || l.tok == token.DEFINE || token.ADD_ASSIGN <= l.tok && l.tok <= token.AND_NOT_ASSIGN || l.tok == token.INC || l.tok == token.DEC || arm && (l.isArrow() || l.tok == token.IF):
+			return true
+		}
+	}
+	return false
 }
 
 // typeAfterIs reports whether a type that is not only a name begins at the current token,
@@ -407,6 +459,9 @@ func (p *parser) parseIn(x ast.Expr) *ast.InExpr {
 
 	e := &ast.InExpr{X: x, In: p.pos}
 	p.next()
+	p.joinLine(func(l *lookahead) bool {
+		return l.tok.IsLiteral() || l.tok == token.LPAREN || startsOperand[l.tok] || startsSubject[l.tok] || beginsString(l.tok, l.lit)
+	})
 	if !p.isKeyword("match") {
 		p.isBadName()
 	}
@@ -633,7 +688,9 @@ func (p *parser) parseGoFor() ast.Expr {
 	x.For = p.expect(token.FOR)
 
 	p.exprLev = -1 // the brace after the range is not that of a composite literal
+	leave := p.enter(goForHeader)
 	isRange := p.parseRange(x)
+	leave()
 	if !isRange {
 		x.X = &ast.BadExpr{From: p.pos, To: p.pos}
 	}
@@ -808,11 +865,13 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 
 	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
 	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
+	leave := p.enter(matchHeader)
 	if p.tok == token.LPAREN && p.look().tuple() {
 		x.X = p.parseTuple()
 	} else {
 		x.X = p.parseRhs()
 	}
+	leave()
 	if p.tok != token.LBRACE {
 		if paren, ok := x.X.(*ast.ParenExpr); ok && paren.Lparen == x.Match+token.Pos(len("match")) {
 			p.badName(x.Match, "match") // a call, as in Go
@@ -1295,6 +1354,70 @@ func (l *lookahead) structInHeader(beforeSemi bool) (is, noBlock bool) {
 	return l.tok == token.LBRACE || l.tok == token.COMMA || l.tok.Precedence() > token.LowestPrec, false
 }
 
+// A header is what there is between the keyword of a statement, or of an expression, and its
+// braces.
+type header int
+
+const (
+	stmtHeader  header = iota
+	matchHeader        // of a match expression: arms are in the braces
+	goForHeader        // of a loop for all the elements at the same time: operators can follow the braces
+)
+
+// enter tells the parser in which header it is. The function that it returns is for the end of
+// the header.
+func (p *parser) enter(h header) (leave func()) {
+	header, beforeSemi := p.header, p.beforeSemi
+	p.header, p.beforeSemi = h, false
+	return func() { p.header, p.beforeSemi = header, beforeSemi }
+}
+
+// literalInHeader reports whether the current token, a "{" after typ in the header of a
+// statement, begins a composite literal instead of the block: after its "}" there is something
+// that cannot follow a block, as in structInHeader. noBlock is as there too, for a name with a
+// capital letter: if ok{x} is more likely to be a block.
+func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
+	if p.exprLev >= 0 {
+		return false, false
+	}
+	name := ast.Unparen(typ)
+	switch x := name.(type) {
+	case *ast.IndexExpr:
+		name = x.X
+	case *ast.IndexListExpr:
+		name = x.X
+	}
+	if sel, ok := name.(*ast.SelectorExpr); ok {
+		name = sel.Sel
+	}
+	id, ok := name.(*ast.Ident)
+	if !ok || ast.Unparen(typ) != typ {
+		return false, false
+	}
+
+	l := p.look()
+	inside := *l
+	if !l.groupUntil(func() bool { return l.tok == token.SEMICOLON || p.header == matchHeader && l.isArrow() }) {
+		return false, false
+	}
+	switch {
+	case l.tok == token.LBRACE:
+		return true, false
+	case p.header == goForHeader:
+		return false, false
+	case l.tok == token.SEMICOLON && l.lit == ";":
+		return p.beforeSemi, false
+	case l.tok == token.SEMICOLON || l.tok == token.RBRACE || l.tok == token.EOF:
+		noBlock = id.IsExported() && inside.unusedName(l.pos)
+		return noBlock, noBlock
+	case l.tok == token.IDENT:
+		return l.lit == "is" || l.lit == "in", false
+	case l.tok == token.ILLEGAL:
+		return strings.HasPrefix(l.lit, "?"), false
+	}
+	return l.tok == token.COMMA || l.tok == token.PERIOD || l.tok == token.LBRACK || l.tok.Precedence() > token.LowestPrec, false
+}
+
 // unusedName reports whether the current token, a "{" that ends before end, is right after
 // what is before it, as goty fmt does not write a block, and begins with what would be an error
 // in one: only a name, or a label that no statement has.
@@ -1515,6 +1638,7 @@ func (p *parser) look() *lookahead {
 func (l *lookahead) next() {
 	// Scanning ahead adds errors that the parser will get again.
 	defer func(errors scanner.ErrorList) { l.p.errors = errors }(l.p.errors)
+	joins := l.tok == token.IDENT && (l.lit == "is" || l.lit == "in") // see joinLine
 	for !l.valueEnd {
 		level := l.s.ValueLevel()
 		if l.pos, l.tok, l.lit = l.s.Scan(); l.p.valueLev > 0 && level == l.p.valueLev && goesOnWithString(l.tok, l.lit) {
@@ -1523,7 +1647,7 @@ func (l *lookahead) next() {
 		if l.tok == token.ILLEGAL && scanner.IsKeyword(l.lit) {
 			l.tok = token.IDENT
 		}
-		if l.tok != token.COMMENT {
+		if l.tok != token.COMMENT && !(joins && l.tok == token.SEMICOLON && l.lit == "\n") {
 			return
 		}
 	}
@@ -1539,12 +1663,13 @@ func (l *lookahead) group() bool { return l.groupUntil(func() bool { return fals
 // closes its match expression, or a block in it, does not close them.
 func (l *lookahead) patterns() bool { return l.groupUntil(l.isArrow) }
 
-// groupUntil is group, but there is none if the group has, not in another one, a token for
-// which isEnd returns true.
+// groupUntil is group, but there is none if the group has, not in another one nor in a value of
+// a string, a token for which isEnd returns true.
 func (l *lookahead) groupUntil(isEnd func() bool) bool {
 	closing := make([]token.Token, 0, 16)
+	level := l.s.ValueLevel()
 	for l.tok != token.EOF {
-		if len(closing) == 1 && isEnd() {
+		if len(closing) == 1 && l.s.ValueLevel() == level && isEnd() {
 			return false
 		}
 		switch l.tok {
@@ -2545,8 +2670,7 @@ func (p *parser) parseArgName(list []ast.Expr, names []*ast.ArgName) []*ast.ArgN
 	i := len(list) - 1
 	if p.tok != token.COLON {
 		if names != nil {
-			p.error(list[i].Pos(), "an argument without a name cannot come after one with a name")
-			names = append(names, nil)
+			names = append(names, nil) // the type checker sees whether the others are in their places
 		}
 		return names
 	}

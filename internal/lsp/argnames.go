@@ -488,7 +488,9 @@ type argPlace struct {
 	operand  *functionName   // the name before the dot and the one of the function, or nil
 	at       textRange       // what a completion replaces
 	prefix   string          // what there is in at
-	first    int             // how many arguments without a name there are before
+	before   []string        // the names of the arguments before it, "" for those without one
+	after    bool            // there is one without a name after it
+	unnamed  map[int]bool    // the places of those without a name, which are those of their parameters
 	used     map[string]bool // the other names in the call
 	colon    bool            // the name is there already
 
@@ -522,7 +524,7 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 	if start < open || !startsArgument(src.Src[open:start]) {
 		return nil
 	}
-	place := &argPlace{prefix: string(src.Src[start:end]), used: make(map[string]bool)}
+	place := &argPlace{prefix: string(src.Src[start:end]), used: make(map[string]bool), unnamed: make(map[int]bool)}
 	for i, arg := range call.Args {
 		name := call.ArgName(i)
 		from := arg.Pos()
@@ -534,10 +536,14 @@ func (p *proxy) argPlace(m message, all map[string]*translation) *argPlace {
 			place.colon = name != nil
 		case name != nil:
 			place.used[name.Name.Name] = true
+			if off < start {
+				place.before = append(place.before, name.Name.Name)
+			}
 		case off < start:
-			place.first++
+			place.before = append(place.before, "")
+			place.unnamed[i] = true
 		case arg.Pos() < arg.End():
-			return nil // one without a name cannot come after
+			place.unnamed[i], place.after = true, true
 		}
 	}
 	enc := p.encoding()
@@ -619,13 +625,14 @@ func (p *proxy) argNames(place *argPlace, all map[string]*translation, enc encod
 	}
 	names := decl.params()
 	values := decl.defaults(all, enc)
+	places := place.places(len(names), func(i int) string { return names[i].Name })
 	var items []any
 	i := -1
 	for _, f := range decl.fields() {
 		for range max(len(f.Names), 1) {
 			i++
 			name := names[i].Name
-			if _, variadic := f.Type.(*goast.Ellipsis); variadic || i < place.first || name == "_" || !place.takes(name) {
+			if _, variadic := f.Type.(*goast.Ellipsis); variadic || !places[i] || name == "_" || !place.takes(name) {
 				continue
 			}
 			typ := string(decl.text.text[decl.file.Offset(f.Type.Pos()):decl.file.Offset(f.Type.End())])
@@ -643,13 +650,29 @@ func (p *proxy) argNames(place *argPlace, all map[string]*translation, enc encod
 
 // dataNames returns the completions for the names of the data of a variant.
 func (place *argPlace) dataNames() []any {
+	places := place.places(len(place.data), func(i int) string { return place.data[i].name })
 	var items []any
 	for i, d := range place.data {
-		if i >= place.first && place.takes(d.name) {
+		if places[i] && place.takes(d.name) {
 			items = append(items, place.item(i, d.name, d.typ))
 		}
 	}
 	return items
+}
+
+// places reports which ones of the n parameters, whose names name returns, can be the one of
+// the argument, by what the other arguments are. One without a name can come after others that
+// have one only if these are in the places of their parameters.
+func (place *argPlace) places(n int, name func(i int) string) []bool {
+	inOrder := true
+	for i, before := range place.before {
+		inOrder = inOrder && (before == "" || i < n && before == name(i))
+	}
+	can := make([]bool, n)
+	for i := range can {
+		can[i] = !place.unnamed[i] && (!place.after || inOrder && i == len(place.before))
+	}
+	return can
 }
 
 // takes reports whether a name can go in the place: no other argument has it, and
@@ -677,7 +700,7 @@ func (place *argPlace) item(i int, name, detail string) any {
 	}
 	order := lastItems // after what can be the value of the next one
 	if len(place.used) > 0 {
-		order = firstItems // nothing else can go there
+		order = firstItems // it is likely to have a name too, if it does not have to
 	}
 	return map[string]any{
 		"label": name + ":", "kind": 5, "detail": detail, "filterText": name,

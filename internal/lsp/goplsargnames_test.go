@@ -167,7 +167,11 @@ func Other(host string, timeout int) error { return nil }
 		{"Connect(\"a\" |)", "", ""},
 		{"Connect(\"a\", 1 + |)", "", ""},
 		{"Connect(p.|)", "", ""},
-		{"Connect(|, 80)", "", ""},
+		{"Connect(|, 80)", "host:", "Connect(host: , 80)"},
+		{"Connect(host: \"a\", |, 5)", "port:", "Connect(host: \"a\", port: , 5)"},
+		{"Connect(host: \"a\", 80, |)", "timeout:", "Connect(host: \"a\", 80, timeout: )"},
+		{"Connect(port: 2, |, 5)", "", ""},
+		{"Shape.Rect(|, 2)", "width:", "Shape.Rect(width: , 2)"},
 		{"Move(|)", "x: y:", "Move(x: )"},
 		{"plain(1, |)", "second:", "plain(1, second: )"},
 		{"p.Open(wait: true, |)", "size:", "p.Open(wait: true, size: )"},
@@ -191,7 +195,11 @@ func Other(host string, timeout int) error { return nil }
 			}
 		}
 		if i := len(labels) - len(names); len(names) > 0 && i > 0 {
-			if first := strings.Contains(test.code, ": 1,") || strings.Contains(test.code, ": true,"); first && labels[0] != names[0] || !first && labels[i] != names[0] {
+			at := i
+			if before, _, _ := strings.Cut(test.code, "|"); strings.Contains(before, ": ") { // it is likely to have one too
+				at = 0
+			}
+			if labels[at] != names[0] {
 				t.Errorf("order at %s: %q", test.code, labels)
 			}
 		}
@@ -217,6 +225,8 @@ func Other(host string, timeout int) error { return nil }
 		{"Connect(port: |, host: \"b\")", connect + "port int = 80"},
 		{"Connect(port: 3, host: |)", connect + "host string"},
 		{"p.Open(wait: |, size: 1)", "Open(size int, wait bool) int: wait bool"},
+		{"Move(x: |, 1)", "Move(x int, y int, names ...string) int: x int"},
+		{"Move(x: 1, y: 2, |)", "Move(x int, y int, names ...string) int: names ...string"},
 		{"Move(y: |, x: 1)", "Move(x int, y int, names ...string) int: y int"},
 	} {
 		const line = "_ = Connect(\"a\", timeout: 3)"

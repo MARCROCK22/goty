@@ -1,0 +1,67 @@
+// Package header has what is in the headers of statements and expressions with types, and
+// lines that end in is or in.
+package header
+
+enum Shape { Circle(r int), Square(side int), None }
+
+type Point struct {
+	X int
+	Y int = 7
+}
+
+type List []int
+
+func (p Point) sum() int { return p.X + p.Y }
+
+func matches(p Point, l List) int {
+	n := match Point{1, 2} {
+		Point{X: 1, Y: y} => y,
+		_ => 0,
+	}
+	m := match Point{1, 2}.sum() { 3 => n, _ => 2 }
+	match List{1, 2} {
+		[a, ...] => { n += a }
+		_ => {}
+	}
+	return if p == Point{X: 1} { m } else if p in []Point{p} && Point{X: 2} in []Point{p} { 3 } else { n }
+}
+
+func loops(p Point) []int {
+	all := go for _, x := range List{1, 2} { x * p.X }
+	return go for i, x := range all { i + x }[1:]
+}
+
+func values(p Point, v any) {
+	if v == Point{X: match p.X { 1 => 2, _ => 3 }} {
+		p.sum()
+	}
+	if Point{1, 2} is Point{X: 1, Y: y} && y > 1 {
+		p.sum()
+	}
+	for q := Point{X: 1}; q != Point{X: 3}; q.X++ {
+		p.sum()
+	}
+}
+
+func lines(v any, s Shape, m map[string]int) bool {
+	if v is
+		int {
+		return true
+	}
+	if s is // the shape
+		Shape.Circle(r) && r in
+		// the list
+		[]int{1, 2} {
+		return false
+	}
+	ok := "a" in
+		m && v is
+		*Point
+	return ok || s is
+
+		Shape.None
+}
+
+func withText(p Point) {
+	if p == Point{X: len($"a{p.X}b"), Y: 1} { p.sum() }
+}
