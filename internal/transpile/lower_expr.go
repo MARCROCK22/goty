@@ -873,7 +873,8 @@ func (l *lowerer) inHeader(e ast.Expr, c code) code {
 		case *ast.InExpr: // its code has its own parentheses
 			return false
 		case *ast.TryExpr:
-			return n.Chain != nil && l.mode == Editor // with an error, its code can be n.X: see unguarded
+			// With an error, its code can be n.X: see unguarded and notTry.
+			return n.Chain != nil && l.mode == Editor || l.notTries[n]
 		case *ast.CallExpr:
 			ast.Inspect(n.Fun, visit)
 			return false
