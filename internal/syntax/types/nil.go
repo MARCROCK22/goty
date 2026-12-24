@@ -111,8 +111,12 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 			return // the error is that of its branches
 		}
 		if typ == nil {
+			advice := ""
+			if check.canReturn() {
+				advice = check.adviceFor(&y)
+			}
 			err := check.newError(MismatchedTypes)
-			err.addf(e, "the sides of ?? have different types: %s and %s%s", x.typ(), check.kindOfBranch(&y), adviceFor(&y))
+			err.addf(e, "the sides of ?? have different types: %s and %s%s", x.typ(), check.kindOfBranch(&y), advice)
 			err.report()
 			check.skipOpenExpr(&y)
 			x.invalidate()

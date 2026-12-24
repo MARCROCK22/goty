@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -518,6 +519,62 @@ func ignores(ids []int) error {
 	}
 	_ = StoreErrorNotFound{Id: id, Kind: "id"}
 	return errors.New("no id")
+}
+
+// Neither is what a constant is made of, a variable here, without a use.
+func ignoresSize() error {
+	var sizes [3]int
+	_ = StoreErrorNotFound{Kind: "size", Id: len(sizes)}
+	return errors.New("no size")
+}
+
+// The parameter of a lambda can have the name of a variable of the same block, which can be in the
+// variant.
+func same(err error, m map[int]int) (int, error) {
+	n, ok := m[1]
+	if !ok {
+		var err error = StoreErrorBad{Text: "m", Err: err}
+		return 0, fmt.Errorf("same: %w", err)
+	}
+	switch err := err; {
+	default:
+		if err == nil {
+			return n, nil
+		}
+		{
+			if n > 1 {
+				{
+					var err error = StoreErrorBad{Text: "s", Err: err}
+					return 0, fmt.Errorf("same: %w", err)
+				}
+			}
+		}
+		if e := (*os.PathError)(nil); errors.As(err, &e) {
+			{
+				var e error = StoreErrorBad{Text: e.Path, Err: e}
+				return 0, fmt.Errorf("same: %w", e)
+			}
+		}
+		var e error = StoreErrorClosed{}
+		return 0, fmt.Errorf("same: %w", e)
+	}
+}
+
+// The statement of a block that has no other needs no braces.
+func wrapped(n int) error {
+	if n > 1 {
+		var err error = StoreErrorClosed{}
+		return wrap(err)
+	}
+	if n > 0 {
+		var err error = StoreErrorClosed{}
+		return fmt.Errorf("wrapped: %w", err)
+	}
+	n++
+	{
+		var err error = StoreErrorClosed{}
+		return wrap(err)
+	}
 }
 
 // A Field is a field that can be absent: Set says whether it is there.

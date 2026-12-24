@@ -117,6 +117,8 @@ type lowerer struct {
 	bare         map[ast.Expr]bool        // those that get their type from where they are
 	inParens     map[ast.Expr]bool        // the literals in the header of a statement without parentheses, which Go needs, or their addresses
 	hiding       []string                 // the names of the variables that the statement being written declares
+	alone        ast.Expr                 // the only statement of its block, if it is an expression
+	first        ast.Expr                 // what begins the last block that begins with an expression, without parentheses
 	imports      []addedImport
 	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages     map[*types.PkgName]bool // those that the package uses; nil if it is not known yet

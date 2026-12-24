@@ -695,6 +695,7 @@ func (l *lowerer) branch(b *ast.Branch, to sink) {
 		l.gen("{", b.Lbrace)
 	}
 	l.copy(b.Lbrace, b.X.Pos())
+	l.first = ast.Unparen(b.X)
 	l.store(b.X, to)
 	l.copy(b.X.End(), b.End())
 	if !b.Rbrace.IsValid() {

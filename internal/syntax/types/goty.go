@@ -42,12 +42,15 @@ type openExpr struct {
 	values  []*operand // of the branches, or the data of the variant
 	typ     Type       // the type the values decide, or nil; the final one when done
 	done    bool       // the expression has its final type
+
+	canReturn bool // the function around can return an error
 }
 
 // addOpenExpr makes x the value of the expression of info. If that has no type
 // yet, x gets an invalid type, which other parts of the checker do not complain
 // of.
 func (check *Checker) addOpenExpr(x *operand, info *openExpr) {
+	info.canReturn = check.canReturn()
 	x.expr = info.expr
 	x.mode_ = value
 	x.val = nil
@@ -412,7 +415,11 @@ func (check *Checker) mismatchedBranches(info *openExpr) {
 		what = "the arms of the match expression"
 	}
 	err := check.newError(MismatchedTypes)
-	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), adviceFor(first, other))
+	advice := ""
+	if info.canReturn {
+		advice = check.adviceFor(first, other)
+	}
+	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), advice)
 	err.report()
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil {
@@ -594,7 +601,7 @@ func (check *Checker) canReturnError(at positioner, what string) {
 		if !r.quiet {
 			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
 		}
-	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
+	} else if !returnsError(check.sig) {
 		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
 	}
 }

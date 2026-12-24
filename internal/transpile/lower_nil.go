@@ -552,6 +552,7 @@ func (l *lowerer) right(from token.Pos, e ast.Expr, to sink) {
 		return
 	}
 	l.comments(from, e.Pos())
+	l.first = ast.Unparen(e)
 	l.store(e, to)
 }
 

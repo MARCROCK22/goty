@@ -107,8 +107,8 @@ func load(path string) (*Config, error) {
   statement, which drops them: `f.Write(data)?`.
 - After a value of type `error`, or of an enum of errors, too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has
   no value, so it is a statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
-  errors](#enums-of-errors) it always returns, so there it can be where a value goes. A pointer such as a `*MyError` is
-  not enough: return it.
+  errors](#enums-of-errors) it always returns, so there it can be where a value goes. Neither a pointer such as a
+  `*MyError` nor a call whose result has the type of the enum is enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of
   the expression: write `(open(path)? "opening").Name()`.
 - The context says what was being done: no "failed to" nor "error", and no colon or `%w`, which goty adds.

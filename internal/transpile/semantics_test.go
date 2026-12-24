@@ -1590,6 +1590,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		case f != nil && !block && !valued:
 			b.WriteString(f(d - 1))
 			valued = true
+		case f != nil && !block && guarded && len(vars) > 0 && g.try && g.IntN(8) == 0:
+			// The parameter of the context has the name of a variable of the pattern.
+			v := vars[g.IntN(len(vars))]
+			fmt.Fprintf(&b, `Ee.Mi("a", len(fmt.Sprint(%s)))? %s => fmt.Errorf("%d: %%w", %s)`, v, v, g.call(), v)
 		case f != nil && !block:
 			code, _ := g.orRaise(d-1, f, 14)
 			b.WriteString(code)

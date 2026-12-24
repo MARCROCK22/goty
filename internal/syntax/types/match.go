@@ -1708,6 +1708,10 @@ func (check *Checker) armReturn(s *ast.ReturnStmt) {
 	check.singleValue(v)
 	b.failed = b.failed || !v.isValid()
 	b.values = append(b.values, v)
+	if check.returned == nil {
+		check.returned = make(map[ast.Expr]bool)
+	}
+	check.returned[v.expr] = true
 	b.open = append(b.open, check.openExprList[first:]...)
 	check.openExprList = check.openExprList[:first]
 }

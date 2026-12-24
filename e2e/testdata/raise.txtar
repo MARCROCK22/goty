@@ -44,6 +44,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 
 	"example.com/m/store"
@@ -99,6 +100,19 @@ func first(ids []int) (err error) {
 	store.Error.NotFound("id", ids[0])? _ => errors.New("no id")
 }
 
+// status leaves out the only use of a package.
+func status() error {
+	store.Error.NotFound("status", http.StatusNotFound)? _ => errors.New("no status")
+}
+
+// same has several variables with the same name, each with the one before.
+func same(err error) (int, error) {
+	return match err {
+		nil         => 0,
+		(err error) => store.Error.Read("same", err)? err => fmt.Errorf("again: %w", err),
+	}, nil
+}
+
 func check(errs ...store.Error) error {
 	for _, e := range errs {
 		e? "checking"
@@ -137,6 +151,9 @@ func main() {
 	}
 	fmt.Println(first([]int{1}))
 	fmt.Println(first(nil))
+	fmt.Println(status())
+	fmt.Println(same(nil))
+	fmt.Println(same(strconv.ErrSyntax))
 	fmt.Println(check(nil, nil), check(nil, store.Error.Closed))
 	fmt.Println(all([]string{"1", "2"}))
 	fmt.Println(all([]string{"1", "y", "z"}))
@@ -162,6 +179,9 @@ no size: 0 size 2 does not exist
 0 page 10 does not exist
 no id
 panic: runtime error: index out of range [0] with length 0
+no status
+0 <nil>
+0 again: "same": invalid syntax
 <nil> checking: the store is closed
 [1 2] <nil>
 [] "y": value out of range

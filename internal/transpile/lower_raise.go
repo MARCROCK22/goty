@@ -34,6 +34,7 @@ func (l *lowerer) raises(e ast.Expr) bool {
 // alone says that nothing else is in the block of the statement, which can declare a variable then.
 func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
 	x := l.errorOf(e)
+	first := l.first == e // before the code for x changes it
 	before := len(*l.out)
 	c := l.expr(x)
 	start, end := "{ ", " }"
@@ -44,8 +45,16 @@ func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
 		l.returnVariant(e, c)
 		return
 	}
-	// The context comes after the error, and a function takes it as an error.
+	// The context comes after the error, and a function takes it as an error. The variable has the
+	// name that a lambda gives it, also if the data has another one with it. In a block of its own,
+	// it is not one of the same block.
 	err := l.errorName()
+	if name := l.wrapperParam(e); name != "" && name != err {
+		err = name
+		if !first {
+			start, end = "{ ", " }"
+		}
+	}
 	reads := false
 	statement := l.capture(func() { reads = l.returnVariable(e, err) })
 	switch {
@@ -64,8 +73,22 @@ func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
 	l.gen(end, e.End())
 }
 
+// wrapperParam returns the name of the parameter of the lambda that is the context of e, if
+// inlineWrapper can write it and it uses the parameter, or "".
+func (l *lowerer) wrapperParam(e *ast.TryExpr) string {
+	x, _ := ast.Unparen(e.Context).(*ast.LambdaExpr)
+	if x == nil || l.mode == Editor || !l.canInline(x) {
+		return ""
+	}
+	param := x.Params.List[0].Names[0]
+	if head, end := l.errorReturn(e); !l.usesObject(x.X, l.types.Info.Defs[param]) || hasWord(head+end, param.Name) {
+		return ""
+	}
+	return param.Name
+}
+
 // canSkip reports whether the program does the same, and compiles, without x, a variant whose value
-// nothing uses: it has no data but constants, and is of an enum of this package.
+// nothing uses: it has no data but constants, and names no variable and nothing of another package.
 func (l *lowerer) canSkip(x ast.Expr) bool {
 	x = ast.Unparen(x)
 	if call, ok := x.(*ast.CallExpr); ok {
@@ -74,14 +97,21 @@ func (l *lowerer) canSkip(x ast.Expr) bool {
 				return false
 			}
 		}
-		x = call.Fun
 	}
-	sel, _ := x.(*ast.SelectorExpr)
-	if sel == nil {
-		return false
-	}
-	id, _ := sel.X.(*ast.Ident)
-	return id != nil && l.types.Info.Uses[id] != nil && l.types.Info.Uses[id].Pkg() == l.types.Pkg
+	can := true
+	ast.Inspect(x, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			switch obj := l.types.Info.Uses[id].(type) {
+			case nil: // the name of the variant, or of its data
+			case *types.PkgName, *types.Var:
+				can = false
+			default:
+				can = can && (obj.Pkg() == nil || obj.Pkg() == l.types.Pkg)
+			}
+		}
+		return can
+	})
+	return can
 }
 
 // ordersContext reports whether something in e, a string that is the context of a "?", has a place

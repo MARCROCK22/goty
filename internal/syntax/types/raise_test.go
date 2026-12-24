@@ -176,7 +176,13 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() error { _ = m["a"] ?? StoreError.Closed; return nil }`, `1:22: the sides of ?? have different types: int and StoreError (to return the error, write StoreError.Closed?)`},
 		{`func _() error { _ = if c { 1 } else { Alias.NotFound("a", 1) }; return nil }`, `1:22: the branches of the if expression have different types: untyped int and Alias (to return the error, write Alias.NotFound("a", 1)?)`},
 		{`func _() error { _ = match i { 1 => StoreError.Closed, _ => i }; return nil }`, `1:22: the arms of the match expression have different types: StoreError and int (to return the error, write StoreError.Closed?)`},
+		{`func _() error { _ = match i { 1 => 1, _ => { return StoreError.Closed } }; return nil }`, `1:22: the arms of the match expression have different types: untyped int and StoreError (to return the error, write StoreError.Closed? without the return)`},
 		{`func _() error { _ = m["a"] ?? se; return nil }`, `1:22: the sides of ?? have different types: int and StoreError`},
+		{`func _() error { _ = m["a"] ?? made{}.Closed(); return nil }; type made struct{}; func (made) Closed() StoreError { return nil }`, `1:22: the sides of ?? have different types: int and StoreError`},
+		{`func _() error { _ = if c { 1 } else { made.Closed }; return nil }; var made struct{ Closed StoreError }`, `1:22: the branches of the if expression have different types: untyped int and StoreError`},
+		{`func _() int { return m["a"] ?? StoreError.Closed }`, `1:23: the sides of ?? have different types: int and StoreError`},
+		{`func _() { _ = if c { 1 } else { StoreError.Closed } }`, `1:16: the branches of the if expression have different types: untyped int and StoreError`},
+		{`var _ = m["a"] ?? StoreError.Closed`, `1:9: the sides of ?? have different types: int and StoreError`},
 
 		// What can be nil has no value either, and the others would need one.
 		{`func _() error { _ = m["a"] ?? se?; return nil }`, `1:32: se? (no value) used as value`},

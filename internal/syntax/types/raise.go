@@ -148,19 +148,53 @@ func (check *Checker) recordNoValues() {
 	}
 }
 
-// adviceFor returns what a message about v, a value of another type than the others of its
-// expression, adds if it is a variant of an enum of errors: most likely, it lacks the "?".
-func adviceFor(values ...*operand) string {
+// adviceFor returns what a message about values, some of which have another type than the others of
+// their expression, adds if one of them is a variant of an enum of errors: most likely, it lacks
+// the "?".
+func (check *Checker) adviceFor(values ...*operand) string {
 	for _, v := range values {
 		e := ast.Unparen(v.expr)
-		call, _ := e.(*ast.CallExpr)
-		if call != nil {
+		if call, ok := e.(*ast.CallExpr); ok {
 			e = call.Fun
 		}
 		// The scope can be another one by now, so variantOf is not for this.
-		if sel, ok := e.(*ast.SelectorExpr); ok && IsErrorEnum(v.typ()) && EnumOf(v.typ()).Variant(sel.Sel.Name) != nil {
-			return fmt.Sprintf(" (to return the error, write %s?)", ExprString(ast.Unparen(v.expr)))
+		sel, _ := e.(*ast.SelectorExpr)
+		if sel == nil || !IsErrorEnum(v.typ()) || EnumOf(v.typ()).Variant(sel.Sel.Name) == nil || !check.namesType(sel.X) {
+			continue
 		}
+		without := ""
+		if check.returned[v.expr] {
+			without = " without the return"
+		}
+		return fmt.Sprintf(" (to return the error, write %s?%s)", ExprString(ast.Unparen(v.expr)), without)
 	}
 	return ""
+}
+
+// canReturn reports whether the function around can return an error: see canReturnError.
+func (check *Checker) canReturn() bool {
+	return check.sig != nil && (check.eachOf() != nil || returnsError(check.sig))
+}
+
+// returnsError reports whether the last result of sig is an error.
+func returnsError(sig *Signature) bool {
+	n := sig.results.Len()
+	return n > 0 && isError(sig.results.vars[n-1].typ)
+}
+
+// namesType reports whether e, which was type-checked, is the name of a type, with its type
+// arguments or without them.
+func (check *Checker) namesType(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.IndexExpr:
+		return check.namesType(x.X)
+	case *ast.IndexListExpr:
+		return check.namesType(x.X)
+	case *ast.SelectorExpr:
+		return check.namesType(x.Sel)
+	case *ast.Ident:
+		_, ok := check.Uses[x].(*TypeName)
+		return ok
+	}
+	return false
 }

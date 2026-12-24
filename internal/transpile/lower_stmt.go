@@ -36,6 +36,9 @@ func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 			return
 		}
 		l.keepLocals(s)
+		if x, ok := s.(*ast.ExprStmt); ok && len(list) == 1 {
+			l.alone = x.X
+		}
 		l.stmt(s)
 		from = s.End()
 	}

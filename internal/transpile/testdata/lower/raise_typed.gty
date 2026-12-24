@@ -3,6 +3,7 @@ package p
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -200,4 +201,34 @@ func ignores(ids []int) error {
 		StoreError.NotFound("id", 1)? _ => errors.New("no id")
 	}
 	StoreError.NotFound(id: id, kind: "id")? _ => errors.New("no id")
+}
+
+// Neither is what a constant is made of, a variable here, without a use.
+func ignoresSize() error {
+	var sizes [3]int
+	StoreError.NotFound("size", len(sizes))? _ => errors.New("no size")
+}
+
+// The parameter of a lambda can have the name of a variable of the same block, which can be in the
+// variant.
+func same(err error, m map[int]int) (int, error) {
+	n := m[1] ?? StoreError.Bad("m", err)? err => fmt.Errorf("same: %w", err)
+	return match err {
+		nil                => n,
+		(err error) if n > 1 => StoreError.Bad("s", err)? err => fmt.Errorf("same: %w", err),
+		(e *os.PathError)  => StoreError.Bad(e.Path, e)? e => fmt.Errorf("same: %w", e),
+		_                  => StoreError.Closed? e => fmt.Errorf("same: %w", e),
+	}, nil
+}
+
+// The statement of a block that has no other needs no braces.
+func wrapped(n int) error {
+	if n > 1 {
+		StoreError.Closed? wrap
+	}
+	if n > 0 {
+		StoreError.Closed? err => fmt.Errorf("wrapped: %w", err)
+	}
+	n++
+	StoreError.Closed? wrap
 }

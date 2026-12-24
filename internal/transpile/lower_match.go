@@ -1033,7 +1033,11 @@ func (m *matcher) arm(a *matchArm) {
 	case l.raises(a.X):
 		l.comments(a.arrow+2, a.X.Pos())
 		l.markAt(a.X.Pos())
-		l.raise(ast.Unparen(a.X).(*ast.TryExpr), true)
+		raise := ast.Unparen(a.X).(*ast.TryExpr)
+		if len(l.patternVars(a.Arm)) == 0 {
+			l.first = raise
+		}
+		l.raise(raise, true)
 	case m.stmt || m.isVoid(a) && branching(a.X) == nil:
 		l.comments(a.arrow+2, a.X.Pos())
 		if !l.changes[a.X] { // otherwise, stmt writes the mark

@@ -133,7 +133,7 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		return
 	}
 	if l.raises(e) {
-		l.raise(e, false)
+		l.raise(e, l.alone == e)
 		return
 	}
 	results, ok := l.tryResults(e)
@@ -472,9 +472,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 // statements that people write. head and end go around the value. It reports whether it
 // could: a lambda with a block, or with other types than error, is called.
 func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
-	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
-	if x.X == nil || l.mode == reference || sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
-		!isError(sig.Params().At(0).Type()) || !isError(sig.Results().At(0).Type()) {
+	if !l.canInline(x) {
 		return false
 	}
 	// With the name of the variable, the lambda uses that one. A closure in it can see the
@@ -491,12 +489,20 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
 		l.gen(param.Name+" := "+err+"; ", param.Pos())
 	}
 	l.markAt(x.X.Pos()) // where the body of the lambda begins, for coverage
-	l.store(x.X, sink{returns: true, typ: sig.Results().At(0).Type(), use: func(v ast.Expr, c code) {
+	l.store(x.X, sink{returns: true, typ: l.types.Info.TypeOf(x).(*types.Signature).Results().At(0).Type(), use: func(v ast.Expr, c code) {
 		l.gen(head, v.Pos())
 		l.add(c)
 		l.gen(end, v.End())
 	}})
 	return true
+}
+
+// canInline reports whether x, a lambda that is the context of a "?", can be the statements that
+// return its value: it has no block, and its types are error.
+func (l *lowerer) canInline(x *ast.LambdaExpr) bool {
+	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
+	return x.X != nil && l.mode != reference && sig != nil && sig.Params().Len() == 1 && sig.Results().Len() == 1 &&
+		isError(sig.Params().At(0).Type()) && isError(sig.Results().At(0).Type())
 }
 
 // usesObject reports whether e uses obj.
