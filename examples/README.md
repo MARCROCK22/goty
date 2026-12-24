@@ -33,7 +33,7 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 - [enum](errors/enum/main.gty): the errors of a store in an enum, with their messages, and a
   `match` that gives a status of HTTP to each one.
 - [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error, and
-  so does a match on it.
+  so does a match on it. A `?` after a variant of the enum returns it if something is not in a map.
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in the body of a `go for`, for one of its elements.

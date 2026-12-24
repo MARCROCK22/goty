@@ -50,6 +50,7 @@ func isEmpty(s ast.Stmt) bool {
 
 func (l *lowerer) block(b *ast.BlockStmt) {
 	l.copy(b.Lbrace, b.Lbrace+1)
+	l.beginsBlock(b.List)
 	l.blockEnd(b)
 }
 
@@ -122,7 +123,7 @@ func (l *lowerer) changedStmt(s ast.Stmt) {
 			}
 			l.fail(s)
 		case *ast.TryExpr:
-			if l.hoists[x] && l.chainOf(x) == nil {
+			if l.hoists[x] && l.chainOf(x) == nil || l.raises(x) {
 				l.tryStmt(x)
 				return
 			}
@@ -588,6 +589,9 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 func (l *lowerer) assignAll(s *ast.AssignStmt) {
 	if len(s.Rhs) == 1 && l.hoists[s.Rhs[0]] {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
+			return
+		}
+		if l.declareOrReturn(s) {
 			return
 		}
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.GoExpr); ok && l.assignGo(s, e, nil) {

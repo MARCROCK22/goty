@@ -117,6 +117,8 @@ type lowerer struct {
 	bare         map[ast.Expr]bool        // those that get their type from where they are
 	inParens     map[ast.Expr]bool        // the literals in the header of a statement without parentheses, which Go needs, or their addresses
 	hiding       []string                 // the names of the variables that the statement being written declares
+	first        ast.Expr                 // the "?" that is all there is in the block that begins: see begins
+	hasVars      bool                     // that block can have variables of the program, such as the parameters of a function
 	imports      []addedImport
 	stdNames     map[string]string       // of the packages that the code uses in an Editor translation, by their paths
 	packages     map[*types.PkgName]bool // those that the package uses; nil if it is not known yet
@@ -1153,19 +1155,24 @@ func (l *lowerer) inFunction(fn *function, body *ast.BlockStmt, write func()) {
 func (l *lowerer) body(fn *function, body *ast.BlockStmt) {
 	l.inFunction(fn, body, func() {
 		if l.mode == reference && fn.results > 0 && l.changes[body] {
-			// The test has a function that recovers from the panic of a "?".
-			l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), body.Lbrace)
-			if fn.typ != nil {
-				l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
-			} else {
-				l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), body.Lbrace)), ", ")+")", body.Lbrace)
-			}
-			l.funcBlock(fn, body)
-			l.gen(") }", body.End())
+			l.caught(fn, body, func() { l.funcBlock(fn, body) })
 			return
 		}
 		l.funcBlock(fn, body)
 	})
+}
+
+// caught writes the body n of the function fn in a reference translation, where the "?" is a panic:
+// the test has a function that recovers from it. write writes the block.
+func (l *lowerer) caught(fn *function, n ast.Node, write func()) {
+	l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), n.Pos())
+	if fn.typ != nil {
+		l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
+	} else {
+		l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), n.Pos())), ", ")+")", n.Pos())
+	}
+	write()
+	l.gen(") }", n.End())
 }
 
 // funcBlock writes body, that of the function fn.
@@ -1175,6 +1182,7 @@ func (l *lowerer) funcBlock(fn *function, body *ast.BlockStmt) {
 		l.gen(" "+fn.pointer+" := &"+fn.failure+"; ", body.Lbrace+1)
 	}
 	l.testsAtStart(body)
+	l.beginsBlock(body.List)
 	l.blockEnd(body)
 }
 

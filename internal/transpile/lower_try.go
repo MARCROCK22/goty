@@ -41,7 +41,7 @@ func (l *lowerer) tryResults(e *ast.TryExpr) (results []types.Type, ok bool) {
 		results = append(results, t)
 	}
 	n := len(results) - 1
-	if n < 0 || !isError(results[n]) {
+	if n < 0 || !isError(results[n]) && !types.IsErrorEnum(results[n]) {
 		l.fail(e)
 		return nil, false
 	}
@@ -132,6 +132,10 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		l.goForStmt(loop, e)
 		return
 	}
+	if l.raises(e) {
+		l.raise(e)
+		return
+	}
 	results, ok := l.tryResults(e)
 	if !ok {
 		l.add(l.notTry(e))
@@ -140,7 +144,10 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 	x := l.errorOf(e)
 	c := l.expr(x)
 	name := ""
-	if isName(c) && token.IsIdentifier(c[0].text) { // the value of an expression of goty
+	if t := l.types.Info.TypeOf(e.X); e.Context != nil && types.IsErrorEnum(t) && l.isWrapper(e) {
+		// The function takes an error, and the variable has to be one.
+		c = slices.Concat(gen(l.builtin("error", e.Pos())+"(", l.offset(e.Pos())), c, gen(")", l.offset(e.X.End())))
+	} else if isName(c) && token.IsIdentifier(c[0].text) { // the value of an expression of goty
 		name = c[0].text
 	} else if l.readsAgain(e) {
 		name = ast.Unparen(x).(*ast.Ident).Name
@@ -344,39 +351,59 @@ func (l *lowerer) checkError(e *ast.TryExpr, err string) {
 // that of the call of e.
 func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 	l.markAt(e.Question + 1)
-	head, end := "return ", ""
-	if l.mode == reference {
-		head, end = "panic(tryError{", "})"
-	} else if zeros, ok := l.zeros(e); ok {
-		head += zeros
-	} else { // an Editor translation
-		head, end = "panic(", ")"
-	}
+	l.returnVariable(e, err)
+}
+
+// returnVariable is returnError without the mark that makes a block of the statement. It reports
+// whether the statement reads the variable: a lambda after the "?" can do without it.
+func (l *lowerer) returnVariable(e *ast.TryExpr, err string) (reads bool) {
+	head, end := l.errorReturn(e)
 	if e.Context == nil {
 		l.gen(head+err+end, e.Question)
-		return
+		return true
 	}
-
-	// The context can have calls with a "?" too.
-	savedName, savedTaken := l.errName, l.errTaken
-	l.errName, l.errTaken = "", true
-	defer func() { l.errName, l.errTaken = savedName, savedTaken }()
+	defer l.inContext()()
 	if l.isWrapper(e) {
-		l.wrapError(e, head, end, err)
-		return
+		return l.wrapError(e, head, end, err)
 	}
+	l.errorWithText(e, head, end, func(before, after string, pos token.Pos) { l.gen(before+err+after, pos) })
+	return true
+}
+
+// errorReturn returns what goes around the error of e in the statement that returns it.
+func (l *lowerer) errorReturn(e *ast.TryExpr) (head, end string) {
+	if l.mode == reference {
+		return "panic(tryError{", "})"
+	}
+	if zeros, ok := l.zeros(e); ok {
+		return "return " + zeros, ""
+	}
+	return "panic(", ")" // an Editor translation
+}
+
+// inContext gives another name to the errors of the calls with a "?" that the context of a "?" can
+// have too, until what it returns is called.
+func (l *lowerer) inContext() (end func()) {
+	name, taken := l.errName, l.errTaken
+	l.errName, l.errTaken = "", true
+	return func() { l.errName, l.errTaken = name, taken }
+}
+
+// errorWithText writes the statement that returns the error of e after its context, a string: head,
+// the error and end. write writes the error with what it gets around it.
+func (l *lowerer) errorWithText(e *ast.TryExpr, head, end string, write func(before, after string, pos token.Pos)) {
 	if l.mode == Editor {
 		c := l.expr(e.Context)
 		l.gen("var _ string = ", e.Context.Pos())
 		l.add(c)
-		l.gen("; "+head+err+end, e.Context.End())
+		write("; "+head, end, e.Context.End())
 		return
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	pkg := l.importName("fmt", "fmt", e.Pos())
 	l.store(e.Context, sink{returns: true, typ: types.Typ[types.String], use: func(v ast.Expr, c code) {
 		if format, ok := errorFormat(v); ok {
-			l.gen(head+pkg+".Errorf("+format+", "+err+")"+end, v.Pos())
+			write(head+pkg+".Errorf("+format+", ", ")"+end, v.Pos())
 			return
 		}
 		if _, ok := v.(*ast.StringExpr); ok { // one call for both
@@ -385,12 +412,12 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 			format.text = format.text[:n] + ": %w" + format.text[n:]
 			l.gen(head+pkg+".Errorf(", v.Pos())
 			l.add(c[1 : len(c)-1])
-			l.gen(", "+err+")"+end, v.End())
+			write(", ", ")"+end, v.End())
 			return
 		}
 		l.gen(head+pkg+`.Errorf("%s: %w", `, v.Pos())
 		l.add(c)
-		l.gen(", "+err+")"+end, v.End())
+		write(", ", ")"+end, v.End())
 	}})
 }
 
@@ -406,8 +433,9 @@ func (l *lowerer) isWrapper(e *ast.TryExpr) bool {
 }
 
 // wrapError writes the statement that returns what the function that is the context of
-// e returns for the error in the variable err: head, the call, and end.
-func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
+// e returns for the error in the variable err: head, the call, and end. It reports whether
+// something in it reads the variable.
+func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) {
 	if l.mode == Editor {
 		c := l.expr(e.Context)
 		switch e.Context.(type) {
@@ -419,12 +447,15 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
 		l.gen(head, e.Context.Pos())
 		l.add(c)
 		l.gen("("+err+")"+end, e.Context.End())
-		return
+		return true
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	l.store(e.Context, sink{returns: true, typ: l.placeOf(e.Context), lambda: func(x *ast.LambdaExpr) bool {
-		return l.inlineWrapper(x, head, end, err)
+		inline := l.inlineWrapper(x, head, end, err)
+		reads = reads || inline && l.usesObject(x.X, l.types.Info.Defs[x.Params.List[0].Names[0]])
+		return inline
 	}, use: func(v ast.Expr, c code) {
+		reads = true
 		switch ast.Unparen(v).(type) {
 		case *ast.StarExpr, *ast.UnaryExpr:
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
@@ -433,6 +464,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
 		l.add(c)
 		l.gen("("+err+")"+end, v.End())
 	}})
+	return reads
 }
 
 // inlineWrapper writes the statements that return the value of x, a lambda that is the
@@ -440,9 +472,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) {
 // statements that people write. head and end go around the value. It reports whether it
 // could: a lambda with a block, or with other types than error, is called.
 func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
-	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
-	if x.X == nil || l.mode == reference || sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
-		!isError(sig.Params().At(0).Type()) || !isError(sig.Results().At(0).Type()) {
+	if !l.canInline(x) {
 		return false
 	}
 	// With the name of the variable, the lambda uses that one. A closure in it can see the
@@ -459,12 +489,20 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string) bool {
 		l.gen(param.Name+" := "+err+"; ", param.Pos())
 	}
 	l.markAt(x.X.Pos()) // where the body of the lambda begins, for coverage
-	l.store(x.X, sink{returns: true, typ: sig.Results().At(0).Type(), use: func(v ast.Expr, c code) {
+	l.store(x.X, sink{returns: true, typ: l.types.Info.TypeOf(x).(*types.Signature).Results().At(0).Type(), use: func(v ast.Expr, c code) {
 		l.gen(head, v.Pos())
 		l.add(c)
 		l.gen(end, v.End())
 	}})
 	return true
+}
+
+// canInline reports whether x, a lambda that is the context of a "?", can be the statements that
+// return its value: it has no block, and its types are error.
+func (l *lowerer) canInline(x *ast.LambdaExpr) bool {
+	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
+	return x.X != nil && l.mode != reference && sig != nil && sig.Params().Len() == 1 && sig.Results().Len() == 1 &&
+		isError(sig.Params().At(0).Type()) && isError(sig.Results().At(0).Type())
 }
 
 // usesObject reports whether e uses obj.

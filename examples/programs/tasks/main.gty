@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -42,6 +41,14 @@ enum Command {
 	Help
 }
 
+// A CommandError is what is wrong in a command.
+enum CommandError error {
+	WhichTask            = "which task?"
+	Unknown(name string) = $"unknown command {name:q}"
+	NoTask(id int)       = $"there is no task {id}"
+	Done                 = "it was already done"
+}
+
 func parseID(text string) (int, error) { return strconv.Atoi(text)? $"the task {text:q}", nil }
 
 func parse(line string) (Command, error) {
@@ -53,17 +60,15 @@ func parse(line string) (Command, error) {
 		["start", id, who string, ...]  => Command.Move(parseID(id)?, State.Doing(who)),
 		["start", id string]            => Command.Move(parseID(id)?, State.Doing("me")),
 		["done", id string, ...]        => Command.Move(parseID(id)?, State.Done),
-		["start"], ["done"]             => wrong("which task?")?,
+		["start"], ["done"]             => CommandError.WhichTask?,
 		["list", ...words []string] => {
 			word := strings.Join(words, " ")
 			return Command.List((t Task) bool => strings.Contains(t.Title, word))
 		},
 		["todo", ...]       => Command.List((t Task) bool => t.State != State.Done),
-		[other string, ...] => wrong($"unknown command {other:q}")?,
+		[other string, ...] => CommandError.Unknown(other)?,
 	}, nil
 }
-
-func wrong(text string) (Command, error) { return nil, errors.New(text) }
 
 type List struct{ tasks []Task }
 
@@ -74,10 +79,10 @@ func (l *List) Run(line string) error {
 		Command.Move(id int, to State) => {
 			i := slices.IndexFunc(l.tasks, (t Task) bool => t.ID == id)
 			if i < 0 {
-				return fmt.Errorf("there is no task %d", id)
+				return CommandError.NoTask(id)
 			}
 			match Change.Of(l.tasks[i].State, to) {
-				Change.Of(State.Done, _) => { return errors.New("it was already done") },
+				Change.Of(State.Done, _) => CommandError.Done?,
 				Change.Of(State.Doing(a string), State.Doing(b string)) if a != b => {
 					fmt.Println($"{b} helps {a}")
 					to = State.Doing($"{a}+{b}")

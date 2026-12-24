@@ -184,6 +184,10 @@ type Checker struct {
 	optional      *Named                        // goty: the type in Go of the fields that can be absent, or nil
 	asked         map[*ast.SelectorExpr]string  // goty: see letAbsent
 	skipping      map[*ast.TryExpr]bool         // goty: those of a "?.", which are not for an error
+	leaving       map[ast.Expr]bool             // goty: the expressions without a value after which nothing runs: see raise.go
+	branchExpr    ast.Expr                      // goty: the last one that is a branch of another, without parentheses
+	returned      map[ast.Expr]bool             // goty: the values of the return statements in the arms of match expressions
+	noValues      map[ast.Expr]branchOf         // goty: the if and match expressions without a value: see recordNoValues
 	lambdaResults map[*Signature]*lambdaResults // goty: of the lambdas being checked the types of whose results are not known
 	armScopes     []*Scope                      // goty: of the arms with a block that are not in a function
 	keepVars      bool                          // goty: the scopes that the next expression opens go on after it: see is.go
@@ -520,6 +524,7 @@ func (check *Checker) checkFiles(files []*ast.File) {
 
 	print("== recordUntyped ==")
 	check.recordUntyped()
+	check.recordNoValues() // goty:
 
 	if check.firstErr == nil {
 		// TODO(mdempsky): Ensure monomorph is safe when errors exist.

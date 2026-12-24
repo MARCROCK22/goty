@@ -1,0 +1,69 @@
+# A "?" after a variant of an enum of errors is a statement of the block that it is in: the arm, the
+# branch or the right of a "??". After a variable, it is a block, as any other.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum E error { None(id int) = $"no {id}"; Off = "off" }
+
+func Get(m map[int]int, id int) (int, error) {
+	if id < 0 {
+		E.Off?
+	}
+	n := m[id] ?? E.None(id)?
+	n += match n {
+		1 => 10,
+		2 => E.Off? "two",
+		_ => {
+			E.None(n)?
+		},
+	}
+	n += if n > 11 { 1 } else { E.Off? }
+	return n, nil
+}
+
+func Check(e E) error {
+	e? "checking"
+	return nil
+}
+
+var f func(int) error = id => E.None(id)?
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	m := map[int]int{1: 1, 2: 2}
+	_, err := Get(m, 1)
+	assert err is E.Off
+	_, err = Get(m, 3)
+	assert err is E.None(3)
+	assert Check(nil) == nil
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 50\.0% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:3.31,3.41 1 0
+example.com/m/m.gty:3.49,3.54 1 0
+example.com/m/m.gty:6.2,6.12 1 1
+example.com/m/m.gty:7.3,7.9 1 0
+example.com/m/m.gty:9.2,9.16 1 1
+example.com/m/m.gty:9.16,9.27 1 1
+example.com/m/m.gty:10.2,10.15 1 1
+example.com/m/m.gty:11.8,11.10 1 1
+example.com/m/m.gty:12.8,12.20 1 0
+example.com/m/m.gty:14.4,14.14 1 0
+example.com/m/m.gty:17.2,17.17 1 1
+example.com/m/m.gty:17.19,17.22 1 0
+example.com/m/m.gty:17.30,17.36 1 1
+example.com/m/m.gty:18.2,18.15 1 0
+example.com/m/m.gty:22.2,22.3 1 1
+example.com/m/m.gty:22.3,22.15 1 0
+example.com/m/m.gty:23.2,23.12 1 1
+example.com/m/m.gty:26.31,26.42 1 0

@@ -47,11 +47,7 @@ func (a *API) answer(ctx context.Context) error {
 func (a *API) User(ctx context.Context, id int) (User, error) {
 	a.answer(ctx)?
 	users := map[int]User{1: {"Ana", "PE"}, 2: {"Bo", "XX"}}
-	user, ok := users[id]
-	if !ok {
-		return User{}, APIError.NoUser(id)
-	}
-	return user, nil
+	return users[id] ?? APIError.NoUser(id)?, nil
 }
 
 func (a *API) Orders(ctx context.Context, id int, page int = 1) (orders []Order, pages int, err error) {

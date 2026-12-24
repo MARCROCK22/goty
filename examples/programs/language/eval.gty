@@ -1,16 +1,20 @@
 package main
 
-import (
-	"errors"
-	"fmt"
-)
-
 // A Value is what an expression gives.
 enum Value {
 	Number(value float64)
 	Text(value string)
 	Bool(value bool)
 	Func(param string, body Expr, env *Env)
+}
+
+// EvalError is what can go wrong in the evaluation.
+enum EvalError error {
+	NoVariable(name string)          = $"there is no {name}"
+	Condition(value Value)           = $"the condition is {value}"
+	NotFunc(value Value)             = $"{value} is not a function"
+	ByZero                           = "a division by zero"
+	Operation(op string, x, y Value) = $"cannot do {x} {op} {y}"
 }
 
 func (v Value) String() string {
@@ -35,7 +39,7 @@ func (e *Env) find(name string) (Value, error) {
 			return e.value, nil
 		}
 	}
-	return nil, fmt.Errorf("there is no %s", name)
+	return nil, EvalError.NoVariable(name)
 }
 
 func (e Expr) Eval(env *Env) (Value, error) {
@@ -46,7 +50,7 @@ func (e Expr) Eval(env *Env) (Value, error) {
 		Expr.Binary(op string, x, y Expr) => apply(op, x.Eval(env)?, y.Eval(env)?)?,
 		Expr.If(cond, then, other Expr) => match cond.Eval(env)? {
 			Value.Bool(yes bool) => (if yes { then } else { other }).Eval(env)?,
-			(v Value)            => bad($"the condition is {v}")?,
+			(v Value)            => EvalError.Condition(v)?,
 		},
 		Expr.Let(name string, value, body Expr) => {
 			inside := &Env{name: name, around: env}
@@ -56,12 +60,10 @@ func (e Expr) Eval(env *Env) (Value, error) {
 		Expr.Func(param string, body Expr) => Value.Func(param, body, env),
 		Expr.Call(f, arg Expr) => match f.Eval(env)? {
 			Value.Func(param string, body Expr, around *Env) => body.Eval(&Env{param, arg.Eval(env)?, around})?,
-			(v Value) => bad($"{v} is not a function")?,
+			(v Value) => EvalError.NotFunc(v)?,
 		},
 	}, nil
 }
-
-func bad(text string) (Value, error) { return nil, errors.New(text) }
 
 func apply(op string, x, y Value) (Value, error) {
 	return match (x, y) {
@@ -70,11 +72,11 @@ func apply(op string, x, y Value) (Value, error) {
 			"+"           => Value.Number(a + b),
 			"-"           => Value.Number(a - b),
 			"*"           => Value.Number(a * b),
-			"/" if b == 0 => bad("a division by zero")?,
+			"/" if b == 0 => EvalError.ByZero?,
 			"/"           => Value.Number(a / b),
 			_             => Value.Bool(a < b),
 		},
 		(Value.Text(a string), Value.Text(b string)) if op == "+" => Value.Text(a + b),
-		(a, b Value) => bad($"cannot do {a} {op} {b}")?,
+		(a, b Value) => EvalError.Operation(op, a, b)?,
 	}, nil
 }

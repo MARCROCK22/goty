@@ -197,7 +197,7 @@ func ifForValue(body *ast.BlockStmt) (list []ast.Expr) {
 // goForValue checks a body that is the expression e alone. If the loop is a statement, so is e.
 func (check *Checker) goForValue(e ast.Expr, r *lambdaResults) {
 	_, isMatch := e.(*ast.MatchExpr)
-	if r.each.lost || r.each.Unused && isMatch || check.isPanicCall(e) {
+	if r.each.lost || r.each.Unused && isMatch || check.neverGoesOn(e) {
 		r.each.isStmt = true
 		check.stmt(isBody, &ast.ExprStmt{X: e})
 		return

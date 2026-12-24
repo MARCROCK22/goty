@@ -144,6 +144,23 @@ jobs:
           name: fuzz-${{ matrix.target }}
           path: '**/testdata/fuzz/**'
 
+  # go test ./... has the first programs of TestSemantics; these are more of them.
+  semantics:
+    name: random programs (from ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [3, 6, 9, 12]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -count=1 -timeout 50m ./internal/transpile -run '^TestSemantics$' -programs 3 -seed ${{ matrix.seed }}
+
   vscode:
     name: VS Code extension
     runs-on: ubuntu-latest

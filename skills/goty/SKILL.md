@@ -66,6 +66,7 @@ In a clone of goty, they are `docs/spec.md` and `examples/`. Look there before y
 | `var ErrX = errors.New(…)` and error structs | `enum StoreError error { … }` |
 | `if a != nil && a.B != nil { x = a.B.C }` | `x := a?.B?.C` |
 | `v, ok := m[k]; if !ok { v = d }` | `v := m[k] ?? d` |
+| `v, ok := m[k]; if !ok { return nil, &NotFoundError{k} }` | `v := m[k] ?? StoreError.NotFound(k)?` |
 | `if x == nil { x = v }` | `x ??= v` |
 | `if _, ok := m[k]; ok`, `slices.Contains(xs, x)` | `if k in m`, `x in xs` |
 | `*string` with `omitempty` to know whether a JSON has a field | `Name? string`, or `Name? *string` if it can be null |
@@ -104,9 +105,10 @@ func load(path string) (*Config, error) {
   function literals and lambdas, and returns from the innermost one. `main` has no error: call a `run() error` from it.
 - `f()?` has the rest of the results: `x, y := f()?`, `g(f()?)`, `f()?.Name()`, `return f()? + 1, nil`. It can be a
   statement, which drops them: `f.Write(data)?`.
-- After a value of type `error` too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. A variant of an enum of errors
-  has another type: `return 0, StoreError.Closed`, or the statement `error(StoreError.Closed)?`, which writes the zero
-  values for you. It has no value, so it goes neither after a `return` nor after a `??`.
+- After a value of type `error`, or of an enum of errors, too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has
+  no value, so it is a statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
+  errors](#enums-of-errors) it always returns, so there it can be where a value goes. Neither a pointer such as a
+  `*MyError` nor a call whose result has the type of the enum is enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of
   the expression: write `(open(path)? "opening").Name()`.
 - The context says what was being done: no "failed to" nor "error", and no colon or `%w`, which goty adds.
@@ -173,8 +175,23 @@ func status(err error) int {
 }
 ```
 
-- Return them as `StoreError.NotFound("item", id)` or `StoreError.Closed`. Prefer them to sentinel variables and to
-  structs with an `Error` method when the callers tell the errors of a package apart.
+- Prefer them to sentinel variables and to structs with an `Error` method when the callers tell the errors of a package
+  apart.
+- **Where a value goes, a variant with a `?` returns it from the function**, with the zero values, and with a context if
+  it has one:
+
+  ```go
+  item := s.items[id] ?? StoreError.NotFound("item", id)?
+  price := match kind {
+  	"book" => 10,
+  	"pen"  => 2,
+  	_      => StoreError.NotFound(kind, id)? "pricing",
+  }
+  half := if n%2 == 0 { n / 2 } else { StoreError.Closed? }
+  ```
+
+- Alone on its line, a `return` is clearer: `if s.closed { return Item{}, StoreError.Closed }`. The `?` is for the right
+  of a `??`, for an arm or a branch, and to leave the function from the block of an arm that has a value.
 - For an error that nobody looks for, `errors.New($"no file has {word:q}")`, and
   `errors.New($"reading {path}: {err:w}")` to wrap one. There is no need for `fmt.Errorf`.
 
@@ -218,7 +235,8 @@ opts.Retries ??= new(3)             // a *int: its type does not change
   `error` or a `bool`, or a [field that can be absent](#fields-that-can-be-absent). A nil in a map, or from a call, is
   missing too. **A zero value is not**: for `""` or `0`, `cmp.Or(name, "nobody")`, and
   `cmp.Or(os.Getenv("APP_FILE"), "app.json")` for a variable that can be empty.
-- `??` hides the error of a call. If it matters, use `?`.
+- `??` hides the error of a call. If it matters, use `?`. To return an error of yours for what is missing, a variant of
+  an [enum of errors](#enums-of-errors) on the right: `users[id] ?? StoreError.NotFound("user", id)?`.
 - `??` goes before the comparisons and after `+`: `user?.Age ?? 0 >= 18` is right without parentheses, but
   `(stock["milk"] ?? 0) + 1` needs them, or the `+ 1` is only for the 0. The right side runs only if it is necessary,
   and can have a `?`: `c.users[id] ??= c.fetch(id)?`.
@@ -509,9 +527,9 @@ match event { // as a statement
 - In a `match` with a value, `return` in a block gives the value of the arm, and nothing leaves the function or the loop
   around but a `?` or a panic. In one that is a statement, `return`, `break` and `continue` are those of the function
   and the loop.
-- So when some arms fail, write a statement: `Token.Number(n) => { return n, nil }`,
-  `_ => { return 0, ParseError.Token(t) }`. With a value, an arm fails with a call that has one: `_ => unknown(t)?`,
-  where `unknown` returns `(int, error)`.
+- So when an arm fails, it is a variant of an enum of errors with a `?`, `_ => ParseError.Token(t)?`, or a call that
+  returns a value and an error, `_ => read(t)?`. For an `errors.New`, write a statement whose arms return:
+  `Token.Number(n) => { return n, nil }`, `_ => { return 0, errors.New("…") }`.
 - A lower-case name in a pattern is a new variable for any value, unless it is a constant, which is compared. To compare
   with a variable, a guard: `n if n == max`.
 
@@ -634,7 +652,7 @@ func TestParse(t *testing.T) {
 | `Level.Info \| Level.Warn =>`, which compiles and is one number | `Level.Info, Level.Warn =>` |
 | `1..9 =>`, `>= 5 =>`, `match { n > 9 => … }` | `n if n >= 5 =>`, or an `if` with `else if` |
 | `1 => return a`, in a `match` | `1 => a` if it has a value, `1 => { return a }` if not |
-| `_ => errors.New("…")?` in a `match` with a value, `m[k] ?? errors.New("…")?` | a statement whose arms return, `v, ok := m[k]` with an `if !ok`, or a call that has a value too: `unknown(x)?` |
+| `_ => errors.New("…")?` in a `match` with a value, `m[k] ?? errors.New("…")?` | a variant of an enum of errors: `_ => ParseError.Token(t)?`, `m[k] ?? StoreError.NotFound(k)?`; or a statement whose arms return, and `v, ok := m[k]` with an `if !ok` |
 | `!x is Shape.Circle`, `!name in m` | `!(x is Shape.Circle)`, `!(name in m)` |
 | `x in [1, 2]`, `for x in xs` | `x in []int{1, 2}`, `for _, x := range xs` |
 | `v is n int` | `v is (n int)` |
@@ -691,12 +709,12 @@ type Order struct {
 
 // discount reads the coupon: "-10%" is a part of the price, and "-5" some euros.
 func (o Order) discount() (Discount, error) {
-	match o.Coupon ?? "" {
-		""              => { return Discount.None, nil },
-		$"-{n int}%"    => { return Discount.Percent(n), nil },
-		$"-{n int}"     => { return Discount.Fixed(n * 100), nil },
-		(coupon string) => { return nil, OrderError.BadCoupon(o.ID, coupon) },
-	}
+	return match o.Coupon ?? "" {
+		""              => Discount.None,
+		$"-{n int}%"    => Discount.Percent(n),
+		$"-{n int}"     => Discount.Fixed(n * 100),
+		(coupon string) => OrderError.BadCoupon(o.ID, coupon)?,
+	}, nil
 }
 
 func (o Order) total() (int, error) {

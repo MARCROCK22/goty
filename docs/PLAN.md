@@ -779,6 +779,14 @@ that they take is an error until now, so no code changes its meaning.
     where the type of the pattern is the one that the value has: for a `*User`, `User{Age: 30}` is enough, and the `*`
     is still an error.
 
+## After v0.10.0
+
+54. [x] **A variant of an enum of errors with a `?`**: `item := s.items[id] ?? StoreError.NotFound("item", id)?`. The
+    variant is never nil, so the `?` always returns it, and it can be where the others have a value: on the right of a
+    `??` or a `??=`, in an arm of a `match`, in a branch of an `if`, and as the body of a lambda or of a `go for`. With
+    a context too. A variable of the type of the enum, `e?`, can be nil, so it is only a statement. A pointer such as a
+    `*ConfigError` is still an error, since a nil one in an `error` is not nil.
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1557,3 +1565,11 @@ that they take is an error until now, so no code changes its meaning.
 - 2026-12-23: the user chose to publish v0.10.0, with phase 8 (milestones 50 to 53). The scenarios, the cases of the
   translation and the examples of v0.9.1 went through the new version, to know what changes in code that exists: only the
   text of an error of `@[json]`, and the parentheses that `goty fmt` removes.
+- 2026-12-23: a `?` after a variant of an enum of errors, which the user chose with its rules after `StoreError.Closed?` was
+  an error whose way out, `error(StoreError.Closed)?`, was only a statement. In the type checker it has no value but, as a call of
+  `panic`, nothing runs after it (`raise.go`), and `Info.Raises` tells the translation which ones they are, so that they are a
+  `return` and not an `if`. `item := m[k] ?? StoreError.NotFound(k)?` is `item, ok := m[k]` and an `if !ok`, as people write it,
+  and not a variable with a branch for each case. For coverage it is a statement of the block that it is in. The random
+  programs of `TestSemantics` have them everywhere, and found a variable of an error that nothing used, and two cases
+  where the reference that they are compared with was wrong. In the examples, it took away the functions that were only
+  there to give an error to a `?`.

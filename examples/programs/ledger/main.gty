@@ -40,11 +40,9 @@ func decode(data json.RawMessage) (Movement, error) {
 		"deposit"     => Movement.Deposit(raw.To, cents),
 		"withdraw"    => Movement.Withdraw(raw.From, cents),
 		"transfer"    => Movement.Transfer(raw.From, raw.To, cents),
-		(kind string) => unknown(kind)?,
+		(kind string) => MovementError.Unknown(kind)?,
 	}, nil
 }
-
-func unknown(kind string) (Movement, error) { return nil, MovementError.Unknown(kind) }
 
 type Ledger struct {
 	balance map[string]int
@@ -71,17 +69,15 @@ func (l *Ledger) Apply(m Movement) error {
 		},
 		Movement.Transfer(from, to string, cents int) => {
 			// A return gives the value of the arm, and a ? leaves the function.
-			different(from, to)?
+			if from == to {
+				MovementError.Itself?
+			}
 			l.take(from, cents)? $"{from} cannot give {money(cents)} to {to}"
 			l.balance[to] += cents
 			return $"{from} gives {money(cents)} to {to}"
 		},
 	})
 	return nil
-}
-
-func different(from, to string) error {
-	return if from == to { MovementError.Itself } else { nil }
 }
 
 func money(cents int) string { return $"{float64(cents) / 100:.2f}" }

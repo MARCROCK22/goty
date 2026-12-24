@@ -42,12 +42,15 @@ type openExpr struct {
 	values  []*operand // of the branches, or the data of the variant
 	typ     Type       // the type the values decide, or nil; the final one when done
 	done    bool       // the expression has its final type
+
+	canReturn bool // the function around can return an error
 }
 
 // addOpenExpr makes x the value of the expression of info. If that has no type
 // yet, x gets an invalid type, which other parts of the checker do not complain
 // of.
 func (check *Checker) addOpenExpr(x *operand, info *openExpr) {
+	info.canReturn = check.canReturn()
 	x.expr = info.expr
 	x.mode_ = value
 	x.val = nil
@@ -77,6 +80,7 @@ func (check *Checker) openExprOf(e ast.Expr) *openExpr {
 
 // ifExpr type-checks an if expression.
 func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
+	isBranch := check.branchExpr == e
 	check.openScope(e, "if")
 	defer check.closeScope()
 
@@ -97,9 +101,14 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	var values []*operand
 	for _, branch := range []ast.Expr{e.Then.X, other} {
 		v := new(operand)
-		check.expr(T, v, branch)
-		values = append(values, v)
+		if !check.branch(T, v, branch, branchOf{expr: e}) {
+			values = append(values, v)
+		}
 		check.closeScopes(scope, e.Then.End()) // those of the condition
+	}
+	if values == nil {
+		check.noValue(x, e, isBranch, TooManyValues, "the if expression has no value: all of its branches return an error")
+		return
 	}
 	check.branches(x, e, values)
 }
@@ -406,7 +415,11 @@ func (check *Checker) mismatchedBranches(info *openExpr) {
 		what = "the arms of the match expression"
 	}
 	err := check.newError(MismatchedTypes)
-	err.addf(info.expr, "%s have different types: %s and %s", what, check.kindOfBranch(first), check.kindOfBranch(other))
+	advice := ""
+	if info.canReturn {
+		advice = check.adviceFor(first, other)
+	}
+	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), advice)
 	err.report()
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil {
@@ -451,9 +464,13 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		case *ast.GoExpr:
 			check.tryAll(x, calls)
 		case *ast.CallExpr, *ast.GoForExpr:
-			check.tryResults(x, kind)
+			if kind == conversion && IsErrorEnum(x.typ()) || check.isErrorVariant(e.X) {
+				check.tryError(x, e)
+			} else {
+				check.tryResults(x, kind)
+			}
 		default:
-			check.tryError(x)
+			check.tryError(x, e)
 		}
 	}
 
@@ -584,7 +601,7 @@ func (check *Checker) canReturnError(at positioner, what string) {
 		if !r.quiet {
 			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
 		}
-	} else if n := check.sig.results.Len(); n == 0 || !isError(check.sig.results.vars[n-1].typ) {
+	} else if !returnsError(check.sig) {
 		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
 	}
 }
@@ -607,8 +624,9 @@ func (check *Checker) errdefer(s *ast.DeferStmt) {
 	check.suspendedCall("errdefer", s.Call)
 }
 
-// tryError checks that x, which is not a call but has a "?", is a value of type error.
-func (check *Checker) tryError(x *operand) {
+// tryError checks that x, which is not a call but has the "?" of e, is a value of type error, or
+// of an enum of errors: also that one is nil if there is no error. A variant of it never is.
+func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
 	check.singleValue(x)
 	check.settle(x)
@@ -616,7 +634,13 @@ func (check *Checker) tryError(x *operand) {
 	case !x.isValid():
 	case !isValid(x.typ()):
 		x.invalidate() // an error was reported, or will be
-	case isError(x.typ()):
+	case check.isErrorVariant(e.X):
+		check.assignment(x, universeError, "?") // for the type arguments of a generic enum
+		if x.isValid() {
+			x.mode_ = novalue
+			check.raise(e)
+		}
+	case isError(x.typ()), IsErrorEnum(x.typ()):
 		x.mode_ = novalue
 	default:
 		if c, ok := CommonUnder(x.typ()).(*Chan); ok && isError(c.elem) {

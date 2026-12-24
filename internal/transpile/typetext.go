@@ -55,6 +55,7 @@ func NewInfo() *types.Info {
 		Required:     make(map[*ast.CompositeLit][]*types.Var),
 		Arguments:    make(map[*ast.CallExpr][]types.Argument),
 		Terminating:  make(map[ast.Node]bool),
+		Raises:       make(map[*ast.TryExpr]bool),
 		Asserts:      make(map[*ast.AssertStmt]*types.Var),
 		Closings:     make(map[*ast.UseStmt]*types.Closing),
 		Converted:    make(map[*ast.Ident]bool),

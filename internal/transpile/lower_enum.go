@@ -798,6 +798,8 @@ func (l *lowerer) isBare(stack []ast.Node) bool {
 		return true
 	case *ast.KeyValueExpr:
 		return true
+	case *ast.TryExpr:
+		return l.raises(n)
 	case *ast.CallExpr:
 		return n.Fun != child && l.givesType(n, child)
 	}

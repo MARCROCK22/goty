@@ -1,0 +1,117 @@
+# goty vet has nothing to say about a "?" after a variant of an enum of errors.
+goty vet ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- store/store.gty --
+// Package store has items.
+package store
+
+// Error is what goes wrong in the store.
+enum Error error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Read(text string, err error)  = $"{text:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+
+enum Failure[T any] error { Of(value T) = $"failure {value}"; None = "no failure" }
+
+type Item struct {
+	Name  string
+	Count int
+}
+
+// A Store has items and their owners.
+type Store struct {
+	Items  map[int]Item
+	Owners map[int]*Item
+	Off    bool
+}
+
+// Get returns an item.
+func (s *Store) Get(id int) (Item, error) {
+	if s.Off {
+		Error.Closed?
+	}
+	item := s.Items[id] ?? Error.NotFound("item", id)? // as people write it
+	return item, nil
+}
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+
+	"example.com/m/store"
+)
+
+func price(s *store.Store, kind string, id int) (cents int, err error) {
+	errdefer fmt.Print("no price: ")
+	item := s.Items[id] ?? store.Error.NotFound("item", id)?
+	cents = match kind {
+		"book" => 10,
+		"pen"  => {
+			if item.Count == 0 {
+				store.Error.Closed? "pens"
+			}
+			return 2
+		},
+		_ => store.Error.NotFound(kind, id)? $"pricing {item.Name}",
+	}
+	cents *= if item.Count > 0 { item.Count } else { store.Failure.Of(item.Count)? }
+	return cents, nil
+}
+
+func read(text string) (int, error) {
+	return strconv.Atoi(text) ?? store.Error.Read(text, strconv.ErrSyntax)?, nil
+}
+
+func owner(s *store.Store, id int) (*store.Item, error) {
+	owner := s.Owners[id] ?? store.Failure[string].None? err => store.Error.Read("owner", err)
+	return owner, nil
+}
+
+func check(errs ...store.Error) error {
+	for _, e := range errs {
+		e? "checking"
+	}
+	return nil
+}
+
+func all(texts []string) ([]int, error) {
+	return go for _, text := range texts { strconv.Atoi(text) ?? store.Error.Read(text, strconv.ErrRange)? }?, nil
+}
+
+func each(n int, f func(int) (string, error)) string {
+	text, err := f(n)
+	return $"{text:q} {err}"
+}
+
+func main() {
+	s := &store.Store{
+		Items:  map[int]store.Item{1: {Name: "ink", Count: 3}, 2: {Name: "dry"}},
+		Owners: map[int]*store.Item{1: {Name: "ana"}, 2: nil},
+	}
+	fmt.Println(price(s, "book", 1))
+	fmt.Println(price(s, "book", 3))
+	fmt.Println(price(s, "pen", 2))
+	fmt.Println(price(s, "cat", 1))
+	fmt.Println(price(s, "book", 2))
+	fmt.Println(read("12"))
+	_, err := read("x")
+	fmt.Println(err, errors.Is(err, strconv.ErrSyntax), err is store.Error.Read("x", _))
+	for id := range 3 {
+		o, err := owner(s, id)
+		fmt.Println(o != nil, err)
+	}
+	fmt.Println(check(nil, nil), check(nil, store.Error.Closed))
+	fmt.Println(all([]string{"1", "2"}))
+	fmt.Println(all([]string{"1", "y", "z"}))
+	fmt.Println(each(1, n => store.Error.NotFound("page", n)?))
+	s.Off = true
+	_, err = s.Get(1)
+	fmt.Println(err is store.Error.Closed)
+}

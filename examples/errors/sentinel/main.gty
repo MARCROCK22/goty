@@ -11,11 +11,7 @@ enum StockError error {
 }
 
 func find(stock map[string]int, name string) (int, error) {
-	n, ok := stock[name]
-	if !ok {
-		return 0, StockError.NotFound
-	}
-	return n, nil
+	return stock[name] ?? StockError.NotFound?, nil
 }
 
 func take(stock map[string]int, name string, n int) error {

@@ -1614,6 +1614,7 @@ func (s *search) options(typ Type, rows [][]*values) []*values {
 
 // matchExpr type-checks a match expression that is used as a value.
 func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
+	isBranch := check.branchExpr == e
 	var values []*operand
 	valid := true
 	check.match(e, func(arm *ast.Arm) {
@@ -1630,20 +1631,21 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 			return
 		}
 		v := new(operand)
-		check.rawExpr(T, v, arm.X, nil, false)
-		if v.mode() == novalue && check.isPanicCall(arm.X) {
+		if check.isPanicCall(arm.X) {
+			check.leaves(ast.Unparen(arm.X))
+		}
+		if check.branch(T, v, arm.X, branchOf{expr: e}) {
 			check.recordTerminating(arm)
 			return
 		}
-		check.exclude(v, 1<<novalue|1<<builtin|1<<typexpr)
-		check.singleValue(v)
 		valid = valid && v.isValid()
 		values = append(values, v)
 	})
 	if values == nil && valid && len(e.Arms) > 0 {
-		check.error(e, InvalidMatchArm, "the match expression has no value: none of its arms has one")
+		check.noValue(x, e, isBranch, InvalidMatchArm, "the match expression has no value: none of its arms has one")
+	} else {
+		check.branches(x, e, values)
 	}
-	check.branches(x, e, values)
 	if x.isValid() {
 		check.recordMatch(e, false)
 	}
@@ -1706,6 +1708,10 @@ func (check *Checker) armReturn(s *ast.ReturnStmt) {
 	check.singleValue(v)
 	b.failed = b.failed || !v.isValid()
 	b.values = append(b.values, v)
+	if check.returned == nil {
+		check.returned = make(map[ast.Expr]bool)
+	}
+	check.returned[v.expr] = true
 	b.open = append(b.open, check.openExprList[first:]...)
 	check.openExprList = check.openExprList[:first]
 }

@@ -15,10 +15,7 @@ type bank struct {
 }
 
 func (b *bank) add(name string, amount int) error {
-	balance, ok := b.accounts[name]
-	if !ok {
-		return BankError.NoAccount(name)
-	}
+	balance := b.accounts[name] ?? BankError.NoAccount(name)?
 	if balance+amount < 0 {
 		return BankError.NoMoney(name)
 	}

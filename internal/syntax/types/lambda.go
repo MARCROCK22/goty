@@ -74,7 +74,7 @@ func (check *Checker) typedLambda(x *operand, l *lambda) {
 	check.declareParams(names, params, start)
 	check.declareParams(resultNames, results, start)
 	sig.params, sig.results, sig.variadic = NewTuple(params...), NewTuple(results...), variadic
-	l.panics = l.expr.X != nil && check.isPanicCall(l.expr.X)
+	l.panics = l.expr.X != nil && check.neverGoesOn(l.expr.X)
 	if !check.conf.IgnoreFuncBodies {
 		check.later(func() {
 			check.funcBody(l.env.decl, "<lambda>", sig, l.block(true), l.env.iota)
@@ -133,7 +133,7 @@ func (check *Checker) lambdaType(l *lambda, T Type, tparams []*TypeParam) *Signa
 	check.environment = l.env
 	check.scope = l.scope
 	check.declareParams(l.names, l.params, l.bodyPos())
-	l.panics = l.expr.X != nil && check.isPanicCall(l.expr.X)
+	l.panics = l.expr.X != nil && check.neverGoesOn(l.expr.X)
 	check.scope = l.env.scope
 
 	sig := &Signature{scope: l.scope, params: NewTuple(l.params...), variadic: l.variadic}
