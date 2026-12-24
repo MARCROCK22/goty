@@ -359,7 +359,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		l.add(tail)
 		head, tail = head.repeat(), tail.repeat()
 	}
-	l.store(e, to)
+	l.store(list[last], to)
 	return true
 }
 
@@ -593,6 +593,7 @@ func (l *lowerer) assignAll(s *ast.AssignStmt) {
 			return
 		}
 		if l.declareOrReturn(s) {
+			l.keepComments(s.Rhs[0], func() {})
 			return
 		}
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.GoExpr); ok && l.assignGo(s, e, nil) {
@@ -712,7 +713,7 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 		l.gen(" = ", v.Pos())
 		l.add(c)
 	}
-	l.store(x, to)
+	l.store(e, to)
 	return true
 }
 

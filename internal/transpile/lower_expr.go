@@ -83,11 +83,11 @@ func (l *lowerer) expr(e ast.Expr) code {
 	case *ast.ParenExpr:
 		x := ast.Unparen(e)
 		if l.chainOf(x) != nil {
-			return l.expr(x)
+			return l.withoutParens(e, l.expr)
 		}
 		switch x := x.(type) {
 		case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
-			return l.expr(x)
+			return l.withoutParens(e, l.expr)
 		case *ast.IsExpr, *ast.InExpr, *ast.BinaryExpr:
 			if l.asserts(x) || l.binds(x) {
 				return l.expr(x)
@@ -116,6 +116,17 @@ func (l *lowerer) expr(e ast.Expr) code {
 		return l.source(e.Pos(), e.End()) // see inTypes
 	}
 	return l.literalInParens(e, l.operands(e.Pos(), e.End(), operandsOf(e)))
+}
+
+// withoutParens returns the code that write returns for e without its parentheses. The comments in them
+// come after the statements that it needs before its value.
+func (l *lowerer) withoutParens(e ast.Expr, write func(ast.Expr) code) code {
+	before := len(*l.out)
+	c := write(ast.Unparen(e))
+	if len(*l.out) > before {
+		l.keepComments(e, func() {})
+	}
+	return c
 }
 
 // rest returns what e lacks in an Editor translation: all of it, the operand after its
@@ -282,12 +293,12 @@ func (l *lowerer) evaluate(e ast.Expr) code {
 		}
 		return c
 	}
-	if x := ast.Unparen(e); l.chainOf(x) != nil {
-		return inOrder(x)
+	if l.chainOf(ast.Unparen(e)) != nil {
+		return l.withoutParens(e, inOrder)
 	}
 	switch x := ast.Unparen(e).(type) {
 	case *ast.IfExpr, *ast.MatchExpr, *ast.CoalesceExpr, *ast.TryExpr, *ast.GoExpr, *ast.GoForExpr:
-		return inOrder(x)
+		return l.withoutParens(e, inOrder)
 	case *ast.CallExpr:
 		if l.isCall(x) {
 			return l.define(x, l.expr(x))
@@ -514,11 +525,11 @@ func (l *lowerer) branches(e ast.Expr, to sink) {
 // is.
 func (l *lowerer) store(e ast.Expr, to sink) {
 	if x := branching(e); x != nil {
-		l.branches(x, to)
+		l.keepComments(e, func() { l.branches(x, to) })
 		return
 	}
 	if x := ast.Unparen(e); l.storesChain(x, to) {
-		l.storeChain(x, to)
+		l.keepComments(e, func() { l.storeChain(x, to) })
 		return
 	}
 	if l.neverGoesOn(e) { // there is no value

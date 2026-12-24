@@ -69,3 +69,34 @@ func lambdas() error {
 	go for i := range 3 { ( /* c1 */ E.Code(i)? /* c2 */) }?
 	return errors.Join(get(1), run(1))
 }
+
+type T struct{ n int }
+
+func (t *T) num(n int) (int, error) { return t.n + n, nil }
+func (t *T) save() error            { return nil }
+
+// A value in parentheses has its comments after the statements that come before it, or in them.
+func operands(m map[int]int, n int, t *T) (int, error) {
+	x := 0
+	x = ( /* a1 */ num(n)? /* a2 */)
+	x += ( /* b1 */ num(n)?)
+	var y = ( // c1
+		num(n)?)
+	fmt.Println(( /* d1 */ num(n)?), ( /* d2 */ num(x)?), y)
+	(t?.save() /* e1 */)?
+	z := ( /* f1 */ t?.num(n)? /* f2 */)
+	m[n] ??= ( /* g1 */ num(n)?)
+	if ( /* h1 */ num(n)?) > 1 && ( /* h2 */ num(n)?) > 2 { fmt.Println("if") }
+	for ( /* i1 */ num(n)?) > 9 { fmt.Println("for") }
+	return z + ( /* j1 */ num(n)? /* j2 */), nil
+}
+
+func branches(m map[int]int, n int) (int, error) {
+	k := match n { 1 => ( /* a1 */ num(n)?), _ => if n > 2 { ( /* a2 */ num(n)? /* a3 */) } else { 3 } }
+	w := ( /* b1 */ if n > 1 { 1 } else { 2 } /* b2 */)
+	v := m[3] ?? ( /* c1 */ if n > 1 { 1 } else { 2 } /* c2 */)
+	p := ( /* d1 */ m[k] ?? panic("p") /* d2 */)
+	w = ( /* e1 */ if n > 1 { 1 } else { p } /* e2 */)
+	fmt.Println(( /* f1 */ if w > 1 { 1 } else { 2 } /* f2 */), num(k)?, ( /* f3 */ m[4] ?? 5 /* f4 */))
+	return ( /* g1 */ match v { 1 => 2, _ => 3 } /* g2 */), nil
+}

@@ -89,11 +89,11 @@ In Go:
 
 ## What is fixed
 
-A line break after `is` or `in` was a syntax error if the line after it had another argument with a `:=`, as in
-`f(shape is`, and then `Shape.Circle(_), if n := count(); n > 1 { "many" } else { "one" })`.
+A line break after `is` or `in` was a syntax error if the line after it had an `if` that is a value: after a `&&` or a `||`,
+or with a `:=` in another argument, as in `f(shape is`, and then `Shape.Circle(_), if n := count(); n > 1 { "many" } else { "one" })`.
 
-The comments in the parentheses of a `?` that is a statement, `(/* why */ save()?)`, and between a call and its `?`, are in the Go
-code. They were lost.
+The comments in the parentheses of a `?`, an `if`, a `match` or a `??`, as in `n := (/* why */ parse(text)?)`, and those between a
+call and its `?`, are in the Go code. They were lost.
 
 In the editor, a type where a value should be, while somebody writes it, no longer leaves the rest of the file without
 help: a `?` after one that lacks its type arguments, as `Option?` in the pattern of a `match`, and after a list or a

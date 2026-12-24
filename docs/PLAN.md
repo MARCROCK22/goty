@@ -1585,3 +1585,5 @@ that they take is an error until now, so no code changes its meaning.
   to it as it is if nothing can tell the difference, and becomes an `error` first where its type matters, as in an `is` or in a
   call of a generic function. For `panic`, what was for a variant with a `?` is good as it is, so the rule that was only for
   the arms of a `match` is gone.
+  Three reviews of it, which looked for what the tests do not have, found an error of a `go for` that was lost in silence,
+  and comments: those in the parentheses of what the translation writes as statements were lost, also before this.

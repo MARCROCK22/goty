@@ -196,3 +196,159 @@ func lambdas() error {
 	}
 	return errors.Join(get(1), run(1))
 }
+
+type T struct{ n int }
+
+func (t *T) num(n int) (int, error) { return t.n + n, nil }
+func (t *T) save() error            { return nil }
+
+// A value in parentheses has its comments after the statements that come before it, or in them.
+func operands(m map[int]int, n int, t *T) (int, error) {
+	x := 0
+	tmp1, err := num(n)
+	if err != nil {
+		return 0, err
+	} /* a1 */ /* a2 */
+	x = tmp1
+	tmp2, err := num(n)
+	if err != nil {
+		return 0, err
+	} /* b1 */
+	x += tmp2
+	tmp3, err := num(n)
+	if err != nil {
+		return 0, err
+	} // c1
+	var y = tmp3
+	tmp4, err := num(n)
+	if err != nil {
+		return 0, err
+	} /* d1 */
+	tmp5, err := num(x)
+	if err != nil {
+		return 0, err
+	} /* d2 */
+	fmt.Println(tmp4, tmp5, y)
+	var tmp6 error
+	if t != nil {
+		tmp6 = t.save()
+	} /* e1 */
+	if tmp6 != nil {
+		return 0, tmp6
+	}
+	var z int /* f1 */
+	if t != nil {
+		tmp7, err := t.num(n)
+		if err != nil {
+			return 0, err
+		}
+		z = tmp7
+	} /* f2 */
+	if _, ok := m[n]; !ok {
+		tmp8, err := num(n)
+		if err != nil {
+			return 0, err
+		} /* g1 */
+		m[n] = tmp8
+	}
+	var tmp9 bool
+	tmp10, err := num(n)
+	if err != nil {
+		return 0, err
+	} /* h1 */
+	if tmp10 > 1 {
+		tmp11, err := num(n)
+		if err != nil {
+			return 0, err
+		} /* h2 */
+		tmp9 = tmp11 > 2
+	}
+	if tmp9 {
+		fmt.Println("if")
+	}
+	for {
+		tmp12, err := num(n)
+		if err != nil {
+			return 0, err
+		} /* i1 */
+		if !(tmp12 > 9) {
+			break
+		}
+		fmt.Println("for")
+	}
+	tmp13, err := num(n)
+	if err != nil {
+		return 0, err
+	} /* j1 */ /* j2 */
+	return z + tmp13, nil
+}
+
+func branches(m map[int]int, n int) (int, error) {
+	var k int
+	switch n {
+	case 1:
+		tmp1, err := num(n)
+		if err != nil {
+			return 0, err
+		} /* a1 */
+		k = tmp1
+	default:
+		if n > 2 {
+			tmp2, err := num(n)
+			if err != nil {
+				return 0, err
+			} /* a2 */ /* a3 */
+			k = tmp2
+		} else {
+			k = 3
+		}
+	}
+	var w int /* b1 */
+	if n > 1 {
+		w = 1
+	} else {
+		w = 2
+	} /* b2 */
+	var v int
+	if tmp3, ok := m[3]; ok {
+		v = tmp3
+	} else { /* c1 */
+		if n > 1 {
+			v = 1
+		} else {
+			v = 2
+		} /* c2 */
+	}
+	p, ok := m[k]
+	if !ok {
+		panic("p")
+	} /* d1 */ /* d2 */
+	/* e1 */ if n > 1 {
+		w = 1
+	} else {
+		w = p
+	} /* e2 */
+	var tmp4 any
+	if w > 1 {
+		tmp4 = 1
+	} else {
+		tmp4 = 2
+	} /* f1 */ /* f2 */
+	tmp5, err := num(k)
+	if err != nil {
+		return 0, err
+	}
+	var tmp6 int
+	if tmp7, ok := m[4]; ok {
+		tmp6 = tmp7
+	} else {
+		tmp6 = 5
+	} /* f3 */ /* f4 */
+	fmt.Println(tmp4, tmp5, tmp6)
+	/* g1 */ switch v {
+	case 1:
+		return 2, nil
+	default:
+		return 3, nil
+	} /* g2 */
+}
