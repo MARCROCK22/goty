@@ -310,9 +310,11 @@ func (l *lowerer) declareResults(e *ast.GoExpr, try *ast.TryExpr, groups [][]*go
 		}
 	}
 	if len(errs) > 0 {
-		typ := l.builtin("error", e.Go)
+		typ := ""
 		if try.Context == nil { // the function returns one of them
 			typ = l.errorResultText(e.Go)
+		} else {
+			typ = l.builtin("error", e.Go)
 		}
 		add(gen(resultNames(errs), l.offset(e.Go)), typ)
 	}

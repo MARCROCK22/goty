@@ -373,7 +373,8 @@ func TestTryErrors(t *testing.T) {
 		{`func _() error { _ = try1()?; try1()? + 1; return nil }`, `1:31: try1()? + 1 (value of type int) is not used`},
 
 		{`func _() error { try0()? 1; return nil }`, `1:26: cannot use 1 (untyped int constant) as string value in the context of ?`},
-		{`func _() error { try0()? e; return nil }`, `1:26: cannot use e (variable of interface type error) as string value in the context of ?`},
+		{`func _() error { try0()? e; return nil }`, `1:26: cannot use e (variable of interface type error) as the context of ?: it is not a function (to return it, write _ => e)`},
+		{`func _() error { try0()? if c { e } else { s }; return nil }`, `1:33: cannot use e (variable of interface type error) as the context of ?: it is not a function (to return it, write _ => e)`},
 		{`func _() error { try0()? try0()?; return nil }`, `1:26: try0()? (no value) used as value`},
 		{`func _() error { try0()? if c { 1 } else { s }; return nil }`, `1:33: cannot use 1 (untyped int constant) as string value in the context of ?`},
 

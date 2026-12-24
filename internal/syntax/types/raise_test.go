@@ -281,6 +281,7 @@ func TestEnumResult(t *testing.T) {
 		only   = `: the function returns a value of type StoreError, and not any error (to say which one, write a function after the ?: err => ...)`
 		text   = `cannot use a string as the context of ?: it makes another error, and the function returns a value of type StoreError (to say which one, write a function: err => ...)`
 		result = `, is not of type StoreError, as the last one of the function`
+		other  = ` as the context of ?: it is not a function that gives a value of type StoreError for the error, as in err => ...`
 	)
 	for _, test := range []struct{ code, want string }{
 		{`storeErr()?; storeErr2()?; se?; StoreError(se)?; (se)?`, ``},
@@ -314,19 +315,30 @@ func TestEnumResult(t *testing.T) {
 		{`if c { Hand.Right? }`, `1:8: cannot use Hand.Right (value of interface type Hand) as StoreError value in ?: Hand does not implement StoreError (it is not one of its variants)`},
 		{`storeErr()? "a"`, `1:13: ` + text},
 		{`storeErr()? $"a {i}"`, `1:13: ` + text},
-		{`storeErr()? 1`, `1:13: cannot use 1 (untyped int constant) as string value in the context of ?`},
+		{`storeErr()? 1`, `1:13: cannot use 1 (untyped int constant)` + other},
+		{`storeErr()? nil`, `1:13: cannot use nil` + other},
+		{`storeErr()? StoreError.Closed`, `1:13: cannot use StoreError.Closed (value of interface type StoreError) as the context of ?: it is not a function (to return it, write _ => StoreError.Closed)`},
+		{`storeErr()? if c { "a" } else { "b" }`, `1:20: ` + text},
+		{`storeErr()? if c { se } else { "b" }`, `1:20: cannot use se (variable of interface type StoreError) as the context of ?: it is not a function (to return it, write _ => se)`},
+		{`storeErr()? er`, `1:13: cannot use er (variable of interface type error)` + other},
 		{`if c { StoreError.Closed? "a" }`, `1:27: ` + text},
 		{`storeErr()? any1`, `1:13: cannot use any1 (value of type func(err error) error) as the context of ?: its result, of type error` + result},
 		{`storeErr()? (err error) error => err`, `1:13: cannot use (err error) error => err (value of type func(err error) error) as the context of ?: its result, of type error` + result},
 		{`storeErr()? err => err`, `1:20: cannot use err (variable of interface type error) as StoreError value in return statement: error does not implement StoreError (it is not one of its variants)`},
 		{`storeErr()? if c { nil } else { wrap }`, `1:20: the function after ? cannot be nil: it is called when there is an error`},
 		{`_ = m["a"] ?? StoreError.Closed`, `1:5: the sides of ?? have different types: int and StoreError (to return the error, write StoreError.Closed?)`},
+		{`_ = storeErr2()? ?? 1`, `1:5: the left of ?? is never missing: storeErr2()? (value of type int) (the ? returns the error: without it, there is the right of ?? for an error)`},
+		{`ses?`, `1:1: cannot use ? on ses (variable of type chan StoreError): for the error that comes from it, write (<-ses)?`},
+		{`try(() => { return storeErr2()?, StoreError.Closed })`, `1:31: cannot use ? in a lambda the type of whose last result, X, is not known: write those of its results before the =>`},
+		{`try(() (int, StoreError) => { return storeErr2()?, nil })`, ``},
 		{`_ = m["a"] ?? Hand.Right`, `1:5: the sides of ?? have different types: int and Hand`},
 		{`_ = if c { 1 } else { Hand.Right }`, `1:5: the branches of the if expression have different types: untyped int and Hand`},
 		{`errdefer print(1)`, `1:1: cannot use errdefer in a function whose last result is not error`},
 	} {
 		const more = `
 var er error
+var ses chan StoreError
+func try[T any, X error](f func() (T, X)) {}
 type made struct{}
 func (made) wrap(err error) StoreError { return nil }
 func fail() error                      { return nil }
@@ -346,6 +358,8 @@ func any1(err error) error             { return err }
 		{`func _() (int, Failure[string]) { if c { Failure.None? }; Failure.Bad("a")? }`, ``},
 		{`func _[T any](v T) (T, Failure[T]) { if c { Failure.Bad(v)? }; Failure.None? }`, ``},
 		{`func _() Failure[string] { Failure.Bad(1)? }`, `1:40: cannot use 1 (untyped int constant) as string value in value of Failure.Bad`},
+		{`func _(c bool) Failure[string] { (if c { Failure.None } else { nil })?; return nil }`, ``},
+		{`func _() Failure[string] { failure()? as2; return nil }; func as2[T any](err error) Failure[T] { return nil }`, ``},
 		{`func _() Failure[string] { failure()?; return nil }`, `1:28: cannot use ? on failure() (value of interface type Failure[int]): the function returns a value of type Failure[string], and not any error (to say which one, write a function after the ?: err => ...)`},
 		{`func _() (a, b int, err Hand) { hand2()?; return 1, 2, nil }`, ``},
 		{`func _() Shape { se?; return nil }`, `1:20: cannot use ? in a function whose last result is not error`},

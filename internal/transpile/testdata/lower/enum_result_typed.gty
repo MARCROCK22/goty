@@ -100,6 +100,33 @@ func together(ids []int) (int, StoreError) {
 	return a.ID + b.ID + c.ID + d + len(list), nil
 }
 
+func as[E error](err error) E { return any(err).(E) }
+
+func of[T, U any](err error) Failure[U] { return Failure.None }
+
+type maker struct{}
+
+func (maker) failure[T any](err error) Failure[T] { return Failure.None }
+
+// Go does not infer the type arguments that only the result has.
+func generics(id int) (int, Failure[string]) {
+	a := strconv.Atoi("1")? as
+	b := strconv.Atoi("2")? of[int]
+	c := find(id)? maker{}.failure
+	d := strconv.Atoi("3")? if id > 0 { as } else { _ => Failure.None }
+	e, f := go (find(1), strconv.Atoi("4"))? as[Failure[string]]
+	check(id)? as
+	if id > 5 {
+		Failure[int].None? as
+	}
+	return a + b + c.ID + d + e.ID + f, nil
+}
+
+func hidden(error int) (int, StoreError) {
+	a, b := go (find(1), find(2))?
+	return a.ID + b.ID + error, nil
+}
+
 // The function literals of the translation return the enum too.
 func blocks(id int) (int, StoreError) {
 	for i := range 3 {

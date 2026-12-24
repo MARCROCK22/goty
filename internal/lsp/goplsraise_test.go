@@ -196,7 +196,7 @@ func bad(text string) (int, store.Error) {
 		"thi|rd := ":      "var third int",
 		"lim|it := ":      "var limit int",
 		"text)? er|r =>":  "var err error",
-		"store.Che|ck(":   "func(n int) store.Error",
+		"store.Che|ck(":   "func store.Check(n int) store.Error",
 		"store.Error.Ba|": "Bad",
 	} {
 		if h := s.hover("lib.gty", mark); !strings.Contains(h, want) {

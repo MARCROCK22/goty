@@ -2342,7 +2342,11 @@ func (g *generator) enumWrapper(d int) string {
 		3, func() string { return fmt.Sprintf("Ee.Wr(%s & 3, %s)", g.int(d-1), use) },
 		1, func() string { return g.enumError(d - 1) },
 		1, func() string {
-			return fmt.Sprintf("if %s is Ee.Mi(_, id) { Ee.Ma(id) } else { Ee.Tw(%s, ErA) }", use, use)
+			value := use
+			if param == "_" {
+				value = "error(" + use + ")" // a pointer has no patterns for the types of an error
+			}
+			return fmt.Sprintf("if %s is Ee.Mi(_, id) { Ee.Ma(id) } else { Ee.Tw(%s, ErA) }", value, use)
 		},
 		1, func() string { return fmt.Sprintf("{ say(%d); return Ee.Tw(ErB, %s) }", g.call(), use) },
 	)

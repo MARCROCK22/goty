@@ -60,9 +60,13 @@ It is what it was for a call that returns an `error`: if there is one, the value
 
 ## In the editor
 
-"Convert to ?" also takes the `if err != nil` of an error that is an enum, and those of the functions that return one.
+"Convert error check to ?" also takes the `if err != nil` of an error that is an enum, and those of the functions that return
+one.
 
 ## Fixes
 
 - In a `.go` file, a block with only a name after a header that ends in one, `if A{A}`, was a syntax error. It is one in a `.gty`
-  file, where `A{A}` looks like a literal, but Go compiles it, and says that `A` is not used.
+  file, where `A{A}` looks like a literal, but for Go the syntax is right, and what it says is that `A` is not used.
+- A generic function after a `?` whose type arguments come only from what the function around returns, as
+  `func as[E error](err error) E`, was right for goty, but its Go did not compile.
+- For `errs?`, with a channel of an enum of errors, the message says to write `(<-errs)?`, as with one of `error`.

@@ -215,7 +215,7 @@ func (c *errorCheck) convertValue(file *token.File, src []byte, t *transpile.Typ
 	} else if source(c.ret.Results[len(c.ret.Results)-1]) != x {
 		return nil
 	}
-	if !c.canReturn(info, info.TypeOf(c.call), context, wraps) {
+	if !c.canReturn(file, t, info.TypeOf(c.call), context, wraps) {
 		return nil
 	}
 	return c.withoutImport([]offsetEdit{{start, end, x + "?" + context}}, context, wraps, info, file, src)
@@ -237,7 +237,7 @@ func (c *errorCheck) convertCall(file *token.File, src []byte, t *transpile.Type
 		}
 		wraps = true
 	}
-	if !c.canReturn(info, err.Type(), context, wraps) {
+	if !c.canReturn(file, t, err.Type(), context, wraps) {
 		return nil
 	}
 
@@ -317,18 +317,51 @@ func isErrorType(t types.Type) bool {
 func isFailure(t types.Type) bool { return isErrorType(t) || types.IsErrorEnum(t) }
 
 // canReturn reports whether the function around, which returns an error, can return what a "?" gives
-// for one of type t: the error, or another one if there is a context. wraps tells whether that is a
-// function, whose parameter is of type error whatever t is.
-func (c *errorCheck) canReturn(info *types.Info, t types.Type, context string, wraps bool) bool {
-	results := c.results(info)
+// for one of type typ: the error, or another one if there is a context. wraps tells whether that is a
+// function, whose parameter is of type error whatever typ is.
+func (c *errorCheck) canReturn(file *token.File, t *transpile.Types, typ types.Type, context string, wraps bool) bool {
+	results := c.results(t.Info)
 	result := results[len(results)-1]
 	switch {
 	case wraps:
-		return isErrorType(t) || strings.HasPrefix(context, " _ ")
+		return isErrorType(typ) || strings.HasPrefix(context, " _ ") || c.takesError(file, t, typ, result)
 	case context != "":
 		return isErrorType(result)
 	}
-	return isErrorType(result) || types.Identical(t, result)
+	return isErrorType(result) || types.Identical(typ, result)
+}
+
+// takesError reports whether the value of the return statement for the error, whose variable has the
+// type typ, an enum of errors, can be that of a lambda whose parameter is an error. result is the
+// type of what the function returns.
+func (c *errorCheck) takesError(file *token.File, t *transpile.Types, typ, result types.Type) bool {
+	x := c.ret.Results[len(c.ret.Results)-1]
+	inferred := false
+	ast.Inspect(x, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			for arg := range t.Info.Instances[id].TypeArgs.Types() {
+				inferred = inferred || types.Identical(arg, typ) // it would be another one
+			}
+		}
+		return !inferred
+	})
+	if inferred {
+		return false
+	}
+	name := &ast.Ident{NamePos: x.Pos(), Name: ast.Unparen(c.err()).(*ast.Ident).Name}
+	lambda := &ast.LambdaExpr{
+		Params: &ast.FieldList{Opening: x.Pos(), List: []*ast.Field{{Names: []*ast.Ident{name}, Type: &ast.Ident{NamePos: x.Pos(), Name: "error"}}}, Closing: x.Pos()},
+		Arrow:  x.Pos(),
+		X:      x,
+	}
+	fset := token.NewFileSet()
+	fset.AddExistingFiles(file)
+	info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue)}
+	if types.CheckExpr(fset, t.Pkg, x.End(), lambda, info) != nil {
+		return false
+	}
+	sig, _ := info.TypeOf(lambda).(*types.Signature)
+	return sig != nil && sig.Results().Len() == 1 && types.AssignableTo(sig.Results().At(0).Type(), result)
 }
 
 // callReturnsError reports whether the last result of the call is an error, as
@@ -395,10 +428,13 @@ func (c *errorCheck) results(info *types.Info) (list []types.Type) {
 	} else if ok && results == nil {
 		// What the lambda is assigned to must say that there is an error.
 		want, sig := info.Lambdas[lambda], signature(info, lambda)
-		if want == nil || sig == nil || !endsInError(tupleTypes(want.Results())) {
+		if want == nil || sig == nil {
 			return nil
 		}
 		list = tupleTypes(sig.Results())
+		if place := tupleTypes(want.Results()); !endsInError(place) || !endsInError(list) || !types.Identical(place[len(place)-1], list[len(list)-1]) {
+			return nil
+		}
 	} else if results != nil {
 		for _, f := range results.List {
 			list = append(list, slices.Repeat([]types.Type{info.TypeOf(f.Type)}, max(1, len(f.Names)))...)
@@ -435,7 +471,7 @@ func (c *errorCheck) returnsZeros(info *types.Info) bool {
 			if info.GoFors[loop].Errors[c.ret] {
 				return true // without a value
 			}
-			if !c.keepsType(info, loop) {
+			if len(results) == 1 || !c.keepsType(info, loop) { // or an enum of errors that is the value
 				return false
 			}
 		}

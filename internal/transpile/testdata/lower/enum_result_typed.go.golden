@@ -379,6 +379,74 @@ func together(ids []int) (int, StoreError) {
 	return a.ID + b.ID + c.ID + d + len(list), nil
 }
 
+func as[E error](err error) E { return any(err).(E) }
+
+func of[T, U any](err error) Failure[U] { return FailureNone[U]{} }
+
+type maker struct{}
+
+func (maker) failure[T any](err error) Failure[T] { return FailureNone[T]{} }
+
+// Go does not infer the type arguments that only the result has.
+func generics(id int) (int, Failure[string]) {
+	a, err := strconv.Atoi("1")
+	if err != nil {
+		return 0, as[Failure[string]](err)
+	}
+	b, err := strconv.Atoi("2")
+	if err != nil {
+		return 0, of[int, string](err)
+	}
+	c, err1 := find(id)
+	if err1 != nil {
+		return 0, maker{}.failure[string](error(err1))
+	}
+	d, err := strconv.Atoi("3")
+	if err != nil {
+		if id > 0 {
+			return 0, as[Failure[string]](err)
+		} else {
+			return 0, FailureNone[string]{}
+		}
+	}
+	var (
+		e          Item
+		f          int
+		err2, err3 error
+		wg         sync.WaitGroup
+	)
+	wg.Go(func() { e, err2 = find(1) })
+	wg.Go(func() { f, err3 = strconv.Atoi("4") })
+	wg.Wait()
+	if err := cmp.Or(err2, err3); err != nil {
+		return 0, as[Failure[string]](err)
+	}
+	if err := error(check(id)); err != nil {
+		return 0, as[Failure[string]](err)
+	}
+	if id > 5 {
+		var err error = FailureNone[int]{}
+		return 0, as[Failure[string]](err)
+	}
+	return a + b + c.ID + d + e.ID + f, nil
+}
+
+func hidden(error int) (int, StoreError) {
+	var (
+		a          Item
+		b          Item
+		err1, err2 StoreError
+		wg         sync.WaitGroup
+	)
+	wg.Go(func() { a, err1 = find(1) })
+	wg.Go(func() { b, err2 = find(2) })
+	wg.Wait()
+	if err := cmp.Or(err1, err2); err != nil {
+		return 0, err
+	}
+	return a.ID + b.ID + error, nil
+}
+
 // The function literals of the translation return the enum too.
 func blocks(id int) (int, StoreError) {
 	for i := range 3 {

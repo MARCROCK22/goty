@@ -516,7 +516,7 @@ func (l *lowerer) isWrapper(e *ast.TryExpr) bool {
 // something in it reads the variable.
 func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) {
 	if l.mode == Editor {
-		c := l.expr(e.Context)
+		c := l.instantiated(e.Context, l.expr(e.Context))
 		switch e.Context.(type) {
 		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.CallExpr:
 			// Without parentheses, which a generic function cannot have for its type arguments.
@@ -548,10 +548,60 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 			arg = l.builtin("error", v.Pos()) + "(" + err + ")" // the type that it has the argument for
 		}
 		l.gen(head, v.Pos())
-		l.add(c)
+		l.add(l.instantiated(v, c))
 		l.gen("("+arg+")"+end, v.End())
 	}})
 	return reads
+}
+
+// instantiated returns c, the code for v, a function that is called with an error, with its type
+// arguments if v is a generic one and Go cannot infer them from the error: here they come from what
+// the function around returns.
+func (l *lowerer) instantiated(v ast.Expr, c code) code {
+	given, bracket := 0, token.NoPos
+	switch x := ast.Unparen(v).(type) {
+	case *ast.IndexExpr:
+		given, bracket = 1, x.Lbrack
+	case *ast.IndexListExpr:
+		given, bracket = len(x.Indices), x.Lbrack
+	}
+	id, _ := withoutIndex(v).(*ast.Ident)
+	if sel, ok := withoutIndex(v).(*ast.SelectorExpr); ok {
+		id = sel.Sel
+	}
+	if id == nil {
+		return c
+	}
+	args := l.types.Info.Instances[id].TypeArgs
+	f, _ := l.types.Info.Uses[id].(*types.Func)
+	if f == nil || args.Len() == 0 {
+		return c
+	}
+	sig, needed := f.Origin().Signature(), 0
+	for i, p := range slices.Collect(sig.TypeParams().TypeParams()) {
+		if sig.Params().Len() == 0 || sig.Params().At(0).Type() != p { // or it is the type of the error
+			needed = i + 1
+		}
+	}
+	if needed <= given {
+		return c
+	}
+	var texts []string
+	for i := range needed {
+		text, err := l.typeText(args.At(i), v.Pos(), "cannot name a type argument of the function after ?", "declare a type alias for it, or rename what hides it")
+		if err != nil {
+			l.problem(err)
+			return c
+		}
+		if text == "" {
+			return c
+		}
+		texts = append(texts, text)
+	}
+	if given > 0 { // these have them too, and as in Go, there are no parentheses around them
+		c = c.before(l.offset(bracket))
+	}
+	return slices.Concat(c, gen("["+strings.Join(texts, ", ")+"]", l.offset(v.End())))
 }
 
 // inlineWrapper writes the statements that return the value of x, a lambda that is the

@@ -34,7 +34,7 @@ import (
 //		port = 8080
 //	}
 //
-// If the left is a call that returns an error, or a bool, too:
+// If the left is a call that returns an error, one of an enum of errors, or a bool, too:
 //
 //	n := strconv.Atoi(text) ?? 0
 //

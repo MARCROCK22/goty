@@ -113,7 +113,8 @@ func load(path string) (*Config, error) {
 - The last result of the call can have the type of an enum of errors too, `func parse(text string) (Line, ParseError)`.
   A pointer such as a `*MyError` is not enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of
-  the expression: write `(open(path)? "opening").Name()`.
+  the expression: write `(open(path)? "opening").Name()`. If the function returns an enum of errors, it can only be a
+  function that gives one of them.
 - The context says what was being done: no "failed to" nor "error", and no colon or `%w`, which goty adds.
 - `return f()` is still right when nothing is added. With a `?`, the `return` needs its `nil`: `return f()?, nil`, and
   for a lone error, `save(x)? "saving"` and then `return nil`. `if err := f(); err != nil { … }` is for handling the
@@ -360,7 +361,7 @@ defer () => { log.Println("bye") }()
 - In a variable, the parameters need types, and so do the results if the body has a `?`:
   `load := (path string) (int, error) => { … }`. Several results need a block, `n => { return n, nil }`, unless one call
   gives them all: `w => strconv.Atoi(w)`.
-- A `?` in a lambda returns from the lambda, whose type has to have an `error`:
+- A `?` in a lambda returns from the lambda, whose type has to have an `error`, or an enum of errors:
   `g.Go(() => { upload(f)?; return nil })`.
 
 ## Structs

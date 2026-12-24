@@ -442,7 +442,7 @@ Context     = Expression .
   return: it has one parameter, to which an `error` can be assigned, and one result,
   which can be assigned to the last one of the function around. It can be a function with a name, `f()? wrap`, a
   method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, a generic
-  function, which takes its type arguments from `func(error) error`, or a lambda. A lambda
+  function, which takes its type arguments from there, or a lambda. A lambda
   without types, `err => ...`, has those of `func(error) error`, which [`goty fmt` does
   not write](#types-that-goty-fmt-writes), since they are always those. If the function around returns an enum
   of errors, it is `func(error) EnvError`.
@@ -568,7 +568,8 @@ default:
 }
 ```
 
-With a function, the `return` calls it with the error. A lambda whose body is an
+With a function, the `return` calls it with the error. It writes the type arguments of a generic one that Go cannot
+infer from the error, `wrap[string](err)`. A lambda whose body is an
 expression is not called: its expression is there, after `e := err` if its parameter
 has another name than the variable of the error and the expression uses it:
 
@@ -610,7 +611,7 @@ if err := error(check(text)); err != nil {
 }
 ```
 
-A lambda with a block, or with other types than `func(error) error`, is a function
+A lambda with a block, or whose types are not an `error` and the last result of the function, is a function
 literal that the `return` calls with the error, as are the lambdas whose parameter has
 the name of something that the `return` writes, such as the type of a result.
 
@@ -638,8 +639,11 @@ Besides those of Go for the call and the context:
 | `cannot use ? on a call whose last result is not error: ...` | Nor an enum of errors. |
 | `cannot use ? on a conversion: ...` | It is not to `error`, nor to an enum of errors. |
 | `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | Also with a pointer to a type that implements `error`. |
-| `cannot use ? on errs (variable of type chan error): for the error that comes from it, write (<-errs)?` | |
+| `cannot use ? on errs (variable of type chan error): for the error that comes from it, write (<-errs)?` | Also if it is of an enum of errors. |
 | `cannot use ... as string value in the context of ?` | It is not a function either. |
+| `cannot use E.V (value of interface type E) as the context of ?: it is not a function (to return it, write _ => E.V)` | |
+| `cannot use ... as the context of ?: it is not a function that gives a value of type EnvError for the error, as in err => ...` | The function around returns an enum of errors, so it cannot be a string either. |
+| `cannot use E.V (value of interface type E) as EnvError value in ?: E does not implement EnvError (it is not one of its variants)` | A variant of another enum, `E.V?`, in a function that returns one. |
 | `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
 | `cannot use f (value of type func(errs ...error) error) as the context of ?: its parameter, for the error, cannot be variadic` | |
 | `cannot use f (value of type func(float64) error) as the context of ?: an error cannot be assigned to its parameter, of type float64` | |
@@ -676,7 +680,8 @@ another expression, the context is a lambda that gives it:
 ``data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}``, with `_` as
 the parameter if the expression does not use `err`. The code action is there only when
 the function would do the same: the other results are zero values, the expression does
-not use the other results of the call, and nothing uses `err` later. Otherwise only the check
+not use the other results of the call nor needs that `err` is of an [enum of errors](#enums-of-errors), and nothing
+uses `err` later. Otherwise only the check
 becomes a `?`, as for an error that comes from somewhere else: `data, err := os.ReadFile(path)` stays,
 and `err?` goes after it.
 
@@ -887,8 +892,8 @@ UseStmt   = "use" identifier ":=" Expression .
 - The error of `Close` is the one of the function if there is no other before. In the body of
   the function it is as if the last `return` had it, and in another block, as if there were a
   `?` at its end: the function returns it, and nothing of what is after the block runs. So the
-  function has to return an `error`, as for a [`?`](#type-and-value-1), unless `Close` returns
-  nothing.
+  last result of the function has to be of type `error`, unless `Close` returns nothing. That of an enum of
+  errors, which is enough for a [`?`](#type-and-value-1), is not here.
 - The other results of a `return` stay as they are, also if the error is that of `Close`.
 - If the function panics and a deferred function recovers, its results have what a `return` of
   its body gave them, and its error, that of a `Close` of its body. Those of a `return` or a
@@ -1025,7 +1030,7 @@ if next, tmp1, err := func() (_ string, _ int, err error) {
 |---|---|
 | `use needs a value with a method Close, and f, of type T, has no method Close` | |
 | `use needs a method Close without parameters that returns an error or nothing, and that of f is Close(now bool) error` | |
-| `the error of closing f would be lost: use needs a function whose last result is error` | `Close` returns an error and the function, such as `main`, does not. |
+| `the error of closing f would be lost: use needs a function whose last result is error` | `Close` returns an error and the function, such as `main`, does not, or its last result is an enum of errors. |
 | `cannot return the error of closing f from a lambda that nothing gives a type: assign it to a variable declared with one` | As for a [`?`](#type-and-value-1). |
 | `use declares a variable: use f := os.Open(path)?` | `use f`, or `use f = x`. |
 | `use declares only one variable: use f := os.Open(path)?` | `use f, err := os.Open(path)`. |
@@ -1610,7 +1615,7 @@ types, so goty type-checks every package with a `?.`, a `??` or a `??=`.
 | `the left of ?? is never missing: ...` | With numbers and strings, it says that for a zero value there is `cmp.Or`. After a `?`, that this one returns the error already. |
 | `the left of ?? can be one value, or one and an error or a bool, but not f() (value of type (T, U))` | |
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
-| `the sides of ?? have different types: T and U` | If one of them is a variant of an enum of errors, the message says how to return it: `(to return the error, write E.V?)`. So do those of the branches of an `if` and of the arms of a `match`. |
+| `the sides of ?? have different types: T and U` | If one of them is a variant of an enum of errors, the message says how to return it: `(to return the error, write E.V?)`, if the function around can return it. So do those of the branches of an `if` and of the arms of a `match`. |
 | `the left of ??= is never missing: ...` | As with `??`. |
 | `cannot use 8080 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write new(8080))` | Before Go 1.26, where `new` takes no values, it says to write `&v`, with a variable. |
 | `assignment operation ??= requires single-valued expressions` | `a, b ??= f()`, as with `+=`. |
@@ -4425,6 +4430,7 @@ Besides those of Go for a function:
 | `the lambda returns values of different types: T and U` | |
 | `the return statements of the lambda have a different number of values: 1 and 2` | |
 | `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | The lambda can also say that its last result is an `error`, or an enum of errors. |
+| `cannot use ? in a lambda the type of whose last result, H[T], is not known: write those of its results before the =>` | It is for a generic function that takes `T` from what the lambda returns, and the last result is an enum of errors that depends on it. |
 | `cannot name the type of the parameter x, T: ...; in Go, a function literal needs it` | Its type has names that the file cannot write, such as a type that another package does not export. |
 
 ### Coverage
@@ -5109,7 +5115,7 @@ place for them, and so does the editor when it formats a `.gty` file:
 
 The lambda that is all the [context of a `?`](#syntax-1), as in
 `f()? err => &ConfigError{path, err}`, stays as it is: its types are always those of
-`func(error) error`, so they would say nothing. The lambdas in it have theirs written, and
+`func(error) error`, with the last result of the function around if it is an enum of errors, so they would say nothing. The lambdas in it have theirs written, and
 so does one in a branch of an `if` or a `match` after the `?`, which can have the type of
 another branch.
 

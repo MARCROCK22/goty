@@ -510,9 +510,7 @@ func (check *Checker) tryContext(e ast.Expr, result Type) {
 	u, _ := commonUnder(y.typ(), nil)
 	sig, _ := u.(*Signature)
 	if sig == nil {
-		if check.assignment(&y, Typ[String], "the context of ?"); y.isValid() && !isError(result) {
-			check.errorf(&y, IncompatibleAssign, "cannot use a string as the context of ?: it makes another error, and the function returns a value of type %s (to say which one, write a function: err => ...)", result)
-		}
+		check.textContext(&y, result)
 		return
 	}
 	if sig.params.Len() == 1 && sig.variadic && sig.results.Len() == 1 {
@@ -543,6 +541,37 @@ func (check *Checker) tryContext(e ast.Expr, result Type) {
 	if c, ok := ast.Unparen(e).(*ast.CoalesceExpr); ok && isNilExpr(c.Y) {
 		check.error(c.Y, InvalidCall, "the function after ? cannot be nil: it is called when there is an error")
 	}
+}
+
+// textContext checks y, the context of a "?" that is not a function: it is a string to put before the
+// error, if the function around returns any error, and not only those of an enum, result.
+func (check *Checker) textContext(y *operand, result Type) {
+	values := []*operand{y}
+	info := check.openExprOf(y.expr)
+	if info != nil && info.hasBranches() {
+		values = info.leaves(check, nil)
+	}
+	problems := check.errors
+	defer func() {
+		if check.errors > problems && info != nil {
+			info.markDone(check) // it says nothing of the types of the branches
+		}
+	}()
+	for _, v := range values {
+		switch isText := check.canAssign(v, Typ[String]); {
+		case !isText && !v.isNil() && check.canAssign(v, result):
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function (to return it, write _ => %s)", v, v.expr)
+			return
+		case isError(result):
+		case isText:
+			check.errorf(v, IncompatibleAssign, "cannot use a string as the context of ?: it makes another error, and the function returns a value of type %s (to say which one, write a function: err => ...)", result)
+			return
+		case !isSignature(CommonUnder(v.typ())):
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function that gives a value of type %s for the error, as in err => ...", v, result)
+			return
+		}
+	}
+	check.assignment(y, Typ[String], "the context of ?")
 }
 
 // isSignature reports whether t is a function type.
@@ -615,7 +644,9 @@ func (check *Checker) canReturnError(at positioner, what string) {
 		if !r.quiet {
 			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
 		}
-	} else if t := check.errorResult(); t == nil || !isError(t) && what != "?" {
+	} else if t := check.errorResult(); t == nil && r != nil && what == "?" && r.mayFail() {
+		check.errorf(at, InvalidCall, "cannot use ? in a lambda the type of whose last result, %s, is not known: write those of its results before the =>", r.want[len(r.want)-1].typ)
+	} else if t == nil || !isError(t) && what != "?" {
 		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
 	}
 }
@@ -652,6 +683,11 @@ func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	case !x.isValid():
 	case !isValid(x.typ()) && (isError(result) || check.openExprOf(x.expr) == nil):
 		x.invalidate() // an error was reported, or will be
+	case !isValid(x.typ()) && !check.isErrorVariant(e.X): // branches with a variant of a generic enum
+		check.assignment(x, result, "?")
+		if x.isValid() {
+			x.mode_ = novalue
+		}
 	case check.isErrorVariant(e.X):
 		check.assignment(x, result, "?") // also for the type arguments of a generic enum
 		if x.isValid() {
@@ -661,7 +697,7 @@ func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	case isError(x.typ()), IsErrorEnum(x.typ()):
 		x.mode_ = novalue
 	default:
-		if c, ok := CommonUnder(x.typ()).(*Chan); ok && isError(c.elem) {
+		if c, ok := CommonUnder(x.typ()).(*Chan); ok && endsInError(c.elem) {
 			check.errorf(x, InvalidCall, "cannot use ? on %s: for the error that comes from it, write (<-%s)?", x, x.expr)
 		} else {
 			check.errorf(x, InvalidCall, "cannot use ? on %s: it is not a call, and its type is not error", x)

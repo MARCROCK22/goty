@@ -127,6 +127,7 @@ func checkSource(src string) (*transpile.Source, *transpile.Types, error) {
 		Implicits:  make(map[ast.Node]types.Object),
 		Scopes:     make(map[ast.Node]*types.Scope),
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Instances:  make(map[*ast.Ident]types.Instance),
 		Lambdas:    make(map[*ast.LambdaExpr]*types.Signature),
 		Matches:    make(map[*ast.MatchExpr]bool),
 		GoFors:     make(map[*ast.GoForExpr]*types.GoFor),
@@ -492,12 +493,17 @@ func TestConvert(t *testing.T) {
 // enumHeader is what the tests of errors that are enums have after convertHeader.
 const enumHeader = `
 enum Bad error { Closed = "closed"; Busy = "busy" }
-enum Other error { Lost = "lost" }
+enum Other error { Lost = "lost"; Any(err error) = $"any: {err:w}"; From(err Bad) = $"from: {err:w}" }
+enum Gen[T any] error { None = "none"; Of(value T) = $"{value}" }
+type wrong struct{ error }
 
 func ee(...any) Bad { return nil }
 func ev(...any) (int, Bad) { return 0, nil }
 func toBad(error) Bad { return nil }
 func again(Bad) Bad { return nil }
+func nameOf[T error](T) Bad { return nil }
+func gv() (int, Gen[int]) { return 0, nil }
+func give[T any](T, func() (int, Gen[T])) {}
 
 `
 
@@ -542,6 +548,26 @@ func TestConvertEnum(t *testing.T) {
 			`func f() Other { ee()? _ => Other.Lost; return nil }`},
 		{"the enum, with a function that takes it", `func f() Bad { err := ee(); if| err != nil { return again(err) }; return nil }`, same},
 		{"the enum in a parameter, with a function that takes it", `func f(x Bad) Bad { if| x != nil { return again(x) }; return nil }`, same},
+		{"the enum, with a function that takes any error", `func f() Bad { err := ee(); if| err != nil { return toBad(err) }; return nil }`,
+			`func f() Bad { ee()? err => toBad(err); return nil }`},
+		{"the enum, with a generic function", `func f() Bad { err := ee(); if| err != nil { return nameOf(err) }; return nil }`, same},
+		{"another enum, with the error inside", `func f() (int, Other) { x, err := ev(); if| err != nil { return 0, Other.Any(err) }; return x, nil }`,
+			`func f() (int, Other) { x := ev()? err => Other.Any(err); return x, nil }`},
+		{"another enum, with the enum inside", `func f() (int, Other) { x, err := ev(); if| err != nil { return 0, Other.From(err) }; return x, nil }`, same},
+		{"a struct with the error", `func f() error { err := ee(); if| err != nil { return wrong{err} }; return nil }`,
+			`func f() error { ee()? err => wrong{err}; return nil }`},
+		{"the enum in a parameter, in a text", `func f(x Bad) error { if| x != nil { return fmt.Errorf("a %w b", x) }; return nil }`,
+			`func f(x Bad) error { x? x => fmt.Errorf("a %w b", x); return nil }`},
+		{"a variant of the enum", `func f() Bad { err := ee(); if| err != nil { return if err is Bad.Closed { nil } else { err } }; return nil }`, same},
+
+		// Where the type of the last result comes from somewhere else.
+		{"the value of go for", `func f() []Bad { return go for i := range 3 { err := ee(i); if| err != nil { return err }; return Bad.Busy } }`, same},
+		{"the value of go for, with another variant", `func f() []Bad { return go for i := range 3 { err := ee(i); if| err != nil { return Bad.Closed }; return Bad.Busy } }`, same},
+		{"the error of go for", `func f() error { go for i := range 3 { err := ee(i); if| err != nil { return err }; see(i) }?; return nil }`,
+			`func f() error { go for i := range 3 { ee(i)?; see(i) }?; return nil }`},
+		{"a lambda that gives the type of the enum", `func f() { give(0, () => { x, err := gv(); if| err != nil { return 0, err }; return x, nil }) }`, same},
+		{"a lambda whose place has the type of the enum", `func f() { give[int](0, () => { x, err := gv(); if| err != nil { return 0, err }; return x, nil }) }`,
+			`func f() { give[int](0, () => { x := gv()?; return x, nil }) }`},
 
 		// The declaration of the variable.
 		{"declared again", `func f() Bad { x, err := ev(); if| err != nil { return err }; y, err := ev(x); if err != nil { return err }; see(y); return nil }`,
