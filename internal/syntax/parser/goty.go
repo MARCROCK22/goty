@@ -393,8 +393,9 @@ func (p *parser) joinLine(begins func(*lookahead) bool) {
 
 // isStmt reports whether the line that begins at the current token is an assignment or, if arm is
 // true, an arm of a match expression. It is not true for the condition of one, whose arrow comes
-// after it, and then what the arm does. An arrow after a comma can be that of a lambda, the next
-// argument. level is that of the values of strings before the line.
+// after it, and then what the arm does. What comes after a comma can be the next argument: a lambda,
+// which has an arrow, or an if expression or a go for, which declare names of their own. level is
+// that of the values of strings before the line.
 func (l *lookahead) isStmt(level int, arm bool) bool {
 	isGuard := !arm
 	for depth := 0; l.tok != token.EOF; l.next() {
@@ -415,6 +416,8 @@ func (l *lookahead) isStmt(level int, arm bool) bool {
 			return false
 		case l.tok == token.COMMA:
 			arm = false
+		case !arm && (l.tok == token.IF || l.tok == token.FOR):
+			return false
 		case l.tok == token.ASSIGN || l.tok == token.DEFINE || token.ADD_ASSIGN <= l.tok && l.tok <= token.AND_NOT_ASSIGN || l.tok == token.INC || l.tok == token.DEC || arm && (l.isArrow() || l.tok == token.IF):
 			return true
 		}

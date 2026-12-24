@@ -1,0 +1,71 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+)
+
+enum E error { Closed = "closed"; Code(n int) = $"code {n}" }
+
+func f(n int) error          { return if n > 1 { errors.New("f") } else { nil } }
+func num(n int) (int, error) { return n, nil }
+func same(err error) error   { return err }
+
+// The comments in the parentheses of a "?", and around the "?", are in the Go code.
+func calls(n int) error {
+	( /* a1 */ f(n)? /* a2 */)
+	(f(n) /* b1 */)? /* b2 */
+	(f(n)) /* c1 */ ? /* c2 */ "ctx" /* c3 */
+	f(n) /* d1 */ ? /* d2 */ err /* d3 */ => /* d4 */ same(err) /* d5 */
+	( // e1
+		f(n)?) // e2
+	return nil
+}
+
+func values(n int) (int, error) {
+	a := ( /* a1 */ num(n)? /* a2 */)
+	_ = ( /* b1 */ num(n) /* b2 */ ? /* b3 */)
+	b := num(n) /* c1 */ ? /* c2 */ if n > 1 { ( /* c3 */ err /* c4 */ => /* c5 */ same(err) /* c6 */) } else { err /* c7 */ => same(err) } /* c8 */
+	c := num(n) /* d1 */ ? /* d2 */ if n > 0 { /* d3 */ "x" /* d4 */ } else { "y" }
+	( /* e1 */ go (f(1), f(2))? /* e2 */)
+	( /* f1 */ go for i := range 3 { f(i) }? /* f2 */)
+	d, e := ( /* g1 */ go (num(1), num(2))? /* g2 */)
+	ks := ( /* h1 */ go for i := range 3 { i } /* h2 */)
+	fmt.Println(a, b, c, d, e, ks)
+	return num(n) /* i1 */ ? + 1 /* i2 */, nil
+}
+
+// So are those of a variant.
+func variants(n int) error {
+	if n == 1 { ( /* a1 */ E.Closed? /* a2 */) }
+	if n == 2 { (E.Closed /* b1 */)? /* b2 */ }
+	if n == 3 { E.Code(n) /* c1 */ ? /* c2 */ "ctx" /* c3 */ }
+	if n == 4 { E.Code(n) /* d1 */ ? /* d2 */ err /* d3 */ => /* d4 */ same(err) /* d5 */ }
+	if n == 5 { (E.Code(n) /* e1 */)? err => same(err) }
+	match n {
+		6 => ( /* f1 */ E.Closed? /* f2 */)
+		7 => /* g1 */ (E.Closed /* g2 */)? /* g3 */
+		8 => (panic("p"))
+		9 => ( /* h1 */ panic("p") /* h2 */)
+		_ => {}
+	}
+	return nil
+}
+
+func arms(n int) (int, error) {
+	x := match n {
+		6 => ( /* a1 */ E.Closed? /* a2 */)
+		7 => /* b1 */ (E.Closed /* b2 */)? /* b3 */
+		8 => (panic("p"))
+		9 => ( /* c1 */ panic("p") /* c2 */)
+		_ => 1
+	}
+	return x, nil
+}
+
+func lambdas() error {
+	get := func(n int) error { ( /* a1 */ E.Closed? /* a2 */) }
+	var run func(int) error = n => ( /* b1 */ E.Closed? /* b2 */)
+	go for i := range 3 { ( /* c1 */ E.Code(i)? /* c2 */) }?
+	return errors.Join(get(1), run(1))
+}

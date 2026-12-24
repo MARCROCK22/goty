@@ -64,6 +64,7 @@ func TestParseIn(t *testing.T) {
 		{src: "x in\n[]int{1}"},
 		{src: "x in // why\n\n// what\nm && y in\nf(1)"},
 		{src: "x in\nmatch y { 1 => a, _ => b }"},
+		{src: "f(x in\ny, if c := d; c > 1 { e } else { g }, h in\nk)"},
 		{src: "func() { x := y in\nreturn }", err: "2:19: expected map, slice or array after in, found newline"},
 		{src: "func() { x := y in\nz := 1 }", err: "2:19: expected map, slice or array after in, found newline"},
 		{src: "func() { x := y in\nm[a].b, c += 1 }", err: "2:19: expected map, slice or array after in, found newline"},

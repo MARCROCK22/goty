@@ -551,9 +551,34 @@ if err != nil {
 }
 ```
 
+If the variable has the type of an [enum of errors](#enums-of-errors), what the context sees is an `error`
+all the same. It becomes one first where that makes a difference, as in an `is`, in a `match` or in a call of a
+generic function:
+
+```go
+line := parse(text)? err => if err is ParseError.Empty { nil } else { err }
+check(text)? wrapAny
+```
+```go
+line, err := parse(text)
+if err != nil {
+	var err error = err
+	if errors.Is(err, ParseErrorEmpty{}) {
+		return 0, nil
+	} else {
+		return 0, err
+	}
+}
+if err := error(check(text)); err != nil {
+	return 0, wrapAny(err)
+}
+```
+
 A lambda with a block, or with other types than `func(error) error`, is a function
 literal that the `return` calls with the error, as are the lambdas whose parameter has
 the name of something that the `return` writes, such as the type of a result.
+
+The comments that are in the parentheses of a `?`, or around it, are in the Go code too.
 
 How many results the call has, and the zero values of those of the function,
 take types, so goty type-checks every package with a `?`. If the file uses the
@@ -1184,6 +1209,7 @@ The body is as a function that each element calls:
   both.
 - The error can have the type of an [enum of errors](#enums-of-errors), as that of `{ parse(text) }`. Without
   another value, as in `{ check(text) }`, it is the value of the element, unless the loop has a `?`, which returns it.
+  In a loop that is a statement, `{ return check(text) }` is the error of the element, which would be lost.
 - `continue` ends an element that has no value, as `return` alone does. `break` is an error, since
   the others are running, and so is a `break`, a `continue` or a `goto` to a label from out of the
   body.
@@ -1398,9 +1424,9 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
 ### Type and value
 
 - What is before a `?.` can be nil: a pointer, an interface, or a type with methods that is
-  a function, a map, a slice or a channel. If it is a call whose last result is an `error`,
-  it is the [other `?`](#-return-the-error): the types tell them apart, so a program with
-  `open()?.Name()` means what it did.
+  a function, a map, a slice or a channel. If it is a call whose last result is an `error`, or an
+  [enum of errors](#enums-of-errors) after other results, it is the [other `?`](#-return-the-error):
+  the types tell them apart, so a program with `open()?.Name()` means what it did.
 - If `x` is nil, all that follows the `?.` in the operand is skipped: the other selectors,
   the calls with their arguments, the indexes, the type assertions. In
   `user?.Address.City`, no second `?.` is necessary for a nil `user`; it is if the address

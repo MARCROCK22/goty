@@ -122,6 +122,9 @@ func (check *Checker) noValue(x *operand, e ast.Expr, isBranch bool, code Code, 
 // needs it.
 func (check *Checker) recordNoValues() {
 	for e, of := range check.noValues {
+		if check.NoValues != nil {
+			check.NoValues[e] = true
+		}
 		for of.typ == nil {
 			outer, ok := check.noValues[ast.Unparen(of.expr)]
 			if !ok {

@@ -385,6 +385,10 @@ type Info struct {
 	// the function around.
 	Raises map[*ast.TryExpr]bool
 
+	// goty: NoValues has the if and match expressions, each one a branch of another expression,
+	// none of whose branches has a value. Types has the type of the other expression for them.
+	NoValues map[ast.Expr]bool
+
 	// goty: Asserts maps the assert statements to what makes the test fail: the
 	// parameter t of the function, or of one around it.
 	Asserts map[*ast.AssertStmt]*Var

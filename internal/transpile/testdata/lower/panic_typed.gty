@@ -61,6 +61,16 @@ func assign(m map[int]int, u *User) {
 	m[3] ??= if len(m) > 1 { panic("no 3") } else { panic("nor others") }
 }
 
+// Nothing assigns to what has another meaning in the right, if that never has a value.
+func hidden(m map[int]int, errs map[error]int, k, n int, err error) error {
+	m[k] ??= match n { k => panic(k) }
+	m[k] ??= if k := len(m); k > 1 { panic("m") } else { panic("n") }
+	m[k] ??= match n { k if k > 5 => E.Bad(k)?, _ => (E.Off?) }
+	m[k] ??= match n { k if k > 5 => k, _ => E.Off? }
+	errs[err] ??= E.Off? err => fmt.Errorf("<%w>", err)
+	return nil
+}
+
 // An if or match expression that only panics is a branch of another expression.
 func branches(m map[int]int, id int) (int, error) {
 	x := m[id] ?? if id > 5 { panic("big") } else { match id { 0 => panic("zero"), _ => { defer fmt.Println("done"); panic(id) } } }

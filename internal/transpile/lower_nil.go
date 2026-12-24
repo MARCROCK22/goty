@@ -300,13 +300,20 @@ func (l *lowerer) chainStmt(s ast.Stmt) bool {
 	if points == nil {
 		return false
 	}
-	l.chain(e, points, func() {
-		if _, ok := s.(*ast.ExprStmt); ok {
-			l.runChain(e)
-		} else {
-			l.add(l.simpleStmt(s))
-		}
-	})
+	run := func() {
+		l.chain(e, points, func() {
+			if _, ok := s.(*ast.ExprStmt); ok {
+				l.runChain(e)
+			} else {
+				l.add(l.simpleStmt(s))
+			}
+		})
+	}
+	if s, ok := s.(*ast.ExprStmt); ok {
+		l.keepComments(s.X, run)
+	} else {
+		run()
+	}
 	return true
 }
 
@@ -894,7 +901,7 @@ func (l *lowerer) coalesceAssign(s *ast.AssignStmt) {
 	for name := range l.declaredIn(rhs) {
 		hidden = hidden || l.needsName(lhs, name)
 	}
-	if hidden {
+	if hidden && !l.neverGoesOn(rhs) && !l.types.Info.NoValues[ast.Unparen(rhs)] { // otherwise, nothing writes the left there
 		l.comments(end, rhs.Pos())
 		to.use(rhs, l.expr(rhs))
 	} else {

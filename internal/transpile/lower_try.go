@@ -244,6 +244,7 @@ func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
 		}
 	}
 	if blank {
+		l.looseComments(s.Rhs[0].Pos(), e.Pos())
 		l.tryStmt(e)
 		return true
 	}
@@ -253,6 +254,7 @@ func (l *lowerer) assignTry(s *ast.AssignStmt, e *ast.TryExpr) bool {
 	l.copy(s.Pos(), end)
 	l.gen(", "+err, end)
 	l.copy(end, s.Rhs[0].Pos())
+	l.looseComments(s.Rhs[0].Pos(), e.Pos())
 	l.add(c)
 	l.gen("; ", e.X.End())
 	defer func(saved []string) { l.hiding = saved }(l.hiding)
@@ -427,6 +429,7 @@ func (l *lowerer) returnError(e *ast.TryExpr, err string) {
 // returnVariable is returnError without the mark that makes a block of the statement. It reports
 // whether the statement reads the variable: a lambda after the "?" can do without it.
 func (l *lowerer) returnVariable(e *ast.TryExpr, err string) (reads bool) {
+	l.looseComments(e.X.End(), e.Question)
 	head, end := l.errorReturn(e)
 	if e.Context == nil {
 		l.gen(head+err+end, e.Question)
@@ -524,8 +527,8 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 	}
 	l.comments(e.Question+1, e.Context.Pos())
 	isEnum := l.enumErrorOf(e) != nil
-	l.store(e.Context, sink{returns: true, typ: l.placeOf(e.Context), lambda: func(x *ast.LambdaExpr) bool {
-		inline := l.inlineWrapper(x, head, end, err, isEnum)
+	l.store(e.Context, sink{returns: true, typ: l.placeOf(e.Context), lambda: func(x *ast.LambdaExpr, value ast.Expr) bool {
+		inline := l.inlineWrapper(x, value, head, end, err, isEnum)
 		reads = reads || inline && l.usesObject(x.X, l.types.Info.Defs[x.Params.List[0].Names[0]])
 		return inline
 	}, use: func(v ast.Expr, c code) {
@@ -550,7 +553,8 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 // statements that people write. head and end go around the value. It reports whether it
 // could: a lambda with a block, or with other types than error, is called.
 // isEnum tells whether the type of the variable is an enum of errors, and not error.
-func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string, isEnum bool) bool {
+// value is x with its parentheses.
+func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, value ast.Expr, head, end, err string, isEnum bool) bool {
 	if !l.canInline(x) {
 		return false
 	}
@@ -564,6 +568,7 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string, isEnum
 	if rename && hasWord(head+end, param.Name) {
 		return false // the zero values, for example, need the name for something else
 	}
+	l.looseComments(value.Pos(), x.Arrow)
 	l.comments(x.Arrow+2, x.X.Pos())
 	switch {
 	case rename && isEnum:
@@ -577,6 +582,7 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, head, end, err string, isEnum
 		l.add(c)
 		l.gen(end, v.End())
 	}})
+	l.looseComments(x.End(), value.End())
 	return true
 }
 
@@ -740,6 +746,14 @@ func (l *lowerer) looseComments(from, to token.Pos) {
 		}
 		l.gen(end, c.to)
 	}
+}
+
+// keepComments writes what write does, for e without its parentheses, and the comments in them.
+func (l *lowerer) keepComments(e ast.Expr, write func()) {
+	x := ast.Unparen(e)
+	l.looseComments(e.Pos(), x.Pos())
+	write()
+	l.looseComments(x.End(), e.End())
 }
 
 // errorFormat returns the format, as source code, that puts the value of e

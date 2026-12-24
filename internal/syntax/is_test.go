@@ -77,6 +77,7 @@ func TestParseIs(t *testing.T) {
 		{src: "match a { b if c is\nD(e) && e > 1 => f += e }"},
 		{src: "match a { b if c is\nD(e) && e > 1 => if f := g; f { h } else { i } }"},
 		{src: "f(a is\nB, c => d, e is\nF(_))"},
+		{src: "f(a is\nB(_), if c := d; c > 1 { e } else { g }, h is\nB, go for i := range j { i })"},
 		{src: "func() { if t is\n$\"<{_}>\" && u is (_ L) { n++ }; n++ }"},
 		{src: "func() { x := s is\n$\"{a int}={b}\" }"},
 		{src: "func() { x := s is\nmatch y { _ => 1 } }", err: "2:19: expected variant of an enum or type after is, found newline"},

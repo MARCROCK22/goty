@@ -186,6 +186,47 @@ func assign(m map[int]int, u *User) {
 	}
 }
 
+// Nothing assigns to what has another meaning in the right, if that never has a value.
+func hidden(m map[int]int, errs map[error]int, k, n int, err error) error {
+	if _, ok := m[k]; !ok {
+		switch {
+		default:
+			k := n
+			panic(k)
+		}
+	}
+	if _, ok := m[k]; !ok {
+		if k := len(m); k > 1 {
+			panic("m")
+		} else {
+			panic("n")
+		}
+	}
+	if _, ok := m[k]; !ok {
+		switch k := n; {
+		case k > 5:
+			return EBad{N: k}
+		default:
+			return EOff{}
+		}
+	}
+	if _, ok := m[k]; !ok {
+		var tmp1 int
+		switch k := n; {
+		case k > 5:
+			tmp1 = k
+		default:
+			return EOff{}
+		}
+		m[k] = tmp1
+	}
+	if _, ok := errs[err]; !ok {
+		var err error = EOff{}
+		return fmt.Errorf("<%w>", err)
+	}
+	return nil
+}
+
 // An if or match expression that only panics is a branch of another expression.
 func branches(m map[int]int, id int) (int, error) {
 	var x int

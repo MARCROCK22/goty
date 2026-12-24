@@ -42,6 +42,21 @@ func IsPanicCall(e ast.Expr, info *types.Info) bool {
 	return id != nil && id.Name == "panic" && info.Types[id].IsBuiltin()
 }
 
+// neverGoesOn reports whether e never has a value because nothing runs after it: see raises and
+// isPanicCall.
+func (l *lowerer) neverGoesOn(e ast.Expr) bool { return l.raises(e) || l.isPanicCall(e) }
+
+// lastStmt writes the statement for e, for which see neverGoesOn, without its parentheses.
+func (l *lowerer) lastStmt(e ast.Expr) {
+	l.keepComments(e, func() {
+		if try, ok := ast.Unparen(e).(*ast.TryExpr); ok {
+			l.raise(try)
+		} else {
+			l.add(l.expr(ast.Unparen(e)))
+		}
+	})
+}
+
 // raise writes the statement for e, for which see raises: it returns the variant. For coverage, it
 // has no mark after the "?": it is not a block, as nothing chooses it.
 //
@@ -156,6 +171,7 @@ func (l *lowerer) ordersContext(e ast.Expr) bool {
 // returnVariant writes the statement that returns the variant of e, for which see raises, whose
 // code is c. If there is a context, it is a string.
 func (l *lowerer) returnVariant(e *ast.TryExpr, c code) {
+	l.looseComments(e.X.End(), e.Question)
 	head, end := l.errorReturn(e)
 	write := func(before, after string, pos token.Pos) {
 		l.gen(before, pos)

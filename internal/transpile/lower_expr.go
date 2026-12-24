@@ -472,8 +472,9 @@ type sink struct {
 	// zeroed tells that the place is a variable that has its zero value.
 	zeroed bool
 	// lambda, if it is not nil, writes the statements for a value that is a lambda,
-	// in place of use, and reports whether it could.
-	lambda func(*ast.LambdaExpr) bool
+	// in place of use, and reports whether it could. It gets the lambda without its
+	// parentheses and with them.
+	lambda func(x *ast.LambdaExpr, value ast.Expr) bool
 }
 
 // branching returns e, without parentheses, if it is an expression that has its
@@ -520,18 +521,11 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 		l.storeChain(x, to)
 		return
 	}
-	if l.raises(e) || l.isPanicCall(e) { // there is no value
-		x := ast.Unparen(e)
-		l.looseComments(e.Pos(), x.Pos())
-		if try, ok := x.(*ast.TryExpr); ok {
-			l.raise(try)
-		} else {
-			l.add(l.expr(x))
-		}
-		l.looseComments(x.End(), e.End())
+	if l.neverGoesOn(e) { // there is no value
+		l.lastStmt(e)
 		return
 	}
-	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {
+	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x, e) {
 		return
 	}
 	to.use(e, l.expr(e))

@@ -250,8 +250,8 @@ func (check *Checker) addEach(r *lambdaResults, s *ast.ReturnStmt, e ast.Expr, v
 	last := values[n-1]
 	alone := n == 1 && last.isNil()
 	hasError := !alone && isValid(last.typ()) && (isError(last.typ()) || n == 2 && last.isNil() && len(s.Results) == 2)
-	if IsErrorEnum(last.typ()) && (n > 1 || r.each.tried) {
-		hasError = true // alone, it can be the value too
+	if IsErrorEnum(last.typ()) && (n > 1 || r.each.tried || r.each.lost) {
+		hasError = true // alone, it can be the value too, if something uses it
 	}
 	if n == 2 && !hasError && s != nil && len(s.Results) == 2 && isValid(last.typ()) && check.canAssign(last, universeError) {
 		hasError = true // its type is one that implements error
