@@ -487,8 +487,10 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 		}
 		if named && len(f.Names) == 0 {
 			l.gen("_ ", f.Pos())
+			l.add(l.typeAfterName(f.Type))
+		} else {
+			l.copy(f.Pos(), f.End())
 		}
-		l.copy(f.Pos(), f.End())
 		pos = f.End()
 	}
 	fn := l.newFunction(d.Type, d.Body)
@@ -583,11 +585,16 @@ func (l *lowerer) enumMethod(d *ast.FuncDecl, m *types.EnumMethod) {
 func (l *lowerer) recvType(t ast.Expr, tparams []string) {
 	pos := t.Pos()
 	for i, e := range typeArgsOf(t) {
-		if id, ok := e.(*ast.Ident); ok && id.Name == "_" && i < len(tparams) {
-			l.copy(pos, e.Pos())
-			l.gen(tparams[i], e.Pos())
-			pos = e.End()
+		id, ok := e.(*ast.Ident)
+		if ok && id.Name != "_" || i >= len(tparams) {
+			continue
 		}
+		if !ok {
+			l.fail(e) // it must be a name, but Go's parser takes others: see typeAfterName
+		}
+		l.copy(pos, e.Pos())
+		l.gen(tparams[i], e.Pos())
+		pos = e.End()
 	}
 	l.copy(pos, t.End())
 }

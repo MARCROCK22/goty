@@ -190,14 +190,27 @@ func (l *lowerer) results(fn *function, from, to token.Pos) code {
 			name = "(" + name
 		}
 		c = append(c, gen(name, l.offset(f.Pos()))...)
-		from = f.Pos()
+		c = append(c, l.typeAfterName(f.Type)...)
+		from = f.End()
 	}
-	end := list.List[len(list.List)-1].End()
-	c = append(c, l.source(from, end)...)
 	if !list.Opening.IsValid() {
-		c = append(c, gen(")", l.offset(end))...)
+		c = append(c, gen(")", l.offset(from))...)
 	}
-	return append(c, l.source(end, to)...)
+	return append(c, l.source(from, to)...)
+}
+
+// typeAfterName returns the code for t, the type of a parameter or of a result that has no name
+// in the source, but has one in the translation. Without it, Go's parser takes any expression
+// as a type argument, as the 0 of T[0], which the type checker reports.
+func (l *lowerer) typeAfterName(t ast.Expr) code {
+	switch t.(type) {
+	case *ast.IndexExpr, *ast.IndexListExpr:
+		if l.Err == nil && !isType(t) {
+			l.fail(t)
+			return gen("any", l.offset(t.Pos()))
+		}
+	}
+	return l.source(t.Pos(), t.End())
 }
 
 // withName returns text, the code for the types of the results of fn, with their names if
