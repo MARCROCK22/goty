@@ -166,3 +166,38 @@ func jump(id int, items map[int]string) (string, error) {
 end:
 	return "", nil
 }
+
+// A match without a value can have blocks that are function literals, whose type is the one of what
+// it is a branch of.
+func blocks(m map[int]int, k int) (int, error) {
+	x := m[k] ?? match k {
+		1 => StoreError.Closed?,
+		2 => { defer fmt.Println("two"); panic("two") },
+		_ => {
+			defer fmt.Println("done")
+			StoreError.NotFound("k", k)?
+		},
+	}
+	return if x > 1 { x } else {
+		match k { 1 => StoreError.Closed?, _ => { defer fmt.Println("done"); StoreError.Closed? "k" } }
+	}, nil
+}
+
+// The parentheses around the right side are not in the translation.
+func parentheses(m map[int]int, users map[int]*Item, id int) (*Item, error) {
+	n := (m[id] ?? StoreError.Closed?)
+	user := ((users[n] ?? (StoreError.Closed?)))
+	return user, nil
+}
+
+// A lambda can leave the variant out, but what the variant has is evaluated.
+func ignores(ids []int) error {
+	id := len(ids) - 1
+	if id > 1 {
+		StoreError.NotFound("id", ids[id])? _ => errors.New("no id")
+	}
+	if id > 0 {
+		StoreError.NotFound("id", 1)? _ => errors.New("no id")
+	}
+	StoreError.NotFound(id: id, kind: "id")? _ => errors.New("no id")
+}

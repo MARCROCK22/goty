@@ -94,7 +94,7 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 		}
 		T = newTarget(typ, "the right of ??")
 	}
-	leaves := check.branch(T, &y, e.Y)
+	leaves := check.branch(T, &y, e.Y, branchOf{typ: x.typ()})
 	check.hasCallOrRecv = true // it is never a constant
 	if !x.isValid() {
 		check.skipOpenExpr(&y)
@@ -112,7 +112,7 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 		}
 		if typ == nil {
 			err := check.newError(MismatchedTypes)
-			err.addf(e, "the sides of ?? have different types: %s and %s", x.typ(), check.kindOfBranch(&y))
+			err.addf(e, "the sides of ?? have different types: %s and %s%s", x.typ(), check.kindOfBranch(&y), adviceFor(&y))
 			err.report()
 			check.skipOpenExpr(&y)
 			x.invalidate()
@@ -184,7 +184,7 @@ func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
 	}
 
 	var y operand
-	if check.branch(newTarget(typ, "the right of ??="), &y, rhs) {
+	if check.branch(newTarget(typ, "the right of ??="), &y, rhs, branchOf{typ: typ}) {
 		return
 	}
 	p, _ := typ.Underlying().(*Pointer)

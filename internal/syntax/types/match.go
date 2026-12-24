@@ -1634,7 +1634,7 @@ func (check *Checker) matchExpr(T *target, x *operand, e *ast.MatchExpr) {
 		if check.isPanicCall(arm.X) {
 			check.leaves(ast.Unparen(arm.X))
 		}
-		if check.branch(T, v, arm.X) {
+		if check.branch(T, v, arm.X, branchOf{expr: e}) {
 			check.recordTerminating(arm)
 			return
 		}

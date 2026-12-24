@@ -1,6 +1,8 @@
 package types
 
 import (
+	"fmt"
+
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
 )
@@ -69,14 +71,28 @@ func (check *Checker) leaves(e ast.Expr) {
 	check.leaving[e] = true
 }
 
+// A branchOf is what an expression is a branch of: another expression, or something with a type
+// that is known.
+type branchOf struct {
+	expr ast.Expr
+	typ  Type
+}
+
 // branch type-checks e, a branch of an expression, as expr does. It reports whether e never gives
 // it a value, because it is the "?" that always returns, or an if or match expression without any:
 // the value comes from the others.
-func (check *Checker) branch(T *target, x *operand, e ast.Expr) (leaves bool) {
+func (check *Checker) branch(T *target, x *operand, e ast.Expr, of branchOf) (leaves bool) {
 	inner := ast.Unparen(e)
 	check.branchExpr = inner
 	check.rawExpr(T, x, e, nil, false)
 	if x.mode() == novalue && check.leaving[inner] {
+		switch inner.(type) {
+		case *ast.IfExpr, *ast.MatchExpr:
+			if check.noValues == nil {
+				check.noValues = make(map[ast.Expr]branchOf)
+			}
+			check.noValues[inner] = of
+		}
 		return true
 	}
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
@@ -85,14 +101,66 @@ func (check *Checker) branch(T *target, x *operand, e ast.Expr) (leaves bool) {
 }
 
 // noValue makes x the value of e, an if or match expression whose branches never have one. That is
-// an error, unless e is a branch of another expression.
+// an error, unless e is a branch of another expression and returns an error in some case: one that
+// only panics is a mistake there too.
 func (check *Checker) noValue(x *operand, e ast.Expr, isBranch bool, code Code, msg string) {
 	x.expr = e
-	if !isBranch {
+	if !isBranch || !check.canRaise(e) {
 		check.error(e, code, msg)
 		x.invalidate()
 		return
 	}
 	x.mode_ = novalue
 	check.leaves(e)
+}
+
+// canRaise reports whether something in e, for which see noValue, is a "?" that always returns.
+func (check *Checker) canRaise(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			return false
+		case *ast.TryExpr:
+			found = found || check.leaving[n]
+		}
+		return !found
+	})
+	return found
+}
+
+// recordNoValues gives the if and match expressions that have no value the type of the one that they
+// are a branch of. A block in one of their arms can be a function literal in the translation, which
+// needs it.
+func (check *Checker) recordNoValues() {
+	for e, of := range check.noValues {
+		for of.typ == nil {
+			outer, ok := check.noValues[ast.Unparen(of.expr)]
+			if !ok {
+				of.typ = check.Types[of.expr].Type
+				break
+			}
+			of = outer
+		}
+		if of.typ != nil && isValid(of.typ) {
+			check.recordTypeAndValue(e, value, of.typ, nil)
+		}
+	}
+}
+
+// adviceFor returns what a message about v, a value of another type than the others of its
+// expression, adds if it is a variant of an enum of errors: most likely, it lacks the "?".
+func adviceFor(values ...*operand) string {
+	for _, v := range values {
+		e := ast.Unparen(v.expr)
+		call, _ := e.(*ast.CallExpr)
+		if call != nil {
+			e = call.Fun
+		}
+		// The scope can be another one by now, so variantOf is not for this.
+		if sel, ok := e.(*ast.SelectorExpr); ok && IsErrorEnum(v.typ()) && EnumOf(v.typ()).Variant(sel.Sel.Name) != nil {
+			return fmt.Sprintf(" (to return the error, write %s?)", ExprString(ast.Unparen(v.expr)))
+		}
+	}
+	return ""
 }

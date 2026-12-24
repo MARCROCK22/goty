@@ -135,6 +135,8 @@ func (p *proxy) coalesceHover(m message) any {
 	})
 	says := "The value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + "."
 	switch {
+	case raises && assign != nil:
+		says = "The left keeps its value. If " + strings.Join(reasons, ", or if ") + ", the function returns the error on the right."
 	case raises:
 		says = "The value on the left. If " + strings.Join(reasons, ", or if ") + ", the function returns the error on the right."
 	case assign != nil:

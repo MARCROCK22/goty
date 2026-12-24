@@ -30,9 +30,16 @@ func (l *lowerer) raises(e ast.Expr) bool {
 // has no mark after the "?": it is not a block, as nothing chooses it.
 //
 //	return Item{}, StoreErrorNotFound{ID: id}
-func (l *lowerer) raise(e *ast.TryExpr) {
+//
+// alone says that nothing else is in the block of the statement, which can declare a variable then.
+func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
 	x := l.errorOf(e)
+	before := len(*l.out)
 	c := l.expr(x)
+	start, end := "{ ", " }"
+	if alone && len(*l.out) == before && l.mode != Editor {
+		start, end = "", ""
+	}
 	if e.Context == nil || !l.isWrapper(e) && !l.ordered(x) && !l.ordersContext(e.Context) {
 		l.returnVariant(e, c)
 		return
@@ -43,9 +50,10 @@ func (l *lowerer) raise(e *ast.TryExpr) {
 	statement := l.capture(func() { reads = l.returnVariable(e, err) })
 	switch {
 	case reads:
-		l.gen("{ var "+err+" "+l.builtin("error", e.Pos())+" = ", e.Pos())
-	case l.ordered(x) || l.mode == Editor:
-		l.gen("{ _ = ", e.Pos())
+		l.gen(start+"var "+err+" "+l.builtin("error", e.Pos())+" = ", e.Pos())
+	case l.mode == Editor || !l.canSkip(x):
+		start, end = "", ""
+		l.gen("_ = ", e.Pos())
 	default:
 		l.add(statement)
 		return
@@ -53,7 +61,27 @@ func (l *lowerer) raise(e *ast.TryExpr) {
 	l.add(c)
 	l.gen("; ", e.X.End())
 	l.add(statement)
-	l.gen(" }", e.End())
+	l.gen(end, e.End())
+}
+
+// canSkip reports whether the program does the same, and compiles, without x, a variant whose value
+// nothing uses: it has no data but constants, and is of an enum of this package.
+func (l *lowerer) canSkip(x ast.Expr) bool {
+	x = ast.Unparen(x)
+	if call, ok := x.(*ast.CallExpr); ok {
+		for _, arg := range call.Args {
+			if l.types.Info.Types[arg].Value == nil {
+				return false
+			}
+		}
+		x = call.Fun
+	}
+	sel, _ := x.(*ast.SelectorExpr)
+	if sel == nil {
+		return false
+	}
+	id, _ := sel.X.(*ast.Ident)
+	return id != nil && l.types.Info.Uses[id] != nil && l.types.Info.Uses[id].Pkg() == l.types.Pkg
 }
 
 // ordersContext reports whether something in e, a string that is the context of a "?", has a place
@@ -123,6 +151,9 @@ func (l *lowerer) declareOrReturn(s *ast.AssignStmt) bool {
 		}
 		other = l.okName()
 	case types.HasNil(left):
+		if s.Rhs[0] != e {
+			return false // the statement without the right would have its parentheses
+		}
 	case index != nil && l.chainOf(x) == nil && types.IsMap(l.types.Info.TypeOf(index.X)):
 		other = l.okName()
 	default:

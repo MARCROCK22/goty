@@ -409,9 +409,9 @@ Context     = Expression .
   `StoreError.Closed? "opening"`. It has no value, but since nothing runs after it, it can be where
   the others have one: on the right of a [`??` or a `??=`](#--and--values-that-can-be-missing), in a branch of an
   [if expression](#if-expressions), in an arm of a [`match`](#match), and as the whole body of a [lambda](#lambdas) or of a
-  [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time). One of the branches has to have a value. As a
-  statement it ends the function, as a `return` does, and so does an `if` whose branches all end
-  so. Alone on its line, `return 0, StoreError.Closed` says it better.
+  [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time). One of the branches has to have a value, but an
+  `if` or a `match` that is itself a branch can have none. As a statement it ends the function, as a `return`
+  does, and so does an `if` whose branches all end so. Alone on its line, `return 0, StoreError.Closed` says it better.
 - The value of `f()?` has the other results of `f`: none, one or several. It can be
   anywhere a call with those results can: alone as a statement (even if it has
   results, which nothing uses, as with `f()`), in an expression, on the right
@@ -547,7 +547,7 @@ Besides those of Go for the call and the context:
 | `cannot use ? outside a function` | In the variable of a package. |
 | `cannot use ? in a function whose last result is not error` | |
 | `cannot use ? on a call whose last result is not error: ...` | |
-| `cannot use ? on a conversion: ...` | It is not to `error`. |
+| `cannot use ? on a conversion: ...` | It is not to `error`, nor to an enum of errors. |
 | `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | Also with a pointer to a type that implements `error`. |
 | `cannot use ? on errs (variable of type chan error): for the error that comes from it, write (<-errs)?` | |
 | `cannot use ... as string value in the context of ?` | It is not a function either. |
@@ -1514,7 +1514,7 @@ types, so goty type-checks every package with a `?.`, a `??` or a `??=`.
 | `the left of ?? is never missing: ...` | With numbers and strings, it says that for a zero value there is `cmp.Or`. After a `?`, that this one returns the error already. |
 | `the left of ?? can be one value, or one and an error or a bool, but not f() (value of type (T, U))` | |
 | `the left of ?? cannot be a type assertion, which panics if the value has another type: ...` | |
-| `the sides of ?? have different types: T and U` | |
+| `the sides of ?? have different types: T and U` | If one of them is a variant of an enum of errors, the message says how to return it: `(to return the error, write E.V?)`. So do those of the branches of an `if` and of the arms of a `match`. |
 | `the left of ??= is never missing: ...` | As with `??`. |
 | `cannot use 8080 (untyped int constant) as *int value in assignment: the right of ??= has the type of the left (write new(8080))` | Before Go 1.26, where `new` takes no values, it says to write `&v`, with a variable. |
 | `assignment operation ??= requires single-valued expressions` | `a, b ??= f()`, as with `+=`. |
@@ -3685,7 +3685,7 @@ Besides those of Go for what is in it:
 | `expected '=>', found ...` | |
 | `a statement in an arm of match must be in {}` | `1 => return x`, `1 => n := 2`. Those that begin with an expression need no braces: `1 => n++`. |
 | `a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }` | `x := match n { 1 => n++, _ => 2 }` |
-| `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, variants with a `?`, or blocks that return nothing. |
+| `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, variants with a `?`, or blocks that return nothing. A match that is a branch of another expression can have no value if one of its arms has a variant with a `?`. |
 | `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
 | `missing return` | The block of an arm whose match has a value can get to its end. |
 | `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |

@@ -86,7 +86,7 @@ func bad(m map[string]int, p *Wrong) (int, error) {
 	for mark, want := range map[string]string{
 		"Atoi(text) |?? ":   "```goty\n?? int\n```\n\nThe value on the left. If the call returns an error, which is lost, the function returns the error on the right.",
 		"items[id] |?? ":    "```goty\n?? Item\n```\n\nThe value on the left. If the map does not have the key, the function returns the error on the right.",
-		"owners[kind] |??=": "```goty\n??= *Item\n```\n\nThe value on the left. If the map does not have the key, or if the value is nil, the function returns the error on the right.",
+		"owners[kind] |??=": "```goty\n??= *Item\n```\n\nThe left keeps its value. If the map does not have the key, or if the value is nil, the function returns the error on the right.",
 	} {
 		if h := s.hover("lib.gty", mark); h != want {
 			t.Errorf("hover at %s:\n%q, want\n%q", mark, h, want)

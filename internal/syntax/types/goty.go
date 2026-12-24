@@ -98,7 +98,7 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	var values []*operand
 	for _, branch := range []ast.Expr{e.Then.X, other} {
 		v := new(operand)
-		if !check.branch(T, v, branch) {
+		if !check.branch(T, v, branch, branchOf{expr: e}) {
 			values = append(values, v)
 		}
 		check.closeScopes(scope, e.Then.End()) // those of the condition
@@ -412,7 +412,7 @@ func (check *Checker) mismatchedBranches(info *openExpr) {
 		what = "the arms of the match expression"
 	}
 	err := check.newError(MismatchedTypes)
-	err.addf(info.expr, "%s have different types: %s and %s", what, check.kindOfBranch(first), check.kindOfBranch(other))
+	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), adviceFor(first, other))
 	err.report()
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil {

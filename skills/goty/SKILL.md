@@ -105,8 +105,8 @@ func load(path string) (*Config, error) {
   function literals and lambdas, and returns from the innermost one. `main` has no error: call a `run() error` from it.
 - `f()?` has the rest of the results: `x, y := f()?`, `g(f()?)`, `f()?.Name()`, `return f()? + 1, nil`. It can be a
   statement, which drops them: `f.Write(data)?`.
-- After a value of type `error` too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has no value, so it is a
-  statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
+- After a value of type `error`, or of an enum of errors, too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has
+  no value, so it is a statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
   errors](#enums-of-errors) it always returns, so there it can be where a value goes. A pointer such as a `*MyError` is
   not enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of

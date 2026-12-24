@@ -1193,7 +1193,8 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 		s += pick[string](g,
 			1, func() string { return fmt.Sprintf("if %s { %s } else { %s }", g.bool(d-1), g.raise(d-1), g.raise(d-1)) },
 			1, func() string {
-				return fmt.Sprintf("{ match %s { 0 => %s; _ => { say(%d); %s } } }", g.int(d-1), g.raise(d-1), g.call(), g.raise(d-1))
+				say := pick[string](g, 1, "", 1, "defer ") // with a defer, the block is a function literal
+				return fmt.Sprintf("{ match %s { 0 => %s; _ => { %ssay(%d); %s } } }", g.int(d-1), g.raise(d-1), say, g.call(), g.raise(d-1))
 			})
 	default:
 		other, _ := g.orRaise(d-1, f, 14)
@@ -3207,7 +3208,8 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		},
 		g.ifTry(1), func() string {
 			v := g.newVar("w")
-			p("%s := %s ?? %s", v, pick[string](g, 1, func() string { return g.node(1) }, 1, func() string { return fmt.Sprintf("optErr(%d, %s)", g.call(), g.int(1)) }), g.raise(1))
+			format := pick[string](g, 2, "%s := %s ?? %s", 1, "%s := (%s ?? %s)")
+			p(format, v, pick[string](g, 1, func() string { return g.node(1) }, 1, func() string { return fmt.Sprintf("optErr(%d, %s)", g.call(), g.int(1)) }), g.raise(1))
 			p("say(%s != nil)", v)
 			return ""
 		},

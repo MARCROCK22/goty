@@ -292,60 +292,42 @@ func contexts(id int, name string) (int, error) {
 	case 2:
 		return 0, fmt.Errorf("opening %v: %w", name, StoreErrorNotFound{Kind: name, Id: id})
 	case 3:
-		{
-			var err error = StoreErrorClosed{}
-			if id > 0 {
-				return 0, fmt.Errorf("a: %w", err)
-			} else {
-				return 0, fmt.Errorf("b %v: %w", id, err)
-			}
+		var err error = StoreErrorClosed{}
+		if id > 0 {
+			return 0, fmt.Errorf("a: %w", err)
+		} else {
+			return 0, fmt.Errorf("b %v: %w", id, err)
 		}
 	case 4:
-		{
-			var err error = StoreErrorClosed{}
-			return 0, fmt.Errorf("%s: %w", strings.ToUpper(name), err)
-		}
+		var err error = StoreErrorClosed{}
+		return 0, fmt.Errorf("%s: %w", strings.ToUpper(name), err)
 	case 5:
-		{
-			var err error = StoreErrorNotFound{Kind: strings.ToUpper(name), Id: id}
-			return 0, fmt.Errorf("opening: %w", err)
-		}
+		var err error = StoreErrorNotFound{Kind: strings.ToUpper(name), Id: id}
+		return 0, fmt.Errorf("opening: %w", err)
 	case 6:
-		{
-			var err error = StoreErrorClosed{}
-			return 0, wrap(err)
-		}
+		var err error = StoreErrorClosed{}
+		return 0, wrap(err)
 	case 7:
-		{
-			var err error = StoreErrorClosed{}
-			return 0, wrapAny(err)
-		}
+		var err error = StoreErrorClosed{}
+		return 0, wrapAny(err)
 	case 8:
-		{
-			var err error = StoreErrorClosed{}
-			return 0, fmt.Errorf("<%w>", err)
-		}
+		var err error = StoreErrorClosed{}
+		return 0, fmt.Errorf("<%w>", err)
 	case 9:
 		return 0, errors.New("other")
 	case 10:
-		{
-			_ = StoreErrorNotFound{Kind: strings.ToUpper(name), Id: id}
-			return 0, errors.New("other")
-		}
+		_ = StoreErrorNotFound{Kind: strings.ToUpper(name), Id: id}
+		return 0, errors.New("other")
 	case 11:
-		{
-			var err error = StoreErrorClosed{}
-			if id > 0 {
-				return 0, wrap(err)
-			} else {
-				return 0, StoreErrorBad{Text: name, Err: err}
-			}
+		var err error = StoreErrorClosed{}
+		if id > 0 {
+			return 0, wrap(err)
+		} else {
+			return 0, StoreErrorBad{Text: name, Err: err}
 		}
 	default:
-		{
-			var err error = StoreErrorClosed{}
-			return 0, func(err error) error { fmt.Println(err); return err }(err)
-		}
+		var err error = StoreErrorClosed{}
+		return 0, func(err error) error { fmt.Println(err); return err }(err)
 	}
 }
 
@@ -387,7 +369,7 @@ func (s *Store) canBeNil(e StoreError, f Failure[int]) error {
 func lambdas() ([]string, error) {
 	var get func(int) (int, error) = func(id int) (int, error) { return 0, StoreErrorNotFound{Kind: "item", Id: id} }
 	var run func() error = func() error { return fmt.Errorf("running: %w", StoreErrorClosed{}) }
-	fmt.Println(get, run)
+	_, _ = get, run
 	var (
 		errs = make([]error, 3)
 		wg   sync.WaitGroup
@@ -468,6 +450,74 @@ func jump(id int, items map[int]string) (string, error) {
 	}
 end:
 	return "", nil
+}
+
+// A match without a value can have blocks that are function literals, whose type is the one of what
+// it is a branch of.
+func blocks(m map[int]int, k int) (int, error) {
+	var x int
+	if tmp1, ok := m[k]; ok {
+		x = tmp1
+	} else {
+		switch k {
+		case 1:
+			return 0, StoreErrorClosed{}
+		case 2:
+			x = func() int { defer fmt.Println("two"); panic("two") }()
+		default:
+			tmp2, err := func() (int, error) {
+				defer fmt.Println("done")
+				return 0, StoreErrorNotFound{Kind: "k", Id: k}
+			}()
+			if err != nil {
+				return 0, err
+			}
+			x = tmp2
+		}
+	}
+	if x > 1 {
+		return x, nil
+	} else {
+		switch k {
+		case 1:
+			return 0, StoreErrorClosed{}
+		default:
+			tmp3, err := func() (int, error) { defer fmt.Println("done"); return 0, fmt.Errorf("k: %w", StoreErrorClosed{}) }()
+			if err != nil {
+				return 0, err
+			}
+			return tmp3, nil
+		}
+	}
+}
+
+// The parentheses around the right side are not in the translation.
+func parentheses(m map[int]int, users map[int]*Item, id int) (*Item, error) {
+	n, ok := m[id]
+	if !ok {
+		return nil, StoreErrorClosed{}
+	}
+	var user *Item
+	if tmp1 := users[n]; tmp1 != nil {
+		user = tmp1
+	} else {
+		return nil, StoreErrorClosed{}
+	}
+	return user, nil
+}
+
+// A lambda can leave the variant out, but what the variant has is evaluated.
+func ignores(ids []int) error {
+	id := len(ids) - 1
+	if id > 1 {
+		_ = StoreErrorNotFound{Kind: "id", Id: ids[id]}
+		return errors.New("no id")
+	}
+	if id > 0 {
+		return errors.New("no id")
+	}
+	_ = StoreErrorNotFound{Id: id, Kind: "id"}
+	return errors.New("no id")
 }
 
 // A Field is a field that can be absent: Set says whether it is there.

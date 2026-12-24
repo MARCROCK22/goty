@@ -65,8 +65,11 @@ func TestRaise(t *testing.T) {
 		{`_ = find() ?? StoreError.Closed? "b"`, `StoreError.Closed? "b"`, `*User`},
 		{`_ = a?.Name ?? (StoreError.Closed?)`, `StoreError.Closed?`, `string`},
 		{`_ = m["a"] ?? m["b"] ?? StoreError.Closed?`, `StoreError.Closed?`, `int int`},
-		{`_ = m["a"] ?? if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `int`},
-		{`_ = m["a"] ?? match i { 1 => StoreError.Closed?, _ => { print(i); Hand.Right? } }`, `StoreError.Closed? Hand.Right?`, `int`},
+		{`_ = m["a"] ?? if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `int int`},
+		{`_ = m["a"] ?? match i { 1 => StoreError.Closed?, _ => { print(i); Hand.Right? } }`, `StoreError.Closed? Hand.Right?`, `int int`},
+		{`_ = us["a"] ?? if c { StoreError.Closed? } else if c { Hand.Right? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right? Hand.Right?`, `*User *User *User`},
+		{`_ = m["a"] ?? (match i { 1 => StoreError.Closed?, _ => panic("") })`, `StoreError.Closed?`, `int int`},
+		{`m["a"] ??= if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `int`},
 		{`m["a"] ??= StoreError.Closed?`, `StoreError.Closed?`, ``},
 		{`a ??= if c { b } else { StoreError.Closed? }`, `StoreError.Closed?`, `*User`},
 
@@ -74,12 +77,13 @@ func TestRaise(t *testing.T) {
 		{`_ = if c { 1 } else { StoreError.Closed? }`, `StoreError.Closed?`, `int`},
 		{`_ = if c { StoreError.Closed? } else { nil } ?? b`, `StoreError.Closed?`, `!`},
 		{`_ = if c { StoreError.Closed? } else if c { 1.5 } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `float64 float64`},
-		{`_ = if c { 1 } else if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `int`},
+		{`_ = if c { 1 } else if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `int int`},
+		{`var _ any = if c { 1 } else if c { StoreError.Closed? } else { Hand.Right? }`, `StoreError.Closed? Hand.Right?`, `any any`},
 		{`var _ float64 = if c { 1 } else { StoreError.Closed? }`, `StoreError.Closed?`, `float64`},
 		{`_ = if c { x => x + i } else { StoreError.Closed? }`, ``, `!`},
 		{`var _ func(int) int = if c { x => x + i } else { StoreError.Closed? }`, `StoreError.Closed?`, `func(int) int`},
 		{`_ = match i { 1 => "a", 2 => StoreError.Closed?, _ => panic("") }`, `StoreError.Closed?`, `string`},
-		{`_ = match i { 1 => 1, _ => match i { 2 => StoreError.Closed?, _ => panic("") } }`, `StoreError.Closed?`, `int`},
+		{`_ = match i { 1 => 1, _ => match i { 2 => StoreError.Closed?, _ => panic("") } }`, `StoreError.Closed?`, `int int`},
 		{`_ = match i { 1 => 1, _ => { if c { return 2 }; StoreError.Closed? } }`, `StoreError.Closed?`, `int`},
 		{`match i { 1 => StoreError.Closed?, _ => {} }`, `StoreError.Closed?`, ``},
 
@@ -164,8 +168,15 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() error { _ = if c { StoreError.Closed? } else { Hand.Right? }; return nil }`, `1:22: ` + noIf},
 		{`func _() error { _ = if c { StoreError.Closed? } else if c { Hand.Right? } else { Hand.Right? }; return nil }`, `1:22: ` + noIf},
 		{`func _() error { _ = match i { 1 => StoreError.Closed?, _ => { Hand.Right? } }; return nil }`, `1:22: ` + noMatch},
+		{`func _() error { _ = m["a"] ?? match i { 1 => panic(""), _ => { panic("") } }; return nil }`, `1:32: ` + noMatch},
 		{`func _() error { _ = match i { 1 => 1, _ => { return StoreError.Closed? } }; return nil }`, `1:54: StoreError.Closed? (no value) used as value`},
 		{`func _() error { _ = if c { 1 } else { "a" + StoreError.Closed? }; return nil }`, `1:46: StoreError.Closed? (no value) used as value`},
+
+		// Without the "?", the message says how to write it.
+		{`func _() error { _ = m["a"] ?? StoreError.Closed; return nil }`, `1:22: the sides of ?? have different types: int and StoreError (to return the error, write StoreError.Closed?)`},
+		{`func _() error { _ = if c { 1 } else { Alias.NotFound("a", 1) }; return nil }`, `1:22: the branches of the if expression have different types: untyped int and Alias (to return the error, write Alias.NotFound("a", 1)?)`},
+		{`func _() error { _ = match i { 1 => StoreError.Closed, _ => i }; return nil }`, `1:22: the arms of the match expression have different types: StoreError and int (to return the error, write StoreError.Closed?)`},
+		{`func _() error { _ = m["a"] ?? se; return nil }`, `1:22: the sides of ?? have different types: int and StoreError`},
 
 		// What can be nil has no value either, and the others would need one.
 		{`func _() error { _ = m["a"] ?? se?; return nil }`, `1:32: se? (no value) used as value`},

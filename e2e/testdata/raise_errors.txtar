@@ -40,6 +40,17 @@ func branches(m map[int]int) (int, error) {
 	return x + y + z, nil
 }
 
+func panics(m map[int]int, a, b any) int {
+	return m[1] ?? match m[2] { 0 => panic(a), _ => { panic(b) } }
+}
+
+func forgotten(m map[int]int) (int, error) {
+	x := m[1] ?? E.A
+	y := if len(m) > 0 { 1 } else { E.B(1) }
+	z := match m[1] { 1 => 1, _ => E.B(2) }
+	return x + y + z, nil
+}
+
 func others(m map[int]int, p *Wrong, e E) (int, error) {
 	Shape.Empty?
 	Level.Low?
@@ -71,15 +82,19 @@ var v = map[int]int{}[1] ?? E.A?
 ./m.gty:25:9: E.A? (no value) used as value
 ./m.gty:29:7: the if expression has no value: all of its branches return an error
 ./m.gty:30:7: the match expression has no value: none of its arms has one
-./m.gty:36:2: cannot use ? on Shape.Empty (value of interface type Shape): it is not a call, and its type is not error
-./m.gty:37:2: cannot use ? on Level.Low (constant 0 of int type Level): it is not a call, and its type is not error
-./m.gty:38:2: cannot use ? on p (variable of type *Wrong): it is not a call, and its type is not error
-./m.gty:39:2: cannot use ? on a call whose last result is not error: enumOf() (value of type (int, E))
-./m.gty:40:4: enum E has no variant C
-./m.gty:41:2: E.B needs its data: E.B(n)
-./m.gty:42:2: cannot infer T: write the type of the enum, as in Failure[int].None
-./m.gty:43:17: errors.New("x")? (no value) used as value
-./m.gty:47:23: e? (no value) used as value
-./m.gty:48:17: e? (no value) used as value
-./m.gty:51:21: cannot use ? in a function whose last result is not error
-./m.gty:57:32: cannot use ? outside a function
+./m.gty:36:17: the match expression has no value: none of its arms has one
+./m.gty:40:7: the sides of ?? have different types: int and E (to return the error, write E.A?)
+./m.gty:41:7: the branches of the if expression have different types: untyped int and E (to return the error, write E.B(1)?)
+./m.gty:42:7: the arms of the match expression have different types: untyped int and E (to return the error, write E.B(2)?)
+./m.gty:47:2: cannot use ? on Shape.Empty (value of interface type Shape): it is not a call, and its type is not error
+./m.gty:48:2: cannot use ? on Level.Low (constant 0 of int type Level): it is not a call, and its type is not error
+./m.gty:49:2: cannot use ? on p (variable of type *Wrong): it is not a call, and its type is not error
+./m.gty:50:2: cannot use ? on a call whose last result is not error: enumOf() (value of type (int, E))
+./m.gty:51:4: enum E has no variant C
+./m.gty:52:2: E.B needs its data: E.B(n)
+./m.gty:53:2: cannot infer T: write the type of the enum, as in Failure[int].None
+./m.gty:54:17: errors.New("x")? (no value) used as value
+./m.gty:58:23: e? (no value) used as value
+./m.gty:59:17: e? (no value) used as value
+./m.gty:62:21: cannot use ? in a function whose last result is not error
+./m.gty:68:32: cannot use ? outside a function

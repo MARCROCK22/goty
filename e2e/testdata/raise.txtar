@@ -75,6 +75,30 @@ func owner(s *store.Store, id int) (*store.Item, error) {
 	return owner, nil
 }
 
+// size has branches without a value, and one of them has a block that is a function literal.
+func size(s *store.Store, id int) (int, error) {
+	owner := (s.Owners[id] ?? if id > 9 { store.Error.NotFound("page", id)? } else {
+		match id {
+			0 => store.Error.Closed? "size",
+			_ => {
+				defer fmt.Print("no size: ")
+				store.Error.NotFound("size", id)?
+			},
+		}
+	})
+	return len(owner.Name), nil
+}
+
+// first evaluates what the variant has, also for a context that leaves it out.
+func first(ids []int) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	store.Error.NotFound("id", ids[0])? _ => errors.New("no id")
+}
+
 func check(errs ...store.Error) error {
 	for _, e := range errs {
 		e? "checking"
@@ -108,6 +132,11 @@ func main() {
 		o, err := owner(s, id)
 		fmt.Println(o != nil, err)
 	}
+	for _, id := range []int{0, 1, 2, 10} {
+		fmt.Println(size(s, id))
+	}
+	fmt.Println(first([]int{1}))
+	fmt.Println(first(nil))
 	fmt.Println(check(nil, nil), check(nil, store.Error.Closed))
 	fmt.Println(all([]string{"1", "2"}))
 	fmt.Println(all([]string{"1", "y", "z"}))
@@ -127,6 +156,12 @@ no price: 0 failure 0
 false "owner": no failure
 true <nil>
 false "owner": no failure
+0 size: the store is closed
+3 <nil>
+no size: 0 size 2 does not exist
+0 page 10 does not exist
+no id
+panic: runtime error: index out of range [0] with length 0
 <nil> checking: the store is closed
 [1 2] <nil>
 [] "y": value out of range
