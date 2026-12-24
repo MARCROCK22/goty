@@ -12,6 +12,13 @@ enum Failure[T any] error { Of(value T) = $"{value}"; None = "none" }
 
 type File struct{ Name string }
 
+type PathError struct {
+	Path string
+	Err  error
+}
+
+func (e *PathError) Error() string { return e.Path + ": " + e.Err.Error() }
+
 func (*File) Close() error { return nil }
 
 func check(text string) ParseError                    { return nil }
@@ -21,6 +28,7 @@ func open(name string) (*File, ParseError)            { return nil, nil }
 func count[T any](v T) (int, Failure[T])              { return 0, nil }
 func wrap(err error) error                            { return err }
 func wrapAny[T any](v T) error                        { return nil }
+func typed[A, B any](v B) error { return fmt.Errorf("%T", new(B)) }
 
 // The variable has the type of the enum, and so an error is in another one.
 func values(text string) (int, error) {
@@ -64,6 +72,12 @@ func lambda(text string) (string, error) {
 	f := parse(text)? err => if err is ParseError.Empty { nil } else { err }
 	g := parse(text)? err => match err { ParseError.Bad => errors.ErrUnsupported, _ => err }
 	h := parse(text)? err => Failure.Of(err)
+	i := parse(text)? err => &PathError{Path: a, Err: err}
+	j := parse(text)? err => if err != nil && err != errors.ErrUnsupported { errors.New(err.Error()) } else { err }
+	k := parse(text)? err => typed[int](err)
+	l := parse(text)? typed[int]
+	fmt.Println(i, j, k, l)
+	check(text)? err => &PathError{a, err}
 	check(text)? err => wrapAny(err)
 	check(text)? err => if err is ParseError.Empty { nil } else { err }
 	return c + d + e + f + g + h, nil
@@ -87,7 +101,12 @@ func together(texts []string) (int, error) {
 	go (check(a), check("b"))? "checking"
 	lines := go for _, text := range texts { parse(text)? }? "parsing"
 	go for _, line := range lines { check(line)? }?
-	return b, nil
+	more := go for _, line := range lines { parse(line) }?
+	last, failed := go for _, line := range more { parse(line) }
+	fmt.Println(last, failed)
+	go for _, line := range more { check(line) }? wrap
+	errs := go for _, line := range more { check(line) } // these are the values
+	return b + len(errs), nil
 }
 
 func deferred(name string) (n int, err error) {

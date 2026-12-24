@@ -39,6 +39,9 @@ func variables(m map[int]int, id int, name string, u *User) {
 	k := (m[n] ?? (panic(n)))
 	fmt.Println(h, n, user, loaded, next, label, port, k)
 	n = m[k] ?? panic("no k")
+	last := m[1] ?? (/* why */ panic("no 1") /* and */) // so
+	fmt.Println(if n > 0 { ( // first
+		panic("n")) } else { last })
 }
 
 // Elsewhere, it is in the place of the statement that uses the value.

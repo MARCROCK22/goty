@@ -59,7 +59,9 @@ func conc(m map[string]string) (string, error) {
 	a, b := go (kv.Get(m, "a"), kv.Get(m, "n"))? "both"
 	go (kv.Check(a), kv.Check(b))?
 	fs := go for k := range m { kv.Get(m, k)? "in for" }?
-	return fmt.Sprint(a, b, len(fs), kv.Open(a)?.Name), nil
+	ts := go for k := range m { kv.Get(m, k) }? "values"
+	go for _, t := range ts { kv.Check(t) }? "empty"
+	return fmt.Sprint(a, b, len(fs), len(ts), kv.Open(a)?.Name), nil
 }
 func onlyErr(s string) error { kv.Check(s)?; return nil }
 func onlyWrap(s string) error { return kv.Check(s) }
@@ -87,7 +89,7 @@ g . . sw x2 2 4 [x x!]24 <nil>
  no "n"
  bad 1
  l
-x22x <nil>
+x22 2x <nil>
  both: no "n"
  closed
 closed <nil> false true

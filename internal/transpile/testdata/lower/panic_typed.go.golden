@@ -110,6 +110,17 @@ func variables(m map[int]int, id int, name string, u *User) {
 	} else {
 		panic("no k")
 	}
+	last, ok := m[1]
+	if !ok { /* why */
+		panic("no 1") /* and */
+	} // so
+	var tmp3 any
+	if n > 0 { // first
+		panic("n")
+	} else {
+		tmp3 = last
+	}
+	fmt.Println(tmp3)
 }
 
 // Elsewhere, it is in the place of the statement that uses the value.

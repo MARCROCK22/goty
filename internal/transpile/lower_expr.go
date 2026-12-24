@@ -520,12 +520,15 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 		l.storeChain(x, to)
 		return
 	}
-	if l.raises(e) { // there is no value
-		l.raise(ast.Unparen(e).(*ast.TryExpr))
-		return
-	}
-	if l.isPanicCall(e) { // neither
-		l.add(l.expr(ast.Unparen(e)))
+	if l.raises(e) || l.isPanicCall(e) { // there is no value
+		x := ast.Unparen(e)
+		l.looseComments(e.Pos(), x.Pos())
+		if try, ok := x.(*ast.TryExpr); ok {
+			l.raise(try)
+		} else {
+			l.add(l.expr(x))
+		}
+		l.looseComments(x.End(), e.End())
 		return
 	}
 	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {

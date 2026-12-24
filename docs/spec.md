@@ -1182,6 +1182,8 @@ The body is as a function that each element calls:
 - A [`?`](#-return-the-error) in the body returns the error from the element, and not from the function
   around. `return err`, with an `err` of the type `error`, does the same, as `return v, err` does with
   both.
+- The error can have the type of an [enum of errors](#enums-of-errors), as that of `{ parse(text) }`. Without
+  another value, as in `{ check(text) }`, it is the value of the element, unless the loop has a `?`, which returns it.
 - `continue` ends an element that has no value, as `return` alone does. `break` is an error, since
   the others are running, and so is a `break`, a `continue` or a `goto` to a label from out of the
   body.

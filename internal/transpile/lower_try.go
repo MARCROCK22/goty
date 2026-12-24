@@ -41,11 +41,18 @@ func (l *lowerer) tryResults(e *ast.TryExpr) (results []types.Type, ok bool) {
 		results = append(results, t)
 	}
 	n := len(results) - 1
-	if n < 0 || !isError(results[n]) && !types.IsErrorEnum(results[n]) {
+	if !endsInError(results) {
 		l.fail(e)
 		return nil, false
 	}
 	return results[:n], true
+}
+
+// endsInError reports whether the last one of results, those of a call, is for its error: a "?"
+// returns it.
+func endsInError(results []types.Type) bool {
+	n := len(results) - 1
+	return n >= 0 && (isError(results[n]) || types.IsErrorEnum(results[n]))
 }
 
 func isError(t types.Type) bool {
@@ -144,8 +151,8 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 	x := l.errorOf(e)
 	c := l.expr(x)
 	name := ""
-	if t := l.types.Info.TypeOf(e.X); e.Context != nil && types.IsErrorEnum(t) && l.isWrapper(e) {
-		// The function takes an error, and the variable has to be one.
+	if t := l.types.Info.TypeOf(e.X); e.Context != nil && types.IsErrorEnum(t) && l.isWrapper(e) && !l.takesEnum(e.Context) {
+		// The variable has to be an error, as what the function takes.
 		c = slices.Concat(gen(l.builtin("error", e.Pos())+"(", l.offset(e.Pos())), c, gen(")", l.offset(e.X.End())))
 	} else if isName(c) && token.IsIdentifier(c[0].text) { // the value of an expression of goty
 		name = c[0].text
@@ -384,8 +391,8 @@ func (l *lowerer) errorNameInIf(e *ast.TryExpr) string {
 }
 
 // enumErrorOf returns the type of the variable that has the error of the call of e, if it is an
-// enum of errors, or nil. For the function after the "?" of a call without other results, tryStmt
-// makes it an error.
+// enum of errors, or nil. After a call without other results, it is as good as an error for the
+// function after the "?": see tryStmt.
 func (l *lowerer) enumErrorOf(e *ast.TryExpr) types.Type {
 	if _, ok := ast.Unparen(e.X).(*ast.CallExpr); !ok || l.types == nil {
 		return nil
@@ -509,6 +516,9 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 		}
 		l.gen(head, e.Context.Pos())
 		l.add(c)
+		if l.enumErrorOf(e) != nil {
+			err = l.builtin("error", e.Context.End()) + "(" + err + ")"
+		}
 		l.gen("("+err+")"+end, e.Context.End())
 		return true
 	}
@@ -578,16 +588,58 @@ func (l *lowerer) canInline(x *ast.LambdaExpr) bool {
 		isError(sig.Params().At(0).Type()) && isError(sig.Results().At(0).Type())
 }
 
+// takesEnum reports whether e, a function after a "?", does the same with a variable whose type is
+// an enum of errors as with an error.
+func (l *lowerer) takesEnum(e ast.Expr) bool {
+	if l.mode == Editor { // it shows the types
+		return false
+	}
+	switch e := ast.Unparen(e).(type) {
+	case *ast.IfExpr:
+		return l.takesEnum(e.Then) && l.takesEnum(e.Else)
+	case *ast.Branch:
+		return l.takesEnum(e.X)
+	case *ast.LambdaExpr:
+		return !l.canInline(e) || l.onlyPasses(e.X, l.types.Info.Defs[e.Params.List[0].Names[0]])
+	case *ast.MatchExpr, *ast.CoalesceExpr:
+		return false
+	default:
+		return !l.isGeneric(e)
+	}
+}
+
 // onlyPasses reports whether e does with obj, a variable with an error, only what does not depend on
-// its type: it is an argument of a call, is in a string, or is the value of e.
+// its type: it is an argument of a call, a part of a composite literal or of a string, or the value
+// of e, or the code compares it with another error or with nil, or calls its method.
 func (l *lowerer) onlyPasses(e ast.Expr, obj types.Object) bool {
 	uses, passed := 0, 0
 	isUse := func(e ast.Expr) bool {
 		id, ok := ast.Unparen(e).(*ast.Ident)
 		return ok && obj != nil && l.types.Info.Uses[id] == obj
 	}
-	if isUse(e) {
-		return true
+	pass := func(list ...ast.Expr) {
+		for _, e := range list {
+			if isUse(e) {
+				passed++
+			}
+		}
+	}
+	var values func(e ast.Expr)
+	values = func(e ast.Expr) {
+		switch e := ast.Unparen(e).(type) {
+		case *ast.IfExpr:
+			values(e.Then)
+			values(e.Else)
+		case *ast.Branch:
+			values(e.X)
+		default:
+			pass(e)
+		}
+	}
+	values(e)
+	isErrorOrNil := func(e ast.Expr) bool {
+		tv := l.types.Info.Types[ast.Unparen(e)]
+		return tv.IsNil() || tv.Type != nil && isError(tv.Type)
 	}
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -597,15 +649,24 @@ func (l *lowerer) onlyPasses(e ast.Expr, obj types.Object) bool {
 			}
 		case *ast.StringExpr:
 			for _, v := range n.Values {
-				if isUse(v.X) {
-					passed++
-				}
+				pass(v.X)
 			}
 		case *ast.CallExpr:
-			for _, arg := range n.Args {
-				if isUse(arg) && !l.infers(n) {
-					passed++
+			if !l.infers(n) {
+				pass(n.Args...)
+			}
+		case *ast.CompositeLit:
+			for _, elt := range n.Elts {
+				if pair, ok := elt.(*ast.KeyValueExpr); ok {
+					elt = pair.Value
 				}
+				pass(elt)
+			}
+		case *ast.SelectorExpr:
+			pass(n.X)
+		case *ast.BinaryExpr:
+			if isErrorOrNil(n.X) && isErrorOrNil(n.Y) && (n.Op == token.EQL || n.Op == token.NEQ) {
+				pass(n.X, n.Y)
 			}
 		}
 		return true
@@ -627,13 +688,15 @@ func (l *lowerer) infers(call *ast.CallExpr) bool {
 	return l.isGeneric(fun)
 }
 
-// isGeneric reports whether fun is a generic function without its type arguments, or with some.
+// isGeneric reports whether fun is a generic function, without its type arguments or with some.
 func (l *lowerer) isGeneric(fun ast.Expr) bool {
 	switch f := ast.Unparen(fun).(type) {
 	case *ast.Ident:
 		return l.types.Info.Instances[f].Type != nil
 	case *ast.SelectorExpr:
 		return l.types.Info.Instances[f.Sel].Type != nil
+	case *ast.IndexExpr:
+		return l.isGeneric(f.X)
 	case *ast.IndexListExpr:
 		return true
 	}

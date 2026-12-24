@@ -125,6 +125,12 @@ func TestRaise(t *testing.T) {
 		{`_ = if c { storeErr2()? "a" } else { 1 }`, ``, `int`},
 		{`_, _ = go (storeErr2(), storeErr2())?`, ``, ``},
 		{`go (storeErr(), failure())? "a"`, ``, ``},
+		{`l := go for range 3 { storeErr2() }?; print(l[0] + 1)`, ``, ``},
+		{`l, err := go for range 3 { storeErr2() }; print(l[0] + 1, err == e)`, ``, ``},
+		{`l := go for range 3 { if c { return storeErr2() }; return 1, StoreError.Closed }?; print(l[0] + 1)`, ``, ``},
+		{`go for range 3 { storeErr() }?`, ``, ``},
+		{`go for range 3 { if c { return nil }; return StoreError.Closed }?`, ``, ``},
+		{`l := go for range 3 { storeErr() }; print(l[0] == se)`, ``, ``}, // they are the values
 	} {
 		info, errs := checkRaise(t, "func _() (int, error) {\n//line f:1:1\n"+test.code+"\nreturn 0, nil\n}")
 		if test.want == "!" {
@@ -203,7 +209,7 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() int { return m["a"] ?? 1 + panic("") }`, `1:37: panic("") (no value) used as value`},
 		{`func _() int { return m["a"] ?? print("") }`, `1:33: print("") (no value) used as value`},
 		{`func _() int { panic := (s string) => {}; return m["a"] ?? panic("") }`, `1:60: panic("") (no value) used as value`},
-		{`func _() int { return m["a"] ?? panic() }`, `1:39: not enough arguments for panic() (expected 1, found 0)`},
+		{`func _() int { return m["a"] ?? panic() }`, `1:39: invalid operation: not enough arguments for panic() (expected 1, found 0)`},
 		{`func _() error { _ = match i { 1 => 1, _ => { return StoreError.Closed? } }; return nil }`, `1:54: StoreError.Closed? (no value) used as value`},
 		{`func _() error { _ = if c { 1 } else { "a" + StoreError.Closed? }; return nil }`, `1:46: StoreError.Closed? (no value) used as value`},
 
@@ -246,7 +252,7 @@ func TestRaiseErrors(t *testing.T) {
 		// The calls whose last result is an enum of errors.
 		{`func _() StoreError { storeErr()?; return nil }`, `1:33: cannot use ? in a function whose last result is not error`},
 		{`func _() error { _ = storeErr()?; return nil }`, `1:22: storeErr()? (no value) used as value`},
-		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is an int, which is never nil`},
+		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is never missing: storeErr2()? (value of type int) (for a zero value, there is cmp.Or)`},
 		{`func shape() Shape { return nil }; func _() error { shape()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: shape() (value of interface type Shape)`},
 		{`func low() Level { return 0 }; func _() error { low()?; return nil }`, `1:49: cannot use ? on a call whose last result is not error: low() (value of int type Level)`},
 		{`func timed() Timed { return nil }; func _() error { timed()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: timed() (value of interface type Timed)`},
