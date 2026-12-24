@@ -30,30 +30,28 @@ func (l *lowerer) raises(e ast.Expr) bool {
 // has no mark after the "?": it is not a block, as nothing chooses it.
 //
 //	return Item{}, StoreErrorNotFound{ID: id}
-//
-// alone says that nothing else is in the block of the statement, which can declare a variable then.
-func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
+func (l *lowerer) raise(e *ast.TryExpr) {
+	first, hasVars := l.first == e, l.hasVars
+	l.first = nil
 	x := l.errorOf(e)
-	first := l.first == e // before the code for x changes it
 	before := len(*l.out)
 	c := l.expr(x)
-	start, end := "{ ", " }"
-	if alone && len(*l.out) == before && l.mode != Editor {
-		start, end = "", ""
-	}
+	first = first && len(*l.out) == before && l.mode != Editor
 	if e.Context == nil || !l.isWrapper(e) && !l.ordered(x) && !l.ordersContext(e.Context) {
 		l.returnVariant(e, c)
 		return
 	}
 	// The context comes after the error, and a function takes it as an error. The variable has the
-	// name that a lambda gives it, also if the data has another one with it. In a block of its own,
-	// it is not one of the same block.
+	// name that a lambda gives it, also if the data has another one with it. It has a block of its
+	// own, unless the one that it is in has no variable with its name.
 	err := l.errorName()
+	start, end := "{ ", " }"
 	if name := l.wrapperParam(e); name != "" && name != err {
 		err = name
-		if !first {
-			start, end = "{ ", " }"
-		}
+		first = first && !hasVars
+	}
+	if first {
+		start, end = "", ""
 	}
 	reads := false
 	statement := l.capture(func() { reads = l.returnVariable(e, err) })
@@ -71,6 +69,22 @@ func (l *lowerer) raise(e *ast.TryExpr, alone bool) {
 	l.gen("; ", e.X.End())
 	l.add(statement)
 	l.gen(end, e.End())
+}
+
+// begins says that the code of e, all there is in a block, comes just after what begins the block.
+// hasVars says whether variables that the program declares can be in it already, but not those that
+// have the names of errorName.
+func (l *lowerer) begins(e ast.Expr, hasVars bool) {
+	l.first, l.hasVars = ast.Unparen(e), hasVars
+}
+
+// beginsBlock is begins for a block with the statements of list.
+func (l *lowerer) beginsBlock(list []ast.Stmt) {
+	if len(list) == 1 {
+		if s, ok := list[0].(*ast.ExprStmt); ok {
+			l.begins(s.X, true)
+		}
+	}
 }
 
 // wrapperParam returns the name of the parameter of the lambda that is the context of e, if

@@ -113,6 +113,40 @@ func same(err error) (int, error) {
 	}, nil
 }
 
+func wrap(err error) error { return fmt.Errorf("wrap: %w", err) }
+
+func echo(v any) (any, error) { return v, nil }
+
+// The blocks of these have other variables, with the name that the one for the error would have.
+func last(v any, e int) (int, error) {
+	return match v {
+		(s string) if s != "" => len(s),
+		_                     => store.Error.NotFound("last", e)? e => fmt.Errorf("again: %w", e),
+	}, nil
+}
+
+func value(v any) (int, error) {
+	v = echo(v)?
+	return match v {
+		(s string) if s != "" => len(s),
+		_                     => store.Error.NotFound("value", 1)? wrap,
+	}, nil
+}
+
+func guard(id int, e store.Error) (int, error) {
+	return match id {
+		1 if e is store.Error.Read(text, _) => store.Error.NotFound(text, id)? text => fmt.Errorf("again: %w", text),
+		_ => 0,
+	}, nil
+}
+
+func loop(texts ...string) error {
+	for strconv.Atoi(texts[0])? > 1 {
+		store.Error.NotFound("loop", 1)? wrap
+	}
+	return nil
+}
+
 func check(errs ...store.Error) error {
 	for _, e := range errs {
 		e? "checking"
@@ -154,6 +188,11 @@ func main() {
 	fmt.Println(status())
 	fmt.Println(same(nil))
 	fmt.Println(same(strconv.ErrSyntax))
+	fmt.Println(last("ab", 1))
+	fmt.Println(last(nil, 3))
+	fmt.Println(value(nil))
+	fmt.Println(guard(1, store.Error.Read("guard", nil)))
+	fmt.Println(loop("1"), loop("2"), loop("z"))
 	fmt.Println(check(nil, nil), check(nil, store.Error.Closed))
 	fmt.Println(all([]string{"1", "2"}))
 	fmt.Println(all([]string{"1", "y", "z"}))
@@ -182,6 +221,11 @@ panic: runtime error: index out of range [0] with length 0
 no status
 0 <nil>
 0 again: "same": invalid syntax
+2 <nil>
+0 again: last 3 does not exist
+0 wrap: value 1 does not exist
+0 again: guard 1 does not exist
+<nil> wrap: loop 1 does not exist strconv.Atoi: parsing "z": invalid syntax
 <nil> checking: the store is closed
 [1 2] <nil>
 [] "y": value out of range

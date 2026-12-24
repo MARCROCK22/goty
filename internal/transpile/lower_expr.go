@@ -521,7 +521,7 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 		return
 	}
 	if l.raises(e) { // there is no value
-		l.raise(ast.Unparen(e).(*ast.TryExpr), true)
+		l.raise(ast.Unparen(e).(*ast.TryExpr))
 		return
 	}
 	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {
@@ -695,7 +695,7 @@ func (l *lowerer) branch(b *ast.Branch, to sink) {
 		l.gen("{", b.Lbrace)
 	}
 	l.copy(b.Lbrace, b.X.Pos())
-	l.first = ast.Unparen(b.X)
+	l.begins(b.X, false)
 	l.store(b.X, to)
 	l.copy(b.X.End(), b.End())
 	if !b.Rbrace.IsValid() {

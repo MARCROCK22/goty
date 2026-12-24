@@ -133,7 +133,7 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		return
 	}
 	if l.raises(e) {
-		l.raise(e, l.alone == e)
+		l.raise(e)
 		return
 	}
 	results, ok := l.tryResults(e)

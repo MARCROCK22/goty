@@ -555,8 +555,10 @@ func same(err error, m map[int]int) (int, error) {
 				return 0, fmt.Errorf("same: %w", e)
 			}
 		}
-		var e error = StoreErrorClosed{}
-		return 0, fmt.Errorf("same: %w", e)
+		{
+			var e error = StoreErrorClosed{}
+			return 0, fmt.Errorf("same: %w", e)
+		}
 	}
 }
 

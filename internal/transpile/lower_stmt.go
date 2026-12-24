@@ -36,9 +36,6 @@ func (l *lowerer) stmts(list []ast.Stmt, from, to token.Pos) {
 			return
 		}
 		l.keepLocals(s)
-		if x, ok := s.(*ast.ExprStmt); ok && len(list) == 1 {
-			l.alone = x.X
-		}
 		l.stmt(s)
 		from = s.End()
 	}
@@ -53,6 +50,7 @@ func isEmpty(s ast.Stmt) bool {
 
 func (l *lowerer) block(b *ast.BlockStmt) {
 	l.copy(b.Lbrace, b.Lbrace+1)
+	l.beginsBlock(b.List)
 	l.blockEnd(b)
 }
 

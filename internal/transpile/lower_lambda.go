@@ -65,6 +65,7 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 			block := func() {
 				l.gen("{ ", e.Arrow)
 				l.comments(e.Arrow+2, e.X.Pos())
+				l.begins(e.X, true)
 				l.lambdaValue(e, fn)
 				l.gen(" }", e.End())
 			}

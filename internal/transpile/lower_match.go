@@ -596,10 +596,18 @@ func (m *matcher) body(groups [][]*matchArm, head func(*matchArm)) {
 			head(a)
 			l.gen(": ", a.arrow)
 		}
+		start := len(*l.out)
 		m.useTypes(g...)
 		m.useVariants(g[1:]...)
 		if len(g) == 1 {
 			m.bind(a)
+			if len(*l.out) == start {
+				if a.Body != nil {
+					l.beginsBlock(a.Body.List)
+				} else {
+					l.begins(a.X, true)
+				}
+			}
 			m.arm(a)
 		} else {
 			m.chain(g)
@@ -1033,11 +1041,7 @@ func (m *matcher) arm(a *matchArm) {
 	case l.raises(a.X):
 		l.comments(a.arrow+2, a.X.Pos())
 		l.markAt(a.X.Pos())
-		raise := ast.Unparen(a.X).(*ast.TryExpr)
-		if len(l.patternVars(a.Arm)) == 0 {
-			l.first = raise
-		}
-		l.raise(raise, true)
+		l.raise(ast.Unparen(a.X).(*ast.TryExpr))
 	case m.stmt || m.isVoid(a) && branching(a.X) == nil:
 		l.comments(a.arrow+2, a.X.Pos())
 		if !l.changes[a.X] { // otherwise, stmt writes the mark

@@ -781,7 +781,7 @@ that they take is an error until now, so no code changes its meaning.
 
 ## After v0.10.0
 
-54. [ ] **A variant of an enum of errors with a `?`**: `item := s.items[id] ?? StoreError.NotFound("item", id)?`. The
+54. [x] **A variant of an enum of errors with a `?`**: `item := s.items[id] ?? StoreError.NotFound("item", id)?`. The
     variant is never nil, so the `?` always returns it, and it can be where the others have a value: on the right of a
     `??` or a `??=`, in an arm of a `match`, in a branch of an `if`, and as the body of a lambda or of a `go for`. With
     a context too. A variable of the type of the enum, `e?`, can be nil, so it is only a statement. A pointer such as a

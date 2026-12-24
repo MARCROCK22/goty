@@ -3203,6 +3203,7 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			return ""
 		},
 		g.ifTry(1), func() string { p("if %s { %s }", g.bool(1), g.raise(1)); return "" },
+		g.ifTry(1), func() string { p("for f1(%d, %s)? > 6 { %s }", g.call(), g.int(1), g.raise(1)); return "" },
 		g.ifTry(3), func() string { // the function can return before the variable is used
 			v := g.newVar("v")
 			p("%s := %s ?? %s", v, g.missingInt(1), g.raise(1))
