@@ -1,0 +1,70 @@
+# The type errors of the tests that need types are all there, in the order of the source, as go says
+# those of a test in Go: ten at most.
+goty test ./...
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a/a.gty --
+package a
+
+func Double(n int) int { return 2 * n }
+-- a/a_test.gty --
+package a
+
+import "testing"
+
+func TestB(t *testing.T) {
+	assert Double("a") == 2
+	assert Double(1) == 2, 3
+}
+-- a/b_test.gty --
+package a
+
+import "testing"
+
+func TestC(t *testing.T) {
+	var s string = Double(2)
+	assert s == "4"
+}
+-- b/b_test.gty --
+package b
+
+import "testing"
+
+func Test(t *testing.T) {
+	n := 1
+	assert n == "1"
+	assert n == "2"
+	assert n == "3"
+	assert n == "4"
+	assert n == "5"
+	assert n == "6"
+	assert n == "7"
+	assert n == "8"
+	assert n == "9"
+	assert n == "10"
+	assert n == "11"
+}
+-- want/stderr --
+# example.com/m/a
+a/a_test.gty:6:16: cannot use "a" (untyped string constant) as int value in argument to Double
+a/a_test.gty:7:25: cannot use 3 (untyped int constant) as string value in the message of assert
+a/b_test.gty:6:17: cannot use Double(2) (value of type int) as string value in variable declaration
+# example.com/m/b
+b/b_test.gty:7:14: invalid operation: n == "1" (mismatched types int and untyped string)
+b/b_test.gty:8:14: invalid operation: n == "2" (mismatched types int and untyped string)
+b/b_test.gty:9:14: invalid operation: n == "3" (mismatched types int and untyped string)
+b/b_test.gty:10:14: invalid operation: n == "4" (mismatched types int and untyped string)
+b/b_test.gty:11:14: invalid operation: n == "5" (mismatched types int and untyped string)
+b/b_test.gty:12:14: invalid operation: n == "6" (mismatched types int and untyped string)
+b/b_test.gty:13:14: invalid operation: n == "7" (mismatched types int and untyped string)
+b/b_test.gty:14:14: invalid operation: n == "8" (mismatched types int and untyped string)
+b/b_test.gty:15:14: invalid operation: n == "9" (mismatched types int and untyped string)
+b/b_test.gty:16:14: invalid operation: n == "10" (mismatched types int and untyped string)
+too many errors
+-- want/stdout --
+FAIL	example.com/m/a [setup failed]
+FAIL	example.com/m/b [setup failed]
+FAIL
