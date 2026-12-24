@@ -278,7 +278,8 @@ func (r *lambdaResults) mayFail() bool {
 	}
 	t := r.want[n-1].typ
 	if isTypeParam(t) {
-		return Implements(universeError, t.Underlying().(*Interface)) && Implements(t, universeError.Underlying().(*Interface))
+		constraint := t.Underlying().(*Interface)
+		return Implements(constraint, universeError.Underlying().(*Interface)) && !constraint.typeSet().hasTerms()
 	}
 	return IsErrorEnum(t)
 }

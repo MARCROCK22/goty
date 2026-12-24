@@ -526,7 +526,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 		}
 		l.gen(head, e.Context.Pos())
 		l.add(c)
-		if l.enumErrorOf(e) != nil {
+		if l.enumErrorOf(e) != nil && l.infersFromError(e.Context) {
 			err = l.builtin("error", e.Context.End()) + "(" + err + ")"
 		}
 		l.gen("("+err+")"+end, e.Context.End())
@@ -545,7 +545,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
 		}
 		arg := err
-		if isEnum && l.isGeneric(v) {
+		if isEnum && l.infersFromError(v) {
 			arg = l.builtin("error", v.Pos()) + "(" + err + ")" // the type that it has the argument for
 		}
 		l.gen(head, v.Pos())
@@ -553,6 +553,30 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 		l.gen("("+arg+")"+end, v.End())
 	}})
 	return reads
+}
+
+// infersFromError reports whether v, a function that is called with an error, is a generic one whose
+// parameter is not an error, so its type arguments can depend on the type of what it gets.
+func (l *lowerer) infersFromError(v ast.Expr) bool {
+	sig, _ := l.genericFunc(v)
+	return sig != nil && sig.Params().Len() == 1 && !isError(sig.Params().At(0).Type())
+}
+
+// genericFunc returns the type of the generic function that v is, with some type arguments or without
+// them, and all those that it has there. If v is another function, sig is nil.
+func (l *lowerer) genericFunc(v ast.Expr) (sig *types.Signature, args []types.Type) {
+	id, _ := withoutIndex(v).(*ast.Ident)
+	if sel, ok := withoutIndex(v).(*ast.SelectorExpr); ok {
+		id = sel.Sel
+	}
+	if id == nil {
+		return nil, nil
+	}
+	f, _ := l.types.Info.Uses[id].(*types.Func)
+	if f == nil || l.types.Info.Instances[id].Type == nil {
+		return nil, nil
+	}
+	return f.Origin().Signature(), slices.Collect(l.types.Info.Instances[id].TypeArgs.Types())
 }
 
 // instantiated returns c, the code for v, a function that is called with an error, with the type
@@ -566,19 +590,8 @@ func (l *lowerer) instantiated(v ast.Expr, c code) code {
 	case *ast.IndexListExpr:
 		given, last, bracket = len(x.Indices), x.Indices[len(x.Indices)-1].End(), x.Rbrack
 	}
-	id, _ := withoutIndex(v).(*ast.Ident)
-	if sel, ok := withoutIndex(v).(*ast.SelectorExpr); ok {
-		id = sel.Sel
-	}
-	if id == nil {
-		return c
-	}
-	args := l.types.Info.Instances[id].TypeArgs
-	f, _ := l.types.Info.Uses[id].(*types.Func)
-	if f == nil || args.Len() == 0 {
-		return c
-	}
-	sig, needed, all := f.Origin().Signature(), given, slices.Collect(args.Types())
+	sig, all := l.genericFunc(v)
+	needed := given
 	for needed < len(all) && !types.InfersFromError(sig, all[:needed]) {
 		needed++
 	}

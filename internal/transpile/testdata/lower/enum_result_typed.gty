@@ -141,7 +141,9 @@ func inferred() StoreError {
 
 func hidden(error int) (int, StoreError) {
 	a, b := go (find(1), find(2))?
-	return a.ID + b.ID + error, nil
+	c := find(3)? wrap
+	d := find(4)? both[[]string]
+	return a.ID + b.ID + c.ID + d.ID + error, nil
 }
 
 // The function literals of the translation return the enum too.

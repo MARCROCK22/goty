@@ -399,7 +399,7 @@ func generics(id int) (int, Failure[string]) {
 	}
 	c, err1 := find(id)
 	if err1 != nil {
-		return 0, maker{}.failure[string](error(err1))
+		return 0, maker{}.failure[string](err1)
 	}
 	d, err := strconv.Atoi("3")
 	if err != nil {
@@ -471,7 +471,15 @@ func hidden(error int) (int, StoreError) {
 	if err := cmp.Or(err1, err2); err != nil {
 		return 0, err
 	}
-	return a.ID + b.ID + error, nil
+	c, err3 := find(3)
+	if err3 != nil {
+		return 0, wrap(err3)
+	}
+	d, err3 := find(4)
+	if err3 != nil {
+		return 0, both[[]string](err3)
+	}
+	return a.ID + b.ID + c.ID + d.ID + error, nil
 }
 
 // The function literals of the translation return the enum too.
