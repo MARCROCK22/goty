@@ -1587,3 +1587,5 @@ that they take is an error until now, so no code changes its meaning.
   the arms of a `match` is gone.
   Three reviews of it, which looked for what the tests do not have, found an error of a `go for` that was lost in silence,
   and comments: those in the parentheses of what the translation writes as statements were lost, also before this.
+- 2026-12-24: the user chose to publish v0.11.0, with milestones 54 and 55. The Go code of the examples of v0.10.0 is the
+  same with both versions.
