@@ -1415,7 +1415,8 @@ func (p *parser) enter(h header) (leave func()) {
 // literalInHeader reports whether the current token, a "{" after typ in the header of a
 // statement, begins a composite literal instead of the block: after its "}" there is something
 // that cannot follow a block, as in structInHeader. noBlock is as there too, for a name with a
-// capital letter: if ok{x} is more likely to be a block.
+// capital letter: if ok{x} is more likely to be a block. In a .go file it always is one: nobody
+// writes there what goty has.
 func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
 	if p.exprLev >= 0 {
 		return false, false
@@ -1448,7 +1449,7 @@ func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
 	case l.tok == token.SEMICOLON && l.lit == ";":
 		return p.beforeSemi, false
 	case l.tok == token.SEMICOLON || l.tok == token.RBRACE || l.tok == token.EOF:
-		noBlock = id.IsExported() && inside.unusedName(l.pos)
+		noBlock = id.IsExported() && !strings.HasSuffix(p.file.Name(), ".go") && inside.unusedName(l.pos)
 		return noBlock, noBlock
 	case l.tok == token.IDENT:
 		return l.lit == "is" || l.lit == "in", false
