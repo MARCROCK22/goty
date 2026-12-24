@@ -100,11 +100,15 @@ func (p *proxy) coalesceHover(m message) any {
 
 	var reasons []string
 	x := ast.Unparen(found.X)
+	try, _ := ast.Unparen(found.Y).(*ast.TryExpr)
+	raises := try != nil && info.Info.Raises[try]
 	if info.Info.Chains[x] != nil {
 		reasons = append(reasons, "there is a nil before a `?.`")
 	}
 	if value, last := types.Fallible(left); value != nil {
-		if types.HasNil(last) {
+		if types.HasNil(last) && raises {
+			reasons = append(reasons, "the call returns an error, which is lost")
+		} else if types.HasNil(last) {
 			reasons = append(reasons, "the call returns an error, which is lost (a `?` returns it)")
 		} else {
 			reasons = append(reasons, "the last result of the call is false")
@@ -130,7 +134,10 @@ func (p *proxy) coalesceHover(m message) any {
 		return pkg.Name()
 	})
 	says := "The value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + "."
-	if assign != nil {
+	switch {
+	case raises:
+		says = "The value on the left. If " + strings.Join(reasons, ", or if ") + ", the function returns the error on the right."
+	case assign != nil:
 		says = "It assigns the right to the left if " + strings.Join(reasons, ", or if ") + ". Otherwise, the right does not run."
 	}
 	return map[string]any{

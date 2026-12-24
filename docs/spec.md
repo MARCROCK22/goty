@@ -204,6 +204,13 @@ the branches of the if expression have different types: int and string
 The branches of a chain `else if`, and of an if expression that is directly a
 branch, count as branches of the whole.
 
+A branch can be a [variant of an enum of errors with a `?`](#type-and-value-1), which returns it from the
+function. It has no value, so the others decide the type, and one of them has to have a value:
+
+```go
+price := if n > 0 { n * 2 } else { StoreError.Bad(n)? }
+```
+
 ### Translation
 
 Where the value of the if expression is all that the statement needs to do its
@@ -283,6 +290,7 @@ Besides those of Go for the branches and the condition:
 | `non-boolean condition in if expression` | |
 | `the branches of the if expression have different types: T and U` | There is no type that all the branches can be assigned to, and nothing around the expression has one. |
 | `use of untyped nil in ...` | All the branches are `nil`, and nothing around them has a type. |
+| `the if expression has no value: all of its branches return an error` | |
 | `... is not constant`, `array length ... must be constant` | Go needs a constant there. |
 | `cannot name the type of this if expression, T: ...; assign it to a variable declared with a type that you can name` | The value needs a variable, and its type has names that the file cannot write, such as a type that another package does not export. |
 
@@ -349,6 +357,13 @@ it returns what the function gives for the error.
 What is before the `?` can also be an error that no call returns there: one in a variable, `err?`, in a
 field, `r.err? "writing"`, or that comes from a channel, `(<-errs)?`.
 
+After a variant of an [enum of errors](#enums-of-errors), the `?` always returns it, so it can be where
+the others give a value:
+
+```go
+item := s.items[id] ?? StoreError.NotFound("item", id)?
+```
+
 ### Syntax
 
 ```ebnf
@@ -385,8 +400,18 @@ Context     = Expression .
 - The last result of the call must be of type `error`, and so must be that of the
   function, or function literal, that the `?` is in; it returns from that one. A
   type that implements `error`, such as `*MyError`, is not enough.
-- What is not a call must be of type `error` too, and `err?` has no value: it is a statement, or the
-  arm of a `match` that has none. A conversion is a value: `error(e)?`.
+- What is not a call must be of type `error` too, or of that of an [enum of
+  errors](#enums-of-errors), and `err?` has no value: it is a statement, or the
+  arm of a `match` that has none. A conversion is a value: `error(e)?`. A nil pointer of a type
+  that implements `error` is not a nil `error`, so a `*MyError` is not enough here either.
+- A variant that is written there, as in `StoreError.Closed?` or `StoreError.NotFound("item", id)?`, is
+  never nil, so the `?` always returns it, with its context if it has one:
+  `StoreError.Closed? "opening"`. It has no value, but since nothing runs after it, it can be where
+  the others have one: on the right of a [`??` or a `??=`](#--and--values-that-can-be-missing), in a branch of an
+  [if expression](#if-expressions), in an arm of a [`match`](#match), and as the whole body of a [lambda](#lambdas) or of a
+  [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time). One of the branches has to have a value. As a
+  statement it ends the function, as a `return` does, and so does an `if` whose branches all end
+  so. Alone on its line, `return 0, StoreError.Closed` says it better.
 - The value of `f()?` has the other results of `f`: none, one or several. It can be
   anywhere a call with those results can: alone as a statement (even if it has
   results, which nothing uses, as with `f()`), in an expression, on the right
@@ -454,6 +479,33 @@ if err := <-errs; err != nil {
 }
 ```
 
+A variant has no `if`, since it is never nil: the `?` is a `return`. A variable whose value is missing
+is looked at after it has one:
+
+```go
+item := s.items[id] ?? StoreError.NotFound("item", id)?
+price := match kind {
+	"book" => 10,
+	"pen"  => 2,
+	_      => StoreError.NotFound(kind, id)? "pricing",
+}
+```
+```go
+item, ok := s.items[id]
+if !ok {
+	return 0, StoreErrorNotFound{Kind: "item", Id: id}
+}
+var price int
+switch kind {
+case "book":
+	price = 10
+case "pen":
+	price = 2
+default:
+	return 0, fmt.Errorf("pricing: %w", StoreErrorNotFound{Kind: kind, Id: id})
+}
+```
+
 With a function, the `return` calls it with the error. A lambda whose body is an
 expression is not called: its expression is there, after `e := err` if its parameter
 has another name than the variable of the error and the expression uses it:
@@ -496,7 +548,7 @@ Besides those of Go for the call and the context:
 | `cannot use ? in a function whose last result is not error` | |
 | `cannot use ? on a call whose last result is not error: ...` | |
 | `cannot use ? on a conversion: ...` | It is not to `error`. |
-| `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | |
+| `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | Also with a pointer to a type that implements `error`. |
 | `cannot use ? on errs (variable of type chan error): for the error that comes from it, write (<-errs)?` | |
 | `cannot use ... as string value in the context of ?` | It is not a function either. |
 | `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
@@ -505,14 +557,15 @@ Besides those of Go for the call and the context:
 | `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | |
 | `cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?` | A lambda whose types cannot be those. |
 | `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function, or the right operand of a `??`, is `nil`. |
-| `f()? (no value) used as value` | `f` returns nothing but the error, or it is an error and not a call: `err?`. |
+| `f()? (no value) used as value` | `f` returns nothing but the error, or it is an error and not a call: `err?`. For a variant, it is where nothing else gives the value: `x := StoreError.Closed?`. |
 | `cannot use ? here: cannot name the type of a result of the function, T: ...; declare it with another name` | The zero value needs a type with names that the file cannot write, because a local declaration hides them. |
 
 ### Coverage
 
 With `-cover`, what a `?` does when there is an error is a block with one
 statement, from the `?` to the end of the context, as the body of the `if` in Go:
-the profile shows which errors the tests have caused.
+the profile shows which errors the tests have caused. After a variant, it is not a block of its own,
+but a statement of the one that it is in, as a `return`.
 
 ### Debugger and editor
 
@@ -1095,7 +1148,8 @@ in one line.
 The body is as a function that each element calls:
 
 - If it is an expression alone, that is the value of the element. If it is a call with a value and
-  an error, they are those of the element. If the call has none, neither has the element.
+  an error, they are those of the element. If the call has none, neither has the element, nor if it
+  is a [variant with a `?`](#type-and-value-1).
 - Otherwise it is a block, and `return v` gives the value. All the values have the same type, as
   in a [lambda](#lambdas), and each way through the block ends in a `return` if some have a
   value.
@@ -1350,7 +1404,9 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
   `?`, and to look at it, an `if`. A call with more results, or with others, cannot be the
   left of a `??`.
 - The right is evaluated only if the left is missing. It can have calls with a `?`, which
-  return from the function.
+  return from the function. It can also be a [variant of an enum of errors with a
+  `?`](#type-and-value-1), which always returns it: `s.items[id] ?? StoreError.NotFound("item", id)?`. The type
+  is then that of the left, and a pointer stays a pointer, which is not nil.
 - The type of `a ?? b` is that of `a`, if `b` can be assigned to it. Otherwise, if `a` is a
   pointer and `b` can be assigned to what it points to, it is that type, and the value is
   `*a`. Otherwise, it is the type of `b`, if `a` can be assigned to it: `file ?? os.Stdin`,
@@ -2289,10 +2345,7 @@ func (s *Store) Get(id int) (Item, error) {
 	if s.closed {
 		return Item{}, StoreError.Closed
 	}
-	item, ok := s.items[id]
-	if !ok {
-		return Item{}, StoreError.NotFound("item", id)
-	}
+	item := s.items[id] ?? StoreError.NotFound("item", id)?
 	return item, nil
 }
 ```
@@ -2312,12 +2365,15 @@ value is `nil`, it can have type parameters and methods, and its only attribute 
   whole message.
 - The package cannot declare `Error` nor `Unwrap` for the enum. It can declare `Is` and `As`, and
   any other method.
+- A [`?`](#-return-the-error) after a variant always returns it from the function, and can be where a value is
+  expected, as above. After a variable of the type of the enum, `e?`, it returns the error if there
+  is one, since the variable can be nil.
 - In a [`match`](#an-error-as-the-value) on an error, and with `is`, the patterns can be variants.
   In a match on a value of the enum itself, the arms are those of any enum: one for each variant,
   and no `_`.
 
 An enum with data that declares its method `Error` by hand is an error too, and its variants can
-be in the same patterns. Its type is not `error`, and it has no messages.
+be in the same patterns, and have a `?`. Its type is not `error`, and it has no messages.
 
 ### Translation
 
@@ -2901,7 +2957,8 @@ Then the message has the whole value: `Option[Shape](p.OptionSome[p.Shape]{Value
   that returns its value. The type follows the rules of the
   [if expression](#type-and-value), with arms in the place of branches, and with the
   values of all the `return` statements of a block as the values of its arm. An arm
-  can be a call of `panic`, which has no value.
+  can be a call of `panic`, which has no value, or a [variant of an enum of errors with a
+  `?`](#type-and-value-1), which returns it from the function around the match.
 - As a statement, an arm is an expression that can be a statement, such as a call; a statement
   without braces, such as `n++` or `total += x`; or a block in braces, which can have any statement.
   `return`, `continue` and
@@ -2916,7 +2973,7 @@ has one result:
 - `return v` gives the arm its value. It does not leave the function around the
   match: `E.A => e` and `E.A => { return e }` are the same.
 - It must end in a `return` statement, or in another one after which nothing runs,
-  such as a call of `panic` or an `if` whose branches both end so. The rule is that of
+  such as a call of `panic`, a variant with a `?` or an `if` whose branches both end so. The rule is that of
   Go for functions with results.
 - A `break`, `continue` or `goto` in the block cannot leave it, and its labels are its
   own.
@@ -3628,7 +3685,7 @@ Besides those of Go for what is in it:
 | `expected '=>', found ...` | |
 | `a statement in an arm of match must be in {}` | `1 => return x`, `1 => n := 2`. Those that begin with an expression need no braces: `1 => n++`. |
 | `a statement gives no value to the match expression: write a block that returns it, as in { n++; return n }` | `x := match n { 1 => n++, _ => 2 }` |
-| `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, or blocks that return nothing. |
+| `the match expression has no value: none of its arms has one` | All of them are calls of `panic`, variants with a `?`, or blocks that return nothing. |
 | `a return statement in an arm of match has one value, that of the arm, and not 2` | The match has a value. |
 | `missing return` | The block of an arm whose match has a value can get to its end. |
 | `cannot use return outside a function` | In a match without a value that is in the variable of a package: `var x = if match y { _ => { return } }; c { 1 } else { 2 }`. |
@@ -4213,7 +4270,8 @@ has to say that it returns an error: `g.Go(() => { upload(f)?; return nil })`,
 a single expression returns all the values of a call, as `return f(x)` does:
 `MapErr(words, w => strconv.Atoi(w))`.
 
-A call of `panic` can be the whole body in any case: `err => panic(err)`.
+A call of `panic` can be the whole body in any case: `err => panic(err)`. So can a [variant with a
+`?`](#type-and-value-1) if the lambda returns an error: `id => StoreError.NotFound("item", id)?`.
 
 ### Translation
 

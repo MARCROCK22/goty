@@ -32,6 +32,9 @@ func (check *Checker) isTerminating(s ast.Stmt, label string) bool {
 		if call, ok := ast.Unparen(s.X).(*ast.CallExpr); ok && check.isPanic[call] {
 			return true
 		}
+		if try, ok := ast.Unparen(s.X).(*ast.TryExpr); ok && check.leaving[try] { // goty:
+			return true
+		}
 		return check.isTerminatingMatch(s) // goty:
 
 	case *ast.ReturnStmt:

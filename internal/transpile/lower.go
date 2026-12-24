@@ -1153,19 +1153,24 @@ func (l *lowerer) inFunction(fn *function, body *ast.BlockStmt, write func()) {
 func (l *lowerer) body(fn *function, body *ast.BlockStmt) {
 	l.inFunction(fn, body, func() {
 		if l.mode == reference && fn.results > 0 && l.changes[body] {
-			// The test has a function that recovers from the panic of a "?".
-			l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), body.Lbrace)
-			if fn.typ != nil {
-				l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
-			} else {
-				l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), body.Lbrace)), ", ")+")", body.Lbrace)
-			}
-			l.funcBlock(fn, body)
-			l.gen(") }", body.End())
+			l.caught(fn, body, func() { l.funcBlock(fn, body) })
 			return
 		}
 		l.funcBlock(fn, body)
 	})
+}
+
+// caught writes the body n of the function fn in a reference translation, where the "?" is a panic:
+// the test has a function that recovers from it. write writes the block.
+func (l *lowerer) caught(fn *function, n ast.Node, write func()) {
+	l.gen(fmt.Sprintf("{ return catch%d(func() ", fn.results), n.Pos())
+	if fn.typ != nil {
+		l.add(l.results(fn, fn.typ.Results.Pos(), fn.typ.Results.End()).repeat())
+	} else {
+		l.gen("("+strings.Join(fn.withName(l.typeTexts(l.resultTypes(), n.Pos())), ", ")+")", n.Pos())
+	}
+	write()
+	l.gen(") }", n.End())
 }
 
 // funcBlock writes body, that of the function fn.

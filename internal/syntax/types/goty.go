@@ -77,6 +77,7 @@ func (check *Checker) openExprOf(e ast.Expr) *openExpr {
 
 // ifExpr type-checks an if expression.
 func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
+	isBranch := check.branchExpr == e
 	check.openScope(e, "if")
 	defer check.closeScope()
 
@@ -97,9 +98,14 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 	var values []*operand
 	for _, branch := range []ast.Expr{e.Then.X, other} {
 		v := new(operand)
-		check.expr(T, v, branch)
-		values = append(values, v)
+		if !check.branch(T, v, branch) {
+			values = append(values, v)
+		}
 		check.closeScopes(scope, e.Then.End()) // those of the condition
+	}
+	if values == nil {
+		check.noValue(x, e, isBranch, TooManyValues, "the if expression has no value: all of its branches return an error")
+		return
 	}
 	check.branches(x, e, values)
 }
@@ -451,9 +457,13 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		case *ast.GoExpr:
 			check.tryAll(x, calls)
 		case *ast.CallExpr, *ast.GoForExpr:
-			check.tryResults(x, kind)
+			if kind == conversion && IsErrorEnum(x.typ()) || check.isErrorVariant(e.X) {
+				check.tryError(x, e)
+			} else {
+				check.tryResults(x, kind)
+			}
 		default:
-			check.tryError(x)
+			check.tryError(x, e)
 		}
 	}
 
@@ -607,8 +617,9 @@ func (check *Checker) errdefer(s *ast.DeferStmt) {
 	check.suspendedCall("errdefer", s.Call)
 }
 
-// tryError checks that x, which is not a call but has a "?", is a value of type error.
-func (check *Checker) tryError(x *operand) {
+// tryError checks that x, which is not a call but has the "?" of e, is a value of type error, or
+// of an enum of errors: also that one is nil if there is no error. A variant of it never is.
+func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
 	check.singleValue(x)
 	check.settle(x)
@@ -616,7 +627,13 @@ func (check *Checker) tryError(x *operand) {
 	case !x.isValid():
 	case !isValid(x.typ()):
 		x.invalidate() // an error was reported, or will be
-	case isError(x.typ()):
+	case check.isErrorVariant(e.X):
+		check.assignment(x, universeError, "?") // for the type arguments of a generic enum
+		if x.isValid() {
+			x.mode_ = novalue
+			check.raise(e)
+		}
+	case isError(x.typ()), IsErrorEnum(x.typ()):
 		x.mode_ = novalue
 	default:
 		if c, ok := CommonUnder(x.typ()).(*Chan); ok && isError(c.elem) {

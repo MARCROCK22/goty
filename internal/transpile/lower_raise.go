@@ -1,0 +1,166 @@
+package transpile
+
+import (
+	"go/token"
+	"slices"
+
+	"github.com/MARCROCK22/goty/internal/syntax/ast"
+	"github.com/MARCROCK22/goty/internal/syntax/types"
+)
+
+// The "?" after a variant of an enum of errors, which is a return statement. Where the others have
+// a value, that statement is in its place:
+//
+//	price := if kind == "book" { 10 } else { StoreError.NotFound(kind, id)? }
+//
+//	var price int
+//	if kind == "book" {
+//		price = 10
+//	} else {
+//		return 0, StoreErrorNotFound{Kind: kind, ID: id}
+//	}
+
+// raises reports whether e is the "?" after a variant of an enum of errors, which always returns.
+func (l *lowerer) raises(e ast.Expr) bool {
+	try, ok := ast.Unparen(e).(*ast.TryExpr)
+	return ok && l.types != nil && l.types.Info.Raises[try]
+}
+
+// raise writes the statement for e, for which see raises: it returns the variant. For coverage, it
+// has no mark after the "?": it is not a block, as nothing chooses it.
+//
+//	return Item{}, StoreErrorNotFound{ID: id}
+func (l *lowerer) raise(e *ast.TryExpr) {
+	x := l.errorOf(e)
+	c := l.expr(x)
+	if e.Context == nil || !l.isWrapper(e) && !l.ordered(x) && !l.ordersContext(e.Context) {
+		l.returnVariant(e, c)
+		return
+	}
+	// The context comes after the error, and a function takes it as an error.
+	err := l.errorName()
+	reads := false
+	statement := l.capture(func() { reads = l.returnVariable(e, err) })
+	switch {
+	case reads:
+		l.gen("{ var "+err+" "+l.builtin("error", e.Pos())+" = ", e.Pos())
+	case l.ordered(x) || l.mode == Editor:
+		l.gen("{ _ = ", e.Pos())
+	default:
+		l.add(statement)
+		return
+	}
+	l.add(c)
+	l.gen("; ", e.X.End())
+	l.add(statement)
+	l.gen(" }", e.End())
+}
+
+// ordersContext reports whether something in e, a string that is the context of a "?", has a place
+// in the order of evaluation, other than the string itself.
+func (l *lowerer) ordersContext(e ast.Expr) bool {
+	if s, ok := ast.Unparen(e).(*ast.StringExpr); ok {
+		return slices.ContainsFunc(s.Values, func(v *ast.StringValue) bool { return l.ordered(v.X) })
+	}
+	return l.ordered(e)
+}
+
+// returnVariant writes the statement that returns the variant of e, for which see raises, whose
+// code is c. If there is a context, it is a string.
+func (l *lowerer) returnVariant(e *ast.TryExpr, c code) {
+	head, end := l.errorReturn(e)
+	write := func(before, after string, pos token.Pos) {
+		l.gen(before, pos)
+		l.add(c)
+		l.gen(after, pos)
+		c = c.repeat() // the context can have branches
+	}
+	if e.Context == nil {
+		write(head, end, e.Pos())
+		return
+	}
+	defer l.inContext()()
+	l.errorWithText(e, head, end, write)
+}
+
+// declareOrReturn writes the code for s, which declares a variable with a ?? b, if b is a "?" that
+// always returns and the variable can have the value of a before the program looks whether there is
+// one:
+//
+//	item := s.items[id] ?? StoreError.NotFound(id)?
+//
+//	item, ok := s.items[id]
+//	if !ok {
+//		return Item{}, StoreErrorNotFound{ID: id}
+//	}
+//
+// It reports whether it has.
+func (l *lowerer) declareOrReturn(s *ast.AssignStmt) bool {
+	if s.Tok != token.DEFINE || len(s.Lhs) != 1 || len(s.Rhs) != 1 || l.mode == reference {
+		return false
+	}
+	id, _ := s.Lhs[0].(*ast.Ident)
+	e, _ := ast.Unparen(s.Rhs[0]).(*ast.CoalesceExpr)
+	if id == nil || e == nil || !l.raises(e.Y) || l.types.Info.Defs[id] == nil || mentions(e.Y, id.Name) || l.mentionsResults(id.Name) {
+		return false // the name would have another meaning in the return statement
+	}
+	x := ast.Unparen(e.X)
+	left := l.types.Info.TypeOf(x)
+	value, last := types.Fallible(left)
+	index, _ := x.(*ast.IndexExpr)
+	other := "" // the variable that says whether there is a value
+	switch {
+	case left == nil || l.optionalOf(x) != nil:
+		return false
+	case value != nil && isError(last):
+		if l.fn.failure != "" {
+			return false // the function does not return the error: see panics
+		}
+		other = l.errorName()
+	case value != nil:
+		if last != types.Typ[types.Bool] || l.chainOf(x) != nil {
+			return false
+		}
+		other = l.okName()
+	case types.HasNil(left):
+	case index != nil && l.chainOf(x) == nil && types.IsMap(l.types.Info.TypeOf(index.X)):
+		other = l.okName()
+	default:
+		return false
+	}
+	if value != nil && l.chainOf(x) != nil {
+		return false
+	}
+
+	defer func(saved []string) { l.hiding = saved }(l.hiding)
+	missing := ""
+	if other == "" {
+		l.assignAll(&ast.AssignStmt{Lhs: s.Lhs, TokPos: s.TokPos, Tok: s.Tok, Rhs: []ast.Expr{e.X}})
+	} else {
+		c := l.expr(x)
+		l.copy(s.Pos(), id.End())
+		l.gen(", "+other, id.End())
+		l.copy(id.End(), s.Rhs[0].Pos())
+		l.add(c)
+		missing = "!" + other
+		if value != nil && isError(last) {
+			missing = other + " != " + l.builtin("nil", e.OpPos)
+		}
+	}
+	l.hiding = append(l.hiding[:len(l.hiding):len(l.hiding)], id.Name)
+	if value != nil {
+		left = value
+	}
+	if types.HasNil(left) {
+		if missing != "" {
+			missing += " || "
+		}
+		missing += id.Name + " == " + l.builtin("nil", e.OpPos)
+	}
+	l.gen("; if "+missing+" { ", e.OpPos)
+	l.markAt(e.OpPos + token.Pos(len("??")))
+	l.comments(e.X.End(), e.OpPos)
+	l.right(e.OpPos+token.Pos(len("??")), e.Y, sink{returns: true})
+	l.gen(" }", e.End())
+	return true
+}

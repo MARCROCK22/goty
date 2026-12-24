@@ -331,7 +331,7 @@ func h(n int) error { _, err := g(hit(2, n)); return err }
 func s(n int) (string, error) { return "s", h(n) }
 
 func f(n int, ok bool) (r int, err error) {
-	defer func() { hit(3, 0) }()
+	defer func() { hit(3, 0); raise(n, ok); check(n, ok) }()
 	x := g(hit(4, n))? "a" + hit(5, "b")
 	hit(6, x)
 	h(hit(7, x-1))? hit(8, "c")
@@ -349,6 +349,27 @@ func f(n int, ok bool) (r int, err error) {
 	w := func(a int) (int, error) { hit(29, 0); return g(hit(30, a))? hit(31, "j"), nil }(hit(32, n+z))? hit(33, "k")
 	take(hit(34, w), (g(hit(35, n))? hit(36, "l")) + hit(37, 1), func() int { return hit(38, 1) }())
 	return g(hit(39, n))? hit(40, "m"), nil
+}
+
+enum E error { A(n int) = "a"; B = "b" }
+
+func raise(n int, ok bool) (int, error) {
+	m := map[int]int{1: hit(41, 1), 2: 2}
+	x := m[hit(42, n)] ?? E.A(hit(43, n))? hit(44, "c")
+	hit(45, 0)
+	x += match hit(46, x) { 1 => hit(47, 1), _ => { if ok { E.A(hit(48, 0))? }; hit(49, 0); return hit(50, 1) } }
+	x += if hit(51, ok) { hit(52, 1) } else { E.A(hit(53, 1))? }
+	m[3] ??= E.A(hit(54, 1))? err => hit(55, err)
+	E.A(hit(56, 1))?
+}
+
+func check(n int, ok bool) error {
+	var e E
+	if ok { e = hit(57, E.B) }
+	e? hit(58, "d")
+	hit(59, 0)
+	each := (n int) error => E.A(hit(60, n))?
+	return each(hit(61, n))
 }
 
 func take(a, b, c int) {}
@@ -587,7 +608,7 @@ func TestCoverageIfExpr(t *testing.T) {
 	checkCoverage(t, ifExprCoverage, 84, "75", "67")
 }
 
-func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 40, "22", "25", "27", "32", "37") }
+func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 61, "22", "25", "27", "32", "37") }
 
 // checkCoverage checks the coverage of source, a file m.gty with a function f
 // that has calls of hit, as many as it says. Those that are in no block, outside

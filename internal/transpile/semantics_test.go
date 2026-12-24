@@ -1181,15 +1181,46 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 	} else {
 		cond += g.boolUnary(d - 1)
 	}
-	s := fmt.Sprintf("if %s%s { %s } else ", init, cond, f(d-1))
+	then, leaves := g.orRaise(d-1, f, 14)
+	s := fmt.Sprintf("if %s%s { %s } else ", init, cond, then)
 	g.ints = g.ints[:inThen]
-	if g.IntN(4) == 0 {
+	switch {
+	case g.IntN(4) == 0:
 		s += g.ifExpr(d-1, f)
-	} else {
+	case leaves:
 		s += "{ " + f(d-1) + " }"
+	case g.try && g.IntN(20) == 0: // a branch in which none has a value
+		s += pick[string](g,
+			1, func() string { return fmt.Sprintf("if %s { %s } else { %s }", g.bool(d-1), g.raise(d-1), g.raise(d-1)) },
+			1, func() string {
+				return fmt.Sprintf("{ match %s { 0 => %s; _ => { say(%d); %s } } }", g.int(d-1), g.raise(d-1), g.call(), g.raise(d-1))
+			})
+	default:
+		other, _ := g.orRaise(d-1, f, 14)
+		s += "{ " + other + " }"
 	}
 	g.ints = g.ints[:saved]
 	return s
+}
+
+// raise returns a variant of an enum of errors with a "?", which always returns from the function.
+func (g *generator) raise(d int) string {
+	return pick[string](g,
+		2, "Ee.Cl",
+		3, func() string { return fmt.Sprintf(`Ee.Mi("a", %s)`, g.int(d-1)) },
+		1, func() string { return fmt.Sprintf(`(Ee.Mi(id: %s, kind: "b"))`, g.int(d-1)) },
+		2, func() string { return fmt.Sprintf("Ee.Wr(%s & 3, %s)", g.int(d-1), g.error(d-1)) },
+		1, func() string { return fmt.Sprintf("Ee.Tw(er(%d, %s), ErB)", g.call(), g.int(d-1)) },
+	) + "?" + pick[string](g, 3, "", 1, func() string { return " " + g.context(d-1) })
+}
+
+// orRaise returns what f does, or, once of n times where there can be a "?", what raise does: then
+// leaves is set.
+func (g *generator) orRaise(d int, f func(d int) string, n int) (code string, leaves bool) {
+	if g.try && g.IntN(n) == 0 {
+		return g.raise(d), true
+	}
+	return f(d), false
 }
 
 // isExpr returns a condition with is, for an operand, and the names of the variables
@@ -1366,6 +1397,7 @@ func (g *generator) holds(d int) (cond string, vars []string) {
 func (g *generator) matchExpr(d int, f func(d int) string) string {
 	copies := g.copies
 	g.copies = false
+	valued := false // whether an arm has a value, when f is not nil
 	var b strings.Builder
 	sep := "; "
 	if f == nil {
@@ -1554,13 +1586,22 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		b.WriteString(" => ")
 		vars = append(vars, others...)
 		switch {
-		case f != nil && !block:
+		case f != nil && !block && !valued:
 			b.WriteString(f(d - 1))
+			valued = true
+		case f != nil && !block:
+			code, _ := g.orRaise(d-1, f, 14)
+			b.WriteString(code)
 		case f != nil:
 			if len(vars) > 0 {
 				vars = []string{fmt.Sprintf("say(%s)\n", strings.Join(vars, ", "))}
 			}
+			if valued && g.try && g.IntN(14) == 0 {
+				b.WriteString("{\n" + strings.Join(vars, "") + g.raise(d-1) + "\n}")
+				break
+			}
 			b.WriteString("{\n" + strings.Join(vars, "") + g.valueBlock(func() string { return f(max(d-1, 0)) }) + "}")
+			valued = true
 		case len(vars) == 0 && g.IntN(2) == 0:
 			fmt.Fprintf(&b, "say(%s)", g.int(d-1))
 		case len(vars) > 0 && g.IntN(3) == 0: // a statement without braces, which uses them
@@ -1808,6 +1849,8 @@ func (g *generator) int(d int) string {
 		4, func() string { return g.chain(d, "v", "w", "add(%)", "tags[%]") },
 		5, func() string { return "(" + g.missing(d) + " ?? " + i() + ")" },
 		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
+		g.ifTry(2), func() string { return "(" + g.missingInt(d) + " ?? " + g.raise(d) + ")" },
+		g.ifTry(1), func() string { return fmt.Sprintf("*(opt(%d, %s) ?? %s)", g.call(), i(), g.raise(d)) },
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
 		4, func() string { return g.defaults(d) },
 		6, func() string { return g.named(d) },
@@ -2095,6 +2138,22 @@ func (g *generator) missing(d int) string {
 	)
 }
 
+// missingInt is missing without those whose left is a pointer to the int.
+func (g *generator) missingInt(d int) string {
+	return pick[string](g,
+		2, func() string { return g.chain(d, "v", "add(%)", "tags[%]") },
+		2, func() string { return fmt.Sprintf("m[%s]", g.int(d-1)) },
+		1, func() string { return g.patch(d) + ".A" },
+		2, func() string {
+			return fmt.Sprintf("%s(%d, %s)", []string{"f1", "has"}[g.IntN(2)], g.call(), g.int(d-1))
+		},
+		1, func() string {
+			return g.chain(d, fmt.Sprintf("%s(%d, %%)", []string{"try", "has"}[g.IntN(2)], g.call()))
+		},
+		1, func() string { return fmt.Sprintf("both(%d, %s)?", g.call(), g.int(d-1)) },
+	)
+}
+
 // coalesceAssign returns an assignment with "??=".
 func (g *generator) coalesceAssign(d int) string {
 	base := func() string { // evaluated once
@@ -2108,6 +2167,9 @@ func (g *generator) coalesceAssign(d int) string {
 		4, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.int(d)) },
 		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.ifExpr(d, g.int)) },
 		1, func() string { return fmt.Sprintf("m[%s] ??= %s", g.int(d-1), g.matchExpr(d, g.int)) },
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("%s ??= %s", pick[string](g, 1, "d", 2, func() string { return "m[" + g.int(d-1) + "]" }, 1, func() string { return base() + ".opt" }), g.raise(d))
+		},
 		1, func() string { return fmt.Sprintf("m[%s] ??= %s ?? %s", g.int(d-1), g.missing(d-1), g.int(d-1)) },
 		1, func() string { return fmt.Sprintf("%s.next ??= nd(%d, %s)", base(), g.call(), g.int(d-1)) }, // a new one: there are no cycles
 		1, func() string {
@@ -2440,6 +2502,9 @@ func (g *generator) lambda(d int) string {
 		},
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string { return fmt.Sprintf("f1(%d, %s)", g.call(), i()) }), i())
+		},
+		g.ifTry(1), func() string {
+			return fmt.Sprintf("(runErr(%s, %s) ?? %s)", g.lambdaOf(2, func() string { return g.raise(d - 1) }), i(), i())
 		},
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("runErr(%s, %s)?", g.lambdaOf(2, func() string {
@@ -2848,6 +2913,7 @@ func (g *generator) goFor(d int, apart bool) (code, results string) {
 				3, func() string { return fmt.Sprintf("f1(%d, %s)", g.call(), some()) },
 				1, func() string { return fmt.Sprintf("f1(%d, %s)?%s", g.call(), some(), context()) },
 				1, func() string { return fmt.Sprintf("f1(%d, f1(%d, %s)?)", g.call(), g.call(), some()) },
+				1, func() string { return fmt.Sprintf("m[%s&3] ?? Ee.Mi(\"a\", %s)?%s", some(), some(), context()) },
 				1, func() string { return fmt.Sprintf("sum(f2(%d, %s)?%s)", g.call(), some(), context()) },
 				1, func() string { return fmt.Sprintf("ptr(%d).pp(%s)", g.call(), some()) },
 				1, func() string {
@@ -2874,6 +2940,7 @@ func (g *generator) goFor(d int, apart bool) (code, results string) {
 				2, func() string { return fmt.Sprintf("f0(%d, %s)", g.call(), some()) },
 				1, func() string { return fmt.Sprintf("f0(%d, %s)?%s", g.call(), some(), context()) },
 				1, func() string { return fmt.Sprintf("say(f1(%d, %s)?)", g.call(), some()) },
+				1, func() string { return fmt.Sprintf("Ee.Mi(\"a\", %s)?%s", some(), context()) },
 				1, func() string {
 					return fmt.Sprintf("return if %s > 1 { nil } else { f0(%d, %s) }", some(), g.call(), some())
 				},
@@ -3122,6 +3189,26 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 			default:
 				p("%s?%s", v, context())
 			}
+			return ""
+		},
+		g.ifTry(1), func() string { // a value of the enum, which can be nil
+			v := g.newVar("w")
+			p("%s := ee(%d, %s)", v, g.call(), g.int(1))
+			p("%s?%s", pick[string](g, 3, v, 1, "Ee("+v+")", 1, func() string { return fmt.Sprintf("[]Ee{%s}[0]", v) }), pick[string](g, 1, "", 1, func() string { return " " + g.context(1) }))
+			return ""
+		},
+		g.ifTry(1), func() string { p("if %s { %s }", g.bool(1), g.raise(1)); return "" },
+		g.ifTry(3), func() string { // the function can return before the variable is used
+			v := g.newVar("v")
+			p("%s := %s ?? %s", v, g.missingInt(1), g.raise(1))
+			p("_ = %s", v)
+			g.ints = append(g.ints, v)
+			return ""
+		},
+		g.ifTry(1), func() string {
+			v := g.newVar("w")
+			p("%s := %s ?? %s", v, pick[string](g, 1, func() string { return g.node(1) }, 1, func() string { return fmt.Sprintf("optErr(%d, %s)", g.call(), g.int(1)) }), g.raise(1))
+			p("say(%s != nil)", v)
 			return ""
 		},
 		g.ifTry(1), func() string { p("%s, %s = f2(%d, %s)?", g.target(1), g.target(1), g.call(), g.int(2)); return "" },

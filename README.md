@@ -282,6 +282,17 @@ goty's own syntax, so far:
 	}
   ```
 
+  A `?` after a variant returns it from the function, so it can be where a value goes:
+
+  ```go
+	item := s.items[id] ?? StoreError.NotFound("item", id)?
+	price := match kind {
+		"book" => 10,
+		"pen"  => 2,
+		_      => StoreError.NotFound(kind, id)?,
+	}
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go

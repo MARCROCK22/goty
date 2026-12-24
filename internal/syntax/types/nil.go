@@ -94,10 +94,14 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 		}
 		T = newTarget(typ, "the right of ??")
 	}
-	check.expr(T, &y, e.Y)
+	leaves := check.branch(T, &y, e.Y)
 	check.hasCallOrRecv = true // it is never a constant
 	if !x.isValid() {
 		check.skipOpenExpr(&y)
+		return
+	}
+	if leaves { // the value is always that of a
+		x.mode_ = value
 		return
 	}
 	if y.isValid() {
@@ -180,7 +184,9 @@ func (check *Checker) coalesceAssign(s *ast.AssignStmt) {
 	}
 
 	var y operand
-	check.expr(newTarget(typ, "the right of ??="), &y, rhs)
+	if check.branch(newTarget(typ, "the right of ??="), &y, rhs) {
+		return
+	}
 	p, _ := typ.Underlying().(*Pointer)
 	if p != nil && y.isValid() && isValid(y.typ()) && !check.canAssign(&y, typ) && check.canAssign(&y, p.base) && check.fits(&y, p.base) {
 		// With "??", it would be the value that the left points to.

@@ -62,10 +62,17 @@ func (l *lowerer) lambda(e *ast.LambdaExpr) code {
 			return
 		}
 		l.inFunction(fn, nil, func() {
-			l.gen("{ ", e.Arrow)
-			l.comments(e.Arrow+2, e.X.Pos())
-			l.lambdaValue(e, fn)
-			l.gen(" }", e.End())
+			block := func() {
+				l.gen("{ ", e.Arrow)
+				l.comments(e.Arrow+2, e.X.Pos())
+				l.lambdaValue(e, fn)
+				l.gen(" }", e.End())
+			}
+			if l.mode == reference && fn.results > 0 && l.changes[e.X] {
+				l.caught(fn, e.X, block)
+				return
+			}
+			block()
 		})
 	})
 }

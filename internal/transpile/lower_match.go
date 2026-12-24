@@ -1030,7 +1030,7 @@ func (m *matcher) arm(a *matchArm) {
 		}
 		l.markAt(a.Body.Lbrace + 1)
 		l.stmts(a.Body.List, a.Body.Lbrace+1, end)
-	case m.stmt || m.isVoid(a):
+	case m.stmt || m.isVoid(a) && branching(a.X) == nil:
 		l.comments(a.arrow+2, a.X.Pos())
 		if !l.changes[a.X] { // otherwise, stmt writes the mark
 			l.markAt(a.X.Pos())
@@ -1062,7 +1062,7 @@ func (l *lowerer) armStmt(a *ast.Arm) ast.Stmt {
 	return s
 }
 
-// isVoid reports whether the arm has no value: it is a call of panic.
+// isVoid reports whether the arm has no value: it is a call of panic, or a "?" that always returns.
 func (m *matcher) isVoid(a *matchArm) bool {
 	tv, ok := m.l.types.Info.Types[a.X]
 	return ok && tv.IsVoid()

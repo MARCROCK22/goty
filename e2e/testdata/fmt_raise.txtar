@@ -1,0 +1,19 @@
+# goty fmt writes a "?" after a variant as any other, and the type arguments of the variant.
+goty fmt -d .
+exit 1
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- lib.gty --
+package lib
+
+enum Failure[T any] error { Of(value T) = "of"; None = "none" }
+
+func Get(m map[int]int, id int) (int, error) {
+	n := m[id]??Failure.Of( id ) ?"getting"
+	return if n > 0 { n } else { Failure[int].None ? }, nil
+}
+-- match/stdout --
+^\+	n := m\[id\] \?\? Failure\[int\]\.Of\(id\)\? "getting"$
+^\+	return if n > 0 \{ n \} else \{ Failure\[int\]\.None\? \}, nil$

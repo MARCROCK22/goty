@@ -1,0 +1,168 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Item struct{ Name string }
+
+// StoreError is what goes wrong in the store.
+enum StoreError error {
+	NotFound(kind string, id int) = $"{kind} {id} does not exist"
+	Bad(text string, err error)   = $"{text:q}: {err:w}"
+	Closed                        = "the store is closed"
+}
+
+enum Failure[T any] error { Of(value T) = $"{value}", None = "none" }
+
+enum Coded { Code(n int), Unknown }
+
+func (c Coded) Error() string { return "coded" }
+
+type Store struct {
+	closed bool
+	items  map[int]Item
+	users  map[string]*Item
+	last   StoreError
+	next   *Store
+	name?  string
+}
+
+func find(name string) (*Item, bool) { return nil, false }
+func load(id int) (*Item, error)     { return nil, nil }
+func kinds() []string                { return nil }
+func wrap(err error) error           { return err }
+func wrapAny[T any](v T) error       { return nil }
+
+// As a statement, it is a return statement.
+func (s *Store) statements(id int) (Item, string, error) {
+	if s.closed { StoreError.Closed? }
+	if id < 0 {
+		StoreError.NotFound("item", id)? // why
+	} else if id == 0 {
+		(StoreError.Bad(err: nil, text: "zero"))?
+	}
+	match id {
+		1 => StoreError.Closed?,
+		2 => { StoreError.NotFound(id: id, kind: "two")? },
+		3 => Failure.Of(id)?,
+		4 => Failure[string].None?,
+		_ => {},
+	}
+	switch id {
+	case 5:
+		Coded.Code(id)?
+	}
+	Coded.Unknown?
+}
+
+// Where the others have a value, it is in the place of the statement that uses it.
+func (s *Store) values(kind string, id int) (int, error) {
+	price := match kind {
+		"book" => 10,
+		"pen"  => 2,
+		"none" => {
+			fmt.Println("none")
+			StoreError.Closed?
+		},
+		_ => StoreError.NotFound(kind, id)?,
+	}
+	price += if id > 0 { id } else if id == 0 { StoreError.Closed? } else { StoreError.NotFound(kind, id)? }
+	var total int = if price > 3 { StoreError.Closed? } else { price }
+	fmt.Println(s.items[id] ?? StoreError.NotFound("item", id)?, total)
+	return if total > 1 { total } else { match id { 1 => StoreError.Closed?, _ => panic("no") } }, nil
+}
+
+// A variable whose value is missing is one that the function looks at, as people write it.
+func (s *Store) variables(id int, name, text string) (*Item, error) {
+	item := s.items[id] ?? StoreError.NotFound("item", id)?
+	user := s.users[name] ?? StoreError.Closed?
+	found := find(name) ?? StoreError.Closed?
+	n := strconv.Atoi(text) ?? StoreError.Bad(text, errors.ErrUnsupported)?
+	loaded := load(n) ?? StoreError.NotFound("n", n)?
+	next := s?.next?.users ?? StoreError.Closed?
+	again := load(n)? ?? StoreError.Closed?
+	last := s.last ?? StoreError.Closed?
+	fmt.Println(item, user, found, loaded, next, again, last)
+
+	label := s.name ?? StoreError.Closed?
+	first := s?.next?.items[id] ?? StoreError.Closed?
+	if id > 9 {
+		id := s.items[id] ?? StoreError.NotFound("item", id)?
+		fmt.Println(id)
+	}
+	var other = s.items[1] ?? StoreError.Closed?
+	item = s.items[2] ?? StoreError.Closed?
+	fmt.Println(label, first, other)
+	return s.users[name] ?? StoreError.Closed?, nil
+}
+
+func (s *Store) assign(id int) error {
+	s.items[id] ??= StoreError.NotFound("item", id)?
+	s.next ??= StoreError.Closed?
+	s.users["a"] ??= if id > 0 { &Item{} } else { StoreError.Closed? }
+	s.name ??= StoreError.Closed?
+	return nil
+}
+
+// The context goes around the variant.
+func contexts(id int, name string) (int, error) {
+	match id {
+		0 => StoreError.Closed? "opening",
+		1 => StoreError.NotFound(name, id)? "opening " + name,
+		2 => StoreError.NotFound(name, id)? $"opening {name}",
+		3 => StoreError.Closed? if id > 0 { "a" } else { $"b {id}" },
+		4 => StoreError.Closed? strings.ToUpper(name),
+		5 => StoreError.NotFound(strings.ToUpper(name), id)? "opening",
+		6 => StoreError.Closed? wrap,
+		7 => StoreError.Closed? wrapAny,
+		8 => StoreError.Closed? err => fmt.Errorf("<%w>", err),
+		9 => StoreError.Closed? _ => errors.New("other"),
+		10 => StoreError.NotFound(strings.ToUpper(name), id)? _ => errors.New("other"),
+		11 => StoreError.Closed? if id > 0 { wrap } else { err => StoreError.Bad(name, err) },
+		_ => StoreError.Closed? err => { fmt.Println(err); return err },
+	}
+}
+
+// A value of the enum can be nil, and then the function goes on.
+func (s *Store) canBeNil(e StoreError, f Failure[int]) error {
+	e?
+	e? "text"
+	e? wrap
+	e? wrapAny
+	e? err => fmt.Errorf("<%w>", err)
+	s.last?
+	s.last? "last"
+	s.last? _ => errors.New("other")
+	StoreError(e)?
+	f?
+	return nil
+}
+
+func lambdas() ([]string, error) {
+	var get func(int) (int, error) = id => StoreError.NotFound("item", id)?
+	var run func() error = () => StoreError.Closed? "running"
+	_, _ = get, run
+	go for i := range 3 { StoreError.NotFound("item", i)? }?
+	names := go for _, kind := range kinds() { (load(len(kind))?)?.Name ?? StoreError.NotFound(kind, 0)? }?
+	return names, nil
+}
+
+func deferred(id int, items map[int]string) (string, error) {
+	errdefer fmt.Println("undo")
+	name := items[id] ?? StoreError.NotFound("item", id)?
+	n := strconv.Atoi(name) ?? StoreError.NotFound(name, id)?
+	if n > 3 { StoreError.Closed? "too many" }
+	return name, nil
+}
+
+func jump(id int, items map[int]string) (string, error) {
+	if id > 0 { goto end }
+	fmt.Println(items[id] ?? StoreError.Closed?)
+	StoreError.Closed? wrap
+end:
+	return "", nil
+}

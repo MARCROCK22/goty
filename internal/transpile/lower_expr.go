@@ -520,6 +520,10 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 		l.storeChain(x, to)
 		return
 	}
+	if l.raises(e) { // there is no value
+		l.raise(ast.Unparen(e).(*ast.TryExpr))
+		return
+	}
 	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {
 		return
 	}

@@ -65,6 +65,7 @@ type File struct {
 	mdb     *encodemeta.CoverageMetaDataBuilder
 	fn      Func
 	pkg     *Package
+	returns map[*ast.TryExpr]bool // goty: see findChains
 }
 
 // Range represents a contiguous range of executable code within a basic block.
@@ -1014,6 +1015,10 @@ func (f *File) endsBasicSourceBlock(s ast.Stmt) bool {
 				return true
 			}
 		}
+		// goty: so does the "?" that always returns.
+		if t, ok := ast.Unparen(s.X).(*ast.TryExpr); ok && f.returns[t] {
+			return true
+		}
 	}
 	found, _ := hasFuncLiteral(s)
 	return found
@@ -1116,14 +1121,29 @@ func callsFuncLit(call *ast.CallExpr) bool {
 // of && are not. The syntax does not tell them apart, but the translation only has a
 // place for the counters of the first ones.
 //
+// It has none either for the "?" after a variant of an enum of errors, which always
+// returns: it is part of the block around, as a return statement is. findChains gives them
+// a Chain, so that they are not blocks, and leaves them in returns.
+//
 // goty: it is not in cmd/cover.
 func (f *File) findChains() {
 	if !f.astFile.Goty {
 		return
 	}
 	ast.Inspect(f.astFile, func(n ast.Node) bool {
-		if t, ok := n.(*ast.TryExpr); ok && t.Chain != nil && len(f.insertions(f.offset(t.Question+1))) > 0 {
+		t, ok := n.(*ast.TryExpr)
+		if !ok {
+			return true
+		}
+		switch isBlock := len(f.insertions(f.offset(t.Question+1))) > 0; {
+		case isBlock:
 			t.Chain = nil
+		case t.Chain == nil:
+			t.Chain = t.X
+			if f.returns == nil {
+				f.returns = make(map[*ast.TryExpr]bool)
+			}
+			f.returns[t] = true
 		}
 		return true
 	})

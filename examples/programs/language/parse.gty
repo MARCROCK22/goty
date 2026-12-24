@@ -1,7 +1,5 @@
 package main
 
-import "fmt"
-
 // An Expr is an expression of the language.
 enum Expr {
 	Number(value float64)
@@ -12,6 +10,10 @@ enum Expr {
 	Let(name string, value, body Expr)
 	Func(param string, body Expr)
 	Call(f, arg Expr)
+}
+
+enum SyntaxError error {
+	Expected(want string, found Token) = $"expected {want}, found {found}"
 }
 
 type parser struct{ tokens []Token }
@@ -32,18 +34,14 @@ func (p *parser) next() Token {
 }
 
 func (p *parser) expect(want Token) error {
-	return if got := p.next(); got == want { nil } else { fmt.Errorf("expected %v, found %v", want, got) }
+	return if got := p.next(); got == want { nil } else { SyntaxError.Expected($"{want}", got) }
 }
 
 func (p *parser) name() (string, error) {
 	return match p.next() {
 		Token.Name(name string) => name,
-		(t Token)               => unexpected[string](t, "a name")?,
+		(t Token)               => SyntaxError.Expected("a name", t)?,
 	}, nil
-}
-
-func unexpected[T any](t Token, want string) (zero T, err error) {
-	return zero, fmt.Errorf("expected %s, found %v", want, t)
 }
 
 func (p *parser) expr() (Expr, error) {
@@ -119,6 +117,6 @@ func (p *parser) operand() (Expr, error) {
 			p.expect(Token.Symbol(")"))?
 			return e
 		},
-		(t Token) => unexpected[Expr](t, "a value")?,
+		(t Token) => SyntaxError.Expected("a value", t)?,
 	}, nil
 }
