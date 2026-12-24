@@ -1,0 +1,95 @@
+# A "?" can be after a call whose last result is an enum of errors: it returns it as an error, and goes
+# on if it is nil.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- kv/kv.gty --
+package kv
+
+enum Error error { Missing(key string) = $"no {key:q}"; Closed = "closed" }
+
+type File struct { Name string }
+
+func (f *File) Close() error { return nil }
+
+func Open(name string) (*File, Error) {
+	if name == "" { return nil, Error.Closed }
+	return &File{name}, nil
+}
+func Get(m map[string]string, k string) (string, Error) { v, ok := m[k]; if !ok { return "", Error.Missing(k) }; return v, nil }
+func Check(s string) Error { if s == "" { return Error.Closed }; return nil }
+-- main.gty --
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+
+	"example.com/m/kv"
+)
+
+enum Fail[T any] error { Bad(v T) = $"bad {v}" }
+enum Local error { L = "l" }
+
+func gen[T comparable](v, bad T) (T, Fail[T]) { if v == bad { return v, Fail[T].Bad(v) }; return v, nil }
+func two(n int) (a, b int, err Local) { if n > 2 { return 0, 0, Local.L }; return n, n * 2, nil }
+func open(name string) (n int, err error) {
+	errdefer fmt.Print("undo ")
+	use f := kv.Open(name)? $"open {name:q}"
+	kv.Check(f.Name)?
+	return len(f.Name), nil
+}
+func all(m map[string]string) (string, error) {
+	a := kv.Get(m, "a")?
+	kv.Check(a)? "check"
+	n := strconv.Atoi(kv.Get(m, "n")?)?
+	x, y := two(n)?
+	if g := gen(n, 1)?; g > 1 { fmt.Print("g ") }
+	for range gen(n, 1)? { fmt.Print(". ") }
+	switch gen("s", "")? { case "s": fmt.Print("sw ") }
+	l := []string{kv.Get(m, "a")?, kv.Get(m, "a")? + "!"}
+	var up func(string) (string, error) = s => { return kv.Get(m, s)?, nil }
+	z := match n { 1 => gen(3, 3)?, _ => if n == 2 { gen(4, 5)? "in if" } else { 0 } }
+	return fmt.Sprint(a, n, x, y, l, up("n")?, z), nil
+}
+func conc(m map[string]string) (string, error) {
+	a, b := go (kv.Get(m, "a"), kv.Get(m, "n"))? "both"
+	go (kv.Check(a), kv.Check(b))?
+	fs := go for k := range m { kv.Get(m, k)? "in for" }?
+	ts := go for k := range m { kv.Get(m, k) }? "values"
+	go for _, t := range ts { kv.Check(t) }? "empty"
+	return fmt.Sprint(a, b, len(fs), len(ts), kv.Open(a)?.Name), nil
+}
+func onlyErr(s string) error { kv.Check(s)?; return nil }
+func onlyWrap(s string) error { return kv.Check(s) }
+
+func main() {
+	m := map[string]string{"a": "x", "n": "2"}
+	fmt.Println(open("f"))
+	n, err := open("")
+	fmt.Println(n, err, errors.Is(err, kv.Error.Closed))
+	fmt.Println(all(m))
+	fmt.Println(all(map[string]string{"a": ""}))
+	fmt.Println(all(map[string]string{"a": "q"}))
+	fmt.Println(all(map[string]string{"a": "q", "n": "1"}))
+	fmt.Println(all(map[string]string{"a": "q", "n": "3"}))
+	fmt.Println(conc(m))
+	fmt.Println(conc(map[string]string{"a": "x"}))
+	fmt.Println(conc(map[string]string{"a": "", "n": "1"}))
+	fmt.Println(onlyErr(""), onlyErr("x"), onlyWrap("") == nil, onlyErr("x") == nil)
+}
+-- want/stdout --
+1 <nil>
+undo 0 open "": closed true
+g . . sw x2 2 4 [x x!]24 <nil>
+ check: closed
+ no "n"
+ bad 1
+ l
+x22 2x <nil>
+ both: no "n"
+ closed
+closed <nil> false true

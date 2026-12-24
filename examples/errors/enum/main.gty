@@ -24,7 +24,8 @@ enum StoreError error {
 // Retry reports whether it can be better later. An enum of errors has methods, as any other.
 func (e StoreError) Retry() bool { return e is StoreError.Query || e is StoreError.Closed }
 
-func order(id int) error {
+// The function says which errors it has. The "?" of get returns them as an error.
+func order(id int) StoreError {
 	return match id {
 		0 => StoreError.Closed,
 		1 => nil,

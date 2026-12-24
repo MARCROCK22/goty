@@ -1,0 +1,111 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+type Handler func(text string) int
+
+type User struct {
+	Name  string
+	next  *User
+	port? int
+}
+
+enum E error { Bad(n int) = $"bad {n}"; Off = "off" }
+
+var handlers = map[string]Handler{}
+
+// Outside functions, there is a function literal.
+var home = os.LookupEnv("HOME") ?? panic("no home")
+var level = if len(home) > 0 { 1 } else { panic("no level") }
+
+func find(name string) (*User, bool) { return nil, false }
+func load(id int) (*User, error)     { return nil, nil }
+func text(id int) (string, error)    { return "", nil }
+
+// A variable whose value is missing is one that the function looks at, as people write it.
+func variables(m map[int]int, id int, name string, u *User) {
+	h := handlers[name] ?? panic($"no handler {name:q}")
+	n := m[id] ?? panic("no id") // why
+	user := find(name) ?? panic("no user "+name)
+	loaded := load(id) ?? panic("not loaded")
+	next := u?.next ?? panic("no next")
+	label := u?.next?.Name ?? panic(errors.New("no name"))
+	port := u.port ?? panic("no port")
+	k := (m[n] ?? (panic(n)))
+	fmt.Println(h, n, user, loaded, next, label, port, k)
+	n = m[k] ?? panic("no k")
+	last := m[1] ?? (/* why */ panic("no 1") /* and */) // so
+	fmt.Println(if n > 0 { ( // first
+		panic("n")) } else { last })
+}
+
+// Elsewhere, it is in the place of the statement that uses the value.
+func values(m map[int]int, id int) int {
+	fmt.Println(m[id] ?? panic("no id"), m[1] ?? panic("no 1"))
+	if m[2] ?? panic("no 2") > 1 {
+		return m[3] ?? panic("no 3")
+	}
+	return if id < 0 { panic($"bad id {id}") } else if id < 9 { id } else { 9 }
+}
+
+func assign(m map[int]int, u *User) {
+	m[1] ??= panic("no 1")
+	u.next ??= panic("no next")
+	u.port ??= panic("no port")
+	m[2] ??= if len(m) > 1 { panic("no 2") } else { 2 }
+	m[3] ??= if len(m) > 1 { panic("no 3") } else { panic("nor others") }
+}
+
+// Nothing assigns to what has another meaning in the right, if that never has a value.
+func hidden(m map[int]int, errs map[error]int, k, n int, err error) error {
+	m[k] ??= match n { k => panic(k) }
+	m[k] ??= if k := len(m); k > 1 { panic("m") } else { panic("n") }
+	m[k] ??= match n { k if k > 5 => E.Bad(k)?, _ => (E.Off?) }
+	m[k] ??= match n { k if k > 5 => k, _ => E.Off? }
+	errs[err] ??= E.Off? err => fmt.Errorf("<%w>", err)
+	return nil
+}
+
+// An if or match expression that only panics is a branch of another expression.
+func branches(m map[int]int, id int) (int, error) {
+	x := m[id] ?? if id > 5 { panic("big") } else { match id { 0 => panic("zero"), _ => { defer fmt.Println("done"); panic(id) } } }
+	y := match x { 1 => 1, 2 => panic("two"), _ => if x > 3 { panic("three") } else { E.Bad(x)? } }
+	return x + y, nil
+}
+
+// The argument has what any other has.
+func arguments(m map[int]int, id int) (int, error) {
+	n := m[id] ?? panic(text(id)? "loading")
+	return n + (m[n] ?? panic(if n > 1 { E.Off } else { E.Bad(n) })), nil
+}
+
+func lambdas(m map[int]int) int {
+	get := (id int) int => m[id] ?? panic(id)
+	var abs func(int) int = n => if n > 0 { n } else { panic("negative") }
+	list := go for i := range 3 { m[i] ?? panic($"no {i}") }
+	return get(1) + abs(2) + len(list)
+}
+
+func generic[K comparable, V any](m map[K]V, k K) V {
+	v := m[k] ?? panic(fmt.Sprint("no ", k))
+	return v
+}
+
+// Something else with that name has a value.
+func shadowed(m map[int]int) int {
+	panic := (s string) => len(s)
+	n := m[1] ?? panic("one")
+	return n
+}
+
+func undone(s string) (n int, err error) {
+	errdefer fmt.Println("undone")
+	n = strconv.Atoi(s) ?? panic("no number")
+	k := strconv.Atoi(s) ?? panic("no number")
+	return n + k, nil
+}

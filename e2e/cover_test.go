@@ -331,7 +331,7 @@ func h(n int) error { _, err := g(hit(2, n)); return err }
 func s(n int) (string, error) { return "s", h(n) }
 
 func f(n int, ok bool) (r int, err error) {
-	defer func() { hit(3, 0); raise(n, ok); check(n, ok) }()
+	defer func() { hit(3, 0); raise(n, ok); check(n, ok); must(n, ok); calls(n) }()
 	x := g(hit(4, n))? "a" + hit(5, "b")
 	hit(6, x)
 	h(hit(7, x-1))? hit(8, "c")
@@ -370,6 +370,25 @@ func check(n int, ok bool) error {
 	hit(59, 0)
 	each := (n int) error => E.A(hit(60, n))?
 	return each(hit(61, n))
+}
+
+func must(n int, ok bool) (r int) {
+	defer func() { recover() }()
+	m := map[int]int{1: hit(62, 1), 2: 2}
+	x := m[hit(63, n)] ?? panic(hit(64, "a"))
+	hit(65, 0)
+	x += if hit(66, ok) { hit(67, 0) } else { panic(hit(68, "b")) }
+	return match hit(69, x) { 1 => hit(70, 1), _ => { if ok { panic(hit(71, "c")) }; return hit(72, 1) } }
+}
+
+func find(n int) (int, E) { return hit(73, n), if n == 2 { hit(74, E.B) } else { nil } }
+
+func calls(n int) error {
+	x := find(hit(75, n))? hit(76, "a")
+	hit(77, x)
+	y := find(hit(78, x+1))?
+	hit(79, y)
+	return nil
 }
 
 func take(a, b, c int) {}
@@ -608,7 +627,7 @@ func TestCoverageIfExpr(t *testing.T) {
 	checkCoverage(t, ifExprCoverage, 84, "75", "67")
 }
 
-func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 61, "22", "25", "27", "32", "37") }
+func TestCoverageTry(t *testing.T) { checkCoverage(t, tryCoverage, 79, "22", "25", "27", "32", "37") }
 
 // checkCoverage checks the coverage of source, a file m.gty with a function f
 // that has calls of hit, as many as it says. Those that are in no block, outside

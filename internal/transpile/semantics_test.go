@@ -444,6 +444,13 @@ func f1(id, v int) (int, error) { return v + 1, f0(id, v) }
 
 func f2(id, v int) (int, int, error) { return v + 1, v + 2, f0(id, v) }
 
+// fe0, fe1 and fe2 are as those, with an enum of errors.
+func fe0(id, v int) Ee { return if t(id, v) & 7 == 3 { ee(id, v) } else { nil } }
+
+func fe1(id, v int) (int, Ee) { return v + 1, fe0(id, v) }
+
+func fe2(id, v int) (a, b int, err Ee) { return v + 1, v + 2, fe0(id, v) }
+
 // Those of a use. A Uc can fail when it closes, and a Uv is a value.
 @[implements: interface{ Close() error }] type Uc struct{ id, v int }
 
@@ -667,6 +674,8 @@ func run0(f func() int) int { return f() }
 func p0(v int) error { return if v & 3 == 0 { &E{v} } else { nil } }
 func p1(v int) (int, error) { return v * 3, p0(v) }
 func p2(v, w int) (int, int, error) { return v ^ w, v + w, p0(v ^ w) }
+func p3(v int) Ee { return if v & 3 == 0 { Ee.Wr(v, nil) } else { nil } }
+func p4(v int) (int, Ee) { return v * 5, p3(v) }
 func pv(v ...int) (s int) {
 	for i, x := range v {
 		s += x << i
@@ -1189,7 +1198,7 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 		s += g.ifExpr(d-1, f)
 	case leaves:
 		s += "{ " + f(d-1) + " }"
-	case g.try && g.IntN(20) == 0: // a branch in which none has a value
+	case g.IntN(20) == 0 && (g.try || g.IntN(3) == 0): // a branch in which none has a value
 		s += pick[string](g,
 			1, func() string { return fmt.Sprintf("if %s { %s } else { %s }", g.bool(d-1), g.raise(d-1), g.raise(d-1)) },
 			1, func() string {
@@ -1204,8 +1213,12 @@ func (g *generator) ifExpr(d int, f func(d int) string) string {
 	return s
 }
 
-// raise returns a variant of an enum of errors with a "?", which always returns from the function.
+// raise returns what never has a value: a variant of an enum of errors with a "?", which always
+// returns from the function, or a call of panic.
 func (g *generator) raise(d int) string {
+	if !g.try || g.IntN(6) == 0 {
+		return g.panicCall(d)
+	}
 	return pick[string](g,
 		2, "Ee.Cl",
 		3, func() string { return fmt.Sprintf(`Ee.Mi("a", %s)`, g.int(d-1)) },
@@ -1215,10 +1228,18 @@ func (g *generator) raise(d int) string {
 	) + "?" + pick[string](g, 3, "", 1, func() string { return " " + g.context(d-1) })
 }
 
+func (g *generator) panicCall(d int) string {
+	return fmt.Sprintf(pick[string](g, 4, "panic(%s)", 1, "(panic(%s))", 1, "(panic)(%s)"), pick[string](g,
+		3, func() string { return g.int(d - 1) },
+		2, func() string { return g.text(d - 1) },
+		1, func() string { return fmt.Sprintf("&E{%s}", g.int(d-1)) },
+	))
+}
+
 // orRaise returns what f does, or, once of n times where there can be a "?", what raise does: then
 // leaves is set.
 func (g *generator) orRaise(d int, f func(d int) string, n int) (code string, leaves bool) {
-	if g.try && g.IntN(n) == 0 {
+	if g.IntN(n) == 0 && (g.try || g.IntN(3) == 0) {
 		return g.raise(d), true
 	}
 	return f(d), false
@@ -1601,7 +1622,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			if len(vars) > 0 {
 				vars = []string{fmt.Sprintf("say(%s)\n", strings.Join(vars, ", "))}
 			}
-			if valued && g.try && g.IntN(14) == 0 {
+			if valued && g.IntN(14) == 0 && (g.try || g.IntN(3) == 0) {
 				b.WriteString("{\n" + strings.Join(vars, "") + g.raise(d-1) + "\n}")
 				break
 			}
@@ -1839,6 +1860,9 @@ func (g *generator) int(d int) string {
 		g.ifTry(4), func() string { return fmt.Sprintf("f1(%d, %s)?", g.call(), i()) },
 		g.ifTry(2), func() string { return fmt.Sprintf("(f1(%d, %s)? %s)", g.call(), i(), g.context(d-1)) },
 		g.ifTry(1), func() string { return fmt.Sprintf("sum(f2(%d, %s)?)", g.call(), i()) },
+		g.ifTry(3), func() string { return fmt.Sprintf("fe1(%d, %s)?", g.call(), i()) },
+		g.ifTry(1), func() string { return fmt.Sprintf("(fe1(%d, %s)? %s)", g.call(), i(), g.context(d-1)) },
+		g.ifTry(1), func() string { return fmt.Sprintf("sum(fe2(%d, %s)?)", g.call(), i()) },
 		g.ifTry(1), func() string { return g.funcLitErr(d) + "()?" },
 		g.ifTry(1), func() string {
 			return fmt.Sprintf("(go (p0(%s), %s.pp(%s))?)", i(), fmt.Sprintf("ptr(%d)", g.call()), i())
@@ -1856,6 +1880,7 @@ func (g *generator) int(d int) string {
 		1, func() string { return "(" + g.missing(d) + " ?? " + g.ifExpr(d, g.int) + ")" },
 		g.ifTry(2), func() string { return "(" + g.missingInt(d) + " ?? " + g.raise(d) + ")" },
 		g.ifTry(1), func() string { return fmt.Sprintf("*(opt(%d, %s) ?? %s)", g.call(), i(), g.raise(d)) },
+		1, func() string { return "(" + g.missingInt(d) + " ?? " + g.panicCall(d) + ")" },
 		1, func() string { return fmt.Sprintf("sum(%s)", g.chain(d, "two(%)")) },
 		4, func() string { return g.defaults(d) },
 		6, func() string { return g.named(d) },
@@ -2155,7 +2180,7 @@ func (g *generator) missingInt(d int) string {
 		1, func() string {
 			return g.chain(d, fmt.Sprintf("%s(%d, %%)", []string{"try", "has"}[g.IntN(2)], g.call()))
 		},
-		1, func() string { return fmt.Sprintf("both(%d, %s)?", g.call(), g.int(d-1)) },
+		g.ifTry(1), func() string { return fmt.Sprintf("both(%d, %s)?", g.call(), g.int(d-1)) },
 	)
 }
 
@@ -2778,6 +2803,8 @@ func (g *generator) goCall() (call, results string) {
 		2, func() string { results = "e"; return fmt.Sprintf("p0(%s)", i()) },
 		4, func() string { results = "ie"; return fmt.Sprintf("p1(%s)", i()) },
 		2, func() string { results = "iie"; return fmt.Sprintf("p2(%s, %s)", i(), i()) },
+		1, func() string { results = "e"; return fmt.Sprintf("p3(%s)", i()) },
+		2, func() string { results = "ie"; return fmt.Sprintf("p4(%s)", i()) },
 		g.ifTry(1), func() string { results = "iie"; return fmt.Sprintf("p2(f2(%d, %s)?)", g.call(), i()) },
 		1, func() string { results = "i"; return fmt.Sprintf("pv(%s, %s)", i(), i()) },
 		1, func() string { results = "i"; return "pv(xs...)" },
@@ -3156,6 +3183,16 @@ func (g *generator) stmt(b *strings.Builder, indent string) {
 		1, func() string { p("c(%d, %s) <- %s", g.call(), g.int(1), g.ifExpr(2, g.int)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
 		g.ifTry(2), func() string { p("f%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.context(2)); return "" },
+		g.ifTry(2), func() string { p("fe%d(%d, %s)?", g.IntN(3), g.call(), g.int(2)); return "" },
+		g.ifTry(2), func() string { p("fe%d(%d, %s)? %s", g.IntN(3), g.call(), g.int(2), g.context(2)); return "" },
+		g.ifTry(1), func() string { p("%s, %s = fe2(%d, %s)?", g.target(1), g.target(1), g.call(), g.int(2)); return "" },
+		g.ifTry(1), func() string {
+			v := g.newVar("v")
+			p("x, %s := fe2(%d, x)?%s", v, g.call(), pick[string](g, 1, "", 1, " fmt.Sprint(x)"))
+			p("_, _ = x, %s", v)
+			g.ints = append(g.ints, v)
+			return ""
+		},
 		g.ifTry(2), func() string {
 			v, w := g.newVar("v"), g.newVar("v")
 			p("%s, %s := f2(%d, %s)? %s", v, w, g.call(), g.int(2), g.context(1))

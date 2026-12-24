@@ -30,8 +30,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
 ## `?` to return errors
 
 - [config](errors/config/main.gty): reading a file of settings, with contexts.
-- [enum](errors/enum/main.gty): the errors of a store in an enum, with their messages, and a
-  `match` that gives a status of HTTP to each one.
+- [enum](errors/enum/main.gty): the errors of a store in an enum, with their messages, a function
+  whose result is that enum, and a `match` that gives a status of HTTP to each one.
 - [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error, and
   so does a match on it. A `?` after a variant of the enum returns it if something is not in a map.
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.

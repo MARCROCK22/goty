@@ -124,17 +124,17 @@ func (l *lowerer) changedStmt(s ast.Stmt) {
 			l.fail(s)
 		case *ast.TryExpr:
 			if l.hoists[x] && l.chainOf(x) == nil || l.raises(x) {
-				l.tryStmt(x)
+				l.keepComments(s.X, func() { l.tryStmt(x) })
 				return
 			}
 		case *ast.GoExpr:
 			if l.hoists[x] {
-				l.goStmt(x, nil)
+				l.keepComments(s.X, func() { l.goStmt(x, nil) })
 				return
 			}
 		case *ast.GoForExpr:
 			if l.hoists[x] {
-				l.goForStmt(x, nil)
+				l.keepComments(s.X, func() { l.goForStmt(x, nil) })
 				return
 			}
 		}
@@ -232,19 +232,19 @@ func (l *lowerer) simpleStmt(s ast.Stmt) code {
 			}
 		case *ast.TryExpr:
 			if l.hoists[x] && l.chainOf(x) == nil {
-				l.tryStmt(x)
+				l.keepComments(s.X, func() { l.tryStmt(x) })
 				l.gen("; ", s.End())
 				return nil
 			}
 		case *ast.GoExpr:
 			if l.hoists[x] {
-				l.goStmt(x, nil)
+				l.keepComments(s.X, func() { l.goStmt(x, nil) })
 				l.gen("; ", s.End())
 				return nil
 			}
 		case *ast.GoForExpr:
 			if l.hoists[x] {
-				l.goForStmt(x, nil)
+				l.keepComments(s.X, func() { l.goForStmt(x, nil) })
 				l.gen("; ", s.End())
 				return nil
 			}
@@ -359,7 +359,7 @@ func (l *lowerer) distribute(s ast.Stmt, list []ast.Expr) bool {
 		l.add(tail)
 		head, tail = head.repeat(), tail.repeat()
 	}
-	l.store(e, to)
+	l.store(list[last], to)
 	return true
 }
 
@@ -589,15 +589,19 @@ func (l *lowerer) assign(s *ast.AssignStmt) {
 func (l *lowerer) assignAll(s *ast.AssignStmt) {
 	if len(s.Rhs) == 1 && l.hoists[s.Rhs[0]] {
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.TryExpr); ok && l.chainOf(e) == nil && l.assignTry(s, e) {
+			l.looseComments(e.End(), s.Rhs[0].End())
 			return
 		}
 		if l.declareOrReturn(s) {
+			l.keepComments(s.Rhs[0], func() {})
 			return
 		}
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.GoExpr); ok && l.assignGo(s, e, nil) {
+			l.looseComments(e.End(), s.Rhs[0].End())
 			return
 		}
 		if e, ok := ast.Unparen(s.Rhs[0]).(*ast.GoForExpr); ok && l.assignGoFor(s, e, nil) {
+			l.looseComments(e.End(), s.Rhs[0].End())
 			return
 		}
 		if l.assignOk(s) {
@@ -709,7 +713,7 @@ func (l *lowerer) declareVar(id *ast.Ident, typ code, e ast.Expr) bool {
 		l.gen(" = ", v.Pos())
 		l.add(c)
 	}
-	l.store(x, to)
+	l.store(e, to)
 	return true
 }
 

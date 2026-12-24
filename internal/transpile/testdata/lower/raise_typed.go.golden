@@ -340,13 +340,14 @@ func (s *Store) canBeNil(e StoreError, f Failure[int]) error {
 	if e != nil {
 		return fmt.Errorf("text: %w", e)
 	}
-	if err := error(e); err != nil {
-		return wrap(err)
+	if e != nil {
+		return wrap(e)
 	}
 	if err := error(e); err != nil {
 		return wrapAny(err)
 	}
-	if err := error(e); err != nil {
+	if e != nil {
+		err := e
 		return fmt.Errorf("<%w>", err)
 	}
 	if err := s.last; err != nil {
@@ -355,7 +356,7 @@ func (s *Store) canBeNil(e StoreError, f Failure[int]) error {
 	if err := s.last; err != nil {
 		return fmt.Errorf("last: %w", err)
 	}
-	if err := error(s.last); err != nil {
+	if err := s.last; err != nil {
 		return errors.New("other")
 	}
 	if err := StoreError(e); err != nil {

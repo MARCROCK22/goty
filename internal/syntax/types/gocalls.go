@@ -98,7 +98,7 @@ func (check *Checker) tryAll(x *operand, e *ast.GoExpr) {
 	groups := make([][]*Var, len(e.Calls))
 	found := false
 	for i, g := range check.groups[e] {
-		if n := len(g) - 1; n >= 0 && isError(g[n].typ) {
+		if n := len(g) - 1; n >= 0 && endsInError(g[n].typ) {
 			g, found = g[:n], true
 		}
 		groups[i] = g

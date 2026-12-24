@@ -786,6 +786,10 @@ that they take is an error until now, so no code changes its meaning.
     `??` or a `??=`, in an arm of a `match`, in a branch of an `if`, and as the body of a lambda or of a `go for`. With
     a context too. A variable of the type of the enum, `e?`, can be nil, so it is only a statement. A pointer such as a
     `*ConfigError` is still an error, since a nil one in an `error` is not nil.
+55. [x] **A `?` after a call that returns an enum of errors, and `panic` where a value goes**. The last result of the call
+    can be the enum, `func parse(text string) (Line, ParseError)`, and the function around returns it as an `error`,
+    also with `go (...)?`. A call of `panic` can be on the right of a `??` or a `??=` and in a branch of an `if`, as it
+    could in an arm of a `match`: `handlers[name] ?? panic($"no handler {name:q}")`.
 
 ## Out of the plan
 
@@ -1573,3 +1577,13 @@ that they take is an error until now, so no code changes its meaning.
   programs of `TestSemantics` have them everywhere, and found a variable of an error that nothing used, and two cases
   where the reference that they are compared with was wrong. In the examples, it took away the functions that were only
   there to give an error to a `?`.
+- 2026-12-24: the `?` after a call whose last result is an enum of errors, and `panic` where a value goes, which the user
+  chose after seeing their Go. For the first one the type checker only takes one more type, and the work is in the names of
+  the translation: in Go, a second `line, err := ...` in the same block assigns to the `err` that there is, and one with the
+  type of the enum cannot take an `error`. So each of those types has its own name (`errorNameOf`), and an `if err := ...` has
+  the usual one, since it is another variable. A function after the `?` has a parameter of type `error`: the variable goes
+  to it as it is if nothing can tell the difference, and becomes an `error` first where its type matters, as in an `is` or in a
+  call of a generic function. For `panic`, what was for a variant with a `?` is good as it is, so the rule that was only for
+  the arms of a `match` is gone.
+  Three reviews of it, which looked for what the tests do not have, found an error of a `go for` that was lost in silence,
+  and comments: those in the parentheses of what the translation writes as statements were lost, also before this.

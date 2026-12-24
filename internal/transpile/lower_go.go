@@ -70,7 +70,7 @@ func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok
 				list = append(list, &goResult{typ: types.Default(t)}) // a constant, in the code for the editor
 			}
 		}
-		if n := len(list) - 1; tried && n >= 0 && isError(list[n].typ) {
+		if n := len(list) - 1; tried && n >= 0 && endsInError([]types.Type{list[n].typ}) {
 			list[n].isErr = true
 		}
 		groups = append(groups, list)
@@ -353,7 +353,9 @@ func (l *lowerer) checkErrors(try *ast.TryExpr, groups [][]*goResult) {
 	var names []string
 	for _, g := range groups {
 		for _, r := range g {
-			if r.isErr {
+			if r.isErr && l.mode == Editor && !isError(r.typ) { // the variable has the type of the call
+				names = append(names, l.builtin("error", try.Question)+"("+r.name+")")
+			} else if r.isErr {
 				names = append(names, r.name)
 			}
 		}

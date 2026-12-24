@@ -394,13 +394,20 @@ func (p *parser) joinLine(begins func(*lookahead) bool) {
 // isStmt reports whether the line that begins at the current token is an assignment or, if arm is
 // true, an arm of a match expression. It is not true for the condition of one, whose arrow comes
 // after it, and then what the arm does. An arrow after a comma can be that of a lambda, the next
-// argument. level is that of the values of strings before the line.
+// argument. Nor is it for an if expression or a go for, which declare names of their own: they are
+// where an operand goes, and the condition of an arm comes after one. level is that of the values of
+// strings before the line.
 func (l *lookahead) isStmt(level int, arm bool) bool {
 	isGuard := !arm
+	wantsOperand := false // after the token before
 	for depth := 0; l.tok != token.EOF; l.next() {
 		if l.s.ValueLevel() != level { // in a value of a string
+			wantsOperand = false
 			continue
 		}
+		isExpr := wantsOperand && (l.tok == token.IF || l.tok == token.GO)
+		wantsOperand = l.tok == token.COMMA || l.tok.Precedence() > token.LowestPrec || l.tok == token.ILLEGAL && l.lit == "??" ||
+			l.isArrow() && l.p.exprLev > 0 // a lambda, as there are no arms in parentheses
 		switch l.tok {
 		case token.LPAREN, token.LBRACK:
 			depth++
@@ -411,7 +418,7 @@ func (l *lookahead) isStmt(level int, arm bool) bool {
 			continue
 		}
 		switch {
-		case depth < 0 || isGuard && l.isArrow() || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
+		case depth < 0 || isExpr || isGuard && l.isArrow() || l.tok == token.LBRACE || l.tok == token.RBRACE || l.tok == token.COLON || l.tok == token.SEMICOLON:
 			return false
 		case l.tok == token.COMMA:
 			arm = false

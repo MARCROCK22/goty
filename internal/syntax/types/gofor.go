@@ -29,6 +29,7 @@ type GoFor struct {
 type eachBody struct {
 	GoFor
 	lost      bool         // nobody looks at the error of the loop
+	tried     bool         // the loop has a "?"
 	reported  bool         // that it is lost
 	errdefers []positioner // they need that the body can fail
 	values    []*operand
@@ -39,8 +40,8 @@ type eachBody struct {
 
 // goForExpr type-checks e.
 func (check *Checker) goForExpr(x *operand, e *ast.GoForExpr) {
-	each := &eachBody{}
 	tried := check.triedFor == e
+	each := &eachBody{tried: tried}
 	if each.Unused = check.unusedFor == e; each.Unused {
 		each.lost = !tried
 	}
@@ -249,6 +250,9 @@ func (check *Checker) addEach(r *lambdaResults, s *ast.ReturnStmt, e ast.Expr, v
 	last := values[n-1]
 	alone := n == 1 && last.isNil()
 	hasError := !alone && isValid(last.typ()) && (isError(last.typ()) || n == 2 && last.isNil() && len(s.Results) == 2)
+	if IsErrorEnum(last.typ()) && (n > 1 || r.each.tried || r.each.lost) {
+		hasError = true // alone, it can be the value too, if something uses it
+	}
 	if n == 2 && !hasError && s != nil && len(s.Results) == 2 && isValid(last.typ()) && check.canAssign(last, universeError) {
 		hasError = true // its type is one that implements error
 	}

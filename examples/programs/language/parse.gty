@@ -33,7 +33,7 @@ func (p *parser) next() Token {
 	return t
 }
 
-func (p *parser) expect(want Token) error {
+func (p *parser) expect(want Token) SyntaxError {
 	return if got := p.next(); got == want { nil } else { SyntaxError.Expected($"{want}", got) }
 }
 

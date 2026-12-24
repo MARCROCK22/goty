@@ -705,7 +705,7 @@ func (l *lowerer) isElementStmt(g *goFor, x ast.Expr) bool {
 		return true
 	}
 	list := l.valuesOfExpr(x)
-	return len(list) == 0 || len(list) > 1 && !isError(list[len(list)-1])
+	return len(list) == 0 || len(list) > 1 && !endsInError(list)
 }
 
 // valuesOfExpr returns the types of the values of e, which can be a call with several.
