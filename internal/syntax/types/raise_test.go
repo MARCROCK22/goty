@@ -122,6 +122,12 @@ func TestRaise(t *testing.T) {
 		{`a, b := hand2()?; print(a, b)`, ``, ``},
 		{`_ = getUser()?.Name`, ``, ``},
 		{`_ = m["a"] ?? storeErr2()?`, ``, `int`},
+		{`_ = storeErr2() ?? 1`, ``, `int`},
+		{`_ = storeErr2() ?? StoreError.Closed? "a"`, `StoreError.Closed? "a"`, `int`},
+		{`_ = storeErr2() ?? storeErr2() ?? panic("")`, ``, `int int`},
+		{`_ = getUser() ?? b`, ``, `*User`},
+		{`_ = getUser()?.Name ?? "a"`, `!`, `!`},
+		{`_ = (getUser() ?? b).Name`, ``, `*User`},
 		{`_ = if c { storeErr2()? "a" } else { 1 }`, ``, `int`},
 		{`_, _ = go (storeErr2(), storeErr2())?`, ``, ``},
 		{`go (storeErr(), failure())? "a"`, ``, ``},
@@ -187,7 +193,7 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() (int, error) { return m["a"] ?? StoreError.Closed?, nil }`, ``},
 
 		{`func _() { StoreError.Closed? }`, `1:29: cannot use ? in a function whose last result is not error`},
-		{`func _() StoreError { StoreError.Closed? }`, `1:40: cannot use ? in a function whose last result is not error`},
+		{`func _() StoreError { StoreError.Closed? }`, ``},
 		{`var _ = m["a"] ?? StoreError.Closed?`, `1:36: cannot use ? outside a function`},
 		{`func _() { runErr(n => StoreError.Closed?) }`, ``},
 		{`func _() { anyFunc(() => StoreError.Closed?) }`, `1:43: cannot use ? in a function whose last result is not error; 1:20: cannot infer the type that the lambda returns, because it never does`},
@@ -250,7 +256,7 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _[T StoreError](x T) error { x?; return nil }`, `1:35: cannot use ? on x (variable of type T constrained by StoreError)` + notError},
 
 		// The calls whose last result is an enum of errors.
-		{`func _() StoreError { storeErr()?; return nil }`, `1:33: cannot use ? in a function whose last result is not error`},
+		{`func _() StoreError { storeErr()?; return nil }`, ``},
 		{`func _() error { _ = storeErr()?; return nil }`, `1:22: storeErr()? (no value) used as value`},
 		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is never missing: storeErr2()? (value of type int) (for a zero value, there is cmp.Or)`},
 		{`func shape() Shape { return nil }; func _() error { shape()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: shape() (value of interface type Shape)`},
@@ -264,6 +270,91 @@ func TestRaiseErrors(t *testing.T) {
 		_, errs := checkRaise(t, "\n//line f:1:1\n"+test.decl)
 		if got := strings.Join(errs, "; "); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, got, test.want)
+		}
+	}
+}
+
+// TestEnumResult tests the "?" in a function whose last result is an enum of errors: it returns only
+// those of that enum, or what the function after it says.
+func TestEnumResult(t *testing.T) {
+	const (
+		only   = `: the function returns a value of type StoreError, and not any error (to say which one, write a function after the ?: err => ...)`
+		text   = `cannot use a string as the context of ?: it makes another error, and the function returns a value of type StoreError (to say which one, write a function: err => ...)`
+		result = `, is not of type StoreError, as the last one of the function`
+	)
+	for _, test := range []struct{ code, want string }{
+		{`storeErr()?; storeErr2()?; se?; StoreError(se)?; (se)?`, ``},
+		{`_ = storeErr2()? + 1; _ = getUser()?.Name`, ``},
+		{`if c { StoreError.Closed? }; if c { StoreError.NotFound("a", 1)? }; if c { Alias.Closed? }`, ``},
+		{`_ = m["a"] ?? StoreError.Closed?; _ = if c { 1 } else { StoreError.Closed? }`, ``},
+		{`_ = match i { 1 => 2, 2 => storeErr2()?, _ => { storeErr()?; return 1 } }`, ``},
+		{`_, _ = go (storeErr2(), storeErr2())?; go (storeErr(), storeErr())?`, ``},
+		{`var f func() StoreError = () => { storeErr()?; return nil }; f()?`, ``},
+		{`run := () (int, StoreError) => { se?; return 1, nil }; _ = run()?`, ``},
+
+		// A function says which error it is.
+		{`failure()? wrap; fail()? wrap; se? wrap; er? wrap; StoreError.Closed? wrap`, ``},
+		{`_ = fail2()? err => StoreError.Closed; _ = fail2()? _ => nil`, ``},
+		{`_ = fail2()? err => if err is StoreError.Closed { StoreError.Closed } else { wrap(err) }`, ``},
+		{`_ = fail2()? if c { wrap } else { err => StoreError.Closed }`, ``},
+		{`_ = fail2()? (err error) StoreError => StoreError.Closed`, ``},
+		{`_ = fail2()? wrapAny; _ = fail2()? made{}.wrap`, ``},
+		{`_, _ = go (fail2(), storeErr2())? wrap`, ``},
+		{`_ = go for range 3 { fail2()? "a" }? wrap`, ``},
+		{`go for range 3 { storeErr()? }? err => StoreError.Closed`, ``},
+
+		{`fail()?`, `1:1: cannot use ? on fail() (value of interface type error)` + only},
+		{`_ = fail2()?`, `1:5: cannot use ? on fail2() (value of type (int, error))` + only},
+		{`failure()?`, `1:1: cannot use ? on failure() (value of interface type Failure[int])` + only},
+		{`er?`, `1:1: cannot use ? on er (variable of interface type error)` + only},
+		{`fi?`, `1:1: cannot use ? on fi (variable of interface type Failure[int])` + only},
+		{`error(se)?`, `1:1: cannot use ? on error(se) (value of interface type error)` + only},
+		{`_, _ = go (storeErr2(), fail2())?`, `1:8: cannot use ? on go (storeErr2(), fail2()) (value of type (int, StoreError, int, error))` + only},
+		{`go for range 3 { storeErr() }?`, `1:1: cannot use ? on go for range 3 {…} (value of interface type error)` + only},
+		{`if c { Hand.Right? }`, `1:8: cannot use Hand.Right (value of interface type Hand) as StoreError value in ?: Hand does not implement StoreError (it is not one of its variants)`},
+		{`storeErr()? "a"`, `1:13: ` + text},
+		{`storeErr()? $"a {i}"`, `1:13: ` + text},
+		{`storeErr()? 1`, `1:13: cannot use 1 (untyped int constant) as string value in the context of ?`},
+		{`if c { StoreError.Closed? "a" }`, `1:27: ` + text},
+		{`storeErr()? any1`, `1:13: cannot use any1 (value of type func(err error) error) as the context of ?: its result, of type error` + result},
+		{`storeErr()? (err error) error => err`, `1:13: cannot use (err error) error => err (value of type func(err error) error) as the context of ?: its result, of type error` + result},
+		{`storeErr()? err => err`, `1:20: cannot use err (variable of interface type error) as StoreError value in return statement: error does not implement StoreError (it is not one of its variants)`},
+		{`storeErr()? if c { nil } else { wrap }`, `1:20: the function after ? cannot be nil: it is called when there is an error`},
+		{`_ = m["a"] ?? StoreError.Closed`, `1:5: the sides of ?? have different types: int and StoreError (to return the error, write StoreError.Closed?)`},
+		{`_ = m["a"] ?? Hand.Right`, `1:5: the sides of ?? have different types: int and Hand`},
+		{`_ = if c { 1 } else { Hand.Right }`, `1:5: the branches of the if expression have different types: untyped int and Hand`},
+		{`errdefer print(1)`, `1:1: cannot use errdefer in a function whose last result is not error`},
+	} {
+		const more = `
+var er error
+type made struct{}
+func (made) wrap(err error) StoreError { return nil }
+func fail() error                      { return nil }
+func fail2() (int, error)              { return 0, nil }
+func wrap(err error) StoreError        { return nil }
+func wrapAny[T any](v T) StoreError    { return nil }
+func any1(err error) error             { return err }
+`
+		_, errs := checkRaise(t, more+"func _() (string, StoreError) {\n//line f:1:1\n"+test.code+"\nreturn \"\", nil\n}")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+
+	// The function gives a variant the type arguments of the enum.
+	for _, test := range []struct{ decl, want string }{
+		{`func _() (int, Failure[string]) { if c { Failure.None? }; Failure.Bad("a")? }`, ``},
+		{`func _[T any](v T) (T, Failure[T]) { if c { Failure.Bad(v)? }; Failure.None? }`, ``},
+		{`func _() Failure[string] { Failure.Bad(1)? }`, `1:40: cannot use 1 (untyped int constant) as string value in value of Failure.Bad`},
+		{`func _() Failure[string] { failure()?; return nil }`, `1:28: cannot use ? on failure() (value of interface type Failure[int]): the function returns a value of type Failure[string], and not any error (to say which one, write a function after the ?: err => ...)`},
+		{`func _() (a, b int, err Hand) { hand2()?; return 1, 2, nil }`, ``},
+		{`func _() Shape { se?; return nil }`, `1:20: cannot use ? in a function whose last result is not error`},
+		{`func _() Timed { se?; return nil }`, `1:20: cannot use ? in a function whose last result is not error`},
+		{`func _() *StoreError { se?; return nil }`, `1:26: cannot use ? in a function whose last result is not error`},
+		{`func _[T StoreError]() (v T) { se?; return }`, `1:34: cannot use ? in a function whose last result is not error`},
+	} {
+		if _, errs := checkRaise(t, "\n//line f:1:1\n"+test.decl); strings.Join(errs, "; ") != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.decl, strings.Join(errs, "; "), test.want)
 		}
 	}
 }

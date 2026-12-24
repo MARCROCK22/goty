@@ -102,15 +102,16 @@ func load(path string) (*Config, error) {
 }
 ```
 
-- The last result of the function has to be exactly `error`. The others get their zero values. It works in methods,
-  function literals and lambdas, and returns from the innermost one. `main` has no error: call a `run() error` from it.
+- The last result of the function has to be exactly `error`, or an [enum of errors](#enums-of-errors). The others get
+  their zero values. It works in methods, function literals and lambdas, and returns from the innermost one. `main` has
+  no error: call a `run() error` from it.
 - `f()?` has the rest of the results: `x, y := f()?`, `g(f()?)`, `f()?.Name()`, `return f()? + 1, nil`. It can be a
   statement, which drops them: `f.Write(data)?`.
 - After a value of type `error`, or of an enum of errors, too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has
   no value, so it is a statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
   errors](#enums-of-errors) it always returns, so there it can be where a value goes.
-- The last result of the call can have the type of an enum of errors too, `func parse(text string) (Line, ParseError)`,
-  but that of the function around cannot. A pointer such as a `*MyError` is not enough: return it.
+- The last result of the call can have the type of an enum of errors too, `func parse(text string) (Line, ParseError)`.
+  A pointer such as a `*MyError` is not enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of
   the expression: write `(open(path)? "opening").Name()`.
 - The context says what was being done: no "failed to" nor "error", and no colon or `%w`, which goty adds.
@@ -154,7 +155,8 @@ func Save(path string, data []byte) error {
 - In a block that is not the body of the function, no `defer`, `errdefer` or `recover` after a `use`.
 - For what ends with another method (`mu.Unlock()`, `cancel()`, `tx.Rollback()`), `defer` or `errdefer`.
 - `errdefer` is as a `defer`: its arguments are evaluated there, and it runs at the end of the function, the last one
-  first. The function has to return an `error`. A panic is not one.
+  first. The last result of the function has to be exactly `error`, and not an enum of errors, as for a `use` whose
+  `Close` returns an error. A panic is not one.
 
 ### Enums of errors
 
@@ -192,6 +194,21 @@ func status(err error) int {
   half := if n%2 == 0 { n / 2 } else { StoreError.Closed? }
   ```
 
+- **The last result of a function can be the enum**, which says all the errors that it has: then a `match` on one needs
+  no `_`. In that function, a `?` is for the errors of the enum, and any other needs a function that says which one it
+  is. A context that is a string is an error there:
+
+  ```go
+  func (e Env) Int(name string) (int, EnvError) {
+  	text := e.Text(name)? // its error is an EnvError
+  	return strconv.Atoi(text)? err => EnvError.Bad(name, err), nil
+  }
+
+  port := env.Int("PORT") ?? 8080 // the left of a ?? can be a call of one
+  ```
+
+  Return `error` if the function gives those of others as they are, if it has a context to add, or if its type is the
+  one of an interface or of a `func() error` that somebody asks for.
 - Alone on its line, a `return` is clearer: `if s.closed { return Item{}, StoreError.Closed }`. The `?` is for the right
   of a `??`, for an arm or a branch, and to leave the function from the block of an arm that has a value.
 - For an error that nobody looks for, `errors.New($"no file has {word:q}")`, and
@@ -234,7 +251,7 @@ opts.Retries ??= new(3)             // a *int: its type does not change
 - After a nil, `?.` skips the rest of the operand: `user?.Address.City` is safe for a nil `user`, not for a nil
   `Address`. It is a value: nothing can be assigned to `user?.Name`.
 - The left of a `??` is something that can be nil, an operand with `?.`, a key of a map, a call with a value and an
-  `error` or a `bool`, or a [field that can be absent](#fields-that-can-be-absent). A nil in a map, or from a call, is
+  `error`, an enum of errors or a `bool`, or a [field that can be absent](#fields-that-can-be-absent). A nil in a map, or from a call, is
   missing too. **A zero value is not**: for `""` or `0`, `cmp.Or(name, "nobody")`, and
   `cmp.Or(os.Getenv("APP_FILE"), "app.json")` for a variable that can be empty.
 - `??` hides the error of a call. If it matters, use `?`. To return an error of yours for what is missing, a variant of
@@ -669,6 +686,7 @@ func TestParse(t *testing.T) {
 | `return save(x)? "saving"` | `save(x)? "saving"`, and then `return nil` |
 | `return match n { 1 => a(), _ => b() }`, if they return a value and an error | `return match n { 1 => a()?, _ => b()? }, nil` |
 | `f()?` in `main`, or where no `error` is returned | a `run() error` that `main` calls |
+| `os.Open(path)?` or `find(id)? "getting"` in a `func … (T, StoreError)` | `os.Open(path)? err => StoreError.Open(path, err)`, or `error` as its last result |
 | `{x:%d}`, `{x:.2}` for two decimals | `{x:d}`, `{x:.2f}` |
 | `fmt.Println($"{err:w}")` | `:w` only in `errors.New(…)` and in the messages of an enum of errors |
 | `x => return x + 1`, `x => total += x` | `x => x + 1`, `x => { total += x }` |

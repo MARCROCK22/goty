@@ -296,7 +296,7 @@ func (m *matcher) textIf(r *row, i int, nested bool) *row {
 	l.gen("if ", pos)
 	l.add(names)
 	if step.kind == readPart {
-		err := l.errorName()
+		err := l.errorNameInIf(nil)
 		l.gen(", "+err+" := ", pos)
 		l.add(m.readText(step, x, pos))
 		l.gen("; "+err+" == "+l.builtin("nil", pos), pos)

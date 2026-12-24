@@ -1,6 +1,7 @@
 // Language is an interpreter of a small language with numbers, texts, conditions and
 // functions. It has the enums of the tokens, the expressions and the values, with a
-// match that goes over each one.
+// match that goes over each one. Each part says in its signature which errors it has, and only
+// run puts them together.
 package main
 
 import "fmt"
@@ -29,6 +30,7 @@ func main() {
 		`1 / 0`,
 		`"a`,
 		`2 $ 3`,
+		`1.2.3`,
 	} {
 		value, err := run(src)
 		fmt.Println(src)
@@ -67,3 +69,5 @@ func main() {
 //   error: reading: a text without end
 // 2 $ 3
 //   error: reading: what is $?
+// 1.2.3
+//   error: reading: strconv.ParseFloat: parsing "1.2.3": invalid syntax

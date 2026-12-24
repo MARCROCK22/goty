@@ -357,7 +357,14 @@ error of the call. With a function, `f()? err => &ConfigError{Path: path, Err: e
 it returns what the function gives for the error.
 
 The error of the call can also be an [enum of errors](#enums-of-errors), `func parse(text string) (Line, ParseError)`:
-the function returns it as an `error`.
+the function returns it as an `error`. If the last result of the function is that same enum, it returns it as it is:
+
+```go
+func (e Env) Port() (int, EnvError) {
+	text := e.lookup("PORT")? // its error is an EnvError
+	return strconv.Atoi(text)? err => EnvError.Bad("PORT", err), nil
+}
+```
 
 What is before the `?` can also be an error that no call returns there: one in a variable, `err?`, in a
 field, `r.err? "writing"`, or that comes from a channel, `(<-errs)?`.
@@ -405,9 +412,13 @@ Context     = Expression .
 ### Type and value
 
 - The last result of the call must be of type `error`, or of that of an [enum of
-  errors](#enums-of-errors), and that of the function, or function literal, that the `?` is in must be of
-  type `error`; it returns from that one. Another type that implements `error`, such as `*MyError`, is not enough
-  for the call, and none is for the function.
+  errors](#enums-of-errors), and so must that of the function, or function literal, that the `?` is in; it returns
+  from that one. Another type that implements `error`, such as `*MyError`, is not enough for either.
+- A function whose last result is an enum of errors can only return those errors. So there, a `?` alone is for
+  an error of that type: that of `f()?`, `err?` or `StoreError.Closed?`, or those of all the calls of
+  [`go (f(), g())?`](#go--several-calls-at-the-same-time). For any other, such as an `error`, a function after the `?`
+  says which one it is: `strconv.Atoi(text)? err => EnvError.Bad("PORT", err)`. A string is an error there, since
+  `fmt.Errorf` makes another one.
 - What is not a call must be of type `error` too, or of that of an [enum of
   errors](#enums-of-errors), and `err?` has no value: it is a statement, or the
   arm of a `match` that has none. A conversion is a value: `error(e)?`. A nil pointer of a type
@@ -429,11 +440,12 @@ Context     = Expression .
   functions run as with any `return`, and see those values.
 - The context is a `string`, or a function that takes the error and gives the one to
   return: it has one parameter, to which an `error` can be assigned, and one result,
-  which can be assigned to `error`. It can be a function with a name, `f()? wrap`, a
+  which can be assigned to the last one of the function around. It can be a function with a name, `f()? wrap`, a
   method value, `f()? l.wrap`, a call that returns one, `f()? wrapper(path)`, a generic
   function, which takes its type arguments from `func(error) error`, or a lambda. A lambda
   without types, `err => ...`, has those of `func(error) error`, which [`goty fmt` does
-  not write](#types-that-goty-fmt-writes), since they are always those.
+  not write](#types-that-goty-fmt-writes), since they are always those. If the function around returns an enum
+  of errors, it is `func(error) EnvError`.
 - The context is evaluated only if there is an error, before returning it, and the
   function is called then with the error. It can have calls with a `?` of their own; in
   the lambda, one returns from the lambda, whose result the function around returns.
@@ -502,6 +514,30 @@ if err != nil {
 cents, err1 := strconv.Atoi(line.Price)
 if err1 != nil {
 	return 0, fmt.Errorf("price: %w", err1)
+}
+```
+
+In a function whose last result is the enum, its errors go as they are, and what a function gives for the
+others is a value of the enum:
+
+```go
+func (e Env) Port() (int, EnvError) {
+	text := e.lookup("PORT")?
+	return strconv.Atoi(text)? err => EnvError.Bad("PORT", err), nil
+}
+```
+```go
+func (e Env) Port() (int, EnvError) {
+	text, err := e.lookup("PORT") // err is an EnvError
+	if err != nil {
+		return 0, err
+	}
+	tmp1, err1 := strconv.Atoi(text)
+	if err1 != nil {
+		err := err1
+		return 0, EnvErrorBad{Name: "PORT", Err: err}
+	}
+	return tmp1, nil
 }
 ```
 
@@ -596,7 +632,9 @@ Besides those of Go for the call and the context:
 | `there is no operator ?: in goty: write if c { a } else { b }` | |
 | `the context of ? cannot begin with a function type` | |
 | `cannot use ? outside a function` | In the variable of a package. |
-| `cannot use ? in a function whose last result is not error` | |
+| `cannot use ? in a function whose last result is not error` | Nor an enum of errors. |
+| `cannot use ? on strconv.Atoi(text): the function returns a value of type EnvError, and not any error (to say which one, write a function after the ?: err => ...)` | The last result of the function is an enum of errors, and this error, or one of those of a `go (...)`, is not of that type. |
+| `cannot use a string as the context of ?: it makes another error, and the function returns a value of type EnvError (to say which one, write a function: err => ...)` | |
 | `cannot use ? on a call whose last result is not error: ...` | Nor an enum of errors. |
 | `cannot use ? on a conversion: ...` | It is not to `error`, nor to an enum of errors. |
 | `cannot use ? on x (variable of type int): it is not a call, and its type is not error` | Also with a pointer to a type that implements `error`. |
@@ -605,7 +643,7 @@ Besides those of Go for the call and the context:
 | `cannot use f (value of type func(x, y error) error) as the context of ?: a function there must have one parameter, for the error, and one result, the error to return` | |
 | `cannot use f (value of type func(errs ...error) error) as the context of ?: its parameter, for the error, cannot be variadic` | |
 | `cannot use f (value of type func(float64) error) as the context of ?: an error cannot be assigned to its parameter, of type float64` | |
-| `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | |
+| `cannot use f (value of type func(error) int) as the context of ?: its result, of type int, is not an error` | If the function around returns an enum of errors, the message ends in `is not of type EnvError, as the last one of the function`. |
 | `cannot use (x int) => e (value of type func(x int) error) as func(error) error value in the context of ?` | A lambda whose types cannot be those. |
 | `the function after ? cannot be nil: it is called when there is an error` | A branch of an `if` or `match` that gives the function, or the right operand of a `??`, is `nil`. |
 | `f()? (no value) used as value` | `f` returns nothing but the error, or it is an error and not a call: `err?`. For a variant, it is where nothing else gives the value: `x := StoreError.Closed?`. |
@@ -676,7 +714,7 @@ ErrdeferStmt = "errdefer" Expression .
 ### Type and value
 
 - The last result of the function, or function literal, that the statement is in must be of
-  type `error`, as for [`?`](#type-and-value-1). The call happens if that result is not nil when
+  type `error`. That of an enum of errors, which is enough for a [`?`](#type-and-value-1), is not here. The call happens if that result is not nil when
   its turn comes.
 - The calls of `errdefer` and those of `defer` are in the same list, and the last one goes
   first. A function that an earlier `defer` has can still change the error, so a call sees
@@ -780,7 +818,7 @@ and `errdefer discards result of len(s) (value of type int)`:
 
 | Error | When |
 |---|---|
-| `cannot use errdefer in a function whose last result is not error` | Also in a function literal inside of one that returns an error. |
+| `cannot use errdefer in a function whose last result is not error` | Also if it is an enum of errors, and in a function literal inside of one that returns an error. |
 | `cannot use errdefer in a block with a value, which never is an error` | In an arm of a `match`. |
 | `errdefer cannot call recover, because a function that panics does not return an error` | |
 | `cannot name the type of this operand of errdefer, T: ...; do the call in a function literal` | The value of a comparison or a shift needs a variable, and its type has names that the file cannot write, such as a type that another package does not export. |
@@ -1054,7 +1092,8 @@ GoExpr     = "go" "(" Expression "," Expression { "," Expression } [ "," ] ")" .
   where Go takes a call with several: an assignment, a `return`, or all the arguments of a call.
 - With a [`?`](#-return-the-error), the last result of each call that has an `error` there, or an enum of errors, is
   not in the value. If one is not nil, the function returns it. One of the calls has to have it
-  at least, and the others do not need to.
+  at least, and the others do not need to. If the function returns an enum of errors, all of them must be of that
+  type, or a function after the `?` says which one it returns.
 - It always waits for all the calls, also when one fails. The error that a `?` returns is the
   first one in the order of the source, and not in time, so that it is always the same.
 - If one fails, the others go on: what stops them is a `context`, if they look at it.
@@ -1234,6 +1273,8 @@ The body is as a function that each element calls:
   errors, and nil if there are none. The slice has the value that each element gives, also with its
   error: that of `return v, err` is `v`, and that of a `?` or of `return err` is zero, as those of the
   elements that did not start.
+- The error of the whole is of type `error`, also if those of the elements are of an enum of errors. In a function
+  that returns such an enum, the `?` after the `}` needs a function: `go for ... { ... }? err => EnvError.Bad("all", err)`.
 - With a `?` after the `}`, the value is only the slice, and the function returns the error. If
   the loop is a statement whose body has a `?`, returns an error or has a `use` that can give one, it
   needs that `?`, or the error would be lost. As in Go, the error of a call that is the whole body,
@@ -1444,8 +1485,8 @@ Assignment  = /* those of Go */ | Expression "??=" Expression .
     or the user has no port;
   - the index of a map, `m[k]`, also after a `?.`, which is missing if the map does not have
     the key. If its values can be nil, also if it is nil;
-  - a call with two results, a value and an `error` or a boolean, also after a `?.`. The
-    value is missing if the error is not nil, or the boolean is false, whatever the value
+  - a call with two results, a value and an `error`, an [enum of errors](#enums-of-errors) or a boolean, also
+    after a `?.`. The value is missing if the error is not nil, or the boolean is false, whatever the value
     is: `strconv.Atoi(text) ?? 0` is 0 for a number that is too big, and not the biggest
     one. If it can be nil, also if it is nil without an error. With a `?` for the error
     before, as in `f()? ?? x`, it is what the call returns without it;
@@ -2423,6 +2464,8 @@ value is `nil`, it can have type parameters and methods, and its only attribute 
 - A [`?`](#-return-the-error) after a variant always returns it from the function, and can be where a value is
   expected, as above. After a variable of the type of the enum, `e?`, it returns the error if there
   is one, since the variable can be nil.
+- It can be the last result of a function, `func parse(text string) (Line, ParseError)`, which then only returns
+  those errors: a [`?`](#type-and-value-1) in it is for them, and for the others with a function that says which one.
 - In a [`match`](#an-error-as-the-value) on an error, and with `is`, the patterns can be variants.
   In a match on a value of the enum itself, the arms are those of any enum: one for each variant,
   and no `_`.
@@ -4381,7 +4424,7 @@ Besides those of Go for a function:
 | `cannot infer the type that the lambda returns, because it never does` | The generic function needs to know it, and the lambda only has a `panic` or a loop. |
 | `the lambda returns values of different types: T and U` | |
 | `the return statements of the lambda have a different number of values: 1 and 2` | |
-| `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | The lambda can also say that its last result is an `error`. |
+| `cannot use ? in a lambda that nothing gives a type: assign it to a variable declared with one` | The lambda can also say that its last result is an `error`, or an enum of errors. |
 | `cannot name the type of the parameter x, T: ...; in Go, a function literal needs it` | Its type has names that the file cannot write, such as a type that another package does not export. |
 
 ### Coverage

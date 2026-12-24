@@ -16,6 +16,7 @@ enum Token {
 
 enum TokenError error {
 	NoEnd                = "a text without end"
+	BadNumber(err error) = $"{err:w}"
 	Unknown(word string) = $"what is {word}?"
 }
 
@@ -28,7 +29,7 @@ func (t Token) String() string {
 	}
 }
 
-func lex(src string) ([]Token, error) {
+func lex(src string) ([]Token, TokenError) {
 	var tokens []Token
 	for {
 		src = strings.TrimLeft(src, " \t\n")
@@ -48,7 +49,7 @@ func lex(src string) ([]Token, error) {
 		tokens = append(tokens, match word[0] {
 			'"' if n == 1           => TokenError.NoEnd?,
 			'"'                     => Token.Text(word[1 : n-1]),
-			(c byte) if isDigit(c)  => Token.Number(strconv.ParseFloat(word, 64)?),
+			(c byte) if isDigit(c)  => Token.Number(strconv.ParseFloat(word, 64)? err => TokenError.BadNumber(err)),
 			(c byte) if isLetter(c) => Token.Name(word),
 			(c byte) if strings.IndexByte("+-*/=<()", c) >= 0 => Token.Symbol(word),
 			_ => TokenError.Unknown(word)?,

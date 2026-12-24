@@ -189,7 +189,7 @@ func (m *matcher) callBlock(a *matchArm) {
 		results[0] = types.Default(t)
 	}
 	if tries {
-		results = append(results, types.Universe.Lookup("error").Type())
+		results = append(results, l.errorResult())
 	}
 	vars := make([]*types.Var, len(results))
 	for i, t := range results {
@@ -201,7 +201,7 @@ func (m *matcher) callBlock(a *matchArm) {
 	}
 	if tries {
 		l.nameError(fn, body)
-		name, err := "", l.builtin("error", body.Pos())
+		name, err := "", l.errorResultText(body.Pos())
 		if fn.failure != "" {
 			name, err = "_ ", fn.failure+" "+err
 		}
@@ -234,7 +234,7 @@ func (m *matcher) callBlock(a *matchArm) {
 	})
 	value := &ast.BadExpr{From: body.Pos(), To: body.End()} // something in its place
 	if tries {
-		name, err := l.newName(), l.errorName()
+		name, err := l.newName(), l.errorNameFor(l.errorResult())
 		l.gen(name+", "+err+" := ", body.Pos())
 		l.add(c)
 		l.gen("; ", body.End())

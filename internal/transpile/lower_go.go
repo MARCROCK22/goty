@@ -103,7 +103,7 @@ func (l *lowerer) goExpr(e *ast.GoExpr) code {
 		return l.notGo(e)
 	}
 	names := l.nameResults(list, e)
-	l.together(e, groups)
+	l.together(e, nil, groups)
 	l.gen("; ", e.End())
 	return l.ref(names, e)
 }
@@ -144,7 +144,7 @@ func (l *lowerer) goStmt(e *ast.GoExpr, try *ast.TryExpr) {
 		l.add(l.notGo(e))
 		return
 	}
-	l.together(e, groups)
+	l.together(e, try, groups)
 	if try != nil {
 		l.gen("; ", e.End())
 		l.checkErrors(try, groups)
@@ -163,7 +163,7 @@ func (l *lowerer) goTry(try *ast.TryExpr, e *ast.GoExpr) code {
 		return l.notGo(e)
 	}
 	names := l.nameResults(list, try)
-	l.together(e, groups)
+	l.together(e, try, groups)
 	l.gen("; ", e.End())
 	l.checkErrors(try, groups)
 	l.gen("; ", try.End())
@@ -209,7 +209,7 @@ func (l *lowerer) assignGo(s *ast.AssignStmt, e *ast.GoExpr, try *ast.TryExpr) b
 	if from := s.Lhs[0].Pos(); l.mode == Plain {
 		l.looseComments(from, e.Lparen)
 	}
-	l.together(e, groups)
+	l.together(e, try, groups)
 	if try != nil {
 		l.gen("; ", e.End())
 		l.checkErrors(try, groups)
@@ -218,8 +218,8 @@ func (l *lowerer) assignGo(s *ast.AssignStmt, e *ast.GoExpr, try *ast.TryExpr) b
 }
 
 // together writes the statements that do the calls of e at the same time and wait for them.
-// groups has the results of each one, whose variables it declares.
-func (l *lowerer) together(e *ast.GoExpr, groups [][]*goResult) {
+// groups has the results of each one, whose variables it declares. try is the "?" after them, or nil.
+func (l *lowerer) together(e *ast.GoExpr, try *ast.TryExpr, groups [][]*goResult) {
 	if l.mode == Editor {
 		l.oneByOne(e, groups)
 		return
@@ -249,7 +249,7 @@ func (l *lowerer) together(e *ast.GoExpr, groups [][]*goResult) {
 	}
 
 	group := l.numbered("wg")
-	l.declareResults(e, groups, errs, group)
+	l.declareResults(e, try, groups, errs, group)
 	from := e.Lparen + 1
 	for i, c := range calls {
 		at := e.Calls[i].Pos()
@@ -283,8 +283,8 @@ func (l *lowerer) together(e *ast.GoExpr, groups [][]*goResult) {
 }
 
 // declareResults writes the declaration of the variables for the results in groups, and of
-// the sync.WaitGroup called group. errs are those for the "?".
-func (l *lowerer) declareResults(e *ast.GoExpr, groups [][]*goResult, errs []*goResult, group string) {
+// the sync.WaitGroup called group. errs are those for the "?", which is try.
+func (l *lowerer) declareResults(e *ast.GoExpr, try *ast.TryExpr, groups [][]*goResult, errs []*goResult, group string) {
 	var specs []code
 	add := func(name code, typ string) {
 		specs = append(specs, append(name, gen(" "+typ, l.offset(e.Go))...))
@@ -310,7 +310,11 @@ func (l *lowerer) declareResults(e *ast.GoExpr, groups [][]*goResult, errs []*go
 		}
 	}
 	if len(errs) > 0 {
-		add(gen(resultNames(errs), l.offset(e.Go)), l.builtin("error", e.Go))
+		typ := l.builtin("error", e.Go)
+		if try.Context == nil { // the function returns one of them
+			typ = l.errorResultText(e.Go)
+		}
+		add(gen(resultNames(errs), l.offset(e.Go)), typ)
 	}
 	if l.mode == reference {
 		add(gen(group, l.offset(e.Go)), "calls")
@@ -353,7 +357,7 @@ func (l *lowerer) checkErrors(try *ast.TryExpr, groups [][]*goResult) {
 	var names []string
 	for _, g := range groups {
 		for _, r := range g {
-			if r.isErr && l.mode == Editor && !isError(r.typ) { // the variable has the type of the call
+			if r.isErr && l.mode == Editor && !isError(r.typ) && (try.Context != nil || isError(l.errorResult())) { // the variable has the type of the call
 				names = append(names, l.builtin("error", try.Question)+"("+r.name+")")
 			} else if r.isErr {
 				names = append(names, r.name)

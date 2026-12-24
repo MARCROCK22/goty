@@ -1,0 +1,90 @@
+// Typed has functions whose last result is an enum of errors, and not error: they say which errors
+// they have, and who calls them can look at all of them. In them, a ? is for the errors of the enum,
+// and for any other with a function that says which one of the enum it is.
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// EnvError is what can be wrong in a variable of the environment.
+enum EnvError error {
+	Missing(name string)                    = $"{name} is not set"
+	Bad(name, value string, err error)      = $"{name}={value}: {err:w}"
+	Range(name string, value, from, to int) = $"{name}={value} is not between {from} and {to}"
+}
+
+type Env map[string]string
+
+func (e Env) Text(name string) (string, EnvError) {
+	return e[name] ?? EnvError.Missing(name)?, nil
+}
+
+func (e Env) Int(name string, from int = 0, to int = 65535) (int, EnvError) {
+	text := e.Text(name)? // an EnvError already
+	n := strconv.Atoi(text)? err => EnvError.Bad(name, text, err)
+	return if from <= n && n <= to { n } else { EnvError.Range(name, n, from, to)? }, nil
+}
+
+func (e Env) Duration(name string) (time.Duration, EnvError) {
+	text := e.Text(name)?
+	return time.ParseDuration(text)? err => EnvError.Bad(name, text, err), nil
+}
+
+type Config struct {
+	Host    string
+	Port    int
+	Workers int
+	Timeout time.Duration
+	Tags    []string
+}
+
+func load(e Env) (Config, EnvError) {
+	return Config{
+		Host:    e.Text("HOST") ?? "localhost", // whatever is wrong, there is another value
+		Port:    e.Int("PORT", from: 1)?,
+		Workers: e.Int("WORKERS", from: 1, to: 64) ?? 4,
+		Timeout: e.Duration("TIMEOUT")?,
+		Tags:    strings.Fields(e.Text("TAGS") ?? ""),
+	}, nil
+}
+
+// advice does not need a "_": if EnvError has another variant some day, it does not compile.
+func advice(err EnvError) string {
+	return match err {
+		nil                           => "ready",
+		EnvError.Missing(name string) => $"write {name}=... in .env",
+		EnvError.Bad(name string, _, strconv.ErrSyntax)  => $"{name} has to be a number",
+		EnvError.Bad(name string, value string, _)       => $"{name} cannot be {value:q}",
+		EnvError.Range(name string, _, from int, to int) => $"{name} goes from {from} to {to}",
+	}
+}
+
+func main() {
+	for _, env := range []Env{
+		{"PORT": "8080", "TIMEOUT": "2s", "WORKERS": "many", "TAGS": "a b"},
+		{"HOST": "goty.dev", "TIMEOUT": "2s"},
+		{"PORT": "http", "TIMEOUT": "2s"},
+		{"PORT": "0", "TIMEOUT": "2s"},
+		{"PORT": "8080", "TIMEOUT": "soon"},
+	} {
+		config, err := load(env)
+		fmt.Println(if err == nil { $"{config:+v}" } else { $"{err}" })
+		fmt.Println(" ", advice(err))
+	}
+}
+
+// Output:
+// {Host:localhost Port:8080 Workers:4 Timeout:2s Tags:[a b]}
+//   ready
+// PORT is not set
+//   write PORT=... in .env
+// PORT=http: strconv.Atoi: parsing "http": invalid syntax
+//   PORT has to be a number
+// PORT=0 is not between 1 and 65535
+//   PORT goes from 1 to 65535
+// TIMEOUT=soon: time: invalid duration "soon"
+//   TIMEOUT cannot be "soon"

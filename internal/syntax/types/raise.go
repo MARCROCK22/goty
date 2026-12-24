@@ -141,8 +141,11 @@ func (check *Checker) recordNoValues() {
 
 // adviceFor returns what a message about values, some of which have another type than the others of
 // their expression, adds if one of them is a variant of an enum of errors: most likely, it lacks
-// the "?".
-func (check *Checker) adviceFor(values ...*operand) string {
+// the "?". result is the errorResult of the function around, which has to take it.
+func (check *Checker) adviceFor(result Type, values ...*operand) string {
+	if result == nil {
+		return ""
+	}
 	for _, v := range values {
 		e := ast.Unparen(v.expr)
 		if call, ok := e.(*ast.CallExpr); ok {
@@ -151,6 +154,9 @@ func (check *Checker) adviceFor(values ...*operand) string {
 		// The scope can be another one by now, so variantOf is not for this.
 		sel, _ := e.(*ast.SelectorExpr)
 		if sel == nil || !IsErrorEnum(v.typ()) || EnumOf(v.typ()).Variant(sel.Sel.Name) == nil || !check.namesType(sel.X) {
+			continue
+		}
+		if !isError(result) && !Identical(result, v.typ()) {
 			continue
 		}
 		without := ""
@@ -162,15 +168,49 @@ func (check *Checker) adviceFor(values ...*operand) string {
 	return ""
 }
 
-// canReturn reports whether the function around can return an error: see canReturnError.
-func (check *Checker) canReturn() bool {
-	return check.sig != nil && (check.eachOf() != nil || returnsError(check.sig))
+// errorResult returns the type of the error that a "?" returns from the function around: that of its
+// last result, which is error or an enum of errors, or nil if it is neither. The body of a go for
+// gives any error.
+func (check *Checker) errorResult() Type {
+	switch {
+	case check.sig == nil:
+	case check.eachOf() != nil:
+		return universeError
+	default:
+		if n := check.sig.results.Len(); n > 0 && endsInError(check.sig.results.vars[n-1].typ) {
+			return check.sig.results.vars[n-1].typ
+		}
+	}
+	return nil
 }
 
-// returnsError reports whether the last result of sig is an error.
-func returnsError(sig *Signature) bool {
-	n := sig.results.Len()
-	return n > 0 && isError(sig.results.vars[n-1].typ)
+// givenErrors returns the types of the errors that a "?" after e returns. x is the value of e, with
+// them.
+func (check *Checker) givenErrors(x *operand, e ast.Expr) (list []Type) {
+	if calls, ok := ast.Unparen(e).(*ast.GoExpr); ok {
+		for _, g := range check.groups[calls] {
+			if n := len(g) - 1; n >= 0 && endsInError(g[n].typ) {
+				list = append(list, g[n].typ)
+			}
+		}
+		return list
+	}
+	t := x.typ()
+	if results, ok := t.(*Tuple); ok && results.Len() > 0 {
+		t = results.vars[results.Len()-1].typ
+	}
+	return []Type{t}
+}
+
+// inEnum reports an error if one of the types in given, those of the errors that the "?" of e
+// returns, is not enum, the last result of the function around. what is what is before the "?".
+func (check *Checker) inEnum(e *ast.TryExpr, what string, given []Type, enum Type) {
+	for _, t := range given {
+		if isValid(t) && !Identical(t, enum) {
+			check.errorf(e.X, IncompatibleAssign, "cannot use ? on %s: the function returns a value of type %s, and not any error (to say which one, write a function after the ?: err => ...)", what, enum)
+			return
+		}
+	}
 }
 
 // namesType reports whether e, which was type-checked, is the name of a type, with its type

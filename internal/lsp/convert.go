@@ -189,7 +189,7 @@ func (c *errorCheck) convert(file *token.File, src []byte, t *transpile.Types) [
 // convertValue is convert for an error that is in a variable or in a field.
 func (c *errorCheck) convertValue(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
 	info := t.Info
-	if !isErrorType(info.TypeOf(c.call)) || c.inValue(info) || !c.returnsZeros(info) {
+	if !isFailure(info.TypeOf(c.call)) || c.inValue(info) || !c.returnsZeros(info) {
 		return nil
 	}
 	source := func(n ast.Node) string { return string(src[file.Offset(n.Pos()):file.Offset(n.End())]) }
@@ -215,6 +215,9 @@ func (c *errorCheck) convertValue(file *token.File, src []byte, t *transpile.Typ
 	} else if source(c.ret.Results[len(c.ret.Results)-1]) != x {
 		return nil
 	}
+	if !c.canReturn(info, info.TypeOf(c.call), context, wraps) {
+		return nil
+	}
 	return c.withoutImport([]offsetEdit{{start, end, x + "?" + context}}, context, wraps, info, file, src)
 }
 
@@ -222,7 +225,7 @@ func (c *errorCheck) convertValue(file *token.File, src []byte, t *transpile.Typ
 func (c *errorCheck) convertCall(file *token.File, src []byte, t *transpile.Types) []offsetEdit {
 	info := t.Info
 	err, ok := info.ObjectOf(c.err().(*ast.Ident)).(*types.Var)
-	if !ok || !isErrorType(err.Type()) || err.Parent() == t.Pkg.Scope() || err.Parent() == types.Universe ||
+	if !ok || !isFailure(err.Type()) || err.Parent() == t.Pkg.Scope() || err.Parent() == types.Universe ||
 		!c.callReturnsError(info) || c.inValue(info) || !c.returnsZeros(info) || !c.canDrop(info, err) {
 		return nil
 	}
@@ -233,6 +236,9 @@ func (c *errorCheck) convertCall(file *token.File, src []byte, t *transpile.Type
 			return nil
 		}
 		wraps = true
+	}
+	if !c.canReturn(info, err.Type(), context, wraps) {
+		return nil
 	}
 
 	off := file.Offset
@@ -307,21 +313,39 @@ func isErrorType(t types.Type) bool {
 	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type())
 }
 
+// isFailure reports whether t is what "?" takes: error, or an enum of errors.
+func isFailure(t types.Type) bool { return isErrorType(t) || types.IsErrorEnum(t) }
+
+// canReturn reports whether the function around, which returns an error, can return what a "?" gives
+// for one of type t: the error, or another one if there is a context. wraps tells whether that is a
+// function, whose parameter is of type error whatever t is.
+func (c *errorCheck) canReturn(info *types.Info, t types.Type, context string, wraps bool) bool {
+	results := c.results(info)
+	result := results[len(results)-1]
+	switch {
+	case wraps:
+		return isErrorType(t) || strings.HasPrefix(context, " _ ")
+	case context != "":
+		return isErrorType(result)
+	}
+	return isErrorType(result) || types.Identical(t, result)
+}
+
 // callReturnsError reports whether the last result of the call is an error, as
 // "?" wants it, or whether what is there instead is one.
 func (c *errorCheck) callReturnsError(info *types.Info) bool {
 	call, ok := ast.Unparen(c.call).(*ast.CallExpr)
 	if !ok {
-		return isErrorType(info.TypeOf(c.call))
+		return isFailure(info.TypeOf(c.call))
 	}
 	if fun, ok := info.Types[call.Fun]; !ok || fun.IsType() {
 		return false
 	}
 	switch t := info.TypeOf(c.call).(type) {
 	case *types.Tuple:
-		return t.Len() == len(c.assign.Lhs) && isErrorType(t.At(t.Len()-1).Type())
+		return t.Len() == len(c.assign.Lhs) && isFailure(t.At(t.Len()-1).Type())
 	default:
-		return len(c.assign.Lhs) == 1 && isErrorType(t)
+		return len(c.assign.Lhs) == 1 && isFailure(t)
 	}
 }
 
@@ -399,7 +423,7 @@ func tupleTypes(t *types.Tuple) (list []types.Type) {
 }
 
 func endsInError(list []types.Type) bool {
-	return len(list) > 0 && isErrorType(list[len(list)-1])
+	return len(list) > 0 && isFailure(list[len(list)-1])
 }
 
 // returnsZeros reports whether the function returns an error, and the return
@@ -647,8 +671,8 @@ func isFunction(n ast.Node) bool {
 	return false
 }
 
-// setsError is like sets, for an assignment that gives err the type error if
-// it declares it.
+// setsError is like sets, for an assignment that gives err the type that it has
+// if it declares it.
 func setsError(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
 	if !sets(info, s, err) {
 		return false
@@ -658,10 +682,10 @@ func setsError(info *types.Info, s *ast.AssignStmt, err *types.Var) bool {
 		return ok && info.Uses[id] == err
 	})
 	if len(s.Lhs) == len(s.Rhs) {
-		return isErrorType(info.TypeOf(s.Rhs[i]))
+		return types.Identical(info.TypeOf(s.Rhs[i]), err.Type())
 	}
 	t, ok := info.TypeOf(s.Rhs[0]).(*types.Tuple)
-	return ok && i < t.Len() && isErrorType(t.At(i).Type())
+	return ok && i < t.Len() && types.Identical(t.At(i).Type(), err.Type())
 }
 
 // sets reports whether s assigns to err without reading it.
