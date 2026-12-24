@@ -1,5 +1,5 @@
-# With an error in a test file, go reports the first error of the package and does
-# not compile it, as with a syntax error in Go.
+# With an error in a file of a test, go stops before it compiles the package, and says all its
+# errors, each one once.
 goty test .
 exit 1
 -- go.mod --
@@ -33,6 +33,9 @@ func Test(t *testing.T) {
 -- want/stderr --
 # example.com/m
 a.gty:5:26: cannot use Level.Low (constant 0 of int type Level) as string value in return statement
+b.gty:4:2: declared and not used: x
+c.gty:3:16: cannot use Level.High (constant 1 of int type Level) as string value in variable declaration
+m_test.gty:6:2: declared and not used: y
 -- want/stdout --
 FAIL	example.com/m [setup failed]
 FAIL

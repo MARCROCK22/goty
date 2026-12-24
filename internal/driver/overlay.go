@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -210,11 +211,14 @@ func (ov *overlay) finish(t *typer) error {
 		results, loadErr = t.translate(needTypes)
 	}
 	// All the files of a package have its errors. go reports each one once if it
-	// is in one stub, but it stops at the first test file with errors, before it
-	// compiles the package.
+	// is in one stub, but it stops at the first error of the first test file with
+	// some, before it compiles the package: that one has them all.
 	reported := make(map[load.Error]bool)
 	for _, f := range pending {
 		r := results[goName(f.goty)]
+		if gotyfile.IsTest(f.goty) {
+			r.Errors = joinErrors(t.workDir, r.Errors)
+		}
 		var syntax scanner.ErrorList
 		switch {
 		case f.kind != typedKind && errors.As(f.parse().Err, &syntax):
@@ -253,6 +257,38 @@ func (ov *overlay) finish(t *typer) error {
 		}
 	}
 	return nil
+}
+
+// maxErrors is how many errors of a package the compiler of go says.
+const maxErrors = 10
+
+// joinErrors returns the first of the errors in the order of the source, with the
+// others in the lines after its message, as go writes those that it finds in a
+// package when it runs in dir.
+func joinErrors(dir string, list []load.Error) []load.Error {
+	if len(list) < 2 {
+		return list
+	}
+	list = slices.Clone(list)
+	sortErrors(list)
+	list = slices.Compact(list)
+	msg := list[0].Msg
+	for i, e := range list[1:] {
+		if i == maxErrors-1 {
+			msg += "\ntoo many errors"
+			break
+		}
+		e.Pos.Filename = shortPath(dir, e.Pos.Filename)
+		msg += fmt.Sprintf("\n%v: %s", e.Pos, e.Msg)
+	}
+	return []load.Error{{Pos: list[0].Pos, Msg: msg}}
+}
+
+// sortErrors puts the errors in the order of the source.
+func sortErrors(list []load.Error) {
+	slices.SortStableFunc(list, func(a, b load.Error) int {
+		return cmp.Or(strings.Compare(a.Pos.Filename, b.Pos.Filename), cmp.Compare(a.Pos.Line, b.Pos.Line), cmp.Compare(a.Pos.Column, b.Pos.Column))
+	})
 }
 
 // shortenPaths writes the positions in the lines of msg after the first as go

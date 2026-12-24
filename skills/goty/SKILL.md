@@ -27,8 +27,8 @@ In a clone of goty, they are `docs/spec.md` and `examples/`. Look there before y
    `go install github.com/MARCROCK22/goty/cmd/goty@latest`. `go`, `gofmt` and the linters of Go do not see the `.gty`
    files: if they say that something is undefined, it may be in one.
 3. After each change run the tests and `goty vet ./...`, which type-checks the tests too and finds wrong formats.
-   `goty vet` says only the first type error of each package: `goty build ./...` says more, but not those of the tests,
-   which can come one at a time.
+   `goty vet` can say only the first type error of a package: `goty build ./...` says more, and `goty test ./...` those
+   of the tests too.
 4. Finish with `goty fmt ./...`. It also writes the types that goty infers, so leave them out while you write:
 
    | You write | `goty fmt` leaves |

@@ -439,9 +439,7 @@ func (e *exporter) matches(ctxt gobuild.Context, path string) bool {
 
 // print prints the errors, as go does, but all of them.
 func (e *exporter) print(list []load.Error) {
-	slices.SortStableFunc(list, func(a, b load.Error) int {
-		return cmp.Or(strings.Compare(a.Pos.Filename, b.Pos.Filename), cmp.Compare(a.Pos.Line, b.Pos.Line), cmp.Compare(a.Pos.Column, b.Pos.Column))
-	})
+	sortErrors(list)
 	seen := make(map[load.Error]bool)
 	for _, err := range list {
 		if seen[err] {
