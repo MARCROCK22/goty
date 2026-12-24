@@ -107,7 +107,7 @@ func (check *Checker) ifExpr(T *target, x *operand, e *ast.IfExpr) {
 		check.closeScopes(scope, e.Then.End()) // those of the condition
 	}
 	if values == nil {
-		check.noValue(x, e, isBranch, TooManyValues, "the if expression has no value: all of its branches return an error")
+		check.noValue(x, e, isBranch, TooManyValues, "the if expression has no value: none of its branches has one")
 		return
 	}
 	check.branches(x, e, values)
@@ -671,7 +671,7 @@ func (check *Checker) tryResults(x *operand, kind exprKind) {
 	}
 	n := len(results) - 1
 	switch {
-	case n < 0 || !isError(results[n].typ):
+	case n < 0 || !endsInError(results[n].typ):
 		check.errorf(x, InvalidCall, "cannot use ? on a call whose last result is not error: %s", x)
 		x.invalidate()
 	case n == 0:
@@ -735,6 +735,10 @@ func (check *Checker) stringExpr(x *operand, e *ast.StringExpr) {
 }
 
 func isError(t Type) bool { return Identical(t, universeError) }
+
+// endsInError reports whether a call whose last result has type t can have a "?": it is an error, or
+// an enum of errors, which is nil too if there is none.
+func endsInError(t Type) bool { return isError(t) || IsErrorEnum(t) }
 
 // wrapping notes the string that is the whole argument of the call, if fn is
 // errors.New or fmt.Errorf. Its values can have the format w, as those of

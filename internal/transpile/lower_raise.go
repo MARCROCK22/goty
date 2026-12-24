@@ -26,6 +26,22 @@ func (l *lowerer) raises(e ast.Expr) bool {
 	return ok && l.types != nil && l.types.Info.Raises[try]
 }
 
+// isPanicCall reports whether e is a call of the predeclared function panic.
+func (l *lowerer) isPanicCall(e ast.Expr) bool {
+	return l.types != nil && IsPanicCall(e, l.types.Info)
+}
+
+// IsPanicCall reports whether e, which has the types in info, is a call of the predeclared function
+// panic.
+func IsPanicCall(e ast.Expr, info *types.Info) bool {
+	call, _ := ast.Unparen(e).(*ast.CallExpr)
+	if call == nil {
+		return false
+	}
+	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	return id != nil && id.Name == "panic" && info.Types[id].IsBuiltin()
+}
+
 // raise writes the statement for e, for which see raises: it returns the variant. For coverage, it
 // has no mark after the "?": it is not a block, as nothing chooses it.
 //
@@ -156,8 +172,8 @@ func (l *lowerer) returnVariant(e *ast.TryExpr, c code) {
 }
 
 // declareOrReturn writes the code for s, which declares a variable with a ?? b, if b is a "?" that
-// always returns and the variable can have the value of a before the program looks whether there is
-// one:
+// always returns, or a call of panic, and the variable can have the value of a before the program
+// looks whether there is one:
 //
 //	item := s.items[id] ?? StoreError.NotFound(id)?
 //
@@ -173,7 +189,7 @@ func (l *lowerer) declareOrReturn(s *ast.AssignStmt) bool {
 	}
 	id, _ := s.Lhs[0].(*ast.Ident)
 	e, _ := ast.Unparen(s.Rhs[0]).(*ast.CoalesceExpr)
-	if id == nil || e == nil || !l.raises(e.Y) || l.types.Info.Defs[id] == nil || mentions(e.Y, id.Name) || l.mentionsResults(id.Name) {
+	if id == nil || e == nil || !l.raises(e.Y) && !l.isPanicCall(e.Y) || l.types.Info.Defs[id] == nil || mentions(e.Y, id.Name) || l.mentionsResults(id.Name) {
 		return false // the name would have another meaning in the return statement
 	}
 	x := ast.Unparen(e.X)

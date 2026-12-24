@@ -19,6 +19,9 @@ enum Error error {
 	NotFound(kind string, id int) = $"{kind} {id} does not exist"
 	Closed                        = "the store is closed"
 }
+
+// Count returns how many there are.
+func Count(kind string) (int, Error) { return len(kind), nil }
 `,
 		"lib.gty": `package m
 
@@ -40,6 +43,9 @@ func Get(items map[int]Item, owners map[string]*Item, kind, text string) (string
 	}
 	half := if price > 5 { price / 2 } else { store.Error.Closed? }
 	owners[kind] ??= store.Error.NotFound(kind, half)?
+	count := store.Count(kind)? "counting"
+	owner := owners[text] ?? panic($"no owner of {text}: {count}")
+	owners[owner.Name] ??= panic("no owner")
 	return item.Name, nil
 }
 `,
@@ -64,7 +70,7 @@ func bad(m map[string]int, p *Wrong) (int, error) {
 		`bad/bad.gty:10:store.Error.Closed?: store.Error.Closed? (no value) used as value`,
 		`bad/bad.gty:11:p: cannot use ? on p (variable of type *Wrong): it is not a call, and its type is not error`,
 		`bad/bad.gty:12:k: declared and not used: k`,
-		`bad/bad.gty:12:if len(m) > 0 { store.Error.Closed? } else { store.Error.NotFound("a", 1)? }: the if expression has no value: all of its branches return an error`,
+		`bad/bad.gty:12:if len(m) > 0 { store.Error.Closed? } else { store.Error.NotFound("a", 1)? }: the if expression has no value: none of its branches has one`,
 		`bad/bad.gty:13:m["a"] ?? store.Error.NotFound("a")?: unreachable code`,
 		`bad/bad.gty:13:: wrong number of data for store.Error.NotFound: have 1, want 2, as in store.Error.NotFound(kind, id)`)
 
@@ -75,6 +81,8 @@ func bad(m map[string]int, p *Wrong) (int, error) {
 		"it|em := ":              "var item Item",
 		"pri|ce := ":             "var price int",
 		"ha|lf := ":              "var half int",
+		"cou|nt := ":             "var count int",
+		"own|er := ":             "var owner *Item",
 		"Not|Found(\"item\"":     "NotFound is for what is not there.",
 		"NotFound(\"item\", i|":  "var id int",
 		"?? store.Er|ror.Closed": "Error is what goes wrong in the store.",
@@ -84,9 +92,11 @@ func bad(m map[string]int, p *Wrong) (int, error) {
 		}
 	}
 	for mark, want := range map[string]string{
-		"Atoi(text) |?? ":   "```goty\n?? int\n```\n\nThe value on the left. If the call returns an error, which is lost, the function returns the error on the right.",
-		"items[id] |?? ":    "```goty\n?? Item\n```\n\nThe value on the left. If the map does not have the key, the function returns the error on the right.",
-		"owners[kind] |??=": "```goty\n??= *Item\n```\n\nThe left keeps its value. If the map does not have the key, or if the value is nil, the function returns the error on the right.",
+		"Atoi(text) |?? ":         "```goty\n?? int\n```\n\nThe value on the left. If the call returns an error, which is lost, the function returns the error on the right.",
+		"items[id] |?? ":          "```goty\n?? Item\n```\n\nThe value on the left. If the map does not have the key, the function returns the error on the right.",
+		"owners[kind] |??=":       "```goty\n??= *Item\n```\n\nThe left keeps its value. If the map does not have the key, or if the value is nil, the function returns the error on the right.",
+		"owners[text] |?? ":       "```goty\n?? *Item\n```\n\nThe value on the left. If the map does not have the key, or if the value is nil, it panics.",
+		"owners[owner.Name] |??=": "```goty\n??= *Item\n```\n\nThe left keeps its value. If the map does not have the key, or if the value is nil, it panics.",
 	} {
 		if h := s.hover("lib.gty", mark); h != want {
 			t.Errorf("hover at %s:\n%q, want\n%q", mark, h, want)

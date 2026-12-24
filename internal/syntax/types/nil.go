@@ -267,7 +267,7 @@ func Dereferences(left, typ Type) bool {
 }
 
 // isPropagated reports whether the "?" after a call is for its error: x is the
-// value of the call.
+// value of the call. If that is only an enum of errors, a "?." is for a nil one.
 func isPropagated(x *operand, kind exprKind) bool {
 	if !x.isValid() || kind == conversion || x.mode() == novalue {
 		return false
@@ -277,7 +277,7 @@ func isPropagated(x *operand, kind exprKind) bool {
 		if t.Len() == 0 {
 			return false
 		}
-		typ = t.vars[t.Len()-1].typ
+		return endsInError(t.vars[t.Len()-1].typ)
 	}
 	return isError(typ)
 }

@@ -1,0 +1,65 @@
+# A call of panic is a statement of the block that it is in: the arm, the branch or the right of a "??".
+# The "?" after a call whose last result is an enum of errors is as any other.
+goty test -coverprofile=c.out .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- m.gty --
+package m
+
+enum E error { None(id int) = $"no {id}"; Off = "off" }
+
+func Must(m map[int]int, id int) int {
+	n := m[id] ?? panic("no id")
+	return if n > 1 { n } else if n > 0 { panic("one") } else {
+		match n {
+			0 => 0,
+			_ => panic("negative"),
+		}
+	}
+}
+
+func Find(id int) (int, E) { return id, if id > 1 { E.None(id) } else { nil } }
+
+func Sum(id int) (int, error) {
+	n := Find(id)?
+	Find(n)? "again"
+	return n, nil
+}
+-- m_test.gty --
+package m
+
+import "testing"
+
+func Test(t *testing.T) {
+	assert Must(map[int]int{1: 2}, 1) == 2
+	_, err := Sum(2)
+	assert err is E.None(2)
+	n, err := Sum(1)
+	assert n == 1 && err == nil
+	defer func() { assert recover() == "one" }()
+	Must(map[int]int{1: 1}, 1)
+}
+-- match/stdout --
+^ok  \texample\.com/m\t.*\tcoverage: 61\.1% of statements$
+-- after/c.out --
+mode: set
+example.com/m/m.gty:3.31,3.41 1 0
+example.com/m/m.gty:3.49,3.54 1 0
+example.com/m/m.gty:6.2,6.16 1 1
+example.com/m/m.gty:6.16,6.30 1 0
+example.com/m/m.gty:7.2,7.18 1 1
+example.com/m/m.gty:7.20,7.23 1 1
+example.com/m/m.gty:7.40,7.52 1 1
+example.com/m/m.gty:8.3,8.11 1 0
+example.com/m/m.gty:9.9,9.10 1 0
+example.com/m/m.gty:10.9,10.26 1 0
+example.com/m/m.gty:15.30,15.51 1 1
+example.com/m/m.gty:15.53,15.65 1 1
+example.com/m/m.gty:15.73,15.78 1 1
+example.com/m/m.gty:18.2,18.15 1 1
+example.com/m/m.gty:18.15,18.16 1 1
+example.com/m/m.gty:19.2,19.9 1 1
+example.com/m/m.gty:19.9,19.18 1 0
+example.com/m/m.gty:20.2,20.15 1 1

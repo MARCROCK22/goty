@@ -1,4 +1,5 @@
-# Where a "?" after a variant of an enum of errors cannot be, and after what is not one.
+# Where a "?" after a variant of an enum of errors, or a call of panic, cannot be, and after what is
+# not one.
 goty build -gcflags=-e .
 exit 1
 -- go.mod --
@@ -24,7 +25,7 @@ type Wrong struct{}
 
 func (*Wrong) Error() string { return "" }
 
-func enumOf() (int, E) { return 0, nil }
+func shapeOf() (int, Shape) { return 0, nil }
 
 func values() (int, error) {
 	x := E.A?
@@ -41,7 +42,10 @@ func branches(m map[int]int) (int, error) {
 }
 
 func panics(m map[int]int, a, b any) int {
-	return m[1] ?? match m[2] { 0 => panic(a), _ => { panic(b) } }
+	x := if len(m) > 0 { panic(a) } else { panic(b) }
+	y := match m[2] { 0 => panic(a), _ => { panic(b) } }
+	z := m[1] ?? 1 + panic(a)
+	return panic(b)
 }
 
 func forgotten(m map[int]int) (int, error) {
@@ -55,7 +59,7 @@ func others(m map[int]int, p *Wrong, e E) (int, error) {
 	Shape.Empty?
 	Level.Low?
 	p?
-	enumOf()?
+	shapeOf()?
 	E.C?
 	E.B?
 	Failure.None?
@@ -80,21 +84,27 @@ var v = map[int]int{}[1] ?? E.A?
 ./m.gty:23:14: E.B(1)? (no value) used as value
 ./m.gty:24:6: E.A? (no value) used as value
 ./m.gty:25:9: E.A? (no value) used as value
-./m.gty:29:7: the if expression has no value: all of its branches return an error
+./m.gty:29:7: the if expression has no value: none of its branches has one
 ./m.gty:30:7: the match expression has no value: none of its arms has one
-./m.gty:36:17: the match expression has no value: none of its arms has one
-./m.gty:40:7: the sides of ?? have different types: int and E (to return the error, write E.A?)
-./m.gty:41:7: the branches of the if expression have different types: untyped int and E (to return the error, write E.B(1)?)
-./m.gty:42:7: the arms of the match expression have different types: untyped int and E (to return the error, write E.B(2)?)
-./m.gty:47:2: cannot use ? on Shape.Empty (value of interface type Shape): it is not a call, and its type is not error
-./m.gty:48:2: cannot use ? on Level.Low (constant 0 of int type Level): it is not a call, and its type is not error
-./m.gty:49:2: cannot use ? on p (variable of type *Wrong): it is not a call, and its type is not error
-./m.gty:50:2: cannot use ? on a call whose last result is not error: enumOf() (value of type (int, E))
-./m.gty:51:4: enum E has no variant C
-./m.gty:52:2: E.B needs its data: E.B(n)
-./m.gty:53:2: cannot infer T: write the type of the enum, as in Failure[int].None
-./m.gty:54:17: errors.New("x")? (no value) used as value
-./m.gty:58:23: e? (no value) used as value
-./m.gty:59:17: e? (no value) used as value
-./m.gty:62:21: cannot use ? in a function whose last result is not error
-./m.gty:68:32: cannot use ? outside a function
+./m.gty:36:2: declared and not used: x
+./m.gty:36:7: the if expression has no value: none of its branches has one
+./m.gty:37:2: declared and not used: y
+./m.gty:37:7: the match expression has no value: none of its arms has one
+./m.gty:38:2: declared and not used: z
+./m.gty:38:19: panic(a) (no value) used as value
+./m.gty:39:9: panic(b) (no value) used as value
+./m.gty:43:7: the sides of ?? have different types: int and E (to return the error, write E.A?)
+./m.gty:44:7: the branches of the if expression have different types: untyped int and E (to return the error, write E.B(1)?)
+./m.gty:45:7: the arms of the match expression have different types: untyped int and E (to return the error, write E.B(2)?)
+./m.gty:50:2: cannot use ? on Shape.Empty (value of interface type Shape): it is not a call, and its type is not error
+./m.gty:51:2: cannot use ? on Level.Low (constant 0 of int type Level): it is not a call, and its type is not error
+./m.gty:52:2: cannot use ? on p (variable of type *Wrong): it is not a call, and its type is not error
+./m.gty:53:2: cannot use ? on a call whose last result is not error: shapeOf() (value of type (int, Shape))
+./m.gty:54:4: enum E has no variant C
+./m.gty:55:2: E.B needs its data: E.B(n)
+./m.gty:56:2: cannot infer T: write the type of the enum, as in Failure[int].None
+./m.gty:57:17: errors.New("x")? (no value) used as value
+./m.gty:61:23: e? (no value) used as value
+./m.gty:62:17: e? (no value) used as value
+./m.gty:65:21: cannot use ? in a function whose last result is not error
+./m.gty:71:32: cannot use ? outside a function

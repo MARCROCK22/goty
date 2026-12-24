@@ -70,7 +70,7 @@ func (l *lowerer) goResults(e *ast.GoExpr, tried bool) (groups [][]*goResult, ok
 				list = append(list, &goResult{typ: types.Default(t)}) // a constant, in the code for the editor
 			}
 		}
-		if n := len(list) - 1; tried && n >= 0 && isError(list[n].typ) {
+		if n := len(list) - 1; tried && n >= 0 && (isError(list[n].typ) || types.IsErrorEnum(list[n].typ)) {
 			list[n].isErr = true
 		}
 		groups = append(groups, list)

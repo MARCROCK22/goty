@@ -150,6 +150,7 @@ type lowerer struct {
 	closures bool      // there is no statement around the code
 	errName  string    // the name for errors in the declaration; empty if it has none yet
 	errTaken bool      // it cannot be err
+	enumErrs []enumErr // the names for the errors of the calls that return an enum of them: see errorNameOf
 	errs     int       // the number of other names for errors made in the declaration
 	// How many names with each of these prefixes the declaration has: see numbered.
 	numbers map[string]int
@@ -1039,7 +1040,7 @@ func (l *lowerer) problem(err *lowerError) {
 
 func (l *lowerer) decl(d ast.Decl) {
 	l.temps, l.numbers = 0, nil
-	l.errs, l.errName, l.errTaken = 0, "", l.mentionsErr(d) || l.isGlobal("err")
+	l.errs, l.errName, l.errTaken, l.enumErrs = 0, "", l.mentionsErr(d) || l.isGlobal("err"), nil
 	switch d := d.(type) {
 	case *ast.EnumDecl:
 		l.closures = true

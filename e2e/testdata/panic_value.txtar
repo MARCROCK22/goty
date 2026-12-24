@@ -1,0 +1,138 @@
+# A call of panic can be on the right of a "??", and be a branch of an if or match expression: the
+# others have the value.
+goty run .
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- main.gty --
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+enum E error { A = "a"; B(n int) = $"b {n}" }
+
+type T struct { Name string; Next *T; Port? int }
+
+var handlers = map[string]func(int) int{"neg": n => -n}
+var home = os.LookupEnv("HOME") ?? panic("no HOME")
+var level = if len(home) > 0 { 1 } else { panic("no level") }
+
+func apply(name string, n int) int {
+	h := handlers[name] ?? panic($"no handler {name:q}")
+	return h(n)
+}
+func count(m map[string]int, k string) int {
+	n := m[k] ?? panic("missing " + k) // why
+	return n
+}
+func ret(m map[string]int, k string) int { return m[k] ?? panic("missing " + k) }
+func size(n, limit int) int {
+	return if n < 0 { panic($"bad size {n}") } else if n < limit { n } else { limit }
+}
+func atoi(s string) int { return strconv.Atoi(s) ?? panic(E.B(len(s))) }
+func assign(m map[string]int, k string) { m[k] ??= panic("no " + k); m[k]++ }
+func ptr(t *T) string { return t?.Next?.Name ?? panic("nil") }
+func port(t T) int { return t.Port ?? panic("no port") }
+func inner(m map[int]int, k int) int {
+	return m[k] ?? if k > 5 { panic("big") } else { match k { 0 => panic("zero"), _ => { defer fmt.Print("bye "); panic(k) } } }
+}
+func mixed(m map[int]int, k int) (int, error) {
+	x := m[k] ?? if k > 5 { E.A? } else { panic("small") }
+	y := match k { 1 => 1, 2 => panic("two"), _ => if k > 3 { panic("three") } else { E.B(k)? } }
+	return x + y, nil
+}
+func arg(m map[int]int, f func() (string, error)) (int, error) {
+	return add(m[1] ?? panic(f()? "arg"), 2), nil
+}
+func add(a, b int) int { return a + b }
+func cond(m map[int]int) string {
+	if x := m[1] ?? panic("cond"); x > 0 { return "ok" }
+	for i := range m[2] ?? panic("range") { fmt.Print(i) }
+	switch m[3] ?? panic("switch") { case 1: return "one" }
+	return $"{m[4] ?? panic("str")}"
+}
+func lam(m map[int]int) int {
+	f := (x int) => m[x] ?? panic(x)
+	var g func(int) int = x => if x > 0 { x } else { panic("neg") }
+	list := go for i := range 3 { m[i] ?? panic("go for") }
+	return f(1) + g(1) + len(list)
+}
+func generic[K comparable, V any](m map[K]V, k K) V { return m[k] ?? panic(fmt.Sprint("no ", k)) }
+func shadow(m map[int]int) int {
+	panic := (s string) => len(s)
+	return m[9] ?? panic("four")
+}
+func errd(s string) (n int, err error) {
+	errdefer fmt.Print("undo ")
+	n = strconv.Atoi(s) ?? panic("errd")
+	k := strconv.Atoi(s) ?? panic("errd2")
+	return n + k, nil
+}
+
+func try(name string, f func()) {
+	defer func() { if r := recover(); r != nil { fmt.Println(name, "panic:", r) } }()
+	f()
+	fmt.Println(name, "ok")
+}
+
+func main() {
+	m := map[string]int{"a": 1}
+	mi := map[int]int{0: 0, 1: 1, 2: 2, 3: 3, 4: 4}
+	fmt.Println(apply("neg", 2), count(m, "a"), ret(m, "a"), size(3, 2), atoi("7"), level)
+	try("apply", () => { apply("x", 1) })
+	try("count", () => { count(m, "b") })
+	try("ret", () => { ret(m, "b") })
+	try("size", () => { size(-1, 2) })
+	try("atoi", () => { atoi("zz") })
+	try("assign", () => { assign(m, "a") })
+	try("assign", () => { assign(m, "c") })
+	try("ptr", () => { ptr(&T{}) })
+	try("port", () => { port(T{}) })
+	try("inner", () => { inner(mi, 7) })
+	try("inner", () => { inner(map[int]int{}, 0) })
+	try("inner", () => { inner(mi, 5) })
+	fmt.Println(mixed(mi, 1))
+	fmt.Println(mixed(mi, 8))
+	fmt.Println(mixed(mi, 3))
+	try("mixed", () => { _, _ = mixed(mi, 2) })
+	try("mixed", () => { _, _ = mixed(mi, 4) })
+	fmt.Println(arg(map[int]int{}, () => { return "", E.A }))
+	try("arg", () => { _, _ = arg(map[int]int{}, () => { return "x", nil }) })
+	try("cond", () => { fmt.Println(cond(mi)) })
+	fmt.Println(lam(mi), generic(m, "a"), shadow(mi))
+	try("generic", () => { generic(m, "zz") })
+	fmt.Println(errd("4"))
+	try("errd", () => { _, _ = errd("x") })
+}
+-- want/stdout --
+-2 1 1 2 7 1
+apply panic: no handler "x"
+count panic: missing b
+ret panic: missing b
+size panic: bad size -1
+atoi panic: b 2
+assign ok
+assign panic: no c
+ptr panic: nil
+port panic: no port
+inner panic: big
+inner panic: zero
+bye inner panic: 5
+2 <nil>
+0 a
+0 b 3
+mixed panic: two
+mixed panic: three
+0 arg: a
+arg panic: x
+ok
+cond ok
+5 2 4
+generic panic: no zz
+8 <nil>
+errd panic: errd

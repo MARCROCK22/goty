@@ -33,7 +33,7 @@ type Env struct {
 	around *Env
 }
 
-func (e *Env) find(name string) (Value, error) {
+func (e *Env) find(name string) (Value, EvalError) {
 	for ; e != nil; e = e.around {
 		if e.name == name {
 			return e.value, nil

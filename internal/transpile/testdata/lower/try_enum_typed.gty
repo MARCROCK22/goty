@@ -1,0 +1,124 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+enum ParseError error { Bad(line int) = $"line {line}"; Read(text string, err error) = $"{text:q}: {err:w}"; Empty = "empty" }
+
+enum Failure[T any] error { Of(value T) = $"{value}"; None = "none" }
+
+type File struct{ Name string }
+
+func (*File) Close() error { return nil }
+
+func check(text string) ParseError                    { return nil }
+func parse(text string) (string, ParseError)          { return text, nil }
+func split(text string) (a, b string, err ParseError) { return text, text, nil }
+func open(name string) (*File, ParseError)            { return nil, nil }
+func count[T any](v T) (int, Failure[T])              { return 0, nil }
+func wrap(err error) error                            { return err }
+func wrapAny[T any](v T) error                        { return nil }
+
+// The variable has the type of the enum, and so an error is in another one.
+func values(text string) (int, error) {
+	check(text)?
+	line := parse(text)?
+	n := strconv.Atoi(line)?
+	a, b := split(text)?
+	more := parse(a)?
+	k := strconv.Atoi(b)?
+	c := count(k)?
+	d := count(more)?
+	n = count(more)?
+	fmt.Println(parse(more)?, count(1)?)
+	return n + c + d, nil
+}
+
+func contexts(text string, n int) (string, error) {
+	check(text)? "checking"
+	check(text)? $"checking {text:q}"
+	check(text)? wrap
+	check(text)? wrapAny
+	check(text)? err => fmt.Errorf("<%w>", err)
+	check(text)? _ => errors.New("other")
+	check(text)? if n > 0 { wrap } else { err => ParseError.Bad(n) }
+	line := parse(text)? "parsing"
+	line = parse(text)? $"parsing {line}"
+	line = parse(text)? wrap
+	line = parse(text)? wrapAny
+	line = parse(text)? err => fmt.Errorf("<%w>", err)
+	strconv.Atoi(line)? wrapAny
+	return line, nil
+}
+
+// A lambda has an error, and what does something else with the type of the enum needs one.
+func lambda(text string) (string, error) {
+	a := parse(text)? err => err
+	b := parse(text)? err => ParseError.Read(a, err)
+	c := parse(text)? err => errors.New($"<{b}: {err:w}>")
+	d := parse(text)? e => fmt.Errorf("<%w>", e)
+	e := parse(text)? err => wrapAny(err)
+	f := parse(text)? err => if err is ParseError.Empty { nil } else { err }
+	g := parse(text)? err => match err { ParseError.Bad => errors.ErrUnsupported, _ => err }
+	h := parse(text)? err => Failure.Of(err)
+	check(text)? err => wrapAny(err)
+	check(text)? err => if err is ParseError.Empty { nil } else { err }
+	return c + d + e + f + g + h, nil
+}
+
+func places(m map[string]string, text string) (string, error) {
+	if line := parse(text)?; line != "" {
+		return parse(line)?, nil
+	}
+	for range count(text)? {
+		fmt.Println()
+	}
+	line := m[text] ?? parse(text)?
+	name := if line == "" { parse(text)? "name" } else { match text { "a" => parse("b")?, _ => text } }
+	m["a"] ??= parse(name)?
+	return open(name)?.Name + parse(line)?, nil
+}
+
+func together(texts []string) (int, error) {
+	a, b := go (parse("a"), count("b"))?
+	go (check(a), check("b"))? "checking"
+	lines := go for _, text := range texts { parse(text)? }? "parsing"
+	go for _, line := range lines { check(line)? }?
+	return b, nil
+}
+
+func deferred(name string) (n int, err error) {
+	errdefer fmt.Println("undone")
+	use file := open(name)? "opening"
+	check(file.Name)?
+	n = count(name)?
+	return n, nil
+}
+
+func deferredToo(name string) (int, error) {
+	errdefer fmt.Println("undone")
+	check(name)?
+	strconv.Atoi(name)? "name"
+	line := parse(name)?
+	n := strconv.Atoi(line)?
+	return n + (count(line)?), nil
+}
+
+func lambdas() error {
+	var get func(string) (string, error) = text => { return parse(text)?, nil }
+	run := () error => { check("a")?; return nil }
+	fmt.Println(get("a")?)
+	run()?
+	return nil
+}
+
+// The names of the function are not those of the variables.
+func names(err int) (int, error) {
+	check("a")?
+	line := parse("a")?
+	n := strconv.Atoi(line)?
+	return n + err, nil
+}

@@ -37,6 +37,9 @@ func storeErr2() (int, StoreError)  { return 0, nil }
 func runErr(f func(int) (int, error)) {}
 func callErr(f func() error) {}
 func anyFunc[T any](f func() T) {}
+func failure() Failure[int]            { return nil }
+func hand2() (a, b int, err Hand)    { return 0, 0, nil }
+func getUser() (*User, StoreError)     { return nil, nil }
 `
 
 func checkRaise(t *testing.T, code string) (checkedFile, []string) {
@@ -93,10 +96,35 @@ func TestRaise(t *testing.T) {
 		{`go for n := range 3 { StoreError.NotFound("a", n)? }?`, `StoreError.NotFound("a", n)?`, ``},
 		{`l := go for n := range 3 { m["a"] ?? StoreError.NotFound("a", n)? }?; _ = l`, `StoreError.NotFound("a", n)?`, `int`},
 
+		// A call of panic has no value either.
+		{`_ = m["a"] ?? panic("")`, ``, `int`},
+		{`_ = m["a"] ?? (panic)("")`, ``, `int`},
+		{`_ = us["a"]?.Name ?? (panic(i))`, ``, `string`},
+		{`_ = find() ?? panic("")`, ``, `*User`},
+		{`m["a"] ??= panic("")`, ``, ``},
+		{`_ = if c { 1 } else { panic("") }`, ``, `int`},
+		{`_ = if c { panic("") } else if c { 1.5 } else { StoreError.Closed? }`, `StoreError.Closed?`, `float64 float64`},
+		{`var _ func(int) int = if c { x => x + i } else { panic("") }`, ``, `func(int) int`},
+		{`_ = m["a"] ?? if c { panic("a") } else { panic("b") }`, ``, `int int`},
+		{`_ = m["a"] ?? match i { 1 => panic(""), _ => { panic("") } }`, ``, `int int`},
+		{`_ = match i { 1 => 1, _ => if c { panic("") } else { match i { 2 => panic(""), _ => panic("") } } }`, ``, `int int int`},
+		{`_ = m["a"] ?? panic(m["b"] ?? panic(""))`, ``, `int int`},
+
 		// Those that can be nil go on.
 		{`se?; se? "a"; (se)?; fi?; ha?; se? err => err`, ``, ``},
 		{`StoreError(se)?; []StoreError{se}[0]?; (if c { se } else { nil })?`, ``, `StoreError`},
 		{`match i { 1 => se?, _ => {} }`, ``, ``},
+
+		// So do the calls whose last result is an enum of errors.
+		{`storeErr()?; storeErr()? "a"; failure()? err => err; (storeErr())?`, ``, ``},
+		{`_ = storeErr2()?`, ``, ``},
+		{`_ = storeErr2()? + 1`, ``, ``},
+		{`a, b := hand2()?; print(a, b)`, ``, ``},
+		{`_ = getUser()?.Name`, ``, ``},
+		{`_ = m["a"] ?? storeErr2()?`, ``, `int`},
+		{`_ = if c { storeErr2()? "a" } else { 1 }`, ``, `int`},
+		{`_, _ = go (storeErr2(), storeErr2())?`, ``, ``},
+		{`go (storeErr(), failure())? "a"`, ``, ``},
 	} {
 		info, errs := checkRaise(t, "func _() (int, error) {\n//line f:1:1\n"+test.code+"\nreturn 0, nil\n}")
 		if test.want == "!" {
@@ -138,7 +166,7 @@ func TestRaise(t *testing.T) {
 func TestRaiseErrors(t *testing.T) {
 	const (
 		notError = ": it is not a call, and its type is not error"
-		noIf     = "the if expression has no value: all of its branches return an error"
+		noIf     = "the if expression has no value: none of its branches has one"
 		noMatch  = "the match expression has no value: none of its arms has one"
 	)
 	for _, test := range []struct{ decl, want string }{
@@ -168,7 +196,14 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() error { _ = if c { StoreError.Closed? } else { Hand.Right? }; return nil }`, `1:22: ` + noIf},
 		{`func _() error { _ = if c { StoreError.Closed? } else if c { Hand.Right? } else { Hand.Right? }; return nil }`, `1:22: ` + noIf},
 		{`func _() error { _ = match i { 1 => StoreError.Closed?, _ => { Hand.Right? } }; return nil }`, `1:22: ` + noMatch},
-		{`func _() error { _ = m["a"] ?? match i { 1 => panic(""), _ => { panic("") } }; return nil }`, `1:32: ` + noMatch},
+		{`func _() int { return if c { panic("") } else { panic("") } }`, `1:23: ` + noIf},
+		{`func _() int { return match i { 1 => panic(""), _ => { panic("") } } }`, `1:23: ` + noMatch},
+		{`func _() int { return panic("") }`, `1:23: panic("") (no value) used as value`},
+		{`func _() int { return panic("") ?? 1 }`, `1:23: panic("") (no value) used as value`},
+		{`func _() int { return m["a"] ?? 1 + panic("") }`, `1:37: panic("") (no value) used as value`},
+		{`func _() int { return m["a"] ?? print("") }`, `1:33: print("") (no value) used as value`},
+		{`func _() int { panic := (s string) => {}; return m["a"] ?? panic("") }`, `1:60: panic("") (no value) used as value`},
+		{`func _() int { return m["a"] ?? panic() }`, `1:39: not enough arguments for panic() (expected 1, found 0)`},
 		{`func _() error { _ = match i { 1 => 1, _ => { return StoreError.Closed? } }; return nil }`, `1:54: StoreError.Closed? (no value) used as value`},
 		{`func _() error { _ = if c { 1 } else { "a" + StoreError.Closed? }; return nil }`, `1:46: StoreError.Closed? (no value) used as value`},
 
@@ -189,7 +224,6 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() error { _ = if c { 1 } else { se? }; return nil }`, `1:40: se? (no value) used as value`},
 		{`func _() error { _ = match i { 1 => 1, _ => se? }; return nil }`, `1:45: se? (no value) used as value`},
 		{`func _() error { _ = m["a"] ?? error(StoreError.Closed)?; return nil }`, `1:32: error(StoreError.Closed)? (no value) used as value`},
-		{`func _() error { _ = m["a"] ?? panic("a"); return nil }`, `1:32: panic("a") (no value) used as value`},
 
 		// Errors in the variant.
 		{`func _() error { StoreError.NotFound?; return nil }`, `1:18: StoreError.NotFound needs its data: StoreError.NotFound(kind, id)`},
@@ -208,8 +242,15 @@ func TestRaiseErrors(t *testing.T) {
 		{`func _() error { sp?; return nil }`, `1:18: cannot use ? on sp (variable of type *StoreError)` + notError},
 		{`func _() error { tm?; return nil }`, `1:18: cannot use ? on tm (variable of interface type Timed)` + notError},
 		{`func _[T StoreError](x T) error { x?; return nil }`, `1:35: cannot use ? on x (variable of type T constrained by StoreError)` + notError},
-		{`func _() error { storeErr()?; return nil }`, `1:18: cannot use ? on a call whose last result is not error: storeErr() (value of interface type StoreError)`},
-		{`func _() error { _ = storeErr2()?; return nil }`, `1:22: cannot use ? on a call whose last result is not error: storeErr2() (value of type (int, StoreError))`},
+
+		// The calls whose last result is an enum of errors.
+		{`func _() StoreError { storeErr()?; return nil }`, `1:33: cannot use ? in a function whose last result is not error`},
+		{`func _() error { _ = storeErr()?; return nil }`, `1:22: storeErr()? (no value) used as value`},
+		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is an int, which is never nil`},
+		{`func shape() Shape { return nil }; func _() error { shape()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: shape() (value of interface type Shape)`},
+		{`func low() Level { return 0 }; func _() error { low()?; return nil }`, `1:49: cannot use ? on a call whose last result is not error: low() (value of int type Level)`},
+		{`func timed() Timed { return nil }; func _() error { timed()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: timed() (value of interface type Timed)`},
+		{`func ptr() *StoreError { return nil }; func _() error { ptr()?; return nil }`, `1:57: cannot use ? on a call whose last result is not error: ptr() (value of type *StoreError)`},
 	} {
 		_, errs := checkRaise(t, "\n//line f:1:1\n"+test.decl)
 		if got := strings.Join(errs, "; "); got != test.want {

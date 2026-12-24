@@ -102,6 +102,12 @@ func (p *proxy) coalesceHover(m message) any {
 	x := ast.Unparen(found.X)
 	try, _ := ast.Unparen(found.Y).(*ast.TryExpr)
 	raises := try != nil && info.Info.Raises[try]
+	leaves := "" // what the right does, if it has no value
+	if raises {
+		leaves = "the function returns the error on the right"
+	} else if transpile.IsPanicCall(found.Y, info.Info) {
+		leaves = "it panics"
+	}
 	if info.Info.Chains[x] != nil {
 		reasons = append(reasons, "there is a nil before a `?.`")
 	}
@@ -135,10 +141,10 @@ func (p *proxy) coalesceHover(m message) any {
 	})
 	says := "The value on the left, or the one on the right if " + strings.Join(reasons, ", or if ") + "."
 	switch {
-	case raises && assign != nil:
-		says = "The left keeps its value. If " + strings.Join(reasons, ", or if ") + ", the function returns the error on the right."
-	case raises:
-		says = "The value on the left. If " + strings.Join(reasons, ", or if ") + ", the function returns the error on the right."
+	case leaves != "" && assign != nil:
+		says = "The left keeps its value. If " + strings.Join(reasons, ", or if ") + ", " + leaves + "."
+	case leaves != "":
+		says = "The value on the left. If " + strings.Join(reasons, ", or if ") + ", " + leaves + "."
 	case assign != nil:
 		says = "It assigns the right to the left if " + strings.Join(reasons, ", or if ") + ". Otherwise, the right does not run."
 	}

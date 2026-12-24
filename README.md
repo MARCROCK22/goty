@@ -102,6 +102,7 @@ goty's own syntax, so far:
 	count := stock["milk"] ?? -1
 	number := strconv.Atoi(text) ?? 0
 	home := os.LookupEnv("HOME") ?? "/"
+	handle := handlers[name] ?? panic($"no handler {name:q}")
   ```
 
   `a ??= b` gives `a` a value only if it has none, and the right runs only then:

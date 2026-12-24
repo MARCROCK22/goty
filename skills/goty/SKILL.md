@@ -67,6 +67,7 @@ In a clone of goty, they are `docs/spec.md` and `examples/`. Look there before y
 | `if a != nil && a.B != nil { x = a.B.C }` | `x := a?.B?.C` |
 | `v, ok := m[k]; if !ok { v = d }` | `v := m[k] ?? d` |
 | `v, ok := m[k]; if !ok { return nil, &NotFoundError{k} }` | `v := m[k] ?? StoreError.NotFound(k)?` |
+| `v, ok := m[k]; if !ok { panic("no " + k) }` | `v := m[k] ?? panic("no " + k)` |
 | `if x == nil { x = v }` | `x ??= v` |
 | `if _, ok := m[k]; ok`, `slices.Contains(xs, x)` | `if k in m`, `x in xs` |
 | `*string` with `omitempty` to know whether a JSON has a field | `Name? string`, or `Name? *string` if it can be null |
@@ -107,8 +108,9 @@ func load(path string) (*Config, error) {
   statement, which drops them: `f.Write(data)?`.
 - After a value of type `error`, or of an enum of errors, too: `err?`, `rows.Err()? "reading rows"`, `(<-errs)?`. It has
   no value, so it is a statement, and goes neither after a `return` nor after a `??`. After a variant of an [enum of
-  errors](#enums-of-errors) it always returns, so there it can be where a value goes. Neither a pointer such as a
-  `*MyError` nor a call whose result has the type of the enum is enough: return it.
+  errors](#enums-of-errors) it always returns, so there it can be where a value goes.
+- The last result of the call can have the type of an enum of errors too, `func parse(text string) (Line, ParseError)`,
+  but that of the function around cannot. A pointer such as a `*MyError` is not enough: return it.
 - The context can be any string or any `func(error) error`, runs only if there is an error, and takes all the rest of
   the expression: write `(open(path)? "opening").Name()`.
 - The context says what was being done: no "failed to" nor "error", and no colon or `%w`, which goty adds.
@@ -236,7 +238,9 @@ opts.Retries ??= new(3)             // a *int: its type does not change
   missing too. **A zero value is not**: for `""` or `0`, `cmp.Or(name, "nobody")`, and
   `cmp.Or(os.Getenv("APP_FILE"), "app.json")` for a variable that can be empty.
 - `??` hides the error of a call. If it matters, use `?`. To return an error of yours for what is missing, a variant of
-  an [enum of errors](#enums-of-errors) on the right: `users[id] ?? StoreError.NotFound("user", id)?`.
+  an [enum of errors](#enums-of-errors) on the right: `users[id] ?? StoreError.NotFound("user", id)?`. For what is
+  missing only if the program is wrong, a panic: `handlers[name] ?? panic($"no handler {name:q}")`. Both can be a branch
+  of an `if` and an arm of a `match` too, if another one has a value.
 - `??` goes before the comparisons and after `+`: `user?.Age ?? 0 >= 18` is right without parentheses, but
   `(stock["milk"] ?? 0) + 1` needs them, or the `+ 1` is only for the 0. The right side runs only if it is necessary,
   and can have a `?`: `c.users[id] ??= c.fetch(id)?`.

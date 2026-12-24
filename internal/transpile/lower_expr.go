@@ -524,6 +524,10 @@ func (l *lowerer) store(e ast.Expr, to sink) {
 		l.raise(ast.Unparen(e).(*ast.TryExpr))
 		return
 	}
+	if l.isPanicCall(e) { // neither
+		l.add(l.expr(ast.Unparen(e)))
+		return
+	}
 	if x, ok := ast.Unparen(e).(*ast.LambdaExpr); ok && to.lambda != nil && to.lambda(x) {
 		return
 	}
