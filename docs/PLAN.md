@@ -1607,3 +1607,5 @@ that they take is an error until now, so no code changes its meaning.
   that type. The body of a `go for` still gives an `error`, since each element can have others. In the editor, "Convert error check
   to ?" takes them too, if the expression that uses the error does the same in a lambda, where it is an `error`: it can only
   pass it on, and every type in it has to be the same in that lambda. In the examples, the three parts of the small language say which errors they have.
+- 2026-12-24: the user chose to publish v0.12.0, with milestones 56 and 57. The Go code of the examples of v0.11.0 is the
+  same with both versions.
