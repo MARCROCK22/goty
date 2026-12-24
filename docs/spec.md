@@ -633,7 +633,7 @@ Besides those of Go for the call and the context:
 | `the context of ? cannot begin with a function type` | |
 | `cannot use ? outside a function` | In the variable of a package. |
 | `cannot use ? in a function whose last result is not error` | Nor an enum of errors. |
-| `cannot use ? on strconv.Atoi(text): the function returns a value of type EnvError, and not any error (to say which one, write a function after the ?: err => ...)` | The last result of the function is an enum of errors, and this error, or one of those of a `go (...)`, is not of that type. |
+| `cannot use ? on strconv.Atoi(text) (value of type (int, error)): the function returns a value of type EnvError, and not any error (to say which one, write a function after the ?: err => ...)` | The last result of the function is an enum of errors, and this error, or one of those of a `go (...)`, is not of that type. |
 | `cannot use a string as the context of ?: it makes another error, and the function returns a value of type EnvError (to say which one, write a function: err => ...)` | |
 | `cannot use ? on a call whose last result is not error: ...` | Nor an enum of errors. |
 | `cannot use ? on a conversion: ...` | It is not to `error`, nor to an enum of errors. |

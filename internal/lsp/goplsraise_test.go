@@ -185,7 +185,7 @@ func bad(text string) (int, store.Error) {
 `,
 	})
 	s.wait("bad/bad.gty",
-		`bad/bad.gty:10:strconv.Atoi(text): cannot use ? on strconv.Atoi(text): the function returns a value of type store.Error, and not any error (to say which one, write a function after the ?: err => ...)`,
+		`bad/bad.gty:10:strconv.Atoi(text): cannot use ? on strconv.Atoi(text) (value of type (int, error)): the function returns a value of type store.Error, and not any error (to say which one, write a function after the ?: err => ...)`,
 		`bad/bad.gty:11:"checking": cannot use a string as the context of ?: it makes another error, and the function returns a value of type store.Error (to say which one, write a function: err => ...)`)
 
 	s.open("lib.gty")
