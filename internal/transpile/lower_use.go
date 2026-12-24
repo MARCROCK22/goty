@@ -544,7 +544,7 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 	}
 
 	outer, arm, values := l.fn, l.arm, l.returnTypes()
-	fails := len(values) > 0 && isError(values[len(values)-1]) // the last value is the error
+	fails := endsInError(values) // the last value is the error
 	if arm != nil {
 		fails = arm.tries
 	}
@@ -590,7 +590,7 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 	case hasValues:
 		results = append(results, values...)
 	case hasErr:
-		results = append(results, types.Universe.Lookup("error").Type())
+		results = append(results, l.errorResult())
 	}
 	hasResultErr := fails && hasValues || hasErr
 
@@ -695,7 +695,7 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 	}
 	err := ""
 	if hasResultErr {
-		err = l.errorName()
+		err = l.errorNameInIf(l.errorResult())
 	}
 	if returns {
 		var given []string

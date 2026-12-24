@@ -1,0 +1,190 @@
+package p
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+enum StoreError error { NotFound(id int) = $"no {id}"; Query(text string, err error) = $"{text:q}: {err:w}"; Closed = "closed" }
+
+enum Failure[T any] error { Of(value T) = $"{value}"; None = "none" }
+
+type Item struct {
+	ID    int
+	Price *int
+}
+
+type quiet struct{}
+
+func (quiet) Close() {}
+
+func find(id int) (Item, StoreError)      { return Item{}, nil }
+func maybe(id int) (*Item, StoreError)    { return nil, nil }
+func pair(id int) (a, b int, e StoreError) { return 0, 0, nil }
+func check(id int) StoreError             { return nil }
+func has[T any](v T) (T, Failure[T])      { return v, nil }
+func wrap(err error) StoreError           { return StoreError.Query("wrap", err) }
+func wrapAny[T any](v T) StoreError       { return StoreError.Closed }
+
+func (i *Item) half() (int, StoreError) { return i.ID / 2, nil }
+
+// The left of a ?? is missing if the enum is not nil.
+func missing(m map[int]int, id int, items map[int]*Item) (int, error) {
+	a := find(id) ?? Item{ID: 1}
+	b := (find(id) ?? find(id + 1) ?? a).ID
+	c := maybe(id) ?? &a
+	price := (maybe(id) ?? &a).Price ?? 3
+	half := items[id]?.half() ?? 1
+	m[id] ??= items[id]?.half() ?? has(2) ?? 3
+	d := find(id) ?? StoreError.NotFound(id)?
+	e := maybe(id) ?? panic("no item")
+	f := find(id) ?? find(id + 1)? "again"
+	g := strconv.Atoi("1") ?? m[id]
+	fmt.Println(find(id) ?? Item{}, if id > 1 { find(id) ?? a } else { a })
+	return b + c.ID + price + half + d.ID + e.ID + f.ID + g, nil
+}
+
+// The last result of the function is the enum.
+func values(id int) (string, StoreError) {
+	check(id)?
+	item := find(id)?
+	a, b := pair(item.ID)?
+	var err StoreError
+	err?
+	if id == a {
+		StoreError.Closed?
+	}
+	other := find(b) ?? StoreError.NotFound(b)?
+	price := match id {
+		0 => StoreError.NotFound(id)?,
+		1 => find(id)?.ID,
+		_ => if other.ID > 0 { 3 } else { StoreError.Closed? },
+	}
+	return $"{price} {find(3)?.ID}", nil
+}
+
+// Any other error needs a function that says which one it is.
+func functions(id int) (n int, err StoreError) {
+	a := strconv.Atoi("1")? wrap
+	b := strconv.Atoi("2")? e => StoreError.Query("two", e)
+	c := strconv.Atoi("3")? (e error) StoreError => StoreError.Query("three", e)
+	d := strconv.Atoi("4")? if id > 0 { wrap } else { _ => StoreError.Closed }
+	e := strconv.Atoi("5")? wrapAny
+	f := find(id)? wrap
+	g := find(id)? e => if e is StoreError.NotFound(0) { nil } else { wrap(e) }
+	os.Remove("x")? wrap
+	check(id)? wrap
+	check(id)? wrapAny
+	if n > 0 {
+		StoreError.Closed? wrap
+	}
+	return a + b + c + d + e + f.ID + g.ID, nil
+}
+
+func mixed(id int) (int, StoreError) {
+	item := find(id)?
+	n := strconv.Atoi("1")? err => StoreError.Query("one", err)
+	more := find(n)?
+	os.Remove("x")? _ => StoreError.Closed
+	return item.ID + more.ID, nil
+}
+
+func together(ids []int) (int, StoreError) {
+	a, b := go (find(1), find(2))?
+	c, d := go (find(1), strconv.Atoi("2"))? wrap
+	go (check(1), check(2))?
+	list := go for _, id := range ids { find(id)? }? err => StoreError.Query("list", err)
+	go for range 2 { check(1) }? wrap
+	return a.ID + b.ID + c.ID + d + len(list), nil
+}
+
+func as[E error](err error) E { return any(err).(E) }
+
+func of[T, U any](err error) Failure[U] { return Failure.None }
+
+type maker struct{}
+
+func (maker) failure[T any](err error) Failure[T] { return Failure.None }
+
+// Go does not infer the type arguments that only the result has.
+func generics(id int) (int, Failure[string]) {
+	a := strconv.Atoi("1")? as
+	b := strconv.Atoi("2")? of[int]
+	c := find(id)? maker{}.failure
+	d := strconv.Atoi("3")? if id > 0 { as } else { _ => Failure.None }
+	e, f := go (find(1), strconv.Atoi("4"))? as[Failure[string]]
+	check(id)? as
+	if id > 5 {
+		Failure[int].None? as
+	}
+	return a + b + c.ID + d + e.ID + f, nil
+}
+
+func both[S ~[]T, T any](err error) StoreError { return StoreError.Closed }
+
+// The type arguments that the code says stay as they are.
+func arguments(id int) (int, Failure[string]) {
+	a := strconv.Atoi("1")? of[int /* the first */]
+	b := strconv.Atoi("2")? of[
+		int, // the first
+	]
+	strconv.Atoi("3")? of[int, string]
+	return a + b, nil
+}
+
+func inferred() StoreError {
+	strconv.Atoi("1")? both[[]string /* the texts */]
+	return nil
+}
+
+func hidden(error int) (int, StoreError) {
+	a, b := go (find(1), find(2))?
+	c := find(3)? wrap
+	d := find(4)? both[[]string]
+	return a.ID + b.ID + c.ID + d.ID + error, nil
+}
+
+// The function literals of the translation return the enum too.
+func blocks(id int) (int, StoreError) {
+	for i := range 3 {
+		use q := quiet{}
+		if i == id {
+			break
+		}
+		find(i)?
+	}
+	n := match id {
+		0 => 1,
+		_ => {
+			defer fmt.Println("done")
+			find(id)?
+			strconv.Atoi("1")? wrap
+			return 2
+		},
+	}
+	return n, nil
+}
+
+func generic[T comparable](v, other T) (T, Failure[T]) {
+	x := has(v)?
+	if x == other {
+		Failure.None?
+	}
+	Failure.Of(x)?
+}
+
+func lambdas() StoreError {
+	var get func(int) (int, StoreError) = id => { return find(id)?.ID, nil }
+	run := () StoreError => { check(1)?; StoreError.Closed? }
+	fmt.Println(get(1)?)
+	run()?
+	return nil
+}
+
+func plain(id int) error {
+	check(id)?
+	n := lambdas() is StoreError.Closed
+	return if n { errors.New("closed") } else { nil }
+}

@@ -34,6 +34,8 @@ In VS Code, open this directory with [the extension](../docs/install.md#2-vs-cod
   whose result is that enum, and a `match` that gives a status of HTTP to each one.
 - [sentinel](errors/sentinel/main.gty): `errors.Is` and `errors.As` still find the error, and
   so does a match on it. A `?` after a variant of the enum returns it if something is not in a map.
+- [typed](errors/typed/main.gty): functions that say in their signature which errors they have, those of
+  an enum, so a `match` on one needs no `_`.
 - [cleanup](errors/cleanup/main.gty): files, and deferred calls.
 - [chaining](errors/chaining/main.gty): several calls that can fail in an expression.
 - [goroutines](errors/goroutines/main.gty): in the body of a `go for`, for one of its elements.
@@ -224,4 +226,4 @@ These are packages with tests, for `goty test ./assert/...`:
 - [ledger](programs/ledger/main.gty): the movements of some accounts, from JSON.
 - [language](programs/language/main.gty): an interpreter, with its
   [lexer](programs/language/lex.gty), its [parser](programs/language/parse.gty) and its
-  [evaluator](programs/language/eval.gty).
+  [evaluator](programs/language/eval.gty). The functions of each one return an enum with its errors.

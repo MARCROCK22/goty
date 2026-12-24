@@ -216,11 +216,11 @@ func (l *lowerer) declareOrReturn(s *ast.AssignStmt) bool {
 	switch {
 	case left == nil || l.optionalOf(x) != nil:
 		return false
-	case value != nil && isError(last):
+	case value != nil && isFailure(last):
 		if l.fn.failure != "" {
 			return false // the function does not return the error: see panics
 		}
-		other = l.errorName()
+		other = l.errorNameFor(last)
 	case value != nil:
 		if last != types.Typ[types.Bool] || l.chainOf(x) != nil {
 			return false
@@ -250,7 +250,7 @@ func (l *lowerer) declareOrReturn(s *ast.AssignStmt) bool {
 		l.copy(id.End(), s.Rhs[0].Pos())
 		l.add(c)
 		missing = "!" + other
-		if value != nil && isError(last) {
+		if value != nil && isFailure(last) {
 			missing = other + " != " + l.builtin("nil", e.OpPos)
 		}
 	}

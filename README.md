@@ -294,6 +294,18 @@ goty's own syntax, so far:
 	}
   ```
 
+  A function can say that those are all its errors. A `?` there is for them, and for any other with a
+  function that says which one it is:
+
+  ```go
+	func (e Env) Int(name string) (int, EnvError) {
+		text := e.Text(name)? // its error is an EnvError
+		return strconv.Atoi(text)? err => EnvError.Bad(name, err), nil
+	}
+
+	port := env.Int("PORT") ?? 8080
+  ```
+
 - Enums without data can be **flags**, and have **names in JSON**:
 
   ```go

@@ -111,12 +111,8 @@ func (check *Checker) coalesceExpr(x *operand, e *ast.CoalesceExpr) {
 			return // the error is that of its branches
 		}
 		if typ == nil {
-			advice := ""
-			if check.canReturn() {
-				advice = check.adviceFor(&y)
-			}
 			err := check.newError(MismatchedTypes)
-			err.addf(e, "the sides of ?? have different types: %s and %s%s", x.typ(), check.kindOfBranch(&y), advice)
+			err.addf(e, "the sides of ?? have different types: %s and %s%s", x.typ(), check.kindOfBranch(&y), check.adviceFor(check.errorResult(), &y))
 			err.report()
 			check.skipOpenExpr(&y)
 			x.invalidate()
@@ -152,11 +148,11 @@ func (check *Checker) fallible(x *operand) bool {
 }
 
 // Fallible returns the types of the two results of a call that says with the last one, an
-// error or a bool, whether the first one is there, if t is the type of both. Otherwise it
-// returns nil.
+// error, an enum of errors or a bool, whether the first one is there, if t is the type of both.
+// Otherwise it returns nil.
 func Fallible(t Type) (value, last Type) {
 	if t, ok := t.(*Tuple); ok && t.Len() == 2 {
-		if last := t.vars[1].typ; isError(last) || isBoolean(last) {
+		if last := t.vars[1].typ; endsInError(last) || isBoolean(last) {
 			return t.vars[0].typ, last
 		}
 	}
@@ -231,7 +227,7 @@ func (check *Checker) canBeMissing(x *operand, e ast.Expr, inMap bool, op string
 		check.nilOpenExpr(x)
 	case inMap, check.chains[left], hasNil(x.typ()):
 		return true
-	case try != nil && !check.givesEnum(try.X): // the right of ?? is not for an enum of errors
+	case try != nil:
 		check.errorf(x, InvalidCall, "the left of %s is never missing: %s (the ? returns the error: without it, there is the right of ?? for an error)", op, x)
 	case allBasic(x.typ(), IsConstType):
 		check.errorf(x, InvalidCall, "the left of %s is never missing: %s (for a zero value, there is cmp.Or)", op, x)
@@ -239,15 +235,6 @@ func (check *Checker) canBeMissing(x *operand, e ast.Expr, inMap bool, op string
 		check.errorf(x, InvalidCall, "the left of %s is never missing: %s", op, x)
 	}
 	return false
-}
-
-// givesEnum reports whether the last value of e, which was type-checked, is of an enum of errors.
-func (check *Checker) givesEnum(e ast.Expr) bool {
-	t := check.Types[e].Type
-	if results, ok := t.(*Tuple); ok && results.Len() > 0 {
-		t = results.vars[results.Len()-1].typ
-	}
-	return IsErrorEnum(t)
 }
 
 // coalesceType returns the type of x ?? y, or nil if there is none.

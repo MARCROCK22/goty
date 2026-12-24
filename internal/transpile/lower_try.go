@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"bytes"
 	"go/token"
 	"slices"
 	"strconv"
@@ -52,8 +53,11 @@ func (l *lowerer) tryResults(e *ast.TryExpr) (results []types.Type, ok bool) {
 // returns it.
 func endsInError(results []types.Type) bool {
 	n := len(results) - 1
-	return n >= 0 && (isError(results[n]) || types.IsErrorEnum(results[n]))
+	return n >= 0 && isFailure(results[n])
 }
+
+// isFailure reports whether a result of type t is for an error: it is one, or an enum of them.
+func isFailure(t types.Type) bool { return isError(t) || types.IsErrorEnum(t) }
 
 func isError(t types.Type) bool {
 	return types.Identical(t, types.Universe.Lookup("error").Type())
@@ -168,7 +172,7 @@ func (l *lowerer) tryStmt(e *ast.TryExpr) {
 		return
 	}
 	c = l.inHeader(x, c)
-	err := l.errorNameInIf(e)
+	err := l.errorNameInIf(l.enumErrorOf(e))
 	l.gen("if "+strings.Repeat("_, ", len(results))+err+" := ", e.Pos())
 	l.add(c)
 	l.gen("; "+err+" != "+l.builtin("nil", e.Question)+" { ", e.X.End())
@@ -354,13 +358,15 @@ type enumErr struct {
 	name string
 }
 
-// errorNameOf returns the name for the variable with the error of the call of e. One with the type
-// of an enum of errors cannot be the same as that of the others: in a second declaration of it in
-// the same block, Go assigns to it, and it takes no other error. The name that people write is for
-// the first one.
-func (l *lowerer) errorNameOf(e *ast.TryExpr) string {
-	typ := l.enumErrorOf(e)
-	if typ == nil || l.mode == Editor {
+// errorNameOf returns the name for the variable with the error of the call of e.
+func (l *lowerer) errorNameOf(e *ast.TryExpr) string { return l.errorNameFor(l.enumErrorOf(e)) }
+
+// errorNameFor returns the name for a variable with an error whose type is typ, or error if it is
+// nil. One with the type of an enum of errors cannot be the same as that of the others: in a second
+// declaration of it in the same block, Go assigns to it, and it takes no other error. The name that
+// people write is for the first one.
+func (l *lowerer) errorNameFor(typ types.Type) string {
+	if typ == nil || isError(typ) || l.mode == Editor {
 		return l.errorName()
 	}
 	for _, known := range l.enumErrs {
@@ -377,9 +383,10 @@ func (l *lowerer) errorNameOf(e *ast.TryExpr) string {
 	return name
 }
 
-// errorNameInIf returns the name for the variable with the error of the call of e that only an if
-// statement has. That of the others is good for it with any type, as it is another variable.
-func (l *lowerer) errorNameInIf(e *ast.TryExpr) string {
+// errorNameInIf returns the name for a variable with an error whose type is typ, or error if it is
+// nil, that only an if statement has. That of the others is good for it with any type, as it is
+// another variable.
+func (l *lowerer) errorNameInIf(typ types.Type) string {
 	switch {
 	case l.mode == Editor:
 	case l.errName != "":
@@ -389,7 +396,7 @@ func (l *lowerer) errorNameInIf(e *ast.TryExpr) string {
 	case !l.errTaken:
 		return "err"
 	}
-	return l.errorNameOf(e)
+	return l.errorNameFor(typ)
 }
 
 // enumErrorOf returns the type of the variable that has the error of the call of e, if it is an
@@ -510,7 +517,7 @@ func (l *lowerer) isWrapper(e *ast.TryExpr) bool {
 // something in it reads the variable.
 func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) {
 	if l.mode == Editor {
-		c := l.expr(e.Context)
+		c := l.instantiated(e.Context, l.expr(e.Context))
 		switch e.Context.(type) {
 		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.CallExpr:
 			// Without parentheses, which a generic function cannot have for its type arguments.
@@ -519,7 +526,7 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 		}
 		l.gen(head, e.Context.Pos())
 		l.add(c)
-		if l.enumErrorOf(e) != nil {
+		if l.enumErrorOf(e) != nil && l.infersFromError(e.Context) {
 			err = l.builtin("error", e.Context.End()) + "(" + err + ")"
 		}
 		l.gen("("+err+")"+end, e.Context.End())
@@ -538,14 +545,97 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 			c = slices.Concat(gen("(", l.offset(v.Pos())), c, gen(")", l.offset(v.End())))
 		}
 		arg := err
-		if isEnum && l.isGeneric(v) {
+		if isEnum && l.infersFromError(v) {
 			arg = l.builtin("error", v.Pos()) + "(" + err + ")" // the type that it has the argument for
 		}
 		l.gen(head, v.Pos())
-		l.add(c)
+		l.add(l.instantiated(v, c))
 		l.gen("("+arg+")"+end, v.End())
 	}})
 	return reads
+}
+
+// infersFromError reports whether v, a function that is called with an error, is a generic one whose
+// parameter is not an error, so its type arguments can depend on the type of what it gets.
+func (l *lowerer) infersFromError(v ast.Expr) bool {
+	sig, _ := l.genericFunc(v)
+	return sig != nil && sig.Params().Len() == 1 && !isError(sig.Params().At(0).Type())
+}
+
+// genericFunc returns the type of the generic function that v is, with some type arguments or without
+// them, and all those that it has there. If v is another function, sig is nil.
+func (l *lowerer) genericFunc(v ast.Expr) (sig *types.Signature, args []types.Type) {
+	id, _ := withoutIndex(v).(*ast.Ident)
+	if sel, ok := withoutIndex(v).(*ast.SelectorExpr); ok {
+		id = sel.Sel
+	}
+	if id == nil {
+		return nil, nil
+	}
+	f, _ := l.types.Info.Uses[id].(*types.Func)
+	if f == nil || l.types.Info.Instances[id].Type == nil {
+		return nil, nil
+	}
+	return f.Origin().Signature(), slices.Collect(l.types.Info.Instances[id].TypeArgs.Types())
+}
+
+// instantiated returns c, the code for v, a function that is called with an error, with the type
+// arguments that v does not have if it is a generic one and Go cannot infer them from the error: here
+// they come from what the function around returns.
+func (l *lowerer) instantiated(v ast.Expr, c code) code {
+	given, last, bracket := 0, token.NoPos, token.NoPos
+	switch x := ast.Unparen(v).(type) {
+	case *ast.IndexExpr:
+		given, last, bracket = 1, x.Index.End(), x.Rbrack
+	case *ast.IndexListExpr:
+		given, last, bracket = len(x.Indices), x.Indices[len(x.Indices)-1].End(), x.Rbrack
+	}
+	sig, all := l.genericFunc(v)
+	needed := given
+	for needed < len(all) && !types.InfersFromError(sig, all[:needed]) {
+		needed++
+	}
+	if needed == given {
+		return c
+	}
+	var texts []string
+	for _, t := range all[given:needed] {
+		text, err := l.typeText(t, v.Pos(), "cannot name a type argument of the function after ?", "declare a type alias for it, or rename what hides it")
+		if err != nil {
+			l.problem(err)
+			return c
+		}
+		if text == "" {
+			return c
+		}
+		texts = append(texts, text)
+	}
+	start := "["
+	if given > 0 { // before the ]: as in Go, there are no parentheses around it
+		c = c.before(l.offset(bracket))
+		start = ", "
+		if hasComma(l.Src[l.offset(last):l.offset(bracket)]) {
+			start = " "
+		}
+	}
+	return slices.Concat(c, gen(start+strings.Join(texts, ", ")+"]", l.offset(v.End())))
+}
+
+// hasComma reports whether there is a comma in src, which has nothing else but comments.
+func hasComma(src []byte) bool {
+	for len(src) > 0 {
+		switch {
+		case src[0] == ',':
+			return true
+		case bytes.HasPrefix(src, []byte("//")):
+			_, src, _ = bytes.Cut(src, []byte("\n"))
+		case bytes.HasPrefix(src, []byte("/*")):
+			_, src, _ = bytes.Cut(src[2:], []byte("*/"))
+		default:
+			src = src[1:]
+		}
+	}
+	return false
 }
 
 // inlineWrapper writes the statements that return the value of x, a lambda that is the
@@ -587,11 +677,39 @@ func (l *lowerer) inlineWrapper(x *ast.LambdaExpr, value ast.Expr, head, end, er
 }
 
 // canInline reports whether x, a lambda that is the context of a "?", can be the statements that
-// return its value: it has no block, and its types are error.
+// return its value: it has no block, it takes an error, and gives one of the type that the function
+// around returns.
 func (l *lowerer) canInline(x *ast.LambdaExpr) bool {
 	sig, _ := l.types.Info.TypeOf(x).(*types.Signature)
 	return x.X != nil && l.mode != reference && sig != nil && sig.Params().Len() == 1 && sig.Results().Len() == 1 &&
-		isError(sig.Params().At(0).Type()) && isError(sig.Results().At(0).Type())
+		isError(sig.Params().At(0).Type()) && types.Identical(sig.Results().At(0).Type(), l.errorResult())
+}
+
+// errorResult returns the type of the error that the function around the code returns: that of its
+// last result, which is error or an enum of errors. If it is neither, which the type checker has
+// reported, it is error.
+func (l *lowerer) errorResult() types.Type {
+	if list := l.resultTypes(); endsInError(list) {
+		return list[len(list)-1]
+	}
+	return types.Universe.Lookup("error").Type()
+}
+
+// errorResultText returns the code for errorResult at pos, for a function literal there.
+func (l *lowerer) errorResultText(pos token.Pos) string {
+	t := l.errorResult()
+	if isError(t) {
+		return l.builtin("error", pos)
+	}
+	text, err := l.typeText(t, pos, "cannot use ? here: cannot name the type of a result of the function", "declare it with another name")
+	if err != nil {
+		l.problem(err)
+	}
+	if text == "" {
+		l.failed()
+		return "any"
+	}
+	return text
 }
 
 // takesEnum reports whether e, a function after a "?", does the same with a variable whose type is
@@ -775,13 +893,13 @@ func errorFormat(e ast.Expr) (format string, ok bool) {
 }
 
 // zeros returns the code for the zero values of the results of the function
-// around e, without the last one, an error, and with a comma after each one. If
-// the last one is not an error, which the type checker has reported, ok is
-// false.
+// around e, without the last one, an error or an enum of them, and with a comma
+// after each one. If the last one is something else, which the type checker has
+// reported, ok is false.
 func (l *lowerer) zeros(e *ast.TryExpr) (text string, ok bool) {
 	results := l.resultTypes()
 	n := len(results) - 1
-	if n < 0 || !isError(results[n]) {
+	if !endsInError(results) {
 		l.fail(e)
 		return "", false
 	}

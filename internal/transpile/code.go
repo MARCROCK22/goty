@@ -43,6 +43,20 @@ func gen(text string, at int) code {
 	return code{{kind: generated, start: at, end: at, text: text}}
 }
 
+// before returns the code of c that comes from what is before the offset at in the source.
+func (c code) before(at int) code {
+	for i, p := range c {
+		if p.start >= at {
+			return c[:i]
+		}
+		if p.end > at && p.kind != generated {
+			p.end = at
+			return append(slices.Clone(c[:i]), p)
+		}
+	}
+	return c
+}
+
 // ending returns the code for text that goes on with the name that ends at the offset at.
 func ending(text string, at int) code {
 	return code{{kind: generated, start: at, end: at, text: text, goesOn: true}}

@@ -43,14 +43,14 @@ type openExpr struct {
 	typ     Type       // the type the values decide, or nil; the final one when done
 	done    bool       // the expression has its final type
 
-	canReturn bool // the function around can return an error
+	result Type // the errorResult of the function around
 }
 
 // addOpenExpr makes x the value of the expression of info. If that has no type
 // yet, x gets an invalid type, which other parts of the checker do not complain
 // of.
 func (check *Checker) addOpenExpr(x *operand, info *openExpr) {
-	info.canReturn = check.canReturn()
+	info.result = check.errorResult()
 	x.expr = info.expr
 	x.mode_ = value
 	x.val = nil
@@ -415,11 +415,7 @@ func (check *Checker) mismatchedBranches(info *openExpr) {
 		what = "the arms of the match expression"
 	}
 	err := check.newError(MismatchedTypes)
-	advice := ""
-	if info.canReturn {
-		advice = check.adviceFor(first, other)
-	}
-	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), advice)
+	err.addf(info.expr, "%s have different types: %s and %s%s", what, check.kindOfBranch(first), check.kindOfBranch(other), check.adviceFor(info.result, first, other))
 	err.report()
 	for _, v := range values {
 		if inner := check.openExprOf(v.expr); inner != nil {
@@ -459,7 +455,12 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		}
 		check.canReturnError(atPos(e.Question), "?")
 	}
+	result := check.errorResult()
 	if x.isValid() {
+		what, given := "", []Type(nil)
+		if e.Context == nil && result != nil && !isError(result) && !check.isErrorVariant(e.X) {
+			what, given = check.sprintf("%s", x), check.givenErrors(x, e.X)
+		}
 		switch calls := ast.Unparen(e.X).(type) {
 		case *ast.GoExpr:
 			check.tryAll(x, calls)
@@ -472,18 +473,25 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) {
 		default:
 			check.tryError(x, e)
 		}
+		if x.isValid() {
+			check.inEnum(e, what, given, result)
+		}
 	}
 
 	if e.Context != nil {
-		check.tryContext(e.Context)
+		check.tryContext(e.Context, result)
 	}
 }
 
 // tryContext type-checks the context of a "?": a string to put before the error, or
 // a function that takes the error and returns the one that the function around
-// returns. A lambda that does not say its types takes them from there.
-func (check *Checker) tryContext(e ast.Expr) {
-	wrapper := NewSignatureType(nil, nil, nil, NewTuple(NewParam(nopos, nil, "", universeError)), NewTuple(NewParam(nopos, nil, "", universeError)), false)
+// returns, which has type result: error, or an enum of errors. A lambda that does not say its types
+// takes them from there. If result is nil, that function returns no error, and an error says so.
+func (check *Checker) tryContext(e ast.Expr, result Type) {
+	if result == nil {
+		result = universeError
+	}
+	wrapper := NewSignatureType(nil, nil, nil, NewTuple(NewParam(nopos, nil, "", universeError)), NewTuple(NewParam(nopos, nil, "", result)), false)
 	var y operand
 	check.expr(newTarget(wrapper, "the context of ?"), &y, e) // for the type arguments of a generic function
 	// Branches with that type take it, without the names of their parameters, as if
@@ -502,7 +510,7 @@ func (check *Checker) tryContext(e ast.Expr) {
 	u, _ := commonUnder(y.typ(), nil)
 	sig, _ := u.(*Signature)
 	if sig == nil {
-		check.assignment(&y, Typ[String], "the context of ?")
+		check.textContext(&y, result)
 		return
 	}
 	if sig.params.Len() == 1 && sig.variadic && sig.results.Len() == 1 {
@@ -518,9 +526,13 @@ func (check *Checker) tryContext(e ast.Expr) {
 		check.errorf(&y, IncompatibleAssign, "cannot use %s as the context of ?: an error cannot be assigned to its parameter, of type %s", &y, sig.params.vars[0].typ)
 		return
 	}
-	result := operand{mode_: value, typ_: sig.results.vars[0].typ}
-	if ok, _ := result.assignableTo(check, universeError, nil); !ok {
-		check.errorf(&y, IncompatibleAssign, "cannot use %s as the context of ?: its result, of type %s, is not an error", &y, sig.results.vars[0].typ)
+	given := operand{mode_: value, typ_: sig.results.vars[0].typ}
+	if ok, _ := given.assignableTo(check, result, nil); !ok {
+		want := "an error"
+		if !isError(result) {
+			want = check.sprintf("of type %s, as the last one of the function", result)
+		}
+		check.errorf(&y, IncompatibleAssign, "cannot use %s as the context of ?: its result, of type %s, is not %s", &y, sig.results.vars[0].typ, want)
 		return
 	}
 	if info := check.openExprOf(e); info != nil && info.hasBranches() {
@@ -529,6 +541,48 @@ func (check *Checker) tryContext(e ast.Expr) {
 	if c, ok := ast.Unparen(e).(*ast.CoalesceExpr); ok && isNilExpr(c.Y) {
 		check.error(c.Y, InvalidCall, "the function after ? cannot be nil: it is called when there is an error")
 	}
+}
+
+// textContext checks y, the context of a "?" that is not a function: it is a string to put before the
+// error, if the function around returns any error, and not only those of an enum, result.
+func (check *Checker) textContext(y *operand, result Type) {
+	values := []*operand{y}
+	info := check.openExprOf(y.expr)
+	if info != nil && info.hasBranches() {
+		values = info.leaves(check, nil)
+	}
+	problems := check.errors
+	defer func() {
+		if check.errors == problems {
+			return
+		}
+		// Nothing says that the types of the branches are not the same, or not known, too.
+		for _, v := range values {
+			check.skipOpenExpr(v)
+		}
+		if info != nil {
+			info.markDone(check)
+		}
+	}()
+	for _, v := range values {
+		what := check.sprintf("%s", v)
+		if !isValid(v.typ()) { // a variant of a generic enum
+			what = ExprString(v.expr)
+		}
+		switch isText := check.canAssign(v, Typ[String]); {
+		case !isText && !v.isNil() && check.canAssign(v, result):
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function (to return it, write _ => %s)", what, v.expr)
+			return
+		case isError(result):
+		case isText:
+			check.errorf(v, IncompatibleAssign, "cannot use a string as the context of ?: it makes another error, and the function returns a value of type %s (to say which one, write a function: err => ...)", result)
+			return
+		case !isSignature(CommonUnder(v.typ())):
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function that gives a value of type %s for the error, as in err => ...", what, result)
+			return
+		}
+	}
+	check.assignment(y, Typ[String], "the context of ?")
 }
 
 // isSignature reports whether t is a function type.
@@ -601,7 +655,9 @@ func (check *Checker) canReturnError(at positioner, what string) {
 		if !r.quiet {
 			check.errorf(at, InvalidCall, "cannot use %s in a lambda that nothing gives a type: assign it to a variable declared with one", what)
 		}
-	} else if !returnsError(check.sig) {
+	} else if t := check.errorResult(); t == nil && r != nil && what == "?" && r.mayFail() {
+		check.errorf(at, InvalidCall, "cannot use ? in a lambda the type of whose last result, %s, is not known: write those of its results before the =>", r.want[len(r.want)-1].typ)
+	} else if t == nil || !isError(t) && what != "?" {
 		check.errorf(at, InvalidCall, "cannot use %s in a function whose last result is not error", what)
 	}
 }
@@ -630,12 +686,21 @@ func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	check.exclude(x, 1<<novalue|1<<builtin|1<<typexpr)
 	check.singleValue(x)
 	check.settle(x)
+	result := check.errorResult()
+	if result == nil || e.Context != nil {
+		result = universeError
+	}
 	switch {
 	case !x.isValid():
-	case !isValid(x.typ()):
+	case !isValid(x.typ()) && (isError(result) || check.openExprOf(x.expr) == nil):
 		x.invalidate() // an error was reported, or will be
+	case !isValid(x.typ()) && !check.isErrorVariant(e.X): // branches with a variant of a generic enum
+		check.assignment(x, result, "?")
+		if x.isValid() {
+			x.mode_ = novalue
+		}
 	case check.isErrorVariant(e.X):
-		check.assignment(x, universeError, "?") // for the type arguments of a generic enum
+		check.assignment(x, result, "?") // also for the type arguments of a generic enum
 		if x.isValid() {
 			x.mode_ = novalue
 			check.raise(e)
@@ -643,7 +708,7 @@ func (check *Checker) tryError(x *operand, e *ast.TryExpr) {
 	case isError(x.typ()), IsErrorEnum(x.typ()):
 		x.mode_ = novalue
 	default:
-		if c, ok := CommonUnder(x.typ()).(*Chan); ok && isError(c.elem) {
+		if c, ok := CommonUnder(x.typ()).(*Chan); ok && endsInError(c.elem) {
 			check.errorf(x, InvalidCall, "cannot use ? on %s: for the error that comes from it, write (<-%s)?", x, x.expr)
 		} else {
 			check.errorf(x, InvalidCall, "cannot use ? on %s: it is not a call, and its type is not error", x)

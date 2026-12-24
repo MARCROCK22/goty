@@ -791,6 +791,16 @@ that they take is an error until now, so no code changes its meaning.
     also with `go (...)?`. A call of `panic` can be on the right of a `??` or a `??=` and in a branch of an `if`, as it
     could in an arm of a `match`: `handlers[name] ?? panic($"no handler {name:q}")`.
 
+## After v0.11.0
+
+56. [x] **The left of a `??` can be a call that returns an enum of errors**: `port := env.Int("PORT") ?? 8080`, as with
+    one that returns an `error`.
+57. [x] **A `?` in a function whose last result is an enum of errors**, `func (e Env) Int(name string) (int, EnvError)`.
+    It is for the errors of that enum: those of a call, a variable or a variant, and all of those of a `go (...)?`. For
+    any other, a function after the `?` says which one it is, `strconv.Atoi(text)? err => EnvError.Bad(name, err)`,
+    and a context that is a string is an error, since it makes a `fmt.Errorf`. An `errdefer`, and a `use` whose
+    `Close` returns an error, still need a function whose last result is `error`.
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1589,3 +1599,11 @@ that they take is an error until now, so no code changes its meaning.
   and comments: those in the parentheses of what the translation writes as statements were lost, also before this.
 - 2026-12-24: the user chose to publish v0.11.0, with milestones 54 and 55. The Go code of the examples of v0.10.0 is the
   same with both versions.
+- 2026-12-24: an enum of errors as the last result of the function with the `?`, and at the left of a `??`, which the user
+  chose after seeing examples of both. Only the errors of that enum go as they are, since Go would not take others: what
+  makes one of them is a function, whose type is `func(error) EnvError`, and there is no conversion that one does not see. In the
+  type checker, what the function around returns is now a type, `errorResult`, and not a yes or no; and in the translation,
+  the variables of the errors of a `go (...)?`, and the function literals of a block with a value or a `use`, have
+  that type. The body of a `go for` still gives an `error`, since each element can have others. In the editor, "Convert error check
+  to ?" takes them too, if the expression that uses the error does the same in a lambda, where it is an `error`: it can only
+  pass it on, and every type in it has to be the same in that lambda. In the examples, the three parts of the small language say which errors they have.

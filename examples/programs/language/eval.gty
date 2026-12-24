@@ -42,7 +42,7 @@ func (e *Env) find(name string) (Value, EvalError) {
 	return nil, EvalError.NoVariable(name)
 }
 
-func (e Expr) Eval(env *Env) (Value, error) {
+func (e Expr) Eval(env *Env) (Value, EvalError) {
 	return match e {
 		Expr.Number(v float64)            => Value.Number(v),
 		Expr.Text(v string)               => Value.Text(v),
@@ -65,7 +65,7 @@ func (e Expr) Eval(env *Env) (Value, error) {
 	}, nil
 }
 
-func apply(op string, x, y Value) (Value, error) {
+func apply(op string, x, y Value) (Value, EvalError) {
 	return match (x, y) {
 		(a, b Value) if op == "==" => Value.Bool(a == b),
 		(Value.Number(a float64), Value.Number(b float64)) => match op {

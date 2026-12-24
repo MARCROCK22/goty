@@ -56,8 +56,8 @@ func (f *Source) LacksTypes(generic map[string]bool) bool {
 }
 
 // afterTry returns the lambda that is all that follows the ? of n, if n is a TryExpr with
-// one, or nil. Its types are always those of func(error) error, so they stay as they are:
-// written, they would say nothing. One in a branch of an if or a match can have another
+// one, or nil. Its types are always an error and what the function around returns, so they stay as
+// they are: written, they would say nothing. One in a branch of an if or a match can have another
 // type, that of the other branch, as any other lambda.
 func afterTry(n ast.Node) *ast.LambdaExpr {
 	if t, ok := n.(*ast.TryExpr); ok && t.Context != nil {

@@ -127,3 +127,108 @@ func bad(m map[string]int, p *Wrong) (int, error) {
 	s.wait("lib.gty")
 	s.stop(served)
 }
+
+// TestGoplsEnumResult checks what an editor gets for functions whose last result is an enum of errors.
+func TestGoplsEnumResult(t *testing.T) {
+	s, served := startGotySession(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"store/store.gty": `package store
+
+// Error is what goes wrong in the store.
+enum Error error {
+	Closed         = "the store is closed"
+	Bad(err error) = $"bad number: {err:w}"
+}
+
+// Count returns how many there are.
+func Count(kind string) (int, Error) {
+	if kind == "" {
+		Error.Closed?
+	}
+	return len(kind), nil
+}
+
+// Check tells whether n is right.
+func Check(n int) Error { return nil }
+`,
+		"lib.gty": `package m
+
+import (
+	"strconv"
+
+	"example.com/m/store"
+)
+
+// Total counts two kinds.
+func Total(a, b, text string) (int, store.Error) {
+	first := store.Count(a)?
+	second := store.Count(b) ?? 0
+	third := store.Count(b) ?? store.Error.Closed?
+	limit := strconv.Atoi(text)? err => store.Error.Bad(err)
+	store.Check(limit)?
+	return first + second + third, nil
+}
+`,
+		"bad/bad.gty": `package bad
+
+import (
+	"strconv"
+
+	"example.com/m/store"
+)
+
+func bad(text string) (int, store.Error) {
+	n := strconv.Atoi(text)?
+	store.Check(n)? "checking"
+	return n, nil
+}
+`,
+	})
+	s.wait("bad/bad.gty",
+		`bad/bad.gty:10:strconv.Atoi(text): cannot use ? on strconv.Atoi(text) (value of type (int, error)): the function returns a value of type store.Error, and not any error (to say which one, write a function after the ?: err => ...)`,
+		`bad/bad.gty:11:"checking": cannot use a string as the context of ?: it makes another error, and the function returns a value of type store.Error (to say which one, write a function: err => ...)`)
+
+	s.open("lib.gty")
+	s.wait("lib.gty")
+	for mark, want := range map[string]string{
+		"fir|st := ":      "var first int",
+		"sec|ond := ":     "var second int",
+		"thi|rd := ":      "var third int",
+		"lim|it := ":      "var limit int",
+		"text)? er|r =>":  "var err error",
+		"store.Che|ck(":   "func store.Check(n int) store.Error",
+		"store.Error.Ba|": "Bad",
+	} {
+		if h := s.hover("lib.gty", mark); !strings.Contains(h, want) {
+			t.Errorf("hover at %s: %q, want %q", mark, h, want)
+		}
+	}
+	for mark, want := range map[string]string{
+		"Count(b) |?? 0":     "```goty\n?? int\n```\n\nThe value on the left, or the one on the right if the call returns an error, which is lost (a `?` returns it).",
+		"Count(b) |?? store": "```goty\n?? int\n```\n\nThe value on the left. If the call returns an error, which is lost, the function returns the error on the right.",
+	} {
+		if h := s.hover("lib.gty", mark); h != want {
+			t.Errorf("hover at %s:\n%q, want\n%q", mark, h, want)
+		}
+	}
+	if got, want := s.rename("lib.gty", "fir|st := ", "n"), []string{"lib.gty:11:first=n", "lib.gty:16:first=n"}; !slices.Equal(got, want) {
+		t.Errorf("rename of first: %q, want %q", got, want)
+	}
+
+	// The code while somebody writes it.
+	const after = "\treturn first + "
+	for _, c := range []struct{ code, want string }{
+		{"store.Error.|?", "Closed"},
+		{"_ = store.Count(te|)?", "text"},
+		{"_ = store.Count(a) ?? fi|", "first"},
+	} {
+		line, rest, _ := strings.Cut(c.code, "|")
+		s.edit("lib.gty", after, "\t"+line+rest+"\n"+after)
+		if items := s.complete("lib.gty", "\t"+line+"|"+rest+"\n"+after); !slices.Contains(items, c.want) {
+			t.Errorf("completion in %s: %q", c.code, items)
+		}
+		s.edit("lib.gty", "\t"+line+rest+"\n"+after, after)
+	}
+	s.wait("lib.gty")
+	s.stop(served)
+}

@@ -269,6 +269,21 @@ func (r *lambdaResults) knows(i int) bool {
 	return r.counted && i < len(r.want) && !isParameterized(r.tparams, r.want[i].typ)
 }
 
+// mayFail reports whether the last result, whose type is not known, can be an error or one of an enum
+// of errors: its type is such an enum, or a type parameter for errors of any type.
+func (r *lambdaResults) mayFail() bool {
+	n := len(r.want)
+	if !r.counted || n == 0 || r.knows(n-1) {
+		return false
+	}
+	t := r.want[n-1].typ
+	if isTypeParam(t) {
+		constraint := t.Underlying().(*Interface)
+		return Implements(constraint, universeError.Underlying().(*Interface)) && !constraint.typeSet().hasTerms()
+	}
+	return IsErrorEnum(t)
+}
+
 // inferResults checks the body of a lambda, whose type but for the results is
 // sig, and gives sig the results: those of want if it knows them, and otherwise
 // the ones of the values that the lambda returns. It reports whether it can. If

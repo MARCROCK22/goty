@@ -18,7 +18,7 @@ enum SyntaxError error {
 
 type parser struct{ tokens []Token }
 
-func parse(tokens []Token) (Expr, error) {
+func parse(tokens []Token) (Expr, SyntaxError) {
 	p := &parser{tokens}
 	e := p.expr()?
 	p.expect(Token.End)?
@@ -37,14 +37,14 @@ func (p *parser) expect(want Token) SyntaxError {
 	return if got := p.next(); got == want { nil } else { SyntaxError.Expected($"{want}", got) }
 }
 
-func (p *parser) name() (string, error) {
+func (p *parser) name() (string, SyntaxError) {
 	return match p.next() {
 		Token.Name(name string) => name,
 		(t Token)               => SyntaxError.Expected("a name", t)?,
 	}, nil
 }
 
-func (p *parser) expr() (Expr, error) {
+func (p *parser) expr() (Expr, SyntaxError) {
 	return match p.tokens[0] {
 		Token.Name("let") => {
 			p.next()
@@ -82,7 +82,7 @@ func precedence(t Token) int {
 }
 
 // binary parses operations whose operators have at least a precedence.
-func (p *parser) binary(least int) (Expr, error) {
+func (p *parser) binary(least int) (Expr, SyntaxError) {
 	x := p.call()?
 	for {
 		level := precedence(p.tokens[0])
@@ -95,7 +95,7 @@ func (p *parser) binary(least int) (Expr, error) {
 }
 
 // call parses a function with its arguments: f x y is (f x) y.
-func (p *parser) call() (Expr, error) {
+func (p *parser) call() (Expr, SyntaxError) {
 	f := p.operand()?
 	for {
 		match p.tokens[0] {
@@ -107,7 +107,7 @@ func (p *parser) call() (Expr, error) {
 	}
 }
 
-func (p *parser) operand() (Expr, error) {
+func (p *parser) operand() (Expr, SyntaxError) {
 	return match p.next() {
 		Token.Number(v float64) => Expr.Number(v),
 		Token.Text(v string)    => Expr.Text(v),

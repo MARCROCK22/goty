@@ -34,7 +34,7 @@ import (
 //		port = 8080
 //	}
 //
-// If the left is a call that returns an error, or a bool, too:
+// If the left is a call that returns an error, one of an enum of errors, or a bool, too:
 //
 //	n := strconv.Atoi(text) ?? 0
 //
@@ -564,20 +564,20 @@ func (l *lowerer) right(from token.Pos, e ast.Expr, to sink) {
 }
 
 // fallible writes the beginning of the if statement for e, x ?? y, up to its brace, where
-// x is a call that returns a value and last, an error or a bool that says whether it is
-// there: see types.Fallible. If points is not empty, they are the "?." of x. It returns
+// x is a call that returns a value and last, an error, an enum of them or a bool that says whether
+// it is there: see types.Fallible. If points is not empty, they are the "?." of x. It returns
 // the code for the value in the if statement.
 func (l *lowerer) fallible(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExpr, value, last types.Type) code {
 	// succeeds returns the condition for when the call says that the value is there.
 	succeeds := func(name string) string {
-		if isError(last) {
+		if isFailure(last) {
 			return name + " == " + l.builtin("nil", e.OpPos)
 		}
 		return name
 	}
 	lastName := func() string {
-		if isError(last) {
-			return l.errorName()
+		if isFailure(last) {
+			return l.errorNameInIf(last)
 		}
 		return l.okName()
 	}
@@ -593,17 +593,17 @@ func (l *lowerer) fallible(e *ast.CoalesceExpr, x ast.Expr, points []*ast.TryExp
 		// If a nil skips the call, there is no error, but no value either.
 		ok = l.newName()
 		typ := l.builtin("bool", x.Pos())
-		if !isError(last) {
+		if !isFailure(last) {
 			typ = l.chainType(last, x)
 		}
 		l.gen("var "+name+" "+l.chainType(value, x)+"; var "+ok+" "+typ+"; ", x.Pos())
 		l.chain(x, points, func() {
-			if !isError(last) {
+			if !isFailure(last) {
 				l.setChain(name+", "+ok, x)
 				return
 			}
 			c := l.expr(x)
-			result, err := l.newName(), l.errorName()
+			result, err := l.newName(), l.errorNameInIf(last)
 			l.gen("if "+result+", "+err+" := ", x.Pos())
 			l.add(l.inHeader(x, c))
 			l.gen("; "+succeeds(err)+" { "+name+", "+ok+" = "+result+", "+l.builtin("true", x.End())+" }", x.End())

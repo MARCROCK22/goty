@@ -194,12 +194,12 @@ func (l *lowerer) checkAll(g *goFor, try *ast.TryExpr) {
 	case l.isSequential():
 		l.checkError(try, g.errs)
 	case l.isSince("go1.22"):
-		err := l.errorName()
+		err := l.errorNameInIf(nil)
 		l.gen("if "+err+" := "+l.stdPackage("cmp", at)+".Or("+g.errs+"...); "+err+" != "+l.builtin("nil", at)+" { ", at)
 		l.returnError(try, err)
 		l.gen(" }", try.End())
 	default:
-		err := l.errorName()
+		err := l.errorNameInIf(nil)
 		l.gen("for _, "+err+" := range "+g.errs+" { ", at)
 		l.checkError(try, err)
 		l.gen(" }", try.End())

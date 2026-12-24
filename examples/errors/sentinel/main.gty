@@ -10,7 +10,7 @@ enum StockError error {
 	Limit(limit int) = $"more than {limit}"
 }
 
-func find(stock map[string]int, name string) (int, error) {
+func find(stock map[string]int, name string) (int, StockError) {
 	return stock[name] ?? StockError.NotFound?, nil
 }
 
