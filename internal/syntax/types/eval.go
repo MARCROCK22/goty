@@ -86,6 +86,9 @@ func CheckExpr(fset *token.FileSet, pkg *Package, pos token.Pos, expr ast.Expr, 
 	// initialize checker
 	check := NewChecker(nil, fset, pkg, info)
 	check.scope = scope
+	if scope != Universe && scope != pkg.scope { // goty: the scopes of expr do not stay in those of the package
+		check.scope = &Scope{parent: scope, pos: pos, end: pos, comment: "expression"}
+	}
 	check.exprPos = pos
 	defer check.handleBailout(&err)
 

@@ -270,10 +270,17 @@ func (r *lambdaResults) knows(i int) bool {
 }
 
 // mayFail reports whether the last result, whose type is not known, can be an error or one of an enum
-// of errors.
+// of errors: its type is such an enum, or a type parameter for errors of any type.
 func (r *lambdaResults) mayFail() bool {
 	n := len(r.want)
-	return r.counted && n > 0 && !r.knows(n-1) && Implements(r.want[n-1].typ, universeError.Underlying().(*Interface))
+	if !r.counted || n == 0 || r.knows(n-1) {
+		return false
+	}
+	t := r.want[n-1].typ
+	if isTypeParam(t) {
+		return Implements(universeError, t.Underlying().(*Interface)) && Implements(t, universeError.Underlying().(*Interface))
+	}
+	return IsErrorEnum(t)
 }
 
 // inferResults checks the body of a lambda, whose type but for the results is

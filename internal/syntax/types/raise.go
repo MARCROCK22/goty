@@ -2,6 +2,7 @@ package types
 
 import (
 	"fmt"
+	"go/token"
 
 	"github.com/MARCROCK22/goty/internal/syntax/ast"
 	. "github.com/MARCROCK22/goty/internal/syntax/types/errors"
@@ -200,6 +201,18 @@ func (check *Checker) givenErrors(x *operand, e ast.Expr) (list []Type) {
 		t = results.vars[results.Len()-1].typ
 	}
 	return []Type{t}
+}
+
+// InfersFromError reports whether Go infers the type parameters of sig, a function that takes one
+// value, in a call with an error: from it, and from targs, the first of its type arguments.
+func InfersFromError(sig *Signature, targs []Type) bool {
+	if sig.Params().Len() != 1 {
+		return false
+	}
+	check := NewChecker(&Config{Error: func(error) {}}, token.NewFileSet(), NewPackage("", ""), nil)
+	tparams, params := check.renameTParams(nopos, sig.TypeParams().list(), sig.params)
+	x := &operand{mode_: value, expr: ast.NewIdent("err"), typ_: universeError}
+	return check.infer(x, tparams, targs, params.(*Tuple), []*operand{x}, false, check.newError(CannotInferTypeArgs)) != nil
 }
 
 // inEnum reports an error if one of the types in given, those of the errors that the "?" of e

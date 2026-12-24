@@ -1605,5 +1605,5 @@ that they take is an error until now, so no code changes its meaning.
   type checker, what the function around returns is now a type, `errorResult`, and not a yes or no; and in the translation,
   the variables of the errors of a `go (...)?`, and the function literals of a block with a value or a `use`, have
   that type. The body of a `go for` still gives an `error`, since each element can have others. In the editor, "Convert error check
-  to ?" takes them too, and to know whether an expression that uses the error is good in a lambda, where it is an `error`, it
-  type-checks that lambda. In the examples, the three parts of the small language say which errors they have.
+  to ?" takes them too, if the expression that uses the error does the same in a lambda, where it is an `error`: it can only
+  pass it on, and every type in it has to be the same in that lambda. In the examples, the three parts of the small language say which errors they have.

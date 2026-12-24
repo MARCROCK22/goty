@@ -680,8 +680,9 @@ another expression, the context is a lambda that gives it:
 ``data := os.ReadFile(path)? err => &ConfigError{Path: path, Err: err}``, with `_` as
 the parameter if the expression does not use `err`. The code action is there only when
 the function would do the same: the other results are zero values, the expression does
-not use the other results of the call nor needs that `err` is of an [enum of errors](#enums-of-errors), and nothing
-uses `err` later. Otherwise only the check
+not use the other results of the call, and nothing uses `err` later. If `err` is of an [enum of
+errors](#enums-of-errors), the expression can only pass it on, since in the lambda it is an `error`: a `match` on
+one looks for the errors inside too. Otherwise only the check
 becomes a `?`, as for an error that comes from somewhere else: `data, err := os.ReadFile(path)` stays,
 and `err?` goes after it.
 

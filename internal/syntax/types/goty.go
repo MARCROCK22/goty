@@ -553,21 +553,32 @@ func (check *Checker) textContext(y *operand, result Type) {
 	}
 	problems := check.errors
 	defer func() {
-		if check.errors > problems && info != nil {
-			info.markDone(check) // it says nothing of the types of the branches
+		if check.errors == problems {
+			return
+		}
+		// Nothing says that the types of the branches are not the same, or not known, too.
+		for _, v := range values {
+			check.skipOpenExpr(v)
+		}
+		if info != nil {
+			info.markDone(check)
 		}
 	}()
 	for _, v := range values {
+		what := check.sprintf("%s", v)
+		if !isValid(v.typ()) { // a variant of a generic enum
+			what = ExprString(v.expr)
+		}
 		switch isText := check.canAssign(v, Typ[String]); {
 		case !isText && !v.isNil() && check.canAssign(v, result):
-			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function (to return it, write _ => %s)", v, v.expr)
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function (to return it, write _ => %s)", what, v.expr)
 			return
 		case isError(result):
 		case isText:
 			check.errorf(v, IncompatibleAssign, "cannot use a string as the context of ?: it makes another error, and the function returns a value of type %s (to say which one, write a function: err => ...)", result)
 			return
 		case !isSignature(CommonUnder(v.typ())):
-			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function that gives a value of type %s for the error, as in err => ...", v, result)
+			check.errorf(v, IncompatibleAssign, "cannot use %s as the context of ?: it is not a function that gives a value of type %s for the error, as in err => ...", what, result)
 			return
 		}
 	}

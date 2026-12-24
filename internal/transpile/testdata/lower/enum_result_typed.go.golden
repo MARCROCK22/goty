@@ -431,6 +431,33 @@ func generics(id int) (int, Failure[string]) {
 	return a + b + c.ID + d + e.ID + f, nil
 }
 
+func both[S ~[]T, T any](err error) StoreError { return StoreErrorClosed{} }
+
+// The type arguments that the code says stay as they are.
+func arguments(id int) (int, Failure[string]) {
+	a, err := strconv.Atoi("1")
+	if err != nil {
+		return 0, of[int /* the first */, string](err)
+	}
+	b, err := strconv.Atoi("2")
+	if err != nil {
+		return 0, of[
+			int, // the first
+			string](err)
+	}
+	if _, err := strconv.Atoi("3"); err != nil {
+		return 0, of[int, string](err)
+	}
+	return a + b, nil
+}
+
+func inferred() StoreError {
+	if _, err := strconv.Atoi("1"); err != nil {
+		return both[[]string /* the texts */](err)
+	}
+	return nil
+}
+
 func hidden(error int) (int, StoreError) {
 	var (
 		a          Item

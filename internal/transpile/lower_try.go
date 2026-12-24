@@ -1,6 +1,7 @@
 package transpile
 
 import (
+	"bytes"
 	"go/token"
 	"slices"
 	"strconv"
@@ -554,16 +555,16 @@ func (l *lowerer) wrapError(e *ast.TryExpr, head, end, err string) (reads bool) 
 	return reads
 }
 
-// instantiated returns c, the code for v, a function that is called with an error, with its type
-// arguments if v is a generic one and Go cannot infer them from the error: here they come from what
-// the function around returns.
+// instantiated returns c, the code for v, a function that is called with an error, with the type
+// arguments that v does not have if it is a generic one and Go cannot infer them from the error: here
+// they come from what the function around returns.
 func (l *lowerer) instantiated(v ast.Expr, c code) code {
-	given, bracket := 0, token.NoPos
+	given, last, bracket := 0, token.NoPos, token.NoPos
 	switch x := ast.Unparen(v).(type) {
 	case *ast.IndexExpr:
-		given, bracket = 1, x.Lbrack
+		given, last, bracket = 1, x.Index.End(), x.Rbrack
 	case *ast.IndexListExpr:
-		given, bracket = len(x.Indices), x.Lbrack
+		given, last, bracket = len(x.Indices), x.Indices[len(x.Indices)-1].End(), x.Rbrack
 	}
 	id, _ := withoutIndex(v).(*ast.Ident)
 	if sel, ok := withoutIndex(v).(*ast.SelectorExpr); ok {
@@ -577,18 +578,16 @@ func (l *lowerer) instantiated(v ast.Expr, c code) code {
 	if f == nil || args.Len() == 0 {
 		return c
 	}
-	sig, needed := f.Origin().Signature(), 0
-	for i, p := range slices.Collect(sig.TypeParams().TypeParams()) {
-		if sig.Params().Len() == 0 || sig.Params().At(0).Type() != p { // or it is the type of the error
-			needed = i + 1
-		}
+	sig, needed, all := f.Origin().Signature(), given, slices.Collect(args.Types())
+	for needed < len(all) && !types.InfersFromError(sig, all[:needed]) {
+		needed++
 	}
-	if needed <= given {
+	if needed == given {
 		return c
 	}
 	var texts []string
-	for i := range needed {
-		text, err := l.typeText(args.At(i), v.Pos(), "cannot name a type argument of the function after ?", "declare a type alias for it, or rename what hides it")
+	for _, t := range all[given:needed] {
+		text, err := l.typeText(t, v.Pos(), "cannot name a type argument of the function after ?", "declare a type alias for it, or rename what hides it")
 		if err != nil {
 			l.problem(err)
 			return c
@@ -598,10 +597,32 @@ func (l *lowerer) instantiated(v ast.Expr, c code) code {
 		}
 		texts = append(texts, text)
 	}
-	if given > 0 { // these have them too, and as in Go, there are no parentheses around them
+	start := "["
+	if given > 0 { // before the ]: as in Go, there are no parentheses around it
 		c = c.before(l.offset(bracket))
+		start = ", "
+		if hasComma(l.Src[l.offset(last):l.offset(bracket)]) {
+			start = " "
+		}
 	}
-	return slices.Concat(c, gen("["+strings.Join(texts, ", ")+"]", l.offset(v.End())))
+	return slices.Concat(c, gen(start+strings.Join(texts, ", ")+"]", l.offset(v.End())))
+}
+
+// hasComma reports whether there is a comma in src, which has nothing else but comments.
+func hasComma(src []byte) bool {
+	for len(src) > 0 {
+		switch {
+		case src[0] == ',':
+			return true
+		case bytes.HasPrefix(src, []byte("//")):
+			_, src, _ = bytes.Cut(src, []byte("\n"))
+		case bytes.HasPrefix(src, []byte("/*")):
+			_, src, _ = bytes.Cut(src[2:], []byte("*/"))
+		default:
+			src = src[1:]
+		}
+	}
+	return false
 }
 
 // inlineWrapper writes the statements that return the value of x, a lambda that is the

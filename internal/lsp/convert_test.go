@@ -558,6 +558,11 @@ func TestConvertEnum(t *testing.T) {
 			`func f() error { ee()? err => wrong{err}; return nil }`},
 		{"the enum in a parameter, in a text", `func f(x Bad) error { if| x != nil { return fmt.Errorf("a %w b", x) }; return nil }`,
 			`func f(x Bad) error { x? x => fmt.Errorf("a %w b", x); return nil }`},
+		{"a match, which looks for the errors inside of an error", `func f() Other { err := ee(); if| err != nil { return match err { Bad.Closed => Other.Lost, _ => Other.Any(err) } }; return nil }`, same},
+		{"a generic enum, with the enum inside", `func f() error { err := ee(); if| err != nil { return Gen.Of(err) }; return nil }`, same},
+		{"a pointer to the variable", `func f() error { err := ee(); if| err != nil { return fmt.Errorf("%T %w", &err, err) }; return nil }`, same},
+		{"in a closure", `func f() error { err := ee(); if| err != nil { return func() error { return err }() }; return nil }`, same},
+		{"another variable", `func f() error { err := ee(); if| err != nil { return if x := err; x is Bad.Closed { nil } else { toBad(err) } }; return nil }`, same},
 		{"a variant of the enum", `func f() Bad { err := ee(); if| err != nil { return if err is Bad.Closed { nil } else { err } }; return nil }`, same},
 
 		// Where the type of the last result comes from somewhere else.

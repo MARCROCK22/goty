@@ -324,28 +324,56 @@ func (c *errorCheck) canReturn(file *token.File, t *transpile.Types, typ types.T
 	result := results[len(results)-1]
 	switch {
 	case wraps:
-		return isErrorType(typ) || strings.HasPrefix(context, " _ ") || c.takesError(file, t, typ, result)
+		return isErrorType(typ) || strings.HasPrefix(context, " _ ") || c.takesError(file, t, result)
 	case context != "":
 		return isErrorType(result)
 	}
 	return isErrorType(result) || types.Identical(typ, result)
 }
 
-// takesError reports whether the value of the return statement for the error, whose variable has the
-// type typ, an enum of errors, can be that of a lambda whose parameter is an error. result is the
-// type of what the function returns.
-func (c *errorCheck) takesError(file *token.File, t *transpile.Types, typ, result types.Type) bool {
+// takesError reports whether the value of the return statement for the error, whose type is an enum of
+// errors, is the same in a lambda whose parameter is an error. result is the type of what the function
+// returns.
+//
+// The code can only pass the error on, or call its method: a match and an is, for example, look for the
+// errors inside of an error, and not in the ones of an enum. Nothing else can have another type.
+func (c *errorCheck) takesError(file *token.File, t *transpile.Types, result types.Type) bool {
 	x := c.ret.Results[len(c.ret.Results)-1]
-	inferred := false
-	ast.Inspect(x, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			for arg := range t.Info.Instances[id].TypeArgs.Types() {
-				inferred = inferred || types.Identical(arg, typ) // it would be another one
+	obj := t.Info.ObjectOf(ast.Unparen(c.err()).(*ast.Ident))
+	uses, passed := make(map[*ast.Ident]bool), 0
+	isUse := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		return ok && t.Info.Uses[id] == obj
+	}
+	pass := func(list ...ast.Expr) {
+		for _, e := range list {
+			if isUse(e) {
+				passed++
 			}
 		}
-		return !inferred
+	}
+	ast.Inspect(x, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			if isUse(n) {
+				uses[n] = true
+			}
+		case *ast.CallExpr:
+			pass(n.Args...)
+		case *ast.CompositeLit:
+			pass(n.Elts...)
+		case *ast.KeyValueExpr:
+			pass(n.Value)
+		case *ast.StringExpr:
+			for _, v := range n.Values {
+				pass(v.X)
+			}
+		case *ast.SelectorExpr:
+			pass(n.X)
+		}
+		return true
 	})
-	if inferred {
+	if passed != len(uses) {
 		return false
 	}
 	name := &ast.Ident{NamePos: x.Pos(), Name: ast.Unparen(c.err()).(*ast.Ident).Name}
@@ -361,7 +389,23 @@ func (c *errorCheck) takesError(file *token.File, t *transpile.Types, typ, resul
 		return false
 	}
 	sig, _ := info.TypeOf(lambda).(*types.Signature)
-	return sig != nil && sig.Results().Len() == 1 && types.AssignableTo(sig.Results().At(0).Type(), result)
+	if sig == nil || sig.Results().Len() != 1 || !types.AssignableTo(sig.Results().At(0).Type(), result) {
+		return false
+	}
+	same := true
+	ast.Inspect(x, func(n ast.Node) bool {
+		e, ok := n.(ast.Expr)
+		if !ok {
+			return same
+		}
+		if isUse(e) {
+			return false
+		}
+		before, after := t.Info.Types[e].Type, info.Types[e].Type
+		same = same && (before == nil) == (after == nil) && (before == nil || types.Identical(before, after))
+		return same
+	})
+	return same
 }
 
 // callReturnsError reports whether the last result of the call is an error, as

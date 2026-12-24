@@ -258,7 +258,7 @@ func TestRaiseErrors(t *testing.T) {
 		// The calls whose last result is an enum of errors.
 		{`func _() StoreError { storeErr()?; return nil }`, ``},
 		{`func _() error { _ = storeErr()?; return nil }`, `1:22: storeErr()? (no value) used as value`},
-		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is never missing: storeErr2()? (value of type int) (for a zero value, there is cmp.Or)`},
+		{`func _() error { _ = storeErr2()? ?? 1; return nil }`, `1:22: the left of ?? is never missing: storeErr2()? (value of type int) (the ? returns the error: without it, there is the right of ?? for an error)`},
 		{`func shape() Shape { return nil }; func _() error { shape()?; return nil }`, `1:53: cannot use ? on a call whose last result is not error: shape() (value of interface type Shape)`},
 		{`func _() error { go for range 3 { return storeErr() }; return nil }`, `1:42: the error would be lost: put a ? after the body of go for, or give its error to a variable`},
 		{`func _() error { go for range 3 { storeErr() }; return nil }`, ``},
@@ -360,6 +360,8 @@ func any1(err error) error             { return err }
 		{`func _() Failure[string] { Failure.Bad(1)? }`, `1:40: cannot use 1 (untyped int constant) as string value in value of Failure.Bad`},
 		{`func _(c bool) Failure[string] { (if c { Failure.None } else { nil })?; return nil }`, ``},
 		{`func _() Failure[string] { failure()? as2; return nil }; func as2[T any](err error) Failure[T] { return nil }`, ``},
+		{`func _(c bool) Failure[int] { fail()? if c { Failure.None } else { Failure.Bad(1) }; return nil }; func fail() error { return nil }`, `1:46: cannot use Failure.None as the context of ?: it is not a function (to return it, write _ => Failure.None)`},
+		{`func _() { of(() => { se?; return wrong[int]{} }) }; func of[T any](f func() wrong[T]) {}; type wrong[T any] struct{ error }`, `1:25: cannot use ? in a function whose last result is not error`},
 		{`func _() Failure[string] { failure()?; return nil }`, `1:28: cannot use ? on failure() (value of interface type Failure[int]): the function returns a value of type Failure[string], and not any error (to say which one, write a function after the ?: err => ...)`},
 		{`func _() (a, b int, err Hand) { hand2()?; return 1, 2, nil }`, ``},
 		{`func _() Shape { se?; return nil }`, `1:20: cannot use ? in a function whose last result is not error`},
