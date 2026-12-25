@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -243,14 +244,23 @@ enum R {
 	Two(a, b *E)
 	Gen(g *G[int])
 	List(l *[]int)
+	Pair(a, b *E)
+	Mix(n int, e *E)
+	Gen2(g *G[int])
+	List2(l *[]int)
+	Ptr(p **E)
+	Ptr2(p **E)
+	Err(err error)
+	Any(v any)
 }
+enum O[T any] { Some(v T), None }
 
 const A, B = 2, 3
 
 func f() (int, *E) { return 0, nil }
 func h(n int) int { return n }
 
-func _(i int, ok bool, r R, s S, l []*E, err error) {
+func _(i int, ok bool, r R, s S, l []*E, err error, v any, o O[R]) {
 //line f:1:1
 `
 	for _, test := range []struct{ code, want string }{
@@ -267,9 +277,26 @@ func _(i int, ok bool, r R, s S, l []*E, err error) {
 		{`if err is ((e *E)) { i = e.N }`, `1:12: a pattern in another cannot be in parentheses`},
 		{`i = match r { R.Ok((A * E)) => 1, _ => 0 }`, `1:20: a pattern in another cannot be in parentheses`},
 		// In an arm with others.
-		{`i = match r { R.Bad(e *E), R.Worse(e *E) => e.N, _ => 0 }`, `1:21: in an arm with several patterns, e *E is a product, and not a variable with its type: write e alone, or an arm for each pattern; 1:36: in an arm with several patterns, e *E is a product, and not a variable with its type: write e alone, or an arm for each pattern`},
-		{`i = match r { R.Two(a, b *E), R.Two(b, a) => a.N - b.N, _ => 0 }`, `1:24: in an arm with several patterns, b *E is a product, and not a variable with its type: write b alone, or an arm for each pattern`},
-		{`i = match err { nil, (e *E) => 1, _ => 0 }`, `1:23: in an arm with several patterns, (e *E) is a product, and not a variable with its type: write an arm for each pattern`},
+		{`i = match r { R.Bad(e *E), R.Worse(e *E) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Bad(e * E), R.Worse(e*E) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Bad(e), R.Worse(e *E) if e.N > 1 => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Mix(A * B, e *E), R.Mix(_, e *E), R.Bad(e) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Two(a, b *E), R.Pair(b, a *E) => a.N - b.N, _ => 0 }`, ``},
+		{`i = match r { R.Err(e *E), R.Any(e *E), R.Bad(e *E) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Ptr(p **E), R.Ptr2(p **E) => (*p).N, R.Gen(g *G[int]), R.Gen2(g *G[int]) => g.V, R.List(l *[]int), R.List2(l *[]int) => len(*l), _ => 0 }`, ``},
+		{`i = match o { O.Some(R.Bad(e *E)), O[R].Some(R.Worse(e *E)) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Bad(E *E), R.Worse(E *E) => E.N, _ => 0 }`, ``},
+		{`i = match v { 1, (_ *E) => 1, _ => 0 }`, ``},
+		{`i = match r { R.Bad((e *E)), R.Worse(e *E) => e.N, _ => 0 }`, `1:21: a pattern in another cannot be in parentheses`},
+		{`i = match err { nil, ((e *E)) => 1, _ => 0 }`, `1:23: a pattern in another cannot be in parentheses`},
+		{`i = match err { nil, (e *E) => 1, _ => 0 }`, `1:23: e is not in nil: all the patterns of an arm have the same variables`},
+		{`i = match err { nil, e *E => 1, _ => 0 }`, `1:22: a variable with its type is in parentheses: (e *E)`},
+		{`i = match r { R.Bad(e *E), R.Worse(f *E) => e.N + f.N, _ => 0 }`, `1:21: e is not in R.Worse(f *E): all the patterns of an arm have the same variables; 1:36: f is not in R.Bad(e *E): all the patterns of an arm have the same variables`},
+		{`i = match r { R.Bad(e *E), R.Worse(e *E) => 1, _ => 0 }`, `1:21: declared and not used: e`},
+		{`i = match r { R.Bad(e *S), R.Worse(e *E) => 1, _ => 0 }`, `1:23: e has type *E, not *S; 1:36: e has type *E in this pattern, and *S in another one of its arm; 1:21: declared and not used: e`},
+		{`i = match r { R.Mix(n, e *E), R.Bad(e *E) => e.N, _ => 0 }`, `1:26: n has type int, not *E; 1:21: n is not in R.Bad(e *E): all the patterns of an arm have the same variables`},
+		{`i = match i { h(1), h(e *E) => e.N, _ => 0 }`, `1:15: h(1) is not a constant, a variant or a name for the value: to compare with it, use a guard, as in v if v == h(1); 1:21: h is not a variant of an enum, so it cannot have variables`},
+		{`i = match r { R.Nope(e *E), R.Worse(e *E) => e.N, _ => 0 }`, `1:17: enum R has no variant Nope`},
 		// Without parentheses.
 		{`i = match err { e *E => e.N, _ => 0 }`, `1:17: a variable with its type is in parentheses: (e *E)`},
 		{`ok = err is e *E`, `1:13: a variable with its type is in parentheses: (e *E)`},
@@ -280,14 +307,65 @@ func _(i int, ok bool, r R, s S, l []*E, err error) {
 		{`i = match err { (e *E) => e.N, _ => 0 }`, ``},
 		{`i = match r { R.Ok((A * B)) => 1, R.Ok((A * 5)), R.Ok(A * 7) => 2, _ => 0 }`, ``},
 		{`i = match i { ((A * B)) => 1, (A * 5), 4 => 2, A * 7 => 3, _ => 0 }`, ``},
+		{`i = match r { R.Ok(A * B), R.Ok(A *5) => 1, _ => 0 }`, ``},
 		// What is not defined can be a constant.
 		{`i = match r { R.Ok((A * nope)) => 1, _ => 0 }`, `1:25: undefined: nope`},
+		{`i = match r { R.Ok(A * nope), R.Ok(3) => 1, _ => 0 }`, `1:24: undefined: nope`},
+		{`i = match r { R.Ok(nope * A), R.Ok(3) => 1, _ => 0 }`, `1:20: undefined: nope`},
+		// Or a type, if the name is not a constant either.
+		{`i = match r { R.Bad(e *Nope), R.Worse(e *Nope) => e.N, _ => 0 }`, `1:24: undefined: Nope; 1:42: undefined: Nope`},
+		{`i = match r { R.Bad(e *Nope), R.Worse(e *E) => e.N, _ => 0 }`, `1:24: undefined: Nope`},
 		{`i = match nope { R.Bad((e *E)) => e.N, _ => 0 }`, `1:11: undefined: nope`},
 	} {
 		_, errs := checkGotySrc(t, prelude+test.code+"\n}\n")
 		if got := strings.Join(errs, "; "); got != test.want {
 			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
 		}
+	}
+}
+
+// TestPointerVars checks what is known of the variables that the parser takes for products.
+func TestPointerVars(t *testing.T) {
+	info, errs := checkGotySrc(t, `package p
+
+type E struct{ N int }
+
+enum R { Bad(e *E), Worse(e *E), Ok(n int) }
+
+const A, B = 2, 3
+
+func _(r R, v any) {
+	_ = match r { R.Bad(e *E), R.Worse(e *E) => e.N, R.Ok(A * B), R.Ok(A * 5) => 1, _ => 0 }
+	_ = match v { nil, (_ *E) => 1, (A * B), 5 => 2, (e E) => e.N, _ => 0 }
+}
+`)
+	if errs != nil {
+		t.Fatal(errs)
+	}
+	var got []string
+	ast.Inspect(info.file, func(n ast.Node) bool {
+		e, ok := n.(ast.Expr)
+		if !ok {
+			return true
+		}
+		v := info.info.PointerVars[e]
+		if v == nil {
+			return true
+		}
+		got = append(got, types.ExprString(v))
+		if info.info.Patterns[e] == nil || info.info.Patterns[e] != info.info.Patterns[v] {
+			t.Errorf("%s: %+v and %+v", types.ExprString(v), info.info.Patterns[e], info.info.Patterns[v])
+		}
+		if paren, ok := v.(*ast.ParenExpr); ok {
+			v = paren.X
+		}
+		if typ := info.info.TypeOf(v.(*ast.PatternVar).Type); typ == nil || typ.String() != "*p.E" {
+			t.Errorf("%s has type %v", types.ExprString(v), typ)
+		}
+		return true
+	})
+	if want := []string{"e *E", "e *E"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
 

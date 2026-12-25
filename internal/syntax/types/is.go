@@ -244,6 +244,9 @@ func (m *matcher) anyValue(p ast.Expr) {
 // useVar marks the variable with its type that p, after "is", can be as used, after an
 // error, so that there is no other.
 func (m *matcher) useVar(p ast.Expr) {
+	if v := m.check.PointerVars[p]; v != nil {
+		p = v
+	}
 	v, _ := p.(*ast.PatternVar)
 	if paren, ok := p.(*ast.ParenExpr); ok {
 		v, _ = paren.X.(*ast.PatternVar)

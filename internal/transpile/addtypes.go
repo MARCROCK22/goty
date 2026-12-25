@@ -437,7 +437,7 @@ func (l *lowerer) missingParams(e *ast.LambdaExpr) addition {
 // missingVars returns the types of the variables in the patterns of a that have
 // none, those of each variant together.
 func (l *lowerer) missingVars(a *ast.Arm) (all []addition) {
-	for _, p := range a.Patterns {
+	for _, p := range l.pointerVars(a.Patterns) {
 		known := l.types.Info.Patterns[p]
 		if id, ok := p.(*ast.Ident); ok && known != nil && known.Kind == types.VarPattern {
 			// In the patterns after the first one, it is a use of the variable.
@@ -466,7 +466,7 @@ func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) [
 		if known == nil {
 			return nil
 		}
-		for _, elt := range ast.PatternParts(p) {
+		for _, elt := range l.pointerVars(ast.PatternParts(p)) {
 			d := datum{Expr: elt, known: l.types.Info.Patterns[elt]}
 			if id := ast.PatternName(elt); id != nil && l.types.Info.ObjectOf(id) != nil {
 				d.typ = l.types.Info.ObjectOf(id).Type()

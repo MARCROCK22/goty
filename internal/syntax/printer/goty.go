@@ -456,10 +456,67 @@ func (p *printer) tupleExpr(x *ast.TupleExpr, depth int) {
 
 // patternsOf returns the patterns of an arm, to print them.
 func patternsOf(a *ast.Arm) []ast.Expr {
-	if len(a.Patterns) != 1 {
-		return a.Patterns
+	if len(a.Patterns) == 1 {
+		return []ast.Expr{keepProduct(a.Patterns[0])}
 	}
-	return []ast.Expr{keepProduct(a.Patterns[0])}
+	list := make([]ast.Expr, len(a.Patterns))
+	for i, x := range a.Patterns {
+		list[i] = keepPointerVars(x)
+		if paren, ok := x.(*ast.ParenExpr); ok {
+			if v := pointerVar(paren.X); v != nil {
+				list[i] = &ast.ParenExpr{Lparen: paren.Lparen, X: v, Rparen: paren.Rparen}
+			}
+		}
+	}
+	return list
+}
+
+// keepPointerVars returns x, a pattern of an arm with several, so that the variables in it with the type
+// of a pointer are printed as such: the parser takes e *E there for a product.
+func keepPointerVars(x ast.Expr) ast.Expr {
+	call, ok := x.(*ast.CallExpr)
+	if !ok {
+		return x
+	}
+	var args []ast.Expr
+	for i, arg := range call.Args {
+		kept := keepPointerVars(arg)
+		if v := pointerVar(arg); v != nil {
+			kept = v
+		}
+		if kept != arg && args == nil {
+			args = slices.Clone(call.Args)
+		}
+		if args != nil {
+			args[i] = kept
+		}
+	}
+	if args == nil {
+		return x
+	}
+	kept := *call
+	kept.Args = args
+	return &kept
+}
+
+// pointerVar returns the variable with its type that x, a product for the parser, is if it is written as
+// one, with a blank only before the "*", or nil. Only the type checker knows what it is, and that is how
+// the format leaves them.
+func pointerVar(x ast.Expr) *ast.PatternVar {
+	b, ok := x.(*ast.BinaryExpr)
+	if !ok || b.Op != token.MUL || b.OpPos+1 != b.Y.Pos() {
+		return nil
+	}
+	name, ok := b.X.(*ast.Ident)
+	if !ok || name.End() >= b.OpPos {
+		return nil
+	}
+	switch b.Y.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.StarExpr,
+		*ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.InterfaceType, *ast.StructType:
+		return &ast.PatternVar{Name: name, Type: &ast.StarExpr{Star: b.OpPos, X: b.Y}}
+	}
+	return nil
 }
 
 // headSize returns the size of what an arm has before its arrow.

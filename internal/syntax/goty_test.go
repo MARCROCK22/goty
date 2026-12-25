@@ -749,6 +749,10 @@ func TestFormatMatch(t *testing.T) {
 		{"x := match n { ((a*b)) => 1, (((a*b.c)))if c => 2, ((a*b)), 3 => 4, 5, ((a*b)) => 6, ((2*a)) => 7, ((a+b)) => 8 }",
 			"x := match n { ((a * b)) => 1, ((a * b.c)) if c => 2, (a * b), 3 => 4, 5, (a * b) => 6, (2 * a) => 7, (a + b) => 8 }"},
 		{"x := match n {\n\t((a * b)) => 1,\n\t2         => 3,\n}", ""},
+		// In an arm with several patterns, only the type checker can tell them apart: the format leaves them as they are.
+		{"x := match n { A(p *T),B( p  *x.T ) => 1, A(B(p *T[int])), A(B( n,p **T)), C(p *[]int,  a*b) => 2, (p  *T), (a  *  b), ((p *T)) => 3 }",
+			"x := match n { A(p *T), B(p *x.T) => 1, A(B(p *T[int])), A(B(n, p **T)), C(p *[]int, a*b) => 2, (p *T), (a * b), (p * T) => 3 }"},
+		{"x := match n { A(a * b), A(a*b), A(a *2), A(2 *b), A(a *(b)), A(a *b(c)) => 1 }", "x := match n { A(a * b), A(a * b), A(a * 2), A(2 * b), A(a * (b)), A(a * b(c)) => 1 }"},
 		// Several values.
 		{"x:=match(a,b){(1,2)=>x;(_,c int)if c>0=>y}", "x := match (a, b) { (1, 2) => x, (_, c int) if c > 0 => y }"},
 		{"x := match (s, e) {\n(State.Idle, Event.Start)=>1\n(_, _)=>2}", "x := match (s, e) {\n\t(State.Idle, Event.Start) => 1,\n\t(_, _)                    => 2,\n}"},

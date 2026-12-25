@@ -486,6 +486,7 @@ func checkGotyFile(t *testing.T, name, src string) (checkedFile, []string) {
 	}
 	info := &types.Info{
 		Raises:      make(map[*ast.TryExpr]bool),
+		PointerVars: make(map[ast.Expr]ast.Expr),
 		NoValues:    make(map[ast.Expr]bool),
 		Types:       make(map[ast.Expr]types.TypeAndValue),
 		Defs:        make(map[*ast.Ident]types.Object),

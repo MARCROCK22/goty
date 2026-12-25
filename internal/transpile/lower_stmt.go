@@ -533,6 +533,7 @@ func (l *lowerer) patternNames(patterns ...ast.Expr) []*ast.Ident {
 	var list []*ast.Ident
 	var add func(ast.Expr)
 	add = func(p ast.Expr) {
+		p = l.pointerVar(p)
 		if id := ast.PatternName(p); id != nil && id.Name != "_" && !l.isConstant(p) {
 			list = append(list, id)
 		}

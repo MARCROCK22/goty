@@ -56,6 +56,7 @@ func NewInfo() *types.Info {
 		Arguments:    make(map[*ast.CallExpr][]types.Argument),
 		Terminating:  make(map[ast.Node]bool),
 		Raises:       make(map[*ast.TryExpr]bool),
+		PointerVars:  make(map[ast.Expr]ast.Expr),
 		NoValues:     make(map[ast.Expr]bool),
 		Asserts:      make(map[*ast.AssertStmt]*types.Var),
 		Closings:     make(map[*ast.UseStmt]*types.Closing),

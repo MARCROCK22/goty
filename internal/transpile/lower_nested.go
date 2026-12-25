@@ -68,7 +68,7 @@ func (l *lowerer) data(p ast.Expr, known *types.Pattern) []datum {
 	}
 	var list []datum
 	names := known.Variant.Fields()
-	for i, arg := range call.Args {
+	for i, arg := range l.pointerVars(call.Args) {
 		if i == len(names) {
 			break // an error
 		}
@@ -178,6 +178,7 @@ func (v patternVar) isValue() bool {
 
 // add adds to the row the pattern p, for the value at at.
 func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
+	p = l.pointerVar(p)
 	switch {
 	case asks(known):
 		r.addAsked(l, p, known, at)

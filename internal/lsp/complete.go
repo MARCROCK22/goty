@@ -805,6 +805,9 @@ func isAfter(src *transpile.Source, end token.Pos, closing byte, at token.Pos) b
 // enter is find for a place in p, a pattern for a value of type place.typ, or nil if there is
 // nothing there yet.
 func (place *patternPlace) enter(p ast.Expr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+	if v := info.Info.PointerVars[p]; v != nil {
+		p = v
+	}
 	switch p.(type) {
 	case *ast.PatternVar, *ast.RestPattern: // a name, or its type
 		return false

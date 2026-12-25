@@ -385,6 +385,12 @@ type Info struct {
 	// the function around.
 	Raises map[*ast.TryExpr]bool
 
+	// goty: PointerVars maps the patterns that the parser took for a product, as e *E in
+	//	R.Bad(e *E), R.Worse(e *E) => e.N
+	// to what they are: an ast.PatternVar, in an ast.ParenExpr if the pattern of an arm is only
+	// that. Patterns has both.
+	PointerVars map[ast.Expr]ast.Expr
+
 	// goty: NoValues has the if and match expressions, each one a branch of another expression,
 	// none of whose branches has a value. Types has the type of the other expression for them.
 	NoValues map[ast.Expr]bool

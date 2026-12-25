@@ -382,7 +382,7 @@ func (l *lowerer) isMatcher(e *ast.IsExpr) (*matcher, *row) {
 		l.fail(e.Pattern)
 	}
 	end := &ast.BadExpr{From: e.End(), To: e.End()}
-	arm := &matchArm{Arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}, X: end}, arrow: e.End(), patterns: []*types.Pattern{known}}
+	arm := &matchArm{Arm: &ast.Arm{Patterns: []ast.Expr{e.Pattern}, X: end}, Patterns: []ast.Expr{l.pointerVar(e.Pattern)}, arrow: e.End(), patterns: []*types.Pattern{known}}
 	m := &matcher{l: l, e: &ast.MatchExpr{Match: e.Is, X: e.X}, arms: []*matchArm{arm}, other: l.elses[e]}
 	if t := info.TypeOf(e.X); t != nil {
 		m.typ = types.Default(t)

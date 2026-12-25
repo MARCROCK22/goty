@@ -67,6 +67,7 @@ type matcher struct {
 
 type matchArm struct {
 	*ast.Arm
+	Patterns []ast.Expr       // those of Arm: see pointerVars
 	arrow    token.Pos        // position of "=>", or the end of the arm if it is missing
 	patterns []*types.Pattern // an element is nil after an error
 	all      bool             // the pattern has any value
@@ -86,11 +87,11 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	}
 	guards := false
 	for _, a := range e.Arms {
-		arm := &matchArm{Arm: a, arrow: a.Arrow}
+		arm := &matchArm{Arm: a, Patterns: l.pointerVars(a.Patterns), arrow: a.Arrow}
 		if !a.Arrow.IsValid() {
 			arm.arrow = a.End()
 		}
-		for _, p := range a.Patterns {
+		for _, p := range arm.Patterns {
 			known := info.Patterns[p]
 			if known == nil {
 				l.fail(p)
@@ -122,6 +123,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		m.tupleMatch()
 		return
 	}
+	l.several[ast.Unparen(e.X)] = false // with an error, a go (f(), g()) could give several here
 	shares := m.sharesSome()
 	byType := l.mode != reference && !guards && !shares && m.testsTypes() && m.typeCases()
 	if !byType && m.hasParts() {
@@ -461,6 +463,7 @@ func (m *matcher) expr(p ast.Expr) code {
 // without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
 func (m *matcher) withoutTypes(p ast.Expr) code {
 	l := m.l
+	p = l.pointerVar(p)
 	if sel, ok := p.(*ast.SelectorExpr); ok && l.mode == Editor && sel.Sel.Name == "_" && !bytes.HasPrefix(l.Src[l.offset(sel.Sel.Pos()):], []byte("_")) {
 		// Its name is not there yet, and what comes next would be a part of it: E. =>
 		dot := bytes.TrimRight(l.Src[l.offset(sel.Pos()):l.offset(sel.Sel.Pos())], " \t\r\n")
@@ -535,6 +538,8 @@ func (m *matcher) hasPatterns(p ast.Expr) (has bool) {
 			}
 		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern, *ast.RestPattern:
 			has = true
+		case *ast.BinaryExpr:
+			has = has || l.types.Info.PointerVars[n] != nil
 		case *ast.StringExpr:
 			has = has || isText(n)
 		}
@@ -922,12 +927,36 @@ func isGeneric(t types.Type) bool {
 	return false
 }
 
+// pointerVar returns the pattern p, or if it is a variable that the parser took for a product, what it
+// is: e *E in R.Bad(e *E), R.Worse(e *E) => e.N, and in code that somebody is writing, x is S{E: e *E.
+func (l *lowerer) pointerVar(p ast.Expr) ast.Expr {
+	if l.types != nil {
+		if v := l.types.Info.PointerVars[p]; v != nil {
+			return v
+		}
+	}
+	return p
+}
+
+// pointerVars returns the patterns in list, each one as pointerVar gives it.
+func (l *lowerer) pointerVars(list []ast.Expr) []ast.Expr {
+	if l.types == nil || len(l.types.Info.PointerVars) == 0 {
+		return list
+	}
+	vars := make([]ast.Expr, len(list))
+	for i, p := range list {
+		vars[i] = l.pointerVar(p)
+	}
+	return vars
+}
+
 // patternTypes returns the types that the patterns say, but for those that errors.As
 // looks for, a type switch or assertion, or what reads a text, which the code has.
 func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
 	var visit func(p ast.Expr, as, inText, inExpr bool)
 	visit = func(p ast.Expr, as, inText, inExpr bool) {
+		p = l.pointerVar(p)
 		inExpr = inExpr || l.isExpr(p)
 		known := l.needTypes().Patterns[p]
 		as = as || known != nil && (known.Kind == types.ErrorTypePattern || known.Kind == types.TypePattern)
@@ -966,6 +995,9 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 		remove := func(patterns ...ast.Expr) {
 			for _, t := range l.patternTypes(patterns...) {
 				removed[t] = true
+				if star, ok := t.(*ast.StarExpr); ok {
+					removed[star.X] = true // the tree does not have that of pointerVars
+				}
 			}
 			for _, p := range patterns {
 				l.partTypes(p, func(p *ast.CompositeLit, _ string) { removed[p.Type] = l.readsParts(p) })

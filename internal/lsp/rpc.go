@@ -122,6 +122,7 @@ type message struct {
 // make it wait noticeably longer.
 func parseMessage(body []byte) (message, error) {
 	var m message
+	var method []byte // the last one: those before it can be anything
 	i := skipSpace(body, 0)
 	if i == len(body) || body[i] != '{' {
 		return m, errors.New("not a JSON object")
@@ -159,12 +160,7 @@ func parseMessage(body []byte) (message, error) {
 		case "id":
 			m.ID = json.RawMessage(value)
 		case "method":
-			m.Method = ""
-			if string(value) != "null" {
-				if err := json.Unmarshal(value, &m.Method); err != nil {
-					return m, fmt.Errorf("method: %w", err)
-				}
-			}
+			method = value
 		case "params":
 			m.Params = json.RawMessage(value)
 		case "result":
@@ -180,6 +176,11 @@ func parseMessage(body []byte) (message, error) {
 		case ',':
 			i = skipSpace(body, i+1)
 		case '}':
+			if method != nil && string(method) != "null" {
+				if err := json.Unmarshal(method, &m.Method); err != nil {
+					return m, fmt.Errorf("method: %w", err)
+				}
+			}
 			return m, checkEnd(body, i+1)
 		default:
 			return m, fmt.Errorf("unexpected %q at offset %d", body[i], i)
