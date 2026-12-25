@@ -178,6 +178,7 @@ func (v patternVar) isValue() bool {
 
 // add adds to the row the pattern p, for the value at at.
 func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
+	p = l.pointerVar(p)
 	switch {
 	case asks(known):
 		r.addAsked(l, p, known, at)

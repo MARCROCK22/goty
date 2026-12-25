@@ -100,93 +100,99 @@ func show(x ...any) {}
 
 func nodes(n Node) int {
 	{
-		var p *Tree
-		tmp1 := false
-		if tmp2, ok := n.(NodeLeft); ok {
-			p, tmp1 = tmp2.P, true
+		var tmp1 *Tree
+		tmp2 := false
+		if tmp3, ok := n.(NodeLeft); ok {
+			tmp1, tmp2 = tmp3.P, true
 		}
-		if tmp3, ok := n.(NodeRight); ok {
-			p, tmp1 = tmp3.P, true
+		if tmp4, ok := n.(NodeRight); ok {
+			tmp1, tmp2 = tmp4.P, true
 		}
-		if tmp1 {
+		if tmp2 {
+			p := tmp1
 			return p.N
 		}
 	}
-	if tmp4, ok := n.(NodeBoth); ok {
-		l, r := tmp4.L, tmp4.R
+	if tmp5, ok := n.(NodeBoth); ok {
+		l, r := tmp5.L, tmp5.R
 		if l == r {
 			return 0
 		}
 	}
 	// The product of two constants, and a variable.
 	{
-		var p *Tree
-		tmp5 := false
-		if tmp6, ok := n.(NodeNum); ok && tmp6.N == (A*B) {
-			p, tmp5 = tmp6.P, true
+		var tmp6 *Tree
+		tmp7 := false
+		if tmp8, ok := n.(NodeNum); ok && tmp8.N == (A*B) {
+			tmp6, tmp7 = tmp8.P, true
 		}
-		if !tmp5 {
-			if tmp7, ok := n.(NodeNum); ok && tmp7.N == (A*7) {
-				p, tmp5 = tmp7.P, true
+		if !tmp7 {
+			if tmp9, ok := n.(NodeNum); ok && tmp9.N == (A*7) {
+				tmp6, tmp7 = tmp9.P, true
 			}
 		}
-		if tmp5 {
+		if tmp7 {
+			p := tmp6
 			return p.N * 2
 		}
 	}
 	{
-		var p *Tree
-		tmp8 := false
-		if tmp9, ok := n.(NodeBoth); ok {
-			p, tmp8 = tmp9.R, true
+		var tmp10 *Tree
+		tmp11 := false
+		if tmp12, ok := n.(NodeBoth); ok {
+			tmp10, tmp11 = tmp12.R, true
 		}
-		if tmp10, ok := n.(NodeNum); ok {
-			p, tmp8 = tmp10.P, true
+		if tmp13, ok := n.(NodeNum); ok {
+			tmp10, tmp11 = tmp13.P, true
 		}
-		if tmp8 && p != nil {
-			return p.N * 3
+		if tmp11 {
+			p := tmp10
+			if p != nil {
+				return p.N * 3
+			}
 		}
 	}
 	{
 		var b *Box[int]
-		tmp11 := false
-		if tmp12, ok := n.(NodeBoxed); ok {
-			b, tmp11 = tmp12.B, true
+		tmp14 := false
+		if tmp15, ok := n.(NodeBoxed); ok {
+			b, tmp14 = tmp15.B, true
 		}
-		if tmp13, ok := n.(NodeSame); ok {
-			b, tmp11 = tmp13.B, true
+		if tmp16, ok := n.(NodeSame); ok {
+			b, tmp14 = tmp16.B, true
 		}
-		if tmp11 {
+		if tmp14 {
 			return b.V
 		}
 	}
 	{
-		var p **Tree
-		tmp14 := false
-		if tmp15, ok := n.(NodeTwice); ok {
-			p, tmp14 = tmp15.P, true
+		var tmp17 **Tree
+		tmp18 := false
+		if tmp19, ok := n.(NodeTwice); ok {
+			tmp17, tmp18 = tmp19.P, true
 		}
-		if tmp16, ok := n.(NodeAgain); ok {
-			p, tmp14 = tmp16.P, true
+		if tmp20, ok := n.(NodeAgain); ok {
+			tmp17, tmp18 = tmp20.P, true
 		}
-		if tmp14 {
+		if tmp18 {
+			p := tmp17
 			return (*p).N
 		}
 	}
 	{
 		var e *Gone
-		tmp17 := false
-		if tmp18, ok := n.(NodeErr); ok {
-			if tmp19 := (*Gone)(nil); errors.As(tmp18.Err, &tmp19) {
-				e, tmp17 = tmp19, true
+		tmp21 := false
+		if tmp22, ok := n.(NodeErr); ok {
+			if tmp23 := (*Gone)(nil); errors.As(tmp22.Err, &tmp23) {
+				e, tmp21 = tmp23, true
 			}
 		}
-		if tmp20, ok := n.(NodeAny); ok {
-			if tmp21, ok := tmp20.V.(*Gone); ok {
-				e, tmp17 = tmp21, true
+		if tmp24, ok := n.(NodeAny); ok {
+			if tmp25, ok := tmp24.V.(*Gone); ok {
+				e, tmp21 = tmp25, true
 			}
 		}
-		if tmp17 {
+		if tmp21 {
 			return e.N
 		}
 	}
@@ -195,40 +201,42 @@ func nodes(n Node) int {
 
 func inside(o Option[Node]) int {
 	{
-		var p *Tree
-		tmp1 := false
-		if tmp2, ok := o.(OptionSome[Node]); ok {
-			if tmp3, ok := tmp2.Value.(NodeLeft); ok {
-				p, tmp1 = tmp3.P, true
+		var tmp1 *Tree
+		tmp2 := false
+		if tmp3, ok := o.(OptionSome[Node]); ok {
+			if tmp4, ok := tmp3.Value.(NodeLeft); ok {
+				tmp1, tmp2 = tmp4.P, true
 			}
 		}
-		if tmp4, ok := o.(OptionAlso[Node]); ok {
-			if tmp5, ok := tmp4.Value.(NodeRight); ok {
-				p, tmp1 = tmp5.P, true
+		if tmp5, ok := o.(OptionAlso[Node]); ok {
+			if tmp6, ok := tmp5.Value.(NodeRight); ok {
+				tmp1, tmp2 = tmp6.P, true
 			}
 		}
-		if tmp1 {
+		if tmp2 {
+			p := tmp1
 			return p.N
 		}
 	}
 	{
-		var p *Tree
-		tmp6 := false
-		if tmp7, ok := o.(OptionSome[Node]); ok {
-			if tmp8, ok := tmp7.Value.(NodeAny); ok {
-				if tmp9, ok := tmp8.V.(*Tree); ok {
-					p, tmp6 = tmp9, true
+		var tmp7 *Tree
+		tmp8 := false
+		if tmp9, ok := o.(OptionSome[Node]); ok {
+			if tmp10, ok := tmp9.Value.(NodeAny); ok {
+				if tmp11, ok := tmp10.V.(*Tree); ok {
+					tmp7, tmp8 = tmp11, true
 				}
 			}
 		}
-		if !tmp6 {
-			if tmp10, ok := o.(OptionSome[Node]); ok {
-				if tmp11, ok := tmp10.Value.(NodeRight); ok {
-					p, tmp6 = tmp11.P, true
+		if !tmp8 {
+			if tmp12, ok := o.(OptionSome[Node]); ok {
+				if tmp13, ok := tmp12.Value.(NodeRight); ok {
+					tmp7, tmp8 = tmp13.P, true
 				}
 			}
 		}
-		if tmp6 {
+		if tmp8 {
+			p := tmp7
 			return p.N
 		}
 	}
@@ -238,58 +246,64 @@ func inside(o Option[Node]) int {
 func kinds(k Kind) {
 	switch k.(type) {
 	case KindMap, KindMap2:
-		var p *map[string]int
-		switch tmp1 := k.(type) {
+		var tmp1 *map[string]int
+		switch tmp2 := k.(type) {
 		case KindMap:
-			p = tmp1.P
+			tmp1 = tmp2.P
 		case KindMap2:
-			p = tmp1.P
+			tmp1 = tmp2.P
 		}
+		p := tmp1
 		show((*p)["a"])
 	case KindFunc, KindFunc2:
-		var p *func(int) string
-		switch tmp2 := k.(type) {
+		var tmp3 *func(int) string
+		switch tmp4 := k.(type) {
 		case KindFunc:
-			p = tmp2.P
+			tmp3 = tmp4.P
 		case KindFunc2:
-			p = tmp2.P
+			tmp3 = tmp4.P
 		}
+		p := tmp3
 		show((*p)(1))
 	case KindChan, KindChan2:
-		var p *<-chan int
-		switch tmp3 := k.(type) {
+		var tmp5 *<-chan int
+		switch tmp6 := k.(type) {
 		case KindChan:
-			p = tmp3.P
+			tmp5 = tmp6.P
 		case KindChan2:
-			p = tmp3.P
+			tmp5 = tmp6.P
 		}
+		p := tmp5
 		show(<-*p)
 	case KindArray, KindArray2:
-		var p *[2]int
-		switch tmp4 := k.(type) {
+		var tmp7 *[2]int
+		switch tmp8 := k.(type) {
 		case KindArray:
-			p = tmp4.P
+			tmp7 = tmp8.P
 		case KindArray2:
-			p = tmp4.P
+			tmp7 = tmp8.P
 		}
+		p := tmp7
 		show(p[0])
 	case KindStruct, KindStruct2:
-		var p *struct{ X int }
-		switch tmp5 := k.(type) {
+		var tmp9 *struct{ X int }
+		switch tmp10 := k.(type) {
 		case KindStruct:
-			p = tmp5.P
+			tmp9 = tmp10.P
 		case KindStruct2:
-			p = tmp5.P
+			tmp9 = tmp10.P
 		}
+		p := tmp9
 		show(p.X)
 	case KindFace, KindFace2:
-		var p *interface{ M() }
-		switch tmp6 := k.(type) {
+		var tmp11 *interface{ M() }
+		switch tmp12 := k.(type) {
 		case KindFace:
-			p = tmp6.P
+			tmp11 = tmp12.P
 		case KindFace2:
-			p = tmp6.P
+			tmp11 = tmp12.P
 		}
+		p := tmp11
 		(*p).M()
 	default:
 		panic(fmt.Sprintf("goty: match does not cover Kind(%T)", k))

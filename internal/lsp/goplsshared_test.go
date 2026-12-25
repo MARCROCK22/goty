@@ -73,9 +73,9 @@ func TestGoplsSharedVariables(t *testing.T) {
 		{".go\", fi|le", "```go\nvar file string\n```", "x.gty:22:file"},
 		{"(to|tal int)", "```go\nvar total int\n```", "x.gty:25:total"},
 		{"to|tal++", "```go\nvar total int\n```", "x.gty:25:total"},
-		{"Tree.Left(|p *User)", "```go\nvar p *User\n```", "x.gty:40:p"},
-		{"Tree.Right(|p *User)", "```go\nvar p *User\n```", "x.gty:40:p"},
-		{"|p.Age", "```go\nvar p *User\n```", "x.gty:40:p"},
+		{"Tree.Left(|p *User)", "```go\nvar p *User\n```", "x.gty:39:p"},
+		{"Tree.Right(|p *User)", "```go\nvar p *User\n```", "x.gty:39:p"},
+		{"|p.Age", "```go\nvar p *User\n```", "x.gty:39:p"},
 		{"Tree.Right(p *Us|er)", "```go\ntype User struct {", "x.gty:9:User"},
 	} {
 		if got := s.hover(name, c.mark); !strings.HasPrefix(got, c.hover) || strings.Contains(got, "gotyTmp") {
@@ -91,7 +91,7 @@ func TestGoplsSharedVariables(t *testing.T) {
 	}{
 		{"Shape.Circle(|r)", "radius", []string{"x.gty:16:r=radius", "x.gty:16:r=radius", "x.gty:16:r=radius"}},
 		{"Shape.Square(|r)", "radius", []string{"x.gty:16:r=radius", "x.gty:16:r=radius", "x.gty:16:r=radius"}},
-		{"Tree.Right(|p *User)", "user", []string{"x.gty:40:p=user", "x.gty:40:p=user", "x.gty:40:p=user"}},
+		{"Tree.Right(|p *User)", "user", []string{"x.gty:39:p=user", "x.gty:39:p=user", "x.gty:39:p=user"}},
 		{"=> |id", "user", []string{"x.gty:21:id=user", "x.gty:21:id=user", "x.gty:21:id=user"}},
 		{"(to|tal int)", "sum", []string{"x.gty:25:total=sum", "x.gty:25:total=sum", "x.gty:26:total=sum", "x.gty:27:total=sum"}},
 	} {
@@ -155,7 +155,7 @@ func TestGoplsSharedVariables(t *testing.T) {
 		{arm, "Shape.Circle(r), Shape.Empty => r * 2", []string{"x.gty:16:r: r is not in Shape.Empty: all the patterns of an arm have the same variables"}},
 		{arm, "Shape.Circle(r), Shape.Square(x) => r * 2", []string{"x.gty:16:r: r is not in Shape.Square(x): all the patterns of an arm have the same variables", "x.gty:16:x: x is not in Shape.Circle(r): all the patterns of an arm have the same variables"}},
 		{arm, "Shape.Circle(r), Shape.Square(r) => 2", []string{"x.gty:16:r: declared and not used: r"}},
-		{"Tree.Right(p *User)", "Tree.Leaf", []string{"x.gty:40:p: p is not in Tree.Leaf: all the patterns of an arm have the same variables"}},
+		{"Tree.Right(p *User)", "Tree.Leaf", []string{"x.gty:39:p: p is not in Tree.Leaf: all the patterns of an arm have the same variables"}},
 		{"/people/{id}", "/people/{id int}", []string{"x.gty:21:id: id has type int in this pattern, and string in another one of its arm"}},
 	} {
 		s.edit(name, c.from, c.to)

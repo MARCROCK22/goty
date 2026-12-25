@@ -466,7 +466,7 @@ func (l *lowerer) missingData(p ast.Expr, known *types.Pattern, pos token.Pos) [
 		if known == nil {
 			return nil
 		}
-		for _, elt := range ast.PatternParts(p) {
+		for _, elt := range l.pointerVars(ast.PatternParts(p)) {
 			d := datum{Expr: elt, known: l.types.Info.Patterns[elt]}
 			if id := ast.PatternName(elt); id != nil && l.types.Info.ObjectOf(id) != nil {
 				d.typ = l.types.Info.ObjectOf(id).Type()

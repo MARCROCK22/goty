@@ -463,6 +463,7 @@ func (m *matcher) expr(p ast.Expr) code {
 // without their types. What is around them is translated: f(a T, x?.y) has syntax of goty.
 func (m *matcher) withoutTypes(p ast.Expr) code {
 	l := m.l
+	p = l.pointerVar(p)
 	if sel, ok := p.(*ast.SelectorExpr); ok && l.mode == Editor && sel.Sel.Name == "_" && !bytes.HasPrefix(l.Src[l.offset(sel.Sel.Pos()):], []byte("_")) {
 		// Its name is not there yet, and what comes next would be a part of it: E. =>
 		dot := bytes.TrimRight(l.Src[l.offset(sel.Pos()):l.offset(sel.Sel.Pos())], " \t\r\n")
@@ -510,7 +511,7 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), gen(")", l.offset(p.End())))
 	case *ast.CallExpr:
 		c := slices.Concat(l.expr(p.Fun), l.source(p.Fun.End(), p.Lparen+1))
-		for _, arg := range l.pointerVars(p.Args) {
+		for _, arg := range p.Args {
 			c = append(c, m.withoutTypes(arg)...)
 			c = append(c, gen(", ", l.offset(arg.End()))...)
 		}
@@ -926,19 +927,27 @@ func isGeneric(t types.Type) bool {
 	return false
 }
 
-// pointerVars returns the patterns in list, with the variables that the parser took for products as what
-// they are: e *E in R.Bad(e *E), R.Worse(e *E) => e.N.
+// pointerVar returns the pattern p, or if it is a variable that the parser took for a product, what it
+// is: e *E in R.Bad(e *E), R.Worse(e *E) => e.N, and in code that somebody is writing, x is S{E: e *E.
+func (l *lowerer) pointerVar(p ast.Expr) ast.Expr {
+	if l.types != nil {
+		if v := l.types.Info.PointerVars[p]; v != nil {
+			return v
+		}
+	}
+	return p
+}
+
+// pointerVars returns the patterns in list, each one as pointerVar gives it.
 func (l *lowerer) pointerVars(list []ast.Expr) []ast.Expr {
 	if l.types == nil || len(l.types.Info.PointerVars) == 0 {
 		return list
 	}
-	list = slices.Clone(list)
+	vars := make([]ast.Expr, len(list))
 	for i, p := range list {
-		if v := l.types.Info.PointerVars[p]; v != nil {
-			list[i] = v
-		}
+		vars[i] = l.pointerVar(p)
 	}
-	return list
+	return vars
 }
 
 // patternTypes returns the types that the patterns say, but for those that errors.As
@@ -947,6 +956,7 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 	var list []ast.Expr
 	var visit func(p ast.Expr, as, inText, inExpr bool)
 	visit = func(p ast.Expr, as, inText, inExpr bool) {
+		p = l.pointerVar(p)
 		inExpr = inExpr || l.isExpr(p)
 		known := l.needTypes().Patterns[p]
 		as = as || known != nil && (known.Kind == types.ErrorTypePattern || known.Kind == types.TypePattern)
@@ -966,11 +976,11 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 				list = append(list, p)
 			}
 		}
-		for _, d := range l.pointerVars(partsOf(p)) {
+		for _, d := range partsOf(p) {
 			visit(d, false, isText(p), inExpr)
 		}
 	}
-	for _, p := range l.pointerVars(patterns) {
+	for _, p := range patterns {
 		visit(p, false, false, false)
 	}
 	return list

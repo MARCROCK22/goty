@@ -336,7 +336,7 @@ const A, B = 2, 3
 
 func _(r R, v any) {
 	_ = match r { R.Bad(e *E), R.Worse(e *E) => e.N, R.Ok(A * B), R.Ok(A * 5) => 1, _ => 0 }
-	_ = match v { nil, (_ *E) => 1, (A * B), 5 => 2, (e *E) => e.N, _ => 0 }
+	_ = match v { nil, (_ *E) => 1, (A * B), 5 => 2, (e E) => e.N, _ => 0 }
 }
 `)
 	if errs != nil {
