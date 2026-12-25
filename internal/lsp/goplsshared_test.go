@@ -155,7 +155,7 @@ func TestGoplsSharedVariables(t *testing.T) {
 		{arm, "Shape.Circle(r), Shape.Empty => r * 2", []string{"x.gty:16:r: r is not in Shape.Empty: all the patterns of an arm have the same variables"}},
 		{arm, "Shape.Circle(r), Shape.Square(x) => r * 2", []string{"x.gty:16:r: r is not in Shape.Square(x): all the patterns of an arm have the same variables", "x.gty:16:x: x is not in Shape.Circle(r): all the patterns of an arm have the same variables"}},
 		{arm, "Shape.Circle(r), Shape.Square(r) => 2", []string{"x.gty:16:r: declared and not used: r"}},
-		{"Tree.Right(p *User)", "Tree.Leaf", []string{"x.gty:39:p: p is not in Tree.Leaf: all the patterns of an arm have the same variables"}},
+		{", Tree.Right(p *User) =>", ", Tree.Leaf =>", []string{"x.gty:39:p: p is not in Tree.Leaf: all the patterns of an arm have the same variables"}},
 		{"/people/{id}", "/people/{id int}", []string{"x.gty:21:id: id has type int in this pattern, and string in another one of its arm"}},
 	} {
 		s.edit(name, c.from, c.to)
