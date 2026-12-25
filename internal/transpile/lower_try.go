@@ -906,7 +906,7 @@ func (l *lowerer) zeros(e *ast.TryExpr) (text string, ok bool) {
 		return "", false
 	}
 	for _, t := range results[:n] {
-		z := l.zero(t, e.Pos())
+		z := l.knownZero(t, e.Pos())
 		if z == "" {
 			l.fail(e)
 			return "", false
@@ -988,8 +988,17 @@ func (l *lowerer) mentionsResults(name string) bool {
 }
 
 // zero returns the code for the zero value of type t at pos. If the type has
-// errors, it is empty.
+// errors, it is a nil in an Editor translation.
 func (l *lowerer) zero(t types.Type, pos token.Pos) string {
+	if text := l.knownZero(t, pos); text != "" {
+		return text
+	}
+	l.failed()
+	return l.builtin("nil", pos)
+}
+
+// knownZero is zero, but if the type has errors, the code is empty.
+func (l *lowerer) knownZero(t types.Type, pos token.Pos) string {
 	open, end := "", "{}"
 	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
 		open, end = "*new(", ")"
@@ -1014,10 +1023,7 @@ func (l *lowerer) zero(t types.Type, pos token.Pos) string {
 	}
 	text, err := l.typeText(t, pos, "cannot use ? here: cannot name the type of a result of the function", "declare it with another name")
 	if err != nil {
-		if l.mode != Editor {
-			panic(err)
-		}
-		l.problems = append(l.problems, err)
+		l.problem(err)
 	}
 	if text == "" {
 		return ""

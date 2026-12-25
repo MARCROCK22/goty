@@ -875,7 +875,7 @@ func (l *lowerer) endElement(n ast.Node) {
 	list := l.returnTypes()
 	values := make([]string, len(list))
 	for i, t := range list {
-		values[i] = cmp.Or(l.zero(t, n.Pos()), "nil")
+		values[i] = l.zero(t, n.Pos())
 	}
 	text := l.returnText(values...)
 	if l.mode == reference && l.fn.region != nil {
