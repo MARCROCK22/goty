@@ -15,6 +15,22 @@ function run(command: string, args: string[], cwd: string): void {
 	}
 }
 
+// download is run for a command that gets something from a server, which can fail for a while: it
+// tries again.
+async function download(command: string, args: string[], cwd: string): Promise<void> {
+	for (let seconds = 10; ; seconds *= 2) {
+		try {
+			return run(command, args, cwd);
+		} catch (err) {
+			if (seconds > 40) {
+				throw err;
+			}
+			console.error(`${err}\ntrying again in ${seconds} seconds`);
+			await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+		}
+	}
+}
+
 async function main(): Promise<void> {
 	const extensionRoot = path.resolve(__dirname, '..', '..');
 	const repoRoot = path.resolve(extensionRoot, '..', '..');
@@ -29,7 +45,7 @@ async function main(): Promise<void> {
 		const withGo = process.env.GOTY_VSCODE_GO === '1';
 		if (withGo) {
 			const [cli, ...args] = resolveCliArgsFromVSCodeExecutablePath(vscodeExecutablePath);
-			run(cli, [...args, '--install-extension', 'golang.go'], extensionRoot);
+			await download(cli, [...args, '--install-extension', 'golang.go'], extensionRoot);
 		}
 		await runTests({
 			vscodeExecutablePath,
