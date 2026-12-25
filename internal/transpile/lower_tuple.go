@@ -26,6 +26,18 @@ import (
 //
 // If a pattern is a variant with data, or a guard needs statements, the arms are
 // if statements, one after the other, as in sequence.
+//
+// The values can be the results of a call. A variable for one has the name that the arms give it, if
+// it is the same one in all of them:
+//
+//	match strconv.Atoi(text) { (n, nil) if n > 0 => n, _ => 1 }
+//
+//	switch n, tmp1 := strconv.Atoi(text); {
+//	case tmp1 == nil && n > 0:
+//		return n
+//	default:
+//		return 1
+//	}
 
 // tupleMatch writes the code for a match on several values, or on one whose parts have
 // patterns: see lower_parts.go.
@@ -36,11 +48,27 @@ func (m *matcher) tupleMatch() {
 	if m.tuple != nil {
 		elts = m.tuple.Elts
 	}
-	codes := l.values(elts)
+	var codes []code
+	var call code // what gives all the values, if it is one call
+	if m.results != nil {
+		elts = slices.Repeat(elts, len(m.results))
+		x := m.e.X
+		if l.hoists[x] {
+			x = ast.Unparen(x) // its code can be the names of several variables
+		}
+		if call = l.expr(x); splitNames(call, len(elts)) != nil {
+			codes, call = splitNames(call, len(elts)), nil
+		}
+	} else {
+		codes = l.values(elts)
+	}
+	isExpression := func(i int) bool { return call == nil && joinsErrors(codes[i]) }
 	index := make(map[*place]int)
 	for i, elt := range elts {
 		var typ types.Type
-		if t := info.TypeOf(elt); t != nil {
+		if m.results != nil {
+			typ = m.results[i]
+		} else if t := info.TypeOf(elt); t != nil {
 			typ = types.Default(t)
 		}
 		m.places = append(m.places, &place{typ: typ})
@@ -65,6 +93,12 @@ func (m *matcher) tupleMatch() {
 		}
 	}
 	used := make([]bool, len(elts))
+	names := make([]string, len(elts)) // those of the arms, for the results of a call that no variable has
+	for i, p := range m.places {
+		if call != nil || m.results != nil && isExpression(i) {
+			names[i] = m.resultName(rows, p)
+		}
+	}
 	for _, a := range m.arms {
 		conditions = conditions && !m.shares(a)
 		rs := rows[a]
@@ -76,6 +110,13 @@ func (m *matcher) tupleMatch() {
 			for _, v := range r.vars {
 				used[index[v.at.root()]] = true
 			}
+			if m.shares(a) {
+				continue // it has its own variables
+			}
+			r.vars = slices.DeleteFunc(r.vars, func(v patternVar) bool {
+				i, ok := index[v.at]
+				return ok && names[i] != "" && v.isValue() // the one of the header is this one
+			})
 		}
 		if a.Guard != nil && (l.hoists[a.Guard] || !l.isBool(a.Guard) || len(l.isVars(a.Guard)) > 0 || len(rs[0].vars) > 0) {
 			conditions = false
@@ -83,21 +124,32 @@ func (m *matcher) tupleMatch() {
 	}
 
 	// The values that are names stay where they are if nothing can change them.
-	var names, values code
+	var vars, values code
 	fresh := false
 	for i, elt := range elts {
-		c := codes[i]
+		var c code
+		if call == nil {
+			c = codes[i]
+		}
 		_, isIdent := ast.Unparen(elt).(*ast.Ident)
 		name := "_"
 		switch {
 		case !used[i] && covered:
-		case isName(c) && l.mode != Editor:
+			if isExpression(i) {
+				continue
+			}
+		case names[i] != "":
+			name = names[i]
+			m.shared = append(m.shared, name)
+			m.places[i].elem = l.ref(name, elt)
+			fresh = true
+		case isName(c) && !isExpression(i) && l.mode != Editor:
 			m.places[i].elem = c
 			continue
 		case isIdent && l.mode != Editor && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(elt)):
 			m.places[i].elem = c.repeat()
 			continue
-		case m.tuple == nil && !m.guardsRun() && l.pointerOf(elt) != nil && rows[m.arms[0]][0].reads():
+		case !m.several() && !m.guardsRun() && l.pointerOf(elt) != nil && rows[m.arms[0]][0].reads():
 			m.pointer = l.pointerOf(elt)
 			m.places[i].elem = c.repeat()
 			continue
@@ -107,22 +159,25 @@ func (m *matcher) tupleMatch() {
 			fresh = true
 		}
 		at := l.offset(elt.Pos())
-		if names != nil {
-			names = append(names, gen(", ", at)...)
+		if vars != nil {
+			vars = append(vars, gen(", ", at)...)
 			values = append(values, gen(", ", at)...)
 		}
-		names = append(names, gen(name, at)...)
+		vars = append(vars, gen(name, at)...)
 		values = append(values, l.inHeader(elt, c)...)
 	}
+	if call != nil {
+		values = l.inHeader(m.e.X, call)
+	}
 	var header code
-	if names != nil {
+	if vars != nil {
 		assign := " = "
 		if fresh {
 			assign = " := "
 		}
-		header = slices.Concat(names, gen(assign, l.offset(m.e.X.Pos())), values)
+		header = slices.Concat(vars, gen(assign, l.offset(m.e.X.Pos())), values)
 	}
-	if m.tuple == nil {
+	if !m.several() {
 		m.v = m.places[0].elem
 	}
 
@@ -143,6 +198,82 @@ func (m *matcher) tupleMatch() {
 	}
 }
 
+// joinsErrors reports whether c is the error of all the elements of a go for, cmp.Or(errs...): an expression
+// that the translation adds, which can run many times.
+func joinsErrors(c code) bool { return isName(c) && strings.HasSuffix(c[0].text, "...)") }
+
+// splitNames returns the code for each of the n values that c, the variables of the results of a call and maybe
+// an expression after them, has, or nil if c is something else.
+func splitNames(c code, n int) []code {
+	if len(c) != 1 || c[0].kind != generated {
+		return nil
+	}
+	texts := strings.Split(c[0].text, ", ")
+	if len(texts) != n || !token.IsIdentifier(texts[0]) {
+		return nil
+	}
+	list := make([]code, n)
+	for i, text := range texts {
+		list[i] = code{c[0]}
+		list[i][0].text = text
+	}
+	return list
+}
+
+// resultName returns the name that all the arms which take the value at at as it is give it, if it can be that
+// of its variable, which is in all of them. Otherwise, it returns "".
+func (m *matcher) resultName(rows map[*matchArm][]*row, at *place) string {
+	l := m.l
+	if l.mode == Editor || l.mode == reference {
+		return ""
+	}
+	ids := make(map[*matchArm]*ast.Ident)
+	name := ""
+	for _, a := range m.arms {
+		if m.shares(a) {
+			continue
+		}
+		for _, v := range rows[a][0].vars {
+			if v.at != at || !v.isValue() {
+				continue
+			}
+			if name != "" && name != v.id.Name || ids[a] != nil || m.guardChanges(a, v.id) {
+				return ""
+			}
+			name, ids[a] = v.id.Name, v.id
+		}
+	}
+	if name == "" || l.codeNeeds(name) {
+		return ""
+	}
+	inType := func(t types.Type) bool { return t != nil && hasWord(types.GoTypeString(t, nil), name) }
+	for _, a := range m.arms {
+		if ids[a] == nil && (l.needsName(a.Arm, name) || m.hidesSome(name)) {
+			return ""
+		}
+		// What tests the patterns comes after the variable, and can need something else with its name.
+		hides := false
+		for _, p := range a.Patterns {
+			ast.Inspect(p, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					obj := l.types.Info.ObjectOf(id)
+					_, isVar := l.types.Info.Defs[id].(*types.Var)
+					hides = hides || id.Name == name && id != ids[a] || isVar && inType(obj.Type())
+				}
+				if e, ok := n.(ast.Expr); ok {
+					known := l.types.Info.Patterns[e]
+					hides = hides || known != nil && inType(known.Struct)
+				}
+				return !hides
+			})
+		}
+		if hides {
+			return ""
+		}
+	}
+	return name
+}
+
 // testsEnum reports whether some row tests a value whose type is an enum, which can have
 // values that no variant has.
 func testsEnum(rows map[*matchArm][]*row) bool {
@@ -160,14 +291,14 @@ func testsEnum(rows map[*matchArm][]*row) bool {
 // on one value, each pattern has its row.
 func (m *matcher) tupleRows(a *matchArm) []*row {
 	var rows []*row
-	if m.tuple == nil {
+	if !m.several() {
 		rows = m.rows([]*matchArm{a}, m.places[0])
 		if i := slices.IndexFunc(rows, func(r *row) bool { return len(r.tests) == 0 && !r.wrong }); i >= 0 && !m.shares(a) {
 			return rows[i : i+1]
 		}
 	}
 	for i, p := range a.Patterns {
-		if m.tuple == nil {
+		if !m.several() {
 			break
 		}
 		known := a.patterns[i]

@@ -170,6 +170,12 @@ type patternVar struct {
 	as varValue
 }
 
+// isValue reports whether the variable has what is at its place as it is.
+func (v patternVar) isValue() bool {
+	return v.as.conv == nil && !v.as.pointer && v.as.zero == nil &&
+		(!v.as.text || v.at.typ != nil && types.Identical(v.at.typ, types.Typ[types.String]))
+}
+
 // add adds to the row the pattern p, for the value at at.
 func (r *row) add(l *lowerer, p ast.Expr, known *types.Pattern, at *place) {
 	switch {

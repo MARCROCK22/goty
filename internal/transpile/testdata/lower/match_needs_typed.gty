@@ -1,0 +1,142 @@
+// Package p has match expressions whose variables could have the names of something else that an arm needs.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+type Name string
+
+type List []int
+
+func (n Name) String() string { return "Name:" + string(n) }
+
+func get(s string) (Name, int) { return Name(s), len(s) }
+
+func four(n int) (int, error, int, error) { return n, nil, 10 * n, nil }
+
+func check(n int) error { return if n > 3 { errors.New("big") } else { nil } }
+
+// Undo has an errdefer in an arm, which looks at the result with the name of the variable of another one.
+func Undo(s string) (n int, err error) {
+	match strconv.Atoi(s) {
+		(1, nil) => {
+			errdefer fmt.Println("undo")
+			return 0, errors.New("one")
+		}
+		(_, err) => { return 0, err }
+	}
+}
+
+// Undo1 is the same with one value.
+func Undo1(n int) (err error) {
+	match check(n) {
+		err if err != nil => { return err }
+		_ => {
+			errdefer fmt.Println("undo")
+			return check(n + 1)
+		}
+	}
+}
+
+// Naked has a return without values, which needs both results.
+func Naked(s string) (n int, err error) {
+	n = 5
+	match strconv.Atoi(s) {
+		(n, nil) if n > 3 => { return n, nil }
+		(_, err) if err != nil => { return 1, err }
+		_ => { return }
+	}
+}
+
+// Naked1 is the same with one value. The return statement in the function literal is another one.
+func Naked1(s string) (n int) {
+	match len(s) {
+		n if n > 3 => { return n }
+		0 => { return 1 }
+		_ => { return }
+	}
+}
+
+func Inner(s string) (n int) {
+	return match len(s) { 0 => func() int { defer func() { return }(); return 1 }(), n => n }
+}
+
+// Texts has a pattern for a text on a value whose type is not string.
+func Texts(s string) string {
+	a := match get(s) { ($"{y}", 1) => y, (_, _) => "" }
+	b := match get(s) { ($"{y}", 1) => fmt.Sprint(y), (y, _) => y.String() }
+	c := match get(s) { ($"{y Name}", n) if n > 5 => y.String(), (x, n) => $"{x} {n}" }
+	return a + b + c
+}
+
+// Shares has an arm with several patterns, and another whose variable is that of the result.
+func Shares(n int) int {
+	return match four(n) { (x, nil, 1, _), (_, _, x, nil) if x > 1 => x, (a, _, _, _) => -a }
+}
+
+// Assigns has guards with statements that change the variable, and the next arms have the value as it was.
+func Assigns(s string, n int) (int, int) {
+	a := match strconv.Atoi(s) {
+		(n, nil) if (match n { 1 => { n++; return false }, _ => { n = 50; return n < 0 } }) => 0
+		(n, _) => n
+	}
+	b := match n {
+		n if (match n { 0 => { for n = range 9 { }; return n == 0 }, _ => { n, _ = 1, 2; return n == 0 } }) => 0
+		n => n
+	}
+	return a, b
+}
+
+// Each has the error of a loop, which is once in the code.
+func Each(list []int) string {
+	a := match go for _, n := range list { check(n) } { nil => "fine", err => err.Error() }
+	b := match go for _, n := range list { check(n) } { *os.PathError{Path: path} => path, nil => "fine", err => err.Error() }
+	return a + b
+}
+
+// Headers has loops in the headers of others, whose braces come after them.
+func Headers(list []int) (sum int) {
+	for _, x := range match go for _, x := range list { x + 1 } { [_, x] => List{x}, xs => xs } { sum += x }
+	for _, x := range go for _, x := range go for _, x := range List{1, 2} { x + 1 } { 2 * x } { sum += x }
+	if match go for _, x := range list { x } { [] => 0, [x, ...] => x } == 1 { sum++ }
+	switch go for _, x := range list { check(x) } { case nil: sum++ }
+	if xs := go for _, x := range List{1, 2} { x }; len(xs) > 1 { sum++ }
+	return sum + match go for _, x := range list { x } { [x, _] => x, _ => 0 } + 1
+}
+
+type point float64
+
+enum shape {
+	Circle(r float64)
+	Square(side float64)
+	Empty
+}
+
+enum level { Debug, Info }
+
+func apply(f func(point) point) point { return f(3) }
+
+// Else has an errdefer and a return without values in the "else" of what declares a variable with that name.
+func Else(e error, x any, s string) (n int, err error) {
+	if e is (err *os.PathError) { return 1, err } else { errdefer fmt.Println("undo"); n++ }
+	if x is (err string) { return 2, errors.New(err) } else { errdefer fmt.Println("undo"); n++ }
+	if s is $"a:{err}" { return 3, errors.New(err) } else { return }
+}
+
+// Types has arms whose variables have the name of a type that the code of another one has.
+func Types(e error, s shape) (a, b point) {
+	a = match e { (point *os.PathError) => if point == nil { 1 } else { 2 }, os.ErrExist => apply(x => x + 1), _ => 5 }
+	match s {
+		shape.Circle(point) if point > 3 => { b = 1 }
+		shape.Circle(_) => { b = apply(x => x + 1) }
+		_ => {}
+	}
+	return
+}
+
+// Variants has a variable with the name that a variant has in Go.
+func Variants(n int) level { return match n { levelInfo if levelInfo > 3 => level.Debug, _ => level.Info } }

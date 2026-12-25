@@ -159,7 +159,9 @@ func (m *matcher) isText(p *ast.StringExpr, x *subject) bool {
 		}
 	}
 	advice := ""
-	if x.isError() {
+	if x.isError() && x.unnamed {
+		advice = ": its text is that of its method Error"
+	} else if x.isError() {
 		advice = ": its text is that of " + ExprString(x.expr) + ".Error()"
 	}
 	check.errorf(p, InvalidPattern, "this is a pattern for a string, but %s has type %s%s", x.expr, x.typ(), advice)

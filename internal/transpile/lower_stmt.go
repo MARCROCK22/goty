@@ -746,9 +746,52 @@ func hasIdent(n ast.Node, name string) bool {
 }
 
 // needsName reports whether name appears in n, or in what the translation of n has and n does not:
-// the default values of its calls and of its composite literals.
+// the default values of its calls and of its composite literals, and what statementsNeed looks for.
 func (l *lowerer) needsName(n ast.Node, name string) bool {
-	return hasIdent(n, name) || l.defaultsNeed(n, name)
+	return hasIdent(n, name) || l.defaultsNeed(n, name) || l.statementsNeed(n, name)
+}
+
+// statementsNeed reports whether name is that of a variable of the function which some statement in n
+// needs, but does not have in the source: a result, for a return without values and for an errdefer,
+// what makes a test fail, for an assert, or what has the method Helper, for a block that goes into a
+// function literal.
+func (l *lowerer) statementsNeed(n ast.Node, name string) bool {
+	if l.types == nil {
+		return false
+	}
+	found := false
+	var visit func(n ast.Node, inner bool)
+	visit = func(n ast.Node, inner bool) {
+		ast.Inspect(n, func(child ast.Node) bool {
+			switch s := child.(type) {
+			case *ast.FuncLit, *ast.LambdaExpr:
+				if !inner && child != n { // its return statements are those of another function
+					visit(child, true)
+					return false
+				}
+			case *ast.ReturnStmt:
+				found = found || !inner && len(s.Results) == 0 && l.isResult(name, s.Pos())
+			case *ast.DeferStmt:
+				found = found || !inner && s.OnError && l.isResult(name, s.Pos())
+			case *ast.AssertStmt:
+				t := l.types.Info.Asserts[s]
+				found = found || t != nil && t.Name() == name && l.lookup(name, s.Pos()) == t
+			case *ast.BlockStmt:
+				if _, isVar := l.lookup(name, s.Lbrace).(*types.Var); isVar {
+					found = found || slices.Contains(l.helpers(s.Lbrace+1), name)
+				}
+			}
+			return !found
+		})
+	}
+	visit(n, false)
+	return found
+}
+
+// isResult reports whether name is that of a result of a function at pos.
+func (l *lowerer) isResult(name string, pos token.Pos) bool {
+	v, ok := l.lookup(name, pos).(*types.Var)
+	return ok && v.Kind() == types.ResultVar
 }
 
 // defaultsNeed reports whether name appears in the default values that the calls and the composite

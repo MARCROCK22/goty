@@ -81,9 +81,11 @@ type parser struct {
 	afterIs  bool              // goty: in a type alone after "is"
 	inField  bool              // goty: in the default value of a field
 
-	header     header    // goty: the one that the parser is in, if exprLev < 0
-	beforeSemi bool      // goty: in a header that has to have a ";" after the expression
-	headerEnd  token.Pos // goty: the end of a header that somebody is writing, without a block
+	header      header    // goty: the one that the parser is in, if exprLev < 0
+	beforeSemi  bool      // goty: in a header that has to have a ";" after the expression
+	around      headers   // goty: the headers that have the one where the parser is
+	headerBegin token.Pos // goty: where the header begins
+	headerEnd   token.Pos // goty: the end of a header that somebody is writing, without a block
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.
@@ -2161,7 +2163,10 @@ func (p *parser) parseSimpleStmt(mode int) (ast.Stmt, bool) {
 		if mode == rangeOk && p.tok == token.RANGE && (tok == token.DEFINE || tok == token.ASSIGN) {
 			pos := p.pos
 			p.next()
-			p.beforeSemi = false // goty:
+			p.beforeSemi = false        // goty:
+			if p.header == stmtHeader { // goty:
+				p.header = rangeHeader
+			}
 			y = []ast.Expr{&ast.UnaryExpr{OpPos: pos, Op: token.RANGE, X: p.parseRhs()}}
 			isRange = true
 		} else {
@@ -2327,8 +2332,8 @@ func (p *parser) parseIfHeader() (init ast.Stmt, cond ast.Expr) {
 	// p.tok != token.LBRACE
 
 	prevLev := p.exprLev
-	p.exprLev = -1
 	defer p.enter(stmtHeader)() // goty:
+	p.exprLev = -1
 
 	if p.tok != token.SEMICOLON {
 		// accept potential variable declaration but complain
@@ -2467,8 +2472,8 @@ func (p *parser) parseSwitchStmt() ast.Stmt {
 	var s1, s2 ast.Stmt
 	if p.tok != token.LBRACE {
 		prevLev := p.exprLev
-		p.exprLev = -1
 		leave := p.enter(stmtHeader) // goty:
+		p.exprLev = -1
 		if p.tok != token.SEMICOLON {
 			s2, _ = p.parseSimpleStmt(basic)
 		}
@@ -2594,13 +2599,14 @@ func (p *parser) parseForStmt() ast.Stmt {
 	var isRange bool
 	if p.tok != token.LBRACE {
 		prevLev := p.exprLev
-		p.exprLev = -1
 		leave := p.enter(stmtHeader) // goty:
+		p.exprLev = -1
 		if p.tok != token.SEMICOLON {
 			if p.tok == token.RANGE {
 				// "for range x" (nil lhs in assignment)
 				pos := p.pos
 				p.next()
+				p.header = rangeHeader // goty:
 				y := []ast.Expr{&ast.UnaryExpr{OpPos: pos, Op: token.RANGE, X: p.parseRhs()}}
 				s2 = &ast.AssignStmt{Rhs: y}
 				isRange = true

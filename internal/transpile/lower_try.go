@@ -122,6 +122,8 @@ func takesSeveral(stack []ast.Node) bool {
 		return len(n.Results) == 1
 	case *ast.LambdaExpr:
 		return n.X == stack[i+1]
+	case *ast.MatchExpr:
+		return n.X == stack[i+1]
 	case *ast.ValueSpec:
 		return len(n.Values) == 1 && n.Values[0] == stack[i+1]
 	case *ast.TryExpr:

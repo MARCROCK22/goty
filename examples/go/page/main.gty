@@ -81,8 +81,7 @@ func main() {
 	api := &API{Wait: 50 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	for id := range 3 {
-		page, err := load(ctx, api, id+1)
-		fmt.Println(if err != nil { err.Error() } else { $"{*page}" })
+		match load(ctx, api, id+1) { (page *Page, nil) => fmt.Println(*page), (_, err error) => fmt.Println(err) }
 	}
 
 	// go (...) waits for all the calls, also if one fails: a context is what stops them.

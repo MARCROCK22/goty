@@ -585,7 +585,7 @@ type part struct {
 // at the offset start of the source. It reports whether there is one.
 func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.Source, info *transpile.Types, start int) bool {
 	place.typ = info.Info.TypeOf(e.X)
-	values, _ := e.X.(*ast.TupleExpr)
+	values := matchedTypes(e, info)
 	at := src.File.Pos(start)
 	if arm != nil {
 		end := arm.Arrow
@@ -622,10 +622,10 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 	before := bytes.TrimRight(src.Src[:start], " \t\r")
 	if values != nil { // a pattern for the values is in parentheses
 		index, ok := tupleIndex(before)
-		if !ok || index >= len(values.Elts) {
+		if !ok || index >= len(values) {
 			return false
 		}
-		place.typ = info.Info.TypeOf(values.Elts[index])
+		place.typ = values[index]
 		place.in = append(place.in, part{index: index})
 		return before[len(before)-1] != '.' || arm != nil
 	}
@@ -633,6 +633,25 @@ func (place *patternPlace) find(e *ast.MatchExpr, arm *ast.Arm, src *transpile.S
 		return arm != nil
 	}
 	return len(before) == 0 || strings.ContainsRune("{,;\n", rune(before[len(before)-1]))
+}
+
+// matchedTypes returns the types of the values of e, a match on several, or nil if it is on one. Those of
+// values with an error are nil.
+func matchedTypes(e *ast.MatchExpr, info *transpile.Types) []types.Type {
+	list := []types.Type{}
+	if t, ok := e.X.(*ast.TupleExpr); ok {
+		for _, elt := range t.Elts {
+			list = append(list, info.Info.TypeOf(elt))
+		}
+		return list
+	}
+	if t, ok := info.Info.TypeOf(e.X).(*types.Tuple); ok && t.Len() > 1 {
+		for v := range t.Variables() {
+			list = append(list, v.Type())
+		}
+		return list
+	}
+	return nil
 }
 
 // tupleIndex returns which value of a match on several a pattern is for, if it
@@ -692,13 +711,13 @@ func itemAt(list []ast.Expr, src *transpile.Source, at token.Pos) (index int, it
 }
 
 // enterTuple is find for a place in elts, the patterns for the values of a match on
-// several.
-func (place *patternPlace) enterTuple(elts []ast.Expr, values *ast.TupleExpr, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
+// several, whose types are values.
+func (place *patternPlace) enterTuple(elts []ast.Expr, values []types.Type, src *transpile.Source, info *transpile.Types, at token.Pos) bool {
 	index, elt := itemAt(elts, src, at)
-	if index >= len(values.Elts) {
+	if index >= len(values) {
 		return false
 	}
-	place.typ = info.Info.TypeOf(values.Elts[index])
+	place.typ = values[index]
 	place.in = append(place.in, part{index: index})
 	return place.enter(elt, src, info, at)
 }
