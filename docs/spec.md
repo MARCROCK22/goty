@@ -3030,9 +3030,10 @@ Name      = identifier | "_" .
   constants, write it without parentheses, `a * b`, or with others, `Option.Some((a * b))`.
   In the brackets of a pattern for a slice too: `[a * b, _]` has a variable, and `[(a * b), _]`
   has none.
-  `_ *T` is always `_` with its type, since `_` cannot be in a product. Where it is a product and `b` is a
-  type, the error says how to write the variable: in an arm with several patterns, without its type,
-  `Result.Left(p), Result.Right(p)`.
+  `_ *T` is always `_` with its type, since `_` cannot be in a product.
+- In an arm with several patterns, `Option.Some(a * b)` and `(a * b)` are what `b` is: a variable if it is a type,
+  as in `Result.Left(p *User), Result.Right(p *User) => p.Name`, and the product of two constants if not, as in
+  `Option.Some(a * b), Option.Some(1)`. `goty fmt` leaves the blanks of `p *User` there as they are.
 - A variant in a pattern cannot be in parentheses, unless it is one of an enum without data
   in a `match`, which is as any other constant. Nor can a pattern with the type of a variable
   in the data of another.
@@ -3890,8 +3891,6 @@ Besides those of Go for what is in it:
 | `a pattern for several values has two at least: without the comma, it is one` | `(x,) =>` |
 | `a variant in a pattern cannot be in parentheses` | `(Option.Some(x))` |
 | `a pattern in another cannot be in parentheses` | `Option.Some((x int))`, `(_, (e *fs.PathError))` |
-| `in an arm with several patterns, p *User is a product, and not a variable with its type: write p alone, or an arm for each pattern` | `Result.Left(p *User), Result.Right(p *User)` |
-| `in an arm with several patterns, (e *fs.PathError) is a product, and not a variable with its type: write an arm for each pattern` | `nil, (e *fs.PathError)` |
 | `a variable with its type is in parentheses: (e *fs.PathError)` | `e *fs.PathError =>` |
 | `F is not a variant of an enum, so it cannot have variables` | `f(x int)` |
 | `a pattern in brackets is for a slice or an array, but x has type T` | |
@@ -5182,6 +5181,7 @@ place for them, and so does the editor when it formats a `.gty` file:
 | Variables of a pattern | `Shape.Circle(r) => r * r` | `Shape.Circle(r float64) => r * r` |
 | | `Shape.Rect(w, h) => w * h` | `Shape.Rect(w, h float64) => w * h` |
 | | `Option.Some(Shape.Rect(w, _)) => w` | `Option.Some(Shape.Rect(w float64, _)) => w` |
+| | `Node.Left(p), Node.Right(p) => p.N` | `Node.Left(p *Tree), Node.Right(p *Tree) => p.N` |
 | | `n if n > 2 => n` | `(n int) if n > 2 => n` |
 | | `if s is Shape.Circle(r) && r > 2 {` | `if s is Shape.Circle(r float64) && r > 2 {` |
 | | `[first, ...rest] => rest` | `[first string, ...rest []string] => rest` |

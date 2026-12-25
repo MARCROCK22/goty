@@ -232,7 +232,7 @@ func (m *matcher) patterns() {
 		vars[i], m.vars = m.vars, nil
 		broken[i] = vals == nil
 		if vals != nil && all != nil {
-			check.errorf(p, DuplicateCase, "no value gets to this pattern: %s, before it, has them all", all)
+			check.errorf(p, DuplicateCase, "no value gets to this pattern: %s, before it, has them all", check.withPointerVars(all))
 			all = nil
 		} else if vals != nil && vals.any() && len(vars[i]) > 0 {
 			all = p
@@ -288,7 +288,7 @@ func (m *matcher) sharedVars(vars [][]patternVar, broken []bool) []patternVar {
 			shared = append(shared, v)
 			for k := range vars {
 				if first < 0 && k != i && !broken[i] && !broken[k] && find(vars[k], name) < 0 {
-					check.errorf(v.id, InvalidPattern, "%s is not in %s: all the patterns of an arm have the same variables%s", name, m.arm.Patterns[k], v.obj.typeAdvice())
+					check.errorf(v.id, InvalidPattern, "%s is not in %s: all the patterns of an arm have the same variables%s", name, check.withPointerVars(m.arm.Patterns[k]), v.obj.typeAdvice())
 					check.usedVars[v.obj] = true
 					break
 				}
@@ -422,6 +422,12 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 		if v, ok := p.X.(*ast.PatternVar); ok {
 			return m.typedVariable(p, v, x)
 		}
+		if v := check.pointerVar(p.X); v != nil && slices.Contains(m.arm.Patterns, ast.Expr(p)) {
+			known := check.recordPointerVar(p, &ast.ParenExpr{Lparen: p.Lparen, X: v, Rparen: p.Rparen}).(*ast.ParenExpr)
+			vals := m.typedVariable(known, known.X.(*ast.PatternVar), x)
+			check.recordAlsoFor(p, known)
+			return vals
+		}
 		inner := ast.Unparen(p)
 		call, _ := inner.(*ast.CallExpr)
 		if call != nil {
@@ -492,7 +498,7 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				return nil
 			}
 		}
-		isPointerVar := func(arg ast.Expr) bool { name, _ := check.pointerVar(arg); return name != nil }
+		isPointerVar := func(arg ast.Expr) bool { return check.pointerVar(ast.Unparen(arg)) != nil }
 		if hasVariables(p) || slices.ContainsFunc(p.Args, isPointerVar) {
 			if x.valid {
 				check.errorf(p, InvalidPattern, "%s is not a variant of an enum, so it cannot have variables", p.Fun)
@@ -795,6 +801,13 @@ func (m *matcher) data(args []ast.Expr, v *Variant, fields []*Var) []*values {
 // patternsFor checks the patterns args, each one for the value of the same index in
 // xs, as the data of a variant, and returns the values that each one has.
 func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
+	written := args
+	args = slices.Clone(args)
+	for i, arg := range args {
+		if v := m.check.pointerVar(arg); v != nil {
+			args[i] = m.check.recordPointerVar(arg, v)
+		}
+	}
 	typs := make([]Type, len(args))
 	for i, x := range xs {
 		typs[i] = x.varType()
@@ -839,6 +852,7 @@ func (m *matcher) patternsFor(args []ast.Expr, xs []*subject) []*values {
 		} else {
 			list[i] = m.pattern(arg, xs[i])
 		}
+		m.check.recordAlsoFor(written[i], arg)
 	}
 	return list
 }
@@ -1106,50 +1120,94 @@ func (check *Checker) variableOf(p ast.Expr) *Var {
 	return nil
 }
 
-// pointerVar returns the name and the T of p, maybe in parentheses, if it is a variable with its
-// type, name *T. Where there can be the product of two constants, the parser takes it for one, and
-// only what T is tells that it is not.
-func (check *Checker) pointerVar(p ast.Expr) (name *ast.Ident, T ast.Expr) {
-	b, _ := ast.Unparen(p).(*ast.BinaryExpr)
-	if b == nil || b.Op != token.MUL || !check.isType(ast.Unparen(b.Y)) {
-		return nil, nil
+// pointerVar returns the variable with its type that p is, name *T, or nil if it is something else. Where
+// there can be the product of two constants, the parser takes it for one, and only what T and name are
+// tells that it is not.
+func (check *Checker) pointerVar(p ast.Expr) *ast.PatternVar {
+	b, _ := p.(*ast.BinaryExpr)
+	if b == nil || b.Op != token.MUL {
+		return nil
 	}
-	if name, _ = b.X.(*ast.Ident); name == nil {
-		return nil, nil
+	name, _ := b.X.(*ast.Ident)
+	if name == nil || !check.isType(ast.Unparen(b.Y)) && (check.lookup(name.Name) != nil || check.isDefined(b.Y)) {
+		return nil
 	}
-	return name, b.Y
+	return &ast.PatternVar{Name: name, Type: &ast.StarExpr{Star: b.OpPos, X: b.Y}}
 }
 
-// notProduct reports that the pattern p for x, the variable name with its type, *T, cannot be
-// written like that where it is: see pointerVar.
-func (m *matcher) notProduct(p ast.Expr, name *ast.Ident, T ast.Expr, x *subject) {
-	check := m.check
-	typ := check.varType(T) // also for the packages in it, which are not unused
-	if isValid(typ) {
-		typ = NewPointer(typ)
+// isDefined reports whether e is not a name, maybe after that of its package, that nothing has.
+func (check *Checker) isDefined(e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return check.lookup(e.Name) != nil
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			if pkg, ok := check.lookup(id.Name).(*PkgName); ok {
+				return check.imported(pkg, e.Sel.Name) != nil
+			}
+		}
 	}
-	m.typedVar(name, typ, false)
+	return true
+}
+
+// recordPointerVar records that p, which the parser took for a product, is v, and returns v.
+func (check *Checker) recordPointerVar(p, v ast.Expr) ast.Expr {
+	if check.PointerVars == nil {
+		return v
+	}
+	if old := check.PointerVars[p]; old != nil {
+		return old
+	}
+	check.PointerVars[p] = v
+	return v
+}
+
+// recordAlsoFor records for p, which the parser took for a product, what the pattern v, what it is, is.
+func (check *Checker) recordAlsoFor(p, v ast.Expr) {
+	if known := check.Patterns[v]; known != nil {
+		check.recordPattern(p, known)
+	}
+}
+
+// withPointerVars returns the pattern p with the variables that the parser took for products as what they
+// are, to write it in an error.
+func (check *Checker) withPointerVars(p ast.Expr) ast.Expr {
+	switch p := p.(type) {
+	case *ast.ParenExpr:
+		if v := check.PointerVars[p]; v != nil {
+			return v
+		}
+	case *ast.CallExpr:
+		call := *p
+		call.Args = slices.Clone(p.Args)
+		for i, arg := range call.Args {
+			if v := check.PointerVars[arg]; v != nil {
+				call.Args[i] = v
+			} else {
+				call.Args[i] = check.withPointerVars(arg)
+			}
+		}
+		return &call
+	}
+	return p
+}
+
+// misplacedVar reports that the pattern p for x, the variable v with its type, cannot be written like
+// that where it is: see pointerVar.
+func (m *matcher) misplacedVar(p ast.Expr, v *ast.PatternVar, x *subject) {
+	check := m.check
+	m.typedVar(v.Name, check.varType(v.Type), false) // also for the packages in it, which are not unused
 	if !x.valid {
 		return
 	}
-	paren, inParens := p.(*ast.ParenExpr)
-	isArm := slices.Contains(m.arm.Patterns, p)
-	if isArm && inParens {
+	paren, _ := p.(*ast.ParenExpr)
+	if paren != nil && slices.Contains(m.arm.Patterns, p) {
 		paren, _ = paren.X.(*ast.ParenExpr) // it can have some
 	}
-	where, advice := "", ""
-	if len(m.arm.Patterns) > 1 {
-		where, advice = "in an arm with several patterns, ", ", or an arm for each pattern"
-	}
-	switch {
-	case paren != nil:
+	if paren != nil {
 		check.error(paren, InvalidPattern, "a pattern in another cannot be in parentheses")
-	case !isArm:
-		check.errorf(name, InvalidPattern, "%s%s *%s is a product, and not a variable with its type: write %s alone%s", where, name, T, name, advice)
-	case inParens:
-		check.errorf(name, InvalidPattern, "%s(%s *%s) is a product, and not a variable with its type: write an arm for each pattern", where, name, T)
-	default:
-		check.errorf(name, InvalidPattern, "a variable with its type is in parentheses: (%s *%s)", name, T)
+	} else {
+		check.errorf(v.Name, InvalidPattern, "a variable with its type is in parentheses: (%s)", v)
 	}
 }
 
@@ -1157,8 +1215,8 @@ func (m *matcher) notProduct(p ast.Expr, name *ast.Ident, T ast.Expr, x *subject
 // errors.Is looks for.
 func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
-	if name, T := check.pointerVar(p); name != nil {
-		m.notProduct(p, name, T, x)
+	if v := check.pointerVar(ast.Unparen(p)); v != nil {
+		m.misplacedVar(p, v, x)
 		return nil
 	}
 	if check.isType(ast.Unparen(p)) {

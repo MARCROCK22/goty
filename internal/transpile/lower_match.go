@@ -67,6 +67,7 @@ type matcher struct {
 
 type matchArm struct {
 	*ast.Arm
+	Patterns []ast.Expr       // those of Arm: see pointerVars
 	arrow    token.Pos        // position of "=>", or the end of the arm if it is missing
 	patterns []*types.Pattern // an element is nil after an error
 	all      bool             // the pattern has any value
@@ -86,11 +87,11 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	}
 	guards := false
 	for _, a := range e.Arms {
-		arm := &matchArm{Arm: a, arrow: a.Arrow}
+		arm := &matchArm{Arm: a, Patterns: l.pointerVars(a.Patterns), arrow: a.Arrow}
 		if !a.Arrow.IsValid() {
 			arm.arrow = a.End()
 		}
-		for _, p := range a.Patterns {
+		for _, p := range arm.Patterns {
 			known := info.Patterns[p]
 			if known == nil {
 				l.fail(p)
@@ -122,6 +123,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 		m.tupleMatch()
 		return
 	}
+	l.several[ast.Unparen(e.X)] = false // with an error, a go (f(), g()) could give several here
 	shares := m.sharesSome()
 	byType := l.mode != reference && !guards && !shares && m.testsTypes() && m.typeCases()
 	if !byType && m.hasParts() {
@@ -508,7 +510,7 @@ func (m *matcher) withoutTypes(p ast.Expr) code {
 		return slices.Concat(l.source(p.Lparen, p.X.Pos()), m.withoutTypes(p.X), gen(")", l.offset(p.End())))
 	case *ast.CallExpr:
 		c := slices.Concat(l.expr(p.Fun), l.source(p.Fun.End(), p.Lparen+1))
-		for _, arg := range p.Args {
+		for _, arg := range l.pointerVars(p.Args) {
 			c = append(c, m.withoutTypes(arg)...)
 			c = append(c, gen(", ", l.offset(arg.End()))...)
 		}
@@ -535,6 +537,8 @@ func (m *matcher) hasPatterns(p ast.Expr) (has bool) {
 			}
 		case *ast.PatternVar, *ast.TupleExpr, *ast.ListPattern, *ast.RestPattern:
 			has = true
+		case *ast.BinaryExpr:
+			has = has || l.types.Info.PointerVars[n] != nil
 		case *ast.StringExpr:
 			has = has || isText(n)
 		}
@@ -922,6 +926,21 @@ func isGeneric(t types.Type) bool {
 	return false
 }
 
+// pointerVars returns the patterns in list, with the variables that the parser took for products as what
+// they are: e *E in R.Bad(e *E), R.Worse(e *E) => e.N.
+func (l *lowerer) pointerVars(list []ast.Expr) []ast.Expr {
+	if l.types == nil || len(l.types.Info.PointerVars) == 0 {
+		return list
+	}
+	list = slices.Clone(list)
+	for i, p := range list {
+		if v := l.types.Info.PointerVars[p]; v != nil {
+			list[i] = v
+		}
+	}
+	return list
+}
+
 // patternTypes returns the types that the patterns say, but for those that errors.As
 // looks for, a type switch or assertion, or what reads a text, which the code has.
 func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
@@ -947,11 +966,11 @@ func (l *lowerer) patternTypes(patterns ...ast.Expr) []ast.Expr {
 				list = append(list, p)
 			}
 		}
-		for _, d := range partsOf(p) {
+		for _, d := range l.pointerVars(partsOf(p)) {
 			visit(d, false, isText(p), inExpr)
 		}
 	}
-	for _, p := range patterns {
+	for _, p := range l.pointerVars(patterns) {
 		visit(p, false, false, false)
 	}
 	return list
@@ -966,6 +985,9 @@ func (l *lowerer) onlyThere(t ast.Expr) bool {
 		remove := func(patterns ...ast.Expr) {
 			for _, t := range l.patternTypes(patterns...) {
 				removed[t] = true
+				if star, ok := t.(*ast.StarExpr); ok {
+					removed[star.X] = true // the tree does not have that of pointerVars
+				}
 			}
 			for _, p := range patterns {
 				l.partTypes(p, func(p *ast.CompositeLit, _ string) { removed[p.Type] = l.readsParts(p) })

@@ -91,7 +91,7 @@ func (m *matcher) namesIn(p ast.Expr) (list []*ast.Ident) {
 			list = append(list, id)
 		}
 	}
-	for _, part := range ast.PatternParts(p) {
+	for _, part := range m.l.pointerVars(ast.PatternParts(p)) {
 		list = append(list, m.namesIn(part)...)
 	}
 	return list

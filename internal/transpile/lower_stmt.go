@@ -536,11 +536,11 @@ func (l *lowerer) patternNames(patterns ...ast.Expr) []*ast.Ident {
 		if id := ast.PatternName(p); id != nil && id.Name != "_" && !l.isConstant(p) {
 			list = append(list, id)
 		}
-		for _, d := range ast.PatternParts(p) {
+		for _, d := range l.pointerVars(ast.PatternParts(p)) {
 			add(d)
 		}
 	}
-	for _, p := range patterns {
+	for _, p := range l.pointerVars(patterns) {
 		add(p)
 	}
 	return list

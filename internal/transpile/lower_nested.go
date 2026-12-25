@@ -68,7 +68,7 @@ func (l *lowerer) data(p ast.Expr, known *types.Pattern) []datum {
 	}
 	var list []datum
 	names := known.Variant.Fields()
-	for i, arg := range call.Args {
+	for i, arg := range l.pointerVars(call.Args) {
 		if i == len(names) {
 			break // an error
 		}

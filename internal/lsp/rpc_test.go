@@ -18,6 +18,8 @@ func TestParseMessage(t *testing.T) {
 		{`{"\u006dethod":"x\u00f1","method":null}`, message{}},
 		{`{"\u006dethod":"x\u00f1"}`, message{Method: "xñ"}},
 		{`{"id":1,"id":2,"Method":"m"}`, message{ID: raw(`2`)}},
+		{`{"method":0,"method":"m"}`, message{Method: "m"}},
+		{`{"method":"m","method":null}`, message{}},
 		{`{}`, message{}},
 	} {
 		got, err := parseMessage([]byte(tc.in))
@@ -31,7 +33,7 @@ func TestParseMessage(t *testing.T) {
 	}
 	for _, in := range []string{
 		``, `[]`, `"x"`, `{`, `{"id"}`, `{"id":}`, `{"id":1,}`, `{"id":1 "x":2}`,
-		`{"id":"1}`, `{"id":[1}`, `{"id":1}x`, `{1:2}`, `{"method":1}`,
+		`{"id":"1}`, `{"id":[1}`, `{"id":1}x`, `{1:2}`, `{"method":1}`, `{"method":"m","method":1}`,
 	} {
 		if m, err := parseMessage([]byte(in)); err == nil {
 			t.Errorf("parseMessage(%s) = %+v, want an error", in, m)

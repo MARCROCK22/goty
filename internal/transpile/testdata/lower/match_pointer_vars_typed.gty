@@ -1,0 +1,113 @@
+// Variables with the type of a pointer in arms with several patterns, where e *E could be the product of two constants.
+package p
+
+import (
+	"io/fs"
+	"net/url"
+)
+
+const A, B = 2, 3
+
+type Tree struct {
+	N    int
+	Next *Tree
+}
+
+type Gone struct{ N int }
+
+func (*Gone) Error() string { return "gone" }
+
+type Box[T any] struct{ V T }
+
+enum Node {
+	Left(p *Tree)
+	Right(p *Tree)
+	Both(l, r *Tree)
+	Num(n int, p *Tree)
+	Boxed(b *Box[int])
+	Same(b *Box[int])
+	In(n *Node)
+	Err(err error)
+	Any(v any)
+	Twice(p **Tree)
+	Again(p **Tree)
+}
+
+enum Kind {
+	Map(p *map[string]int)
+	Map2(p *map[string]int)
+	Func(p *func(int) string)
+	Func2(p *func(int) string)
+	Chan(p *<-chan int)
+	Chan2(p *<-chan int)
+	Array(p *[A]int)
+	Array2(p *[A]int)
+	Struct(p *struct{ X int })
+	Struct2(p *struct{ X int })
+	Face(p *interface{ M() })
+	Face2(p *interface{ M() })
+}
+
+enum Option[T any] { Some(value T); Also(value T); None }
+
+func show(x ...any) {}
+
+func nodes(n Node) int {
+	return match n {
+		Node.Left(p *Tree), Node.Right(p *Tree) => p.N,
+		Node.Both(l, r *Tree) if l == r         => 0,
+		// The product of two constants, and a variable.
+		Node.Num(A*B, p *Tree), Node.Num(A*7, p)          => p.N * 2,
+		Node.Both(_, p *Tree), Node.Num(_, p *Tree) if p != nil => p.N * 3,
+		Node.Boxed(b *Box[int]), Node.Same(b *Box[int])         => b.V,
+		Node.Twice(p **Tree), Node.Again(p **Tree)              => (*p).N,
+		Node.Err(e *Gone), Node.Any(e *Gone)                    => e.N,
+		_                                                       => 1,
+	}
+}
+
+func inside(o Option[Node]) int {
+	return match o {
+		Option.Some(Node.Left(p *Tree)), Option.Also(Node.Right(p *Tree)) => p.N,
+		Option.Some(Node.Any(p *Tree)), Option.Some(Node.Right(p *Tree)) => p.N,
+		_ => 0,
+	}
+}
+
+func kinds(k Kind) {
+	match k {
+		Kind.Map(p *map[string]int), Kind.Map2(p *map[string]int)         => show((*p)["a"]),
+		Kind.Func(p *func(int) string), Kind.Func2(p *func(int) string)   => show((*p)(1)),
+		Kind.Chan(p *<-chan int), Kind.Chan2(p *<-chan int)               => show(<-*p),
+		Kind.Array(p *[A]int), Kind.Array2(p *[A]int)                     => show(p[0]),
+		Kind.Struct(p *struct{ X int }), Kind.Struct2(p *struct{ X int }) => show(p.X),
+		Kind.Face(p *interface{ M() }), Kind.Face2(p *interface{ M() })   => { (*p).M() },
+	}
+}
+
+// The packages are only there.
+func only(n Node) int {
+	return match n {
+		Node.Any(_ *url.URL), Node.Err(_ *fs.PathError) => 1,
+		_ => 2,
+	}
+}
+
+// The variable has the name of its type.
+func hidden[T any](o Option[*T], none *T, n Node) (*T, int) {
+	t := match o {
+		Option.Some(T *T), Option.Also(T *T) => T,
+		Option.None                          => none,
+	}
+	return t, match n { Node.Left(n *Tree), Node.Right(n *Tree) => n.N, _ => 0 }
+}
+
+// Products of constants, as any other.
+func products(n int, v any) int {
+	return match n {
+		(A * B), 1   => 1,
+		((A * 5))    => 2,
+		A * 7, A * 8 => match v { nil, (_ *Tree) => 3, 1, (_ *Gone), (A * B) => 4, _ => 5 },
+		_            => 6,
+	}
+}
