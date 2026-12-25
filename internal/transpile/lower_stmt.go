@@ -753,7 +753,8 @@ func (l *lowerer) needsName(n ast.Node, name string) bool {
 
 // statementsNeed reports whether name is that of a variable of the function which some statement in n
 // needs, but does not have in the source: a result, for a return without values and for an errdefer,
-// or what makes a test fail, for an assert.
+// what makes a test fail, for an assert, or what has the method Helper, for a block that goes into a
+// function literal.
 func (l *lowerer) statementsNeed(n ast.Node, name string) bool {
 	if l.types == nil {
 		return false
@@ -775,6 +776,10 @@ func (l *lowerer) statementsNeed(n ast.Node, name string) bool {
 			case *ast.AssertStmt:
 				t := l.types.Info.Asserts[s]
 				found = found || t != nil && t.Name() == name && l.lookup(name, s.Pos()) == t
+			case *ast.BlockStmt:
+				if _, isVar := l.lookup(name, s.Lbrace).(*types.Var); isVar {
+					found = found || slices.Contains(l.helpers(s.Lbrace+1), name)
+				}
 			}
 			return !found
 		})

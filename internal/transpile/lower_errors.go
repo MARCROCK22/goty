@@ -385,7 +385,7 @@ func (m *matcher) targetsFit() bool {
 		}
 		name := v.Name.Name
 		if m.l.textMentions(m.x, name) || m.l.codeNeeds(name) ||
-			slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && m.l.needsName(b.Arm, name) }) {
+			slices.ContainsFunc(m.arms, func(b *matchArm) bool { return b != a && (m.l.needsName(b.Arm, name) || m.hidesSome(name)) }) {
 			return false
 		}
 	}

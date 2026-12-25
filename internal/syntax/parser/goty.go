@@ -673,7 +673,7 @@ func (p *parser) parseGoFor() ast.Expr {
 	defer func(lev, armLev int, inRhs bool) {
 		p.exprLev, p.armLev, p.inRhs = lev, armLev, inRhs
 	}(p.exprLev, p.armLev, p.inRhs)
-	around := p.headersAround()
+	around := p.headersAround(x.Go)
 	p.exprLev, p.armLev, p.inRhs = 0, 0, false
 	if p.tok == token.LPAREN {
 		x.Lparen = p.pos
@@ -880,7 +880,9 @@ func (p *parser) parseMatchExpr() *ast.MatchExpr {
 	p.next()
 
 	defer func(lev, armLev int) { p.exprLev, p.armLev = lev, armLev }(p.exprLev, p.armLev)
+	around := p.headersAround(x.Match)
 	leave := p.enter(matchHeader)
+	p.around = around
 	p.exprLev, p.armLev = -1, 0 // the brace after the expression does not go on with it
 	if p.tok == token.LPAREN && p.look().tuple() {
 		x.X = p.parseTuple()
@@ -1411,24 +1413,34 @@ const (
 // for _, y := range match x { ... } { ... }
 type headers struct {
 	braces int  // how many of them have their braces after it, with no ";" before
-	semi   bool // there could be a ";", because one is that of an if or a switch statement
+	first  bool // with them, it begins the header of a statement: it can be the one before a ";"
+	arms   int  // which of the braces, from 1 on, are the first ones of a match expression or a statement
+	match  bool // of a match expression
 }
 
-// enter tells the parser in which header it is; exprLev is still the one around it. The function
+// enter tells the parser in which header it is, and that it begins at the current token. The function
 // that it returns is for the end of the header.
 func (p *parser) enter(h header) (leave func()) {
-	header, beforeSemi, around := p.header, p.beforeSemi, p.around
-	p.header, p.beforeSemi, p.around = h, false, p.headersAround()
-	return func() { p.header, p.beforeSemi, p.around = header, beforeSemi, around }
+	header, beforeSemi, around, begin := p.header, p.beforeSemi, p.around, p.headerBegin
+	p.header, p.beforeSemi, p.around, p.headerBegin = h, false, headers{}, p.pos
+	return func() { p.header, p.beforeSemi, p.around, p.headerBegin = header, beforeSemi, around, begin }
 }
 
-// headersAround returns the headers that have what begins at the current token, without
-// parentheses around it.
-func (p *parser) headersAround() headers {
+// headersAround returns the headers that have what begins at pos, without parentheses around it.
+func (p *parser) headersAround(pos token.Pos) headers {
 	if p.exprLev >= 0 || p.beforeSemi {
 		return headers{}
 	}
-	return headers{p.around.braces + 1, p.around.semi || p.header == stmtHeader}
+	h := headers{braces: p.around.braces + 1, first: p.around.first, arms: 1}
+	switch p.header {
+	case stmtHeader, rangeHeader:
+		h.first = p.header == stmtHeader && pos == p.headerBegin
+	case matchHeader:
+		h.match = true
+	case goForHeader:
+		h.arms, h.match = p.around.arms+1, p.around.match
+	}
+	return h
 }
 
 // literalInHeader reports whether the current token, a "{" after typ in the header of a
@@ -1480,12 +1492,13 @@ func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
 
 // follow reports whether the braces from the current token on, a "{" after other braces in the header of
 // a go for, are those of the headers around the loop. Then the ones before are its body. If there are more,
-// the first ones are its body, and what is before them is a composite literal. An open brace that
-// nothing closes, or that has something wrong, is of somebody who is writing them.
+// the first ones are its body, and what is before them is a composite literal, unless they are of something
+// else in the headers: the ones where those of a match expression are have arms, and the next ones do not.
+// An open brace that nothing closes, or that has something wrong, is of somebody who is writing them.
 func (l *lookahead) follow(around headers) bool {
-	first := *l
 	level := l.s.ValueLevel()
 	left := around.braces
+	hasArms, nextHasArms := false, false
 	inLoop := false // between the variables of another go for
 	for {
 		if l.s.ValueLevel() > level && l.tok != token.EOF { // in a value of a string
@@ -1499,35 +1512,44 @@ func (l *lookahead) follow(around headers) bool {
 		case token.LBRACE, token.LPAREN, token.LBRACK:
 			if l.tok == token.LBRACE {
 				left--
-			}
-			if left < 0 {
-				return false
+				switch around.braces - left {
+				case around.arms:
+					hasArms = l.hasArms(around.match)
+				case around.arms + 1:
+					nextHasArms = l.hasArms(around.match)
+				}
+				if left < 0 {
+					return around.match && hasArms && !nextHasArms
+				}
 			}
 			if !l.group() {
 				return true
 			}
 			continue
 		case token.SEMICOLON:
-			return left == 0 && (!around.semi || first.hasArms())
+			return left == 0 && (!around.first || hasArms)
 		case token.FOR, token.RANGE:
 			inLoop = l.tok == token.FOR
 		case token.COMMA:
 			if !inLoop {
 				return left == 0
 			}
-		case token.COLON, token.RPAREN, token.RBRACK, token.RBRACE, token.EOF:
+		case token.COLON, token.RPAREN, token.RBRACK, token.RBRACE, token.ELSE, token.EOF:
 			return left == 0
 		}
 		l.next()
 	}
 }
 
-// hasArms reports whether the braces that the current token opens are those of a match expression or
-// a switch statement, and not a block.
-func (l *lookahead) hasArms() bool {
+// hasArms reports whether the braces that the current token opens have the arms of a match expression, or
+// if match is not set, the cases of a switch statement.
+func (l *lookahead) hasArms(match bool) bool {
 	inside := *l
+	if match {
+		return !inside.patterns()
+	}
 	inside.next()
-	return inside.tok == token.CASE || inside.tok == token.DEFAULT || inside.tok == token.RBRACE || !l.patterns()
+	return inside.tok == token.CASE || inside.tok == token.DEFAULT
 }
 
 // unusedName reports whether the current token, a "{" that ends before end, is right after

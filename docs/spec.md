@@ -335,7 +335,8 @@ it does, because its braces could be those of the block. What comes after them s
   `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses.
 - If that `go for` is in another header, the braces of this one come after its own, so the ones before them are its body:
   `match go for _, x := range list { f(x) } { [] => 0, _ => 1 }`. There is a literal if there are more:
-  `match go for _, x := range List{1, 2} { f(x) } { [] => 0, _ => 1 }`.
+  `match go for _, x := range List{1, 2} { f(x) } { [] => 0, _ => 1 }`. A `match` with the `go for`, and another one
+  after it in the same header, need parentheses: `if (match go for ... { ... } { ... }) == match x { ... } {`.
 - In that of a [`match`](#match), braces with arms, `x => y`, are those of the match.
 
 So no code of Go changes its meaning. `goty fmt` leaves the parentheses that a literal has, which are Go too.

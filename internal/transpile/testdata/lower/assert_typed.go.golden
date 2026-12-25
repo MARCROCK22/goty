@@ -4,6 +4,7 @@
 package p
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -1101,5 +1102,29 @@ func inArm(t *testing.T, a string) {
 		if !ok() {
 			t.Fatalf("assert ok()")
 		}
+	}
+}
+
+type file struct{}
+
+func (file) Close() error { return nil }
+
+// inHelper has an arm that goes into a function literal, which calls t.Helper too.
+func inHelper(t *testing.T, a string) (n int, err error) {
+	t.Helper()
+	switch tmp3 := len(a); tmp3 {
+	case 1:
+		return func() (_ int, err1 error) {
+			t.Helper()
+			f := file{}
+			defer func() { err1 = cmp.Or(err1, f.Close()) }()
+			if ok() {
+				return 3, nil
+			}
+			return 2, f.Close()
+		}()
+	default:
+		t := tmp3
+		return t, nil
 	}
 }

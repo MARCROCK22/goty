@@ -253,10 +253,13 @@ func (m *matcher) sharedVariable() *ast.Ident {
 // hidesSome reports whether a variable called name around all the arms would hide a type, a package or
 // something predeclared, which the code that the translation writes in those without it can need.
 func (m *matcher) hidesSome(name string) bool {
+	if m.l.isVariantInGo(name) {
+		return true
+	}
 	obj := m.l.lookup(name, m.e.Pos())
 	switch obj.(type) {
 	case nil:
-		return m.l.isVariantInGo(name)
+		return false
 	case *types.TypeName, *types.PkgName:
 		return true
 	}
@@ -1256,7 +1259,7 @@ func (m *matcher) hides(group []*matchArm) bool {
 		for _, b := range m.bindings(a) {
 			for _, next := range group[i+1:] {
 				own := slices.ContainsFunc(m.bindings(next), func(c binding) bool { return c.id.Name == b.id.Name })
-				if !own && m.l.needsName(next.Arm, b.id.Name) {
+				if !own && (m.l.needsName(next.Arm, b.id.Name) || m.hidesSome(b.id.Name)) {
 					return true
 				}
 			}

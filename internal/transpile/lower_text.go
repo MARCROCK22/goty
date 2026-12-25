@@ -531,15 +531,11 @@ func (m *matcher) elseNeeds(name string) bool {
 	if _, isType := l.lookup(name, m.other.Pos()).(*types.TypeName); isType {
 		return true // the translation can write it
 	}
-	if l.defaultsNeed(m.other, name) {
+	if l.defaultsNeed(m.other, name) || l.statementsNeed(m.other, name) {
 		return true
 	}
 	needs := false
 	ast.Inspect(m.other, func(n ast.Node) bool {
-		if s, ok := n.(*ast.ReturnStmt); ok && len(s.Results) == 0 { // it returns those with a name
-			result, ok := l.lookup(name, m.other.Pos()).(*types.Var)
-			needs = needs || ok && result.Kind() == types.ResultVar
-		}
 		id, ok := n.(*ast.Ident)
 		if !ok || id.Name != name || needs {
 			return !needs

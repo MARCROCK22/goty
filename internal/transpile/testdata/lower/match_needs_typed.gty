@@ -107,3 +107,36 @@ func Headers(list []int) (sum int) {
 	if xs := go for _, x := range List{1, 2} { x }; len(xs) > 1 { sum++ }
 	return sum + match go for _, x := range list { x } { [x, _] => x, _ => 0 } + 1
 }
+
+type point float64
+
+enum shape {
+	Circle(r float64)
+	Square(side float64)
+	Empty
+}
+
+enum level { Debug, Info }
+
+func apply(f func(point) point) point { return f(3) }
+
+// Else has an errdefer and a return without values in the "else" of what declares a variable with that name.
+func Else(e error, x any, s string) (n int, err error) {
+	if e is (err *os.PathError) { return 1, err } else { errdefer fmt.Println("undo"); n++ }
+	if x is (err string) { return 2, errors.New(err) } else { errdefer fmt.Println("undo"); n++ }
+	if s is $"a:{err}" { return 3, errors.New(err) } else { return }
+}
+
+// Types has arms whose variables have the name of a type that the code of another one has.
+func Types(e error, s shape) (a, b point) {
+	a = match e { (point *os.PathError) => if point == nil { 1 } else { 2 }, os.ErrExist => apply(x => x + 1), _ => 5 }
+	match s {
+		shape.Circle(point) if point > 3 => { b = 1 }
+		shape.Circle(_) => { b = apply(x => x + 1) }
+		_ => {}
+	}
+	return
+}
+
+// Variants has a variable with the name that a variant has in Go.
+func Variants(n int) level { return match n { levelInfo if levelInfo > 3 => level.Debug, _ => level.Info } }

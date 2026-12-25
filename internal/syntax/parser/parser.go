@@ -81,10 +81,11 @@ type parser struct {
 	afterIs  bool              // goty: in a type alone after "is"
 	inField  bool              // goty: in the default value of a field
 
-	header     header    // goty: the one that the parser is in, if exprLev < 0
-	beforeSemi bool      // goty: in a header that has to have a ";" after the expression
-	around     headers   // goty: the headers that have the one where the parser is
-	headerEnd  token.Pos // goty: the end of a header that somebody is writing, without a block
+	header      header    // goty: the one that the parser is in, if exprLev < 0
+	beforeSemi  bool      // goty: in a header that has to have a ";" after the expression
+	around      headers   // goty: the headers that have the one where the parser is
+	headerBegin token.Pos // goty: where the header begins
+	headerEnd   token.Pos // goty: the end of a header that somebody is writing, without a block
 
 	// nestLev is used to track and limit the recursion depth
 	// during parsing.

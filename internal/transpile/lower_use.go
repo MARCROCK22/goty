@@ -758,8 +758,15 @@ func (l *lowerer) useBlock(list []ast.Stmt, to token.Pos, falls bool) {
 // method Helper of package testing that the function around always does before: what a test says
 // of a failure has the line of the call of that function, and not one inside of it.
 func (l *lowerer) markHelper(at token.Pos) {
+	for _, name := range l.helpers(at) {
+		l.gen(name+".Helper(); ", at)
+	}
+}
+
+// helpers returns the names of the variables whose method Helper markHelper calls.
+func (l *lowerer) helpers(at token.Pos) (names []string) {
 	if l.mode == Editor || !slices.ContainsFunc(l.AST.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"testing"` }) {
-		return
+		return nil
 	}
 	var body *ast.BlockStmt // of the innermost function
 	ast.Inspect(l.AST, func(n ast.Node) bool {
@@ -777,7 +784,7 @@ func (l *lowerer) markHelper(at token.Pos) {
 		return true
 	})
 	if body == nil {
-		return
+		return nil
 	}
 	info := l.types.Info
 	for _, s := range body.List {
@@ -798,9 +805,10 @@ func (l *lowerer) markHelper(at token.Pos) {
 		}
 		f, _ := info.Uses[sel.Sel].(*types.Func)
 		if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && f != nil && f.Pkg() != nil && f.Pkg().Path() == "testing" && l.lookup(id.Name, at) == info.Uses[id] {
-			l.gen(id.Name+".Helper(); ", at)
+			names = append(names, id.Name)
 		}
 	}
+	return names
 }
 
 // hasRegions reports whether the statements of some block go into a function literal.

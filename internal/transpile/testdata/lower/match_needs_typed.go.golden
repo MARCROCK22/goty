@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -350,4 +351,116 @@ func Headers(list []int) (sum int) {
 		tmp10 = 0
 	}
 	return sum + tmp10 + 1
+}
+
+type point float64
+
+type shape interface{ isShape() }
+
+type (
+	shapeCircle struct{ R float64 }
+	shapeSquare struct{ Side float64 }
+	shapeEmpty  struct{}
+)
+
+func (shapeCircle) isShape() {}
+func (shapeSquare) isShape() {}
+func (shapeEmpty) isShape()  {}
+
+type level int
+
+const (
+	levelDebug level = iota
+	levelInfo
+)
+
+func (l level) String() string {
+	switch l {
+	case levelDebug:
+		return "Debug"
+	case levelInfo:
+		return "Info"
+	}
+	return "level(" + strconv.Itoa(int(l)) + ")"
+}
+
+func apply(f func(point) point) point { return f(3) }
+
+// Else has an errdefer and a return without values in the "else" of what declares a variable with that name.
+func Else(e error, x any, s string) (n int, err error) {
+	if tmp1 := (*os.PathError)(nil); errors.As(e, &tmp1) {
+		err := tmp1
+		return 1, err
+	} else {
+		defer func() {
+			if err != nil {
+				fmt.Println("undo")
+			}
+		}()
+		n++
+	}
+	if tmp2, ok := x.(string); ok {
+		err := tmp2
+		return 2, errors.New(err)
+	} else {
+		defer func() {
+			if err != nil {
+				fmt.Println("undo")
+			}
+		}()
+		n++
+	}
+	if tmp3, ok := strings.CutPrefix(s, "a:"); ok {
+		err := tmp3
+		return 3, errors.New(err)
+	} else {
+		return
+	}
+}
+
+// Types has arms whose variables have the name of a type that the code of another one has.
+func Types(e error, s shape) (a, b point) {
+	switch {
+	default:
+		if point := (*os.PathError)(nil); errors.As(e, &point) {
+			if point == nil {
+				a = 1
+			} else {
+				a = 2
+			}
+			break
+		}
+		if errors.Is(e, os.ErrExist) {
+			a = apply(func(x point) point { return x + 1 })
+			break
+		}
+		a = 5
+	}
+	switch {
+	default:
+		if tmp1, ok := s.(shapeCircle); ok {
+			point := tmp1.R
+			if point > 3 {
+				b = 1
+				break
+			}
+		}
+		if _, ok := s.(shapeCircle); ok {
+			b = apply(func(x point) point { return x + 1 })
+			break
+		}
+
+	}
+	return
+}
+
+// Variants has a variable with the name that a variant has in Go.
+func Variants(n int) level {
+	{
+		levelInfo := n
+		if levelInfo > 3 {
+			return levelDebug
+		}
+	}
+	return levelInfo
 }
