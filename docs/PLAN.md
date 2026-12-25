@@ -1623,3 +1623,7 @@ that they take is an error until now, so no code changes its meaning.
   hide what the code of another arm needed, a type in `t => t` or the result that an `errdefer` looks at; and `match (go for i, x := range list { ... }) {` was a syntax
   error, because of its comma. Without the parentheses it was one too, since `list { ... } {` was a literal and its block; now the
   braces with which the header ends are those of the match. The random programs of `TestSemantics` have now guards that change their variables.
+- 2026-12-24: the user chose to publish v0.13.0, with milestone 58. The Go code of the examples of v0.12.0 is the same with both
+  versions. The fuzz tests of `main` found a `return ,0` before it: the zero value of a type with errors was empty, and only two
+  of the places that write one looked at that. Now it is a `nil` in the translation for the editor, and the other ones say that
+  the package has type errors.

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("package A\ntype U struct {f func()A0}\nfunc A(u *U) (A,A0) {return u?.f(0),0}")
