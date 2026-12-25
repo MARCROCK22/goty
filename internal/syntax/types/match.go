@@ -492,7 +492,8 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 				return nil
 			}
 		}
-		if hasVariables(p) {
+		isPointerVar := func(arg ast.Expr) bool { name, _ := check.pointerVar(arg); return name != nil }
+		if hasVariables(p) || slices.ContainsFunc(p.Args, isPointerVar) {
 			if x.valid {
 				check.errorf(p, InvalidPattern, "%s is not a variant of an enum, so it cannot have variables", p.Fun)
 			}
@@ -1105,10 +1106,61 @@ func (check *Checker) variableOf(p ast.Expr) *Var {
 	return nil
 }
 
+// pointerVar returns the name and the T of p, maybe in parentheses, if it is a variable with its
+// type, name *T. Where there can be the product of two constants, the parser takes it for one, and
+// only what T is tells that it is not.
+func (check *Checker) pointerVar(p ast.Expr) (name *ast.Ident, T ast.Expr) {
+	b, _ := ast.Unparen(p).(*ast.BinaryExpr)
+	if b == nil || b.Op != token.MUL || !check.isType(ast.Unparen(b.Y)) {
+		return nil, nil
+	}
+	if name, _ = b.X.(*ast.Ident); name == nil {
+		return nil, nil
+	}
+	return name, b.Y
+}
+
+// notProduct reports that the pattern p for x, the variable name with its type, *T, cannot be
+// written like that where it is: see pointerVar.
+func (m *matcher) notProduct(p ast.Expr, name *ast.Ident, T ast.Expr, x *subject) {
+	check := m.check
+	typ := check.varType(T) // also for the packages in it, which are not unused
+	if isValid(typ) {
+		typ = NewPointer(typ)
+	}
+	m.typedVar(name, typ, false)
+	if !x.valid {
+		return
+	}
+	paren, inParens := p.(*ast.ParenExpr)
+	isArm := slices.Contains(m.arm.Patterns, p)
+	if isArm && inParens {
+		paren, _ = paren.X.(*ast.ParenExpr) // it can have some
+	}
+	where, advice := "", ""
+	if len(m.arm.Patterns) > 1 {
+		where, advice = "in an arm with several patterns, ", ", or an arm for each pattern"
+	}
+	switch {
+	case paren != nil:
+		check.error(paren, InvalidPattern, "a pattern in another cannot be in parentheses")
+	case !isArm:
+		check.errorf(name, InvalidPattern, "%s%s *%s is a product, and not a variable with its type: write %s alone%s", where, name, T, name, advice)
+	case inParens:
+		check.errorf(name, InvalidPattern, "%s(%s *%s) is a product, and not a variable with its type: write an arm for each pattern", where, name, T)
+	default:
+		check.errorf(name, InvalidPattern, "a variable with its type is in parentheses: (%s *%s)", name, T)
+	}
+}
+
 // value checks the pattern p for x, a constant or nil; or for an error, a variable that
 // errors.Is looks for.
 func (m *matcher) value(p ast.Expr, x *subject) *values {
 	check := m.check
+	if name, T := check.pointerVar(p); name != nil {
+		m.notProduct(p, name, T, x)
+		return nil
+	}
 	if check.isType(ast.Unparen(p)) {
 		return m.onlyType(p, x)
 	}

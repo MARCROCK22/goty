@@ -225,6 +225,72 @@ func TestAskingPatterns(t *testing.T) {
 	}
 }
 
+// TestPointerOrProduct checks the patterns that the parser takes for the product of two constants, as
+// (a * b), and that are a variable with its type.
+func TestPointerOrProduct(t *testing.T) {
+	const prelude = `package p
+
+type E struct{ N int }
+func (*E) Error() string { return "" }
+
+type G[T any] struct{ V T }
+type S struct{ E *E }
+
+enum R {
+	Ok(n int)
+	Bad(e *E)
+	Worse(e *E)
+	Two(a, b *E)
+	Gen(g *G[int])
+	List(l *[]int)
+}
+
+const A, B = 2, 3
+
+func f() (int, *E) { return 0, nil }
+func h(n int) int { return n }
+
+func _(i int, ok bool, r R, s S, l []*E, err error) {
+//line f:1:1
+`
+	for _, test := range []struct{ code, want string }{
+		// In parentheses inside another pattern.
+		{`i = match f() { (_, (e *E)) => e.N }`, `1:21: a pattern in another cannot be in parentheses`},
+		{`i = match f() { (n, (e **E)) => (*e).N + n }`, `1:21: a pattern in another cannot be in parentheses`},
+		{`i = match r { R.Bad((e *E)) => e.N, _ => 0 }`, `1:21: a pattern in another cannot be in parentheses`},
+		{`i = match r { R.Bad(((e *E))) => e.N, _ => 0 }`, `1:21: a pattern in another cannot be in parentheses`},
+		{`i = match r { R.Gen((g *G[int])) => g.V, R.List((l *[]int)) => len(*l), _ => 0 }`, `1:21: a pattern in another cannot be in parentheses; 1:49: a pattern in another cannot be in parentheses`},
+		{`i = match s { S{E: (e *E)} => e.N }`, `1:20: a pattern in another cannot be in parentheses`},
+		{`i = match l { [(e *E), ...] => e.N, _ => 0 }`, `1:16: a pattern in another cannot be in parentheses`},
+		{`i = match err { ((e *E)) => e.N, _ => 0 }`, `1:18: a pattern in another cannot be in parentheses`},
+		{`if r is R.Bad((e *E)) && e.N > 0 { i = e.N }`, `1:15: a pattern in another cannot be in parentheses`},
+		{`if err is ((e *E)) { i = e.N }`, `1:12: a pattern in another cannot be in parentheses`},
+		{`i = match r { R.Ok((A * E)) => 1, _ => 0 }`, `1:20: a pattern in another cannot be in parentheses`},
+		// In an arm with others.
+		{`i = match r { R.Bad(e *E), R.Worse(e *E) => e.N, _ => 0 }`, `1:21: in an arm with several patterns, e *E is a product, and not a variable with its type: write e alone, or an arm for each pattern; 1:36: in an arm with several patterns, e *E is a product, and not a variable with its type: write e alone, or an arm for each pattern`},
+		{`i = match r { R.Two(a, b *E), R.Two(b, a) => a.N - b.N, _ => 0 }`, `1:24: in an arm with several patterns, b *E is a product, and not a variable with its type: write b alone, or an arm for each pattern`},
+		{`i = match err { nil, (e *E) => 1, _ => 0 }`, `1:23: in an arm with several patterns, (e *E) is a product, and not a variable with its type: write an arm for each pattern`},
+		// Without parentheses.
+		{`i = match err { e *E => e.N, _ => 0 }`, `1:17: a variable with its type is in parentheses: (e *E)`},
+		{`ok = err is e *E`, `1:13: a variable with its type is in parentheses: (e *E)`},
+		{`i = match i { h(e *E) => e.N, _ => 0 }`, `1:15: h is not a variant of an enum, so it cannot have variables`},
+		// Right.
+		{`i = match f() { (n int, e *E) => e.N + n }`, ``},
+		{`i = match r { R.Bad(e *E) if e.N > 1 => e.N, R.Bad(e), R.Worse(e) => e.N, _ => 0 }`, ``},
+		{`i = match err { (e *E) => e.N, _ => 0 }`, ``},
+		{`i = match r { R.Ok((A * B)) => 1, R.Ok((A * 5)), R.Ok(A * 7) => 2, _ => 0 }`, ``},
+		{`i = match i { ((A * B)) => 1, (A * 5), 4 => 2, A * 7 => 3, _ => 0 }`, ``},
+		// What is not defined can be a constant.
+		{`i = match r { R.Ok((A * nope)) => 1, _ => 0 }`, `1:25: undefined: nope`},
+		{`i = match nope { R.Bad((e *E)) => e.N, _ => 0 }`, `1:11: undefined: nope`},
+	} {
+		_, errs := checkGotySrc(t, prelude+test.code+"\n}\n")
+		if got := strings.Join(errs, "; "); got != test.want {
+			t.Errorf("%s:\n\tgot  %s\n\twant %s", test.code, got, test.want)
+		}
+	}
+}
+
 // TestAsks checks what the checker says of these patterns.
 func TestAsks(t *testing.T) {
 	kinds := map[types.PatternKind]string{types.AnyPattern: "", types.TypePattern: "type", types.ErrorTypePattern: "error type", types.PointerPattern: "pointer",

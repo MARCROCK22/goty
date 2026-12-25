@@ -1627,3 +1627,7 @@ that they take is an error until now, so no code changes its meaning.
   versions. The fuzz tests of `main` found a `return ,0` before it: the zero value of a type with errors was empty, and only two
   of the places that write one looked at that. Now it is a `nil` in the translation for the editor, and the other ones say that
   the package has type errors.
+- 2026-12-25: `(_, (e *T))` said `undefined: e`, since `(a * b)` in another pattern is the product of two constants, and the parser
+  cannot know which one it is. The type checker does: if what follows the `*` is a type, it is never a product, so it says how to
+  write the variable. The same goes for an arm with several patterns and for `e *T =>` without parentheses. No code that was
+  right changes.

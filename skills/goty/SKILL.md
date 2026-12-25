@@ -575,10 +575,11 @@ match event { // as a statement
   `<-ch` and `v.(T)` are one value: declare `v, ok := m[k]` before.
 - For a `*User`, the pattern has no `*`: `User{Name: name}`, and `nil` is another arm. The `*` is only for a pointer
   that is in an interface.
-- Several patterns share an arm if they have the same variables: `Shape.Circle(x), Shape.Square(x) => 2 * x`.
+- Several patterns share an arm if they have the same variables: `Shape.Circle(x), Shape.Square(x) => 2 * x`. A pointer has
+  no type there, `Node.Left(p), Node.Right(p)`: `p *Tree` would be a product.
 - In an error, a variable whose name begins with a lower-case letter goes in parentheses, or it would be a new one:
   `(errClosed)`. A type in lower case needs a name or a `_`: `(u user)`, `(_ user)`. Inside another pattern, a type has
-  no parentheses: `Result.Failed(e *fs.PathError)`.
+  no parentheses: `Result.Failed(e *fs.PathError)`, `(_, e *fs.PathError)`.
 - A variable in a text is a `string`, or has the type after its name: integers, floats, `bool`, `time.Duration`, enums
   with `@[json]` and types with `UnmarshalText`. If it cannot be read, the pattern does not match. Two values need some
   text between them.
