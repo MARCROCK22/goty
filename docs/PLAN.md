@@ -1637,4 +1637,4 @@ that they take is an error until now, so no code changes its meaning.
   types too, and the editor look at it. The printer has no types, so it leaves the blanks around that `*` as they are. The fuzz tests
   found two more errors, one in the run of the pull request before, which another run hid: `match go (f(), g()) { x => {} }` with
   errors gave two names to one value in the translation for the editor, and `goty-lsp` read a repeated `method` that was not a
-  text, of which only the last one counts.
+  text, of which only the last one counts. The Go code of the examples of v0.13.0 is the same with both versions.
