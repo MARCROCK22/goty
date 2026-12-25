@@ -332,9 +332,10 @@ it does, because its braces could be those of the block. What comes after them s
 - Otherwise they are those of the block, as in Go: `if p == q { a }`.
 - In the header of a [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time), whose block can have an
   operator after it, they are those of a literal only if another `{` comes next. So
-  `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses. If it is in the header of a `match` or of a
-  statement, that `{` can be the one of its arms or of its block, with which the header ends. Then the braces before it are those
-  of the `go for`: `match go for _, x := range list { f(x) } { ... }`.
+  `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses.
+- If that `go for` is in another header, the braces of this one come after its own, so the ones before them are its body:
+  `match go for _, x := range list { f(x) } { [] => 0, _ => 1 }`. There is a literal if there are more:
+  `match go for _, x := range List{1, 2} { f(x) } { [] => 0, _ => 1 }`.
 - In that of a [`match`](#match), braces with arms, `x => y`, are those of the match.
 
 So no code of Go changes its meaning. `goty fmt` leaves the parentheses that a literal has, which are Go too.
@@ -1097,7 +1098,8 @@ GoExpr     = "go" "(" Expression "," Expression { "," Expression } [ "," ] ")" .
 - The value has the results of all the calls in the order of the source, as if they were those
   of one call: `a, err1, b, err2 := go (f(), g())`. A call without results adds none. If there
   is only one in all of them, it can be anywhere that a value can, and if there are several,
-  where Go takes a call with several: an assignment, a `return`, or all the arguments of a call.
+  where Go takes a call with several: an assignment, a `return`, or all the arguments of a call. They can also be
+  [the value of a `match`](#the-results-of-a-call).
 - With a [`?`](#-return-the-error), the last result of each call that has an `error` there, or an enum of errors, is
   not in the value. If one is not nil, the function returns it. One of the calls has to have it
   at least, and the others do not need to. If the function returns an enum of errors, all of them must be of that
@@ -3691,7 +3693,8 @@ default:
 }
 ```
 
-Those of a call with a `?`, of a `go (...)` and of a `go for` are in the variables that their own translation has.
+Those of a call with a `?`, of a `go (...)` and of a `go for` are in the variables that their own translation has. The error
+of a `go for`, which is in none, is in the header if an arm reads it: `switch err := cmp.Or(errs...); {`.
 
 A pattern that takes a [text](#texts) apart is an `if` statement for each step that gives something:
 `strings.CutPrefix` for the text before the first value, `strings.Cut` for the one between two of

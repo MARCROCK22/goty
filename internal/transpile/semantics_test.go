@@ -1556,7 +1556,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			}
 			patterns = combinations(parts)
 			shared, sharedOther, shares = g.newVar("v"), g.newVar("v"), 6
-			if last := patterns[len(patterns)-1]; strings.Trim(last, "(%@_, )") != "" { // it does not have all the values
+			if last := strings.ReplaceAll(patterns[len(patterns)-1], " int", ""); strings.Trim(last, "(%@_, )") != "" { // it does not have all the values
 				isInt = true
 				if g.IntN(2) == 0 {
 					patterns, isInt = append(patterns, "("+strings.Repeat("@, ", len(parts)-1)+"@)"), false
@@ -1650,6 +1650,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			for _, v := range vars {
 				if g.IntN(4) == 0 { // the next arms have the value as it was
 					fmt.Fprintf(&b, "up(%d, &%s) != 3 && ", g.call(), v)
+					continue
+				}
+				if g.IntN(12) == 0 {
+					fmt.Fprintf(&b, "(match %[1]s { 1 => { %[1]s++; return %[1]s != 3 }, _ => { %[1]s = t(%[2]d, 5); return true } }) && ", v, g.call())
 					continue
 				}
 				fmt.Fprintf(&b, "%s != 3 && ", v)
@@ -1861,6 +1865,11 @@ func (g *generator) several(d int, stmt bool) (code string, parts [][]string, al
 			'p': func() []string { return []string{"nil", "_"} },
 			'l': func() []string { return [][]string{{"[]", "[%, ...]"}, {"[%, _]", "@"}, {"@"}}[g.IntN(3)] },
 		}[r]())
+	}
+	for i, list := range parts {
+		if i > 0 && slices.Contains(list, "@ *E") { // the integer before it would have that type too
+			parts[i-1] = strings.Split(strings.ReplaceAll(strings.Join(parts[i-1], ";"), "%", "% int"), ";")
+		}
 	}
 	return code, parts, alone
 }

@@ -331,3 +331,11 @@ func Test(t *testing.T) {
 	assert(d) == d
 	assert!ok()
 }
+
+// inArm has an arm whose variable has the name of the test, which the assert in another one needs.
+func inArm(t *testing.T, a string) {
+	match len(a) {
+		t if t > 100 => { return }
+		_ => { assert ok() }
+	}
+}

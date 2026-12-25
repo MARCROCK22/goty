@@ -1087,3 +1087,19 @@ func Test(t *testing.T) {
 		t.Fatalf("assert !ok()")
 	}
 }
+
+// inArm has an arm whose variable has the name of the test, which the assert in another one needs.
+func inArm(t *testing.T, a string) {
+	switch tmp3 := len(a); {
+	default:
+		{
+			t := tmp3
+			if t > 100 {
+				return
+			}
+		}
+		if !ok() {
+			t.Fatalf("assert ok()")
+		}
+	}
+}

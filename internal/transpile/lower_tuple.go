@@ -62,10 +62,7 @@ func (m *matcher) tupleMatch() {
 	} else {
 		codes = l.values(elts)
 	}
-	// The error of all the elements of a go for is an expression, which can run many times.
-	isExpression := func(i int) bool {
-		return m.results != nil && call == nil && !token.IsIdentifier(codes[i][0].text)
-	}
+	isExpression := func(i int) bool { return call == nil && joinsErrors(codes[i]) }
 	index := make(map[*place]int)
 	for i, elt := range elts {
 		var typ types.Type
@@ -98,7 +95,7 @@ func (m *matcher) tupleMatch() {
 	used := make([]bool, len(elts))
 	names := make([]string, len(elts)) // those of the arms, for the results of a call that no variable has
 	for i, p := range m.places {
-		if call != nil || isExpression(i) {
+		if call != nil || m.results != nil && isExpression(i) {
 			names[i] = m.resultName(rows, p)
 		}
 	}
@@ -113,9 +110,12 @@ func (m *matcher) tupleMatch() {
 			for _, v := range r.vars {
 				used[index[v.at.root()]] = true
 			}
+			if m.shares(a) {
+				continue // it has its own variables
+			}
 			r.vars = slices.DeleteFunc(r.vars, func(v patternVar) bool {
 				i, ok := index[v.at]
-				return ok && names[i] != "" // the one of the header is this one
+				return ok && names[i] != "" && v.isValue() // the one of the header is this one
 			})
 		}
 		if a.Guard != nil && (l.hoists[a.Guard] || !l.isBool(a.Guard) || len(l.isVars(a.Guard)) > 0 || len(rs[0].vars) > 0) {
@@ -198,6 +198,10 @@ func (m *matcher) tupleMatch() {
 	}
 }
 
+// joinsErrors reports whether c is the error of all the elements of a go for, cmp.Or(errs...): an expression
+// that the translation adds, which can run many times.
+func joinsErrors(c code) bool { return isName(c) && strings.HasSuffix(c[0].text, "...)") }
+
 // splitNames returns the code for each of the n values that c, the variables of the results of a call and maybe
 // an expression after them, has, or nil if c is something else.
 func splitNames(c code, n int) []code {
@@ -230,7 +234,7 @@ func (m *matcher) resultName(rows map[*matchArm][]*row, at *place) string {
 			continue
 		}
 		for _, v := range rows[a][0].vars {
-			if v.at != at || v.as.conv != nil || v.as.pointer || v.as.zero != nil {
+			if v.at != at || !v.isValue() {
 				continue
 			}
 			if name != "" && name != v.id.Name || ids[a] != nil || m.guardChanges(a, v.id) {

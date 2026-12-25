@@ -1620,6 +1620,6 @@ that they take is an error until now, so no code changes its meaning.
   variables in the header of the `switch`, and the work is in their names: `n` and `err`, those of the arms, if all of them
   agree and no arm needs something else with that name. On the way: a guard that changed the variable of its arm,
   `n if inc(&n)`, changed what the next arms had, also with one value and since the first version; the variable of a match could
-  hide a type, `t => t`, that the code of another arm needed; and `match (go for i, x := range list { ... }) {` was a syntax
+  hide what the code of another arm needed, a type in `t => t` or the result that an `errdefer` looks at; and `match (go for i, x := range list { ... }) {` was a syntax
   error, because of its comma. Without the parentheses it was one too, since `list { ... } {` was a literal and its block; now the
   braces with which the header ends are those of the match. The random programs of `TestSemantics` have now guards that change their variables.

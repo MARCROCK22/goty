@@ -130,7 +130,7 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	}
 
 	m.x = l.expr(e.X)
-	if len(m.x) == 1 && isName(m.x) {
+	if isName(m.x) && !joinsErrors(m.x) {
 		m.v = m.x
 	} else if _, ok := ast.Unparen(e.X).(*ast.Ident); ok && !m.guardsRun() && (!m.looksForErrors() || l.isPrivate(e.X)) {
 		m.v = m.x.repeat()
@@ -263,8 +263,8 @@ func (m *matcher) hidesSome(name string) bool {
 	return obj.Parent() == types.Universe
 }
 
-// guardChanges reports whether the guard of the arm could change id, one of its variables: it takes its
-// address, or a function literal has it. The next arms have the value as it was.
+// guardChanges reports whether the guard of the arm could change id, one of its variables: a statement
+// assigns to it, a function literal has it, or something takes its address. The next arms have the value as it was.
 func (m *matcher) guardChanges(a *matchArm, id *ast.Ident) bool {
 	info := m.l.types.Info
 	obj := info.Defs[id]
@@ -290,6 +290,12 @@ func (m *matcher) guardChanges(a *matchArm, id *ast.Ident) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.LambdaExpr:
 			changes = changes || hasObject(info, n, obj)
+		case *ast.AssignStmt:
+			changes = changes || slices.ContainsFunc(n.Lhs, isVar)
+		case *ast.IncDecStmt:
+			changes = changes || isVar(n.X)
+		case *ast.RangeStmt:
+			changes = changes || isVar(n.Key) || isVar(n.Value)
 		case *ast.UnaryExpr:
 			changes = changes || n.Op == token.AND && isVar(n.X)
 		case *ast.SliceExpr:

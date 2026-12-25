@@ -60,6 +60,9 @@ func port(text string) int {
 
 - A guard that changes the variable of its arm, as `n if inc(&n)`, changed it for the next arms too, which could take another
   arm than theirs. Now they have the value as it was.
-- The variable of an arm could have the name of a type that the Go of another arm needed, and that was not valid Go.
-- `match (go for i, x := range list { ... }) {`, with two variables, was a syntax error. So were
-  `match go for x := range list { ... } {` and `for _, y := range go for x := range list { ... } {`, which needed parentheses.
+- The variable of an arm could have a name that the Go of another arm needed for something else. With `err`, an `errdefer` there
+  did not run if the result of the function was `err` too. With that of a type, or of a result and a `return` without values, or
+  `t` and an `assert`, it was not valid Go.
+- `match (go for i, x := range list { ... }) {`, with two variables, was a syntax error.
+- A `go for` in the header of a `match`, a `for`, an `if` or a `switch` needs no parentheses:
+  `for _, y := range go for x := range list { ... } {`.

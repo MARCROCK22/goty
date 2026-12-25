@@ -84,7 +84,7 @@ func largest(a, b string) (int, error) {
 // split returns the name and the version of a package, as in "goty@0.12".
 func split(text string) (string, []int, error) {
 	name, version, _ := strings.Cut(text, "@")
-	return name, go for _, part := range strings.Split(version, ".") { strconv.Atoi(part) }?, nil
+	return name, go for part := range strings.SplitSeq(version, ".") { strconv.Atoi(part) }?, nil
 }
 
 // describe has patterns only for what is before the error, which the ? returns.

@@ -516,7 +516,7 @@ func TestMatchType(t *testing.T) {
 		{`i = match (try1()) { (n, nil) => n; _ => 0 }`, "int | n int"},
 		{`i = match try2() { (Level.Debug, Shape.Circle(r), nil) => int(r); (_, _, x *MyErr) => len(x.Error()); (x Level, _, _) => int(x) }`, "int | r float64 | x *MyErr | x Level"},
 		{`i = match try2()? { (Level.Debug, _) => 1; (_, x) => int(x.Area()) }`, "int | x Shape"},
-		{`match try1() { (n, nil) => { i = n }; (1, e), (_, e) => { panic(e) } }`, "novalue | n int | e error | e error"},
+		{`match try1() { (n, nil) => { i = n }; (1, e), (_, e) => { panic(e) } }`, "novalue | n int | e error"},
 		{`i = match go (try1(), id(c)) { (1, nil, true) => 1; (n, _, _) => n }`, "int | n int"},
 		{`i = match go (try1(), id(c))? { (1, true) => 1; (n, _) => n }`, "int | n int"},
 		{`i = match (go for i, x := range []int{1, 2} { id(e)?; return x + i }) { ([x], nil) => x; (xs, _) => len(xs) }`, "int | x int | xs []int"},
