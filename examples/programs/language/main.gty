@@ -32,9 +32,8 @@ func main() {
 		`2 $ 3`,
 		`1.2.3`,
 	} {
-		value, err := run(src)
 		fmt.Println(src)
-		fmt.Println(if err == nil { $"  = {value}" } else { $"  error: {err}" })
+		match run(src) { (value string, nil) => fmt.Println("  =", value), (_, err error) => fmt.Println("  error:", err) }
 	}
 }
 

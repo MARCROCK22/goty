@@ -283,6 +283,14 @@ func TestParseMatch(t *testing.T) {
 		{src: `match (f(x, y), [2]int{1, 2}[0], T{1}, (a)) { (A.B(r float64), 1, _, _), (_, _, T{2}, x) => x }`},
 		{src: `match (a, b) { (Some(Circle(r float64)), None) => r; (Some(_), _), (None, Some(_)) => 0 }`},
 		{src: `match (match a { _ => 1 }, if c { 2 } else { 3 }) { (1, x int) => x }`},
+		{src: `match f(x, y) { (1, nil) => x; (n, err error) => n }`},
+		{src: `match f()? { (1, _) => 1; _ => 2 }`},
+		{src: `match go (f(), g(x, y)) { (1, _) => 1; _ => 2 }`},
+		{src: `match (go for i, x := range f(a, b) { g(i, x) }) { (xs, nil) => xs; _ => nil }`},
+		{src: `match (go for i, x := range list { g(i, x) }?) { [] => 1; _ => 2 }`},
+		{src: `match go for i, x := range list { g(i, x) } { (xs, nil) => xs; _ => nil }`},
+		{src: `match (go for i, x := range list { g(i, x) }, b) { ([], 1) => 1; _ => 2 }`},
+		{src: `match (a, go(2) for i, x := range list { g(i, x) }) { (1, []) => 1; _ => 2 }`},
 		{src: `match s { (a, b int) => 1 }`}, // the checker says that s is one value
 		{src: `match (a,) { _ => 1 }`, err: "2:7: a match on several values needs two at least: without the comma, it is one"},
 		{src: `match (a, (b, c)) { _ => 1 }`, err: "2:13: expected ')', found ','"},
@@ -745,6 +753,8 @@ func TestFormatMatch(t *testing.T) {
 		{"x:=match(a,b){(1,2)=>x;(_,c int)if c>0=>y}", "x := match (a, b) { (1, 2) => x, (_, c int) if c > 0 => y }"},
 		{"x := match (s, e) {\n(State.Idle, Event.Start)=>1\n(_, _)=>2}", "x := match (s, e) {\n\t(State.Idle, Event.Start) => 1,\n\t(_, _)                    => 2,\n}"},
 		{"match (a, b,) { (1,2,) => 1 }", "match (a, b) { (1, 2) => 1 }"},
+		{"match (f( a,b )) {\n(1,nil)=>1\n(_,err) =>2}", "match f(a, b) {\n\t(1, nil) => 1,\n\t(_, err) => 2,\n}"},
+		{"match (go for i,x := range list {f(i,x)}) { (_, nil)=>1, _ => 2 }", "match (go for i, x := range list { f(i, x) }) { (_, nil) => 1, _ => 2 }"},
 		{"match (\n\ta,\n\tb,\n) {\n\t(\n\t\t1,\n\t\t2,\n\t) => 1,\n}", ""},
 		{"match (a, f(x, y)) { (Some( r float64 ),_)=>r, (_, n  int) => n }", "match (a, f(x, y)) { (Some(r float64), _) => r, (_, n int) => n }"},
 	} {

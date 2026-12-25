@@ -332,7 +332,9 @@ it does, because its braces could be those of the block. What comes after them s
 - Otherwise they are those of the block, as in Go: `if p == q { a }`.
 - In the header of a [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time), whose block can have an
   operator after it, they are those of a literal only if another `{` comes next. So
-  `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses.
+  `go for _, x := range (List{1, 2}[1:]) { ... }` needs its parentheses. If it is in the header of a `match` or of a
+  statement, that `{` can be the one of its arms or of its block, with which the header ends. Then the braces before it are those
+  of the `go for`: `match go for _, x := range list { f(x) } { ... }`.
 - In that of a [`match`](#match), braces with arms, `x => y`, are those of the match.
 
 So no code of Go changes its meaning. `goty fmt` leaves the parentheses that a literal has, which are Go too.
@@ -2893,6 +2895,12 @@ next := match (state, event) {
 	(s State, _)                => s,
 }
 
+port := match strconv.Atoi(text) {
+	(n, nil) if n > 0 => n,
+	(_, nil)          => 80,
+	(_, err)          => fail(err),
+}
+
 text := match args {
 	["add", name, ...tags] => $"{name} with {len(tags)} tags",
 	["list"], []           => "all",
@@ -2917,7 +2925,8 @@ message := match err {
 A match expression compares a value with the patterns of its arms, from the first
 to the last, and evaluates the arm of the first one that has the value. It can
 also look at the [elements of a slice and the fields of a struct](#slices-arrays-and-structs),
-take [a text](#texts) apart, compare [several values](#several-values) at the same time, look for
+take [a text](#texts) apart, compare [several values](#several-values), or [the results of a
+call](#the-results-of-a-call), at the same time, look for
 [errors in an error](#an-error-as-the-value), and ask which type
 [a value of an interface](#a-value-of-an-interface) has.
 
@@ -3117,6 +3126,39 @@ light := match (color, blinking) {
   missing is `(Color.Yellow, false)` and `(Color.Green, _)`. A combination that no arm has when
   the program runs panics with all the values: `goty: match does not cover (Color(7), true)`.
 - [`is`](#is) has one value, so it cannot have them.
+
+### The results of a call
+
+```go
+func load(store Store, id string) (int, string) {
+	match store.Find(id) {
+		(Item{Hidden: true}, nil)     => { return 404, "not here" },
+		(item, nil)                   => { return 200, item.Name },
+		(_, StoreError.NotFound(key)) => { return 404, $"no {key}" },
+		(_, err)                      => { return 500, err.Error() },
+	}
+}
+
+line := match strings.Cut(text, "=") {
+	("", _, _)          => Line.Blank,
+	(name, value, true) => Line.Set(name, value),
+	(name, _, false)    => Line.Flag(name),
+}
+```
+
+- If the value is a call with several results, they are several values: the pattern of an arm is
+  one for each result, in parentheses, or `_`, and the rest is [as above](#several-values). The call is
+  evaluated once.
+- It can be a call of a function, of a method or of a function that is a value, and what gives several
+  values as one does: a call with a [`?`](#-return-the-error), whose patterns are for the results before the
+  error, `match load(id)? $"loading {id}" { (name, tags) => ... }`; and [`go (...)`](#go--several-calls-at-the-same-time),
+  with the results of all its calls, with a `?` or without it.
+- So can a [`go for`](#go-for-all-the-elements-of-a-list-at-the-same-time) with values and an error:
+  `match go for _, url := range urls { fetch(url) } { (pages, nil) => ... }`.
+- A call with one result, also if it is of a `?` that takes the error away, has one value: `match strconv.Atoi(text)? { 0 => ... }`.
+- The second value of `m[k]`, `<-ch` and `v.(T)` is not one of a call: they are one value. Declare both before,
+  `v, ok := m[k]`, and use `match (v, ok) {`.
+- In the parentheses of several values, each one is still one: `match (f(), x) {` is an error if `f` has two results.
 
 ### Slices, arrays and structs
 
@@ -3626,6 +3668,31 @@ default:
 If a pattern is a variant with data, or a guard needs statements before it, each arm is an
 `if` statement, one after the other, as for patterns in others. A value that no arm reads is assigned to `_`, so that it is evaluated.
 
+The results of a call are in variables too, in one assignment. If all the arms that take a result as it is
+give it the same name, that is the name of its variable, unless an arm needs something else with that name or a guard
+can change it. One that nothing reads is `_`:
+
+```go
+port := match strconv.Atoi(text) {
+	(n, nil) if n > 0 => n,
+	(_, nil)          => 80,
+	(_, err)          => fail(err),
+}
+```
+```go
+var port int
+switch n, err := strconv.Atoi(text); {
+case err == nil && n > 0:
+	port = n
+case err == nil:
+	port = 80
+default:
+	port = fail(err)
+}
+```
+
+Those of a call with a `?`, of a `go (...)` and of a `go for` are in the variables that their own translation has.
+
 A pattern that takes a [text](#texts) apart is an `if` statement for each step that gives something:
 `strings.CutPrefix` for the text before the first value, `strings.Cut` for the one between two of
 them, `strings.CutSuffix` for the one at the end, and then what reads the parts. Each one declares the
@@ -3810,7 +3877,9 @@ Besides those of Go for what is in it:
 | `x has type T, not U` | The type of a variable in a pattern is not its type. |
 | `the match has 2 values, so a pattern for them is 2 in parentheses, or _` | |
 | `(a, b, c) has 3 patterns, but the match has 2 values` | |
-| `the match has one value, so a pattern for it cannot be several in parentheses` | |
+| `the match has one value, so a pattern for it cannot be several in parentheses` | For `m[k]`, `<-ch` and `v.(T)` it says what to do: `(for its ok, declare both before: v, ok := m[k])`. |
+| `Shape.Empty is not a variant of Level, the type of the 2nd value` | In the errors, the results of a call have no name. |
+| `multiple-value f() (value of type (int, error)) in single-value context` | `match (f(), x) {` |
 | `a match on several values needs two at least: without the comma, it is one` | `match (x,) {` |
 | `a pattern for several values has two at least: without the comma, it is one` | `(x,) =>` |
 | `a variant in a pattern cannot be in parentheses` | `(Option.Some(x))` |
@@ -3820,7 +3889,7 @@ Besides those of Go for what is in it:
 | `a pattern for a slice can have ... only once` | |
 | `string is a type, and what ... takes needs none: write ... alone, or with a name` | `["add", ...string]` |
 | `the pattern has 2 elements, but a has 3: its type is [3]int` | |
-| `the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a[:]` | `[first, ...rest]` |
+| `the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in a[:]` | `[first, ...rest]`. If the array is a result of a call, declare it before. |
 | `this is a pattern for T, but x has type U` | `T{A: 1}` |
 | `T is not a struct, so it has no pattern with fields` | |
 | `the pattern for a struct needs the name of each field, as in Order{ID: iD}` | `Order{id, _}` |
@@ -3828,7 +3897,7 @@ Besides those of Go for what is in it:
 | `N is a method of T, and not a field` | |
 | `N is in Meta, which is a pointer and can be nil` | `Meta` is embedded in the struct. |
 | `the field Note is in Meta, which has a pattern too` | `Order{Meta: m, Note: n}` |
-| `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | `[a, b]` for a pointer to an array or a slice. |
+| `p is a pointer, which can be nil, and this is a pattern for what it points to: use *p` | `[a, b]` for a pointer to an array or a slice. If it is a result of a call: `declare it before the match, and use * and its name`. |
 | `a pattern with fields has no *, also for a pointer: User{Name: name}` | `p is *User{Name: name}`, where `p` is a `*User` |
 | `a pattern with fields has one * at most: *User{Name: name}` | `v is **User{Name: name}`, where `v` is an `any` |
 | `s cannot have type User, which does not implement fmt.Stringer, but *User does: *User{Name: name}` | `s is User{Name: name}`, where `s` is a `fmt.Stringer` |
@@ -3873,7 +3942,7 @@ is a function literal in the translation is a function for the debugger too.
 
 In the editor, completion offers in the patterns the variants that have no arm, with their
 enum, also in the data of another one, in an element or a field, and in the place of each one of
-several values; `Order{}`, where a struct or a pointer to one is; in its braces, the fields that are not there; and for a
+several values or results of a call; `Order{}`, where a struct or a pointer to one is; in its braces, the fields that are not there; and for a
 value of an interface, the types that it can have. The code action "Write (_ user)" is for the name of
 a type that is that of a variable.
 If a variant is alone, the code action "Write the enum before its variants" fixes all those of the

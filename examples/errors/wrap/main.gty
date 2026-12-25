@@ -44,14 +44,13 @@ func main() {
 		"cache": {Data: []byte("99999")},
 	}}
 	for _, file := range []string{"web", "mail", "cache", "db"} {
-		n, err := r.port(file)
-		match err {
-			nil => fmt.Println(file, n),
-			ConfigError.Setting(_, _, ConfigError.Range(_, to int)) => fmt.Println(file, "is more than", to),
-			ConfigError.Setting(_, setting string, *strconv.NumError{Num: text string, Err: strconv.ErrSyntax}) =>
+		match r.port(file) {
+			(n int, nil) => fmt.Println(file, n),
+			(_, ConfigError.Setting(_, _, ConfigError.Range(_, to int))) => fmt.Println(file, "is more than", to),
+			(_, ConfigError.Setting(_, setting string, *strconv.NumError{Num: text string, Err: strconv.ErrSyntax})) =>
 				fmt.Println(file, "has", text, "for the", setting+", which is not a number"),
-			ConfigError.Missing => fmt.Println(file, "is missing"),
-			_                   => fmt.Println(file+":", err),
+			(_, ConfigError.Missing) => fmt.Println(file, "is missing"),
+			(_, err error)           => fmt.Println(file+":", err),
 		}
 	}
 }

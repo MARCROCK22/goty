@@ -46,18 +46,20 @@ type matcher struct {
 	// The variable of a type switch, if it has the name of the variables of the patterns
 	// that take the values of a type; or nil.
 	typeName *ast.Ident
-	shared   *ast.Ident // the variable of the arms that the value has, or nil: see sharedVariable
-	pointer  code       // the one to p, if the value is *p and it is read there: see pointerOf; or nil
-	other    ast.Node   // the "else" of the statement that an "is" is in, or nil
-	and      func()     // writes what else the header of the last if statement of a pattern has; or nil. See hold.
-	header   code       // what the header of the first one has before its condition; or nil
+	shared   []string // the variables of the arms that the values have: see sharedVariable and resultName
+	pointer  code     // the one to p, if the value is *p and it is read there: see pointerOf; or nil
+	other    ast.Node // the "else" of the statement that an "is" is in, or nil
+	and      func()   // writes what else the header of the last if statement of a pattern has; or nil. See hold.
+	header   code     // what the header of the first one has before its condition; or nil
 	// The variables for errors.As of the arms, in the header of the statement, and of the
 	// patterns that are variants.
 	targets  map[*matchArm]code
 	variants map[ast.Expr]variantAs
-	// For a match on several values.
-	tuple  *ast.TupleExpr
-	places []*place // where each value is, also for one whose parts have patterns
+	// For a match on several values: the expressions that give them, or the types of the results of the
+	// call that does.
+	tuple   *ast.TupleExpr
+	results []types.Type
+	places  []*place // where each value is, also for one whose parts have patterns
 
 	sharing *sameVars // the variables of the arm whose patterns are written, if they share them; or nil
 	enums   bool      // some pattern for them tests an enum
@@ -113,6 +115,10 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 
 	if t, ok := e.X.(*ast.TupleExpr); ok {
 		m.tuple = t
+	} else if t, ok := info.TypeOf(e.X).(*types.Tuple); ok && t.Len() > 1 {
+		m.results = l.typesIn(t)
+	}
+	if m.several() {
 		m.tupleMatch()
 		return
 	}
@@ -167,6 +173,9 @@ func (l *lowerer) match(e *ast.MatchExpr, to sink, stmt bool) {
 	}
 }
 
+// several reports whether the match is on several values.
+func (m *matcher) several() bool { return m.tuple != nil || m.results != nil }
+
 // guardsRun reports whether some guard does more than read variables, so that
 // the value could change.
 func (m *matcher) guardsRun() bool {
@@ -200,7 +209,7 @@ func (m *matcher) variableParts() (name, assign, value code) {
 	if id := m.sharedVariable(); id != nil {
 		name = l.source(id.Pos(), id.End())
 		m.v = name[:1].repeat()
-		m.shared = id
+		m.shared = []string{id.Name}
 		for _, a := range m.arms {
 			if a.variable != nil {
 				a.variable = nil
@@ -215,16 +224,16 @@ func (m *matcher) variableParts() (name, assign, value code) {
 }
 
 // sharedVariable returns the variable that all the arms with one have for the
-// value, if the others do not use its name for something else. Otherwise, it
-// returns nil.
+// value, if the others do not use its name for something else and no guard changes the one of
+// its arm. Otherwise, it returns nil.
 func (m *matcher) sharedVariable() *ast.Ident {
-	if m.l.mode == Editor {
+	if m.l.mode == Editor || m.l.mode == reference {
 		return nil
 	}
 	var id *ast.Ident
 	for _, a := range m.arms {
 		if a.variable != nil {
-			if id != nil && id.Name != a.variable.Name {
+			if id != nil && id.Name != a.variable.Name || m.guardChanges(a, a.variable) {
 				return nil
 			}
 			id = a.variable
@@ -234,11 +243,71 @@ func (m *matcher) sharedVariable() *ast.Ident {
 		return nil
 	}
 	for _, a := range m.arms {
-		if a.variable == nil && m.l.needsName(a.Arm, id.Name) {
+		if a.variable == nil && (m.l.needsName(a.Arm, id.Name) || m.hidesSome(id.Name)) {
 			return nil
 		}
 	}
 	return id
+}
+
+// hidesSome reports whether a variable called name around all the arms would hide a type, a package or
+// something predeclared, which the code that the translation writes in those without it can need.
+func (m *matcher) hidesSome(name string) bool {
+	obj := m.l.lookup(name, m.e.Pos())
+	switch obj.(type) {
+	case nil:
+		return m.l.isVariantInGo(name)
+	case *types.TypeName, *types.PkgName:
+		return true
+	}
+	return obj.Parent() == types.Universe
+}
+
+// guardChanges reports whether the guard of the arm could change id, one of its variables: it takes its
+// address, or a function literal has it. The next arms have the value as it was.
+func (m *matcher) guardChanges(a *matchArm, id *ast.Ident) bool {
+	info := m.l.types.Info
+	obj := info.Defs[id]
+	if a.Guard == nil || obj == nil {
+		return false
+	}
+	isVar := func(e ast.Expr) bool { // or a part of it
+		for {
+			switch x := ast.Unparen(e).(type) {
+			case *ast.Ident:
+				return info.Uses[x] == obj
+			case *ast.SelectorExpr:
+				e = x.X
+			case *ast.IndexExpr:
+				e = x.X
+			default:
+				return false
+			}
+		}
+	}
+	changes := false
+	ast.Inspect(a.Guard, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.LambdaExpr:
+			changes = changes || hasObject(info, n, obj)
+		case *ast.UnaryExpr:
+			changes = changes || n.Op == token.AND && isVar(n.X)
+		case *ast.SliceExpr:
+			_, isArray := types.CommonUnder(info.TypeOf(n.X)).(*types.Array)
+			changes = changes || isArray && isVar(n.X)
+		case *ast.SelectorExpr:
+			if s := info.Selections[n]; s != nil && s.Kind() == types.MethodVal && isVar(n.X) {
+				sig, _ := s.Obj().Type().(*types.Signature)
+				_, isPointer := types.CommonUnder(info.TypeOf(n.X)).(*types.Pointer)
+				if sig != nil && sig.Recv() != nil && !isPointer {
+					_, takes := sig.Recv().Type().(*types.Pointer)
+					changes = changes || takes
+				}
+			}
+		}
+		return !changes
+	})
+	return changes
 }
 
 // The forms of the code.
@@ -682,7 +751,7 @@ func (m *matcher) covered() bool {
 // panic writes the statement for a value that has no arm.
 func (m *matcher) panic(pos token.Pos) {
 	l := m.l
-	if m.tuple != nil && l.mode != Editor {
+	if m.several() && l.mode != Editor {
 		m.tuplePanic(pos)
 		return
 	}
@@ -1322,8 +1391,8 @@ func (m *matcher) isPlain(covered bool) bool {
 	for _, id := range l.patternVars(last.Arm) {
 		names[id.Name] = true
 	}
-	if m.shared != nil {
-		names[m.shared.Name] = true
+	for _, name := range m.shared {
+		names[name] = true
 	}
 	if last.Body != nil {
 		l.addBlock(last.Body, names)

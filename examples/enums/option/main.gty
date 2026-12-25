@@ -37,8 +37,7 @@ func Find[T any](list []T, ok func(T) bool) Option[T] {
 }
 
 func Parse(s string) Result[int] {
-	n, err := strconv.Atoi(s)
-	return if err != nil { Result[int].Failed(errors.Unwrap(err)) } else { Result[int].Ok(n) }
+	return match strconv.Atoi(s) { (n int, nil) => Result[int].Ok(n), (_, err error) => Result[int].Failed(errors.Unwrap(err)) }
 }
 
 func main() {

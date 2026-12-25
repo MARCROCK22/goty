@@ -209,6 +209,16 @@ goty's own syntax, so far:
 	}
   ```
 
+  Or at all the results of a call:
+
+  ```go
+	port := match strconv.Atoi(text) {
+		(n, nil) if n > 0 => n,
+		(_, nil)          => 80,
+		(_, err)          => fail(err),
+	}
+  ```
+
   And at the elements of a slice and the fields of a struct. A match that has all the lengths
   needs no arm for the rest:
 

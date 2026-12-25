@@ -1,0 +1,142 @@
+// Results has matches on calls with several results: each arm has a pattern for each one, so
+// what a function returns and its error are looked at together.
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+enum StoreError error {
+	NotFound(id string)  = $"there is no {id}"
+	Moved(id, to string) = $"{id} is now {to}"
+	Closed               = "the store is closed"
+}
+
+type Item struct {
+	Name   string
+	Hidden bool
+	Tags   []string
+}
+
+type Store struct {
+	items map[string]Item
+	moved map[string]string
+}
+
+func (s *Store) Find(id string) (Item, StoreError) {
+	if s == nil {
+		return Item{}, StoreError.Closed
+	}
+	if to, ok := s.moved[id]; ok {
+		return Item{}, StoreError.Moved(id, to)
+	}
+	return s.items[id] ?? StoreError.NotFound(id)?, nil
+}
+
+// answer is a status of HTTP and its text. It has no arm for any other error, because these are all.
+func answer(store *Store, id string) (int, string) {
+	match store.Find(id) {
+		(Item{Hidden: true}, nil)                                 => { return 404, "not here" },
+		(Item{Name: name string, Tags: [first string, ...]}, nil) => { return 200, $"{name}, {first}" },
+		(item Item, nil)                                          => { return 200, item.Name },
+		(_, StoreError.Moved(_, to string))                       => { return 308, $"/items/{to}" },
+		(_, StoreError.NotFound(id string))                       => { return 404, $"no {id}" },
+		(_, StoreError.Closed)                                    => { return 503, "try later" },
+	}
+}
+
+enum Line {
+	Set(name, value string)
+	Flag(name string)
+	Blank
+	Bad(why string)
+}
+
+func parse(line string) Line {
+	return match strings.Cut(strings.TrimSpace(line), "=") {
+		("", _, false)             => Line.Blank,
+		("", value string, true)   => Line.Bad($"no name for {value:q}"),
+		(name, value string, true) => Line.Set(strings.TrimSpace(name), strings.TrimSpace(value)),
+		(name string, _, false)    => Line.Flag(name),
+	}
+}
+
+func port(text string) int {
+	return match strconv.Atoi(text) {
+		(n int, nil) if n > 0 => n,
+		(_, nil)              => 80,
+		(_, strconv.ErrRange) => 65535,
+		(_, _)                => 8080,
+	}
+}
+
+// largest reads both numbers at the same time, and one of them is enough.
+func largest(a, b string) (int, error) {
+	match go (strconv.Atoi(a), strconv.Atoi(b)) {
+		(x int, nil, y int, nil)               => { return max(x, y), nil },
+		(x int, nil, _, _), (_, _, x int, nil) => { return x, nil },
+		(_, err error, _, _)                   => { return 0, err },
+	}
+}
+
+// split returns the name and the version of a package, as in "goty@0.12".
+func split(text string) (string, []int, error) {
+	name, version, _ := strings.Cut(text, "@")
+	return name, go for _, part := range strings.Split(version, ".") { strconv.Atoi(part) }?, nil
+}
+
+// describe has patterns only for what is before the error, which the ? returns.
+func describe(text string) (string, error) {
+	return match split(text)? $"reading {text:q}" {
+		(name string, [0, ..., last int]) => $"{name} is young, {last}",
+		(name string, [major int, ...])   => $"{name} has the version {major}",
+		(name string, [])                 => name,
+	}, nil
+}
+
+func main() {
+	store := &Store{
+		items: map[string]Item{"a1": {Name: "lamp", Tags: []string{"light", "home"}}, "a2": {Name: "chair"}, "a3": {Hidden: true}},
+		moved: map[string]string{"b1": "a1"},
+	}
+	for _, id := range []string{"a1", "a2", "a3", "b1", "c1"} {
+		fmt.Println(answer(store, id))
+	}
+	fmt.Println(answer(nil, "a1"))
+
+	for line := range strings.Lines("name = goty\nverbose\n\n=1\na b = 2\nlevel=\n") {
+		fmt.Println($"{parse(line):#v}")
+	}
+	fmt.Println(port("9000"), port("-1"), port("99999999999999999999"), port("http"))
+
+	fmt.Println(largest("3", "12"))
+	fmt.Println(largest("x", "12"))
+	fmt.Println(largest("x", "y"))
+
+	for _, text := range []string{"goty@0.12", "go@1.27", "gopls@x"} {
+		match describe(text) { (what string, nil) => fmt.Println(what), (_, err error) => fmt.Println("error:", err) }
+	}
+}
+
+// Output:
+// 200 lamp, light
+// 200 chair
+// 404 not here
+// 308 /items/a1
+// 404 no c1
+// 503 try later
+// main.LineSet{Name:"name", Value:"goty"}
+// main.LineFlag{Name:"verbose"}
+// main.LineBlank{}
+// main.LineBad{Why:"no name for \"1\""}
+// main.LineSet{Name:"a b", Value:"2"}
+// main.LineSet{Name:"level", Value:""}
+// 9000 80 65535 8080
+// 12 <nil>
+// 12 <nil>
+// 0 strconv.Atoi: parsing "x": invalid syntax
+// goty is young, 12
+// go has the version 1
+// error: reading "gopls@x": strconv.Atoi: parsing "x": invalid syntax

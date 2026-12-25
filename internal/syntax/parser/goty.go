@@ -673,6 +673,12 @@ func (p *parser) parseGoFor() ast.Expr {
 	defer func(lev, armLev int, inRhs bool) {
 		p.exprLev, p.armLev, p.inRhs = lev, armLev, inRhs
 	}(p.exprLev, p.armLev, p.inRhs)
+	header := goForHeader
+	if p.exprLev < 0 && p.header == matchHeader {
+		header = goForInMatch
+	} else if p.exprLev < 0 {
+		header = goForInHeader
+	}
 	p.exprLev, p.armLev, p.inRhs = 0, 0, false
 	if p.tok == token.LPAREN {
 		x.Lparen = p.pos
@@ -702,7 +708,7 @@ func (p *parser) parseGoFor() ast.Expr {
 	x.For = p.expect(token.FOR)
 
 	p.exprLev = -1 // the brace after the range is not that of a composite literal
-	leave := p.enter(goForHeader)
+	leave := p.enter(header)
 	isRange := p.parseRange(x)
 	leave()
 	if !isRange {
@@ -1399,9 +1405,11 @@ func (l *lookahead) structInHeader(beforeSemi bool) (is, noBlock bool) {
 type header int
 
 const (
-	stmtHeader  header = iota
-	matchHeader        // of a match expression: arms are in the braces
-	goForHeader        // of a loop for all the elements at the same time: operators can follow the braces
+	stmtHeader    header = iota
+	matchHeader          // of a match expression: arms are in the braces
+	goForHeader          // of a loop for all the elements at the same time: operators can follow the braces
+	goForInMatch         // of one that is the value of a match expression, whose braces come after those of the loop
+	goForInHeader        // of one in any other header, as in for _, x := range go for ... { ... } { ... }
 )
 
 // enter tells the parser in which header it is. The function that it returns is for the end of
@@ -1443,8 +1451,8 @@ func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
 	}
 	switch {
 	case l.tok == token.LBRACE:
-		return true, false
-	case p.header == goForHeader:
+		return !(p.header == goForInMatch || p.header == goForInHeader) || !l.endsHeader(p.header == goForInMatch), false
+	case p.header == goForHeader || p.header == goForInMatch || p.header == goForInHeader:
 		return false, false
 	case l.tok == token.SEMICOLON && l.lit == ";":
 		return p.beforeSemi, false
@@ -1457,6 +1465,29 @@ func (p *parser) literalInHeader(typ ast.Expr) (is, noBlock bool) {
 		return strings.HasPrefix(l.lit, "?"), false
 	}
 	return l.tok == token.COMMA || l.tok == token.PERIOD || l.tok == token.LBRACK || l.tok.Precedence() > token.LowestPrec, false
+}
+
+// endsHeader reports whether the current token, a "{" after other braces in the header of a go for,
+// is that of what has the loop in its own header, and not that of the loop: whether the header
+// cannot go on after its "}". The braces of a match expression have arms, or nothing yet.
+func (l *lookahead) endsHeader(match bool) bool {
+	if match {
+		arms := *l
+		empty := *l
+		if empty.next(); empty.tok != token.RBRACE && arms.patterns() {
+			return false
+		}
+	}
+	if !l.group() {
+		return false
+	}
+	switch l.tok {
+	case token.SEMICOLON:
+		return match || l.lit == "\n"
+	case token.COMMA:
+		return match
+	}
+	return l.tok == token.RPAREN || l.tok == token.RBRACK || l.tok == token.RBRACE || l.tok == token.EOF
 }
 
 // unusedName reports whether the current token, a "{" that ends before end, is right after
@@ -1571,11 +1602,17 @@ func (l *lookahead) severalDatums() bool {
 }
 
 // tuple reports whether the parentheses that the current token opens have several
-// values: a comma that is not in other parentheses, brackets or braces.
+// values: a comma that is not in other parentheses, brackets or braces, nor between the
+// variables of a loop, (go for i, x := range list { ... }).
 func (l *lookahead) tuple() bool {
 	depth := 0
+	inLoop := false
 	for l.tok != token.EOF {
 		switch l.tok {
+		case token.FOR, token.RANGE:
+			if depth == 1 {
+				inLoop = l.tok == token.FOR
+			}
 		case token.LPAREN, token.LBRACK, token.LBRACE:
 			depth++
 		case token.RPAREN, token.RBRACK, token.RBRACE:
@@ -1583,7 +1620,7 @@ func (l *lookahead) tuple() bool {
 				return false
 			}
 		case token.COMMA:
-			if depth == 1 {
+			if depth == 1 && !inLoop {
 				return true
 			}
 		case token.SEMICOLON:

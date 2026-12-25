@@ -88,8 +88,10 @@ func (m *matcher) declareVars() {
 // expression, or one of the data of a variant.
 type subject struct {
 	operand
-	valid bool  // it has no errors
-	enum  *Enum // of which it is, or nil
+	valid   bool  // it has no errors
+	enum    *Enum // of which it is, or nil
+	unnamed bool  // it is one of the results of a call, so its expression is only for the errors
+	commaOk bool  // an assignment can have a bool with it, as m[k]
 }
 
 // match type-checks the match expression e. For each arm, in its scope, it
@@ -107,8 +109,9 @@ func (check *Checker) match(e *ast.MatchExpr, body func(*ast.Arm)) {
 		if m.tuple == nil {
 			m.tuple = []*subject{} // there is an error
 		}
+	} else if m.x, m.tuple = check.matchedAll(e.X); m.tuple != nil {
+		m.broken = slices.ContainsFunc(m.tuple, func(x *subject) bool { return !x.valid })
 	} else {
-		m.x = check.matched(e.X)
 		m.broken = !m.x.valid
 	}
 
@@ -137,6 +140,28 @@ func (check *Checker) matched(e ast.Expr) *subject {
 	check.expr(nil, &x, e)
 	check.assignment(&x, nil, "match expression")
 	return check.subject(x)
+}
+
+// matchedAll type-checks e, which is all that a match expression has after its keyword. If it is a
+// call with several results, it returns them, and a subject with nothing.
+func (check *Checker) matchedAll(e ast.Expr) (one *subject, several []*subject) {
+	var x operand
+	check.rawExpr(nil, &x, e, nil, false)
+	check.exclude(&x, 1<<novalue|1<<builtin|1<<typexpr)
+	if t, ok := x.typ().(*Tuple); ok && x.isValid() {
+		for i, v := range t.vars {
+			name := &ast.Ident{NamePos: e.Pos(), Name: "the " + nth(i+1, "value")}
+			s := check.subject(operand{mode_: value, expr: name, typ_: v.typ})
+			s.unnamed = true
+			several = append(several, s)
+		}
+		return new(subject), several
+	}
+	commaOk := x.mode() == mapindex || x.mode() == commaok
+	check.assignment(&x, nil, "match expression")
+	one = check.subject(x)
+	one.commaOk = commaOk
+	return one, nil
 }
 
 func (check *Checker) subject(x operand) *subject {
@@ -328,7 +353,11 @@ func (m *matcher) pattern(p ast.Expr, x *subject) *values {
 
 	case *ast.TupleExpr:
 		if x.valid {
-			check.errorf(p, InvalidPattern, "the match has one value, so a pattern for it cannot be several in parentheses")
+			advice := ""
+			if x.commaOk && !m.is {
+				advice = check.sprintf(" (for its ok, declare both before: v, ok := %s)", x.expr)
+			}
+			check.errorf(p, InvalidPattern, "the match has one value, so a pattern for it cannot be several in parentheses%s", advice)
 		}
 		m.data(p.Elts, nil, nil) // for their variables
 		return nil

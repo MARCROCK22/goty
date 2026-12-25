@@ -1,0 +1,156 @@
+// Package p has match expressions on the results of a call.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+enum Line {
+	Set(name, value string)
+	Flag(name string)
+	Bad(why string)
+	Blank
+}
+
+enum StoreError error {
+	NotFound(id string) = $"no {id}"
+	Closed              = "closed"
+}
+
+type Item struct {
+	Name string
+	Tags []string
+}
+
+type Store map[string]Item
+
+func (s Store) Find(id string) (Item, StoreError) {
+	return s[id] ?? if s == nil { StoreError.Closed? } else { StoreError.NotFound(id)? }, nil
+}
+
+func three() (int, string, error) { return 1, "one", nil }
+
+func pair[A, B any](a A, b B) (A, B) { return a, b }
+
+func change(n *int) bool { *n++; return false }
+
+// Port has the names of the arms for the results.
+func Port(text string) int {
+	return match strconv.Atoi(text) {
+		(n, nil) if n > 0 => n
+		(_, nil) => 80
+		// It is no number.
+		(_, err) => {
+			fmt.Println(err)
+			return 8080
+		}
+	}
+}
+
+// Parse has the ok of a call, which no arm has as a variable.
+func Parse(line string) Line {
+	return match strings.Cut(line, "=") {
+		("", _, false) => Line.Blank
+		("", value, true) => Line.Bad($"no name for {value}")
+		(name, value, true) => Line.Set(name, value)
+		(name, _, false) => Line.Flag(name)
+	}
+}
+
+// Status has a method, the variants of an enum of errors, and the parts of a value.
+func Status(s Store, id string) (code int, text string) {
+	match s.Find(id) {
+		(Item{Tags: [first, ...]}, nil) => { return 200, first }
+		(item, nil) => { return 200, item.Name }
+		(_, StoreError.NotFound(id)) => { return 404, id }
+		(_, StoreError.Closed) => code = 503
+	}
+	return
+}
+
+// Unused has results that nothing reads.
+func Unused() int {
+	x := match three() { (_, _, nil) => 1, _ => 2 }
+	match three() { _ => {} }
+	return x + match three() { (_, _, _) => 3 }
+}
+
+// Names has arms with other names, which their variables have.
+func Names() string {
+	a := match three() { (n, s, nil) => $"{n}{s}", (m, _, err) => $"{m} {err}" }
+	// n is another variable in the second arm.
+	n := 2
+	b := match strconv.Atoi(a) { (n, nil) => n, (_, _) => n }
+	// strings is the package in the second one.
+	c := match strings.CutPrefix(a, "1") { (strings, true) => strings, (_, false) => strings.ToUpper(a) }
+	// The same name is for two of the results.
+	d := match pair(b, len(c)) { (0, x) => x, (x, _) => x }
+	return $"{a} {b} {c} {d}"
+}
+
+// Changed has a guard that changes its variable, and the next arm has the value as it was.
+func Changed(text string) int {
+	return match strconv.Atoi(text) {
+		(n, nil) if change(&n) => 0
+		(n, _) => n
+	}
+}
+
+// One is the same with one value.
+func One(n int) int { return match n { n if change(&n) => 0, n => n } }
+
+// Try has only the results before the error.
+func Try() (string, error) {
+	text := match three()? { (0, _) => "zero", (n, s) => $"{n} {s}" }
+	return match (strconv.Atoi(text)? $"reading {text}") { 0 => "none", n => $"{n}" }, nil
+}
+
+// Together has the results of calls at the same time.
+func Together(a, b string) (int, error) {
+	sum := match go (strconv.Atoi(a), strconv.Atoi(b)) {
+		(x, nil, y, nil) => x + y
+		(x, nil, _, _), (_, _, x, nil) => x
+		(_, err1, _, err2) => {
+			errors.Join(err1, err2)?
+			return 0
+		}
+	}
+	return sum + match go (strconv.Atoi(a), strconv.Atoi(b))? { (0, y) => y, (x, _) => x }, nil
+}
+
+// Each has the values of a loop and its error.
+func Each(texts []string) string {
+	return match go for _, text := range texts { strconv.Atoi(text) } {
+		([], nil) => "none"
+		([one], nil) => $"one: {one}"
+		([first, ...rest], nil) => $"{first} and {len(rest)} more"
+		(_, err) => err.Error()
+	}
+}
+
+// Sum has a match that is a statement in a loop, which it leaves.
+func Sum(texts ...string) (sum int) {
+	for _, text := range texts {
+		match strconv.Atoi(text) {
+			(0, nil) => { break }
+			(n, nil) => sum += n
+			(_, strconv.ErrRange) => { continue }
+			(_, err) => { panic(err) }
+		}
+	}
+	return
+}
+
+// Inside has a match in another, in a lambda and as an argument.
+func Inside(text string, find func(string) (int, bool)) int {
+	size := (s string) => match find(s) { (n, true) => n, _ => len(s) }
+	return max(size(text), match find(text) {
+		(n, true) => match strconv.Atoi(text) { (m, nil) => n * m, (_, _) => n }
+		(_, false) => -1
+	})
+}
+
+var limit = match strconv.Atoi("12") { (n, nil) => n, (_, _) => 0 }

@@ -51,6 +51,27 @@ func TestParseLiteralInHeader(t *testing.T) {
 		{src: `go for range List{1, 2} { f(); g() }?`, want: 1},
 		{src: `if h == () => { if p == Point{1, 2} { } } { }`, want: 1},
 
+		// A go for in a header: the braces after its own are those of what has it there.
+		{src: `match go for _, x := range list { f(x) } { (xs, nil) => xs, _ => nil }`},
+		{src: `match go(2) for range pkg.List { f() } { }`},
+		{src: `x, y := match go for x := range list { x } { [] => 1, _ => 2 }, 3`},
+		{src: `f(match go for x := range list { x } { [] => 1, _ => 2 })`},
+		{src: `x := () => { match go for x := range list { x } { [] => 1, _ => 2 } }`},
+		{src: "match go for _, x := range list {\n\tf(x)\n} {\n\t[] => 1,\n\t_ => 2,\n}"},
+		{src: `match go for x := range list { match go for y := range x { y } { [] => 1, _ => 2 } } { [1] => 1, _ => 2 }`},
+		{src: `match go for x := range list { f(x) }? $"list" { [] => 1, _ => 2 }`},
+		{src: `match go for _, x := range List{1, 2} { f(x) } { (xs, nil) => xs, _ => nil }`, want: 1},
+		{src: `match go for _, x := range List{1, 2} { (y int) => x + y } { [g] => g(1), _ => 0 }`, want: 1},
+		{src: `match go for _, x := range List{1, 2} { g := y => x + y; g(x) }? { [] => 1, _ => 2 }`, want: 1},
+		{src: `match go for _, x := range List{1, 2} { f(x) }[0] { 1 => 1, _ => 2 }`, want: 1},
+		{src: `for _, x := range go for _, x := range list { f(x) } { g(x) }`},
+		{src: `for _, x := range go for _, x := range list { f(x) }? { g(x) }`},
+		{src: `for _, x := range go for _, x := range List{1, 2} { f(x) } { g(x) }`, want: 1},
+		{src: `for _, x := range go for _, x := range List{1, 2} { f(x) }? { g(x) }`, want: 1},
+		{src: `if xs, err := go for _, x := range list { f(x) }; err != nil { }`},
+		{src: `if xs, err := go for _, x := range List{1, 2} { f(x) }; err != nil { }`, want: 1},
+		{src: `switch x, y := go for _, x := range List{1, 2} { f(x) }, 1; { }`, want: 1},
+
 		{src: `if p == q { a }; b()`},
 		{src: `if p == q { a: for { break a } }`},
 		{src: `if p == Max { a }`},
@@ -104,6 +125,7 @@ func TestFormatLiteralInHeader(t *testing.T) {
 		{"for _, x := range List{\n1, // one\n2,\n}{\nf(x)}", "for _, x := range List{\n\t1, // one\n\t2,\n} {\n\tf(x)\n}"},
 		{"match Point{1, 2}{_=>{}}", "match Point{1, 2} { _ => {} }"},
 		{"x := go for range List{1,2}{ 1 }", "x := go for range List{1, 2} { 1 }"},
+		{"match go for _,x:=range list{f(x)}{(xs,nil)=>xs,_=>nil}", "match go for _, x := range list { f(x) } { (xs, nil) => xs, _ => nil }"},
 		{"for p:=(Point{1,2});p!=Point{3,4};p=Point{5,6} { }", "for p := (Point{1, 2}); p != Point{3, 4}; p = Point{5, 6} {\n}"},
 
 		// The parentheses that are not necessary, but are Go, stay.

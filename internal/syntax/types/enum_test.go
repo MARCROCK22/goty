@@ -80,6 +80,8 @@ func takesShape(Shape) Shape                { return nil }
 func takesPair(Pair) float64                { return 0 }
 func takesOpt(Option[float64]) Option[int]  { return nil }
 func try1() (int, error)                    { return 0, nil }
+func try2() (Level, Shape, error)           { return 0, nil, nil }
+func two() (*[2]int, [2]int)                { return nil, [2]int{} }
 func fail()                                 {}
 `
 
@@ -509,6 +511,18 @@ func TestMatchType(t *testing.T) {
 		{`i = match (try1()?, l) { (1, Level.Debug) => 1; (n, _) => n }`, "int | n int"},
 		{`match (l, sh) { (Level.Debug, Shape.Circle(r)) => { f = r }; (_, Shape.Empty) => fail(); _ => {} }`, "novalue | r float64"},
 
+		// The results of a call.
+		{`i = match try1() { (0, _) => 1; (n, nil) if n > 1 => n; (_, err) => len(err.Error()) }`, "int | n int | err error"},
+		{`i = match (try1()) { (n, nil) => n; _ => 0 }`, "int | n int"},
+		{`i = match try2() { (Level.Debug, Shape.Circle(r), nil) => int(r); (_, _, x *MyErr) => len(x.Error()); (x Level, _, _) => int(x) }`, "int | r float64 | x *MyErr | x Level"},
+		{`i = match try2()? { (Level.Debug, _) => 1; (_, x) => int(x.Area()) }`, "int | x Shape"},
+		{`match try1() { (n, nil) => { i = n }; (1, e), (_, e) => { panic(e) } }`, "novalue | n int | e error | e error"},
+		{`i = match go (try1(), id(c)) { (1, nil, true) => 1; (n, _, _) => n }`, "int | n int"},
+		{`i = match go (try1(), id(c))? { (1, true) => 1; (n, _) => n }`, "int | n int"},
+		{`i = match (go for i, x := range []int{1, 2} { id(e)?; return x + i }) { ([x], nil) => x; (xs, _) => len(xs) }`, "int | x int | xs []int"},
+		{`i = match func() (a, b int) { return }() { (a, b) => a + b }`, "int | a int | b int"},
+		{`i = match map[bool]func() (int, error){}[c]() { (_, nil) => 1; (n, _) => n }`, "int | n int"},
+
 		// Blocks that return the value.
 		{`x := match l { Level.Debug => { return 1 }; _ => { if c { return 2.5 }; return 3 } }; f = x`, "float64"},
 		{`e = match i { 0 => { return nil }; 1 => { return me }; _ => { panic("no") } }`, "error"},
@@ -723,6 +737,22 @@ func TestMatchErrors(t *testing.T) {
 		{`i = match (l, c) { (x Shape, true) => 1; _ => 2 }`, `1:23: x has type Level, not Shape; 1:21: declared and not used: x`},
 		{`i = match (fail(), l) { _ => 1 }`, `1:12: fail() (no value) used as value`},
 		{`i = match (nil, l) { _ => 1 }`, `1:12: use of untyped nil in match expression`},
+
+		// The results of a call.
+		{`i = match try1() { (n, nil) => n }`, `1:5: match is not exhaustive: missing (_, _)`},
+		{`i = match try2() { (Level.Debug, _, nil) => 1; (_, Shape.Empty, _) => 2; (_, _, x *MyErr) => len(x.Error()) }`, `1:5: match is not exhaustive: missing (Level.Debug, Shape.Circle, _), (Level.Debug, Shape.Rect, _), (Level.Info, Shape.Circle, _), (Level.Info, Shape.Rect, _), (Level.Warn, Shape.Circle, _), (Level.Warn, Shape.Rect, _), (Level.Error, Shape.Circle, _), (Level.Error, Shape.Rect, _)`},
+		{`i = match try1() { (n, nil, 2) => 1; (1) => 2; n => 3; _ => 4 }`, `1:20: (n, nil, 2) has 3 patterns, but the match has 2 values; 1:38: the match has 2 values, so a pattern for them is 2 in parentheses, or _; 1:48: the match has 2 values, so a pattern for them is 2 in parentheses, or _`},
+		{`i = match try1() { (_, _) => 1; (1, nil) => 2 }`, `1:33: no value gets to this arm of match; 1:20: 	this pattern has them all`},
+		{`i = match try1() { (_, "a") => 1; _ => 2 }`, `1:24: "a" is not an error, so errors.Is cannot look for it in the 2nd value`},
+		{`i = match try1() { (_, $"a{s}") => len(s); _ => 2 }`, `1:24: this is a pattern for a string, but the 2nd value has type error: its text is that of its method Error`},
+		{`i = match try2() { (_, Level.Debug, _) => 1; _ => 2 }`, `1:24: Level.Debug is not a variant of Shape, the type of the 2nd value`},
+		{`i = match two() { ([x, _], _) => x; _ => 2 }`, `1:20: the 1st value is a pointer, which can be nil, and this is a pattern for what it points to: declare it before the match, and use * and its name`},
+		{`i = match two() { (_, [_, ...rest]) => len(rest) }`, `1:27: the rest of an array has no name in a pattern: for a slice with it, declare the array before the match, and use it as one, as in a[:]`},
+		{`i = match fail() { _ => 1 }`, `1:11: fail() (no value) used as value`},
+		{`i = match (try1(), c) { _ => 1 }`, `1:12: multiple-value try1() (value of type (int, error)) in single-value context`},
+		{`i = match map[int]int{}[1] { (x, true) => x; _ => 1 }`, `1:30: the match has one value, so a pattern for it cannot be several in parentheses (for its ok, declare both before: v, ok := map[int]int{}[1])`},
+		{`i = match <-make(chan int) { (x, true) => x; _ => 1 }`, `1:30: the match has one value, so a pattern for it cannot be several in parentheses (for its ok, declare both before: v, ok := <-make(chan int))`},
+		{`i = match a.(int) { (x, true) => x; _ => 1 }`, `1:21: the match has one value, so a pattern for it cannot be several in parentheses (for its ok, declare both before: v, ok := a.(int))`},
 
 		{`i = match e { (me) => 1 }`, `1:5: match is not exhaustive: missing _`},
 		{`i = match e { (x MyErr) => 1; _ => 2 }`, `1:15: MyErr is not an interface and does not implement error, so errors.As cannot look for it in e`},

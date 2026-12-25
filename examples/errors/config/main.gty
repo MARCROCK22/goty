@@ -60,12 +60,10 @@ func main() {
 		"ratio: 2\n",
 		"\n\ncolor = blue\n",
 	} {
-		c, err := Parse(strings.NewReader(file))
-		if err != nil {
-			fmt.Println("error:", err)
-			continue
+		match Parse(strings.NewReader(file)) {
+			(c *Config, nil) => fmt.Printf("%+v\n", *c),
+			(_, err error)   => fmt.Println("error:", err),
 		}
-		fmt.Printf("%+v\n", *c)
 	}
 }
 

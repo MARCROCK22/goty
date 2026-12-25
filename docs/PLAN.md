@@ -801,6 +801,12 @@ that they take is an error until now, so no code changes its meaning.
     and a context that is a string is an error, since it makes a `fmt.Errorf`. An `errdefer`, and a `use` whose
     `Close` returns an error, still need a function whose last result is `error`.
 
+## After v0.12.0
+
+58. [x] **A `match` on a call with several results** (issue #161), with the patterns of several values:
+    `match strconv.Atoi(text) { (n, nil) => n, (_, err) => fail(err) }`. Also one with a `?`, a `go (...)` and a `go for`. In
+    Go, the variables of the results have the names that the arms give them. `m[k]`, `<-ch` and `v.(T)` are still one value.
+
 ## Out of the plan
 
 - External tools that read the disk (staticcheck, golangci-lint), which will not see the
@@ -1609,3 +1615,11 @@ that they take is an error until now, so no code changes its meaning.
   pass it on, and every type in it has to be the same in that lambda. In the examples, the three parts of the small language say which errors they have.
 - 2026-12-24: the user chose to publish v0.12.0, with milestones 56 and 57. The Go code of the examples of v0.11.0 is the
   same with both versions.
+- 2026-12-24: a match on a call with several results, which the user chose instead of a `f()#` that would make a tuple of
+  them. For the type checker they are the values of a `match (a, b)`, without a name for the errors. In the translation they are
+  variables in the header of the `switch`, and the work is in their names: `n` and `err`, those of the arms, if all of them
+  agree and no arm needs something else with that name. On the way: a guard that changed the variable of its arm,
+  `n if inc(&n)`, changed what the next arms had, also with one value and since the first version; the variable of a match could
+  hide a type, `t => t`, that the code of another arm needed; and `match (go for i, x := range list { ... }) {` was a syntax
+  error, because of its comma. Without the parentheses it was one too, since `list { ... } {` was a literal and its block; now the
+  braces with which the header ends are those of the match. The random programs of `TestSemantics` have now guards that change their variables.

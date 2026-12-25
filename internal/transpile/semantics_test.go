@@ -308,6 +308,9 @@ func t(id, v int) int {
 
 func b(id int, v bool) bool { return t(id, 1) == 1 && v }
 
+// up is a call that changes a variable.
+func up(id int, p *int) int { *p++; return t(id, *p) }
+
 func c(id, v int) chan int {
 	ch := make(chan int, 2)
 	ch <- t(id, v)
@@ -1466,6 +1469,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	// open is whether the subject is an error or another interface, whose values the
 	// patterns cannot all have.
 	isInt, isFlag, open, inOrder, tuple := false, false, false, false, false
+	// Names that several arms have, for the values that they take as they are.
+	shared, sharedOther, shares := "", "", 0
+	header := "match (%s) {"
 	switch g.IntN(25) {
 	case 23, 24: // the fields that can be absent
 		subject, inOrder = g.patch(d-1), true
@@ -1542,12 +1548,28 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		subject, patterns, open = fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1)), []string{"nil", "(% int)", "(@ string)", "(@ *E)", "(@ Ve)", "(@ error)", "(@ L)", "(@ Sh)", "(@ bool)"}, true
 	case 7: // several values, and the patterns for all their combinations
 		tuple, inOrder = true, true
+		if g.IntN(2) == 0 { // the results of a call
+			var parts [][]string
+			var alone bool
+			if subject, parts, alone = g.several(d-1, f == nil); alone && g.IntN(4) > 0 {
+				header = "match %s {"
+			}
+			patterns = combinations(parts)
+			shared, sharedOther, shares = g.newVar("v"), g.newVar("v"), 6
+			if last := patterns[len(patterns)-1]; strings.Trim(last, "(%@_, )") != "" { // it does not have all the values
+				isInt = true
+				if g.IntN(2) == 0 {
+					patterns, isInt = append(patterns, "("+strings.Repeat("@, ", len(parts)-1)+"@)"), false
+				}
+			}
+			break
+		}
 		n := 2
 		if g.IntN(4) == 0 {
 			n = 3
 		}
 		var subjects []string
-		patterns = []string{""}
+		var parts [][]string
 		for range n {
 			var values []string
 			switch g.IntN(9) {
@@ -1570,24 +1592,16 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 			case 5:
 				subjects, values, open = append(subjects, fmt.Sprintf("an(%d, %s)", g.call(), g.int(d-1))), []string{"% int", []string{"@ string", "Rc{A: %}", "Sh.Ci(%)", `$"a{@}"`, "Ve{n: %}"}[g.IntN(5)], "nil"}, true
 			}
-			var next []string
-			for _, p := range patterns {
-				for _, v := range values {
-					next = append(next, strings.TrimPrefix(p+", "+v, ", "))
-				}
-			}
-			patterns = next
+			parts = append(parts, values)
 		}
-		for i, p := range patterns {
-			patterns[i] = "(" + p + ")"
-		}
+		patterns = combinations(parts)
 		if g.IntN(2) == 0 { // one for any values, after the others
 			patterns = append(patterns, "("+strings.Repeat("@, ", n-1)+"@)")
 			isInt, open = false, false
 		}
 		subject = strings.Join(subjects, ", ")
 	}
-	fmt.Fprintf(&b, "match (%s) {%s", subject, strings.TrimPrefix(sep, ";"))
+	fmt.Fprintf(&b, header+"%s", subject, strings.TrimPrefix(sep, ";"))
 
 	// arm writes an arm. If the pattern has variables, something uses them.
 	arm := func(pattern string, guarded bool) {
@@ -1595,13 +1609,18 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		block := f == nil || g.depth < 2 && g.IntN(8) == 0
 		// Those that are integers, and the ones that are not.
 		var vars, others []string
+		name := func() string {
+			v := pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y", shares, shared)
+			if slices.Contains(vars, v) {
+				v = g.newVar("v")
+			}
+			return v
+		}
 		for i := 0; strings.Contains(pattern, "#"); i++ { // see same
 			block = block || g.depth < 2
 			v := "_"
 			if guarded || block {
-				if v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y"); slices.Contains(vars, v) {
-					v = g.newVar("v")
-				}
+				v = name()
 				vars = append(vars, v)
 			}
 			pattern = strings.ReplaceAll(pattern, fmt.Sprintf("#%d", i), v)
@@ -1609,7 +1628,9 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		for strings.Contains(pattern, "@") {
 			v := "_"
 			if (guarded || block) && g.IntN(3) == 0 {
-				v = g.newVar("v")
+				if v = g.newVar("v"); shares > 0 && g.IntN(4) > 0 && !slices.Contains(others, sharedOther) {
+					v = sharedOther
+				}
 				others = append(others, v)
 			}
 			pattern = strings.Replace(pattern, "@", v, 1)
@@ -1617,10 +1638,7 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		for strings.Contains(pattern, "%") {
 			v := "_"
 			if (guarded || block) && g.IntN(3) > 0 {
-				v = pick[string](g, 3, func() string { return g.newVar("v") }, 1, "x", 1, "y")
-				if slices.Contains(vars, v) {
-					v = g.newVar("v")
-				}
+				v = name()
 				vars = append(vars, v)
 			}
 			pattern = strings.Replace(pattern, "%", v, 1)
@@ -1630,6 +1648,10 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 		if guarded {
 			b.WriteString(" if ")
 			for _, v := range vars {
+				if g.IntN(4) == 0 { // the next arms have the value as it was
+					fmt.Fprintf(&b, "up(%d, &%s) != 3 && ", g.call(), v)
+					continue
+				}
 				fmt.Fprintf(&b, "%s != 3 && ", v)
 			}
 			for _, v := range others {
@@ -1744,6 +1766,103 @@ func (g *generator) matchExpr(d int, f func(d int) string) string {
 	}
 	b.WriteString("}")
 	return b.String()
+}
+
+// combinations returns the patterns for several values, each one with one of those that parts has for it.
+func combinations(parts [][]string) []string {
+	list := []string{""}
+	for _, values := range parts {
+		var next []string
+		for _, p := range list {
+			for _, v := range values {
+				next = append(next, strings.TrimPrefix(p+", "+v, ", "))
+			}
+		}
+		list = next
+	}
+	for i, p := range list {
+		list[i] = "(" + p + ")"
+	}
+	return list
+}
+
+// several returns a call with several results for a match, and the patterns for each of them. alone tells
+// whether it can be without parentheses in the header, and stmt that nothing else is in its statement.
+func (g *generator) several(d int, stmt bool) (code string, parts [][]string, alone bool) {
+	results := ""
+	call := func(name, rs string) func() string {
+		return func() string {
+			results = rs
+			return fmt.Sprintf("%s(%d, %s)", name, g.call(), g.int(d))
+		}
+	}
+	try := func(name, rs string, context func(int) string) func() string {
+		return func() string {
+			code := call(name, rs)() + "?"
+			if g.IntN(4) == 0 {
+				alone = false
+				code += " " + context(max(d, 1))
+			}
+			return code
+		}
+	}
+	for len(results) < 2 {
+		alone = true
+		code = pick[string](g,
+			4, call("f1", "ie"),
+			2, call("f2", "iie"),
+			2, call("fe1", "iE"),
+			1, call("fe2", "iiE"),
+			2, call("fe3", "ibE"),
+			2, call("optEe", "pE"),
+			2, func() string { results = "ii"; return fmt.Sprintf("pair(%s, %s)", g.int(d), g.int(d)) },
+			1, func() string { results = "is"; return fmt.Sprintf("pd(b: %s, a: %s)", g.int(d), g.int(d)) },
+			1, func() string { results = "ie"; return fmt.Sprintf("ptr(%d).pp(%s)", g.call(), g.int(d)) },
+			1, func() string { results = "ie"; return fmt.Sprintf("ng(%s, (a) => a + %s)", g.int(d), g.leaf()) },
+			1, func() string {
+				results = "ie"
+				return fmt.Sprintf("(func(a int) (int, error) { return f1(%d, a) })(%s)", g.call(), g.int(d))
+			},
+			g.ifTry(2), try("f2", "ii", g.context),
+			g.ifTry(1), try("fe3", "ib", g.context),
+			g.ifEnum(2), try("fe3", "ib", g.enumContext),
+			2, func() string {
+				for {
+					code, rs := g.goExpr()
+					if stmt || !strings.Contains(code, "q = ") {
+						results, alone = strings.ReplaceAll(rs, "e", "x"), false
+						return code
+					}
+				}
+			},
+			1, func() string {
+				code, rs := g.goFor(d, false)
+				results, alone = strings.ReplaceAll(rs, "e", "x"), false
+				return code
+			},
+		)
+	}
+	for i, r := range results {
+		if i > 2 { // or there would be too many arms
+			parts = append(parts, []string{map[bool]string{true: "%", false: "@"}[r == 'i']})
+			continue
+		}
+		parts = append(parts, map[rune]func() []string{
+			'i': func() []string { return [][]string{{"%"}, {"0", "%"}, {"1 + 2", "%"}, {"0", "1 + 2"}}[g.IntN(4)] },
+			'e': func() []string {
+				return [][]string{{"nil", "@"}, {"@ *E", "@"}, {"nil", "@ *E"}, {"@"}, {"ErA", "Ee.Wr(%, @)", "nil"}}[g.IntN(5)]
+			},
+			'x': func() []string { return [][]string{{"nil", "@"}, {"@"}}[g.IntN(2)] }, // an error or an Ee
+			'E': func() []string {
+				return [][]string{{"nil", "@"}, {"Ee.Mi(@, %)", "@"}, {"nil", "Ee.Wr(%, _)"}, {"@"}}[g.IntN(4)]
+			},
+			'b': func() []string { return [][]string{{"true", "false"}, {"true", "@"}}[g.IntN(2)] },
+			's': func() []string { return [][]string{{`"pd"`, "@"}, {"@"}, {`$"p{@}"`}}[g.IntN(3)] },
+			'p': func() []string { return []string{"nil", "_"} },
+			'l': func() []string { return [][]string{{"[]", "[%, ...]"}, {"[%, _]", "@"}, {"@"}}[g.IntN(3)] },
+		}[r]())
+	}
+	return code, parts, alone
 }
 
 // same returns the patterns of an arm. If there are several, they have the same variables, which are #0, #1…

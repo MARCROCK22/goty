@@ -60,6 +60,7 @@ In a clone of goty, they are `docs/spec.md` and `examples/`. Look there before y
 | `switch v := v.(type)` | `match v { (n int) => …, _ => … }` |
 | `if n, ok := v.(int); ok && n > 0` | `if v is (n int) && n > 0` |
 | `errors.Is(err, io.EOF)`, `errors.As(err, &e)` | `err is io.EOF`, `err is (e *fs.PathError)`, or a `match err` |
+| `v, err := f()` and then a `match err`, or an `if err != nil` whose two branches go on | `match f() { (v, nil) => …, (_, err) => … }` |
 | `iota` constants with a `String` method | `enum Level { Debug, Info }` |
 | an interface with a private method, and its structs | `enum Shape { Circle(r float64); Empty }` |
 | a struct with a `Kind`, or with a value and an `Err`, of which only some are used | `enum Result { Done(size int64); Failed(err error) }` |
@@ -561,12 +562,17 @@ match event { // as a statement
 | `_`, `x` | any value |
 | `Shape.Circle(r)`, `Shape.Circle` whatever its data are, `Event.Click(Option.Some(Shape.Rect(w, _)))` | a variant, at any depth |
 | `(State.Idle, _)` in `match (state, event)`, `("GET", ["users", $"{id int}"])` in `match (method, parts)` | several values at once |
+| `(n, nil)`, `(_, err)` in `match strconv.Atoi(text)`, `(name, value, true)` in `match strings.Cut(line, "=")` | all the results of a call |
 | `[]`, `[x]`, `["add", name, ...tags]`, `[first, ...]`, `[..., last]` | a slice, or an array if the `...` has no name |
 | `Order{Paid: true, Customer: Customer{Name: name}}` | a struct with those fields, or a pointer to one that is not nil |
 | `$"/users/{id int}"`, `$"{name}: {value}"` | a text with that form |
 | `io.EOF`, `(e *fs.PathError)`, `*fs.PathError` alone, `*fs.PathError{Op: "open"}`, `StoreError.NotFound(_, id)`, `StoreError` | an error, with `errors.Is` or `errors.As` |
 | `(n int)`, `int, int64`, `(s fmt.Stringer)`, `User{Age: 30}`, `*User{Name: name}` | the type of a value in an `any` or another interface |
 
+- Match on the call itself, not on variables declared for it: `match store.Find(id) { (item, nil) => …, (_, StoreError.NotFound(id)) => …, (_, err) => … }`.
+  After a `?`, the patterns are for the results before the error, and with one there are no parentheses:
+  `match strconv.Atoi(text)? { 0 => … }`. It works with `go (f(), g())` too, and with a `go for`. `m[k]`,
+  `<-ch` and `v.(T)` are one value: declare `v, ok := m[k]` before.
 - For a `*User`, the pattern has no `*`: `User{Name: name}`, and `nil` is another arm. The `*` is only for a pointer
   that is in an interface.
 - Several patterns share an arm if they have the same variables: `Shape.Circle(x), Shape.Square(x) => 2 * x`.

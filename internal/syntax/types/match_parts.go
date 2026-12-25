@@ -52,6 +52,8 @@ func (m *matcher) noPointer(x *subject) string {
 		advice = ": use *" + ExprString(x.expr)
 		if _, ok := x.expr.(*ast.BinaryExpr); ok {
 			advice = ""
+		} else if x.unnamed {
+			advice = ": declare it before the match, and use * and its name"
 		}
 	}
 	return m.check.sprintf("%s is a pointer, which can be nil, and this is a pattern for what it points to%s", x.expr, advice)
@@ -169,7 +171,11 @@ func (m *matcher) restPattern(p *ast.RestPattern, x *subject, array bool) bool {
 		case *Slice:
 		case *Array:
 			if p.Name.Name != "_" {
-				check.errorf(p, InvalidPattern, "the rest of an array has no name in a pattern: for a slice with it, use the array as one, as in %s[:]", x.expr)
+				advice := check.sprintf("use the array as one, as in %s[:]", x.expr)
+				if x.unnamed {
+					advice = "declare the array before the match, and use it as one, as in a[:]"
+				}
+				check.errorf(p, InvalidPattern, "the rest of an array has no name in a pattern: for a slice with it, %s", advice)
 				valid = false
 			}
 		default:
